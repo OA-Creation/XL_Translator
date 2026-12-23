@@ -1104,6 +1104,7 @@ class PdfReviewRewriteTests(IsolatedAppDataTestCase):
 
         real_write, real_classify = writeback.run, vector_runner.classify_and_translate
         fits = {"Mur coupe feu 1 heure": "overflow"}
+        broken = ["缺字一", "缺字二"]
 
         def classify(rows, **kwargs):
             summary = real_classify(rows, **kwargs)
@@ -1117,7 +1118,7 @@ class PdfReviewRewriteTests(IsolatedAppDataTestCase):
         def run(*args, **kwargs):
             report = real_write(*args, **kwargs)
             rows = {row["id"]: row for row in json.loads(Path(args[1]).read_text(encoding="utf-8"))["rows"]}
-            bad = {rid for rid, row in rows.items() if "缺字" in str(row.get("translation"))}
+            bad = {rid for rid, row in rows.items() if row.get("translation") in broken}
             report["written"] = [{**item, "fit": fits.get(rows[item["id"]]["source_text"], item.get("fit"))}
                                  for item in report["written"] if item["id"] not in bad]
             report["skipped"] += [{"id": rid, "reason": "font_missing_glyph"} for rid in bad]
@@ -1156,6 +1157,10 @@ class PdfReviewRewriteTests(IsolatedAppDataTestCase):
             self.assertEqual(update("Plan de toiture", "缺字二"), listed)
             # 这一次整页重画，上次写成功的「屋面图」又写了进去：成品里有译文了，提示就该消失
             self.assertEqual(update(other, store.CONFIRMED), sorted([page.route_note, overflow]))
+            # 以前写成功的译文，改别的行重画时没写进去：成品里又是原文，提示要回来，以后也不丢
+            broken.append("屋面图")
+            self.assertEqual(update(other, "再改"), listed)
+            self.assertEqual(update("Mur coupe feu 1 heure", store.CONFIRMED), sorted([page.route_note, missing]))
 
     @unittest.skipUnless(find_cjk_font(), "no CJK font on this machine")
     def test_detached_rewrite_updates_manifest_file_when_present(self) -> None:

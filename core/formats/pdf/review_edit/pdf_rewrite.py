@@ -694,8 +694,9 @@ def _collect_vector_page_feedback(
             items = row_review_items(r, fit=None if entry is None else str(entry.get("fit") or ""),
                                      skip_reason=skipped_by_id.get(rid, ""))
         kept_hint = (rows_by_key.get(row_key) or {}).get("kept_hint")
-        if kept_hint and row_updates.get(row_key, {}).get("failed_write"):
-            items = [dict(kept_hint)]  # 填的译文没写进去，成品里还是原文：照旧是原来那条提示
+        if kept_hint and entry is None and rid in manual_write_ids:
+            # 用户填的译文（这次的或以前的）没写进去，成品里还是原文：照旧是原来那条提示
+            items = [dict(kept_hint)]
             if kept_hint.get("kind") == "untranslated":
                 missing.add(rid)
                 decided_write.discard(rid)
