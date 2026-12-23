@@ -138,7 +138,7 @@ class SkippedFileTests(ReviewEditHarness):
                         self._check_outside(surface, lost, folder)
 
     def _check_outside(self, surface: str, lost: str, folder: str) -> None:
-        base = self.root / f"outside-{lost}-{Path(folder).name}{SUFFIXES[surface]}"
+        base = self.root.resolve() / f"outside-{lost}-{Path(folder).name}{SUFFIXES[surface]}"  # Windows 的临时目录可能是短路径（RUNNER~1）
         files = {"inside": base / folder / f"a{SUFFIXES[surface]}", "outside": base / "o" / f"a{SUFFIXES[surface]}"}
         for name, path in files.items():
             _make(path, f"{name} 没翻出来的说明")
@@ -197,22 +197,24 @@ def test_review_items_of_a_skipped_file_go_back_to_the_original() -> None:
     def item(file: str, text: str) -> dict:
         return {"file": file, "problem": text, "severity": "warning"}
 
-    ids = [file_progress_id(f"/x/{name}/a.docx") for name in ("s1", "s2")]
+    first, second = (str(Path(f"{name}/a.docx")) for name in ("s1", "s2"))  # Windows 上是反斜杠，和真实记录一样
+    paths = [str(Path("/x") / name) for name in (first, second)]
+    ids = [file_progress_id(path) for path in paths]
     new = {
-        "files": [{"source_path": "/x/s1/a.docx", "status": "succeeded"}, {"source_path": "/x/s2/a.docx", "status": "succeeded"}],
-        "issues": [item("s1/a.docx", "new"), item("s2/a.docx", "new")],
-        "review": {"items": [item("s1/a.docx", "new"), item("s2/a.docx", "new")], "total_count": 2, "counts": {"warning": 2}},
+        "files": [{"source_path": paths[0], "status": "succeeded"}, {"source_path": paths[1], "status": "succeeded"}],
+        "issues": [item(first, "new"), item(second, "new")],
+        "review": {"items": [item(first, "new"), item(second, "new")], "total_count": 2, "counts": {"warning": 2}},
         "kpi": {"succeeded_file_count": 2, "failed_file_count": 0, "review_text_count": 2},
     }
     old = {
         "files": [{"file_id": ids[0], "status": "succeeded"}, {"file_id": ids[1], "status": "failed", "error": "磁盘满"}],
-        "issues": [item("s1/a.docx", "old"), item("s2/a.docx", "old")], "review": {"items": []},
+        "issues": [item(first, "old"), item(second, "old")], "review": {"items": []},
     }
-    out = skipped.restore(new, old, _replay("task", "/x/s1/a.docx", "/x/s2/a.docx"), [Path("/x/s2/a.docx")])
+    out = skipped.restore(new, old, _replay("task", *paths), [Path(paths[1])])
     assert [entry["status"] for entry in out["files"]] == ["succeeded", "failed"]
     assert out["files"][1]["error"] == "磁盘满"
-    assert [(entry["file"], entry["problem"]) for entry in out["issues"]] == [("s1/a.docx", "new"), ("s2/a.docx", "old")]
-    assert out["review"] == {"items": [item("s1/a.docx", "new")], "total_count": 1, "counts": {"warning": 1}}
+    assert [(entry["file"], entry["problem"]) for entry in out["issues"]] == [(first, "new"), (second, "old")]
+    assert out["review"] == {"items": [item(first, "new")], "total_count": 1, "counts": {"warning": 1}}
     assert out["kpi"] == {"succeeded_file_count": 1, "failed_file_count": 1, "review_text_count": 1}
 
 
