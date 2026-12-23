@@ -1,0 +1,9948 @@
+{
+ "cache": {
+  "en-a1/p11@zh#d5d183da38a0c3d7": {
+   "answers": [
+    "old",
+    "old"
+   ],
+   "direction": "en-zh",
+   "half": "dev",
+   "reasons": [
+    "\"elsewhere\"译为\"其他部位\"更贴切，\"其他表面\"与原意略有偏差",
+    "“elsewhere”指其他位置，“其他部位”比“其他表面”更贴切"
+   ],
+   "winner": "old"
+  },
+  "en-a1/p12@zh#a405280ab03e8f9f": {
+   "answers": [
+    "tie",
+    "tie"
+   ],
+   "direction": "en-zh",
+   "half": "holdout",
+   "reasons": [
+    "两译均准确通顺，仅措辞略有差异",
+    "两者都忠实通顺，译文2补出主语更自然，但差别很小"
+   ],
+   "winner": "tie"
+  },
+  "en-a1/p15@zh#7c1ef43909f9b287": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "en-zh",
+   "half": "dev",
+   "reasons": [
+    "\"不得早于\"符合初凝时间下限的表述，译文1\"不得少于\"语义有误",
+    "“初凝时间不得早于”是规范通用说法，译文2“不得少于”欠地道"
+   ],
+   "winner": "new"
+  },
+  "en-a1/p19@zh#6022f0c8bf94d880": {
+   "answers": [
+    "tie",
+    "new"
+   ],
+   "direction": "en-zh",
+   "half": "holdout",
+   "reasons": [
+    "\"要求\"与\"规定\"均可，无实质差别",
+    "“符合下列规定”是规范文本的惯用表达，略优于“要求”"
+   ],
+   "winner": "tie"
+  },
+  "en-a1/p23@zh#dd43c13c23d7b63e": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "en-zh",
+   "half": "dev",
+   "reasons": [
+    "“防腐层”是该领域的通用说法，译文更自然，且未增加原文没有的实质内容。",
+    "「三层聚乙烯防腐层」是管道外防腐的规范说法，比直译更贴合领域习惯。"
+   ],
+   "winner": "new"
+  },
+  "en-a1/p25@zh#4e1075cc1cc9423b": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "en-zh",
+   "half": "holdout",
+   "reasons": [
+    "“弹性阀座”“暗杆”是阀门术语的规范译法，比“弹性密封座”“不升降阀杆”更地道。",
+    "「弹性阀座」「暗杆」是阀门的标准术语，比「弹性密封座」「不升降阀杆」更专业。"
+   ],
+   "winner": "new"
+  },
+  "en-a1/p26@zh#50e17a960736689f": {
+   "answers": [
+    "old",
+    "old"
+   ],
+   "direction": "en-zh",
+   "half": "dev",
+   "reasons": [
+    "保留了 pressure main 的“主”字，译文 2 的“压力管道”过于泛化。",
+    "「压力主管」保留了 main 的主干管含义，「接口」也是管道接头的常用说法。"
+   ],
+   "winner": "old"
+  },
+  "en-a1/p29@zh#30c39dbbade7b576": {
+   "answers": [
+    "tie",
+    "tie"
+   ],
+   "direction": "en-zh",
+   "half": "holdout",
+   "reasons": [
+    "两译文均准确通顺，差别仅在“的”字，无实质差异。",
+    "两译文准确、通顺，仅有「的」的增减，不影响理解。"
+   ],
+   "winner": "tie"
+  },
+  "en-a1/p2@zh#0c5b409cc9cacf2e": {
+   "answers": [
+    "tie",
+    "tie"
+   ],
+   "direction": "en-zh",
+   "half": "dev",
+   "reasons": [
+    "T1 忠实但略生硬；T2 自然但增加了「监理」二字。",
+    "T1 语序更贴原文但把 Engineer 译作“监理工程师”；T2 用“工程师”更贴术语却多加“施工”，各有小问题"
+   ],
+   "winner": "tie"
+  },
+  "en-a1/p31@zh#6d6823dca8631422": {
+   "answers": [
+    "old",
+    "old"
+   ],
+   "direction": "en-zh",
+   "half": "holdout",
+   "reasons": [
+    "“若”与“任一”更贴合原文 if 和 a duty pump 的条件含义，译文 2 的“当一台”略显特指。",
+    "「任一」准确对应 any，译文1「一台」把条件限定得过窄。"
+   ],
+   "winner": "old"
+  },
+  "en-a1/p4@zh#d67850c453438b8a": {
+   "answers": [
+    "tie",
+    "tie"
+   ],
+   "direction": "en-zh",
+   "half": "holdout",
+   "reasons": [
+    "两译都准确通顺，术语与语序无实质差别。",
+    "两译意思相同，用词各有通顺，承包人/承包商各自前后统一"
+   ],
+   "winner": "tie"
+  },
+  "en-a1/p7@zh#a2998c32cf235093": {
+   "answers": [
+    "old",
+    "old"
+   ],
+   "direction": "en-zh",
+   "half": "dev",
+   "reasons": [
+    "T1 的「模板面板」对应 panels 更精确；T2 把面板译成模板，不够准确。",
+    "T2 将 panels 准确译为“模板面板”，语序也更自然；T1 漏了“面板”"
+   ],
+   "winner": "old"
+  },
+  "en-a1/p8@zh#95a02c1679fcf09d": {
+   "answers": [
+    "old",
+    "old"
+   ],
+   "direction": "en-zh",
+   "half": "holdout",
+   "reasons": [
+    "\"Ties\"为通称，译文2擅自限定为螺栓，增加原文没有的内容",
+    "“Ties”为通称，译文2“对拉件”忠实，译文1擅自限定为螺栓"
+   ],
+   "winner": "old"
+  },
+  "en-d1/s0!B4@zh#16aaec30c04be57e": {
+   "answers": [
+    "old",
+    "old"
+   ],
+   "direction": "en-zh",
+   "half": "dev",
+   "reasons": [
+    "“分”是断路器分闸状态的标准说法，“开启”易被理解为合闸或开通。",
+    "断路器状态 Open 应为「分」（分闸），「开启」不符合开关设备术语。"
+   ],
+   "winner": "old"
+  },
+  "en-d1/s0!B5@zh#f0eae42dc3301317": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "en-zh",
+   "half": "dev",
+   "reasons": [
+    "“抽出位”是 racked out 的标准术语；译文1 多出“至”，把状态标签译成了动作。",
+    "Racked out 对应标准术语「抽出位」；译文2 多出「至试验位」，属于错译并添加了原文没有的内容。"
+   ],
+   "winner": "new"
+  },
+  "en-d1/s0!C12@zh#4ef9a326ad4de951": {
+   "answers": [
+    "old",
+    "tie"
+   ],
+   "direction": "en-zh",
+   "half": "holdout",
+   "reasons": [
+    "“已跳闸”更符合状态描述的习惯说法，与同列其他状态词也更一致。",
+    "「跳闸」与「已跳闸」均可作状态标签，差异仅在「已」的时态，不影响准确性。"
+   ],
+   "winner": "tie"
+  },
+  "en-d1/s0!E11@zh#02fb782070d4422a": {
+   "answers": [
+    "old",
+    "old"
+   ],
+   "direction": "en-zh",
+   "half": "dev",
+   "reasons": [
+    "“余额”忠实对应；译文2 加入了上下文“账单”二字，属于把上下文写进译文。",
+    "Balance 应为「余额」；译文1 添加了「账单」，超出原文内容。"
+   ],
+   "winner": "old"
+  },
+  "en-h1/s0!C3@zh#0d70cbc3a4da7b2d": {
+   "answers": [
+    "old",
+    "tie"
+   ],
+   "direction": "en-zh",
+   "half": "holdout",
+   "reasons": [
+    "“辅助泵”符合 Duty 列的泵角色，“泵”可由 P-201 推出；“辅助”单独放在该列较生硬。",
+    "“辅助”直译符合 Duty 列的状态用语，“辅助泵”可由 P-201 推出，两者都可接受"
+   ],
+   "winner": "tie"
+  },
+  "en-h1/s0!C5@zh#84dfe5299f250f3d": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "en-zh",
+   "half": "dev",
+   "reasons": [
+    "保留了 Lag 的技术术语“滞后泵”，译文1 丢失该术语。",
+    "保留了 Lag 的“滞后”含义和编号 2，“第二备用泵”丢失了 Lag 的原始术语"
+   ],
+   "winner": "new"
+  },
+  "en-h1/s0!F4@zh#e8158898aba7734d": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "en-zh",
+   "half": "dev",
+   "reasons": [
+    "“保护”是原文没有的内容；“跳闸”忠实对应 Trip。",
+    "“保护跳闸”是原文没有的限定词，Type/Status 列的 Trip 直译“跳闸”更忠实"
+   ],
+   "winner": "new"
+  },
+  "en-r1/p11@zh#1369582a99b9615c": {
+   "answers": [
+    "old",
+    "old"
+   ],
+   "direction": "en-zh",
+   "half": "dev",
+   "reasons": [
+    "译文2漏译“工作泵与备用泵”，改变了原意。",
+    "译文1漏译“工作泵与备用泵”，译文2准确完整。"
+   ],
+   "winner": "old"
+  },
+  "en-r1/p14@zh#0c2e415d2f916546": {
+   "answers": [
+    "tie",
+    "tie"
+   ],
+   "direction": "en-zh",
+   "half": "holdout",
+   "reasons": [
+    "两译文都漏译“针对出线回路工作”的前置条件，其余意思相当。",
+    "两者语义都准确，都漏译“出线馈线上作业前”，句式差异不足以区分。"
+   ],
+   "winner": "tie"
+  },
+  "en-r1/p2@zh#87184bc4baaea138": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "en-zh",
+   "half": "dev",
+   "reasons": [
+    "译文1漏译“回填土置于池壁前”的条件，译文2完整准确。",
+    "译文2仅译出目的状语，漏译主句和时间条件"
+   ],
+   "winner": "new"
+  },
+  "en-r1/p4@zh#432f11531292c4ee": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "en-zh",
+   "half": "holdout",
+   "reasons": [
+    "译文2保留“主钢筋”，信息更完整，两者其余内容均准确。",
+    "译文1完整保留“主钢筋”，译文2漏译“主”字。"
+   ],
+   "winner": "new"
+  },
+  "en-r1/p6@zh#5336f06436120edb": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "en-zh",
+   "half": "dev",
+   "reasons": [
+    "译文1丢失主语“Ties”，译文2明确对拉件和止水带的关系。",
+    "译文2丢失主语“对拉件”，指代不清；译文1准确。"
+   ],
+   "winner": "new"
+  },
+  "en-r1/p9@zh#9707fbfa185ffcd3": {
+   "answers": [
+    "old",
+    "old"
+   ],
+   "direction": "en-zh",
+   "half": "holdout",
+   "reasons": [
+    "译文2漏译“420 L/s”流量，属严重遗漏。",
+    "译文1漏译“每台泵输送420 L/s流量”，译文2完整。"
+   ],
+   "winner": "old"
+  },
+  "fr-a1-pptx/p11@zh#582f52928b445365": {
+   "answers": [
+    "old",
+    "old"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "表达更通顺自然，译文2『一次浇筑层的方式』生硬冗余",
+    "“一次浇筑层的方式”表意混乱，2较接近“一个浇筑层”的原意。"
+   ],
+   "winner": "old"
+  },
+  "fr-a1-pptx/p12@zh#14f2f85aabefe206": {
+   "answers": [
+    "old",
+    "tie"
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "reasons": [
+    "简洁准确，译文2『负责预留』与前面重复，语义冗余",
+    "两者都准确传达意思，仅措辞繁简不同。"
+   ],
+   "winner": "tie"
+  },
+  "fr-a1-pptx/p13@zh#335890f7e8513d7e": {
+   "answers": [
+    "old",
+    "old"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "『外露』准确体现laissées的含义，attentes译为接茬钢筋更规范",
+    "attentes应译为接茬钢筋，译文1误译为搭接钢筋。"
+   ],
+   "winner": "old"
+  },
+  "fr-a1-pptx/p15@zh#d8440236d4af47b5": {
+   "answers": [
+    "old",
+    "tie"
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "reasons": [
+    "“cales”译为“垫块”更贴合钢筋存放用语，“置于…上”也更准确。",
+    "两译均准确，「木块」与「木垫块」都能表达 cales en bois"
+   ],
+   "winner": "tie"
+  },
+  "fr-a1-pptx/p16@zh#2b556df10c117604": {
+   "answers": [
+    "tie",
+    "old"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "两者都准确传达 visa 的审核含义，各有小差异，整体相当。",
+    "「设计负责人审核签证」更简洁贴切；译文1多出「确认」"
+   ],
+   "winner": "tie"
+  },
+  "fr-a1-pptx/p17@zh#daa025454d97f661": {
+   "answers": [
+    "tie",
+    "tie"
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "reasons": [
+    "两种译法都通顺准确，意思一致。",
+    "两种句式都通顺，意思准确一致"
+   ],
+   "winner": "tie"
+  },
+  "fr-a1-pptx/p19@zh#53db649563bd637c": {
+   "answers": [
+    "tie",
+    "tie"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "“见”与“参见”都是常见的交叉引用说法，意思无差别。",
+    "「参见」与「见」均为常见的交叉引用用语"
+   ],
+   "winner": "tie"
+  },
+  "fr-a1-pptx/p22@zh#2d14262888f4c358": {
+   "answers": [
+    "new",
+    "tie"
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "reasons": [
+    "“变电所”更符合建筑配电语境，“变电站”多指大型公共站点。",
+    "数字和术语准确，两译质量相当"
+   ],
+   "winner": "tie"
+  },
+  "fr-a1-pptx/p2@zh#5a330f363094380a": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "“将”和“任何”更忠实于将来时与“toute”，译文1变成义务式且漏“任何”。",
+    "译文1 保留了 toute 的「任何」；译文2 漏译该词，细节有损失。"
+   ],
+   "winner": "new"
+  },
+  "fr-a1-pptx/p4@zh#605cd6d1c07cfe5d": {
+   "answers": [
+    "old",
+    "tie"
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "reasons": [
+    "保留原文“OS n° 3”编号，术语前后一致可追溯，译文2丢失了OS。",
+    "两者都准确，译文1 术语统一但去掉了 OS 缩写，译文2 保留缩写但写法冗余。"
+   ],
+   "winner": "tie"
+  },
+  "fr-a1-pptx/p6@zh#467999749ac0c133": {
+   "answers": [
+    "old",
+    "old"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "保留PV术语并通过括注衔接上下文，译文2遗漏主语术语",
+    "保留原文缩写PV，便于与上下文对应，译文通顺。"
+   ],
+   "winner": "old"
+  },
+  "fr-a1-pptx/p8@zh#72cc22ddec1441d1": {
+   "answers": [
+    "old",
+    "old"
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "reasons": [
+    "保留DOE术语，与上文一致，译文2省略了该缩写",
+    "保留DOE缩写，术语前后一致，表达更贴近原文。"
+   ],
+   "winner": "old"
+  },
+  "fr-a1/p11@zh#872b7c11d2a1ccf1": {
+   "answers": [
+    "new",
+    "old"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "层高是标准术语，译文2更准确贴切；译文1措辞稍显生硬",
+    "“整个楼层高度范围内一次浇筑完成”更通顺，意思无偏差"
+   ],
+   "winner": "tie"
+  },
+  "fr-a1/p12@zh#2ac13984e189cd15": {
+   "answers": [
+    "old",
+    "new"
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "reasons": [
+    "「预留」更贴合 réservations 与 prévoir，「设置」稍偏离",
+    "“预留孔洞”更贴合工程语境，“设置”避免了与“预留”的重复。"
+   ],
+   "winner": "tie"
+  },
+  "fr-a1/p13@zh#47ebec16b9c7e831": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "「外露长度」准确体现 laissées 的含义，译文1较笼统",
+    "“外露长度”准确对应 attentes 伸出长度，译文2“长度应为”含义偏差。"
+   ],
+   "winner": "new"
+  },
+  "fr-a1/p15@zh#29d3459b49eb7fc2": {
+   "answers": [
+    "tie",
+    "tie"
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "reasons": [
+    "两译文意思一致，用词差异不影响理解",
+    "两者语义相同，措辞仅有细微差别，质量相当。"
+   ],
+   "winner": "tie"
+  },
+  "fr-a1/p16@zh#d1af0f11b749220a": {
+   "answers": [
+    "old",
+    "old"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "保留 maître d'œuvre 原词，译文2擅自增加「监理」",
+    "译文1擅加“或监理”，与 maître d'œuvre 不符；译文2忠实。"
+   ],
+   "winner": "old"
+  },
+  "fr-a1/p17@zh#d2b06026eddfe6a9": {
+   "answers": [
+    "tie",
+    "old"
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "reasons": [
+    "均为规范术语，「施工缝」与括注写法各有其理，质量相当",
+    "“施工缝”为标准术语，译文2简洁准确；译文1“浇筑缝（施工缝）”冗余。"
+   ],
+   "winner": "tie"
+  },
+  "fr-a1/p22@zh#ffc93e08c4ce31c7": {
+   "answers": [
+    "tie",
+    "new"
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "reasons": [
+    "两种说法均可，变电站与变电所都是常用译法，意思一致。",
+    "变电所更贴合20kV接入、配变压器的建筑配电场景，变电站多指电网站"
+   ],
+   "winner": "tie"
+  },
+  "fr-a1/p25@zh#d171343cf2971f62": {
+   "answers": [
+    "old",
+    "old"
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "reasons": [
+    "规范条款中“应符合”更地道，译文2“将符合”偏直译。",
+    "合同条款用「应符合」语气更规范，「将符合」稍显口语"
+   ],
+   "winner": "old"
+  },
+  "fr-a1/p2@zh#6e8c1e5cfee1212c": {
+   "answers": [
+    "tie",
+    "old"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "译文2更自然，但漏译 toute；译文1保留 MOA 且译出 toute，各有取舍",
+    "保留了 toute 的“任何”之义，MOA 与原文定义一致"
+   ],
+   "winner": "tie"
+  },
+  "fr-a1/p4@zh#9625f6bb8d5be2c4": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "reasons": [
+    "开工令更贴合 OS 的作用，译文1直接保留缩写，读者难懂",
+    "“确定”更贴合 fixe，“开工令”与上文 OS 的用途对应"
+   ],
+   "winner": "new"
+  },
+  "fr-a1/p6@zh#a71d29a7bb5c3192": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "首次出现时译出会议纪要并保留缩写，更清楚准确",
+    "“会议纪要”是 procès-verbal 的规范译名，并注明缩写"
+   ],
+   "winner": "new"
+  },
+  "fr-a1/p8@zh#5b41ad598434dc5b": {
+   "answers": [
+    "old",
+    "old"
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "reasons": [
+    "移交更符合竣工资料交付的习惯说法，提交略欠准确",
+    "“移交”更符合 remis 在竣工资料语境中的用法"
+   ],
+   "winner": "old"
+  },
+  "fr-a2-txt/p11@zh#bcf522021d42e144": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "reasons": [
+    "译文2明确指代质保金，译文1省略主语，指代不清。",
+    "译文1明确指代质保金，避免主语省略造成的歧义，忠实度更好。"
+   ],
+   "winner": "new"
+  },
+  "fr-a2-txt/p14@zh#57f427703e522231": {
+   "answers": [
+    "tie",
+    "new"
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "reasons": [
+    "译文2增加“工程”但更符合语境和术语，译文1较直译，各有取舍。",
+    "译文2“作出”重复啰嗦，译文1更简洁自然，“工程验收”符合领域习惯。"
+   ],
+   "winner": "tie"
+  },
+  "fr-a2-txt/p15@zh#9533bb2d5ce8a68d": {
+   "answers": [
+    "old",
+    "old"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "译文1用“上述”明确回指，忠实于原文的指代。",
+    "“上述”准确对应 Celles-ci 的指代，译文2更清楚。"
+   ],
+   "winner": "old"
+  },
+  "fr-a2-txt/p17@zh#41c432b49fa24501": {
+   "answers": [
+    "old",
+    "new"
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "reasons": [
+    "译文1“应修复”更贴合义务语气，“质量缺陷”更符合工程术语。",
+    "译文2擅自加“质量”限定，原文只是 désordres；译文1更忠实。"
+   ],
+   "winner": "tie"
+  },
+  "fr-a2-txt/p18@zh#a691abffc83f270c": {
+   "answers": [
+    "old",
+    "new"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "“公共工程通用行政条款”语序更自然，符合中文习惯",
+    "CCAG 全称译法更准确，术语顺序更符合中文习惯"
+   ],
+   "winner": "tie"
+  },
+  "fr-a2-txt/p2@zh#0e01231d9bd5a638": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "译文1保留法文括注，多余；译文2简洁准确。",
+    "译文简洁，无需保留法文术语，表意与原文一致。"
+   ],
+   "winner": "new"
+  },
+  "fr-a2-txt/p3@zh#ae1e58486ab54907": {
+   "answers": [
+    "old",
+    "old"
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "reasons": [
+    "conducteur de travaux 应译为施工负责人，译文1更准确。",
+    "conducteur de travaux 译为施工负责人更符合工程术语，「一名」也忠实于原文。"
+   ],
+   "winner": "old"
+  },
+  "fr-a2-txt/p5@zh#29ea53863389ba30": {
+   "answers": [
+    "tie",
+    "tie"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "两者都准确，译文2的“负责”略有增补但意思相符。",
+    "两者都准确通顺，仅「负责」的有无差别，无实质影响。"
+   ],
+   "winner": "tie"
+  },
+  "fr-a2-txt/p7@zh#e5013ac5cedb1ebb": {
+   "answers": [
+    "old",
+    "old"
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "reasons": [
+    "non actualisables 指不作调整，“不予调整”更贴切；“不得”语气过强。",
+    "「不予调整」更贴近 non actualisables 的陈述语气，「不得」略带禁止意味。"
+   ],
+   "winner": "old"
+  },
+  "fr-a2-txt/p9@zh#c1a07a8ad5951114": {
+   "answers": [
+    "tie",
+    "tie"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "两者都准确传达扣回之意，译文2更突出预扣，译文1更简洁自然。",
+    "两译都准确表达了预扣收回的含义，译文1稍啰嗦，译文2稍简练，各有取舍。"
+   ],
+   "winner": "tie"
+  },
+  "fr-a2-txt/t0r1c1@zh#d0fe818218c2c73a": {
+   "answers": [
+    "old",
+    "old"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "译文2增加了原文没有的“合同”，译文1忠实。",
+    "译文1擅自加入“合同”二字，原文只是“金额”，译文2更忠实。"
+   ],
+   "winner": "old"
+  },
+  "fr-a2/p11@zh#45aefbd9e6a21b60": {
+   "answers": [
+    "tie",
+    "tie"
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "reasons": [
+    "两译指代清楚，“该”的增减不影响准确",
+    "「该」有无不影响理解，指代均正确"
+   ],
+   "winner": "tie"
+  },
+  "fr-a2/p12@zh#7a8173f904370c5c": {
+   "answers": [
+    "tie",
+    "tie"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "两译意思一致，语序略有不同，均自然",
+    "两者都准确表达「无需事先催告」，各有自然之处"
+   ],
+   "winner": "tie"
+  },
+  "fr-a2/p14@zh#c3f4ed6bf77ab6e8": {
+   "answers": [
+    "new",
+    "tie"
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "reasons": [
+    "“无保留意见”为行业术语，译文2更简洁地道",
+    "译文1简练忠实，译文2更自然但多出「予以确认」，各有轻重"
+   ],
+   "winner": "tie"
+  },
+  "fr-a2/p15@zh#68ff711a6a7f7f68": {
+   "answers": [
+    "tie",
+    "new"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "两者都准确指代保留事项，通顺自然，差别很小。",
+    "Celles-ci指代réserves，译为“这些保留意见”更直接准确"
+   ],
+   "winner": "tie"
+  },
+  "fr-a2/p18@zh#dae1975f939f223a": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "dispositions 译为“规定”更贴切，“事项”偏离原意，CCAG 注释也更清楚。",
+    "dispositions译为“规定”更准确，“事(«事项»）”偏离原意"
+   ],
+   "winner": "new"
+  },
+  "fr-a2/p2@zh#5dfeb5335bb218b6": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "译文1保留法文原词decennale，不够规范，译文2译法完整自然。",
+    "L'Entreprise在合同中应译为「承包单位」，译文2用「企业」且括注多余"
+   ],
+   "winner": "new"
+  },
+  "fr-a2/p3@zh#08a3b8e9f2162e1c": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "reasons": [
+    "译文1夹带法文术语，译文2行文更顺，但漏译“一名”，两者各有小瑕疵。",
+    "「承包人」对应合同用语，且保留了「常驻现场」，译文2漏掉现场之意"
+   ],
+   "winner": "new"
+  },
+  "fr-a2/p7@zh#79b8a394cee88c25": {
+   "answers": [
+    "tie",
+    "tie"
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "reasons": [
+    "“固定价”与“固定价格”均可，意思相同，仅繁简略有不同。",
+    "两译文意思一致，术语和表达都通顺，无明显差别"
+   ],
+   "winner": "tie"
+  },
+  "fr-a2/p9@zh#e37292658a60d8e6": {
+   "answers": [
+    "tie",
+    "tie"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "两译均忠实通顺，仅措辞详略不同",
+    "两者均准确通顺，「逐期」与「各期」表意相当"
+   ],
+   "winner": "tie"
+  },
+  "fr-a2/t0r1c1@zh#e497cc210d2a7d32": {
+   "answers": [
+    "old",
+    "old"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "译文2擅加“合同”及“计”，原文无此内容",
+    "译文1擅自加入「合同」二字，原文无此内容"
+   ],
+   "winner": "old"
+  },
+  "fr-d1-dxf/s0!B3@zh#058badb434939fb6": {
+   "answers": [
+    "tie",
+    "tie"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "两者都准确，译文2 的“型”是合理的补充说明",
+    "两种语序都自然，型号信息均已保留。"
+   ],
+   "winner": "tie"
+  },
+  "fr-d1-dxf/s0!F2@zh#21af97328a43ba1d": {
+   "answers": [
+    "tie",
+    "tie"
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "reasons": [
+    "两种译法都常见于工程文件，对 GO 的理解基本一致",
+    "两译都是 gros œuvre 的常见译法，准确通顺。"
+   ],
+   "winner": "tie"
+  },
+  "fr-d1-dxf/s0!F3@zh#ac403e9958a38b99": {
+   "answers": [
+    "tie",
+    "tie"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "VRD 的含义都已表达，差别只在是否带“工程”二字",
+    "VRD 两译均准确，仅多一个「工程」字样，无实质差别。"
+   ],
+   "winner": "tie"
+  },
+  "fr-d1-dxf/s0!F6@zh#139c9de0c531cacb": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "CFA 与 CFO、CVC 同列，应为弱电（courants faibles），译文1 未翻译",
+    "CFA 指弱电，译文1译出含义；译文2未翻译，属漏译。"
+   ],
+   "winner": "new"
+  },
+  "fr-d1-dxf/s1!A2@zh#0c7fbf1e2cfe2523": {
+   "answers": [
+    "old",
+    "old"
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "reasons": [
+    "Essai à la plaque 指平板载荷试验，“承压板”准确，“板”过于笼统",
+    "试验语境下 Plaque 指承压板，「承压板」是专业术语，「板」过于笼统。"
+   ],
+   "winner": "old"
+  },
+  "fr-d1-dxf/s1!A3@zh#e209f7c5de13e427": {
+   "answers": [
+    "old",
+    "old"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "保留“试验”，符合 Essais 表的术语习惯；译文2 丢掉了“试验”。",
+    "“Essai”表头说明是试验项，“注水试验”更符合该领域说法；“注水”过于直译。"
+   ],
+   "winner": "old"
+  },
+  "fr-d1-dxf/s1!A4@zh#32c74c895ce10fe8": {
+   "answers": [
+    "old",
+    "old"
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "reasons": [
+    "“28 天抗压强度”完整清楚；译文2“28天抗压”过于简略，语义不完整。",
+    "压碎试验结果以MPa计，“抗压强度”是标准术语，与C4、B4数值一致。"
+   ],
+   "winner": "old"
+  },
+  "fr-d1-dxf/s1!D4@zh#b9f35285e44690be": {
+   "answers": [
+    "tie",
+    "tie"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "两译都准确传达“需返工”，译文1 多了“重做”，但不影响意思。",
+    "两者都准确传达“不合格、需返工”，差别仅在措辞，无明显优劣。"
+   ],
+   "winner": "tie"
+  },
+  "fr-d1-pdf/s0!C6@zh#1957b1aaa4f8a0f6": {
+   "answers": [
+    "old",
+    "old"
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "reasons": [
+    "「套」是清单单位惯用译法，「整套」多余",
+    "「套」为直接对应单位；译文1多加「整」，原文无此含义"
+   ],
+   "winner": "old"
+  },
+  "fr-d1-pdf/s1!A2@zh#e589c28d93f94abb": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "reasons": [
+    "plaque 在此指载荷板试验，译文2点明试验性质，与列标题“试验”一致",
+    "“Plaque”指载荷板试验，译文1准确，译文2“承载板”不是试验名称。"
+   ],
+   "winner": "new"
+  },
+  "fr-d1-pdf/s1!A3@zh#7b208a242850a986": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "译文2作为试验名称更贴合上下文，译文1括注的“蓄水”含义不确定",
+    "“注水试验”是常用术语，译文2括号内的“蓄水”是并列备选，不够干净。"
+   ],
+   "winner": "new"
+  },
+  "fr-d1-pdf/s1!A4@zh#f5bac922568fbb0f": {
+   "answers": [
+    "new",
+    "tie"
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "reasons": [
+    "écrasement 指压碎破坏，译文2“破坏”体现原意，译文1略去",
+    "两者都可接受，“破坏”贴近“écrasement”但略显冗余，“抗压”更简洁。"
+   ],
+   "winner": "tie"
+  },
+  "fr-d1/s0!B3@zh#3b821146285025cf": {
+   "answers": [
+    "tie",
+    "tie"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "路缘石与边石都是通行说法，指称和准确度相当。",
+    "两者都准确，仅路缘石/边石用词和空格的差别"
+   ],
+   "winner": "tie"
+  },
+  "fr-d1/s0!C2@zh#6fd3ed86504ecbfc": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "ff 即 forfait，「总价包干」更符合工程计价习惯，保留原词也便于核对。",
+    "forfait 译为“总价包干”更准确地体现一揽子固定总价的含义"
+   ],
+   "winner": "new"
+  },
+  "fr-d1/s0!C6@zh#0118d15016e4668d": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "reasons": [
+    "「套」是 ens 作为计量单位的常见译法，「整体」较生硬。",
+    "ens 作门禁系统的计量单位，“套”比直译“整体”更符合造价习惯"
+   ],
+   "winner": "new"
+  },
+  "fr-d1/s0!F3@zh#da2fb49433bba527": {
+   "answers": [
+    "tie",
+    "tie"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "两种译法都能表达 VRD 的专业范围，差别不大。",
+    "VRD 两种译法都准确，语序不同，无实质差别"
+   ],
+   "winner": "tie"
+  },
+  "fr-d1/s1!A2@zh#6ef335a1411684f5": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "reasons": [
+    "该表为承载力试验，Plaque 指平板荷载试验，「板块」不合语境。",
+    "Essai de plaque 指平板荷载试验，译文2“板块”误译了试验含义"
+   ],
+   "winner": "new"
+  },
+  "fr-d1/s1!D4@zh#faaad99cdb805193": {
+   "answers": [
+    "old",
+    "old"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "Conforme standardly 合格; 上下文一致，译文1更准确",
+    "质检语境中“不合格”是标准说法，与“合格”对应更规范。"
+   ],
+   "winner": "old"
+  },
+  "fr-d2/s0!A3@zh#dac9c7f061d498cb": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "“1号变电站”更符合中文习惯，“变电站1”生硬",
+    "“1号变电站”更符合中文习惯，两者都忠实。"
+   ],
+   "winner": "new"
+  },
+  "fr-d2/s0!D7@zh#2e76124ebc06c3ca": {
+   "answers": [
+    "old",
+    "old"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "Débit 在会计中为借方，译文2“流量”错误",
+    "会计语境下 débit 为借方，“账户流量”是误解。"
+   ],
+   "winner": "old"
+  },
+  "fr-d2/s1!A6@zh#ff54a358cf145e73": {
+   "answers": [
+    "old",
+    "old"
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "reasons": [
+    "译文2擅自加入“保修期”，原文是验收后的保留事项，时间阶段不同。",
+    "译文1把验收阶段误译为保修期，译文2更贴近原文，但表达略生硬"
+   ],
+   "winner": "old"
+  },
+  "fr-d2/s1!A8@zh#606672e342d38802": {
+   "answers": [
+    "old",
+    "new"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "两者都可接受；译文1更简洁，译文2的“完工保修期”不常用。",
+    "质量保修期（完工保修期）是法建术语的standard译法，译文2的“完善期”不规范"
+   ],
+   "winner": "tie"
+  },
+  "fr-d2/s1!C5@zh#9738718fbb67d6e7": {
+   "answers": [
+    "tie",
+    "old"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "译文1生硬；译文2补充了原文没有的解释，各有缺陷",
+    "译文1加入原文没有的括注，属于添加内容，译文2忠实。"
+   ],
+   "winner": "tie"
+  },
+  "fr-d2/s1!D2@zh#9d803e1abb726bca": {
+   "answers": [
+    "new",
+    "tie"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "“平面图”完整对应 plan，译文1“平面”表意不全",
+    "两者都从上下文补入“平面”，问题相当，“平面”说法略生硬。"
+   ],
+   "winner": "tie"
+  },
+  "fr-e/p10@zh#9b10b88b5b177e9b": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "“挂锁的主人”明确指代对象，比“其本人”更清楚自然",
+    "“其”明确指代挂锁，译文2“其本人”指代模糊。"
+   ],
+   "winner": "new"
+  },
+  "fr-e/p11@zh#bc762e6eb114ef94": {
+   "answers": [
+    "tie",
+    "new"
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "reasons": [
+    "两者都准确；译文2补出“交接”，但略有增添，译文1更贴近原文",
+    "“d'une équipe à l'autre”指班组交接，译文1“交接”更准确。"
+   ],
+   "winner": "tie"
+  },
+  "fr-e/p12@zh#d90424ca3723b97d": {
+   "answers": [
+    "tie",
+    "tie"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "“待命值班”与“值班待命”均为该领域常见说法，无实质差别",
+    "两种译法均通顺，术语对应合理。"
+   ],
+   "winner": "tie"
+  },
+  "fr-e/p13@zh#7699122f9819f8eb": {
+   "answers": [
+    "new",
+    "tie"
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "reasons": [
+    "doit 表示义务，“须能”比“应能”更贴合规程语气",
+    "“须能”与“应能”均可准确表达 doit pouvoir。"
+   ],
+   "winner": "tie"
+  },
+  "fr-e/p14@zh#9792cf9b20503ced": {
+   "answers": [
+    "tie",
+    "old"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "两译都准确传达了逐级联络顺序，措辞各有小差异",
+    "“先…再”体现顺序，“致电”比“回叫”更贴合原意。"
+   ],
+   "winner": "tie"
+  },
+  "fr-e/p15@zh#99809d1ef2f09140": {
+   "answers": [
+    "tie",
+    "tie"
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "reasons": [
+    "两译都准确通顺，仅措辞略有差异。",
+    "两译均准确通顺，术语差异不影响理解"
+   ],
+   "winner": "tie"
+  },
+  "fr-e/p16@zh#aef4ee3e165165cb": {
+   "answers": [
+    "tie",
+    "tie"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "两译都准确，「内部规章」与「内部规章制度」差别不大。",
+    "“违背”与“违反”均可，规章译法各自统一，质量相当"
+   ],
+   "winner": "tie"
+  },
+  "fr-e/p1@zh#0b343fdddbe35f9c": {
+   "answers": [
+    "tie",
+    "new"
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "reasons": [
+    "两译文都准确，译文1保留法文术语但「注入」略直译，译文2「投加」更符合行业习惯",
+    "「投加」是水处理通用术语，译文2「注入」稍欠规范"
+   ],
+   "winner": "tie"
+  },
+  "fr-e/p2@zh#fbf827b287fe037b": {
+   "answers": [
+    "old",
+    "old"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "「设定值」更符合水厂术语，「应……要求」比「经……要求」更自然",
+    "consigne 译为「设定值」更符合仪表与水处理语境"
+   ],
+   "winner": "old"
+  },
+  "fr-e/p3@zh#8b2970e109716659": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "reasons": [
+    "译文2更贴合原文「作业」的范围，译文1多出「人员进入」且结尾逗号残留",
+    "译文2 句末多出逗号，且「进入室内」略有增译，译文1更干净"
+   ],
+   "winner": "new"
+  },
+  "fr-e/p5@zh#d3b203e9beb62da7": {
+   "answers": [
+    "old",
+    "old"
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "reasons": [
+    "seuil 译为阈值更贴切，排风系统的译法也更准确",
+    "“ventilation d'extraction”译为“排风系统”更贴合原意，“排风机”收窄了范围。"
+   ],
+   "winner": "old"
+  },
+  "fr-e/p6@zh#c77b3880a05dedf5": {
+   "answers": [
+    "old",
+    "old"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "bouchonnées 指气瓶阀帽，译文2「瓶塞」不符合钢瓶实际",
+    "“bouchonnées”译为“封好阀帽”符合气瓶术语，“加上瓶塞”不贴合气瓶实际。"
+   ],
+   "winner": "old"
+  },
+  "fr-e/p7@zh#721a0f0e743a4ce0": {
+   "answers": [
+    "new",
+    "tie"
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "reasons": [
+    "consignation 的标准译名是能量隔离，并附挂牌上锁更完整",
+    "两者都是 consignation 的通行译法，“能量隔离（挂牌上锁）”更完整，但不足以拉开差距。"
+   ],
+   "winner": "tie"
+  },
+  "fr-e/p8@zh#62196bb791f981f9": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "「断开电源」比「断开隔离」更通顺，且与标题译法统一",
+    "“断开隔离”“锁定闭锁”表述累赘生硬，译文1更通顺，且与标题用语一致。"
+   ],
+   "winner": "new"
+  },
+  "fr-e/p9@zh#8cbf28d4f2944dd0": {
+   "answers": [
+    "tie",
+    "tie"
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "reasons": [
+    "两译均准确，主要差异仅在术语选择和语气，无明显优劣",
+    "“chaque”的译法和“须”“均”各有小出入，整体质量相当。"
+   ],
+   "winner": "tie"
+  },
+  "fr-h1/p10@zh#5785bd63f888b3de": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "reasons": [
+    "译文1擅加竣工和整改项，超出原文；译文2忠实",
+    "译文2增加“竣工”“整改项”，原文没有，属于添加内容。"
+   ],
+   "winner": "new"
+  },
+  "fr-h1/p11@zh#082fb31063b2b3ac": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "译文1擅加验收限定语，译文2忠实简洁",
+    "译文2增加“验收”“整改项”，原文没有，译文1忠实。"
+   ],
+   "winner": "new"
+  },
+  "fr-h1/p12@zh#2487644233446fbc": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "reasons": [
+    "notifié 译为送达更规范，总结算单指代清楚",
+    "décompte 指结算文件，“总结算单”更准确；译文2略失文件感。"
+   ],
+   "winner": "new"
+  },
+  "fr-h1/p2@zh#0aac47e20cd320b7": {
+   "answers": [
+    "tie",
+    "new"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "“施工企业”与“承包单位”均可接受，语义基本相当",
+    "“承包单位”是合同术语，与“发包方”“监理方”称谓体系一致；译文2多出“应”"
+   ],
+   "winner": "tie"
+  },
+  "fr-h1/p3@zh#3eaf7877884174bc": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "reasons": [
+    "“拒收”更符合工程验收中拒绝接收材料的专业说法",
+    "“拒收”是材料验收场景的通用说法，比“拒绝”更贴合领域习惯"
+   ],
+   "winner": "new"
+  },
+  "fr-h1/p4@zh#73eddf7012dfaab1": {
+   "answers": [
+    "old",
+    "old"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "保留原术语便于核对，“书面”虽为增译但符合ordre de service含义；“服务指令”生硬",
+    "保留法文术语并补充“书面”，准确说明文件性质；译文1“服务指令”生硬"
+   ],
+   "winner": "old"
+  },
+  "fr-h1/p7@zh#651639e3b8bbc3ae": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "reasons": [
+    "pénalités 译为违约金更符合工程合同语境，罚款不准确",
+    "pénalités 应译为违约金，“罚款”含行政罚义，不贴合合同语境。"
+   ],
+   "winner": "new"
+  },
+  "fr-h1/p8@zh#ed07735714f67bc9": {
+   "answers": [
+    "new",
+    "tie"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "reconnues 译为经认定更符合法律语境，经确认稍欠自然",
+    "“reconnues”译为认定或确认均可，其余内容一致。"
+   ],
+   "winner": "tie"
+  },
+  "fr-r1/p11@zh#c052d555af0de1f6": {
+   "answers": [
+    "old",
+    "old"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "“……”承接上文，表述通顺，且无额外增添内容。",
+    "“完成”与“提交”不符，译文2更准确"
+   ],
+   "winner": "old"
+  },
+  "fr-r1/p13@zh#c9b346daf7c759c2": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "reasons": [
+    "“vannes papillon”译作标准术语“蝶阀”，“sectionnement”译为“截断”更准确。",
+    "“止回阀”与“蝶阀”术语更标准，译文2“蝶形隔离阀”欠规范"
+   ],
+   "winner": "new"
+  },
+  "fr-r1/p15@zh#b23e0dbc6cf6e789": {
+   "answers": [
+    "new",
+    "tie"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "译文1漏译“course”（行程），译文2完整。",
+    "两译文意思一致，均无明显错误"
+   ],
+   "winner": "tie"
+  },
+  "fr-r1/p18@zh#cc12e08e3733eea2": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "reasons": [
+    "译文1加入上文“若一路失效”的内容，译文2忠实准确。",
+    "译文2加入了上文条件并改为“须”，属增译和语气偏差"
+   ],
+   "winner": "new"
+  },
+  "fr-r1/p4@zh#49447b4ec6cf7e02": {
+   "answers": [
+    "old",
+    "old"
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "reasons": [
+    "译文1译出施工缝、凿毛和高压水冲洗；译文2漏译凿毛，且以「并」起头，指代不清。",
+    "译文1漏译“piquage”（凿毛）且主语缺失，译文2完整准确。"
+   ],
+   "winner": "old"
+  },
+  "fr-r1/p8@zh#4042d1fbf1cab93c": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "reasons": [
+    "译文1漏译主语和「防水试验」，译文2译全。",
+    "译文2截断，漏译“essai d'étanchéité”（防水试验）这一核心内容，译文1完整。"
+   ],
+   "winner": "new"
+  },
+  "zh-a1-pptx/p12@en#d061ee29c4d45f01": {
+   "answers": [
+    "tie",
+    "tie"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "两译均准确完整，仅句式繁简不同。",
+    "两译文准确，译文2 用 concrete cover 更规范，译文1 更简洁，差距不大"
+   ],
+   "winner": "tie"
+  },
+  "zh-a1-pptx/p12@fr#18ce5fe6c595f757": {
+   "answers": [
+    "old",
+    "old"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "完整保留原文分句结构，译文2虽简洁但略去了部位描述。",
+    "译文2为完整的规范式表述，译文1的“côté eau”过于口语化，但两者都准确。"
+   ],
+   "winner": "old"
+  },
+  "zh-a1-pptx/p13@en#cb981e9a89f0c3fe": {
+   "answers": [
+    "old",
+    "old"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "lap splice section 术语更贴合“连接区段”的工程用法。",
+    "译文2 保留了面积百分率的含义，译文1 漏掉“面积”"
+   ],
+   "winner": "old"
+  },
+  "zh-a1-pptx/p13@fr#456d5f04d9622378": {
+   "answers": [
+    "tie",
+    "old"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "译文2术语更贴近接头，但 raboutage 不常用；译文1更通用，各有取舍。",
+    "译文2“zone de raccordement”和“armatures raccordées”准确表达接头含义，译文1的“sections de joints”和“raboutage”不当。"
+   ],
+   "winner": "tie"
+  },
+  "zh-a1-pptx/p15@en#f44acee40df5c1a6": {
+   "answers": [
+    "new",
+    "tie"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "before concrete placement 更自然，主语与“它们”指代一致。",
+    "两译文准确，表述各有小瑕疵，质量相当"
+   ],
+   "winner": "tie"
+  },
+  "zh-a1-pptx/p15@fr#7ec1598fd359d42e": {
+   "answers": [
+    "tie",
+    "old"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "两译文指代正确，术语和行文都自然通顺，质量相当。",
+    "译文2用“débarrassées de”更贴切，“Elles”指代清楚，译文1的“Celles-ci”指代较生硬。"
+   ],
+   "winner": "tie"
+  },
+  "zh-a1-pptx/p18@fr#f3e02705959f337e": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "两译都准确，译文2有定冠词，更符合法语语法。",
+    "冠词齐全，符合法语规范表达，译文更自然"
+   ],
+   "winner": "new"
+  },
+  "zh-a1-pptx/p20@en#c2b69b65e0070d16": {
+   "answers": [
+    "tie",
+    "old"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "Curing period 与 Curing time 均准确通顺，差别很小。",
+    "curing period 是混凝土规范中更地道的说法"
+   ],
+   "winner": "tie"
+  },
+  "zh-a1-pptx/p20@fr#4fbaeded64ed099c": {
+   "answers": [
+    "tie",
+    "new"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "两译都准确，前者是规范文件常见的名词短语，后者是完整句，各有合理性。",
+    "保留完整规范句式，忠实于原文的强制性要求"
+   ],
+   "winner": "tie"
+  },
+  "zh-a1-pptx/p21@en#d30b31a7216477bb": {
+   "answers": [
+    "tie",
+    "old"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "两种译法都准确，均符合技术规范的表述。",
+    "shall be treated 更符合规范条文的强制性表述"
+   ],
+   "winner": "tie"
+  },
+  "zh-a1-pptx/p21@fr#e26d2ea59ee66976": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "两译意思一致，译文2句式完整，比“comme suit”更自然。",
+    "完整句式更通顺，译文2省略主语结构略显生硬"
+   ],
+   "winner": "new"
+  },
+  "zh-a1-pptx/p23@en#c5ac4865ac77701b": {
+   "answers": [
+    "old",
+    "new"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "保留了「钢板」之义，设置动词译法也更贴近原文。",
+    "steel waterstop 是止水带的规范术语，译文2的 plate 有偏差"
+   ],
+   "winner": "tie"
+  },
+  "zh-a1-pptx/p23@fr#226a150ef5fcfa31": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "“tôle d'acier”对应“钢板”更准确，译文2是完整句。",
+    "tôle d'acier 更准确对应钢板，译文2 bande 不够贴切"
+   ],
+   "winner": "new"
+  },
+  "zh-a1-pptx/p26@en#65ec6a0b689e307f": {
+   "answers": [
+    "new",
+    "tie"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "机组轴线偏差多指对中，shaft alignment 更符合该领域习惯。",
+    "axis 较直译，shaft alignment 较专业，各有取舍"
+   ],
+   "winner": "tie"
+  },
+  "zh-a1-pptx/p26@fr#eda230157acd56bd": {
+   "answers": [
+    "new",
+    "tie"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "两译都准确，“ne doit pas dépasser”表示限值更地道。",
+    "两译文准确，表达风格差异较小"
+   ],
+   "winner": "tie"
+  },
+  "zh-a1-pptx/p28@en#e0f145fd86713910": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "“其”指起重机轨道，译文2明确主语，指代更准确",
+    "Crane 明确了“其”的指代，表达更清楚，且无增译"
+   ],
+   "winner": "new"
+  },
+  "zh-a1-pptx/p28@fr#504e5878ab3ddd36": {
+   "answers": [
+    "old",
+    "old"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "“Les rails”复数与原文相符；译文2的“Son rail”单数不当。",
+    "译文1 主语 Son 单数，与指「其轨道」的复数不符；译文2 用 Les rails 正确。"
+   ],
+   "winner": "old"
+  },
+  "zh-a1-pptx/p30@en#c98f47d48bc940ab": {
+   "answers": [
+    "old",
+    "new"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "规范文本用 shall 表示要求，译文2用一般现在时，语气偏描述",
+    "原文为陈述句，译文1无多余的 shall，更忠实"
+   ],
+   "winner": "tie"
+  },
+  "zh-a1-pptx/p30@fr#210987ab086d8b03": {
+   "answers": [
+    "tie",
+    "tie"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "两译文准确，“assuré par”与“à la charge de”都自然。",
+    "两译文都准确通顺，「à la charge de」与「assuré par」均可表达「负责」。"
+   ],
+   "winner": "tie"
+  },
+  "zh-a1-pptx/p31@en#7ffd7388ec981705": {
+   "answers": [
+    "old",
+    "old"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "“其余”译为 All other matters 更完整自然，译文2的 Others 较含糊",
+    "Others 作代词略生硬，other matters 更通顺准确"
+   ],
+   "winner": "old"
+  },
+  "zh-a1-pptx/p31@fr#287cc22625a7f202": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "“conformément”更贴合“按…执行”，译文1的“conforme”偏离原意。",
+    "「执行」应译为 est exécuté；译文2 的 est conforme 改变了语义，偏离原文。"
+   ],
+   "winner": "new"
+  },
+  "zh-a1-pptx/p3@en#d5f6d3c2d94809cf": {
+   "answers": [
+    "tie",
+    "old"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "两译都忠实准确，仅在措辞和英文语法细节上各有小差异。",
+    "“each pump”准确对应“其”指代的泵，单数用法与“每根管上各一个”的意思吻合，更地道"
+   ],
+   "winner": "tie"
+  },
+  "zh-a1-pptx/p3@fr#e0fc7c1caa3b9a65": {
+   "answers": [
+    "new",
+    "tie"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "“均”译为 chaque 更忠实，译文1未体现“每根管道都设置”",
+    "两译均忠实，译文1 chaque 对应“均”，译文2 更自然"
+   ],
+   "winner": "tie"
+  },
+  "zh-a1-pptx/p5@en#076ccf7cb72d4a0c": {
+   "answers": [
+    "new",
+    "tie"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "两译都准确；译文2 的 shall…and be 结构更并列统一，更贴合“应能”。",
+    "两译都准确传达了自动启停和远程操作的意思，措辞差异不影响质量"
+   ],
+   "winner": "tie"
+  },
+  "zh-a1-pptx/p5@fr#a4b07a265a0023d7": {
+   "answers": [
+    "old",
+    "old"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "“启停”应为 s'arrêter 的不及物用法，译文2 arrêter 缺少代词，语法有误",
+    "s'arrêter 更符合“自动停机”的自动动作，arrêter 缺宾语"
+   ],
+   "winner": "old"
+  },
+  "zh-a1-pptx/p7@en#22d29c74338cc111": {
+   "answers": [
+    "tie",
+    "old"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "译文1术语更准但漏写“压力表”；译文2点明对象但“seismic”偏离耐震含义，各有瑕疵。",
+    "耐震指抗振动，译文2 shock-resistant 更贴合；译文1 seismic 易误解为抗震"
+   ],
+   "winner": "tie"
+  },
+  "zh-a1-pptx/p7@fr#860f3768d0ba04d5": {
+   "answers": [
+    "old",
+    "old"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "完整句式，主语明确，表达更符合规范语气；译文2过于电报式。",
+    "译文2为完整句，主语“Il”指压力表，衔接更清楚，译文1为名词短语，较生硬。"
+   ],
+   "winner": "old"
+  },
+  "zh-a1-pptx/p9@en#f4e43734b141d434": {
+   "answers": [
+    "new",
+    "tie"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "mutual backup 更地道，表达简洁，意思与原文一致。",
+    "两译文意思相同，均准确通顺，circuit/supply 差异不影响理解"
+   ],
+   "winner": "tie"
+  },
+  "zh-a1-pptx/p9@fr#50f1fbb20373b6c2": {
+   "answers": [
+    "tie",
+    "tie"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "两译文都准确传达互为备用和单回路承载全部负荷的含义。",
+    "两者都忠实准确，“alimentations”与“circuits”对“回”的处理各有道理，无明显差异。"
+   ],
+   "winner": "tie"
+  },
+  "zh-a1-pptx/t0r2c1@en#a9dc23e3d0d47e30": {
+   "answers": [
+    "old",
+    "tie"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "表格中「同上」的常用译法是 Same as above，更贴近工程文件习惯。",
+    "两译均准确表达「同上」，表格用法都常见"
+   ],
+   "winner": "tie"
+  },
+  "zh-a1/p12@en#f4433b4ad9d84b5b": {
+   "answers": [
+    "tie",
+    "tie"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "两译文都准确，译文2补出 concrete 符合术语习惯，但原文未明写，略有增译。",
+    "两译文意思准确完整，句式不同但质量相当。"
+   ],
+   "winner": "tie"
+  },
+  "zh-a1/p12@fr#809e31e432c5837b": {
+   "answers": [
+    "old",
+    "tie"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "les autres zones 比 emplacements 更自然，其余含义相当",
+    "单复数与“其余部位”的译法各有合理之处，差异不大"
+   ],
+   "winner": "tie"
+  },
+  "zh-a1/p13@en#dc83d77f8090e0d7": {
+   "answers": [
+    "tie",
+    "old"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "两译文意思相同，术语与结构基本一致，仅措辞略有差异。",
+    "\"reinforcing bars\"比\"reinforcement\"更符合工程习惯说法，其余基本相当。"
+   ],
+   "winner": "tie"
+  },
+  "zh-a1/p13@fr#9f8ab6f9cb875446": {
+   "answers": [
+    "old",
+    "old"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "zone de recouvrement 和 raboutées 更贴合搭接与接头的专业用语",
+    "“连接区段”指搭接区，recouvrement 是专业术语，比 raccordement 准确"
+   ],
+   "winner": "old"
+  },
+  "zh-a1/p15@en#75dccf7c277d34be": {
+   "answers": [
+    "tie",
+    "new"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "两译文都准确表达了清除油污和浮锈的要求，通顺程度相当。",
+    "\"removed from their surfaces\"更贴合原文\"清除表面\"，表述更准确。"
+   ],
+   "winner": "tie"
+  },
+  "zh-a1/p18@en#81b3c6aa0e32dcc0": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "译文2加了冠词 the，更符合英文完整表达习惯，译文1略显电报式。",
+    "冠词齐全，语法更完整，意思与原文一致。"
+   ],
+   "winner": "new"
+  },
+  "zh-a1/p18@fr#83bef6b71e0ba21b": {
+   "answers": [
+    "old",
+    "old"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "译文1 冠词完整，译文2 省略 le 语法不规范",
+    "译文2 冠词齐全，语法更规范"
+   ],
+   "winner": "old"
+  },
+  "zh-a1/p21@fr#3291a06128902b3e": {
+   "answers": [
+    "tie",
+    "tie"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "两译文都忠实通顺，仅措辞略有差异",
+    "两者都忠实通顺，用词和语气差别不大。"
+   ],
+   "winner": "tie"
+  },
+  "zh-a1/p23@en#ed7f14659b25d132": {
+   "answers": [
+    "old",
+    "new"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "原文“设”是规范性要求，shall be provided 更贴合技术规范语气；steel waterstop 也是通用术语。",
+    "\"is provided\"与原文陈述语气相符，\"shall\"增加了原文没有的强制意味。"
+   ],
+   "winner": "tie"
+  },
+  "zh-a1/p23@fr#f5590a81cfeec707": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "“钢板”译为 tôle d'acier 更准确，池壁用复数更自然",
+    "tôle d'acier 准确对应钢板，译文2漏掉“钢板”一词。"
+   ],
+   "winner": "new"
+  },
+  "zh-a1/p26@en#456b994924c80ce9": {
+   "answers": [
+    "old",
+    "old"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "译文2多加了 alignment，原文只说轴线偏差，译文1更忠实。",
+    "译文2更贴近原文，译文1多出 alignment 一词"
+   ],
+   "winner": "old"
+  },
+  "zh-a1/p26@fr#015c139f28b0f84e": {
+   "answers": [
+    "tie",
+    "tie"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "单复数处理各有道理，术语和数值均一致",
+    "单复数写法不同，但都可接受，无实质错误。"
+   ],
+   "winner": "tie"
+  },
+  "zh-a1/p28@fr#5034e22d2fe2bf4d": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "“contrôle de conformité”是标准说法，表达更地道",
+    "contrôle de conformité 更地道；译文2 conforme 重复且稍生硬。"
+   ],
+   "winner": "new"
+  },
+  "zh-a1/p30@en#ff45741f96dd55ee": {
+   "answers": [
+    "tie",
+    "old"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "两译文都准确通顺，仅情态动词 shall 的用法略有差异。",
+    "译文2的 responsibility 表述更符合原文的陈述语气，译文1的 shall 增加了规范性语气"
+   ],
+   "winner": "tie"
+  },
+  "zh-a1/p30@fr#f426ad664c8a7d3f": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "“La première phase”指代明确，比 Le premier 更清楚",
+    "阴性 phase 与前后者指代一致，译文2的 le premier 指代不明。"
+   ],
+   "winner": "new"
+  },
+  "zh-a1/p31@en#79df8f6ed635df79": {
+   "answers": [
+    "tie",
+    "tie"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "两译文意思一致，都准确表达了其余标准执行的含义。",
+    "两者都忠实准确，All 只是可有可无的强调"
+   ],
+   "winner": "tie"
+  },
+  "zh-a1/p31@fr#c3e99b2f1b4f3b01": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "s'appliquent 更贴合「执行」的适用含义，句式也更自然。",
+    "pour le reste...s'appliquent 是法律文本常用句式，更地道"
+   ],
+   "winner": "new"
+  },
+  "zh-a1/p3@en#fe18c636c09c5e66": {
+   "answers": [
+    "old",
+    "old"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "“hydraulically operated”更符合液控止回阀的工程术语，两译文意思均准确。",
+    "“hydraulically operated”是液控阀的规范译法，T1的“liquid-controlled”不地道。"
+   ],
+   "winner": "old"
+  },
+  "zh-a1/p3@fr#b523d2acbff2bed7": {
+   "answers": [
+    "old",
+    "old"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "译文1用 chacune d'un 对应“均”和单数设备，表意更精确。",
+    "译文2用 chacune 译出原文“均”的分配含义，译文1漏译"
+   ],
+   "winner": "old"
+  },
+  "zh-a1/p5@en#72dcb17338d85a9f": {
+   "answers": [
+    "old",
+    "old"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "“应能”译为 shall be able 对应更准确，译文2的 can 语气偏弱。",
+    "“应能”的情态保留为“shall”，两个动作并列一致，T1的“can”弱化了要求。"
+   ],
+   "winner": "old"
+  },
+  "zh-a1/p5@fr#5813feaaa69ce66a": {
+   "answers": [
+    "old",
+    "old"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "“它”指潜水排污泵（pompe 为阴性），译文1用 Elle 正确，译文2用 Il 性别错误。",
+    "pompe 为阴性，译文2的 Elle 和 commandée 性数配合正确，译文1用 Il 不一致"
+   ],
+   "winner": "old"
+  },
+  "zh-a1/p7@en#084dc3c99aec6b7a": {
+   "answers": [
+    "tie",
+    "new"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "两译文术语与数值表达基本相同，仅冠词处理略有差异。",
+    "T2漏冠词，句子语法不完整；T1表达完整、通顺。"
+   ],
+   "winner": "tie"
+  },
+  "zh-a1/p7@fr#440f8278ced1f8b2": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "法语小数点应用逗号，译文2 写作 1,6 更符合规范",
+    "小数点用法符合法语习惯，其余与原文一致"
+   ],
+   "winner": "new"
+  },
+  "zh-a1/p9@en#9f98a7ffa260020f": {
+   "answers": [
+    "new",
+    "tie"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "“feeder”是电力工程中进线回路的标准说法，比 circuit 更贴切。",
+    "两译文都准确传达互为备用及单回承担全部负荷，各有小优劣。"
+   ],
+   "winner": "tie"
+  },
+  "zh-a1/p9@fr#f3f70d5461fbcdd0": {
+   "answers": [
+    "tie",
+    "old"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "两者都忠实通顺；译文1 回路与电源用词统一，译文2 的 liaisons 略偏",
+    "“回路”译为 circuit 更准确，译文1 的 liaisons 不贴切"
+   ],
+   "winner": "tie"
+  },
+  "zh-a1/t0r2c1@en#b609805d3a85d751": {
+   "answers": [
+    "tie",
+    "tie"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "Ditto 与 Same as above 都是表格中“同上”的常见译法，各有适用场合。",
+    "\"Same as above\"与\"Ditto\"均可用于表格，意思一致。"
+   ],
+   "winner": "tie"
+  },
+  "zh-a2-txt/p12@en#bb40c56545021c17": {
+   "answers": [
+    "tie",
+    "tie"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "两译文都准确表达了供电部门核定、之后整定的顺序，各有小的措辞差异。",
+    "两译文均准确表达“核定后整定”的先后关系，措辞各有小差异。"
+   ],
+   "winner": "tie"
+  },
+  "zh-a2-txt/p12@fr#12f3e7025ccda951": {
+   "answers": [
+    "old",
+    "new"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "réglage 是保护整定的常用术语，与 réglées 前后呼应更自然",
+    "consigne 对应定值更准确，避免与 réglées 重复"
+   ],
+   "winner": "tie"
+  },
+  "zh-a2-txt/p14@en#752b7d187e1c354c": {
+   "answers": [
+    "tie",
+    "tie"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "两译文都准确通顺，「防水密封」与「标志牌」的译法各有小差别，不分高下。",
+    "两译均忠实通顺，标志牌与挂的译法各有可取之处"
+   ],
+   "winner": "tie"
+  },
+  "zh-a2-txt/p14@fr#8e067189710cbf38": {
+   "answers": [
+    "old",
+    "old"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "faire l'objet 更地道，但 plaquette 单数和 signalées 偏离挂标志牌的原意",
+    "译文1 单数 une plaquette 增加原文没有的限定"
+   ],
+   "winner": "old"
+  },
+  "zh-a2-txt/p16@en#a51f3635bc56edd7": {
+   "answers": [
+    "new",
+    "tie"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "「测试合格」译为 after testing is qualified 更贴合原意，且用单数 record 与原文一致。",
+    "两译均准确，测试合格、验收记录表述都无误"
+   ],
+   "winner": "tie"
+  },
+  "zh-a2-txt/p18@fr#d0e4f53609649905": {
+   "answers": [
+    "new",
+    "tie"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "“Le taux de charge”指代更明确，“de préférence”位置更符合法语习惯。",
+    "两译文意思均准确，语序差异仅影响自然度。"
+   ],
+   "winner": "tie"
+  },
+  "zh-a2-txt/p21@en#f389b5a696508c6a": {
+   "answers": [
+    "tie",
+    "old"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "缩缝间距、切缝深度比例的译法都准确，术语和数字一致。",
+    "surface course 是道路工程中面层的标准术语，更地道"
+   ],
+   "winner": "tie"
+  },
+  "zh-a2-txt/p21@fr#5e05e627c7d855e4": {
+   "answers": [
+    "tie",
+    "tie"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "“comporte”与“est pourvue de”都能准确表达“设缩缝”，质量相当。",
+    "“comporte des joints”与“est pourvue de joints”均地道，意思一致。"
+   ],
+   "winner": "tie"
+  },
+  "zh-a2-txt/p23@en#b543c469cd67749f": {
+   "answers": [
+    "tie",
+    "tie"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "counted from 与 calculated from 均准确，养护期起算点表达无差异。",
+    "calculated/counted from 均准确自然，无实质差别"
+   ],
+   "winner": "tie"
+  },
+  "zh-a2-txt/p23@fr#1fc6dcc0816b7e08": {
+   "answers": [
+    "old",
+    "old"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "“养护期”应译为 entretien，译文2改为 garantie，属于术语错译。",
+    "“养护期”应译为 période d'entretien，译文1误作质保期，术语不符。"
+   ],
+   "winner": "old"
+  },
+  "zh-a2-txt/p25@en#beb51f21a66935a8": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "译文2的 this 指向成活率未达标，符合原文；译文1的 seedlings failing to meet this 误指对象。",
+    "保留原句未达到的主语，未把成活率要求改写成逐株苗木"
+   ],
+   "winner": "new"
+  },
+  "zh-a2-txt/p26@en#5d9934cd7929ba36": {
+   "answers": [
+    "tie",
+    "new"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "两译均忠实通顺，\"for details\" 仅是自然补充，意思无差别。",
+    "“for details”更准确对应“详见”，两者都忠实。"
+   ],
+   "winner": "tie"
+  },
+  "zh-a2-txt/p26@fr#a5d8a04bc1d027f6": {
+   "answers": [
+    "new",
+    "tie"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "“cahier des prescriptions techniques”是法国工程合同的规范术语，更地道。",
+    "cahier des prescriptions/spécifications techniques 均可用，“Voir”与“Se reporter à”意思相当。"
+   ],
+   "winner": "tie"
+  },
+  "zh-a2-txt/p27@en#8fb14000579720a4": {
+   "answers": [
+    "old",
+    "old"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "\"未尽事宜\"指合同未涵盖的事项，\"not covered\" 更贴切。",
+    "“Other matters not covered”更贴合“未尽事宜”的含义，1的“outstanding”易歧义。"
+   ],
+   "winner": "old"
+  },
+  "zh-a2-txt/p27@fr#b95b505cfd4e0482": {
+   "answers": [
+    "new",
+    "tie"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "“Toute autre question non réglée”更贴合合同套语，“par voie de consultation”更自然。",
+    "两译文都准确表达“未尽事宜由双方协商”，用词各有可接受之处。"
+   ],
+   "winner": "tie"
+  },
+  "zh-a2-txt/p2@en#6de887c0f9027255": {
+   "answers": [
+    "old",
+    "old"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "译文2将发包人误作监理人Engineer，属于错译。",
+    "“其”指发包人，译文2译为 Employer 与原文一致；译文1误作 Engineer。"
+   ],
+   "winner": "old"
+  },
+  "zh-a2-txt/p2@fr#b412a2d48b25cfc4": {
+   "answers": [
+    "old",
+    "old"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "\"其\"指发包人，译文1译为 maître d'ouvrage 更清楚；译文2 \"celui-ci\" 指代模糊。",
+    "“au maître d'ouvrage”明确“其”指发包人，1的“celui-ci”指代模糊。"
+   ],
+   "winner": "old"
+  },
+  "zh-a2-txt/p4@fr#fc2d992fc4fe1734": {
+   "answers": [
+    "tie",
+    "old"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "两译均准确，\"donner\"与\"émettre\"用于指示都可接受。",
+    "“donner des instructions”是更常见的表达，两者意思相同。"
+   ],
+   "winner": "tie"
+  },
+  "zh-a2-txt/p6@fr#a30e62a9276d2a3f": {
+   "answers": [
+    "old",
+    "old"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "译文2误作 réception définitive（最终验收），改变了起算节点，与原文竣工验收不符。",
+    "竣工验收应译为“réception des travaux”，1的“réception définitive”指最终验收，有误。"
+   ],
+   "winner": "old"
+  },
+  "zh-a2-txt/p8@en#ee818c2c3b3a2202": {
+   "answers": [
+    "tie",
+    "tie"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "两译文意思一致，语法结构都通顺，准确度相当。",
+    "两译文意思一致，仅语序和措辞略有差异，均准确通顺。"
+   ],
+   "winner": "tie"
+  },
+  "zh-a2-txt/p8@fr#d6c1642b4520fdb4": {
+   "answers": [
+    "new",
+    "tie"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "visées à 是法律合同中更规范的固定搭配，意思一致",
+    "两种表述都通顺，指代和含义一致"
+   ],
+   "winner": "tie"
+  },
+  "zh-a2-txt/p9@fr#a0793a1bcdfc8b6b": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "中文为现行规定，用现在时更贴合原意，译文1的将来时稍有偏移",
+    "原文为现在时规范表述，译文1用现在时更贴合"
+   ],
+   "winner": "new"
+  },
+  "zh-a2-txt/t0r1c2@en#b91c986a751c346a": {
+   "answers": [
+    "tie",
+    "new"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "by与on均可表示按实际数量计量，差别不大。",
+    "“measured by actual quantities”是合同计量的常用说法，译文2 “on” 不地道。"
+   ],
+   "winner": "tie"
+  },
+  "zh-a2-txt/t0r1c2@fr#9a257adb7d7e0cd2": {
+   "answers": [
+    "tie",
+    "tie"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "两种写法都符合工程计量习惯，仅大小写和词性略有差异",
+    "两种都是常见的计量说法，含义相同"
+   ],
+   "winner": "tie"
+  },
+  "zh-a2-txt/t0r2c1@en#c0328581f5fa38ef": {
+   "answers": [
+    "old",
+    "old"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "Ditto是表格中“同左”的惯用译法；译文2凭空写成Contractor，属于加入原文没有的内容。",
+    "“同左”应保留指代，Ditto 忠实；译文1 填入 Contractor 属原文没有的内容。"
+   ],
+   "winner": "old"
+  },
+  "zh-a2/p12@en#448383a252e69cfe": {
+   "answers": [
+    "old",
+    "old"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "整定对应 set，定值对应 setting values，译文 1 更准确。",
+    "setting values 对应「定值」，set 对应「整定」，verification 对应「核定」，更贴近原意。"
+   ],
+   "winner": "old"
+  },
+  "zh-a2/p12@fr#64e0fc6cc4ddf1e3": {
+   "answers": [
+    "old",
+    "tie"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "valeurs de réglage 更符合电力保护「整定」的常用术语。",
+    "\"consigne\"与\"réglage\"两种术语均可，整定含义都基本传达"
+   ],
+   "winner": "tie"
+  },
+  "zh-a2/p14@en#e616d0048dbec6bf": {
+   "answers": [
+    "tie",
+    "tie"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "marking tags 与 marker tags 均可接受，差别很小。",
+    "marker tags 与 marking tags 都能准确表达「标志牌」，差别很小。"
+   ],
+   "winner": "tie"
+  },
+  "zh-a2/p14@fr#991bc638dabfa03f": {
+   "answers": [
+    "tie",
+    "tie"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "faire l'objet d'un / recevoir un 与 munies / équipées 含义相当，均通顺。",
+    "两译语义准确，句式和用词均自然，无明显差异"
+   ],
+   "winner": "tie"
+  },
+  "zh-a2/p16@en#30280d4e89599fc2": {
+   "answers": [
+    "new",
+    "tie"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "“合格”的工程惯用译法是 qualified，比 passed 更贴切。",
+    "译文2 的 passed 更地道，译文1 的 a 更符合泛指语境，各有优劣。"
+   ],
+   "winner": "tie"
+  },
+  "zh-a2/p16@fr#29f0524951de4bed": {
+   "answers": [
+    "new",
+    "tie"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "「travaux dissimulés」是隐蔽工程的常用译法，术语更统一。",
+    "\"dissimulés\"与\"masqué\"/\"recouverts\"均可接受，各有侧重"
+   ],
+   "winner": "tie"
+  },
+  "zh-a2/p18@fr#15a236d3d2036526": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "“其”指两台变压器，复数“leur”更准确，译文1用单数“son”指代不清。",
+    "其指两台变压器，用复数 leur 更贴切，Son 指向模糊。"
+   ],
+   "winner": "new"
+  },
+  "zh-a2/p21@en#a2ed7a7b35464e7d": {
+   "answers": [
+    "tie",
+    "tie"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "两译文都准确传达切缝深度与间距，用词和结构相当。",
+    "两译文意思准确一致，仅句式不同，无实质差异"
+   ],
+   "winner": "tie"
+  },
+  "zh-a2/p21@fr#feae6ec85d423bbe": {
+   "answers": [
+    "tie",
+    "old"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "两译文意思和术语都准确，仅“est égale au”与“correspond au”措辞略有差异。",
+    "“est égale au quart”比“correspond au quart”更准确地对应“为”。"
+   ],
+   "winner": "tie"
+  },
+  "zh-a2/p25@fr#204f47d3e72ade79": {
+   "answers": [
+    "tie",
+    "new"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "译文2明确指成活率更清楚，译文1更贴合“承包人”定义用法，各有小优。",
+    "Si ce taux n'est pas atteint 明确指向成活率，比 non-atteinte 更自然。"
+   ],
+   "winner": "tie"
+  },
+  "zh-a2/p26@fr#f9b11151d6be39aa": {
+   "answers": [
+    "old",
+    "old"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "章节引用在正文中一般用定冠词“le chapitre”，译文1更自然规范。",
+    "Voir le chapitre 7 冠词齐全，更符合法语交叉引用的习惯。"
+   ],
+   "winner": "old"
+  },
+  "zh-a2/p27@en#bec6785965b9117d": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "“未尽事宜”宜译为 not covered herein，译文2更符合合同用语。",
+    "「未尽事宜」应译为 not covered，译文2的 unresolved 含义偏离"
+   ],
+   "winner": "new"
+  },
+  "zh-a2/p27@fr#9b997addedc17ea7": {
+   "answers": [
+    "tie",
+    "tie"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "“régler”与“résoudre”在此语境下都通顺准确，差别很小。",
+    "résolues 与 réglées 均可，意思和用语习惯都相当。"
+   ],
+   "winner": "tie"
+  },
+  "zh-a2/p2@en#444ff04ae883445f": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "works 与合同惯用的 Commencement of the Works 一致，更符合合同文体。",
+    "works 对应合同术语 the Works，更符合工程合同习惯"
+   ],
+   "winner": "new"
+  },
+  "zh-a2/p2@fr#60ac11589dda230d": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "“其”指发包人，译文1误作监理人；且“开工前”应为 précédant，译文1译为 suivant 有误。",
+    "译文2错将时间写成开工后7天并添加监理人，译文1时间与原文一致"
+   ],
+   "winner": "new"
+  },
+  "zh-a2/p4@fr#4e4fcc152f2cea80": {
+   "answers": [
+    "tie",
+    "tie"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "“它的”指监理人，两译文均正确，emettre 与 donner 皆可。",
+    "两译文均准确，give/issue 均可用于指示"
+   ],
+   "winner": "tie"
+  },
+  "zh-a2/p6@en#27df06adbb8a6556": {
+   "answers": [
+    "old",
+    "tie"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "译文2 shall 与 is 并列，时态语气不统一，译文1 更一致。",
+    "两者都准确；译文1 shall be 与 is 混用略别扭，译文2 时态统一但语气较弱"
+   ],
+   "winner": "tie"
+  },
+  "zh-a2/p6@fr#5b39b2fc89b14c82": {
+   "answers": [
+    "tie",
+    "tie"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "两译文均准确，délai 与 période 及 est/dure 差别不大。",
+    "两译文意思准确，用词和句式差异不影响质量"
+   ],
+   "winner": "tie"
+  },
+  "zh-a2/p8@en#94f603e3633691ae": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "Instructions 复数更贴合原文泛指，consent 也表达到位。",
+    "consent 更贴合原文“同意”，译文2 的 approval 偏离原意"
+   ],
+   "winner": "new"
+  },
+  "zh-a2/p8@fr#fb65ec96a686b984": {
+   "answers": [
+    "new",
+    "tie"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "sont soumises à l'approbation 是更地道的合同用语，两者意思一致。",
+    "两译均准确通顺，\"须经同意\"的译法都得当"
+   ],
+   "winner": "tie"
+  },
+  "zh-a2/p9@en#717f82914734d32e": {
+   "answers": [
+    "old",
+    "tie"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "“计价”对应 priced，比 charged separately 更贴近原文。",
+    "两译均忠实准确，charged separately 与 separately priced 都通顺。"
+   ],
+   "winner": "tie"
+  },
+  "zh-a2/t0r1c2@en#2c73ce1500184316": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "by actual quantities 是计量条款的常用表达，译文1 的 quantity 用法不地道。",
+    "measured by actual quantities 是固定搭配，译文2 介词和单复数均有误"
+   ],
+   "winner": "new"
+  },
+  "zh-a2/t0r1c2@fr#9c15eb664e3e8079": {
+   "answers": [
+    "tie",
+    "new"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "「Métré au réel」与「Mesurage au réel」均可接受，术语差异很小。",
+    "\"Mesurage\"作名词更贴合计量方式，\"métré\"用法较别扭"
+   ],
+   "winner": "tie"
+  },
+  "zh-a2/t0r2c1@en#cd92a94571a8014c": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "Ditto 是表格中的惯用省略标记，不指明方向；Same as above 的 above 与原文的“左”不符。",
+    "Ditto 是表格中「同上/同左」的惯用标记，Same as above 易被理解为上方单元格。"
+   ],
+   "winner": "new"
+  },
+  "zh-d1-dxf/s0!D4@en#b947f73486378ceb": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "always on 更常见于状态列，表达更直接",
+    "always on 是英文常用说法，Steady-on 较生僻"
+   ],
+   "winner": "new"
+  },
+  "zh-d1-dxf/s0!D4@fr#9198a5c67a9b3e58": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "Permanent 单用易被误解，Allumé en permanence 明确表示常亮",
+    "Allumé en permanence 表意完整清楚，Permanent 作状态标签易含糊"
+   ],
+   "winner": "new"
+  },
+  "zh-d1-dxf/s0!D6@fr#0a36bdc650f46f15": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "NO 是英文缩写，法文语境中全称更清楚",
+    "与列内全称表述一致，NO 为缩写，单独使用不够直观"
+   ],
+   "winner": "new"
+  },
+  "zh-d1-dxf/s0!D7@fr#d380589bb0fafa51": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "NF 对不熟悉缩写的读者不够清楚，全称更易懂",
+    "与列内全称表述一致，NF 为缩写，单独使用不够直观"
+   ],
+   "winner": "new"
+  },
+  "zh-d1-pdf/s0!C5@en#fff5fd0f1e349718": {
+   "answers": [
+    "tie",
+    "new"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "两者都准确，均为常用的暗装译法。",
+    "译文1完整表达“暗装”，译文2过于简略，不够清楚"
+   ],
+   "winner": "tie"
+  },
+  "zh-d1-pdf/s0!D2@en#194a291f6bc5a498": {
+   "answers": [
+    "new",
+    "old"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "“Two Duty One Standby”忠实简洁；译文1 括号内容与前面重复，属于多余解释。",
+    "“Duty-standby”是通用表达，括号补充数量清楚，比生硬直译的“Two Duty One Standby”自然。"
+   ],
+   "winner": "tie"
+  },
+  "zh-d1-pdf/s0!D5@en#85bcfc8c6ee536a5": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "带电对应设备状态用 Energized，Live 多指带电导体，不够贴切。",
+    "Energized 是设备带电的标准说法，Live 含义模糊"
+   ],
+   "winner": "new"
+  },
+  "zh-d1-pdf/s0!D6@en#68b753c44f17f5fe": {
+   "answers": [
+    "tie",
+    "new"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "NO 与 Normally Open (NO) 都是阀门清单中的标准写法，各有其用。",
+    "译文1给出全称和缩写，译文2只有缩写，不够清楚"
+   ],
+   "winner": "tie"
+  },
+  "zh-d1-pdf/s0!D6@fr#161223c17ba839fc": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "阀门常开应为 NO，「Contact」指触点，易误解",
+    "NO 为标准简称，符合阀门状态表述；译文2多出 Contact，与原文不符"
+   ],
+   "winner": "new"
+  },
+  "zh-d1-pdf/s0!D7@en#2360bf5189f08fa5": {
+   "answers": [
+    "tie",
+    "new"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "NC 与 Normally Closed (NC) 同上，两者都准确规范。",
+    "译文1给出全称和缩写，译文2只有缩写，不够清楚"
+   ],
+   "winner": "tie"
+  },
+  "zh-d1-pdf/s0!D7@fr#a9a5fa40c3e8f65f": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "止回阀常闭应为 NF，「Contact」指触点，易误解",
+    "NF 为标准简称，符合止回阀状态表述；译文2多出 Contact，与原文不符"
+   ],
+   "winner": "new"
+  },
+  "zh-d1-pdf/s0!I3@en#cbe438a8e975799a": {
+   "answers": [
+    "old",
+    "old"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "结合“合”的上下文，“分”应为断开状态，译为 open 正确；译文2 的 branch 错误。",
+    "与“合”相对应，“分”指断路器分闸状态，应为open；“branch”是错译。"
+   ],
+   "winner": "old"
+  },
+  "zh-d1-pdf/s0!I3@fr#3d0afb4cbafb942b": {
+   "answers": [
+    "tie",
+    "tie"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "两者都未准确译出「分」（应为 ouvert），译法均错",
+    "两者都未准确表达「分」（断开）状态，「départ」与「Dérivation」均不贴切"
+   ],
+   "winner": "tie"
+  },
+  "zh-d1-pdf/s1!D5@en#c395a927824ddcc6": {
+   "answers": [
+    "old",
+    "tie"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "不合格宜译为 Unqualified，与检测报告中合格/不合格的对应更一致。",
+    "两种译法都常见，且都忠实表达不合格结论"
+   ],
+   "winner": "tie"
+  },
+  "zh-d1-pdf/s1!D5@fr#6d01cd8dd1e3e00a": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "reprise nécessaire 更贴合「需返修」，表述也更自然",
+    "reprise nécessaire 忠实对应「需返修」，译文2的 à reprendre 偏重重做"
+   ],
+   "winner": "new"
+  },
+  "zh-d1/s0!C4@en#1ec3903938da56df": {
+   "answers": [
+    "tie",
+    "new"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "两种写法都可作表格术语，仅大小写和连字符不同。",
+    "Surface-mounted是规范的连字符复合形容词写法"
+   ],
+   "winner": "tie"
+  },
+  "zh-d1/s0!C5@en#7b3281d36a358c99": {
+   "answers": [
+    "old",
+    "new"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "单独 Concealed 语义不完整，Concealed Installation 与 Surface Mounted 更一致。",
+    "Concealed简洁准确，与明装的术语形式对应"
+   ],
+   "winner": "tie"
+  },
+  "zh-d1/s0!D5@en#85bcfc8c6ee536a5": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "带电作为设备状态应译为 Energized，Live 口语化且易产生歧义。",
+    "Energized更符合设备通电状态的术语，Live易被理解为带电导体"
+   ],
+   "winner": "new"
+  },
+  "zh-d1/s0!D6@en#292da3a00db6cfb0": {
+   "answers": [
+    "old",
+    "new"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "NO 为设备清单常用缩写，并附全称，表达准确规范",
+    "全称清晰自然，2的缩写加括注略显冗余"
+   ],
+   "winner": "tie"
+  },
+  "zh-d1/s0!D7@en#52fbbc573f088353": {
+   "answers": [
+    "old",
+    "new"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "NC 为设备清单常用缩写，并附全称，表达准确规范",
+    "全称清晰自然，2的缩写加括注略显冗余"
+   ],
+   "winner": "tie"
+  },
+  "zh-d1/s1!D5@en#9430e852898d2222": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "Non-conforming 对应“不合格”的质量术语，Non-compliant 偏向“不符合要求”",
+    "non-conforming 是质量检验标准用语，与满足要求相呼应"
+   ],
+   "winner": "new"
+  },
+  "zh-d2/s0!C3@en#493ecf0a0a0ddc28": {
+   "answers": [
+    "old",
+    "old"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "Up 指开关位置，Upper 表示上部，不符合开关位置语境",
+    "开关位置应为 Up，Upper 指上部而非开关状态"
+   ],
+   "winner": "old"
+  },
+  "zh-d2/s0!C3@fr#c7e9bf8278ae1173": {
+   "answers": [
+    "old",
+    "old"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "开关“上”位用 Position haute 更贴切，Supérieur 不符合开关位置的说法",
+    "“Position haute”比“Supérieur”更贴合开关档位含义，“上”作开关位置更自然。"
+   ],
+   "winner": "old"
+  },
+  "zh-d2/s0!C6@en#3721e2efcf0c05cc": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "开关位置“停”对应标准英文 Stop，Hold 不常用于此语境。",
+    "开关位置用 Stop 是泵控开关的常用标识，Hold 不符合习惯。"
+   ],
+   "winner": "new"
+  },
+  "zh-d2/s0!C6@fr#46ed5da66440fdc9": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "“停”对应开关的 Arrêt，Suspension 含义不符",
+    "“停”对应开关的停止/断开位，“Arrêt”是标准说法，“Suspension”错误。"
+   ],
+   "winner": "new"
+  },
+  "zh-d2/s0!E10@en#4027c9ce76211032": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "“Removed from site”准确表达退场，Withdrawn 易被理解为撤回或下架。",
+    "退场指离开工地，Removed from site 准确，Withdrawn 有歧义。"
+   ],
+   "winner": "new"
+  },
+  "zh-d2/s0!E10@fr#0d333a04da4fc8ab": {
+   "answers": [
+    "tie",
+    "tie"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "两种写法都通顺，含义一致",
+    "两者都准确通顺，仅冠词有无的细微差别，无实质优劣。"
+   ],
+   "winner": "tie"
+  },
+  "zh-d2/s0!E9@en#52a4ce4d9ac594db": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "“Pending inspection”更符合进场状态的标签用法，更自然。",
+    "进场状态宜用 Pending inspection 这类状态标签，To be inspected 偏句子。"
+   ],
+   "winner": "new"
+  },
+  "zh-d2/s0!F5@en#c858f865640af104": {
+   "answers": [
+    "old",
+    "old"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "Fair 是“中等”的常用评级说法，Medium 不作等级用语",
+    "等级评定中“中等”通常译为 Fair，Medium 不符合习惯"
+   ],
+   "winner": "old"
+  },
+  "zh-d2/s1!C4@fr#3f7a021d6bbecf51": {
+   "answers": [
+    "old",
+    "old"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "原文只有“零”，Neutre (N) 多出了上下文中的符号",
+    "“(N)”是从上下文列中带入的内容，原文只有“零”，属于加入原文没有的内容。"
+   ],
+   "winner": "old"
+  },
+  "zh-d2/s1!D2@en#e8c4b3c510261b11": {
+   "answers": [
+    "tie",
+    "tie"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "两者都可用，仅拼写和括号格式不同，无实质差异。",
+    "含义相同，仅拼写变体不同，括号写法略显累赘。"
+   ],
+   "winner": "tie"
+  },
+  "zh-d2/s2!A8@fr#cad134c3d77fb60e": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "建筑术语蜂窝应为 nids de cailloux，Nids d'abeilles 直译不规范",
+    "“Nids de cailloux”是法语建筑中“蜂窝”的通用说法，“Nids d'abeilles”属直译。"
+   ],
+   "winner": "new"
+  },
+  "zh-d2/s2!D1@en#fa63d889ef569a43": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "水厂构筑物池壁宜译 Tank Wall，Pool Wall 易被理解为游泳池。",
+    "水厂构筑物的池壁多译为 Tank wall，Pool wall 易联想到游泳池。"
+   ],
+   "winner": "new"
+  },
+  "zh-e/p0@en#a990c403117341c5": {
+   "answers": [
+    "tie",
+    "tie"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "两种标题写法都通顺，仅冒号有无差异，不影响理解。",
+    "两者仅标点略有差异，术语和含义一致"
+   ],
+   "winner": "tie"
+  },
+  "zh-e/p10@en#e2a2374adef98122": {
+   "answers": [
+    "tie",
+    "tie"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "'receiving/incoming'、'checking/verifying' 均准确自然，差异很小",
+    "“receiving/incoming”与“verifying/checking”均准确，无实质差异。"
+   ],
+   "winner": "tie"
+  },
+  "zh-e/p11@en#c48caecc0ed4f0e8": {
+   "answers": [
+    "new",
+    "tie"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "'no signature shall be added' 比 'supplemented with signatures' 更清晰通顺",
+    "两者都准确表达了“离开后不得补签”，“outgoing”与“handing-over”各有合理性。"
+   ],
+   "winner": "tie"
+  },
+  "zh-e/p11@fr#d62e6b7d28ad177d": {
+   "answers": [
+    "old",
+    "old"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "译文1贴合「补签」含义，译文2多出「compléter」",
+    "\"sans jamais signer après coup\"准确表达“不得补签”，且与前文句子衔接自然。"
+   ],
+   "winner": "old"
+  },
+  "zh-e/p12@en#17091119564a06d1": {
+   "answers": [
+    "old",
+    "tie"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "'is to be arranged' 忠实于'是否安排'，'should' 多出建议语气",
+    "两译文都忠实通顺，“is to be arranged”与“should be arranged”只是语气差异。"
+   ],
+   "winner": "tie"
+  },
+  "zh-e/p12@fr#c8af596aa2a63544": {
+   "answers": [
+    "tie",
+    "old"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "两译基本等同，忠实通顺",
+    "\"se répète\"更好地体现“连续出现”；部门名称的冠词用法更规范。"
+   ],
+   "winner": "tie"
+  },
+  "zh-e/p14@en#a826d1d6b6d110da": {
+   "answers": [
+    "old",
+    "old"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "'once every two hours' 与原文'每两小时巡检一次'对应更准确",
+    "“on the outdoor dosing pipelines”指代更清楚，“once every two hours”对应原文“一次”。"
+   ],
+   "winner": "old"
+  },
+  "zh-e/p14@fr#2ea6c164b4b5044f": {
+   "answers": [
+    "new",
+    "tie"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "「mettre en service」比「sous traçage」更贴合「开启」",
+    "两译都准确完整，仅措辞略有差异，\"mettre sous traçage\"稍地道但不足以定优劣。"
+   ],
+   "winner": "tie"
+  },
+  "zh-e/p15@en#438bd190d3f7b9cb": {
+   "answers": [
+    "tie",
+    "tie"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "两者意思一致，half-open 与 half open 写法差异不影响理解",
+    "两译文意思、术语和语气一致，仅连字符写法不同"
+   ],
+   "winner": "tie"
+  },
+  "zh-e/p15@fr#a00259153da141c9": {
+   "answers": [
+    "tie",
+    "new"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "两译基本等同，忠实通顺",
+    "并列结构有连词\"et\"，语法更完整；两译意思都准确。"
+   ],
+   "winner": "tie"
+  },
+  "zh-e/p16@en#78d5ac5c7adec11a": {
+   "answers": [
+    "new",
+    "tie"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "译文2 的 vent air 准确；译文1 的 vent the system with water 易误解为用水排气",
+    "两译文都准确表达了充水排气和确认无渗漏后投用的顺序"
+   ],
+   "winner": "tie"
+  },
+  "zh-e/p16@fr#211303f38817878e": {
+   "answers": [
+    "tie",
+    "tie"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "两译文都准确通顺，仅措辞略有差异",
+    "两译文都准确通顺，仅措辞风格不同，无实质差异"
+   ],
+   "winner": "tie"
+  },
+  "zh-e/p17@en#13e0fde1fb8abaf2": {
+   "answers": [
+    "old",
+    "tie"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "operating regulations 更符合运行规定的常用说法，句式也更连贯",
+    "两译文都忠实完整，仅措辞和标点略有差异"
+   ],
+   "winner": "tie"
+  },
+  "zh-e/p17@fr#d7e487efacc59522": {
+   "answers": [
+    "tie",
+    "new"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "两译文都准确，「厂部」与「直接/规定」译法各有可取",
+    "厂部译为 direction de l'usine 更贴合原文，译文2 省略了「direction」"
+   ],
+   "winner": "tie"
+  },
+  "zh-e/p1@en#dbfe03104c8054dc": {
+   "answers": [
+    "old",
+    "old"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "译文2把“配水井”误译为“distribution water well”，且拼写与术语习惯不如译文1。",
+    "“distribution well”更简洁准确，“distribution water well”略显累赘"
+   ],
+   "winner": "old"
+  },
+  "zh-e/p1@fr#163dcba3f0590608": {
+   "answers": [
+    "old",
+    "tie"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "PAC 及 puits de distribution 是该领域的标准术语，译文2 的 répartition 不够地道",
+    "两译文术语均可接受，各有小差异，整体质量相当"
+   ],
+   "winner": "tie"
+  },
+  "zh-e/p2@en#846725830fa7e69e": {
+   "answers": [
+    "old",
+    "new"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "译文2“15 mg/L is dosed”结构生硬，译文1表达更自然，二者信息一致。",
+    "译文2“it”指代模糊，译文1直接表述投加量，更清楚"
+   ],
+   "winner": "tie"
+  },
+  "zh-e/p2@fr#a84c60f32663d95a": {
+   "answers": [
+    "old",
+    "old"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "il est déterminé 的主语模糊，译文1 明确写出 détermine la dose，更清晰",
+    "主语明确，「lorsqu'elle dépasse」比「il est déterminé」指代更清楚"
+   ],
+   "winner": "old"
+  },
+  "zh-e/p3@en#fa59400864b05715": {
+   "answers": [
+    "tie",
+    "tie"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "两译文准确通顺，基本等同",
+    "两译文均准确通顺，仅逗号和分词结构差异，无实质区别。"
+   ],
+   "winner": "tie"
+  },
+  "zh-e/p3@fr#deac95b59445875f": {
+   "answers": [
+    "tie",
+    "old"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "两译文都准确通顺，仅名词单复数和用词略有差异",
+    "原文为一个溶药池，译文2用单数 cuve，与“两格”一致；译文1用复数 bacs，易误解为多个池。"
+   ],
+   "winner": "tie"
+  },
+  "zh-e/p4@en#e1d8e68c5fb92089": {
+   "answers": [
+    "tie",
+    "tie"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "两译文准确，表达同样自然",
+    "两者都准确表达“任何时候都不得同时排空两格”，措辞各有优劣。"
+   ],
+   "winner": "tie"
+  },
+  "zh-e/p4@fr#7f94ddd7e8f133df": {
+   "answers": [
+    "old",
+    "tie"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "à tout moment 表达「任何时候都不」更自然，2 的 à aucun moment 略生硬",
+    "两译文都准确表达了不得同时排空两格的意思，措辞差别不大。"
+   ],
+   "winner": "tie"
+  },
+  "zh-e/p5@en#d96cb458618c1a60": {
+   "answers": [
+    "tie",
+    "tie"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "两译文准确，祈使句与情态动词各有合理性",
+    "“应先停泵”的两种译法均准确，祈使句与被动语态都符合手册习惯。"
+   ],
+   "winner": "tie"
+  },
+  "zh-e/p5@fr#e3b26a7e0ca177fd": {
+   "answers": [
+    "tie",
+    "new"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "两译文准确，仅个别措辞差异，无实质影响",
+    "“调节”对应 régler，译文1更贴近原文；译文2的 modifier 略偏离。"
+   ],
+   "winner": "tie"
+  },
+  "zh-e/p6@en#1a1a9138d0a36d8a": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "译文2更简洁自然，意思同样准确",
+    "译文2“the dosing must not be forced”生硬，译文1更简洁准确地表达“不得强行投加”。"
+   ],
+   "winner": "new"
+  },
+  "zh-e/p6@fr#015c4c04f9e6b030": {
+   "answers": [
+    "old",
+    "old"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "soupape 比 clapet 更贴近背压阀，术语更准确",
+    "“背压阀”用 soupape de contre-pression 更规范；译文1 clapet 术语不够常见。"
+   ],
+   "winner": "old"
+  },
+  "zh-e/p7@en#6a47183bb443ee81": {
+   "answers": [
+    "tie",
+    "old"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "两译文准确，用词差异不影响理解",
+    "“药剂”译为 chemical 更符合水处理领域习惯，译文1的 agent 略生硬。"
+   ],
+   "winner": "tie"
+  },
+  "zh-e/p8@fr#09f107e0ee7d29f8": {
+   "answers": [
+    "tie",
+    "old"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "标题译法都规范，冒号有无不影响理解",
+    "译文2章节标题冒号符合法语排版习惯，其余两者基本相同。"
+   ],
+   "winner": "tie"
+  },
+  "zh-e/p9@en#0f1b10d295d42719": {
+   "answers": [
+    "new",
+    "tie"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "复数列举更自然，'any abnormal conditions that occurred' 表述更准确",
+    "两译文准确完整，术语和句式都自然，差别很小。"
+   ],
+   "winner": "tie"
+  },
+  "zh-e/p9@fr#b8418beed8b16d62": {
+   "answers": [
+    "tie",
+    "old"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "两译都准确，译文2「reactif」更贴术语，译文1「résultat」更贴「结果」",
+    "\"avant la fin de son poste\"更自然；\"résultat du traitement\"更准确对应“处理结果”。"
+   ],
+   "winner": "tie"
+  },
+  "zh-h1/p11@en#26d7bc8792f0c018": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "主语与谓语数一致，The former operate 更正确，表达更地道",
+    "译文2 operates 与复数主语 the former 不一致，且 two duty 不地道"
+   ],
+   "winner": "new"
+  },
+  "zh-h1/p11@fr#fa471ed7b05cc741": {
+   "answers": [
+    "new",
+    "old"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "译文1 'en un en service' 不通顺，译文2 'en régime' 更地道",
+    "鼓风机对应 soufflante 为阴性，译文2阴阳性一致；译文1 premiers 有性数误用"
+   ],
+   "winner": "tie"
+  },
+  "zh-h1/p13@en#6dfb974fc8072068": {
+   "answers": [
+    "new",
+    "tie"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "their 明确指代出水阀，更贴合原文；其余相当",
+    "两译文意思一致，仅 the/their 等细微差别"
+   ],
+   "winner": "tie"
+  },
+  "zh-h1/p13@fr#6fa1d86c1d4f82ae": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "hystérésis 为阴性，译文2 'supérieure' 性数配合正确，译文1 误用阳性",
+    "hystérésis 为阴性，译文1 une hystérésis 性数正确，译文2 un hystérésis 有误"
+   ],
+   "winner": "new"
+  },
+  "zh-h1/p15@en#9ac56ad2257bb6ac": {
+   "answers": [
+    "tie",
+    "new"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "译1 补入 filter media 属上下文内容；译2 silt 与含泥量术语不够贴切，各有瑕疵",
+    "译文2添加了原文没有的 filter media，且 mud content 不如 silt content 规范"
+   ],
+   "winner": "tie"
+  },
+  "zh-h1/p15@fr#14b4f87060320179": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "“boues”易被理解为淤泥，“limon”更贴合含泥量；但“chaque lot”属于增译",
+    "“limon”对应含泥量更准确，译文2“boues”易误解为污泥"
+   ],
+   "winner": "new"
+  },
+  "zh-h1/p18@fr#153f8b68b4ea9fd2": {
+   "answers": [
+    "new",
+    "old"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "“chaque pompe”语义清楚，译文1“La sortie de toutes les pompes”单数搭配别扭",
+    "“toutes”对应“所有”，“pression de consigne”更符合设定值说法"
+   ],
+   "winner": "tie"
+  },
+  "zh-h1/p2@en#163617ebb3a16338": {
+   "answers": [
+    "old",
+    "new"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "「Its」与原文单个搅拌机的泛指语境更贴合，「Their」略偏离",
+    "“其”指多台搅拌机，译文1用复数 Their 指代正确；译文2 Its 误指单数。"
+   ],
+   "winner": "tie"
+  },
+  "zh-h1/p2@fr#04b254106cac132a": {
+   "answers": [
+    "old",
+    "new"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "译2 的 doivent être à engrenages 不地道，译1 更自然准确",
+    "原文“其”指六台搅拌机，译文1用复数 Leurs 正确，译文2用单数 Leur 不一致"
+   ],
+   "winner": "tie"
+  },
+  "zh-h1/p4@fr#ba8a2b6f39ea4bf3": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "主语明确为驱动装置，表达更自然，忠实度相当",
+    "两译文意思一致，译文1句式更贴近原文，表达更自然"
+   ],
+   "winner": "new"
+  },
+  "zh-h1/p6@fr#080a350ed344ce6c": {
+   "answers": [
+    "tie",
+    "new"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "réglés 与 fixés 均可表达「设定」，质量相当",
+    "「设定」可修改，réglés 比 fixés 更贴合可在中控室修改的语境"
+   ],
+   "winner": "tie"
+  },
+  "zh-h1/p9@en#4a4f38f5fe29e9d9": {
+   "answers": [
+    "tie",
+    "old"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "两译均准确，仅 its 与 the 指代差异，影响很小",
+    "译文2保留了“其”的指代，译文1漏掉了该指代"
+   ],
+   "winner": "tie"
+  },
+  "zh-h1/p9@fr#0c7b4d7081e5eb8e": {
+   "answers": [
+    "tie",
+    "old"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "cote d'arasement 与 cotes altimétriques 各有合理性，难分高下",
+    "cote d'arasement 是堰顶标高的专业说法，译文2更符合领域习惯"
+   ],
+   "winner": "tie"
+  },
+  "zh-l1/p114@fr#cbb7473f7c8a6bba": {
+   "answers": [
+    "tie",
+    "tie"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "「lot d'inspection」与「lot de contrôle」都可用，术语差异不大",
+    "“检验批”两种译法均可接受，无准确性差异。"
+   ],
+   "winner": "tie"
+  },
+  "zh-l1/p115@en#342a8c1096567d68": {
+   "answers": [
+    "old",
+    "new"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "出厂水保留 leaving the plant 限定，更忠实；译文2 省去了出厂的含义。",
+    "\"出厂水\"的标准译法是 finished water，译文2 的增译略显冗余"
+   ],
+   "winner": "tie"
+  },
+  "zh-l1/p116@fr#50dd3001d4713b05": {
+   "answers": [
+    "tie",
+    "tie"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "两种表述都符合法语工程验收用法，无明显准确性差异",
+    "两译文均准确通顺，仅“des travaux d'”有无的差别，不影响理解。"
+   ],
+   "winner": "tie"
+  },
+  "zh-l1/p11@en#033bddbfa47bb508": {
+   "answers": [
+    "old",
+    "old"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "验槽译为 foundation inspection 准确；译文2 误作 subgrade（路基），术语错误。",
+    "\"验槽\"译为 foundation inspection and acceptance 更准确；subgrade 指路基，不适用于基坑"
+   ],
+   "winner": "old"
+  },
+  "zh-l1/p11@fr#5ce40b78eb97055c": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "“bureau d'études géotechniques”是勘察单位的标准译法，译文更地道",
+    "bureaux d'études 更符合法语工程习惯，译法更地道"
+   ],
+   "winner": "new"
+  },
+  "zh-l1/p27@fr#e640bcba5cdb18c2": {
+   "answers": [
+    "new",
+    "tie"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "“épissures”是钢筋接头的规范译法，“raccords”易与机械连接件混淆",
+    "épissures 与 raccords 均可用于钢筋接头，各有道理"
+   ],
+   "winner": "tie"
+  },
+  "zh-l1/p42@fr#a61e14224988f450": {
+   "answers": [
+    "old",
+    "new"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "译文1保留了原文“施工”一词，译文2漏译",
+    "En période hivernale 比直译的 construction en hiver 更符合法语习惯"
+   ],
+   "winner": "tie"
+  },
+  "zh-l1/p49@en#0d75807a1d50e4b1": {
+   "answers": [
+    "tie",
+    "tie"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "中埋式、止水带中心与缝中心重合，两译均准确，表达差异很小。",
+    "两译均准确表达中埋式和中心重合的含义，通顺度相当"
+   ],
+   "winner": "tie"
+  },
+  "zh-l1/p49@fr#2e1c1db036724b4f": {
+   "answers": [
+    "tie",
+    "new"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "两译文都忠实准确，句式不同但均通顺",
+    "axe 更符合技术用语，表达更简洁，意思一致"
+   ],
+   "winner": "tie"
+  },
+  "zh-l1/p73@en#a74ee6d1878d2c69": {
+   "answers": [
+    "tie",
+    "new"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "出水管 译为 outlet pipe 或 discharge pipe 均可接受，无错译。",
+    "\"出水管\"的标准译法是 discharge pipe，outlet pipe 不够专业"
+   ],
+   "winner": "tie"
+  },
+  "zh-l1/p73@fr#67fa21bc8758c142": {
+   "answers": [
+    "old",
+    "old"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "“vanne papillon”是蝶阀标准译法，译文2“robinet-vanne papillon”术语混用",
+    "明确指出 de chaque pompe，指代清楚，蝶阀译名更准确"
+   ],
+   "winner": "old"
+  },
+  "zh-l1/p76@fr#5d0a5c1c7e6935cb": {
+   "answers": [
+    "tie",
+    "tie"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "两译文意思一致，仅动词用法不同，均通顺",
+    "两译文意思一致，数值和术语均准确，仅措辞略有不同。"
+   ],
+   "winner": "tie"
+  },
+  "zh-l1/p93@fr#fe0d8e5f5b698929": {
+   "answers": [
+    "old",
+    "tie"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "「catégorie」更准确对应一、二级负荷，但 secours 句式略显冗余",
+    "两译均忠实，译文1更顺，译文2的“互为备用”更直译但略显生硬。"
+   ],
+   "winner": "tie"
+  },
+  "zh-l1/t0r2c1@en#b609805d3a85d751": {
+   "answers": [
+    "tie",
+    "tie"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "表格中的同上，Ditto 与 Same as above 含义一致，均可接受。",
+    "表格中\"同上\"的两种译法都是常见惯用写法，各有道理"
+   ],
+   "winner": "tie"
+  },
+  "zh-r1/p11@en#4cc6920228374bbb": {
+   "answers": [
+    "old",
+    "old"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "译文2漏译“轴线偏差”，句意残缺；译文1完整保留关键信息。",
+    "译文1漏译“轴线偏差”，只剩“units shall not exceed”，属于漏译；译文2译全。"
+   ],
+   "winner": "old"
+  },
+  "zh-r1/p11@fr#32fcdb8bd90ce193": {
+   "answers": [
+    "old",
+    "old"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "译文2多出冒号式标题，与原文不符；译文1直接表达主句，更通顺。",
+    "译文1开头多出无依据的“groupe motopompe :”残片，译文2句子完整自然。"
+   ],
+   "winner": "old"
+  },
+  "zh-r1/p14@en#9eb11ee1b89933a4": {
+   "answers": [
+    "old",
+    "old"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "电源“回”译为 feeder 更符合电力专业习惯，circuit 稍偏通用。",
+    "“feeder”是10kV供电线路的常用术语，比直译的 circuit 更符合电气领域习惯，译文都无误。"
+   ],
+   "winner": "old"
+  },
+  "zh-r1/p14@fr#9315052ffa340a6c": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "译文1漏译「任一回路故障时」的条件，译文2完整保留。",
+    "译文2漏译“任一回路故障时”的条件，译文1完整。"
+   ],
+   "winner": "new"
+  },
+  "zh-r1/p16@en#beaa56be39b1f733": {
+   "answers": [
+    "old",
+    "old"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "“hung and padlocked”准确对应“挂牌上锁”，译文2的“apply a warning tag and lock”较生硬。",
+    "\"hung and padlocked\"更贴合「挂牌上锁」，译文1的\"lock\"不够准确。"
+   ],
+   "winner": "old"
+  },
+  "zh-r1/p16@fr#85f6d16584f6d137": {
+   "answers": [
+    "new",
+    "tie"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "译文2动作顺序与「挂牌上锁」一致，且无多余添加；译文1顺序颠倒并增加「interdiction」。",
+    "两译都漏译“先确认进线断路器分闸”；译文2“le”指代不明，译文1结构更通顺。"
+   ],
+   "winner": "tie"
+  },
+  "zh-r1/p2@en#fa02d6f201613f17": {
+   "answers": [
+    "old",
+    "old"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "“waterstop”正确承接“止水带”；译文2 的“stop”丢失关键词，且“pool”与“tank”前后不统一。",
+    "译文1 将「止水带」误译为 stop，漏掉 water；译文2 用 waterstop 正确，两者均漏译「钢板」。"
+   ],
+   "winner": "old"
+  },
+  "zh-r1/p2@fr#4fa4bd96f223be20": {
+   "answers": [
+    "old",
+    "old"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "“dalle de couverture”是池顶的规范译法，译文2的“couverture”含义模糊。",
+    "\"dalle de couverture\"准确指池顶板，译文1的\"couverture\"指代较模糊。"
+   ],
+   "winner": "old"
+  },
+  "zh-r1/p4@en#77ca6271186e6715": {
+   "answers": [
+    "old",
+    "old"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "译文2补入上下文的“池壁”和“结构混凝土”，属于把上下文写进译文；译文1更贴近原文。",
+    "译文1把上下文的“池壁”和原文没有的“as the structural concrete”写进译文，属于加词；译文2更贴近原文。"
+   ],
+   "winner": "old"
+  },
+  "zh-r1/p4@fr#a62382fe973125d4": {
+   "answers": [
+    "old",
+    "old"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "译文1完整表达50 mm适用于池壁，译文2是残缺片段，池壁的对象未译出。",
+    "译文1漏译池壁部分，只剩残缺片段；译文2完整。"
+   ],
+   "winner": "old"
+  },
+  "zh-r1/p6@en#abdf04b1bd078657": {
+   "answers": [
+    "tie",
+    "old"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "两者都正确译出“不少于14天”和保温措施，句式差异不影响准确性。",
+    "译文1“shall last”主语和动词搭配别扭；译文2“for not less than 14 days”承接自然，更通顺。"
+   ],
+   "winner": "tie"
+  },
+  "zh-r1/p6@fr#15b81f8cd8c8d797": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "译文1漏译“12小时内覆盖并洒水养护”，译文2完整准确。",
+    "译文2漏译「12小时内覆盖并洒水养护」，属严重漏译。"
+   ],
+   "winner": "new"
+  },
+  "zh-r1/p9@en#db223d17997c8ffd": {
+   "answers": [
+    "tie",
+    "tie"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "5 s 与 5 seconds 等写法均准确，仅风格不同。",
+    "两者都准确无误，只是单位写法不同（seconds 与 s），各有道理。"
+   ],
+   "winner": "tie"
+  },
+  "zh-r1/p9@fr#2a89553e1942b21e": {
+   "answers": [
+    "old",
+    "old"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "译文2开头多出孤立的“vanne.”片段，译文1句子完整，无多余内容。",
+    "译文1开头多出「vanne.」，是把上文「检修蝶阀」的内容带入译文。"
+   ],
+   "winner": "old"
+  }
+ },
+ "errors": 0,
+ "judge": "claude-haiku-5-5",
+ "new": "new-403d18e1-3",
+ "old": "new-aa31d0f6-3",
+ "verdicts": {
+  "en-a1/p11@zh": {
+   "answers": [
+    "old",
+    "old"
+   ],
+   "direction": "en-zh",
+   "half": "dev",
+   "reasons": [
+    "\"elsewhere\"译为\"其他部位\"更贴切，\"其他表面\"与原意略有偏差",
+    "“elsewhere”指其他位置，“其他部位”比“其他表面”更贴切"
+   ],
+   "winner": "old"
+  },
+  "en-a1/p12@zh": {
+   "answers": [
+    "tie",
+    "tie"
+   ],
+   "direction": "en-zh",
+   "half": "holdout",
+   "reasons": [
+    "两译均准确通顺，仅措辞略有差异",
+    "两者都忠实通顺，译文2补出主语更自然，但差别很小"
+   ],
+   "winner": "tie"
+  },
+  "en-a1/p15@zh": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "en-zh",
+   "half": "dev",
+   "reasons": [
+    "\"不得早于\"符合初凝时间下限的表述，译文1\"不得少于\"语义有误",
+    "“初凝时间不得早于”是规范通用说法，译文2“不得少于”欠地道"
+   ],
+   "winner": "new"
+  },
+  "en-a1/p16@zh": {
+   "answers": [
+    "same"
+   ],
+   "direction": "en-zh",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "en-a1/p17@zh": {
+   "answers": [
+    "same"
+   ],
+   "direction": "en-zh",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "en-a1/p18@zh": {
+   "answers": [
+    "same"
+   ],
+   "direction": "en-zh",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "en-a1/p19@zh": {
+   "answers": [
+    "tie",
+    "new"
+   ],
+   "direction": "en-zh",
+   "half": "holdout",
+   "reasons": [
+    "\"要求\"与\"规定\"均可，无实质差别",
+    "“符合下列规定”是规范文本的惯用表达，略优于“要求”"
+   ],
+   "winner": "tie"
+  },
+  "en-a1/p23@zh": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "en-zh",
+   "half": "dev",
+   "reasons": [
+    "“防腐层”是该领域的通用说法，译文更自然，且未增加原文没有的实质内容。",
+    "「三层聚乙烯防腐层」是管道外防腐的规范说法，比直译更贴合领域习惯。"
+   ],
+   "winner": "new"
+  },
+  "en-a1/p25@zh": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "en-zh",
+   "half": "holdout",
+   "reasons": [
+    "“弹性阀座”“暗杆”是阀门术语的规范译法，比“弹性密封座”“不升降阀杆”更地道。",
+    "「弹性阀座」「暗杆」是阀门的标准术语，比「弹性密封座」「不升降阀杆」更专业。"
+   ],
+   "winner": "new"
+  },
+  "en-a1/p26@zh": {
+   "answers": [
+    "old",
+    "old"
+   ],
+   "direction": "en-zh",
+   "half": "dev",
+   "reasons": [
+    "保留了 pressure main 的“主”字，译文 2 的“压力管道”过于泛化。",
+    "「压力主管」保留了 main 的主干管含义，「接口」也是管道接头的常用说法。"
+   ],
+   "winner": "old"
+  },
+  "en-a1/p29@zh": {
+   "answers": [
+    "tie",
+    "tie"
+   ],
+   "direction": "en-zh",
+   "half": "holdout",
+   "reasons": [
+    "两译文均准确通顺，差别仅在“的”字，无实质差异。",
+    "两译文准确、通顺，仅有「的」的增减，不影响理解。"
+   ],
+   "winner": "tie"
+  },
+  "en-a1/p2@zh": {
+   "answers": [
+    "tie",
+    "tie"
+   ],
+   "direction": "en-zh",
+   "half": "dev",
+   "reasons": [
+    "T1 忠实但略生硬；T2 自然但增加了「监理」二字。",
+    "T1 语序更贴原文但把 Engineer 译作“监理工程师”；T2 用“工程师”更贴术语却多加“施工”，各有小问题"
+   ],
+   "winner": "tie"
+  },
+  "en-a1/p30@zh": {
+   "answers": [
+    "same"
+   ],
+   "direction": "en-zh",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "en-a1/p31@zh": {
+   "answers": [
+    "old",
+    "old"
+   ],
+   "direction": "en-zh",
+   "half": "holdout",
+   "reasons": [
+    "“若”与“任一”更贴合原文 if 和 a duty pump 的条件含义，译文 2 的“当一台”略显特指。",
+    "「任一」准确对应 any，译文1「一台」把条件限定得过窄。"
+   ],
+   "winner": "old"
+  },
+  "en-a1/p4@zh": {
+   "answers": [
+    "tie",
+    "tie"
+   ],
+   "direction": "en-zh",
+   "half": "holdout",
+   "reasons": [
+    "两译都准确通顺，术语与语序无实质差别。",
+    "两译意思相同，用词各有通顺，承包人/承包商各自前后统一"
+   ],
+   "winner": "tie"
+  },
+  "en-a1/p7@zh": {
+   "answers": [
+    "old",
+    "old"
+   ],
+   "direction": "en-zh",
+   "half": "dev",
+   "reasons": [
+    "T1 的「模板面板」对应 panels 更精确；T2 把面板译成模板，不够准确。",
+    "T2 将 panels 准确译为“模板面板”，语序也更自然；T1 漏了“面板”"
+   ],
+   "winner": "old"
+  },
+  "en-a1/p8@zh": {
+   "answers": [
+    "old",
+    "old"
+   ],
+   "direction": "en-zh",
+   "half": "holdout",
+   "reasons": [
+    "\"Ties\"为通称，译文2擅自限定为螺栓，增加原文没有的内容",
+    "“Ties”为通称，译文2“对拉件”忠实，译文1擅自限定为螺栓"
+   ],
+   "winner": "old"
+  },
+  "en-a1/t0r2c1@zh": {
+   "answers": [
+    "same"
+   ],
+   "direction": "en-zh",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "en-d1/s0!B10@zh": {
+   "answers": [
+    "same"
+   ],
+   "direction": "en-zh",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "en-d1/s0!B11@zh": {
+   "answers": [
+    "same"
+   ],
+   "direction": "en-zh",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "en-d1/s0!B3@zh": {
+   "answers": [
+    "same"
+   ],
+   "direction": "en-zh",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "en-d1/s0!B4@zh": {
+   "answers": [
+    "old",
+    "old"
+   ],
+   "direction": "en-zh",
+   "half": "dev",
+   "reasons": [
+    "“分”是断路器分闸状态的标准说法，“开启”易被理解为合闸或开通。",
+    "断路器状态 Open 应为「分」（分闸），「开启」不符合开关设备术语。"
+   ],
+   "winner": "old"
+  },
+  "en-d1/s0!B5@zh": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "en-zh",
+   "half": "dev",
+   "reasons": [
+    "“抽出位”是 racked out 的标准术语；译文1 多出“至”，把状态标签译成了动作。",
+    "Racked out 对应标准术语「抽出位」；译文2 多出「至试验位」，属于错译并添加了原文没有的内容。"
+   ],
+   "winner": "new"
+  },
+  "en-d1/s0!C12@zh": {
+   "answers": [
+    "old",
+    "tie"
+   ],
+   "direction": "en-zh",
+   "half": "holdout",
+   "reasons": [
+    "“已跳闸”更符合状态描述的习惯说法，与同列其他状态词也更一致。",
+    "「跳闸」与「已跳闸」均可作状态标签，差异仅在「已」的时态，不影响准确性。"
+   ],
+   "winner": "tie"
+  },
+  "en-d1/s0!E10@zh": {
+   "answers": [
+    "same"
+   ],
+   "direction": "en-zh",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "en-d1/s0!E11@zh": {
+   "answers": [
+    "old",
+    "old"
+   ],
+   "direction": "en-zh",
+   "half": "dev",
+   "reasons": [
+    "“余额”忠实对应；译文2 加入了上下文“账单”二字，属于把上下文写进译文。",
+    "Balance 应为「余额」；译文1 添加了「账单」，超出原文内容。"
+   ],
+   "winner": "old"
+  },
+  "en-d1/s0!F3@zh": {
+   "answers": [
+    "same"
+   ],
+   "direction": "en-zh",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "en-d1/s0!F4@zh": {
+   "answers": [
+    "same"
+   ],
+   "direction": "en-zh",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "en-d1/s1!B2@zh": {
+   "answers": [
+    "same"
+   ],
+   "direction": "en-zh",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "en-d1/s1!C2@zh": {
+   "answers": [
+    "same"
+   ],
+   "direction": "en-zh",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "en-d1/s1!D4@zh": {
+   "answers": [
+    "same"
+   ],
+   "direction": "en-zh",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "en-h1/s0!B3@zh": {
+   "answers": [
+    "same"
+   ],
+   "direction": "en-zh",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "en-h1/s0!B5@zh": {
+   "answers": [
+    "same"
+   ],
+   "direction": "en-zh",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "en-h1/s0!C3@zh": {
+   "answers": [
+    "old",
+    "tie"
+   ],
+   "direction": "en-zh",
+   "half": "holdout",
+   "reasons": [
+    "“辅助泵”符合 Duty 列的泵角色，“泵”可由 P-201 推出；“辅助”单独放在该列较生硬。",
+    "“辅助”直译符合 Duty 列的状态用语，“辅助泵”可由 P-201 推出，两者都可接受"
+   ],
+   "winner": "tie"
+  },
+  "en-h1/s0!C5@zh": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "en-zh",
+   "half": "dev",
+   "reasons": [
+    "保留了 Lag 的技术术语“滞后泵”，译文1 丢失该术语。",
+    "保留了 Lag 的“滞后”含义和编号 2，“第二备用泵”丢失了 Lag 的原始术语"
+   ],
+   "winner": "new"
+  },
+  "en-h1/s0!F4@zh": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "en-zh",
+   "half": "dev",
+   "reasons": [
+    "“保护”是原文没有的内容；“跳闸”忠实对应 Trip。",
+    "“保护跳闸”是原文没有的限定词，Type/Status 列的 Trip 直译“跳闸”更忠实"
+   ],
+   "winner": "new"
+  },
+  "en-r1/p11@zh": {
+   "answers": [
+    "old",
+    "old"
+   ],
+   "direction": "en-zh",
+   "half": "dev",
+   "reasons": [
+    "译文2漏译“工作泵与备用泵”，改变了原意。",
+    "译文1漏译“工作泵与备用泵”，译文2准确完整。"
+   ],
+   "winner": "old"
+  },
+  "en-r1/p14@zh": {
+   "answers": [
+    "tie",
+    "tie"
+   ],
+   "direction": "en-zh",
+   "half": "holdout",
+   "reasons": [
+    "两译文都漏译“针对出线回路工作”的前置条件，其余意思相当。",
+    "两者语义都准确，都漏译“出线馈线上作业前”，句式差异不足以区分。"
+   ],
+   "winner": "tie"
+  },
+  "en-r1/p2@zh": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "en-zh",
+   "half": "dev",
+   "reasons": [
+    "译文1漏译“回填土置于池壁前”的条件，译文2完整准确。",
+    "译文2仅译出目的状语，漏译主句和时间条件"
+   ],
+   "winner": "new"
+  },
+  "en-r1/p4@zh": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "en-zh",
+   "half": "holdout",
+   "reasons": [
+    "译文2保留“主钢筋”，信息更完整，两者其余内容均准确。",
+    "译文1完整保留“主钢筋”，译文2漏译“主”字。"
+   ],
+   "winner": "new"
+  },
+  "en-r1/p6@zh": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "en-zh",
+   "half": "dev",
+   "reasons": [
+    "译文1丢失主语“Ties”，译文2明确对拉件和止水带的关系。",
+    "译文2丢失主语“对拉件”，指代不清；译文1准确。"
+   ],
+   "winner": "new"
+  },
+  "en-r1/p9@zh": {
+   "answers": [
+    "old",
+    "old"
+   ],
+   "direction": "en-zh",
+   "half": "holdout",
+   "reasons": [
+    "译文2漏译“420 L/s”流量，属严重遗漏。",
+    "译文1漏译“每台泵输送420 L/s流量”，译文2完整。"
+   ],
+   "winner": "old"
+  },
+  "fr-a1-pptx/p11@zh": {
+   "answers": [
+    "old",
+    "old"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "表达更通顺自然，译文2『一次浇筑层的方式』生硬冗余",
+    "“一次浇筑层的方式”表意混乱，2较接近“一个浇筑层”的原意。"
+   ],
+   "winner": "old"
+  },
+  "fr-a1-pptx/p12@zh": {
+   "answers": [
+    "old",
+    "tie"
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "reasons": [
+    "简洁准确，译文2『负责预留』与前面重复，语义冗余",
+    "两者都准确传达意思，仅措辞繁简不同。"
+   ],
+   "winner": "tie"
+  },
+  "fr-a1-pptx/p13@zh": {
+   "answers": [
+    "old",
+    "old"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "『外露』准确体现laissées的含义，attentes译为接茬钢筋更规范",
+    "attentes应译为接茬钢筋，译文1误译为搭接钢筋。"
+   ],
+   "winner": "old"
+  },
+  "fr-a1-pptx/p15@zh": {
+   "answers": [
+    "old",
+    "tie"
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "reasons": [
+    "“cales”译为“垫块”更贴合钢筋存放用语，“置于…上”也更准确。",
+    "两译均准确，「木块」与「木垫块」都能表达 cales en bois"
+   ],
+   "winner": "tie"
+  },
+  "fr-a1-pptx/p16@zh": {
+   "answers": [
+    "tie",
+    "old"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "两者都准确传达 visa 的审核含义，各有小差异，整体相当。",
+    "「设计负责人审核签证」更简洁贴切；译文1多出「确认」"
+   ],
+   "winner": "tie"
+  },
+  "fr-a1-pptx/p17@zh": {
+   "answers": [
+    "tie",
+    "tie"
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "reasons": [
+    "两种译法都通顺准确，意思一致。",
+    "两种句式都通顺，意思准确一致"
+   ],
+   "winner": "tie"
+  },
+  "fr-a1-pptx/p19@zh": {
+   "answers": [
+    "tie",
+    "tie"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "“见”与“参见”都是常见的交叉引用说法，意思无差别。",
+    "「参见」与「见」均为常见的交叉引用用语"
+   ],
+   "winner": "tie"
+  },
+  "fr-a1-pptx/p22@zh": {
+   "answers": [
+    "new",
+    "tie"
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "reasons": [
+    "“变电所”更符合建筑配电语境，“变电站”多指大型公共站点。",
+    "数字和术语准确，两译质量相当"
+   ],
+   "winner": "tie"
+  },
+  "fr-a1-pptx/p23@zh": {
+   "answers": [
+    "same"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "fr-a1-pptx/p25@zh": {
+   "answers": [
+    "same"
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "fr-a1-pptx/p26@zh": {
+   "answers": [
+    "same"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "fr-a1-pptx/p2@zh": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "“将”和“任何”更忠实于将来时与“toute”，译文1变成义务式且漏“任何”。",
+    "译文1 保留了 toute 的「任何」；译文2 漏译该词，细节有损失。"
+   ],
+   "winner": "new"
+  },
+  "fr-a1-pptx/p4@zh": {
+   "answers": [
+    "old",
+    "tie"
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "reasons": [
+    "保留原文“OS n° 3”编号，术语前后一致可追溯，译文2丢失了OS。",
+    "两者都准确，译文1 术语统一但去掉了 OS 缩写，译文2 保留缩写但写法冗余。"
+   ],
+   "winner": "tie"
+  },
+  "fr-a1-pptx/p6@zh": {
+   "answers": [
+    "old",
+    "old"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "保留PV术语并通过括注衔接上下文，译文2遗漏主语术语",
+    "保留原文缩写PV，便于与上下文对应，译文通顺。"
+   ],
+   "winner": "old"
+  },
+  "fr-a1-pptx/p8@zh": {
+   "answers": [
+    "old",
+    "old"
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "reasons": [
+    "保留DOE术语，与上文一致，译文2省略了该缩写",
+    "保留DOE缩写，术语前后一致，表达更贴近原文。"
+   ],
+   "winner": "old"
+  },
+  "fr-a1/p11@zh": {
+   "answers": [
+    "new",
+    "old"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "层高是标准术语，译文2更准确贴切；译文1措辞稍显生硬",
+    "“整个楼层高度范围内一次浇筑完成”更通顺，意思无偏差"
+   ],
+   "winner": "tie"
+  },
+  "fr-a1/p12@zh": {
+   "answers": [
+    "old",
+    "new"
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "reasons": [
+    "「预留」更贴合 réservations 与 prévoir，「设置」稍偏离",
+    "“预留孔洞”更贴合工程语境，“设置”避免了与“预留”的重复。"
+   ],
+   "winner": "tie"
+  },
+  "fr-a1/p13@zh": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "「外露长度」准确体现 laissées 的含义，译文1较笼统",
+    "“外露长度”准确对应 attentes 伸出长度，译文2“长度应为”含义偏差。"
+   ],
+   "winner": "new"
+  },
+  "fr-a1/p15@zh": {
+   "answers": [
+    "tie",
+    "tie"
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "reasons": [
+    "两译文意思一致，用词差异不影响理解",
+    "两者语义相同，措辞仅有细微差别，质量相当。"
+   ],
+   "winner": "tie"
+  },
+  "fr-a1/p16@zh": {
+   "answers": [
+    "old",
+    "old"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "保留 maître d'œuvre 原词，译文2擅自增加「监理」",
+    "译文1擅加“或监理”，与 maître d'œuvre 不符；译文2忠实。"
+   ],
+   "winner": "old"
+  },
+  "fr-a1/p17@zh": {
+   "answers": [
+    "tie",
+    "old"
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "reasons": [
+    "均为规范术语，「施工缝」与括注写法各有其理，质量相当",
+    "“施工缝”为标准术语，译文2简洁准确；译文1“浇筑缝（施工缝）”冗余。"
+   ],
+   "winner": "tie"
+  },
+  "fr-a1/p19@zh": {
+   "answers": [
+    "same"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "fr-a1/p22@zh": {
+   "answers": [
+    "tie",
+    "new"
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "reasons": [
+    "两种说法均可，变电站与变电所都是常用译法，意思一致。",
+    "变电所更贴合20kV接入、配变压器的建筑配电场景，变电站多指电网站"
+   ],
+   "winner": "tie"
+  },
+  "fr-a1/p23@zh": {
+   "answers": [
+    "same"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "fr-a1/p25@zh": {
+   "answers": [
+    "old",
+    "old"
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "reasons": [
+    "规范条款中“应符合”更地道，译文2“将符合”偏直译。",
+    "合同条款用「应符合」语气更规范，「将符合」稍显口语"
+   ],
+   "winner": "old"
+  },
+  "fr-a1/p26@zh": {
+   "answers": [
+    "same"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "fr-a1/p2@zh": {
+   "answers": [
+    "tie",
+    "old"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "译文2更自然，但漏译 toute；译文1保留 MOA 且译出 toute，各有取舍",
+    "保留了 toute 的“任何”之义，MOA 与原文定义一致"
+   ],
+   "winner": "tie"
+  },
+  "fr-a1/p4@zh": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "reasons": [
+    "开工令更贴合 OS 的作用，译文1直接保留缩写，读者难懂",
+    "“确定”更贴合 fixe，“开工令”与上文 OS 的用途对应"
+   ],
+   "winner": "new"
+  },
+  "fr-a1/p6@zh": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "首次出现时译出会议纪要并保留缩写，更清楚准确",
+    "“会议纪要”是 procès-verbal 的规范译名，并注明缩写"
+   ],
+   "winner": "new"
+  },
+  "fr-a1/p8@zh": {
+   "answers": [
+    "old",
+    "old"
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "reasons": [
+    "移交更符合竣工资料交付的习惯说法，提交略欠准确",
+    "“移交”更符合 remis 在竣工资料语境中的用法"
+   ],
+   "winner": "old"
+  },
+  "fr-a2-txt/p11@zh": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "reasons": [
+    "译文2明确指代质保金，译文1省略主语，指代不清。",
+    "译文1明确指代质保金，避免主语省略造成的歧义，忠实度更好。"
+   ],
+   "winner": "new"
+  },
+  "fr-a2-txt/p12@zh": {
+   "answers": [
+    "same"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "fr-a2-txt/p14@zh": {
+   "answers": [
+    "tie",
+    "new"
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "reasons": [
+    "译文2增加“工程”但更符合语境和术语，译文1较直译，各有取舍。",
+    "译文2“作出”重复啰嗦，译文1更简洁自然，“工程验收”符合领域习惯。"
+   ],
+   "winner": "tie"
+  },
+  "fr-a2-txt/p15@zh": {
+   "answers": [
+    "old",
+    "old"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "译文1用“上述”明确回指，忠实于原文的指代。",
+    "“上述”准确对应 Celles-ci 的指代，译文2更清楚。"
+   ],
+   "winner": "old"
+  },
+  "fr-a2-txt/p17@zh": {
+   "answers": [
+    "old",
+    "new"
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "reasons": [
+    "译文1“应修复”更贴合义务语气，“质量缺陷”更符合工程术语。",
+    "译文2擅自加“质量”限定，原文只是 désordres；译文1更忠实。"
+   ],
+   "winner": "tie"
+  },
+  "fr-a2-txt/p18@zh": {
+   "answers": [
+    "old",
+    "new"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "“公共工程通用行政条款”语序更自然，符合中文习惯",
+    "CCAG 全称译法更准确，术语顺序更符合中文习惯"
+   ],
+   "winner": "tie"
+  },
+  "fr-a2-txt/p2@zh": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "译文1保留法文括注，多余；译文2简洁准确。",
+    "译文简洁，无需保留法文术语，表意与原文一致。"
+   ],
+   "winner": "new"
+  },
+  "fr-a2-txt/p3@zh": {
+   "answers": [
+    "old",
+    "old"
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "reasons": [
+    "conducteur de travaux 应译为施工负责人，译文1更准确。",
+    "conducteur de travaux 译为施工负责人更符合工程术语，「一名」也忠实于原文。"
+   ],
+   "winner": "old"
+  },
+  "fr-a2-txt/p5@zh": {
+   "answers": [
+    "tie",
+    "tie"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "两者都准确，译文2的“负责”略有增补但意思相符。",
+    "两者都准确通顺，仅「负责」的有无差别，无实质影响。"
+   ],
+   "winner": "tie"
+  },
+  "fr-a2-txt/p7@zh": {
+   "answers": [
+    "old",
+    "old"
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "reasons": [
+    "non actualisables 指不作调整，“不予调整”更贴切；“不得”语气过强。",
+    "「不予调整」更贴近 non actualisables 的陈述语气，「不得」略带禁止意味。"
+   ],
+   "winner": "old"
+  },
+  "fr-a2-txt/p9@zh": {
+   "answers": [
+    "tie",
+    "tie"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "两者都准确传达扣回之意，译文2更突出预扣，译文1更简洁自然。",
+    "两译都准确表达了预扣收回的含义，译文1稍啰嗦，译文2稍简练，各有取舍。"
+   ],
+   "winner": "tie"
+  },
+  "fr-a2-txt/t0r1c1@zh": {
+   "answers": [
+    "old",
+    "old"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "译文2增加了原文没有的“合同”，译文1忠实。",
+    "译文1擅自加入“合同”二字，原文只是“金额”，译文2更忠实。"
+   ],
+   "winner": "old"
+  },
+  "fr-a2-txt/t0r2c2@zh": {
+   "answers": [
+    "same"
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "fr-a2/p11@zh": {
+   "answers": [
+    "tie",
+    "tie"
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "reasons": [
+    "两译指代清楚，“该”的增减不影响准确",
+    "「该」有无不影响理解，指代均正确"
+   ],
+   "winner": "tie"
+  },
+  "fr-a2/p12@zh": {
+   "answers": [
+    "tie",
+    "tie"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "两译意思一致，语序略有不同，均自然",
+    "两者都准确表达「无需事先催告」，各有自然之处"
+   ],
+   "winner": "tie"
+  },
+  "fr-a2/p14@zh": {
+   "answers": [
+    "new",
+    "tie"
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "reasons": [
+    "“无保留意见”为行业术语，译文2更简洁地道",
+    "译文1简练忠实，译文2更自然但多出「予以确认」，各有轻重"
+   ],
+   "winner": "tie"
+  },
+  "fr-a2/p15@zh": {
+   "answers": [
+    "tie",
+    "new"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "两者都准确指代保留事项，通顺自然，差别很小。",
+    "Celles-ci指代réserves，译为“这些保留意见”更直接准确"
+   ],
+   "winner": "tie"
+  },
+  "fr-a2/p17@zh": {
+   "answers": [
+    "same"
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "fr-a2/p18@zh": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "dispositions 译为“规定”更贴切，“事项”偏离原意，CCAG 注释也更清楚。",
+    "dispositions译为“规定”更准确，“事(«事项»）”偏离原意"
+   ],
+   "winner": "new"
+  },
+  "fr-a2/p2@zh": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "译文1保留法文原词decennale，不够规范，译文2译法完整自然。",
+    "L'Entreprise在合同中应译为「承包单位」，译文2用「企业」且括注多余"
+   ],
+   "winner": "new"
+  },
+  "fr-a2/p3@zh": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "reasons": [
+    "译文1夹带法文术语，译文2行文更顺，但漏译“一名”，两者各有小瑕疵。",
+    "「承包人」对应合同用语，且保留了「常驻现场」，译文2漏掉现场之意"
+   ],
+   "winner": "new"
+  },
+  "fr-a2/p5@zh": {
+   "answers": [
+    "same"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "fr-a2/p7@zh": {
+   "answers": [
+    "tie",
+    "tie"
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "reasons": [
+    "“固定价”与“固定价格”均可，意思相同，仅繁简略有不同。",
+    "两译文意思一致，术语和表达都通顺，无明显差别"
+   ],
+   "winner": "tie"
+  },
+  "fr-a2/p9@zh": {
+   "answers": [
+    "tie",
+    "tie"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "两译均忠实通顺，仅措辞详略不同",
+    "两者均准确通顺，「逐期」与「各期」表意相当"
+   ],
+   "winner": "tie"
+  },
+  "fr-a2/t0r1c1@zh": {
+   "answers": [
+    "old",
+    "old"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "译文2擅加“合同”及“计”，原文无此内容",
+    "译文1擅自加入「合同」二字，原文无此内容"
+   ],
+   "winner": "old"
+  },
+  "fr-a2/t0r2c2@zh": {
+   "answers": [
+    "same"
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "fr-d1-dxf/s0!B3@zh": {
+   "answers": [
+    "tie",
+    "tie"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "两者都准确，译文2 的“型”是合理的补充说明",
+    "两种语序都自然，型号信息均已保留。"
+   ],
+   "winner": "tie"
+  },
+  "fr-d1-dxf/s0!C2@zh": {
+   "answers": [
+    "same"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "fr-d1-dxf/s0!C3@zh": {
+   "answers": [
+    "same"
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "fr-d1-dxf/s0!C6@zh": {
+   "answers": [
+    "same"
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "fr-d1-dxf/s0!F2@zh": {
+   "answers": [
+    "tie",
+    "tie"
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "reasons": [
+    "两种译法都常见于工程文件，对 GO 的理解基本一致",
+    "两译都是 gros œuvre 的常见译法，准确通顺。"
+   ],
+   "winner": "tie"
+  },
+  "fr-d1-dxf/s0!F3@zh": {
+   "answers": [
+    "tie",
+    "tie"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "VRD 的含义都已表达，差别只在是否带“工程”二字",
+    "VRD 两译均准确，仅多一个「工程」字样，无实质差别。"
+   ],
+   "winner": "tie"
+  },
+  "fr-d1-dxf/s0!F4@zh": {
+   "answers": [
+    "same"
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "fr-d1-dxf/s0!F5@zh": {
+   "answers": [
+    "same"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "fr-d1-dxf/s0!F6@zh": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "CFA 与 CFO、CVC 同列，应为弱电（courants faibles），译文1 未翻译",
+    "CFA 指弱电，译文1译出含义；译文2未翻译，属漏译。"
+   ],
+   "winner": "new"
+  },
+  "fr-d1-dxf/s1!A2@zh": {
+   "answers": [
+    "old",
+    "old"
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "reasons": [
+    "Essai à la plaque 指平板载荷试验，“承压板”准确，“板”过于笼统",
+    "试验语境下 Plaque 指承压板，「承压板」是专业术语，「板」过于笼统。"
+   ],
+   "winner": "old"
+  },
+  "fr-d1-dxf/s1!A3@zh": {
+   "answers": [
+    "old",
+    "old"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "保留“试验”，符合 Essais 表的术语习惯；译文2 丢掉了“试验”。",
+    "“Essai”表头说明是试验项，“注水试验”更符合该领域说法；“注水”过于直译。"
+   ],
+   "winner": "old"
+  },
+  "fr-d1-dxf/s1!A4@zh": {
+   "answers": [
+    "old",
+    "old"
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "reasons": [
+    "“28 天抗压强度”完整清楚；译文2“28天抗压”过于简略，语义不完整。",
+    "压碎试验结果以MPa计，“抗压强度”是标准术语，与C4、B4数值一致。"
+   ],
+   "winner": "old"
+  },
+  "fr-d1-dxf/s1!D4@zh": {
+   "answers": [
+    "tie",
+    "tie"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "两译都准确传达“需返工”，译文1 多了“重做”，但不影响意思。",
+    "两者都准确传达“不合格、需返工”，差别仅在措辞，无明显优劣。"
+   ],
+   "winner": "tie"
+  },
+  "fr-d1-pdf/s0!B3@zh": {
+   "answers": [
+    "same"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "fr-d1-pdf/s0!C2@zh": {
+   "answers": [
+    "same"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "fr-d1-pdf/s0!C3@zh": {
+   "answers": [
+    "same"
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "fr-d1-pdf/s0!C6@zh": {
+   "answers": [
+    "old",
+    "old"
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "reasons": [
+    "「套」是清单单位惯用译法，「整套」多余",
+    "「套」为直接对应单位；译文1多加「整」，原文无此含义"
+   ],
+   "winner": "old"
+  },
+  "fr-d1-pdf/s0!F2@zh": {
+   "answers": [
+    "same"
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "fr-d1-pdf/s0!F3@zh": {
+   "answers": [
+    "same"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "fr-d1-pdf/s0!F4@zh": {
+   "answers": [
+    "same"
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "fr-d1-pdf/s0!F5@zh": {
+   "answers": [
+    "same"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "fr-d1-pdf/s0!F6@zh": {
+   "answers": [
+    "same"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "fr-d1-pdf/s1!A2@zh": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "reasons": [
+    "plaque 在此指载荷板试验，译文2点明试验性质，与列标题“试验”一致",
+    "“Plaque”指载荷板试验，译文1准确，译文2“承载板”不是试验名称。"
+   ],
+   "winner": "new"
+  },
+  "fr-d1-pdf/s1!A3@zh": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "译文2作为试验名称更贴合上下文，译文1括注的“蓄水”含义不确定",
+    "“注水试验”是常用术语，译文2括号内的“蓄水”是并列备选，不够干净。"
+   ],
+   "winner": "new"
+  },
+  "fr-d1-pdf/s1!A4@zh": {
+   "answers": [
+    "new",
+    "tie"
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "reasons": [
+    "écrasement 指压碎破坏，译文2“破坏”体现原意，译文1略去",
+    "两者都可接受，“破坏”贴近“écrasement”但略显冗余，“抗压”更简洁。"
+   ],
+   "winner": "tie"
+  },
+  "fr-d1-pdf/s1!D4@zh": {
+   "answers": [
+    "same"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "fr-d1/s0!B3@zh": {
+   "answers": [
+    "tie",
+    "tie"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "路缘石与边石都是通行说法，指称和准确度相当。",
+    "两者都准确，仅路缘石/边石用词和空格的差别"
+   ],
+   "winner": "tie"
+  },
+  "fr-d1/s0!C2@zh": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "ff 即 forfait，「总价包干」更符合工程计价习惯，保留原词也便于核对。",
+    "forfait 译为“总价包干”更准确地体现一揽子固定总价的含义"
+   ],
+   "winner": "new"
+  },
+  "fr-d1/s0!C3@zh": {
+   "answers": [
+    "same"
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "fr-d1/s0!C6@zh": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "reasons": [
+    "「套」是 ens 作为计量单位的常见译法，「整体」较生硬。",
+    "ens 作门禁系统的计量单位，“套”比直译“整体”更符合造价习惯"
+   ],
+   "winner": "new"
+  },
+  "fr-d1/s0!F2@zh": {
+   "answers": [
+    "same"
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "fr-d1/s0!F3@zh": {
+   "answers": [
+    "tie",
+    "tie"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "两种译法都能表达 VRD 的专业范围，差别不大。",
+    "VRD 两种译法都准确，语序不同，无实质差别"
+   ],
+   "winner": "tie"
+  },
+  "fr-d1/s0!F4@zh": {
+   "answers": [
+    "same"
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "fr-d1/s0!F5@zh": {
+   "answers": [
+    "same"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "fr-d1/s0!F6@zh": {
+   "answers": [
+    "same"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "fr-d1/s1!A2@zh": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "reasons": [
+    "该表为承载力试验，Plaque 指平板荷载试验，「板块」不合语境。",
+    "Essai de plaque 指平板荷载试验，译文2“板块”误译了试验含义"
+   ],
+   "winner": "new"
+  },
+  "fr-d1/s1!A3@zh": {
+   "answers": [
+    "same"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "fr-d1/s1!A4@zh": {
+   "answers": [
+    "same"
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "fr-d1/s1!D4@zh": {
+   "answers": [
+    "old",
+    "old"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "Conforme standardly 合格; 上下文一致，译文1更准确",
+    "质检语境中“不合格”是标准说法，与“合格”对应更规范。"
+   ],
+   "winner": "old"
+  },
+  "fr-d2/s0!A3@zh": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "“1号变电站”更符合中文习惯，“变电站1”生硬",
+    "“1号变电站”更符合中文习惯，两者都忠实。"
+   ],
+   "winner": "new"
+  },
+  "fr-d2/s0!A6@zh": {
+   "answers": [
+    "same"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "fr-d2/s0!D3@zh": {
+   "answers": [
+    "same"
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "fr-d2/s0!D6@zh": {
+   "answers": [
+    "same"
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "fr-d2/s0!D7@zh": {
+   "answers": [
+    "old",
+    "old"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "Débit 在会计中为借方，译文2“流量”错误",
+    "会计语境下 débit 为借方，“账户流量”是误解。"
+   ],
+   "winner": "old"
+  },
+  "fr-d2/s1!A5@zh": {
+   "answers": [
+    "same"
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "fr-d2/s1!A6@zh": {
+   "answers": [
+    "old",
+    "old"
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "reasons": [
+    "译文2擅自加入“保修期”，原文是验收后的保留事项，时间阶段不同。",
+    "译文1把验收阶段误译为保修期，译文2更贴近原文，但表达略生硬"
+   ],
+   "winner": "old"
+  },
+  "fr-d2/s1!A8@zh": {
+   "answers": [
+    "old",
+    "new"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "两者都可接受；译文1更简洁，译文2的“完工保修期”不常用。",
+    "质量保修期（完工保修期）是法建术语的standard译法，译文2的“完善期”不规范"
+   ],
+   "winner": "tie"
+  },
+  "fr-d2/s1!B2@zh": {
+   "answers": [
+    "same"
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "fr-d2/s1!C5@zh": {
+   "answers": [
+    "tie",
+    "old"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "译文1生硬；译文2补充了原文没有的解释，各有缺陷",
+    "译文1加入原文没有的括注，属于添加内容，译文2忠实。"
+   ],
+   "winner": "tie"
+  },
+  "fr-d2/s1!D2@zh": {
+   "answers": [
+    "new",
+    "tie"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "“平面图”完整对应 plan，译文1“平面”表意不全",
+    "两者都从上下文补入“平面”，问题相当，“平面”说法略生硬。"
+   ],
+   "winner": "tie"
+  },
+  "fr-e/p0@zh": {
+   "answers": [
+    "same"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "fr-e/p10@zh": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "“挂锁的主人”明确指代对象，比“其本人”更清楚自然",
+    "“其”明确指代挂锁，译文2“其本人”指代模糊。"
+   ],
+   "winner": "new"
+  },
+  "fr-e/p11@zh": {
+   "answers": [
+    "tie",
+    "new"
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "reasons": [
+    "两者都准确；译文2补出“交接”，但略有增添，译文1更贴近原文",
+    "“d'une équipe à l'autre”指班组交接，译文1“交接”更准确。"
+   ],
+   "winner": "tie"
+  },
+  "fr-e/p12@zh": {
+   "answers": [
+    "tie",
+    "tie"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "“待命值班”与“值班待命”均为该领域常见说法，无实质差别",
+    "两种译法均通顺，术语对应合理。"
+   ],
+   "winner": "tie"
+  },
+  "fr-e/p13@zh": {
+   "answers": [
+    "new",
+    "tie"
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "reasons": [
+    "doit 表示义务，“须能”比“应能”更贴合规程语气",
+    "“须能”与“应能”均可准确表达 doit pouvoir。"
+   ],
+   "winner": "tie"
+  },
+  "fr-e/p14@zh": {
+   "answers": [
+    "tie",
+    "old"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "两译都准确传达了逐级联络顺序，措辞各有小差异",
+    "“先…再”体现顺序，“致电”比“回叫”更贴合原意。"
+   ],
+   "winner": "tie"
+  },
+  "fr-e/p15@zh": {
+   "answers": [
+    "tie",
+    "tie"
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "reasons": [
+    "两译都准确通顺，仅措辞略有差异。",
+    "两译均准确通顺，术语差异不影响理解"
+   ],
+   "winner": "tie"
+  },
+  "fr-e/p16@zh": {
+   "answers": [
+    "tie",
+    "tie"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "两译都准确，「内部规章」与「内部规章制度」差别不大。",
+    "“违背”与“违反”均可，规章译法各自统一，质量相当"
+   ],
+   "winner": "tie"
+  },
+  "fr-e/p1@zh": {
+   "answers": [
+    "tie",
+    "new"
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "reasons": [
+    "两译文都准确，译文1保留法文术语但「注入」略直译，译文2「投加」更符合行业习惯",
+    "「投加」是水处理通用术语，译文2「注入」稍欠规范"
+   ],
+   "winner": "tie"
+  },
+  "fr-e/p2@zh": {
+   "answers": [
+    "old",
+    "old"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "「设定值」更符合水厂术语，「应……要求」比「经……要求」更自然",
+    "consigne 译为「设定值」更符合仪表与水处理语境"
+   ],
+   "winner": "old"
+  },
+  "fr-e/p3@zh": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "reasons": [
+    "译文2更贴合原文「作业」的范围，译文1多出「人员进入」且结尾逗号残留",
+    "译文2 句末多出逗号，且「进入室内」略有增译，译文1更干净"
+   ],
+   "winner": "new"
+  },
+  "fr-e/p4@zh": {
+   "answers": [
+    "same"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "fr-e/p5@zh": {
+   "answers": [
+    "old",
+    "old"
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "reasons": [
+    "seuil 译为阈值更贴切，排风系统的译法也更准确",
+    "“ventilation d'extraction”译为“排风系统”更贴合原意，“排风机”收窄了范围。"
+   ],
+   "winner": "old"
+  },
+  "fr-e/p6@zh": {
+   "answers": [
+    "old",
+    "old"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "bouchonnées 指气瓶阀帽，译文2「瓶塞」不符合钢瓶实际",
+    "“bouchonnées”译为“封好阀帽”符合气瓶术语，“加上瓶塞”不贴合气瓶实际。"
+   ],
+   "winner": "old"
+  },
+  "fr-e/p7@zh": {
+   "answers": [
+    "new",
+    "tie"
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "reasons": [
+    "consignation 的标准译名是能量隔离，并附挂牌上锁更完整",
+    "两者都是 consignation 的通行译法，“能量隔离（挂牌上锁）”更完整，但不足以拉开差距。"
+   ],
+   "winner": "tie"
+  },
+  "fr-e/p8@zh": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "「断开电源」比「断开隔离」更通顺，且与标题译法统一",
+    "“断开隔离”“锁定闭锁”表述累赘生硬，译文1更通顺，且与标题用语一致。"
+   ],
+   "winner": "new"
+  },
+  "fr-e/p9@zh": {
+   "answers": [
+    "tie",
+    "tie"
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "reasons": [
+    "两译均准确，主要差异仅在术语选择和语气，无明显优劣",
+    "“chaque”的译法和“须”“均”各有小出入，整体质量相当。"
+   ],
+   "winner": "tie"
+  },
+  "fr-h1/p10@zh": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "reasons": [
+    "译文1擅加竣工和整改项，超出原文；译文2忠实",
+    "译文2增加“竣工”“整改项”，原文没有，属于添加内容。"
+   ],
+   "winner": "new"
+  },
+  "fr-h1/p11@zh": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "译文1擅加验收限定语，译文2忠实简洁",
+    "译文2增加“验收”“整改项”，原文没有，译文1忠实。"
+   ],
+   "winner": "new"
+  },
+  "fr-h1/p12@zh": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "reasons": [
+    "notifié 译为送达更规范，总结算单指代清楚",
+    "décompte 指结算文件，“总结算单”更准确；译文2略失文件感。"
+   ],
+   "winner": "new"
+  },
+  "fr-h1/p2@zh": {
+   "answers": [
+    "tie",
+    "new"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "“施工企业”与“承包单位”均可接受，语义基本相当",
+    "“承包单位”是合同术语，与“发包方”“监理方”称谓体系一致；译文2多出“应”"
+   ],
+   "winner": "tie"
+  },
+  "fr-h1/p3@zh": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "reasons": [
+    "“拒收”更符合工程验收中拒绝接收材料的专业说法",
+    "“拒收”是材料验收场景的通用说法，比“拒绝”更贴合领域习惯"
+   ],
+   "winner": "new"
+  },
+  "fr-h1/p4@zh": {
+   "answers": [
+    "old",
+    "old"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "保留原术语便于核对，“书面”虽为增译但符合ordre de service含义；“服务指令”生硬",
+    "保留法文术语并补充“书面”，准确说明文件性质；译文1“服务指令”生硬"
+   ],
+   "winner": "old"
+  },
+  "fr-h1/p7@zh": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "reasons": [
+    "pénalités 译为违约金更符合工程合同语境，罚款不准确",
+    "pénalités 应译为违约金，“罚款”含行政罚义，不贴合合同语境。"
+   ],
+   "winner": "new"
+  },
+  "fr-h1/p8@zh": {
+   "answers": [
+    "new",
+    "tie"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "reconnues 译为经认定更符合法律语境，经确认稍欠自然",
+    "“reconnues”译为认定或确认均可，其余内容一致。"
+   ],
+   "winner": "tie"
+  },
+  "fr-r1/p11@zh": {
+   "answers": [
+    "old",
+    "old"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "“……”承接上文，表述通顺，且无额外增添内容。",
+    "“完成”与“提交”不符，译文2更准确"
+   ],
+   "winner": "old"
+  },
+  "fr-r1/p13@zh": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "reasons": [
+    "“vannes papillon”译作标准术语“蝶阀”，“sectionnement”译为“截断”更准确。",
+    "“止回阀”与“蝶阀”术语更标准，译文2“蝶形隔离阀”欠规范"
+   ],
+   "winner": "new"
+  },
+  "fr-r1/p15@zh": {
+   "answers": [
+    "new",
+    "tie"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "译文1漏译“course”（行程），译文2完整。",
+    "两译文意思一致，均无明显错误"
+   ],
+   "winner": "tie"
+  },
+  "fr-r1/p18@zh": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "reasons": [
+    "译文1加入上文“若一路失效”的内容，译文2忠实准确。",
+    "译文2加入了上文条件并改为“须”，属增译和语气偏差"
+   ],
+   "winner": "new"
+  },
+  "fr-r1/p2@zh": {
+   "answers": [
+    "same"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "fr-r1/p4@zh": {
+   "answers": [
+    "old",
+    "old"
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "reasons": [
+    "译文1译出施工缝、凿毛和高压水冲洗；译文2漏译凿毛，且以「并」起头，指代不清。",
+    "译文1漏译“piquage”（凿毛）且主语缺失，译文2完整准确。"
+   ],
+   "winner": "old"
+  },
+  "fr-r1/p6@zh": {
+   "answers": [
+    "same"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "fr-r1/p8@zh": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "reasons": [
+    "译文1漏译主语和「防水试验」，译文2译全。",
+    "译文2截断，漏译“essai d'étanchéité”（防水试验）这一核心内容，译文1完整。"
+   ],
+   "winner": "new"
+  },
+  "zh-a1-pptx/p12@en": {
+   "answers": [
+    "tie",
+    "tie"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "两译均准确完整，仅句式繁简不同。",
+    "两译文准确，译文2 用 concrete cover 更规范，译文1 更简洁，差距不大"
+   ],
+   "winner": "tie"
+  },
+  "zh-a1-pptx/p12@fr": {
+   "answers": [
+    "old",
+    "old"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "完整保留原文分句结构，译文2虽简洁但略去了部位描述。",
+    "译文2为完整的规范式表述，译文1的“côté eau”过于口语化，但两者都准确。"
+   ],
+   "winner": "old"
+  },
+  "zh-a1-pptx/p13@en": {
+   "answers": [
+    "old",
+    "old"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "lap splice section 术语更贴合“连接区段”的工程用法。",
+    "译文2 保留了面积百分率的含义，译文1 漏掉“面积”"
+   ],
+   "winner": "old"
+  },
+  "zh-a1-pptx/p13@fr": {
+   "answers": [
+    "tie",
+    "old"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "译文2术语更贴近接头，但 raboutage 不常用；译文1更通用，各有取舍。",
+    "译文2“zone de raccordement”和“armatures raccordées”准确表达接头含义，译文1的“sections de joints”和“raboutage”不当。"
+   ],
+   "winner": "tie"
+  },
+  "zh-a1-pptx/p15@en": {
+   "answers": [
+    "new",
+    "tie"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "before concrete placement 更自然，主语与“它们”指代一致。",
+    "两译文准确，表述各有小瑕疵，质量相当"
+   ],
+   "winner": "tie"
+  },
+  "zh-a1-pptx/p15@fr": {
+   "answers": [
+    "tie",
+    "old"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "两译文指代正确，术语和行文都自然通顺，质量相当。",
+    "译文2用“débarrassées de”更贴切，“Elles”指代清楚，译文1的“Celles-ci”指代较生硬。"
+   ],
+   "winner": "tie"
+  },
+  "zh-a1-pptx/p18@en": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "zh-a1-pptx/p18@fr": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "两译都准确，译文2有定冠词，更符合法语语法。",
+    "冠词齐全，符合法语规范表达，译文更自然"
+   ],
+   "winner": "new"
+  },
+  "zh-a1-pptx/p20@en": {
+   "answers": [
+    "tie",
+    "old"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "Curing period 与 Curing time 均准确通顺，差别很小。",
+    "curing period 是混凝土规范中更地道的说法"
+   ],
+   "winner": "tie"
+  },
+  "zh-a1-pptx/p20@fr": {
+   "answers": [
+    "tie",
+    "new"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "两译都准确，前者是规范文件常见的名词短语，后者是完整句，各有合理性。",
+    "保留完整规范句式，忠实于原文的强制性要求"
+   ],
+   "winner": "tie"
+  },
+  "zh-a1-pptx/p21@en": {
+   "answers": [
+    "tie",
+    "old"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "两种译法都准确，均符合技术规范的表述。",
+    "shall be treated 更符合规范条文的强制性表述"
+   ],
+   "winner": "tie"
+  },
+  "zh-a1-pptx/p21@fr": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "两译意思一致，译文2句式完整，比“comme suit”更自然。",
+    "完整句式更通顺，译文2省略主语结构略显生硬"
+   ],
+   "winner": "new"
+  },
+  "zh-a1-pptx/p23@en": {
+   "answers": [
+    "old",
+    "new"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "保留了「钢板」之义，设置动词译法也更贴近原文。",
+    "steel waterstop 是止水带的规范术语，译文2的 plate 有偏差"
+   ],
+   "winner": "tie"
+  },
+  "zh-a1-pptx/p23@fr": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "“tôle d'acier”对应“钢板”更准确，译文2是完整句。",
+    "tôle d'acier 更准确对应钢板，译文2 bande 不够贴切"
+   ],
+   "winner": "new"
+  },
+  "zh-a1-pptx/p26@en": {
+   "answers": [
+    "new",
+    "tie"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "机组轴线偏差多指对中，shaft alignment 更符合该领域习惯。",
+    "axis 较直译，shaft alignment 较专业，各有取舍"
+   ],
+   "winner": "tie"
+  },
+  "zh-a1-pptx/p26@fr": {
+   "answers": [
+    "new",
+    "tie"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "两译都准确，“ne doit pas dépasser”表示限值更地道。",
+    "两译文准确，表达风格差异较小"
+   ],
+   "winner": "tie"
+  },
+  "zh-a1-pptx/p28@en": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "“其”指起重机轨道，译文2明确主语，指代更准确",
+    "Crane 明确了“其”的指代，表达更清楚，且无增译"
+   ],
+   "winner": "new"
+  },
+  "zh-a1-pptx/p28@fr": {
+   "answers": [
+    "old",
+    "old"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "“Les rails”复数与原文相符；译文2的“Son rail”单数不当。",
+    "译文1 主语 Son 单数，与指「其轨道」的复数不符；译文2 用 Les rails 正确。"
+   ],
+   "winner": "old"
+  },
+  "zh-a1-pptx/p30@en": {
+   "answers": [
+    "old",
+    "new"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "规范文本用 shall 表示要求，译文2用一般现在时，语气偏描述",
+    "原文为陈述句，译文1无多余的 shall，更忠实"
+   ],
+   "winner": "tie"
+  },
+  "zh-a1-pptx/p30@fr": {
+   "answers": [
+    "tie",
+    "tie"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "两译文准确，“assuré par”与“à la charge de”都自然。",
+    "两译文都准确通顺，「à la charge de」与「assuré par」均可表达「负责」。"
+   ],
+   "winner": "tie"
+  },
+  "zh-a1-pptx/p31@en": {
+   "answers": [
+    "old",
+    "old"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "“其余”译为 All other matters 更完整自然，译文2的 Others 较含糊",
+    "Others 作代词略生硬，other matters 更通顺准确"
+   ],
+   "winner": "old"
+  },
+  "zh-a1-pptx/p31@fr": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "“conformément”更贴合“按…执行”，译文1的“conforme”偏离原意。",
+    "「执行」应译为 est exécuté；译文2 的 est conforme 改变了语义，偏离原文。"
+   ],
+   "winner": "new"
+  },
+  "zh-a1-pptx/p3@en": {
+   "answers": [
+    "tie",
+    "old"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "两译都忠实准确，仅在措辞和英文语法细节上各有小差异。",
+    "“each pump”准确对应“其”指代的泵，单数用法与“每根管上各一个”的意思吻合，更地道"
+   ],
+   "winner": "tie"
+  },
+  "zh-a1-pptx/p3@fr": {
+   "answers": [
+    "new",
+    "tie"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "“均”译为 chaque 更忠实，译文1未体现“每根管道都设置”",
+    "两译均忠实，译文1 chaque 对应“均”，译文2 更自然"
+   ],
+   "winner": "tie"
+  },
+  "zh-a1-pptx/p5@en": {
+   "answers": [
+    "new",
+    "tie"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "两译都准确；译文2 的 shall…and be 结构更并列统一，更贴合“应能”。",
+    "两译都准确传达了自动启停和远程操作的意思，措辞差异不影响质量"
+   ],
+   "winner": "tie"
+  },
+  "zh-a1-pptx/p5@fr": {
+   "answers": [
+    "old",
+    "old"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "“启停”应为 s'arrêter 的不及物用法，译文2 arrêter 缺少代词，语法有误",
+    "s'arrêter 更符合“自动停机”的自动动作，arrêter 缺宾语"
+   ],
+   "winner": "old"
+  },
+  "zh-a1-pptx/p7@en": {
+   "answers": [
+    "tie",
+    "old"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "译文1术语更准但漏写“压力表”；译文2点明对象但“seismic”偏离耐震含义，各有瑕疵。",
+    "耐震指抗振动，译文2 shock-resistant 更贴合；译文1 seismic 易误解为抗震"
+   ],
+   "winner": "tie"
+  },
+  "zh-a1-pptx/p7@fr": {
+   "answers": [
+    "old",
+    "old"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "完整句式，主语明确，表达更符合规范语气；译文2过于电报式。",
+    "译文2为完整句，主语“Il”指压力表，衔接更清楚，译文1为名词短语，较生硬。"
+   ],
+   "winner": "old"
+  },
+  "zh-a1-pptx/p9@en": {
+   "answers": [
+    "new",
+    "tie"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "mutual backup 更地道，表达简洁，意思与原文一致。",
+    "两译文意思相同，均准确通顺，circuit/supply 差异不影响理解"
+   ],
+   "winner": "tie"
+  },
+  "zh-a1-pptx/p9@fr": {
+   "answers": [
+    "tie",
+    "tie"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "两译文都准确传达互为备用和单回路承载全部负荷的含义。",
+    "两者都忠实准确，“alimentations”与“circuits”对“回”的处理各有道理，无明显差异。"
+   ],
+   "winner": "tie"
+  },
+  "zh-a1-pptx/t0r2c1@en": {
+   "answers": [
+    "old",
+    "tie"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "表格中「同上」的常用译法是 Same as above，更贴近工程文件习惯。",
+    "两译均准确表达「同上」，表格用法都常见"
+   ],
+   "winner": "tie"
+  },
+  "zh-a1-pptx/t0r2c1@fr": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "zh-a1/p12@en": {
+   "answers": [
+    "tie",
+    "tie"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "两译文都准确，译文2补出 concrete 符合术语习惯，但原文未明写，略有增译。",
+    "两译文意思准确完整，句式不同但质量相当。"
+   ],
+   "winner": "tie"
+  },
+  "zh-a1/p12@fr": {
+   "answers": [
+    "old",
+    "tie"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "les autres zones 比 emplacements 更自然，其余含义相当",
+    "单复数与“其余部位”的译法各有合理之处，差异不大"
+   ],
+   "winner": "tie"
+  },
+  "zh-a1/p13@en": {
+   "answers": [
+    "tie",
+    "old"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "两译文意思相同，术语与结构基本一致，仅措辞略有差异。",
+    "\"reinforcing bars\"比\"reinforcement\"更符合工程习惯说法，其余基本相当。"
+   ],
+   "winner": "tie"
+  },
+  "zh-a1/p13@fr": {
+   "answers": [
+    "old",
+    "old"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "zone de recouvrement 和 raboutées 更贴合搭接与接头的专业用语",
+    "“连接区段”指搭接区，recouvrement 是专业术语，比 raccordement 准确"
+   ],
+   "winner": "old"
+  },
+  "zh-a1/p15@en": {
+   "answers": [
+    "tie",
+    "new"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "两译文都准确表达了清除油污和浮锈的要求，通顺程度相当。",
+    "\"removed from their surfaces\"更贴合原文\"清除表面\"，表述更准确。"
+   ],
+   "winner": "tie"
+  },
+  "zh-a1/p15@fr": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "zh-a1/p18@en": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "译文2加了冠词 the，更符合英文完整表达习惯，译文1略显电报式。",
+    "冠词齐全，语法更完整，意思与原文一致。"
+   ],
+   "winner": "new"
+  },
+  "zh-a1/p18@fr": {
+   "answers": [
+    "old",
+    "old"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "译文1 冠词完整，译文2 省略 le 语法不规范",
+    "译文2 冠词齐全，语法更规范"
+   ],
+   "winner": "old"
+  },
+  "zh-a1/p20@en": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "zh-a1/p20@fr": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "zh-a1/p21@en": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "zh-a1/p21@fr": {
+   "answers": [
+    "tie",
+    "tie"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "两译文都忠实通顺，仅措辞略有差异",
+    "两者都忠实通顺，用词和语气差别不大。"
+   ],
+   "winner": "tie"
+  },
+  "zh-a1/p23@en": {
+   "answers": [
+    "old",
+    "new"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "原文“设”是规范性要求，shall be provided 更贴合技术规范语气；steel waterstop 也是通用术语。",
+    "\"is provided\"与原文陈述语气相符，\"shall\"增加了原文没有的强制意味。"
+   ],
+   "winner": "tie"
+  },
+  "zh-a1/p23@fr": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "“钢板”译为 tôle d'acier 更准确，池壁用复数更自然",
+    "tôle d'acier 准确对应钢板，译文2漏掉“钢板”一词。"
+   ],
+   "winner": "new"
+  },
+  "zh-a1/p26@en": {
+   "answers": [
+    "old",
+    "old"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "译文2多加了 alignment，原文只说轴线偏差，译文1更忠实。",
+    "译文2更贴近原文，译文1多出 alignment 一词"
+   ],
+   "winner": "old"
+  },
+  "zh-a1/p26@fr": {
+   "answers": [
+    "tie",
+    "tie"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "单复数处理各有道理，术语和数值均一致",
+    "单复数写法不同，但都可接受，无实质错误。"
+   ],
+   "winner": "tie"
+  },
+  "zh-a1/p28@en": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "zh-a1/p28@fr": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "“contrôle de conformité”是标准说法，表达更地道",
+    "contrôle de conformité 更地道；译文2 conforme 重复且稍生硬。"
+   ],
+   "winner": "new"
+  },
+  "zh-a1/p30@en": {
+   "answers": [
+    "tie",
+    "old"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "两译文都准确通顺，仅情态动词 shall 的用法略有差异。",
+    "译文2的 responsibility 表述更符合原文的陈述语气，译文1的 shall 增加了规范性语气"
+   ],
+   "winner": "tie"
+  },
+  "zh-a1/p30@fr": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "“La première phase”指代明确，比 Le premier 更清楚",
+    "阴性 phase 与前后者指代一致，译文2的 le premier 指代不明。"
+   ],
+   "winner": "new"
+  },
+  "zh-a1/p31@en": {
+   "answers": [
+    "tie",
+    "tie"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "两译文意思一致，都准确表达了其余标准执行的含义。",
+    "两者都忠实准确，All 只是可有可无的强调"
+   ],
+   "winner": "tie"
+  },
+  "zh-a1/p31@fr": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "s'appliquent 更贴合「执行」的适用含义，句式也更自然。",
+    "pour le reste...s'appliquent 是法律文本常用句式，更地道"
+   ],
+   "winner": "new"
+  },
+  "zh-a1/p3@en": {
+   "answers": [
+    "old",
+    "old"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "“hydraulically operated”更符合液控止回阀的工程术语，两译文意思均准确。",
+    "“hydraulically operated”是液控阀的规范译法，T1的“liquid-controlled”不地道。"
+   ],
+   "winner": "old"
+  },
+  "zh-a1/p3@fr": {
+   "answers": [
+    "old",
+    "old"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "译文1用 chacune d'un 对应“均”和单数设备，表意更精确。",
+    "译文2用 chacune 译出原文“均”的分配含义，译文1漏译"
+   ],
+   "winner": "old"
+  },
+  "zh-a1/p5@en": {
+   "answers": [
+    "old",
+    "old"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "“应能”译为 shall be able 对应更准确，译文2的 can 语气偏弱。",
+    "“应能”的情态保留为“shall”，两个动作并列一致，T1的“can”弱化了要求。"
+   ],
+   "winner": "old"
+  },
+  "zh-a1/p5@fr": {
+   "answers": [
+    "old",
+    "old"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "“它”指潜水排污泵（pompe 为阴性），译文1用 Elle 正确，译文2用 Il 性别错误。",
+    "pompe 为阴性，译文2的 Elle 和 commandée 性数配合正确，译文1用 Il 不一致"
+   ],
+   "winner": "old"
+  },
+  "zh-a1/p7@en": {
+   "answers": [
+    "tie",
+    "new"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "两译文术语与数值表达基本相同，仅冠词处理略有差异。",
+    "T2漏冠词，句子语法不完整；T1表达完整、通顺。"
+   ],
+   "winner": "tie"
+  },
+  "zh-a1/p7@fr": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "法语小数点应用逗号，译文2 写作 1,6 更符合规范",
+    "小数点用法符合法语习惯，其余与原文一致"
+   ],
+   "winner": "new"
+  },
+  "zh-a1/p9@en": {
+   "answers": [
+    "new",
+    "tie"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "“feeder”是电力工程中进线回路的标准说法，比 circuit 更贴切。",
+    "两译文都准确传达互为备用及单回承担全部负荷，各有小优劣。"
+   ],
+   "winner": "tie"
+  },
+  "zh-a1/p9@fr": {
+   "answers": [
+    "tie",
+    "old"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "两者都忠实通顺；译文1 回路与电源用词统一，译文2 的 liaisons 略偏",
+    "“回路”译为 circuit 更准确，译文1 的 liaisons 不贴切"
+   ],
+   "winner": "tie"
+  },
+  "zh-a1/t0r2c1@en": {
+   "answers": [
+    "tie",
+    "tie"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "Ditto 与 Same as above 都是表格中“同上”的常见译法，各有适用场合。",
+    "\"Same as above\"与\"Ditto\"均可用于表格，意思一致。"
+   ],
+   "winner": "tie"
+  },
+  "zh-a1/t0r2c1@fr": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "zh-a2-txt/p12@en": {
+   "answers": [
+    "tie",
+    "tie"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "两译文都准确表达了供电部门核定、之后整定的顺序，各有小的措辞差异。",
+    "两译文均准确表达“核定后整定”的先后关系，措辞各有小差异。"
+   ],
+   "winner": "tie"
+  },
+  "zh-a2-txt/p12@fr": {
+   "answers": [
+    "old",
+    "new"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "réglage 是保护整定的常用术语，与 réglées 前后呼应更自然",
+    "consigne 对应定值更准确，避免与 réglées 重复"
+   ],
+   "winner": "tie"
+  },
+  "zh-a2-txt/p14@en": {
+   "answers": [
+    "tie",
+    "tie"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "两译文都准确通顺，「防水密封」与「标志牌」的译法各有小差别，不分高下。",
+    "两译均忠实通顺，标志牌与挂的译法各有可取之处"
+   ],
+   "winner": "tie"
+  },
+  "zh-a2-txt/p14@fr": {
+   "answers": [
+    "old",
+    "old"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "faire l'objet 更地道，但 plaquette 单数和 signalées 偏离挂标志牌的原意",
+    "译文1 单数 une plaquette 增加原文没有的限定"
+   ],
+   "winner": "old"
+  },
+  "zh-a2-txt/p16@en": {
+   "answers": [
+    "new",
+    "tie"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "「测试合格」译为 after testing is qualified 更贴合原意，且用单数 record 与原文一致。",
+    "两译均准确，测试合格、验收记录表述都无误"
+   ],
+   "winner": "tie"
+  },
+  "zh-a2-txt/p16@fr": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "zh-a2-txt/p18@en": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "zh-a2-txt/p18@fr": {
+   "answers": [
+    "new",
+    "tie"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "“Le taux de charge”指代更明确，“de préférence”位置更符合法语习惯。",
+    "两译文意思均准确，语序差异仅影响自然度。"
+   ],
+   "winner": "tie"
+  },
+  "zh-a2-txt/p21@en": {
+   "answers": [
+    "tie",
+    "old"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "缩缝间距、切缝深度比例的译法都准确，术语和数字一致。",
+    "surface course 是道路工程中面层的标准术语，更地道"
+   ],
+   "winner": "tie"
+  },
+  "zh-a2-txt/p21@fr": {
+   "answers": [
+    "tie",
+    "tie"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "“comporte”与“est pourvue de”都能准确表达“设缩缝”，质量相当。",
+    "“comporte des joints”与“est pourvue de joints”均地道，意思一致。"
+   ],
+   "winner": "tie"
+  },
+  "zh-a2-txt/p23@en": {
+   "answers": [
+    "tie",
+    "tie"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "counted from 与 calculated from 均准确，养护期起算点表达无差异。",
+    "calculated/counted from 均准确自然，无实质差别"
+   ],
+   "winner": "tie"
+  },
+  "zh-a2-txt/p23@fr": {
+   "answers": [
+    "old",
+    "old"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "“养护期”应译为 entretien，译文2改为 garantie，属于术语错译。",
+    "“养护期”应译为 période d'entretien，译文1误作质保期，术语不符。"
+   ],
+   "winner": "old"
+  },
+  "zh-a2-txt/p25@en": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "译文2的 this 指向成活率未达标，符合原文；译文1的 seedlings failing to meet this 误指对象。",
+    "保留原句未达到的主语，未把成活率要求改写成逐株苗木"
+   ],
+   "winner": "new"
+  },
+  "zh-a2-txt/p25@fr": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "zh-a2-txt/p26@en": {
+   "answers": [
+    "tie",
+    "new"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "两译均忠实通顺，\"for details\" 仅是自然补充，意思无差别。",
+    "“for details”更准确对应“详见”，两者都忠实。"
+   ],
+   "winner": "tie"
+  },
+  "zh-a2-txt/p26@fr": {
+   "answers": [
+    "new",
+    "tie"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "“cahier des prescriptions techniques”是法国工程合同的规范术语，更地道。",
+    "cahier des prescriptions/spécifications techniques 均可用，“Voir”与“Se reporter à”意思相当。"
+   ],
+   "winner": "tie"
+  },
+  "zh-a2-txt/p27@en": {
+   "answers": [
+    "old",
+    "old"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "\"未尽事宜\"指合同未涵盖的事项，\"not covered\" 更贴切。",
+    "“Other matters not covered”更贴合“未尽事宜”的含义，1的“outstanding”易歧义。"
+   ],
+   "winner": "old"
+  },
+  "zh-a2-txt/p27@fr": {
+   "answers": [
+    "new",
+    "tie"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "“Toute autre question non réglée”更贴合合同套语，“par voie de consultation”更自然。",
+    "两译文都准确表达“未尽事宜由双方协商”，用词各有可接受之处。"
+   ],
+   "winner": "tie"
+  },
+  "zh-a2-txt/p2@en": {
+   "answers": [
+    "old",
+    "old"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "译文2将发包人误作监理人Engineer，属于错译。",
+    "“其”指发包人，译文2译为 Employer 与原文一致；译文1误作 Engineer。"
+   ],
+   "winner": "old"
+  },
+  "zh-a2-txt/p2@fr": {
+   "answers": [
+    "old",
+    "old"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "\"其\"指发包人，译文1译为 maître d'ouvrage 更清楚；译文2 \"celui-ci\" 指代模糊。",
+    "“au maître d'ouvrage”明确“其”指发包人，1的“celui-ci”指代模糊。"
+   ],
+   "winner": "old"
+  },
+  "zh-a2-txt/p4@en": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "zh-a2-txt/p4@fr": {
+   "answers": [
+    "tie",
+    "old"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "两译均准确，\"donner\"与\"émettre\"用于指示都可接受。",
+    "“donner des instructions”是更常见的表达，两者意思相同。"
+   ],
+   "winner": "tie"
+  },
+  "zh-a2-txt/p6@en": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "zh-a2-txt/p6@fr": {
+   "answers": [
+    "old",
+    "old"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "译文2误作 réception définitive（最终验收），改变了起算节点，与原文竣工验收不符。",
+    "竣工验收应译为“réception des travaux”，1的“réception définitive”指最终验收，有误。"
+   ],
+   "winner": "old"
+  },
+  "zh-a2-txt/p8@en": {
+   "answers": [
+    "tie",
+    "tie"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "两译文意思一致，语法结构都通顺，准确度相当。",
+    "两译文意思一致，仅语序和措辞略有差异，均准确通顺。"
+   ],
+   "winner": "tie"
+  },
+  "zh-a2-txt/p8@fr": {
+   "answers": [
+    "new",
+    "tie"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "visées à 是法律合同中更规范的固定搭配，意思一致",
+    "两种表述都通顺，指代和含义一致"
+   ],
+   "winner": "tie"
+  },
+  "zh-a2-txt/p9@en": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "zh-a2-txt/p9@fr": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "中文为现行规定，用现在时更贴合原意，译文1的将来时稍有偏移",
+    "原文为现在时规范表述，译文1用现在时更贴合"
+   ],
+   "winner": "new"
+  },
+  "zh-a2-txt/t0r1c2@en": {
+   "answers": [
+    "tie",
+    "new"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "by与on均可表示按实际数量计量，差别不大。",
+    "“measured by actual quantities”是合同计量的常用说法，译文2 “on” 不地道。"
+   ],
+   "winner": "tie"
+  },
+  "zh-a2-txt/t0r1c2@fr": {
+   "answers": [
+    "tie",
+    "tie"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "两种写法都符合工程计量习惯，仅大小写和词性略有差异",
+    "两种都是常见的计量说法，含义相同"
+   ],
+   "winner": "tie"
+  },
+  "zh-a2-txt/t0r2c1@en": {
+   "answers": [
+    "old",
+    "old"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "Ditto是表格中“同左”的惯用译法；译文2凭空写成Contractor，属于加入原文没有的内容。",
+    "“同左”应保留指代，Ditto 忠实；译文1 填入 Contractor 属原文没有的内容。"
+   ],
+   "winner": "old"
+  },
+  "zh-a2-txt/t0r2c1@fr": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "zh-a2/p12@en": {
+   "answers": [
+    "old",
+    "old"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "整定对应 set，定值对应 setting values，译文 1 更准确。",
+    "setting values 对应「定值」，set 对应「整定」，verification 对应「核定」，更贴近原意。"
+   ],
+   "winner": "old"
+  },
+  "zh-a2/p12@fr": {
+   "answers": [
+    "old",
+    "tie"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "valeurs de réglage 更符合电力保护「整定」的常用术语。",
+    "\"consigne\"与\"réglage\"两种术语均可，整定含义都基本传达"
+   ],
+   "winner": "tie"
+  },
+  "zh-a2/p14@en": {
+   "answers": [
+    "tie",
+    "tie"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "marking tags 与 marker tags 均可接受，差别很小。",
+    "marker tags 与 marking tags 都能准确表达「标志牌」，差别很小。"
+   ],
+   "winner": "tie"
+  },
+  "zh-a2/p14@fr": {
+   "answers": [
+    "tie",
+    "tie"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "faire l'objet d'un / recevoir un 与 munies / équipées 含义相当，均通顺。",
+    "两译语义准确，句式和用词均自然，无明显差异"
+   ],
+   "winner": "tie"
+  },
+  "zh-a2/p16@en": {
+   "answers": [
+    "new",
+    "tie"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "“合格”的工程惯用译法是 qualified，比 passed 更贴切。",
+    "译文2 的 passed 更地道，译文1 的 a 更符合泛指语境，各有优劣。"
+   ],
+   "winner": "tie"
+  },
+  "zh-a2/p16@fr": {
+   "answers": [
+    "new",
+    "tie"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "「travaux dissimulés」是隐蔽工程的常用译法，术语更统一。",
+    "\"dissimulés\"与\"masqué\"/\"recouverts\"均可接受，各有侧重"
+   ],
+   "winner": "tie"
+  },
+  "zh-a2/p18@en": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "zh-a2/p18@fr": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "“其”指两台变压器，复数“leur”更准确，译文1用单数“son”指代不清。",
+    "其指两台变压器，用复数 leur 更贴切，Son 指向模糊。"
+   ],
+   "winner": "new"
+  },
+  "zh-a2/p21@en": {
+   "answers": [
+    "tie",
+    "tie"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "两译文都准确传达切缝深度与间距，用词和结构相当。",
+    "两译文意思准确一致，仅句式不同，无实质差异"
+   ],
+   "winner": "tie"
+  },
+  "zh-a2/p21@fr": {
+   "answers": [
+    "tie",
+    "old"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "两译文意思和术语都准确，仅“est égale au”与“correspond au”措辞略有差异。",
+    "“est égale au quart”比“correspond au quart”更准确地对应“为”。"
+   ],
+   "winner": "tie"
+  },
+  "zh-a2/p23@en": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "zh-a2/p23@fr": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "zh-a2/p25@en": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "zh-a2/p25@fr": {
+   "answers": [
+    "tie",
+    "new"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "译文2明确指成活率更清楚，译文1更贴合“承包人”定义用法，各有小优。",
+    "Si ce taux n'est pas atteint 明确指向成活率，比 non-atteinte 更自然。"
+   ],
+   "winner": "tie"
+  },
+  "zh-a2/p26@en": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "zh-a2/p26@fr": {
+   "answers": [
+    "old",
+    "old"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "章节引用在正文中一般用定冠词“le chapitre”，译文1更自然规范。",
+    "Voir le chapitre 7 冠词齐全，更符合法语交叉引用的习惯。"
+   ],
+   "winner": "old"
+  },
+  "zh-a2/p27@en": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "“未尽事宜”宜译为 not covered herein，译文2更符合合同用语。",
+    "「未尽事宜」应译为 not covered，译文2的 unresolved 含义偏离"
+   ],
+   "winner": "new"
+  },
+  "zh-a2/p27@fr": {
+   "answers": [
+    "tie",
+    "tie"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "“régler”与“résoudre”在此语境下都通顺准确，差别很小。",
+    "résolues 与 réglées 均可，意思和用语习惯都相当。"
+   ],
+   "winner": "tie"
+  },
+  "zh-a2/p2@en": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "works 与合同惯用的 Commencement of the Works 一致，更符合合同文体。",
+    "works 对应合同术语 the Works，更符合工程合同习惯"
+   ],
+   "winner": "new"
+  },
+  "zh-a2/p2@fr": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "“其”指发包人，译文1误作监理人；且“开工前”应为 précédant，译文1译为 suivant 有误。",
+    "译文2错将时间写成开工后7天并添加监理人，译文1时间与原文一致"
+   ],
+   "winner": "new"
+  },
+  "zh-a2/p4@en": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "zh-a2/p4@fr": {
+   "answers": [
+    "tie",
+    "tie"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "“它的”指监理人，两译文均正确，emettre 与 donner 皆可。",
+    "两译文均准确，give/issue 均可用于指示"
+   ],
+   "winner": "tie"
+  },
+  "zh-a2/p6@en": {
+   "answers": [
+    "old",
+    "tie"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "译文2 shall 与 is 并列，时态语气不统一，译文1 更一致。",
+    "两者都准确；译文1 shall be 与 is 混用略别扭，译文2 时态统一但语气较弱"
+   ],
+   "winner": "tie"
+  },
+  "zh-a2/p6@fr": {
+   "answers": [
+    "tie",
+    "tie"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "两译文均准确，délai 与 période 及 est/dure 差别不大。",
+    "两译文意思准确，用词和句式差异不影响质量"
+   ],
+   "winner": "tie"
+  },
+  "zh-a2/p8@en": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "Instructions 复数更贴合原文泛指，consent 也表达到位。",
+    "consent 更贴合原文“同意”，译文2 的 approval 偏离原意"
+   ],
+   "winner": "new"
+  },
+  "zh-a2/p8@fr": {
+   "answers": [
+    "new",
+    "tie"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "sont soumises à l'approbation 是更地道的合同用语，两者意思一致。",
+    "两译均准确通顺，\"须经同意\"的译法都得当"
+   ],
+   "winner": "tie"
+  },
+  "zh-a2/p9@en": {
+   "answers": [
+    "old",
+    "tie"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "“计价”对应 priced，比 charged separately 更贴近原文。",
+    "两译均忠实准确，charged separately 与 separately priced 都通顺。"
+   ],
+   "winner": "tie"
+  },
+  "zh-a2/p9@fr": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "zh-a2/t0r1c2@en": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "by actual quantities 是计量条款的常用表达，译文1 的 quantity 用法不地道。",
+    "measured by actual quantities 是固定搭配，译文2 介词和单复数均有误"
+   ],
+   "winner": "new"
+  },
+  "zh-a2/t0r1c2@fr": {
+   "answers": [
+    "tie",
+    "new"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "「Métré au réel」与「Mesurage au réel」均可接受，术语差异很小。",
+    "\"Mesurage\"作名词更贴合计量方式，\"métré\"用法较别扭"
+   ],
+   "winner": "tie"
+  },
+  "zh-a2/t0r2c1@en": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "Ditto 是表格中的惯用省略标记，不指明方向；Same as above 的 above 与原文的“左”不符。",
+    "Ditto 是表格中「同上/同左」的惯用标记，Same as above 易被理解为上方单元格。"
+   ],
+   "winner": "new"
+  },
+  "zh-a2/t0r2c1@fr": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "zh-d1-dxf/s0!C4@en": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "zh-d1-dxf/s0!C4@fr": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "zh-d1-dxf/s0!C5@en": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "zh-d1-dxf/s0!C5@fr": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "zh-d1-dxf/s0!D2@en": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "zh-d1-dxf/s0!D2@fr": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "zh-d1-dxf/s0!D4@en": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "always on 更常见于状态列，表达更直接",
+    "always on 是英文常用说法，Steady-on 较生僻"
+   ],
+   "winner": "new"
+  },
+  "zh-d1-dxf/s0!D4@fr": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "Permanent 单用易被误解，Allumé en permanence 明确表示常亮",
+    "Allumé en permanence 表意完整清楚，Permanent 作状态标签易含糊"
+   ],
+   "winner": "new"
+  },
+  "zh-d1-dxf/s0!D5@en": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "zh-d1-dxf/s0!D5@fr": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "zh-d1-dxf/s0!D6@en": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "zh-d1-dxf/s0!D6@fr": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "NO 是英文缩写，法文语境中全称更清楚",
+    "与列内全称表述一致，NO 为缩写，单独使用不够直观"
+   ],
+   "winner": "new"
+  },
+  "zh-d1-dxf/s0!D7@en": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "zh-d1-dxf/s0!D7@fr": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "NF 对不熟悉缩写的读者不够清楚，全称更易懂",
+    "与列内全称表述一致，NF 为缩写，单独使用不够直观"
+   ],
+   "winner": "new"
+  },
+  "zh-d1-dxf/s0!I2@en": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "zh-d1-dxf/s0!I2@fr": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "zh-d1-dxf/s0!I3@en": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "zh-d1-dxf/s0!I3@fr": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "zh-d1-dxf/s1!A2@en": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "zh-d1-dxf/s1!A2@fr": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "zh-d1-dxf/s1!A5@en": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "zh-d1-dxf/s1!A5@fr": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "zh-d1-dxf/s1!D5@en": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "zh-d1-dxf/s1!D5@fr": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "zh-d1-pdf/s0!C4@en": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "zh-d1-pdf/s0!C4@fr": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "zh-d1-pdf/s0!C5@en": {
+   "answers": [
+    "tie",
+    "new"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "两者都准确，均为常用的暗装译法。",
+    "译文1完整表达“暗装”，译文2过于简略，不够清楚"
+   ],
+   "winner": "tie"
+  },
+  "zh-d1-pdf/s0!C5@fr": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "zh-d1-pdf/s0!D2@en": {
+   "answers": [
+    "new",
+    "old"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "“Two Duty One Standby”忠实简洁；译文1 括号内容与前面重复，属于多余解释。",
+    "“Duty-standby”是通用表达，括号补充数量清楚，比生硬直译的“Two Duty One Standby”自然。"
+   ],
+   "winner": "tie"
+  },
+  "zh-d1-pdf/s0!D2@fr": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "zh-d1-pdf/s0!D4@en": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "zh-d1-pdf/s0!D4@fr": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "zh-d1-pdf/s0!D5@en": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "带电对应设备状态用 Energized，Live 多指带电导体，不够贴切。",
+    "Energized 是设备带电的标准说法，Live 含义模糊"
+   ],
+   "winner": "new"
+  },
+  "zh-d1-pdf/s0!D5@fr": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "zh-d1-pdf/s0!D6@en": {
+   "answers": [
+    "tie",
+    "new"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "NO 与 Normally Open (NO) 都是阀门清单中的标准写法，各有其用。",
+    "译文1给出全称和缩写，译文2只有缩写，不够清楚"
+   ],
+   "winner": "tie"
+  },
+  "zh-d1-pdf/s0!D6@fr": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "阀门常开应为 NO，「Contact」指触点，易误解",
+    "NO 为标准简称，符合阀门状态表述；译文2多出 Contact，与原文不符"
+   ],
+   "winner": "new"
+  },
+  "zh-d1-pdf/s0!D7@en": {
+   "answers": [
+    "tie",
+    "new"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "NC 与 Normally Closed (NC) 同上，两者都准确规范。",
+    "译文1给出全称和缩写，译文2只有缩写，不够清楚"
+   ],
+   "winner": "tie"
+  },
+  "zh-d1-pdf/s0!D7@fr": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "止回阀常闭应为 NF，「Contact」指触点，易误解",
+    "NF 为标准简称，符合止回阀状态表述；译文2多出 Contact，与原文不符"
+   ],
+   "winner": "new"
+  },
+  "zh-d1-pdf/s0!I2@en": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "zh-d1-pdf/s0!I2@fr": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "zh-d1-pdf/s0!I3@en": {
+   "answers": [
+    "old",
+    "old"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "结合“合”的上下文，“分”应为断开状态，译为 open 正确；译文2 的 branch 错误。",
+    "与“合”相对应，“分”指断路器分闸状态，应为open；“branch”是错译。"
+   ],
+   "winner": "old"
+  },
+  "zh-d1-pdf/s0!I3@fr": {
+   "answers": [
+    "tie",
+    "tie"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "两者都未准确译出「分」（应为 ouvert），译法均错",
+    "两者都未准确表达「分」（断开）状态，「départ」与「Dérivation」均不贴切"
+   ],
+   "winner": "tie"
+  },
+  "zh-d1-pdf/s1!A2@en": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "zh-d1-pdf/s1!A2@fr": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "zh-d1-pdf/s1!A5@en": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "zh-d1-pdf/s1!A5@fr": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "zh-d1-pdf/s1!D5@en": {
+   "answers": [
+    "old",
+    "tie"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "不合格宜译为 Unqualified，与检测报告中合格/不合格的对应更一致。",
+    "两种译法都常见，且都忠实表达不合格结论"
+   ],
+   "winner": "tie"
+  },
+  "zh-d1-pdf/s1!D5@fr": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "reprise nécessaire 更贴合「需返修」，表述也更自然",
+    "reprise nécessaire 忠实对应「需返修」，译文2的 à reprendre 偏重重做"
+   ],
+   "winner": "new"
+  },
+  "zh-d1/s0!C4@en": {
+   "answers": [
+    "tie",
+    "new"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "两种写法都可作表格术语，仅大小写和连字符不同。",
+    "Surface-mounted是规范的连字符复合形容词写法"
+   ],
+   "winner": "tie"
+  },
+  "zh-d1/s0!C4@fr": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "zh-d1/s0!C5@en": {
+   "answers": [
+    "old",
+    "new"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "单独 Concealed 语义不完整，Concealed Installation 与 Surface Mounted 更一致。",
+    "Concealed简洁准确，与明装的术语形式对应"
+   ],
+   "winner": "tie"
+  },
+  "zh-d1/s0!C5@fr": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "zh-d1/s0!D2@en": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "zh-d1/s0!D2@fr": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "zh-d1/s0!D4@en": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "zh-d1/s0!D4@fr": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "zh-d1/s0!D5@en": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "带电作为设备状态应译为 Energized，Live 口语化且易产生歧义。",
+    "Energized更符合设备通电状态的术语，Live易被理解为带电导体"
+   ],
+   "winner": "new"
+  },
+  "zh-d1/s0!D5@fr": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "zh-d1/s0!D6@en": {
+   "answers": [
+    "old",
+    "new"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "NO 为设备清单常用缩写，并附全称，表达准确规范",
+    "全称清晰自然，2的缩写加括注略显冗余"
+   ],
+   "winner": "tie"
+  },
+  "zh-d1/s0!D6@fr": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "zh-d1/s0!D7@en": {
+   "answers": [
+    "old",
+    "new"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "NC 为设备清单常用缩写，并附全称，表达准确规范",
+    "全称清晰自然，2的缩写加括注略显冗余"
+   ],
+   "winner": "tie"
+  },
+  "zh-d1/s0!D7@fr": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "zh-d1/s0!I2@en": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "zh-d1/s0!I2@fr": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "zh-d1/s0!I3@en": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "zh-d1/s0!I3@fr": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "zh-d1/s1!A2@en": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "zh-d1/s1!A2@fr": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "zh-d1/s1!A5@en": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "zh-d1/s1!A5@fr": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "zh-d1/s1!D5@en": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "Non-conforming 对应“不合格”的质量术语，Non-compliant 偏向“不符合要求”",
+    "non-conforming 是质量检验标准用语，与满足要求相呼应"
+   ],
+   "winner": "new"
+  },
+  "zh-d1/s1!D5@fr": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "zh-d2/s0!C3@en": {
+   "answers": [
+    "old",
+    "old"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "Up 指开关位置，Upper 表示上部，不符合开关位置语境",
+    "开关位置应为 Up，Upper 指上部而非开关状态"
+   ],
+   "winner": "old"
+  },
+  "zh-d2/s0!C3@fr": {
+   "answers": [
+    "old",
+    "old"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "开关“上”位用 Position haute 更贴切，Supérieur 不符合开关位置的说法",
+    "“Position haute”比“Supérieur”更贴合开关档位含义，“上”作开关位置更自然。"
+   ],
+   "winner": "old"
+  },
+  "zh-d2/s0!C6@en": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "开关位置“停”对应标准英文 Stop，Hold 不常用于此语境。",
+    "开关位置用 Stop 是泵控开关的常用标识，Hold 不符合习惯。"
+   ],
+   "winner": "new"
+  },
+  "zh-d2/s0!C6@fr": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "“停”对应开关的 Arrêt，Suspension 含义不符",
+    "“停”对应开关的停止/断开位，“Arrêt”是标准说法，“Suspension”错误。"
+   ],
+   "winner": "new"
+  },
+  "zh-d2/s0!E10@en": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "“Removed from site”准确表达退场，Withdrawn 易被理解为撤回或下架。",
+    "退场指离开工地，Removed from site 准确，Withdrawn 有歧义。"
+   ],
+   "winner": "new"
+  },
+  "zh-d2/s0!E10@fr": {
+   "answers": [
+    "tie",
+    "tie"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "两种写法都通顺，含义一致",
+    "两者都准确通顺，仅冠词有无的细微差别，无实质优劣。"
+   ],
+   "winner": "tie"
+  },
+  "zh-d2/s0!E9@en": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "“Pending inspection”更符合进场状态的标签用法，更自然。",
+    "进场状态宜用 Pending inspection 这类状态标签，To be inspected 偏句子。"
+   ],
+   "winner": "new"
+  },
+  "zh-d2/s0!E9@fr": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "zh-d2/s0!F3@en": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "zh-d2/s0!F3@fr": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "zh-d2/s0!F5@en": {
+   "answers": [
+    "old",
+    "old"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "Fair 是“中等”的常用评级说法，Medium 不作等级用语",
+    "等级评定中“中等”通常译为 Fair，Medium 不符合习惯"
+   ],
+   "winner": "old"
+  },
+  "zh-d2/s0!F5@fr": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "zh-d2/s1!C4@en": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "zh-d2/s1!C4@fr": {
+   "answers": [
+    "old",
+    "old"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "原文只有“零”，Neutre (N) 多出了上下文中的符号",
+    "“(N)”是从上下文列中带入的内容，原文只有“零”，属于加入原文没有的内容。"
+   ],
+   "winner": "old"
+  },
+  "zh-d2/s1!D2@en": {
+   "answers": [
+    "tie",
+    "tie"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "两者都可用，仅拼写和括号格式不同，无实质差异。",
+    "含义相同，仅拼写变体不同，括号写法略显累赘。"
+   ],
+   "winner": "tie"
+  },
+  "zh-d2/s1!D2@fr": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "zh-d2/s2!A8@en": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "zh-d2/s2!A8@fr": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "建筑术语蜂窝应为 nids de cailloux，Nids d'abeilles 直译不规范",
+    "“Nids de cailloux”是法语建筑中“蜂窝”的通用说法，“Nids d'abeilles”属直译。"
+   ],
+   "winner": "new"
+  },
+  "zh-d2/s2!A9@en": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "zh-d2/s2!A9@fr": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "zh-d2/s2!D1@en": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "水厂构筑物池壁宜译 Tank Wall，Pool Wall 易被理解为游泳池。",
+    "水厂构筑物的池壁多译为 Tank wall，Pool wall 易联想到游泳池。"
+   ],
+   "winner": "new"
+  },
+  "zh-d2/s2!D1@fr": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "zh-d2/s2!D2@en": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "zh-d2/s2!D2@fr": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "zh-e/p0@en": {
+   "answers": [
+    "tie",
+    "tie"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "两种标题写法都通顺，仅冒号有无差异，不影响理解。",
+    "两者仅标点略有差异，术语和含义一致"
+   ],
+   "winner": "tie"
+  },
+  "zh-e/p0@fr": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "zh-e/p10@en": {
+   "answers": [
+    "tie",
+    "tie"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "'receiving/incoming'、'checking/verifying' 均准确自然，差异很小",
+    "“receiving/incoming”与“verifying/checking”均准确，无实质差异。"
+   ],
+   "winner": "tie"
+  },
+  "zh-e/p10@fr": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "zh-e/p11@en": {
+   "answers": [
+    "new",
+    "tie"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "'no signature shall be added' 比 'supplemented with signatures' 更清晰通顺",
+    "两者都准确表达了“离开后不得补签”，“outgoing”与“handing-over”各有合理性。"
+   ],
+   "winner": "tie"
+  },
+  "zh-e/p11@fr": {
+   "answers": [
+    "old",
+    "old"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "译文1贴合「补签」含义，译文2多出「compléter」",
+    "\"sans jamais signer après coup\"准确表达“不得补签”，且与前文句子衔接自然。"
+   ],
+   "winner": "old"
+  },
+  "zh-e/p12@en": {
+   "answers": [
+    "old",
+    "tie"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "'is to be arranged' 忠实于'是否安排'，'should' 多出建议语气",
+    "两译文都忠实通顺，“is to be arranged”与“should be arranged”只是语气差异。"
+   ],
+   "winner": "tie"
+  },
+  "zh-e/p12@fr": {
+   "answers": [
+    "tie",
+    "old"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "两译基本等同，忠实通顺",
+    "\"se répète\"更好地体现“连续出现”；部门名称的冠词用法更规范。"
+   ],
+   "winner": "tie"
+  },
+  "zh-e/p13@en": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "zh-e/p13@fr": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "zh-e/p14@en": {
+   "answers": [
+    "old",
+    "old"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "'once every two hours' 与原文'每两小时巡检一次'对应更准确",
+    "“on the outdoor dosing pipelines”指代更清楚，“once every two hours”对应原文“一次”。"
+   ],
+   "winner": "old"
+  },
+  "zh-e/p14@fr": {
+   "answers": [
+    "new",
+    "tie"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "「mettre en service」比「sous traçage」更贴合「开启」",
+    "两译都准确完整，仅措辞略有差异，\"mettre sous traçage\"稍地道但不足以定优劣。"
+   ],
+   "winner": "tie"
+  },
+  "zh-e/p15@en": {
+   "answers": [
+    "tie",
+    "tie"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "两者意思一致，half-open 与 half open 写法差异不影响理解",
+    "两译文意思、术语和语气一致，仅连字符写法不同"
+   ],
+   "winner": "tie"
+  },
+  "zh-e/p15@fr": {
+   "answers": [
+    "tie",
+    "new"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "两译基本等同，忠实通顺",
+    "并列结构有连词\"et\"，语法更完整；两译意思都准确。"
+   ],
+   "winner": "tie"
+  },
+  "zh-e/p16@en": {
+   "answers": [
+    "new",
+    "tie"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "译文2 的 vent air 准确；译文1 的 vent the system with water 易误解为用水排气",
+    "两译文都准确表达了充水排气和确认无渗漏后投用的顺序"
+   ],
+   "winner": "tie"
+  },
+  "zh-e/p16@fr": {
+   "answers": [
+    "tie",
+    "tie"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "两译文都准确通顺，仅措辞略有差异",
+    "两译文都准确通顺，仅措辞风格不同，无实质差异"
+   ],
+   "winner": "tie"
+  },
+  "zh-e/p17@en": {
+   "answers": [
+    "old",
+    "tie"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "operating regulations 更符合运行规定的常用说法，句式也更连贯",
+    "两译文都忠实完整，仅措辞和标点略有差异"
+   ],
+   "winner": "tie"
+  },
+  "zh-e/p17@fr": {
+   "answers": [
+    "tie",
+    "new"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "两译文都准确，「厂部」与「直接/规定」译法各有可取",
+    "厂部译为 direction de l'usine 更贴合原文，译文2 省略了「direction」"
+   ],
+   "winner": "tie"
+  },
+  "zh-e/p1@en": {
+   "answers": [
+    "old",
+    "old"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "译文2把“配水井”误译为“distribution water well”，且拼写与术语习惯不如译文1。",
+    "“distribution well”更简洁准确，“distribution water well”略显累赘"
+   ],
+   "winner": "old"
+  },
+  "zh-e/p1@fr": {
+   "answers": [
+    "old",
+    "tie"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "PAC 及 puits de distribution 是该领域的标准术语，译文2 的 répartition 不够地道",
+    "两译文术语均可接受，各有小差异，整体质量相当"
+   ],
+   "winner": "tie"
+  },
+  "zh-e/p2@en": {
+   "answers": [
+    "old",
+    "new"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "译文2“15 mg/L is dosed”结构生硬，译文1表达更自然，二者信息一致。",
+    "译文2“it”指代模糊，译文1直接表述投加量，更清楚"
+   ],
+   "winner": "tie"
+  },
+  "zh-e/p2@fr": {
+   "answers": [
+    "old",
+    "old"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "il est déterminé 的主语模糊，译文1 明确写出 détermine la dose，更清晰",
+    "主语明确，「lorsqu'elle dépasse」比「il est déterminé」指代更清楚"
+   ],
+   "winner": "old"
+  },
+  "zh-e/p3@en": {
+   "answers": [
+    "tie",
+    "tie"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "两译文准确通顺，基本等同",
+    "两译文均准确通顺，仅逗号和分词结构差异，无实质区别。"
+   ],
+   "winner": "tie"
+  },
+  "zh-e/p3@fr": {
+   "answers": [
+    "tie",
+    "old"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "两译文都准确通顺，仅名词单复数和用词略有差异",
+    "原文为一个溶药池，译文2用单数 cuve，与“两格”一致；译文1用复数 bacs，易误解为多个池。"
+   ],
+   "winner": "tie"
+  },
+  "zh-e/p4@en": {
+   "answers": [
+    "tie",
+    "tie"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "两译文准确，表达同样自然",
+    "两者都准确表达“任何时候都不得同时排空两格”，措辞各有优劣。"
+   ],
+   "winner": "tie"
+  },
+  "zh-e/p4@fr": {
+   "answers": [
+    "old",
+    "tie"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "à tout moment 表达「任何时候都不」更自然，2 的 à aucun moment 略生硬",
+    "两译文都准确表达了不得同时排空两格的意思，措辞差别不大。"
+   ],
+   "winner": "tie"
+  },
+  "zh-e/p5@en": {
+   "answers": [
+    "tie",
+    "tie"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "两译文准确，祈使句与情态动词各有合理性",
+    "“应先停泵”的两种译法均准确，祈使句与被动语态都符合手册习惯。"
+   ],
+   "winner": "tie"
+  },
+  "zh-e/p5@fr": {
+   "answers": [
+    "tie",
+    "new"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "两译文准确，仅个别措辞差异，无实质影响",
+    "“调节”对应 régler，译文1更贴近原文；译文2的 modifier 略偏离。"
+   ],
+   "winner": "tie"
+  },
+  "zh-e/p6@en": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "译文2更简洁自然，意思同样准确",
+    "译文2“the dosing must not be forced”生硬，译文1更简洁准确地表达“不得强行投加”。"
+   ],
+   "winner": "new"
+  },
+  "zh-e/p6@fr": {
+   "answers": [
+    "old",
+    "old"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "soupape 比 clapet 更贴近背压阀，术语更准确",
+    "“背压阀”用 soupape de contre-pression 更规范；译文1 clapet 术语不够常见。"
+   ],
+   "winner": "old"
+  },
+  "zh-e/p7@en": {
+   "answers": [
+    "tie",
+    "old"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "两译文准确，用词差异不影响理解",
+    "“药剂”译为 chemical 更符合水处理领域习惯，译文1的 agent 略生硬。"
+   ],
+   "winner": "tie"
+  },
+  "zh-e/p7@fr": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "zh-e/p8@en": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "zh-e/p8@fr": {
+   "answers": [
+    "tie",
+    "old"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "标题译法都规范，冒号有无不影响理解",
+    "译文2章节标题冒号符合法语排版习惯，其余两者基本相同。"
+   ],
+   "winner": "tie"
+  },
+  "zh-e/p9@en": {
+   "answers": [
+    "new",
+    "tie"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "复数列举更自然，'any abnormal conditions that occurred' 表述更准确",
+    "两译文准确完整，术语和句式都自然，差别很小。"
+   ],
+   "winner": "tie"
+  },
+  "zh-e/p9@fr": {
+   "answers": [
+    "tie",
+    "old"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "两译都准确，译文2「reactif」更贴术语，译文1「résultat」更贴「结果」",
+    "\"avant la fin de son poste\"更自然；\"résultat du traitement\"更准确对应“处理结果”。"
+   ],
+   "winner": "tie"
+  },
+  "zh-h1/p11@en": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "主语与谓语数一致，The former operate 更正确，表达更地道",
+    "译文2 operates 与复数主语 the former 不一致，且 two duty 不地道"
+   ],
+   "winner": "new"
+  },
+  "zh-h1/p11@fr": {
+   "answers": [
+    "new",
+    "old"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "译文1 'en un en service' 不通顺，译文2 'en régime' 更地道",
+    "鼓风机对应 soufflante 为阴性，译文2阴阳性一致；译文1 premiers 有性数误用"
+   ],
+   "winner": "tie"
+  },
+  "zh-h1/p13@en": {
+   "answers": [
+    "new",
+    "tie"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "their 明确指代出水阀，更贴合原文；其余相当",
+    "两译文意思一致，仅 the/their 等细微差别"
+   ],
+   "winner": "tie"
+  },
+  "zh-h1/p13@fr": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "hystérésis 为阴性，译文2 'supérieure' 性数配合正确，译文1 误用阳性",
+    "hystérésis 为阴性，译文1 une hystérésis 性数正确，译文2 un hystérésis 有误"
+   ],
+   "winner": "new"
+  },
+  "zh-h1/p15@en": {
+   "answers": [
+    "tie",
+    "new"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "译1 补入 filter media 属上下文内容；译2 silt 与含泥量术语不够贴切，各有瑕疵",
+    "译文2添加了原文没有的 filter media，且 mud content 不如 silt content 规范"
+   ],
+   "winner": "tie"
+  },
+  "zh-h1/p15@fr": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "“boues”易被理解为淤泥，“limon”更贴合含泥量；但“chaque lot”属于增译",
+    "“limon”对应含泥量更准确，译文2“boues”易误解为污泥"
+   ],
+   "winner": "new"
+  },
+  "zh-h1/p18@en": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "zh-h1/p18@fr": {
+   "answers": [
+    "new",
+    "old"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "“chaque pompe”语义清楚，译文1“La sortie de toutes les pompes”单数搭配别扭",
+    "“toutes”对应“所有”，“pression de consigne”更符合设定值说法"
+   ],
+   "winner": "tie"
+  },
+  "zh-h1/p2@en": {
+   "answers": [
+    "old",
+    "new"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "「Its」与原文单个搅拌机的泛指语境更贴合，「Their」略偏离",
+    "“其”指多台搅拌机，译文1用复数 Their 指代正确；译文2 Its 误指单数。"
+   ],
+   "winner": "tie"
+  },
+  "zh-h1/p2@fr": {
+   "answers": [
+    "old",
+    "new"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "译2 的 doivent être à engrenages 不地道，译1 更自然准确",
+    "原文“其”指六台搅拌机，译文1用复数 Leurs 正确，译文2用单数 Leur 不一致"
+   ],
+   "winner": "tie"
+  },
+  "zh-h1/p4@en": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "zh-h1/p4@fr": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "主语明确为驱动装置，表达更自然，忠实度相当",
+    "两译文意思一致，译文1句式更贴近原文，表达更自然"
+   ],
+   "winner": "new"
+  },
+  "zh-h1/p6@en": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "zh-h1/p6@fr": {
+   "answers": [
+    "tie",
+    "new"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "réglés 与 fixés 均可表达「设定」，质量相当",
+    "「设定」可修改，réglés 比 fixés 更贴合可在中控室修改的语境"
+   ],
+   "winner": "tie"
+  },
+  "zh-h1/p9@en": {
+   "answers": [
+    "tie",
+    "old"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "两译均准确，仅 its 与 the 指代差异，影响很小",
+    "译文2保留了“其”的指代，译文1漏掉了该指代"
+   ],
+   "winner": "tie"
+  },
+  "zh-h1/p9@fr": {
+   "answers": [
+    "tie",
+    "old"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "cote d'arasement 与 cotes altimétriques 各有合理性，难分高下",
+    "cote d'arasement 是堰顶标高的专业说法，译文2更符合领域习惯"
+   ],
+   "winner": "tie"
+  },
+  "zh-l1/p114@en": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "zh-l1/p114@fr": {
+   "answers": [
+    "tie",
+    "tie"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "「lot d'inspection」与「lot de contrôle」都可用，术语差异不大",
+    "“检验批”两种译法均可接受，无准确性差异。"
+   ],
+   "winner": "tie"
+  },
+  "zh-l1/p115@en": {
+   "answers": [
+    "old",
+    "new"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "出厂水保留 leaving the plant 限定，更忠实；译文2 省去了出厂的含义。",
+    "\"出厂水\"的标准译法是 finished water，译文2 的增译略显冗余"
+   ],
+   "winner": "tie"
+  },
+  "zh-l1/p115@fr": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "zh-l1/p116@en": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "zh-l1/p116@fr": {
+   "answers": [
+    "tie",
+    "tie"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "两种表述都符合法语工程验收用法，无明显准确性差异",
+    "两译文均准确通顺，仅“des travaux d'”有无的差别，不影响理解。"
+   ],
+   "winner": "tie"
+  },
+  "zh-l1/p11@en": {
+   "answers": [
+    "old",
+    "old"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "验槽译为 foundation inspection 准确；译文2 误作 subgrade（路基），术语错误。",
+    "\"验槽\"译为 foundation inspection and acceptance 更准确；subgrade 指路基，不适用于基坑"
+   ],
+   "winner": "old"
+  },
+  "zh-l1/p11@fr": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "“bureau d'études géotechniques”是勘察单位的标准译法，译文更地道",
+    "bureaux d'études 更符合法语工程习惯，译法更地道"
+   ],
+   "winner": "new"
+  },
+  "zh-l1/p27@en": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "zh-l1/p27@fr": {
+   "answers": [
+    "new",
+    "tie"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "“épissures”是钢筋接头的规范译法，“raccords”易与机械连接件混淆",
+    "épissures 与 raccords 均可用于钢筋接头，各有道理"
+   ],
+   "winner": "tie"
+  },
+  "zh-l1/p42@en": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "zh-l1/p42@fr": {
+   "answers": [
+    "old",
+    "new"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "译文1保留了原文“施工”一词，译文2漏译",
+    "En période hivernale 比直译的 construction en hiver 更符合法语习惯"
+   ],
+   "winner": "tie"
+  },
+  "zh-l1/p49@en": {
+   "answers": [
+    "tie",
+    "tie"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "中埋式、止水带中心与缝中心重合，两译均准确，表达差异很小。",
+    "两译均准确表达中埋式和中心重合的含义，通顺度相当"
+   ],
+   "winner": "tie"
+  },
+  "zh-l1/p49@fr": {
+   "answers": [
+    "tie",
+    "new"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "两译文都忠实准确，句式不同但均通顺",
+    "axe 更符合技术用语，表达更简洁，意思一致"
+   ],
+   "winner": "tie"
+  },
+  "zh-l1/p73@en": {
+   "answers": [
+    "tie",
+    "new"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "出水管 译为 outlet pipe 或 discharge pipe 均可接受，无错译。",
+    "\"出水管\"的标准译法是 discharge pipe，outlet pipe 不够专业"
+   ],
+   "winner": "tie"
+  },
+  "zh-l1/p73@fr": {
+   "answers": [
+    "old",
+    "old"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "“vanne papillon”是蝶阀标准译法，译文2“robinet-vanne papillon”术语混用",
+    "明确指出 de chaque pompe，指代清楚，蝶阀译名更准确"
+   ],
+   "winner": "old"
+  },
+  "zh-l1/p76@en": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "zh-l1/p76@fr": {
+   "answers": [
+    "tie",
+    "tie"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "两译文意思一致，仅动词用法不同，均通顺",
+    "两译文意思一致，数值和术语均准确，仅措辞略有不同。"
+   ],
+   "winner": "tie"
+  },
+  "zh-l1/p93@en": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "zh-l1/p93@fr": {
+   "answers": [
+    "old",
+    "tie"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "「catégorie」更准确对应一、二级负荷，但 secours 句式略显冗余",
+    "两译均忠实，译文1更顺，译文2的“互为备用”更直译但略显生硬。"
+   ],
+   "winner": "tie"
+  },
+  "zh-l1/t0r2c1@en": {
+   "answers": [
+    "tie",
+    "tie"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "表格中的同上，Ditto 与 Same as above 含义一致，均可接受。",
+    "表格中\"同上\"的两种译法都是常见惯用写法，各有道理"
+   ],
+   "winner": "tie"
+  },
+  "zh-l1/t0r2c1@fr": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "zh-r1/p11@en": {
+   "answers": [
+    "old",
+    "old"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "译文2漏译“轴线偏差”，句意残缺；译文1完整保留关键信息。",
+    "译文1漏译“轴线偏差”，只剩“units shall not exceed”，属于漏译；译文2译全。"
+   ],
+   "winner": "old"
+  },
+  "zh-r1/p11@fr": {
+   "answers": [
+    "old",
+    "old"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "译文2多出冒号式标题，与原文不符；译文1直接表达主句，更通顺。",
+    "译文1开头多出无依据的“groupe motopompe :”残片，译文2句子完整自然。"
+   ],
+   "winner": "old"
+  },
+  "zh-r1/p14@en": {
+   "answers": [
+    "old",
+    "old"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "电源“回”译为 feeder 更符合电力专业习惯，circuit 稍偏通用。",
+    "“feeder”是10kV供电线路的常用术语，比直译的 circuit 更符合电气领域习惯，译文都无误。"
+   ],
+   "winner": "old"
+  },
+  "zh-r1/p14@fr": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "译文1漏译「任一回路故障时」的条件，译文2完整保留。",
+    "译文2漏译“任一回路故障时”的条件，译文1完整。"
+   ],
+   "winner": "new"
+  },
+  "zh-r1/p16@en": {
+   "answers": [
+    "old",
+    "old"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "“hung and padlocked”准确对应“挂牌上锁”，译文2的“apply a warning tag and lock”较生硬。",
+    "\"hung and padlocked\"更贴合「挂牌上锁」，译文1的\"lock\"不够准确。"
+   ],
+   "winner": "old"
+  },
+  "zh-r1/p16@fr": {
+   "answers": [
+    "new",
+    "tie"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "译文2动作顺序与「挂牌上锁」一致，且无多余添加；译文1顺序颠倒并增加「interdiction」。",
+    "两译都漏译“先确认进线断路器分闸”；译文2“le”指代不明，译文1结构更通顺。"
+   ],
+   "winner": "tie"
+  },
+  "zh-r1/p2@en": {
+   "answers": [
+    "old",
+    "old"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "“waterstop”正确承接“止水带”；译文2 的“stop”丢失关键词，且“pool”与“tank”前后不统一。",
+    "译文1 将「止水带」误译为 stop，漏掉 water；译文2 用 waterstop 正确，两者均漏译「钢板」。"
+   ],
+   "winner": "old"
+  },
+  "zh-r1/p2@fr": {
+   "answers": [
+    "old",
+    "old"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "“dalle de couverture”是池顶的规范译法，译文2的“couverture”含义模糊。",
+    "\"dalle de couverture\"准确指池顶板，译文1的\"couverture\"指代较模糊。"
+   ],
+   "winner": "old"
+  },
+  "zh-r1/p4@en": {
+   "answers": [
+    "old",
+    "old"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "译文2补入上下文的“池壁”和“结构混凝土”，属于把上下文写进译文；译文1更贴近原文。",
+    "译文1把上下文的“池壁”和原文没有的“as the structural concrete”写进译文，属于加词；译文2更贴近原文。"
+   ],
+   "winner": "old"
+  },
+  "zh-r1/p4@fr": {
+   "answers": [
+    "old",
+    "old"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "译文1完整表达50 mm适用于池壁，译文2是残缺片段，池壁的对象未译出。",
+    "译文1漏译池壁部分，只剩残缺片段；译文2完整。"
+   ],
+   "winner": "old"
+  },
+  "zh-r1/p6@en": {
+   "answers": [
+    "tie",
+    "old"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "两者都正确译出“不少于14天”和保温措施，句式差异不影响准确性。",
+    "译文1“shall last”主语和动词搭配别扭；译文2“for not less than 14 days”承接自然，更通顺。"
+   ],
+   "winner": "tie"
+  },
+  "zh-r1/p6@fr": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "译文1漏译“12小时内覆盖并洒水养护”，译文2完整准确。",
+    "译文2漏译「12小时内覆盖并洒水养护」，属严重漏译。"
+   ],
+   "winner": "new"
+  },
+  "zh-r1/p9@en": {
+   "answers": [
+    "tie",
+    "tie"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "5 s 与 5 seconds 等写法均准确，仅风格不同。",
+    "两者都准确无误，只是单位写法不同（seconds 与 s），各有道理。"
+   ],
+   "winner": "tie"
+  },
+  "zh-r1/p9@fr": {
+   "answers": [
+    "old",
+    "old"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "译文2开头多出孤立的“vanne.”片段，译文1句子完整，无多余内容。",
+    "译文1开头多出「vanne.」，是把上文「检修蝶阀」的内容带入译文。"
+   ],
+   "winner": "old"
+  }
+ }
+}
