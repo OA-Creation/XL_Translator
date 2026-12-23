@@ -30,6 +30,14 @@ if _WORKER and "config" not in sys.modules:
 
 import pytest  # noqa: E402
 
+# 先把 PyMuPDF 载进来。用例里的 patch.dict(sys.modules, …) 退出时会把期间新载入的模块一起丢掉，
+# 下一个用例再载一份；PyMuPDF 载第二份时如果正好在回收旧的那份，整个测试进程会段错误退出。
+# 全量跑时有测试文件在开头就载入了它，所以只有单独跑几个文件时才碰得到。应用里不会反复载入。
+try:
+    import pymupdf  # noqa: E402, F401
+except ImportError:
+    pass
+
 
 def pytest_configure(config: pytest.Config) -> None:
     ensure_isolated_app_data_env()
