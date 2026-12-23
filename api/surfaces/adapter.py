@@ -52,7 +52,7 @@ from core.source_stats import DEFAULT_TIME_BUDGET_SECONDS, ScanBudget
 from core.surface_settings import EXTENSION_PAGE_KEY, extension_settings
 from core.user_facing_errors import user_facing_reason
 from core.text_translation_service import TextTranslationService
-from settings import AppSettings, load_settings
+from settings import AppSettings, load_settings, refuse_unread_settings
 
 #: Where an adapter came from, shown on the 扩展 page: shipped with the app, or
 #: installed by the user (``api/extension_install_job.py``).
@@ -312,6 +312,7 @@ class AdapterSurface(Surface):
     def _scan_options(self, request: Any) -> dict[str, Any]:
         # 扫描也带上页面存的开关和目标语言：开关会改变要翻的内容（关掉备注就不数备注）。
         settings = load_settings()
+        refuse_unread_settings(settings)
         target_lang = str(getattr(request, "target_language", "") or "") or extension_settings(settings, self.key).target_lang
         return {**self.resolve_options(settings, None), TARGET_LANG_OPTION_KEY: target_lang}
 

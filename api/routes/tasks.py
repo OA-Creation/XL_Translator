@@ -21,6 +21,7 @@ from api.task_manager import (
 )
 from settings import (
     load_settings,
+    refuse_unread_settings,
 )
 from api.schemas import (
     BatchStartRequest,
@@ -70,6 +71,8 @@ def register(app: FastAPI) -> None:
         roots = [Path(item).expanduser() for item in request.paths if str(item).strip()]
         if not roots:
             roots = [Path(request.path).expanduser()]
+        # 按默认的语言和输出位置找不到上次的结果，用户会从头翻一遍、多花一次钱。
+        refuse_unread_settings(load_settings())
         surface = get_surface(request.surface)
         custom = surface.scan_response(request, roots)
         if custom is not None:
@@ -138,12 +141,13 @@ def register(app: FastAPI) -> None:
     def _detect_previous_output_safe(
         request: ScanRequest, result: Any, roots: list[Path]
     ) -> dict[str, Any] | None:
+        settings = load_settings()
+        refuse_unread_settings(settings)
         # 检测只是给弹窗提供线索，失败绝不允许拖垮扫描本身——import 和调用
         # 都包在这里，任何异常都降级成「没有上一次的输出」。
         try:
             from core.resume_detection import detect_previous_output
 
-            settings = load_settings()
             if request.surface == "excel":
                 target_lang = settings.excel_target_lang
                 source_lang: str | None = settings.excel_source_lang

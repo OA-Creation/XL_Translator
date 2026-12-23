@@ -3497,6 +3497,11 @@ def save_settings(
     logger.debug(f"配置已保存：{SETTINGS_PATH}")
 
 
+def settings_as_saved(settings: AppSettings) -> AppSettings:
+    """刚存好的设置，和重新加载一样过一遍校验，但不再读文件：再读可能正好被占用，拿到默认值。"""
+    return AppSettings.model_validate(settings.model_dump(mode="json"))
+
+
 def update_settings_atomically(update: Callable[[AppSettings], bool]) -> bool:
     """Apply a conditional background edit to the latest settings under lock.
 
