@@ -159,6 +159,7 @@ from core.formats.cad.cad_control_codes import (
     FrozenCadText,
     _find_stack_separator,
     cad_control_problem,
+    draws_nothing,
     freeze_cad_controls,
     has_translatable_cad_content,
     restore_cad_controls,
@@ -1213,7 +1214,10 @@ def _plain_text(value: str) -> str:
     cleaned = _DXF_FORMAT_RE.sub("", cleaned)
     cleaned = cleaned.replace("{", "").replace("}", "")
     if saved:
-        cleaned = _PLAIN_SENTINEL_RE.sub(lambda m: saved[int(m.group(1))], cleaned)
+        cleaned = _PLAIN_SENTINEL_RE.sub(
+            # 文字里自带的 \x00数字\x00 不是这里放进去的，原样留着。
+            lambda m: saved[int(m.group(1))] if int(m.group(1)) < len(saved) else m.group(0), cleaned,
+        )
     return cleaned.strip()
 
 
@@ -2067,13 +2071,38 @@ def cad_rule_problem(source: str, target: str) -> str:
     return cad_control_problem(source, target)
 
 
+# 半个字符（落单的代理项）：存不进任何文件，整张图都会写不出来。
+_BROKEN_CHAR_RE = re.compile(r"[\ud800-\udfff]")
+# 译文末尾没写完的格式代码（少了分号）、没写完的字段。
+_OPEN_COMMAND_RE = re.compile(r"\\[fFhHwWcCaAtTqQpSs][^;]*$")
+_OPEN_FIELD_RE = re.compile(r"%<\\(?:(?!>%).)*$", re.DOTALL)
+REASON_OPEN_COMMAND = "译文末尾的格式代码不完整，写进图里会吞掉后面的文字，已保留原文"
+
+
+def _swallowing_texts(units: Iterable[CadTextUnit], translations: Mapping[str, str]) -> set[str]:
+    """多行文字里，哪几段的译文以没写完的格式代码收尾、会一直吞到后面别处的分号（或字段结尾）。"""
+    found: set[str] = set()
+    for unit in units:
+        if unit.entity_type not in {"MTEXT", "MLEADER", "MULTILEADER"}:
+            continue
+        for run in unit.runs:
+            target = translations.get(run.text, "")
+            closer = ";" if _OPEN_COMMAND_RE.search(target) else ">%" if _OPEN_FIELD_RE.search(target) else ""
+            if closer and (
+                closer in unit.original
+                or any(closer in translations.get(other.text, "") for other in unit.runs if other is not run)
+            ):
+                found.add(run.text)
+    return found
+
+
 def _valid_translation(source: str, target: str, *, check_rules: bool = True) -> tuple[bool, str]:
     """``check_rules=False``：规则没过、模型复查已判意思一致的译文，只查硬伤（空、乱码）。"""
     value = str(target or "").strip()
-    if not value or not _plain_text(value):
-        # 只有格式代码（{}、\\P）的写进图里什么也看不见，原文就丢了：当成没译出来。
+    if draws_nothing(_plain_text(value)):
+        # 只有格式代码（{}、\\P、%%u）或看不见的字符的，写进图里原文就丢了：当成没译出来。
         return False, "译文为空"
-    if has_garbled_chars(value, source):
+    if has_garbled_chars(value, source) or _BROKEN_CHAR_RE.search(value):
         return False, "译文中有乱码"
     if check_rules:
         problem = cad_rule_problem(source, value)
@@ -3135,7 +3164,10 @@ class CadTranslationPipeline:
 
     def _check_translation(self, source: str, value: str, *, check_rules: bool = True) -> tuple[bool, str]:
         if self.trust_translations:
-            return (True, "") if _plain_text(value) else (False, "译文为空")
+            # 对照表里用户改过的译文不查规则，只挡写不进图里的。
+            if draws_nothing(_plain_text(value)):
+                return False, "译文为空"
+            return (False, "译文中有乱码") if _BROKEN_CHAR_RE.search(value) else (True, "")
         return _valid_translation(source, value, check_rules=check_rules)
 
     def _term_log(self, level: str, message: str) -> None:
@@ -3175,7 +3207,7 @@ class CadTranslationPipeline:
             return OutsideLabels(title, _OUTSIDE_REFERENCE_SOURCE)
         foreign = [" ".join(str((translated or {}).get(source) or "").split()) for source in sources]
         if not all(foreign) or any(
-            value == source or has_garbled_chars(value, source) for value, source in zip(foreign, sources, strict=True)
+            value == source or not _valid_translation(source, value, check_rules=False)[0] for value, source in zip(foreign, sources, strict=True)
         ):
             logger.warning("图框外译文块的标注没翻出来，只标中文：{}", foreign)
             return OutsideLabels(title, _OUTSIDE_REFERENCE_SOURCE)
@@ -3839,6 +3871,11 @@ class CadTranslationPipeline:
                     translations.setdefault(original, translations[folded])
                 if folded in job.kept_texts:
                     job.kept_texts.add(original)
+            for text in {folded_from.get(text, text) for text in _swallowing_texts(candidates, translations)}:
+                for key in [key for key in translations if folded_from.get(key, key) == text]:
+                    del translations[key]
+                invalid_reasons[text] = REASON_OPEN_COMMAND
+                stats.untranslated += 1
             # 尺寸标注图上显示的那份（*D 图块）跟着替代文字的译文改；不送翻译、不计入已翻译条数。
             derived_units, derived_translations = derive_dimension_translations(units, translations)
             if derived_units:
@@ -3971,9 +4008,10 @@ class CadTranslationPipeline:
                     output_report = CadLockReport()
                     output_records, output_units = _read_output_units(verification_dxf, options, output_report)
                     content_lost = lost_texts(
-                    written_texts,
-                    [unit.plain_text for unit in output_units] + (output_report.hidden_texts if hidden_written else []),
-                )
+                        written_texts,
+                        [unit.plain_text for unit in output_units]
+                        + (output_report.hidden_texts if hidden_written else []),
+                    )
                 stats.content_lost = len(content_lost)
                 if content_lost:
                     self._emit(

@@ -7,6 +7,8 @@ import json
 import pytest
 
 from core.formats.cad import cad_translation
+from core.formats.cad.cad_control_codes import draws_nothing
+from core.formats.cad.cad_text_merge import _join_blank_pieces
 from core.formats.cad.cad_translation import _parse_dxf, extract_cad_text_units
 from tests._cad_small_drawing import ENGLISH, drawing, dxf, run_translation, text_entity
 
@@ -113,3 +115,80 @@ def test_emptied_text_or_changed_code_does_not_hide_a_loss(tmp_path, monkeypatch
     else:
         assert cad_translation._hidden_still_there([], ["((code) 1)"], ["((code) 2)"]) == 0
         run_translation(tmp_path, content)
+
+
+# 图上什么也看不见的译文：写进去等于把原文删了，保留原文并列进未译出。
+@pytest.mark.parametrize("mode", ["translation", "source_first"])
+@pytest.mark.parametrize("reply", [
+    "%%u", "%%U %%o", "%%k", "%%032", "\\~", "\\N", "\\S^ ;", "\\U+200B", "\\U+3000", "\u200b", "\ufeff {}", "^J",
+])
+def test_blank_translation_keeps_the_source(tmp_path, reply, mode):
+    result, records, _sent = run_translation(tmp_path, drawing(*text_entity("设备基坑")), {"设备基坑": reply}, display_mode=mode)
+    assert result.unresolved == [{"source": "设备基坑", "reason": "译文为空"}]
+    assert any(r.code == 1 and r.value == "设备基坑" for r in records)
+
+
+@pytest.mark.parametrize("reply", ["%%c", "%%130", "\\U+2205", "-", "\\S1^2;", "<>"])
+def test_symbols_are_not_blank(reply):
+    assert not draws_nothing(cad_translation._plain_text(reply))
+
+
+@pytest.mark.parametrize("reply", ["\ud800", "a\udfffb"])
+def test_half_a_character_does_not_stop_the_drawing(tmp_path, reply):
+    result, _records, _sent = run_translation(
+        tmp_path, drawing(*text_entity("设备基坑"), *text_entity("会议室", "41")), {**ENGLISH, "设备基坑": reply},
+    )
+    assert result.unresolved == [{"source": "设备基坑", "reason": "译文中有乱码"}]
+
+
+TWO_LINES = [
+    *text_entity("设备用房和会议室以及配电"),
+    *[(20, -24) if pair[0] == 20 else pair for pair in text_entity("间的防火门应当常闭。", "41")],
+]
+SENTENCE = "设备用房和会议室以及配电间的防火门应当常闭。"
+
+
+@pytest.mark.parametrize("trusted", [False, True])
+@pytest.mark.parametrize("reply", ["Room {}", "{} Room", "Room \\H1x;", "%%u Room", "Room \\~", "Room {} {} {}", "\\N Room keep closed"])
+def test_two_lines_written_from_one_sentence(tmp_path, reply, trusted):
+    # 拆回两行后有一行只剩格式代码：并到有字的那一行。对照表重新写回（trusted）走同一条路。
+    source = tmp_path / "in.dxf"
+    source.write_text(drawing(*TWO_LINES), encoding="utf-8")
+    result = cad_translation.CadTranslationPipeline(
+        converter=None, translator=lambda texts, _glossary: {SENTENCE: reply}, trust_translations=trusted,
+    ).translate_file(source, tmp_path / "out.dxf", options=cad_translation.CadPipelineOptions(source_lang="zh", target_lang="en"))
+    records = _parse_dxf(result.output.read_text(encoding="utf-8"))
+    values = [unit.original for unit in extract_cad_text_units(records)]
+    assert not result.unresolved
+    assert " ".join(values).split() == reply.split()
+    assert all(cad_translation._plain_text(value) for value in values)
+
+
+def test_pieces_that_only_show_together_are_written_whole():
+    assert _join_blank_pieces(["{", "}"], cad_translation._plain_text) == ["{ }", ""]
+    assert _join_blank_pieces(["Room", "", ""], cad_translation._plain_text) == ["Room", "", ""]
+
+
+def mtext(value):
+    return [(0, "MTEXT"), (5, "40"), (8, "0"), (10, 0), (20, -20), (40, 2.5), (41, 60), (71, 1), (1, value), (7, "STANDARD")]
+
+
+@pytest.mark.parametrize(("mode", "v3"), MODES)
+@pytest.mark.parametrize("source", ["设备基坑\\H2x;", "设备基坑\\P{\\H2x;会议室}"])
+def test_unfinished_format_code_does_not_swallow_the_rest(tmp_path, source, mode, v3):
+    # 「\Hall」没有分号，会把后面的字一直吞到原文的下一个分号。
+    result, records, _sent = run_translation(
+        tmp_path, drawing(*mtext(source)), {**ENGLISH, "设备基坑": "\\Hall"}, display_mode=mode, bilingual_v3=v3,
+    )
+    assert result.unresolved == [{"source": "设备基坑", "reason": cad_translation.REASON_OPEN_COMMAND}]
+    assert any("设备基坑" in r.value for r in records)
+
+
+def test_unfinished_format_code_is_fine_when_nothing_follows(tmp_path):
+    result, records, _sent = run_translation(tmp_path, drawing(*text_entity("设备基坑")), {"设备基坑": "D:\\Hall"})
+    assert not result.unresolved
+    assert any(r.value == "D:\\Hall" for r in records)
+
+
+def test_plain_text_keeps_numbers_between_nul_characters():
+    assert cad_translation._plain_text("\x005\x00 \\~a") == "\x005\x00 \\~a"
