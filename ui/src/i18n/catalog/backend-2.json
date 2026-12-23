@@ -1197,7 +1197,7 @@
   },
   "[WARN] {0}!{1}{2} 是表格的列标题，加上译文超过 Excel 列标题上限 {3} 字，该单元格保持原文": {
     "en": "[WARN] {0}!{1}{2} is a table column header. With the translation it exceeds Excel's {3}-character header limit, so this cell keeps the source text",
-    "fr": "[WARN] {0}!{1}{2} est un en-tête de colonne de tableau. Avec la traduction, il dépasse la limite de {3} caractères d'Excel ; cette cellule garde le texte source"
+    "fr": "[WARN] {0}!{1}{2} est un en-tête de colonne de tableau. Avec la traduction, il dépasse la limite de {3} {3|caractère|caractères} d'Excel ; cette cellule garde le texte source"
   },
   "[WARN] {0}!{1}{2} 缩至最小字号 {3}pt 仍可能无法完全显示": {
     "en": "[WARN] {0}!{1}{2} may still not fit even at the minimum font size of {3}pt",
