@@ -34,6 +34,7 @@ import { NOT_LEAVING, leaveAndRemove } from "../motion";
 import {
   formatPdfScopeNotice,
   formatProtectedTokensHint,
+  formatCadRewriteToast,
   formatRewriteSuccessToast,
   isRowWritable,
   notifyReviewRewriteComplete,
@@ -832,7 +833,7 @@ export function openReviewEditor(options: ReviewEditOptions): ReviewEditHandle {
     if (state.results) {
       const failed = state.results.filter((result) => !result.ok);
       if (failed.length) showToast({ message: tx(failed[0].message) || t("更新译文失败，译文文件没有改动。"), error: true });
-      else showToast({ message: t("已更新 {0} 个译文文件。", state.results.length) });
+      else showToast({ message: formatCadRewriteToast(state.results) });
       return;
     }
     if (state.ok) {
