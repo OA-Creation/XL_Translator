@@ -373,6 +373,8 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
         self._untranslated_only = bool(untranslated_only)
         # 只读：上次输出目录，补译时用它的双语产物做底稿。绝不写入。
         self._resume_output_dir = Path(resume_output_dir) if resume_output_dir else None
+        # 续译的 .xls：转换件换成底稿、删掉之前记下的分表名（xlrd 读不全有图表页的）。
+        self._converted_sheet_titles: dict[str, list[str]] = {}
         # 同一批任务共用的输出文件夹；设了就不再新建自己的。
         self._batch_output_dir = Path(batch_output_dir) if batch_output_dir else None
         # 一格里有几种格式时：整格纯文本 → 带 <g1>…</g1> 标记的原文（core/xlsx_rich_text.py）；
@@ -2426,9 +2428,7 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
                     formula_display_value_backfill=(
                         excel_output.formula_display_value_backfill
                     ),
-                    original_sheet_names=(
-                        workbook_sheet_titles(file_item.path) if resume_used else ()
-                    ),
+                    original_sheet_names=self._own_sheet_titles(file_item, process_path, resume_used),
                 )
                 self._arbitrate_excel_coverage_pairs(
                     coverage_plan,
@@ -2491,6 +2491,7 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
                             formula_display_value_backfill=(
                                 excel_output.formula_display_value_backfill
                             ),
+                            original_sheet_names=self._own_sheet_titles(file_item, process_path, False),
                         )
                         self._arbitrate_excel_coverage_pairs(
                             coverage_plan,
@@ -3838,8 +3839,9 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
                 "INFO",
                 f"继续上次翻译：{file_item.name} 在上次的翻译结果 {baseline.name} 上补译",
             )
-            # 阶段 1 若做过 .xls → .xlsx 转换，那个临时件从此用不上了
+            # 阶段 1 若做过 .xls → .xlsx 转换，那个临时件从此用不上了；分表名先记下来，建补译计划要用
             if previous != file_item.path and previous != baseline:
+                self._converted_sheet_titles[str(file_item.path)] = workbook_sheet_titles(previous)
                 try:
                     os.remove(previous)
                 except Exception as e:
@@ -3848,6 +3850,14 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
                         f"临时文件清理失败 {previous.name}: "
                         f"{user_facing_reason(e, fallback='无法删除临时文件。')}",
                     )
+
+    def _own_sheet_titles(self, file_item: FileItem, process_path: Path, resume_used: bool) -> list[str]:
+        """续译时原文件自己的分表名：名字像「_原文」副本的也照常补译。没用上底稿、改从原文件翻时一样。"""
+        if self._resume_output_dir is None:
+            return []
+        if not resume_used:
+            return workbook_sheet_titles(process_path)
+        return self._converted_sheet_titles.get(str(file_item.path)) or workbook_sheet_titles(file_item.path)
 
     def _rebuild_coverage_plans_after_preflight(
         self,
@@ -3910,10 +3920,8 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
                     target_lang=target_lang,
                     source_lang=file_source_lang,
                     formula_display_value_backfill=formula_display_value_backfill,
-                    original_sheet_names=(
-                        workbook_sheet_titles(file_item.path)
-                        if fi < len(resume_baseline_used) and resume_baseline_used[fi]
-                        else ()
+                    original_sheet_names=self._own_sheet_titles(
+                        file_item, process_paths[fi], fi < len(resume_baseline_used) and resume_baseline_used[fi]
                     ),
                 )
             except Exception as e:  # noqa: BLE001 - 单个文件读失败不该带走整批
@@ -3941,6 +3949,7 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
                             target_lang=target_lang,
                             source_lang=file_source_lang,
                             formula_display_value_backfill=formula_display_value_backfill,
+                            original_sheet_names=self._own_sheet_titles(file_item, file_item.path, False),
                         )
                         degraded = True
                     except Exception as retry_error:  # noqa: BLE001

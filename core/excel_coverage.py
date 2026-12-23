@@ -67,7 +67,8 @@ def build_excel_coverage_plan(
     ``original_sheet_names``：给续译底稿建计划时传源文件的分表名。上一轮开着
     「翻译工作表名称」时，底稿里的母表已经改成译名，克隆出来的「报价单_原文」
     在底稿里找不到同名母表，单靠底稿自己的分表名认不出它是副本——整张原文表
-    就被当成待译内容重翻一遍。
+    就被当成待译内容重翻一遍。传进来的分表一律照常计划，哪怕名字像副本（原文件
+    自带「数据」和「数据_原文」）；不看内容猜它是不是副本，猜错会整张漏翻。
     """
     from core import openpyxl_compat, xlsx_tables
 
@@ -91,12 +92,13 @@ def build_excel_coverage_plan(
     verdicts: dict[str, tuple[str, str, str, str]] = {}
     try:
         workbook_sheet_names = set(wb.sheetnames)
-        clone_parent_names = workbook_sheet_names | set(original_sheet_names)
+        sheet_order = {name: index for index, name in enumerate(wb.sheetnames)}
+        originals = tuple(original_sheet_names)
         planned_sheet_names: list[str] = []
         values = hashlib.sha256()
         table_columns: dict[str, dict[str, str]] | None = None
         for ws in wb.worksheets:
-            if _is_generated_original_sheet(ws.title, clone_parent_names):
+            if _is_copy_in_output(ws.title, sheet_order[ws.title], workbook_sheet_names, originals):
                 continue
             planned_sheet_names.append(ws.title)
             # 公式格的显示值一次性读成内存映射。read_only 工作表的
@@ -411,6 +413,16 @@ def workbook_sheet_titles(path: str | Path) -> list[str]:
         return list(wb.sheetnames)
     finally:
         wb.close()
+
+
+def _is_copy_in_output(title: str, index: int, names: set[str], originals: tuple[str, ...]) -> bool:
+    """成品里排第 ``index`` 的分表是不是软件加的「_原文」副本；``originals`` 为空时只能按名字认。"""
+    if title in originals:
+        return False
+    if _is_generated_original_sheet(title, set(originals)):
+        return True
+    # 只跟成品里的译名对得上：表名译完可能碰巧像副本（备注→Data_原文）。真的副本都加在原文件的分表后面。
+    return index >= len(originals) and _is_generated_original_sheet(title, names)
 
 
 def _is_generated_original_sheet(sheet_name: str, workbook_sheet_names: set[str]) -> bool:
