@@ -35,6 +35,7 @@ from .classify import ProfileFn, TranslateFn, classify_and_translate
 from .common import fitz, write_json
 from .fonts import SANS, FontSet
 from .hidden_text import drop_hidden_text
+from .user_unit import put_user_unit, take_user_unit, working_dpi
 
 LogFn = Callable[[str, str], None]
 # report(step, done, total, **info): where the page is, for the task's progress
@@ -380,6 +381,8 @@ def prepare_page_write(
             _drop_text_layer(one[0])
         one.save(page_pdf)
         one.close()
+    user_unit = take_user_unit(page_pdf)
+    dpi = working_dpi(page_pdf, user_unit, 200)
     paint_raster = paint_raster or scan_page
 
     auto_source = source_lang in ("", "auto", None)
@@ -416,7 +419,7 @@ def prepare_page_write(
         source_pdf,
         page_index=page_index,
         page_pdf=page_pdf,
-        dpi=200,
+        dpi=dpi,
         ocr_reader=ocr_reader if use_reader else None,
         tesseract=exe,
         ocr_packs=packs,
@@ -427,19 +430,26 @@ def prepare_page_write(
         builder=lambda: extract.run(
             page_pdf,
             work_dir / "extract",
-            200,
+            dpi,
             langs or "eng",
             ocr_rotations,
             max(2, (os.cpu_count() or 4) - 2),
             exe,
             progress=lambda done, total: tell("ocr", done, total),
             reader=reader,
+            ocr_dpi=extract.OCR_DPI * user_unit,
         ),
     )
+    if user_unit != 1.0:
+        info["user_unit"] = user_unit
     rows = info["rows"]
     if reread is not None and rows:
         try:
-            reread(rows, page_pdf, work_dir / "reread")
+            seen_pdf = page_pdf
+            if user_unit != 1.0:  # 看图读字按 200 dpi 对框：给它放大到框对得上的那一页
+                seen_pdf = Path(shutil.copyfile(page_pdf, work_dir / "page_seen.pdf"))
+                put_user_unit(seen_pdf, dpi / 200)
+            reread(rows, seen_pdf, work_dir / "reread")
         except Exception as exc:  # noqa: BLE001 - the local reading stays
             say("INFO", f"原位替换：看图模型逐框读字没成功，用本地文字识别的结果（{exc}）")
     if scan_page:
@@ -549,6 +559,7 @@ def write_page(job: PageWrite, *, report: ReportFn | None = None, log: LogFn | N
     write_json(manifest, {**info, "rows": rows, "summary": summary})
 
     out_pdf = work_dir / "page_inplace.pdf"
+    dpi = info.get("dpi", 200)
     report_path = work_dir / "writeback.json"
     rep = writeback.run(
         page_pdf, manifest, out_pdf, work_dir / "preview.png", report_path,
@@ -556,8 +567,8 @@ def write_page(job: PageWrite, *, report: ReportFn | None = None, log: LogFn | N
     )
     if report:
         report("write", 1, 2)
-    check = qa.run(page_pdf, out_pdf, manifest, report_path, work_dir / "qa.json", work_dir / "ledger.csv")
-    harmful = _rows_that_removed_graphics(page_pdf, rows, rep, check, float(info.get("dpi", 200)))
+    check = qa.run(page_pdf, out_pdf, manifest, report_path, work_dir / "qa.json", work_dir / "ledger.csv", dpi)
+    harmful = _rows_that_removed_graphics(page_pdf, rows, rep, check, dpi)
     if harmful:
         # 擦线条字时连带擦掉了旁边的图形（封面徽标上一圈弯着的字）：这几处保留原文、重写一遍，
         # 不为一两处让整页退回原文。
@@ -569,7 +580,8 @@ def write_page(job: PageWrite, *, report: ReportFn | None = None, log: LogFn | N
             page_pdf, manifest, out_pdf, work_dir / "preview.png", report_path,
             fonts=fonts, fit=fit, overflow_policy=overflow_policy, paint_raster=paint_raster, keep_busy=scan_page,
         )
-        check = qa.run(page_pdf, out_pdf, manifest, report_path, work_dir / "qa.json", work_dir / "ledger.csv")
+        check = qa.run(page_pdf, out_pdf, manifest, report_path, work_dir / "qa.json", work_dir / "ledger.csv", dpi)
+    put_user_unit(out_pdf, float(info.get("user_unit", 1.0)))
     if report:
         report("write", 2, 2)
 
