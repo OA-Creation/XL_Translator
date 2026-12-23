@@ -179,7 +179,7 @@ def _connection_api_key(connection: ModelConnection, provider: str, base_url: st
     The fallback deliberately goes through the module-level ``get_key`` so the
     provider/Base URL lookup stays one substitutable seam for callers and tests.
     """
-    return get_connection_scoped_key(connection.id) or get_key(provider, base_url)
+    return get_connection_scoped_key(connection.id, provider) or get_key(provider, base_url)
 
 
 def role_pool_owner(settings: AppSettings, role: str):

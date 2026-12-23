@@ -85,7 +85,7 @@ def _carry_connection_key(target_id: str, source: EffectiveModelConfig, *, enabl
     api_key = str(source.api_key or "").strip()
     if not enabled or not api_key or not target_id:
         return
-    if get_connection_scoped_key(target_id):
+    if get_connection_scoped_key(target_id, source.provider):
         return
     if get_key(source.provider, source.base_url) == api_key:
         return

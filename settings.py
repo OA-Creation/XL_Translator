@@ -190,6 +190,20 @@ def connection_key_scope(connection_id: str) -> str:
     return f"{CONNECTION_KEY_SCOPE_PREFIX}{API_KEY_SCOPE_SEPARATOR}{normalized}"
 
 
+def _kept_key_scope(connection_id: str, provider: str) -> str:
+    """换服务商后，这条连接在原服务商用的密钥存在这里，换回去时再用。
+
+    每条连接各存各的，同一服务商的几条连接不会互相盖掉。
+    """
+    scope, provider = connection_key_scope(connection_id), _normalize_api_key_provider(provider)
+    return f"{scope}{API_KEY_SCOPE_SEPARATOR}{provider}" if scope and provider else ""
+
+
+def is_kept_key_scope(scope: str) -> bool:
+    """Return whether a stored scope is a key kept for a connection's other provider."""
+    return is_connection_key_scope(scope) and str(scope).count(API_KEY_SCOPE_SEPARATOR) > 1
+
+
 def is_connection_key_scope(scope: str) -> bool:
     """Return whether a stored scope belongs to one pool connection."""
     raw_scope = str(scope or "").strip()
@@ -3420,7 +3434,8 @@ def save_settings(
     settings: AppSettings,
     *,
     replace_incompatible: bool = False,
-    imported_key_updates: dict[str, str] | None = None,
+    key_updates: dict[str, str] | None = None,
+    key_origin: str = "local",
 ) -> None:
     """Persist one caller's edits without discarding a concurrent writer's.
 
@@ -3442,6 +3457,10 @@ def save_settings(
     exceptions are a file that cannot be read (now, or when ``settings`` was
     loaded) or cannot be copied; ``replace_incompatible`` (the maintenance
     page's reset) overrides that.
+
+    ``key_updates`` (scope → key, empty to remove) is saved in the same step:
+    if either file cannot be written, neither changes.  Saved apart, a new
+    provider address could end up next to the previous provider's key.
     """
     if not replace_incompatible:
         refuse_unread_settings(settings)
@@ -3479,6 +3498,7 @@ def save_settings(
                     _backup_settings_file(f"settings_v{stored_version}_before_upgrade")
         if state in {"current", "adopted"} and not replace_incompatible:
             stored = AppSettings.model_validate(_payload)
+        seen = _own_endpoints(settings)
         # An explicit reset deliberately discards whatever is on disk, so it
         # must never be merged with it.
         merged = None if replace_incompatible else _merged_settings_payload(settings, stored)
@@ -3489,12 +3509,21 @@ def save_settings(
         # 审核用的也是同一组连接。
         settings.sync_review_with_cleaner()
         content = settings.model_dump_json(indent=2)
-        if imported_key_updates:
-            _save_model_import_unlocked(content, imported_key_updates)
+        if replace_incompatible and state in {"current", "adopted"}:
+            stored = AppSettings.model_validate(_payload)
+        _keep_keys_of_changed_providers(stored, settings)
+        if key_updates:
+            key_updates = _keys_for_the_provider_seen(key_updates, seen, _own_endpoints(settings))
+            _save_settings_and_keys_unlocked(content, key_updates, key_origin)
         else:
             _write_text_atomic(SETTINGS_PATH, content)
         _remember_persisted_snapshot(settings)
     logger.debug(f"配置已保存：{SETTINGS_PATH}")
+
+
+def settings_as_saved(settings: AppSettings) -> AppSettings:
+    """刚存好的设置，和重新加载一样过一遍校验，但不再读文件：再读可能正好被占用，拿到默认值。"""
+    return AppSettings.model_validate(settings.model_dump(mode="json"))
 
 
 def update_settings_atomically(update: Callable[[AppSettings], bool]) -> bool:
@@ -3696,7 +3725,7 @@ def _write_imported_key_scopes_unlocked(scopes: set[str]) -> None:
 
 
 @contextmanager
-def _import_rollback_copy(path: Path):
+def _rollback_copy(path: Path):
     """Prepare a rename-only undo before changing settings or origin metadata."""
     backup: Path | None = None
 
@@ -3706,9 +3735,9 @@ def _import_rollback_copy(path: Path):
             try:
                 unlink_file(path)
             except PermissionError as exc:
-                logger.error("导入回滚失败，未能删除 {}", path.name)
+                logger.error("撤回失败，未能删除 {}", path.name)
                 raise DataFileBusyError(
-                    "导入没有完成，也没能完全撤回：文件正被其他程序占用，或没有写入权限。请检查模型设置和密钥后重新导入。"
+                    "这次保存没有完成，也没能完全撤回：文件正被其他程序占用，或没有写入权限。请检查模型设置和密钥后重试。"
                 ) from exc
         else:
             # If even a rename fails, keep the original for recovery.
@@ -3716,12 +3745,12 @@ def _import_rollback_copy(path: Path):
             try:
                 replace_file(original, path)
             except OSError as exc:
-                logger.error("导入回滚失败，原文件保留在 {}", original)
+                logger.error("撤回失败，原文件保留在 {}", original)
                 if not isinstance(exc, PermissionError):
                     raise
                 raise DataFileBusyError(
-                    "导入没有完成，也没能完全撤回：文件正被其他程序占用，或没有写入权限。"
-                    "导入前的文件保留在数据文件夹里，文件名以 .rollback 结尾。请检查模型设置和密钥。"
+                    "这次保存没有完成，也没能完全撤回：文件正被其他程序占用，或没有写入权限。"
+                    "保存前的文件保留在数据文件夹里，文件名以 .rollback 结尾。请检查模型设置和密钥。"
                 ) from exc
 
     try:
@@ -3740,31 +3769,109 @@ def _import_rollback_copy(path: Path):
             try:
                 unlink_file(backup)
             except OSError:
-                logger.warning("未能清理导入临时文件 {}", backup)
+                logger.warning("未能清理撤回用的临时文件 {}", backup)
 
 
-def _save_model_import_unlocked(content: str, updates: dict[str, str]) -> None:
+def _own_endpoints(source: AppSettings) -> dict[str, tuple[str, str]]:
+    """每条连接自己的云端服务商和地址；改成跟随、本地或订阅后，记的是改之前的那个。"""
+    found: dict[str, tuple[str, str]] = {}
+    for role in (source.engine, source.cleaner_model_role, source.image_model_role):
+        for index, conn in enumerate(role.connections):
+            if conn.connection_mode != "cloud":
+                found[conn.id] = conn.cloud_provider, conn.cloud_base_url
+            elif index:
+                found[conn.id] = conn.provider, conn.base_url
+            else:
+                # 主用连接以用途上的那份为准，读文件时也是这样（_sync_connection_pool）。
+                found[conn.id] = role.cloud_provider, role.cloud_base_url
+    return found
+
+
+def _keys_for_the_provider_seen(
+    updates: dict[str, str], seen: dict[str, tuple[str, str]], saved: dict[str, tuple[str, str]],
+) -> dict[str, str]:
+    """填密钥时看到的服务商，保存时已被别的窗口换掉：密钥存到看到的那家名下。"""
+    moved = {
+        connection_key_scope(connection_id): _kept_key_scope(connection_id, provider)
+        for connection_id, (provider, _base_url) in seen.items()
+        if provider and connection_id in saved and provider != saved[connection_id][0]
+    }
+    return {(moved.get(scope) or scope) if value else scope: value for scope, value in updates.items()}
+
+
+def _keep_keys_of_changed_providers(stored: AppSettings, updated: AppSettings) -> None:
+    """换了服务商的连接，先把密钥移到原服务商名下，再写设置。调用方已持有设置的锁。
+
+    移完、设置还没写时被中断也没关系：设置里仍是原服务商，照样取得到这把密钥。
+    写不进密钥文件就报错，设置也不改。
+    """
+    after = _own_endpoints(updated)
+    moves = {
+        connection_key_scope(connection_id): _kept_key_scope(connection_id, provider)
+        for connection_id, (provider, base_url) in _own_endpoints(stored).items()
+        if provider and connection_id in after and (
+            # 地址清空后也算：否则下一步再选别的服务商，会被当成还没选过服务商。
+            (base_url and not after[connection_id][1])
+            # 先填密钥、还没选服务商：这把密钥不属于任何服务商，跟着连接走。
+            or (provider != after[connection_id][0] and (provider != "custom_openai" or base_url))
+        )
+    }
+    if not moves:
+        return
+    with _exclusive_file_lock(_keys_lock_path()):
+        keys = _load_keys_unlocked(strict=True)
+        moves = {scope: kept for scope, kept in moves.items() if keys.get(scope)}
+        if not moves:
+            return
+        previous = _load_imported_key_scopes_unlocked(strict_read=True)
+        origins = previous | {kept for scope, kept in moves.items() if scope in previous}
+        for scope, kept in moves.items():
+            keys[kept] = keys.pop(scope)
+        # 标记先写：中断时最多是多标了一把，不会把别人的密钥当成自己的导出去。
+        if origins != previous:
+            _write_imported_key_scopes_unlocked(origins)
+        write_private_text_file(KEYS_PATH, json.dumps(keys, indent=2, ensure_ascii=False))
+        current = origins - {kept for scope, kept in moves.items() if scope not in previous} - set(moves)
+        if current != origins:
+            _write_imported_key_scopes_unlocked(current)
+
+
+def _set_key_unlocked(keys: dict[str, str], scope: str, value: str) -> None:
+    """删一条连接的密钥时，它留在其他服务商名下的也一起删。"""
+    if value:
+        keys[scope] = value
+        return
+    keys.pop(scope, None)
+    if is_connection_key_scope(scope):
+        for kept in [key for key in keys if key.startswith(f"{scope}{API_KEY_SCOPE_SEPARATOR}")]:
+            del keys[kept]
+
+
+def _save_settings_and_keys_unlocked(content: str, updates: dict[str, str], origin: str) -> None:
     """Caller holds the settings lock. Keep both locks through any rollback."""
     with _exclusive_file_lock(_keys_lock_path()):
         keys = _load_keys_unlocked(strict=True)
+        old_keys = keys.copy()
         previous = _load_imported_key_scopes_unlocked(strict_read=True)
         origins = previous.copy()
         for scope, value in updates.items():
-            if value:
-                keys[scope] = value
+            _set_key_unlocked(keys, scope, value)
+            if value and origin == KEY_ORIGIN_IMPORTED:
                 origins.add(scope)
             else:
-                keys.pop(scope, None)
                 origins.discard(scope)
+        if keys == old_keys and origins == previous:
+            _write_text_atomic(SETTINGS_PATH, content)
+            return
         key_content = json.dumps(keys, indent=2, ensure_ascii=False)
 
         # Prepare undo files before the first replacement, so a full disk does
         # not require another allocation to restore the previous configuration.
         # The key store is replaced just once, last, and never copied.
         with ExitStack() as copies, ExitStack() as rollback:
-            restore_settings = copies.enter_context(_import_rollback_copy(SETTINGS_PATH))
+            restore_settings = copies.enter_context(_rollback_copy(SETTINGS_PATH))
             restore_origins = (
-                copies.enter_context(_import_rollback_copy(key_origins_path()))
+                copies.enter_context(_rollback_copy(key_origins_path()))
                 if origins != previous else None
             )
             _write_text_atomic(SETTINGS_PATH, content)
@@ -3801,11 +3908,13 @@ def load_imported_key_scopes() -> set[str]:
     return _load_imported_key_scopes_unlocked()
 
 
-def is_imported_connection_key(connection_id: str) -> bool:
+def is_imported_connection_key(connection_id: str, provider: str = "") -> bool:
     """这条连接自己那把 Key 是不是导入来的。"""
     scope = connection_key_scope(connection_id)
     if not scope:
         return False
+    if not load_keys().get(scope):
+        scope = _kept_key_scope(connection_id, provider) or scope
     return scope in load_imported_key_scopes()
 
 
@@ -3846,10 +3955,7 @@ def save_key(
     with _exclusive_file_lock(_keys_lock_path()):
         keys = _load_keys_unlocked(strict=True)
         origins = _load_imported_key_scopes_unlocked(strict_read=True)
-        if api_key:
-            keys[scope] = api_key
-        else:
-            keys.pop(scope, None)
+        _set_key_unlocked(keys, scope, api_key)
         write_private_text_file(
             KEYS_PATH,
             json.dumps(keys, indent=2, ensure_ascii=False),
@@ -3913,10 +4019,7 @@ def save_connection_key(
     with _exclusive_file_lock(_keys_lock_path()):
         keys = _load_keys_unlocked(strict=True)
         origins = _load_imported_key_scopes_unlocked(strict_read=True)
-        if api_key:
-            keys[scope] = api_key
-        else:
-            keys.pop(scope, None)
+        _set_key_unlocked(keys, scope, api_key)
         write_private_text_file(
             KEYS_PATH,
             json.dumps(keys, indent=2, ensure_ascii=False),
@@ -3930,8 +4033,11 @@ def delete_connection_key(connection_id: str) -> None:
     save_connection_key(connection_id, "")
 
 
-def get_connection_scoped_key(connection_id: str) -> str:
+def get_connection_scoped_key(connection_id: str, provider: str = "") -> str:
     """Get only the key stored under one connection's own scope.
+
+    With ``provider``, a key this connection used with that provider before it
+    was switched away counts too, so switching back finds it again.
 
     Kept separate from the provider fallback so callers can decide where the
     fallback comes from; ``core.model_roles`` needs it to stay on its own
@@ -3945,7 +4051,8 @@ def get_connection_scoped_key(connection_id: str) -> str:
         value = str(overrides.get(scope) or "").strip()
         if value:
             return value
-    return str(load_keys().get(scope) or "").strip()
+    keys = load_keys()
+    return str(keys.get(scope) or keys.get(_kept_key_scope(connection_id, provider)) or "").strip()
 
 
 def get_connection_key(connection_id: str, provider: str, base_url: str = "") -> str:
@@ -3955,7 +4062,7 @@ def get_connection_key(connection_id: str, provider: str, base_url: str = "") ->
     working: their single connection has no connection-scoped key yet, so it
     still resolves through provider/Base URL.
     """
-    return get_connection_scoped_key(connection_id) or get_key(provider, base_url)
+    return get_connection_scoped_key(connection_id, provider) or get_key(provider, base_url)
 
 
 def mask_api_key(api_key: str) -> str:

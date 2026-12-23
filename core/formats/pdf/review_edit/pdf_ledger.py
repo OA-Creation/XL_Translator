@@ -36,6 +36,8 @@ from core.formats.pdf.pdf_models import SCREENSHOT_INPLACE_NOTE, SOURCE_TYPE_IMA
 from core.formats.pdf.pdf_review_positions import page_position as bookmark_page_position
 from core.formats.pdf.pdf_scan_numbers import number_page
 from core.internal_switches import SCAN_NUMBER_CONFIRM, is_enabled
+from core.formats.pdf.review_edit import output_slots
+from core.formats.pdf.review_edit.output_slots import PDF_REPLAY_NAME
 from core.review_edit.number_choices import save_numbers
 from core.review_edit.ledger import _REWRITABLE_STATES, file_key
 from core.review_edit.store import (
@@ -50,7 +52,6 @@ from core.review_edit.store import (
 )
 
 PDF_FLOW = "pdf_pages"
-PDF_REPLAY_NAME = "pdf_replay.json"
 PDF_PAGES_DIR = "pdf_pages"
 
 ROUTE_INPLACE = "inplace"
@@ -976,6 +977,8 @@ def _save(
                 ),
                 "pages": replay_pages,
             }
+            if not is_screenshot_file and (written := getattr(runner, "_outputs", None)):
+                rfile_entry.update(output_slots.digests(written, record))
             if file_babeldoc_batches:
                 rfile_entry["babeldoc_batches"] = file_babeldoc_batches
             bilingual_output_path = "" if is_image_source else str(getattr(record, "bilingual_pdf_path", "") or "")
@@ -1057,6 +1060,8 @@ def _save(
                 "files": replay_files,
             }
             write_json(directory / PDF_REPLAY_NAME, pdf_replay)
+            if getattr(runner, "_outputs", None):
+                pdf_reopen.connect_slots(runner, task_id)
         except Exception as exc:  # noqa: BLE001 - 存不下就降级为只读查看
             logger.warning(f"[复核译文] PDF 写回记录存不下，这次任务只能查看：{exc!r}")
             reason = "replay_unsaved"

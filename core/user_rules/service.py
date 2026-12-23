@@ -37,8 +37,9 @@ def error_payload(exc: RuleError) -> dict[str, str]:
     return {"message": exc.message, "field": exc.field, "rule_name": exc.rule_name}
 
 
-def view() -> dict[str, Any]:
-    library = store.load()
+def view(library: store.Library | None = None) -> dict[str, Any]:
+    """刚存完的直接给 ``library``：再读一遍要是读不了，会把已经存好的报成失败，用户重试就导入两份。"""
+    library = library or store.load()
     return {
         "available": True,
         "packs": [pack.to_dict() for pack in library.packs],
@@ -57,7 +58,7 @@ def save(raw_packs: Any) -> dict[str, Any]:
         raise RuleError("规则库内容无法识别。")
     packs = [Pack.from_dict(item) for item in raw_packs]
     store.save(packs)
-    return view()
+    return view(store.Library(packs))
 
 
 # ── 测试 ──
@@ -175,4 +176,4 @@ def import_packs(raw_document: Any) -> dict[str, Any]:
             rule.id = new_id()
         library.packs.append(pack)
     store.save(library.packs)
-    return view()
+    return view(store.Library(library.packs))

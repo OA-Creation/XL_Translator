@@ -148,7 +148,14 @@ class FakeNode {
   replaceChildren(...nodes) {
     this.children = nodes;
   }
+  removeChild(node) {
+    this.children = this.children.filter((child) => child !== node);
+  }
   remove() {}
+  replaceWith() {}
+  get childNodes() {
+    return this.children;
+  }
   addEventListener(type, handler) {
     (this._handlers[type] ??= []).push(handler);
   }
@@ -615,6 +622,188 @@ async function aborted_stream_never_retries() {
   }
 }
 
+// 设置文件被占用时的后端桩和页面桩，下面几个场景共用。
+function blockedSettings(answers) {
+  const state = { busy: true, sent: [], host: new FakeNode("div") };
+  globalThis.fetch = async (url, init) => {
+    const path = new URL(url).pathname;
+    if (init?.method) state.sent.push(`${init.method} ${path} ${init.body ?? ""}`);
+    if (state.busy && /^\/api\/(settings|models\/roles|languages|domains|tm\/language-pairs|sources\/inspect)/.test(path)) {
+      const detail = "暂时无法读取设置文件";
+      return { ...failedResponse(409, detail), json: async () => ({ detail, reason: "settings_file_unreadable" }) };
+    }
+    return okResponse(structuredClone(answers[path] ?? {})); // 和真后端一样，每次给新的一份
+  };
+  document.getElementById = (id) => findAll(state.host, (node) => node.id === id)[0] ?? null;
+  const HTMLSelectElement = class {
+    static [Symbol.hasInstance](node) { return node?.tagName === "SELECT"; }
+  };
+  Object.assign(globalThis, {
+    requestAnimationFrame: noop, dispatchEvent: noop, EventTarget: FakeNode, Element: FakeNode, HTMLElement: FakeNode, HTMLSelectElement,
+    HTMLInputElement: class {}, HTMLTextAreaElement: class {}, ResizeObserver: class { observe() {} },
+  });
+  FakeNode.prototype.querySelector = function (selector) {
+    const named = (node) => node.tagName === selector.toUpperCase() || `.${node.className}`.replace(" ", " .").includes(selector);
+    return findAll(this, (node) => node !== this && named(node))[0] ?? null;
+  };
+  FakeNode.prototype.dispatchEvent = function (event) {
+    for (const handler of this._handlers[event.type] ?? []) handler({ type: event.type, detail: event.detail, currentTarget: this, target: this });
+    return true;
+  };
+  state.settle = async () => {
+    for (let i = 0; i < 12; i += 1) { await sleep(0); await runTimers(20); }
+  };
+  return state;
+}
+const loadUi = (name) => import(pathToFileURL(resolvePath(UI, name)).href);
+
+// 不画表单、不写回；放开以后重画填回草稿也不算用户改动（以前会清空连接）。
+async function unreadable_settings_are_never_saved_back() {
+  const connection = {
+    id: "c1", label: "公司账号", provider: "deepseek", model: "my-model", base_url: "http://127.0.0.1:9/v1",
+    connection_mode: "cloud", api_mode: "auto", thinking: "auto", enabled: true,
+  };
+  const role = { source: "independent", source_options: [], access: "cloud", connections: [connection], ...connection };
+  const page = blockedSettings({
+    "/api/settings": { ui: 1 },
+    "/api/models/roles": { roles: { translation: role, cleaner: role, image: role } },
+    "/api/tasks": { active: [] },
+    "/api/languages": { languages: [], source_options: [], target_options: [] },
+  });
+  const { host, sent, settle } = page;
+  const view = await loadUi("views/settings.ts");
+  view.mount(host, { page: "models" });
+  await settle();
+  const provider = () => document.getElementById("settings-model-provider");
+  assert.equal(provider(), null, "没读到设置就不能画表单");
+  assert.match(textOf(host), /有数据暂时无法读取/);
+  assert.doesNotMatch(textOf(host), /无法连接本地翻译引擎/);
+  view.openSettingsPage("data");
+  await settle();
+  assert.match(textOf(host), /重置/, "读不了时仍要能进「数据与维护」重置");
+
+  page.busy = false;
+  view.openSettingsPage("models");
+  await settle();
+  assert.equal(provider().value, "deepseek");
+  await view.reRenderAfter(async () => undefined);
+  await settle();
+  assert.deepEqual(sent, [], "重画填回草稿不是用户改的，不能保存");
+  provider().dispatchEvent(new Event("change"));
+  await settle();
+  assert.equal(sent.length, 1, "用户自己改的照样自动保存");
+}
+
+// 每类翻译页：没读到设置时只有说明和「重试」，放开后重试显示用户自己的设置。
+async function translation_pages_wait_for_the_settings() {
+  const extensions = ["pptx", "text", "subtitle", "vendor.other"];
+  const page = blockedSettings({
+    "/api/surfaces": { surfaces: extensions.map((id) => ({ key: `ext:${id}`, builtin: false, extensions: [`.${id}`], label: { zh: id } })) },
+    "/api/tasks": { active: [] },
+    "/api/languages": {
+      source_options: [{ code: "auto", display_name: "自动识别" }],
+      target_options: [{ code: "de", display_name: "德语" }, { code: "en", display_name: "英文" }],
+    },
+    "/api/settings": {
+      excel_target_lang: "de", word_target_lang: "de", cad_target_lang: "de", pdf: { target_lang: "de" }, excel_output: {},
+      cad_output: { locked_layers: "A-WALL, A-DOOR" },
+      extensions: Object.fromEntries(extensions.map((id) => [id, { target_lang: "de" }])),
+    },
+  });
+  await (await loadUi("surface-descriptors.ts")).loadSurfaceDescriptors();
+  const workspace = await loadUi("views/workspace.ts");
+  const controls = (node) => findAll(node, (item) => ["BUTTON", "INPUT", "SELECT", "TEXTAREA"].includes(item.tagName));
+  const surfaces = ["excel", "word", "pdf", "cad", ...extensions.map((id) => `ext:${id}`)];
+  const hosts = new Map();
+  for (const surface of surfaces) {
+    const host = new FakeNode("div");
+    hosts.set(surface, host);
+    workspace.mountWorkspace(host, {}, surface);
+    await page.settle();
+    workspace.rerender(surface); // 规则、模型状态读回来时会触发重画
+    assert.deepEqual(controls(host).map(textOf), ["重试"], surface);
+    assert.match(textOf(host), /有数据暂时无法读取.*暂时无法读取设置文件/, surface);
+    const opened = workspace.openSourcePaths(surface, ["/tmp/a"]);
+    await page.settle();
+    assert.equal(await opened, false, surface);
+  }
+  assert.deepEqual(page.sent, [], "没读到设置时不能读取文件、保存或开始");
+
+  page.busy = false;
+  for (const surface of surfaces) {
+    controls(hosts.get(surface))[0].click();
+    await page.settle();
+    assert.equal(workspace.stateOf(surface).targetLang, "de", surface);
+    assert.ok(controls(hosts.get(surface)).length > 1, surface);
+  }
+  assert.equal(workspace.outputSettingPathPrefix("excel"), "excel_output");
+  assert.equal(workspace.outputRecord("cad").locked_layers, "A-WALL, A-DOOR");
+  assert.deepEqual(page.sent, []);
+}
+
+// 「我的规则」：语言和补充要求没读到时不开编辑窗口，免得只剩「全部」可选。
+async function rule_editor_waits_for_its_choices() {
+  const page = blockedSettings({
+    "/api/user-rules": { packs: [], enabled_count: 0 },
+    "/api/tm/language-pairs": { target_options: [{ code: "de", display_name: "德语" }] },
+  });
+  const rules = await loadUi("views/rules.ts");
+  rules.mount(page.host, {});
+  await page.settle();
+  const add = () => buttonsIn(page.host).find((button) => textOf(button) === "新建规则").click();
+  const editors = () => findAll(document.body, (node) => node.className === "modal mr-dlg");
+  add();
+  await page.settle();
+  assert.equal(editors().length, 0);
+  assert.match(toasts().join(), /暂时无法读取设置文件/);
+  page.busy = false;
+  add();
+  await page.settle();
+  assert.match(textOf(editors()[0]), /德语/);
+}
+
+// 逐个统计文件时设置被占用：文件还在清单里、还勾选着，放开后点「继续统计」能数完；真坏的文件照旧移走。
+async function busy_settings_keep_files_in_the_list() {
+  const surfaces = ["pptx", "text", "subtitle", "vendor.other"];
+  const paths = ["/tmp/a/1", "/tmp/a/2", "/tmp/a/bad"];
+  const page = blockedSettings({
+    "/api/surfaces": { surfaces: surfaces.map((id) => ({ key: `ext:${id}`, builtin: false, extensions: [`.${id}`], label: { zh: id } })) },
+    "/api/languages": { source_options: [{ code: "auto", display_name: "自动识别" }], target_options: [{ code: "de", display_name: "德语" }] },
+    "/api/settings": { extensions: Object.fromEntries(surfaces.map((id) => [id, { target_lang: "de" }])) },
+    "/api/sources/scan": { items: paths.map((path) => ({ path, name: path.slice(7), relative_path: path.slice(7), counts_pending: true })), skipped: [] },
+  });
+  const answer = globalThis.fetch;
+  globalThis.fetch = async (url, init) => {
+    const response = await answer(url, init);
+    if (new URL(url).pathname === "/api/sources/scan") page.busy = true; // 读取一返回就被占用
+    if (new URL(url).pathname !== "/api/sources/inspect" || !response.ok) return response;
+    const { file } = JSON.parse(init.body);
+    return file.endsWith("bad") ? failedResponse(400, "文件已损坏") : okResponse({ item: { path: file, segment_count: 7 } });
+  };
+  await (await loadUi("surface-descriptors.ts")).loadSurfaceDescriptors();
+  const workspace = await loadUi("views/workspace.ts");
+  for (const surface of surfaces.map((id) => `ext:${id}`)) {
+    Object.assign(page, { busy: false, sent: [] });
+    const host = new FakeNode("div");
+    workspace.mountWorkspace(host, {}, surface);
+    await page.settle();
+    await Promise.all([workspace.openSourcePaths(surface, ["/tmp/a"]), page.settle()]);
+    const st = workspace.stateOf(surface);
+    assert.equal(page.sent.filter((line) => line.includes("/api/sources/inspect")).length, 1, "读不到设置就停下，不接着逐个失败");
+    assert.deepEqual(st.files.map((file) => [file.path, file.counts_pending]), paths.map((path) => [path, true]), surface);
+    assert.deepEqual([...st.selected], paths, surface);
+    assert.deepEqual(st.skipped, [], surface);
+    assert.match(toasts().at(-1), /统计没能继续/);
+
+    page.busy = false;
+    buttonsIn(host).find((button) => textOf(button) === "继续统计").click();
+    await page.settle();
+    assert.deepEqual(st.files.map((file) => [file.path, file.counts_pending]), paths.slice(0, 2).map((path) => [path, false]), surface);
+    assert.deepEqual([...st.selected], paths.slice(0, 2), surface);
+    assert.deepEqual(st.skipped.map((file) => file.path), [paths[2]], surface);
+  }
+}
+
 // ⑤ 任务中心：最近 200 条以外的旧任务一页一页取来，先画 200 行、滚到底再接着画；点开旧任务单独取整条记录。
 async function task_center_shows_archived_tasks() {
   globalThis.HTMLElement = FakeNode;
@@ -713,6 +902,10 @@ async function archived_tasks_retry_and_clear() {
 }
 
 const SCENARIOS = {
+  translation_pages_wait_for_the_settings,
+  rule_editor_waits_for_its_choices,
+  unreadable_settings_are_never_saved_back,
+  busy_settings_keep_files_in_the_list,
   archived_tasks_retry_and_clear,
   task_center_shows_archived_tasks,
   aborted_stream_never_retries,

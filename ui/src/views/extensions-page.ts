@@ -100,6 +100,8 @@ function setVisible(key: string, visible: boolean): void {
 /** 上移 / 下移一位：整张表按新顺序写回；表里没有的旧键（已卸载的类型）留在末尾。 */
 function move(key: string, step: -1 | 1): void {
   if (busy) return;
+  // 还没读到用户的排法：按默认顺序整张写回会盖掉它，先重读。
+  if (!Object.keys(settings).length) return void refresh();
   const keys = orderedTypeKeys(settings);
   const from = keys.indexOf(key);
   const to = from + step;

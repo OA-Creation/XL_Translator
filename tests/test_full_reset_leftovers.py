@@ -225,10 +225,19 @@ class FullResetLeftoversTests(IsolatedAppDataTestCase):
 
         self.assertEqual((response.status_code, "正在翻译" in response.text), (409, True), response.text)
         self.assertTrue(ours.exists())  # 挡住时什么都不删
+        for method, path, body in (
+            ("DELETE", "/api/tasks/history", None),
+            ("POST", "/api/maintenance/clear", {"category": "task_history"}),
+            ("POST", "/api/maintenance/clear", {"category": "review_data", "confirmation": True}),
+        ):
+            with self.subTest(path=path, body=body):
+                refused = client.request(method, path, json=body)
+                self.assertEqual((refused.status_code, "再清理" in refused.text), (409, True), refused.text)
         # 挡完才开始的：跳过，算没删掉，也不放标记。
         self.assertEqual(process_cleanup.remove_all(), 1)
         self.assertEqual((ours.exists(), sorted(path.name for path in theirs.iterdir())), (False, [process_artifacts.METADATA_FILENAME]))
         self.stop_engine()
+        self.assertEqual(client.delete("/api/tasks/history").status_code, 200)
         self.assertFalse(process_cleanup.used_by_another_engine())
         self.assertEqual((process_cleanup.remove_all(), theirs.exists()), (0, False))
 
