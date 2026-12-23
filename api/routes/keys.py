@@ -26,6 +26,7 @@ from settings import (
     load_keys,
     load_settings,
     parse_api_key_scope,
+    refuse_unread_settings,
     save_key,
     save_settings,
 )
@@ -60,6 +61,7 @@ def register(app: FastAPI) -> None:
         if not provider.strip():
             raise HTTPException(422, "请先选择服务商。")
         settings = load_settings()
+        refuse_unread_settings(settings)  # 先查，免得密钥改了、后面存设置才报错
         before_signatures = _effective_role_signatures(settings)
         before_credentials = _connection_credentials(settings)
         save_key(provider, payload.api_key, payload.base_url)
@@ -83,6 +85,7 @@ def register(app: FastAPI) -> None:
     @app.delete("/api/keys/{provider}", status_code=204)
     def remove_key(provider: str, base_url: str = "") -> Response:
         settings = load_settings()
+        refuse_unread_settings(settings)  # 先查，免得密钥改了、后面存设置才报错
         before_signatures = _effective_role_signatures(settings)
         before_credentials = _connection_credentials(settings)
         delete_key(provider, base_url)

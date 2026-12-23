@@ -1,8 +1,8 @@
 """README「翻译效果」用的真实翻译：用中转站真模型把本目录的合成样本各翻一遍。
 
-在 macOS 运行器上跑（quality-bench.yml 的 command=readme）：PDF 的「段落重排组件」和
-「PDF 处理组件」只有 macOS / Windows 的一键安装包。输出放进 tests/quality_bench/results/readme/，
-由工作流推到 quality-bench-results/<run_id> 分支，再在云端渲染成 README 的对照图。
+在 Linux 运行器上跑（quality-bench.yml 的 command=readme）；PDF 的「PDF 处理组件」和
+「段落重排组件」由这里一键安装。输出放进 tests/quality_bench/results/readme/，由工作流
+推到 quality-bench-results/<run_id> 分支，再在云端渲染成 README 的对照图。
 
 样本都是合成的（paper.tex 自写的论文、make_boq.py 生成的清单、示例平面图），不含用户文件。
 """
@@ -63,15 +63,21 @@ def main() -> int:
             print(seeded.stderr[-1500:])
             return 1
         installer = (
-            "import sys\nfrom core import pdf_component_install as p, babeldoc_component_install as b\n"
+            "import sys\nfrom core.formats.pdf import pdf_component_install as p, babeldoc_component_install as b\n"
+            "failed = False\n"
             "for name, mod in (('pdf', p), ('babeldoc', b)):\n"
             "    try:\n        mod.install(); print(name, 'installed')\n"
-            "    except Exception as e:\n        print(name, 'FAILED', type(e).__name__, e)\n"
+            "    except Exception as e:\n        failed = True; print(name, 'FAILED', type(e).__name__, e)\n"
+            "sys.exit(1 if failed else 0)\n"
         )
         done = run([sys.executable, "-c", installer], env, timeout=1800)
         print(done.stdout[-1500:], done.stderr[-800:] if done.returncode else "")
+        only = os.environ.get("README_ONLY", "").split()
+        if done.returncode != 0 and (not only or "paper.pdf" in only):
+            # 少了组件 PDF 也能翻完，但走的是别的路线，量不到段落重排，所以直接算失败。
+            print("PDF 组件没装好，停止")
+            return 1
         for name, src, dst, options in JOBS:
-            only = os.environ.get("README_ONLY", "").split()
             if only and name not in only:
                 continue
             job_dir = work / name.replace(".", "_")
@@ -131,7 +137,7 @@ def main() -> int:
             print(json.dumps(item, ensure_ascii=False))
             summary.append(item)
     (OUT / "summary.json").write_text(json.dumps(summary, ensure_ascii=False, indent=2), encoding="utf-8")
-    return 0 if all(item.get("outputs") for item in summary) else 1
+    return 0 if summary and all(item.get("outputs") for item in summary) else 1
 
 
 if __name__ == "__main__":

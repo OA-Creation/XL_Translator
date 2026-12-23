@@ -11,6 +11,7 @@ from loguru import logger
 
 from config import APP_DATA_DIR, KEYS_PATH, LOG_PATH, SETTINGS_PATH
 from core import diagnostics, feedback, parse_cache, process_artifacts, tm_manager
+from core.review_edit import cleanup as review_cleanup
 from core.subscription_auth_store import (
     clear_subscription_auth_dir,
     count_subscription_auth_files,
@@ -80,6 +81,11 @@ def data_overview(*, active_task_count: int = 0) -> dict[str, Any]:
         "max_file_bytes": _LOG_FILE_SIZE_LIMIT,
     }
     categories[5]["retention"] = diagnostics.diagnostic_overview()
+    review = review_cleanup.usage()
+    categories.insert(4, {
+        **_category("review_data", "复核数据", [], clearable=True),
+        "count": review.tasks, "size_bytes": review.size_bytes, "kept_versions": review.kept_versions,
+    })
     return {
         "app_data_dir": str(APP_DATA_DIR),
         "categories": categories,
@@ -95,6 +101,7 @@ def data_overview(*, active_task_count: int = 0) -> dict[str, Any]:
             "task_history",
             "logs",
             "diagnostics",
+            "review_data",
             "parse_cache",
             "reset_full",
         ],
@@ -371,6 +378,8 @@ def _reset_paths() -> list[Path]:
         # 不然恢复出厂后还留着一份指向不存在密钥的标记。同样读得晚：测试会把
         # settings 模块的密钥路径指到临时目录。
         settings_module.key_origins_path(),
+        # 保存或导入中途被打断时留下的临时文件和留底。
+        *(path for kind in ("tmp", "rollback") for path in KEYS_PATH.parent.glob(f".*.json.*.{kind}")),
         # 订阅账号 OAuth 凭据目录跟着密钥与恢复出厂一起清理。读得晚，理由同上。
         subscription_auth_dir(),
         *_tm_paths(),

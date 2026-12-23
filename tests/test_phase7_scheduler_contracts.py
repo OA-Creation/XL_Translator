@@ -31,6 +31,7 @@ from core.task_resources import TaskResourceRegistry
 from core.task_runner import DoneMsg, LogMsg
 import settings as settings_module
 from settings import AppSettings
+from tests.fixtures.task_pumps import join_task_pumps
 
 
 def _release_task_log_handlers() -> None:
@@ -64,6 +65,7 @@ class _HoldingRunner:
         self.pause_calls = 0
         self.resume_calls = 0
         self.stop_calls = 0
+        self.finished = False
 
     def start(self) -> None:
         return None
@@ -82,7 +84,7 @@ class _HoldingRunner:
         self.resume_calls += 1
 
     def needs_poll(self) -> bool:
-        return True
+        return not self.finished
 
     def get_message(self, timeout: float = 0.05):
         time.sleep(min(timeout, 0.01))
@@ -748,79 +750,84 @@ class Phase7HttpContracts(unittest.TestCase):
     def test_preflight_token_tm_clean_wrapper_and_task_center_routes(self) -> None:
         with TemporaryDirectory() as temporary:
             root = Path(temporary)
-            runners: list[object] = []
+            runners: list[_HoldingRunner] = []
             manager = _phase7_manager(root, runners=runners)
             client = TestClient(create_app(task_manager=manager))
             with (
                 patch("api.task_manager.task_api_context_for_page", side_effect=_context_side_effect),
                 patch("api.task_manager.tm_manager.init_db"),
             ):
-                excel = client.post(
-                    "/api/tasks",
-                    json={"surface": "excel", "source_path": str(root)},
-                )
-                self.assertEqual(excel.status_code, 202, excel.text)
-                preflight = client.post(
-                    "/api/tasks/preflight",
-                    json={"surface": "word", "source_path": str(root)},
-                )
-                self.assertEqual(preflight.status_code, 200, preflight.text)
-                payload = preflight.json()
-                self.assertTrue(payload["requires_confirmation"])
-                self.assertIn("confirmation_token", payload)
-                self.assertNotIn("fixture-api-key-must-not-leak", preflight.text)
-                self.assertIn("shared_connections", payload["risk"])
+                try:
+                    excel = client.post(
+                        "/api/tasks",
+                        json={"surface": "excel", "source_path": str(root)},
+                    )
+                    self.assertEqual(excel.status_code, 202, excel.text)
+                    preflight = client.post(
+                        "/api/tasks/preflight",
+                        json={"surface": "word", "source_path": str(root)},
+                    )
+                    self.assertEqual(preflight.status_code, 200, preflight.text)
+                    payload = preflight.json()
+                    self.assertTrue(payload["requires_confirmation"])
+                    self.assertIn("confirmation_token", payload)
+                    self.assertNotIn("fixture-api-key-must-not-leak", preflight.text)
+                    self.assertIn("shared_connections", payload["risk"])
 
-                missing_token = client.post(
-                    "/api/tasks",
-                    json={"surface": "word", "source_path": str(root)},
-                )
-                self.assertEqual(missing_token.status_code, 409, missing_token.text)
-                self.assertEqual(missing_token.json()["reason"], "confirmation_required")
+                    missing_token = client.post(
+                        "/api/tasks",
+                        json={"surface": "word", "source_path": str(root)},
+                    )
+                    self.assertEqual(missing_token.status_code, 409, missing_token.text)
+                    self.assertEqual(missing_token.json()["reason"], "confirmation_required")
 
-                started_word = client.post(
-                    "/api/tasks",
-                    json={
-                        "surface": "word",
-                        "source_path": str(root),
-                        "confirmation_token": payload["confirmation_token"],
-                    },
-                )
-                self.assertEqual(started_word.status_code, 202, started_word.text)
-                token_replay = client.post(
-                    "/api/tasks",
-                    json={
-                        "surface": "word",
-                        "source_path": str(root),
-                        "confirmation_token": payload["confirmation_token"],
-                    },
-                )
-                self.assertEqual(token_replay.status_code, 409, token_replay.text)
-                self.assertEqual(token_replay.json()["reason"], "expired_or_consumed")
+                    started_word = client.post(
+                        "/api/tasks",
+                        json={
+                            "surface": "word",
+                            "source_path": str(root),
+                            "confirmation_token": payload["confirmation_token"],
+                        },
+                    )
+                    self.assertEqual(started_word.status_code, 202, started_word.text)
+                    token_replay = client.post(
+                        "/api/tasks",
+                        json={
+                            "surface": "word",
+                            "source_path": str(root),
+                            "confirmation_token": payload["confirmation_token"],
+                        },
+                    )
+                    self.assertEqual(token_replay.status_code, 409, token_replay.text)
+                    self.assertEqual(token_replay.json()["reason"], "expired_or_consumed")
 
-                tm_preflight = client.post(
-                    "/api/tasks/preflight",
-                    json={"surface": "tm_clean", "lang_pair": "zh-en"},
-                )
-                self.assertEqual(tm_preflight.status_code, 200, tm_preflight.text)
-                clean = client.post(
-                    "/api/tm/clean",
-                    json={
-                        "lang_pair": "zh-en",
-                        "confirmation_token": tm_preflight.json()["confirmation_token"],
-                    },
-                )
-                self.assertEqual(clean.status_code, 202, clean.text)
-                self.assertEqual(clean.json()["surface"], "tm_clean")
+                    tm_preflight = client.post(
+                        "/api/tasks/preflight",
+                        json={"surface": "tm_clean", "lang_pair": "zh-en"},
+                    )
+                    self.assertEqual(tm_preflight.status_code, 200, tm_preflight.text)
+                    clean = client.post(
+                        "/api/tm/clean",
+                        json={
+                            "lang_pair": "zh-en",
+                            "confirmation_token": tm_preflight.json()["confirmation_token"],
+                        },
+                    )
+                    self.assertEqual(clean.status_code, 202, clean.text)
+                    self.assertEqual(clean.json()["surface"], "tm_clean")
 
-                tasks = client.get("/api/tasks")
-                self.assertEqual(tasks.status_code, 200, tasks.text)
-                active = tasks.json()["active"]
-                self.assertEqual({item["surface"] for item in active}, {"excel", "word", "tm_clean"})
-                self.assertTrue(all("source_path" not in item for item in active))
-                resources = client.get("/api/tasks/resources")
-                self.assertEqual(resources.status_code, 200, resources.text)
-                self.assertEqual(len(resources.json()["groups"]), 1)
+                    tasks = client.get("/api/tasks")
+                    self.assertEqual(tasks.status_code, 200, tasks.text)
+                    active = tasks.json()["active"]
+                    self.assertEqual({item["surface"] for item in active}, {"excel", "word", "tm_clean"})
+                    self.assertTrue(all("source_path" not in item for item in active))
+                    resources = client.get("/api/tasks/resources")
+                    self.assertEqual(resources.status_code, 200, resources.text)
+                    self.assertEqual(len(resources.json()["groups"]), 1)
+                finally:
+                    for runner in runners:
+                        runner.finished = True
+                    join_task_pumps()
 
     def test_sse_last_event_id_and_result_operations_work_through_http(self) -> None:
         with TemporaryDirectory() as temporary:

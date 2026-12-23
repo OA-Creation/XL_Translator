@@ -17,6 +17,8 @@ import re
 import unicodedata
 from collections import Counter
 
+from core.formats.pdf.pdf_text_operators import keep_text_when_redacting
+
 from .common import fitz
 
 # 写译文时每个公式块占一个私用区字符（宽度另算，画的时候换成原文那一块）
@@ -267,6 +269,7 @@ def _keep_only(page, clips: list, inks: list) -> None:
                     else:
                         run = [x, x, y]
                         runs.append(run)
+    keep_text_when_redacting(page)
     for x0, x1, y in runs:
         page.add_redact_annot(fitz.Rect(x0 - 0.05, y - 0.05, x1 + 0.05, y + 0.05), fill=False)
 

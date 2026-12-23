@@ -102,6 +102,22 @@ class ArchiveFileTests(IsolatedAppDataTestCase):
                 with patch.object(TaskHistoryArchive, "_connection", side_effect=error):
                     self.assertEqual(self.archive.readable_ids(), (IDS, False))
 
+    def test_a_mistake_in_our_sql_never_moves_a_good_archive(self) -> None:
+        for sql in ("SELECT not_there FROM records", "SELEC task_id FROM records"):
+            with self.subTest(sql=sql):
+                with self.assertRaises(OSError) as raised:
+                    self.archive._run(lambda connection, sql=sql: connection.execute(sql).fetchall())
+                self.assertNotIsInstance(raised.exception, ArchiveDamagedError)
+                self.assertEqual((self._backups(), self.archive.task_ids()), ([], IDS))
+        # 同一种报错，但表结构真的坏了：照样备份换新。
+        self.path.write_bytes(self.good.replace(b"summary TEXT", b"sumnary TEXT"))
+        self.archive.add([_record("new")])
+        self.assertEqual((len(self._backups()), self.archive.task_ids()), (1, {"new"}))
+
+    def test_a_damaged_file_on_a_path_sqlite_cannot_open_gives_no_ids(self) -> None:
+        with patch.object(type(self.path), "as_uri", return_value="file://server/share/x.db"):
+            self.assertEqual(readable_ids_in(self.path), set())
+
     def test_half_zeroed_files_never_loop(self) -> None:
         """Such files give rows whose rowid runs backwards."""
         ids = [uuid.UUID(int=index * 2**100 + 7).hex for index in range(300)]

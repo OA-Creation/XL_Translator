@@ -530,7 +530,7 @@ class PdfReviewRewriteTests(IsolatedAppDataTestCase):
             return str(ctx.exception)
 
         self._edit("stuck", "屋面图甲")
-        with patch.object(os, "replace", replace), patch.object(number_redraw.time, "sleep"):
+        with patch.object(os, "replace", replace), patch.object(number_redraw, "time", SimpleNamespace(sleep=lambda _seconds: None)):
             held.add(hd)
             message = fail()
             self.assertIn(f"「{hd.name}」没能退回上一版", message)
@@ -859,7 +859,7 @@ class PdfReviewRewriteTests(IsolatedAppDataTestCase):
                 assert ledger is not None
                 fkey, row = _find_row(ledger, "Plan de toiture")
                 store.save_edits("held", {fkey: {row["key"]: text}})
-                with patch.object(os, "replace", replace), patch.object(store.time, "sleep"):
+                with patch.object(os, "replace", replace), patch.object(store, "time", SimpleNamespace(sleep=lambda _seconds: None)):
                     pdf_rewrite.rewrite("held", task_manager=manager if live else None)
                 self.assertIn(text, _page_text(Path(prepared.record.translated_pdf_path), 0))
                 self.assertEqual(list(page_copy.parent.glob(".*.review-sync")), [])
