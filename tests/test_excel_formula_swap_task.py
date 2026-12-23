@@ -2,21 +2,32 @@
 
 from __future__ import annotations
 
+import re
+import zipfile
 from pathlib import Path
 from unittest.mock import patch
+from xml.sax.saxutils import escape
 
 import openpyxl
 import pytest
+from lxml import etree
 
-from core import bilingual_writer
+from core import bilingual_writer, task_runner
 from core.file_scanner import FileItem
 from core.language_preflight import LanguagePreflightResult, TranslationLanguageResult
 from core.resume_detection import baseline_missing_source_texts, count_untranslated_in_output
 from core.task_runner import TaskRunner
 from tests.app_data_isolation import IsolatedAppDataTestCase
+from tests.office_chart_samples import excel_with_chart
 from tests.test_excel_resume import _pipeline_patches, _run_and_get_done, _settings
+from tests.test_xlsx_embedded_text import build_workbook
 
-ENGLISH = {"合格": "Passed", "不合格": "Failed", "水泵运行正常": "The pump is running normally"}
+ENGLISH = {
+    "合格": "Passed", "不合格": "Failed", "水泵运行正常": "The pump is running normally",
+    "单元格原文": "Cell text", "有批注": "Has a comment", "图例说明": "Legend notes", "红色表示待施工区域": "Red marks the area to be built",
+    "这里要核对": "Check this", "产品": "Product", "销售额": "Sales", "苹果": "Apple", "香蕉": "Banana", "橙子": "Orange",
+    "各产品销售额": "Sales by product", "品名": "Item", "营业额": "Turnover", "目标值": "Target", "金额（万元）": "Amount (10,000 yuan)",
+}
 FORMULA = '=COUNTIF(A:A,"合格")'
 
 
@@ -37,6 +48,10 @@ class SwapAfterTheWholeTaskTests(IsolatedAppDataTestCase):
             path = self.root / f"{number}.xlsx"
             book.save(path)
             files.append(FileItem(path=path, name=path.stem, size_kb=1.0))
+        return self._run(files, answers, auto=auto, during_write=during_write)
+
+    def _run(self, files: list[FileItem], answers: dict[str, str], *, auto: bool = False, during_write=None, sheet_names=None):
+        """``sheet_names``：开着翻译工作表名称时，模型给的译名。"""
 
         def with_sources(texts, _engine, target_lang, *_args, **_kwargs):
             return {
@@ -44,7 +59,10 @@ class SwapAfterTheWholeTaskTests(IsolatedAppDataTestCase):
                 for t in texts
             }
 
-        runner = TaskRunner(files, _settings(source_lang="auto" if auto else "zh"), source_root=self.root)
+        settings = _settings(source_lang="auto" if auto else "zh")
+        settings.excel_output.translate_comments = True
+        settings.excel_output.translate_sheet_names = sheet_names is not None
+        runner = TaskRunner(files, settings, source_root=self.root)
         write = bilingual_writer.write_bilingual_file
 
         def writing(*args, **kwargs):
@@ -59,6 +77,7 @@ class SwapAfterTheWholeTaskTests(IsolatedAppDataTestCase):
                 translate_with_sources_side_effect=with_sources,
             ),
             patch.object(bilingual_writer, "write_bilingual_file", writing),
+            patch.object(task_runner, "translate_names", lambda _engine, names, *_args, **_kwargs: {n: (sheet_names or {}).get(n, n) for n in names}),
         ):
             done = _run_and_get_done(runner)
         return done.file_results
@@ -113,3 +132,70 @@ class SwapAfterTheWholeTaskTests(IsolatedAppDataTestCase):
     def test_cells_already_in_the_target_language_do_not_count_as_unfinished(self) -> None:
         (result,) = self._translate(["合格", "Total amount", "不合格"], auto=True)
         self._check(result, swapped=True)
+
+    def _with_formula(self, build, **kwargs) -> FileItem:
+        path = self.root / "drawn.xlsx"
+        build(path, **kwargs)
+        # 直接改分表的 XML 加公式：用 openpyxl 再存一次会丢掉文本框。
+        with zipfile.ZipFile(path) as package:
+            items = {name: package.read(name) for name in package.namelist()}
+        if chart := items.get("xl/charts/chart1.xml"):
+            # 图表里有一处译好，续译就整张跳过；去掉和单元格同文的字，才造得出整张没译的图表。
+            chart = re.sub(rb"<c:cat>.*?</c:cat>", b"", chart, flags=re.S)
+            items["xl/charts/chart1.xml"] = chart.replace(">产品<".encode(), ">品名<".encode()).replace(">销售额<".encode(), ">营业额<".encode())
+        part = "xl/worksheets/sheet1.xml"
+        rows = f'<row r="9"><c r="A9" t="inlineStr"><is><t>合格</t></is></c><c r="C9"><f>{escape(FORMULA[1:])}</f></c></row></sheetData>'
+        items[part] = re.sub(rb"<dimension [^>]*/>", b"", items[part]).replace(b"</sheetData>", rows.encode())
+        with zipfile.ZipFile(path, "w") as package:
+            for name, data in items.items():
+                package.writestr(name, data)
+        return FileItem(path=path, name=path.stem, size_kb=1.0)
+
+    def _formula_in(self, result: dict) -> str:
+        with zipfile.ZipFile(result["output_path"]) as package:
+            sheet = etree.fromstring(package.read("xl/worksheets/sheet1.xml"))
+        return "".join(sheet.xpath("//*[local-name()='c'][@r='C9']/*[local-name()='f']/text()"))
+
+    def _drawn(self, build, kept: str = "", **kwargs) -> dict:
+        """单元格都翻好；``kept`` 这一段模型原样返回。"""
+        (result,) = self._run([self._with_formula(build, **kwargs)], {**ENGLISH, kept: kept})
+        cells = count_untranslated_in_output("excel", result["output_path"], source_path=result["source_path"], target_lang="en", source_lang="zh")
+        self.assertEqual(cells, 0)
+        return result
+
+    def _check_kept(self, result: dict) -> None:
+        self.assertEqual(self._formula_in(result), FORMULA[1:])
+        self.assertTrue(self._resumable(result))
+
+    def test_a_text_box_sent_back_unchanged(self) -> None:
+        self._check_kept(self._drawn(build_workbook, "红色表示待施工区域", threaded=False))
+
+    def test_a_comment_sent_back_unchanged(self) -> None:
+        self._check_kept(self._drawn(build_workbook, "这里要核对", threaded=False))
+
+    def test_a_chart_sent_back_unchanged(self) -> None:
+        self.assertIn("Passed", self._formula_in(self._drawn(excel_with_chart, series_ref=False)))
+        answers = {text: text for text in ("各产品销售额", "品名", "营业额", "目标值", "金额（万元）")}
+        with patch.dict(ENGLISH, answers):
+            self._check_kept(self._drawn(excel_with_chart, series_ref=False))
+
+    def test_text_boxes_and_comments_translated(self) -> None:
+        self.assertIn("Passed", self._formula_in(self._drawn(build_workbook, threaded=False)))
+
+    def test_text_boxes_or_charts_that_cannot_be_read_back(self) -> None:
+        for module, name in ((task_runner, "collect_embedded_units"), (task_runner.xlsx_charts, "collect_chart_units")):
+            real = getattr(module, name)
+
+            def read(path, *args, real=real, **kwargs):
+                if Path(path).stem != "drawn":  # 成品
+                    raise OSError("unreadable")
+                return real(path, *args, **kwargs)
+
+            with self.subTest(name), patch.object(module, name, read):
+                self._check_kept(self._drawn(build_workbook, threaded=False))
+
+    def test_a_sheet_name_sent_back_unchanged(self) -> None:
+        for names, swapped in (({"表1": "Table 1"}, True), ({}, False)):
+            with self.subTest(names):
+                (result,) = self._run([self._with_formula(build_workbook, threaded=False)], ENGLISH, sheet_names=names)
+                self.assertEqual("Passed" in self._formula_in(result), swapped)

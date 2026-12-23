@@ -82,7 +82,7 @@ from core.mixed_language import (
     collapse_echoed_repeat,
     translate_mixed_language_texts,
 )
-from core.translation_coverage import format_ignored_coverage_report, resolve_coverage_source_lang  # noqa: F401
+from core.translation_coverage import format_ignored_coverage_report, looks_like_source_text, resolve_coverage_source_lang  # noqa: F401
 from core.translation_filter import (
     drop_file_texts_ruled_out_after_preflight,
     is_same_han_spelling_in_chinese,
@@ -1216,7 +1216,6 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
                     target_lang=target_lang,
                     source_lang=source_lang,
                     file_source_langs=file_source_langs,
-                    formula_display_value_backfill=excel_output.formula_display_value_backfill,
                     staging_dir=(process_artifacts.work_dir if process_artifacts else None),
                 )
 
@@ -4202,33 +4201,50 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
         target_lang: str,
         source_lang: str,
         file_source_langs: dict[str, str],
-        formula_display_value_backfill: bool,
         staging_dir: Path | None,
     ) -> None:
         """全部文件写完以后，把有把握的公式里的文字跟着译文换。
 
         换过公式的成品和原文件对不上，不能再接着续译。所以只要还有一格续译会去补、有内容没拿到译文、
-        有文件失败或任务停止，整个任务一条都不换。数还有几格没翻的口径和 count_untranslated_in_output 相同，
-        另外认得 .xls 的分表名（分表改名后要靠它认出「_原文」副本）。
+        有文件失败或任务停止，整个任务一条都不换。续译会不会去补，直接用续译建补译清单的那两步对成品再问一遍：
+        单元格是 build_excel_coverage_plan，文本框、批注、图表是 _collect_embedded_texts；读不出来当没翻完。
+        分表名续译每次都重翻，没有清单：开着翻译而仍是原名、又认得出是源语言的，当没翻完。
         """
+
+        excel_output = self._settings.excel_output
 
         def complete(entry: dict) -> bool:
             if not entry.get("success"):
                 return False
             source = Path(str(entry.get("source_path") or ""))
+            output = Path(str(entry.get("output_path") or ""))
+            langs = {"target_lang": target_lang, "source_lang": file_source_langs.get(str(source), source_lang)}
             try:
-                names = read_xls_texts(source) if source.suffix.lower() == ".xls" else workbook_sheet_titles(source)
+                names = list(read_xls_texts(source) if source.suffix.lower() == ".xls" else workbook_sheet_titles(source))
+                if not names or not (written := set(workbook_sheet_titles(output))):
+                    raise ValueError("读不到分表名")
                 plan = build_excel_coverage_plan(
-                    str(entry.get("output_path") or ""),
-                    target_lang=target_lang,
-                    source_lang=file_source_langs.get(str(source), source_lang),
-                    formula_display_value_backfill=formula_display_value_backfill,
+                    output,
+                    formula_display_value_backfill=excel_output.formula_display_value_backfill,
                     original_sheet_names=names,
+                    **langs,
                 )
+                clones = {name for name in written - set(names) if is_generated_original_sheet_title(name, written.union(names))}
+                if plan.source_units or self._collect_embedded_texts(
+                    output, source.name, excel_output=excel_output, coverage=True, checking=clones, **langs
+                ):
+                    return False
             except Exception as exc:  # noqa: BLE001 - 数不出来就当没翻完，不换
-                logger.warning(f"数不出还有几格没翻 {source.name}：{exc!r}")
+                logger.warning(f"数不出还有几处没翻 {source.name}：{exc!r}")
                 return False
-            return not plan.source_units
+            coverage_source = resolve_coverage_source_lang(langs["source_lang"])
+            return not excel_output.translate_sheet_names or not any(
+                name in written
+                and not is_generated_original_sheet_title(name, names)
+                and should_translate(name, **langs)
+                and looks_like_source_text(name, source_lang=coverage_source, target_lang=target_lang)
+                for name in names
+            )
 
         missing = {"api_unavailable", "quality_filter_reset", "suspected_source_language_mismatch"}
         finished = (
@@ -4382,8 +4398,13 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
         source_lang: str,
         coverage: bool,
         facts_view: ExcelFactsView | None = None,
+        checking: set[str] | None = None,
     ) -> set[str]:
-        """文本框里的字（始终）和批注（按设置开关），过一遍与单元格相同的「值不值得翻」判断。"""
+        """文本框里的字（始终）和批注（按设置开关），过一遍与单元格相同的「值不值得翻」判断。
+
+        ``checking``：只是核对写好的成品还剩什么，不写运行日志；读不出来就抛错，不当成没有。
+        传的是软件自己生成的「_原文」分表名，它们本来就留着原文，不算。
+        """
         shapes = True
         comments = bool(getattr(excel_output, "translate_comments", False))
         coverage_langs = (
@@ -4401,10 +4422,12 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
                     path, shapes=shapes, comments=comments, coverage=coverage_langs
                 )
             except Exception as exc:  # noqa: BLE001 - 读不出来就只翻单元格，不连累整个文件
+                if checking is not None:
+                    raise
                 logger.debug(f"读取文本框/批注失败 {item_name}：{exc!r}")
                 self._log("WARN", f"{item_name}：文本框和批注读取失败，本次只翻译单元格。")
                 return None
-            return [(unit.kind, unit.text) for unit in units]
+            return [(unit.kind, unit.text) for unit in units if unit.sheet not in (checking or ())]
 
         embedded = view.embedded_units(
             include_comments=comments,
@@ -4431,7 +4454,10 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
             source_lang=source_lang,
             coverage=coverage_langs,
             facts_view=view,
+            checking=checking,
         )
+        if checking is not None:
+            return texts
         if shape_count and comment_count:
             self._log("INFO", f"  → {item_name}：另有文本框 {shape_count} 段、批注 {comment_count} 条待翻译")
         elif shape_count:
@@ -4449,6 +4475,7 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
         source_lang: str,
         coverage: tuple[str, str] | None,
         facts_view: ExcelFactsView | None = None,
+        checking: set[str] | None = None,
     ) -> set[str]:
         """图表和 SmartArt 里的字（core/xlsx_charts.py），同样过「值不值得翻」。"""
         view = facts_view or excel_facts_view(
@@ -4461,10 +4488,12 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
             try:
                 units, found_new_charts = xlsx_charts.collect_chart_units(path, coverage=coverage)
             except Exception as exc:  # noqa: BLE001 - 读不出来就不翻图表，不连累整个文件
+                if checking is not None:
+                    raise
                 logger.debug(f"读取图表失败 {item_name}：{exc!r}")
                 self._log("WARN", f"{item_name}：图表读取失败，图表里的文字保持原文。")
                 return None
-            return [unit.text for unit in units], int(found_new_charts)
+            return [unit.text for unit in units if unit.sheet not in (checking or ())], int(found_new_charts)
 
         chart_result = view.chart_texts(
             use_cache=coverage is None,
@@ -4479,6 +4508,8 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
             for text in chart_texts_raw
             if should_translate(text, target_lang=target_lang, source_lang=source_lang)
         }
+        if checking is not None:
+            return texts
         if texts:
             self._log("INFO", f"  → {item_name}：另有图表文字 {len(texts)} 处待翻译")
         if new_charts:
