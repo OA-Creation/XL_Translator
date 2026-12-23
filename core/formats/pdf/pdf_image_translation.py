@@ -142,11 +142,7 @@ from core.formats.pdf.pdf_output_publish import publish_pdf_set
 from core.output_guard import DeliveredOutputs, replace_output
 from core.formats.pdf.pdf_bilingual import BILINGUAL_VARIANT_LABEL, bilingual_page_pairs, build_side_by_side_pdf
 from core.formats.pdf.pdf_layers import (
-    OLD_LAYERS_WARNING,
     has_layers,
-    is_marked,
-    layer_states,
-    marked_source,
     prepare_source,
     restore_file,
     restore_then,
@@ -4654,12 +4650,11 @@ class PdfImageTranslationRunner(
                     page_map.get("segment_output_ranges") or {},
                 )
                 source_pdf = Path(record.source_copy_path or record.source_path)
-                with marked_source(source_pdf, _append_page_picture) as (marked, _closed):
-                    page_count = build_side_by_side_pdf(
-                        marked, prepared.translated_pdf_path, pairs, target,
-                        replace=restore_then(
-                            partial(replace_output, self._outputs, metadata=self._output_metadata(record))),
-                    )
+                page_count = build_side_by_side_pdf(
+                    source_pdf, prepared.translated_pdf_path, pairs, target,
+                    replace=restore_then(
+                        partial(replace_output, self._outputs, metadata=self._output_metadata(record))),
+                )
                 record.bilingual_pdf_path = str(target)
                 return page_count
             except Exception as exc:  # noqa: BLE001 - bilingual output is optional.
@@ -5280,9 +5275,7 @@ class PdfImageTranslationRunner(
         # 缺失、磁盘写满、模型不可用导致的重生成半途而废）时，上一次已经交付的
         # 高清/压缩 PDF 必须原样留在磁盘上：单页重新生成不该有机会把整份 PDF 弄丢，
         # 也不该在原地留下一个写了一半的坏文件。
-        source_copy = Path(record.source_copy_path)
-        with (staged_output(output_pdf.parent, ".building") as temp_pdf,
-              marked_source(source_copy, _append_page_picture) as (marked, closed)):
+        with staged_output(output_pdf.parent, ".building") as temp_pdf:
             out_doc = pdfium.PdfDocument.new()
             # 大幅面页矢量直传要从「复制到输出目录的源 PDF」按需打开一次，而不是
             # 每页都开一次；大多数文件根本没有大幅面页，绝大多数情况下这个文档
@@ -5355,7 +5348,7 @@ class PdfImageTranslationRunner(
                             # 顺序处理，输出页序就和原文档一致，不需要额外记录
                             # 插入位置。压缩版也走这条分支：大幅面页不能被有损压缩。
                             if source_doc is None:
-                                source_doc = _open_pdf_document(marked)
+                                source_doc = _open_pdf_document(Path(record.source_copy_path))
                             out_doc.import_pages(source_doc, pages=[page.page_number - 1])
                             page_output_indices[int(page.page_number)] = output_page_count
                             output_page_count += 1
@@ -5402,9 +5395,7 @@ class PdfImageTranslationRunner(
                 out_doc = None
                 if vector_imported:
                     merge_identical_objects(temp_pdf)
-                    restore_file(temp_pdf, layer_states(marked) if closed else None)
-                    if closed and not compressed and not is_marked(source_copy):
-                        self._log("WARN", f"[{record.name}] {OLD_LAYERS_WARNING}")
+                    restore_file(temp_pdf)
                 image_review_info: dict[str, Any] | None = None
                 page_reviews = self._record_page_reviews_for_output(record)
                 if page_reviews:
