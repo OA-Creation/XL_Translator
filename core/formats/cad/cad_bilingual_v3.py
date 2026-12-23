@@ -48,6 +48,7 @@ from typing import Any, NamedTuple
 from core.formats.cad.cad_block_texts import BlockTextBoxes
 from core.formats.cad.cad_columns import is_placeable_column_mtext, mtext_columns
 from core.formats.cad.cad_control_codes import iter_cad_control_spans, should_decode_dxf_unicode
+from core.formats.cad.cad_single_line import escape_single_line, unescape_single_line
 from core.text_language import (
     FOREIGN,
     LATIN_TARGET_LANGS,
@@ -349,6 +350,8 @@ def resolve_dxf_text_geometry(
     """
     etype, fields, raw_text = _extract_entity_fields(entity_records, entity_type)
     raw = raw_text if text_override is None else text_override
+    if etype == "TEXT" and text_override is None:
+        raw = escape_single_line(raw)  # 照字面显示：估宽和照抄都按多行文字的转义来，「{A}」「\\P」不丢
     clean = strip_dxf_control_shells(raw)
     layer = str(fields.get(8, "0")).strip() or "0"
     style = str(fields.get(7, "STANDARD")).strip() or "STANDARD"
@@ -3326,7 +3329,10 @@ class _SideTableJob:
 
 
 def _preserve_cad_codes_text(value: str) -> str:
-    """剥离 MTEXT 字体/字高外壳、保留 ``%%132`` / ``%%c`` / ``\\S...;`` 等工程符号控制码（用于并排表原样抄写）。"""
+    """剥离 MTEXT 字体/字高外壳、保留 ``%%132`` / ``%%c`` / ``\\S...;`` 等工程符号控制码（用于并排表原样抄写）。
+
+    结果写进多行文字，``\\\\`` / ``\\{`` / ``\\}`` 的转义要留着，解开了就成了格式代码。
+    """
     if not value:
         return ""
     spans = iter_cad_control_spans(value)
@@ -3344,7 +3350,7 @@ def _preserve_cad_codes_text(value: str) -> str:
         elif kind == "unicode":
             try:
                 cp = int(tok[3:], 16)
-                parts.append(chr(cp) if should_decode_dxf_unicode(cp, value, span.end) else tok)
+                parts.append(escape_single_line(chr(cp)) if should_decode_dxf_unicode(cp, value, span.end) else tok)
             except ValueError as exc:
                 logger.debug("无效的 DXF Unicode 转义 %r，原样保留：%s", tok, exc)
                 parts.append(tok)
@@ -3352,10 +3358,7 @@ def _preserve_cad_codes_text(value: str) -> str:
             if tok in {"\\P", "\\N"}:
                 parts.append("\n")
         elif kind == "mtext_escape":
-            if tok == "\\~":
-                parts.append(" ")
-            elif len(tok) == 2:
-                parts.append(tok[1])
+            parts.append(" " if tok == "\\~" else tok)
         cursor = span.end
     if cursor < len(value):
         parts.append(value[cursor:])
@@ -4857,14 +4860,16 @@ def _apply_v3_bilingual_writeback(
             tier12_placed_obbs.setdefault(ent.container, []).append(slot.obb)
             if slot.entity_action in {"update_text", "update_attrib"}:
                 if slot.role == "combined":
-                    combined_enc = encode_text(slot.text, False)
+                    combined = unescape_single_line(slot.text, unit.original) if unit.entity_type == "TEXT" else slot.text
+                    combined_enc = encode_text(combined, False)
                     if hid in expected:
                         own: list[Part] = [(None, unit.plain_text)]
                         expected[hid] = (
                             expected[hid] + own if options.display_mode == "translation_first" else own + expected[hid]
                         )
-                    finals.setdefault(hid, []).append(combined_enc)
-                    single_line.add(hid)
+                    if unit.entity_type != "TEXT":  # TEXT 照字面显示，不会少字
+                        finals.setdefault(hid, []).append(combined_enc)
+                        single_line.add(hid)
                     slot_style = _pick_v3_text_style(
                         slot.text, geom.style, style_name=style_name, font=font, cjk_fonts=cjk_fonts
                     )

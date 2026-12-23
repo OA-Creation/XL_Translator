@@ -138,7 +138,7 @@ def _cad_code_fingerprint() -> str:
         if _cached_code_fingerprint is None:
             here = Path(__file__).resolve()
             _cached_code_fingerprint = parse_cache.code_fingerprint(
-                (here, here.with_name("cad_translation.py"), here.with_name("cad_layout.py"))
+                (here, *map(here.with_name, ("cad_translation.py", "cad_layout.py", "cad_single_line.py")))
             )
         return _cached_code_fingerprint
 

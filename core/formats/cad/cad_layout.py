@@ -67,6 +67,7 @@ from core.formats.cad.cad_geometry import (
     write_mtext_size,
     write_size,
 )
+from core.formats.cad.cad_single_line import escape_single_line, literal
 from core.formats.cad.cad_source_shrink import choose_source_scales
 from core.drawing import (
     DEFAULT_FIT_SETTINGS as DEFAULT_FIT_SETTINGS,
@@ -1093,7 +1094,7 @@ def sync_start_points(
     """
     fonts = read_style_fonts(records)
     changed = 0
-    for start, end, _type, fields in reversed(_single_line_fields(records)):
+    for start, end, etype, fields in reversed(_single_line_fields(records)):
         halign = parse_int(fields.get(72))
         if halign not in {1, 2, 4} or 11 not in fields:
             continue
@@ -1102,7 +1103,8 @@ def sync_start_points(
         if handle and before.get(handle) == now:
             continue
         height = parse_float(fields.get(40))
-        text = plain_text(str(fields.get(1, "")))
+        raw = str(fields.get(1, ""))
+        text = plain_text(raw) if etype != "TEXT" else literal(plain_text(escape_single_line(raw)))
         if height <= 0 or not text:
             continue
         width = estimate_text_width(

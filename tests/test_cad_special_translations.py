@@ -104,7 +104,7 @@ def test_truncated_translation_is_reported(tmp_path, monkeypatch):
     assert [item["source"] for item in result.content_lost] == [long]
 
 
-@pytest.mark.parametrize(("old", "new"), [("Meeting room", "{}"), ("((code) 1)", "((code) 2)")])
+@pytest.mark.parametrize(("old", "new"), [("Meeting room", ""), ("((code) 1)", "((code) 2)")])
 def test_emptied_text_or_changed_code_does_not_hide_a_loss(tmp_path, monkeypatch, old, new):
     _change_on_save(monkeypatch, old, new)
     content = drawing(*text_entity("((code) 1)", "42"), *text_entity("会议室", "41"))
@@ -220,14 +220,14 @@ DIMENSION = [(0, "DIMENSION"), (5, "50"), (8, "0"), (2, "*D1"), (10, 0), (20, 0)
 
 
 @pytest.mark.parametrize("mode", ["translation", "source_first", "translation_first"])
-@pytest.mark.parametrize("entity", [text_entity("设备{\\H0.7x;基坑}"), ATTRIBUTE, DIMENSION], ids=["text", "attribute", "dimension"])
+@pytest.mark.parametrize("entity", [ATTRIBUTE, DIMENSION], ids=["attribute", "dimension"])
 def test_unfinished_format_code_meets_the_codes_of_the_source(tmp_path, monkeypatch, entity, mode):
     # 原文自带的「\\H0.7x;」接在译文「\\Hall」后面，译文被吞掉：只有这一句保留原文，别的照译。
     monkeypatch.setenv("TRANSLATOR_SWITCH_CAD_DIMENSION_TEXT", "1")
     content = drawing(*entity, *[(20, -90) if pair[0] == 20 else pair for pair in text_entity("会议室", "61")])
     result, records, _sent = run_translation(tmp_path, content, {**ENGLISH, "设备基坑": "\\Hall"}, display_mode=mode)
     values = [r.value for r in records if r.code == 1]
-    # 双语的属性把两种文字写在同一行，照字面显示，没少字；别的读回来会整段变空。
+    # 双语的属性把两种文字写在同一行，照字面显示，没少字；只留译文时读回来会整段变空。
     assert result.unresolved == ([] if mode != "translation" and entity is ATTRIBUTE else [
         {"source": "设备基坑", "reason": cad_translation.REASON_TEXT_LOST},
     ])

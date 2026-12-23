@@ -26,6 +26,7 @@ import unicodedata
 from collections import Counter
 from dataclasses import dataclass
 
+from core.formats.cad.cad_single_line import scan_field_end as scan_field_end
 from core.text_language import NON_LATIN_SCRIPT_RE
 from core.translation_review import number_problem
 
@@ -117,25 +118,6 @@ class FrozenCadText:
         return bool(self.tokens)
 
 
-def scan_field_end(text: str, start: int) -> int | None:
-    """从 ``start``（必须是 ``%<\\``）配对扫描嵌套 CAD 字段 ``%<...>%`` 的结束下标。"""
-    if not text.startswith("%<\\", start):
-        return None
-    depth = 1
-    pos = start + 2
-    length = len(text)
-    while pos < length and depth > 0:
-        if text.startswith("%<", pos):
-            depth += 1
-            pos += 2
-        elif text.startswith(">%", pos):
-            depth -= 1
-            pos += 2
-        else:
-            pos += 1
-    return pos if depth == 0 else None
-
-
 def should_decode_dxf_unicode(codepoint: int, text: str, end: int) -> bool:
     """``\\U+XXXX`` 是普通文字（如中文、重音字母）时返回 True；工程符号码位返回 False 原样保留。"""
     if codepoint in _PRESERVED_UNICODE_SYMBOLS:
@@ -197,8 +179,11 @@ def _is_direct_eng_symbol(text: str, pos: int) -> bool:
     return False
 
 
-def iter_cad_control_spans(text: str) -> list[CadControlSpan]:
-    """按从左到右不重叠顺序扫描文本中全部 5 类 CAD 控制码与工程符号区间。"""
+def iter_cad_control_spans(text: str, *, plain: bool = False) -> list[CadControlSpan]:
+    """按从左到右不重叠顺序扫描文本中全部 5 类 CAD 控制码与工程符号区间。
+
+    ``plain``：取字以后的原文，格式代码已经去掉，剩下的「\\P」是单行文字照字面写的反斜杠，后面的字母是文字。
+    """
     spans: list[CadControlSpan] = []
     pos = 0
     length = len(text)
@@ -258,6 +243,10 @@ def iter_cad_control_spans(text: str) -> list[CadControlSpan]:
                     spans.append(CadControlSpan(end - 1, end, "stack_close", ";"))
                 pos = end
                 continue
+            if plain and not _MTEXT_ESCAPE_RE.match(text, pos):
+                spans.append(CadControlSpan(pos, pos + 1, "literal", char))
+                pos += 1
+                continue
             # 类别 2：MTEXT 带分号参数码、转义字面量/不换行空格、单字母开关/换行码
             for kind, pattern in (
                 ("mtext_param", _MTEXT_PARAM_RE),
@@ -297,13 +286,13 @@ def has_cad_controls(text: str) -> bool:
     return bool(iter_cad_control_spans(str(text or "")))
 
 
-def strip_cad_controls(text: str, *, replacement: str = " ") -> str:
+def strip_cad_controls(text: str, *, replacement: str = " ", plain: bool = False) -> str:
     """将文本中全部 CAD 控制码、工程符号及冻结占位符替换为 ``replacement``，用于语种识别与质检对齐。"""
     value = str(text or "")
     if not value:
         return ""
     value = _ANY_PLACEHOLDER_RE.sub(replacement, value)
-    spans = iter_cad_control_spans(value)
+    spans = iter_cad_control_spans(value, plain=plain)
     if not spans:
         return value
     parts: list[str] = []
@@ -402,7 +391,7 @@ def has_translatable_cad_content(text: str) -> bool:
 def freeze_cad_controls(text: str) -> FrozenCadText:
     """译前将 5 类 CAD 控制码/工程符号冻结为 ``⟦1⟧``、``⟦2⟧``……占位符。"""
     value = str(text or "")
-    spans = iter_cad_control_spans(value)
+    spans = iter_cad_control_spans(value, plain=True)
     if not spans:
         return FrozenCadText(original=value, masked=value, tokens=())
     if _PRIMARY_SENTINELS[0] in value or _PRIMARY_SENTINELS[1] in value:
@@ -441,7 +430,7 @@ def _has_stray_delimiters(text: str, frozen: FrozenCadText) -> bool:
 
 
 def _control_multiset(text: str) -> Counter[str]:
-    return Counter(span.text for span in iter_cad_control_spans(text))
+    return Counter(span.text for span in iter_cad_control_spans(text, plain=True))
 
 
 def restore_cad_controls(frozen: FrozenCadText, translation: str) -> str | None:
@@ -543,4 +532,6 @@ def cad_control_problem(source: str, translation: str) -> str:
             missing = [tok for tok, count in src_controls.items() if tgt_controls.get(tok, 0) < count]
             if missing:
                 return "译文未原样保留 CAD 控制码：" + "、".join(missing[:6])
-    return number_problem(strip_cad_controls(src), strip_cad_controls(tgt))
+    # 单行文字照字面写的「\\H0.7x;」是图上看得见的字，里面的数字也要对。
+    plain = any(span.kind == "literal" for span in iter_cad_control_spans(src, plain=True))
+    return number_problem(strip_cad_controls(src, plain=plain), strip_cad_controls(tgt, plain=plain))
