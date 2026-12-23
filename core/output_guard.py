@@ -20,6 +20,7 @@ from typing import Any, NamedTuple
 
 from loguru import logger
 
+from core.busy_files import read_file, replace_file
 from core.output_metadata import write_translation_metadata
 from core.staged_output import staged_output
 
@@ -81,6 +82,7 @@ class DeliveredOutputs:
         # By file and content: the copy that holds it, and the digest of that copy.
         self._kept: dict[tuple[str, Content], tuple[str, str]] = {}
         self._path = record
+        self._unread = False  # the record is there but could not be read: saving now would drop what it holds
         self._on_kept = on_kept
 
     def bind(self, record: Path) -> None:
@@ -92,20 +94,26 @@ class DeliveredOutputs:
 
     def _load(self) -> None:
         # Read every time: a text rewrite or an undo may have added to it through another instance.
-        if self._path is None or not self._path.exists():
+        self._unread = False
+        if self._path is None:
             return
         try:
-            saved = json.loads(self._path.read_bytes())
+            saved = json.loads(read_file(self._path))
             for size, mtime, digest in saved["written"]:
                 self._written.add(Content(size, mtime, digest))
             for place, size, mtime, digest, copy, copy_digest in saved["kept"]:
                 self._kept[place, Content(size, mtime, digest)] = copy, copy_digest
-        except (OSError, TypeError, ValueError, KeyError) as exc:
+        except FileNotFoundError:
+            return
+        except OSError as exc:
+            self._unread = True
+            logger.warning(f"[PDF] 成品的写入记录暂时读不了，这次先不改它：{exc!r}")
+        except (TypeError, ValueError, KeyError) as exc:
             logger.warning(f"[PDF] 成品的写入记录读不出来，按用户改过处理：{exc!r}")
 
     def _save(self) -> None:
-        if self._path is None:
-            return
+        if self._path is None or self._unread:
+            return  # kept in memory; the next save after a successful read writes both
         try:
             self._path.parent.mkdir(parents=True, exist_ok=True)
             with staged_output(self._path.parent, ".delivered") as staged:
@@ -113,7 +121,7 @@ class DeliveredOutputs:
                     "written": sorted(self._written),
                     "kept": [[place, *content, *copy] for (place, content), copy in sorted(self._kept.items())],
                 }, ensure_ascii=False), encoding="utf-8")
-                os.replace(staged, self._path)
+                replace_file(staged, self._path)
         except OSError as exc:
             logger.warning(f"[PDF] 成品的写入记录没存下，以后替换前会多留一份：{exc!r}")
 

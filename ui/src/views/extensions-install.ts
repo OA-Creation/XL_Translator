@@ -78,6 +78,11 @@ function errorText(error: unknown, fallback: string): string {
   return error instanceof Error && error.message ? error.message : fallback;
 }
 
+/** 出错提示：句子长（写着文件位置和处理办法）就多留一会儿，让人看得完。 */
+function errorToast(message: string): void {
+  showToast({ message, error: true, duration: Math.min(20000, Math.max(6000, message.length * 120)) });
+}
+
 async function openExternalUrl(url: string): Promise<void> {
   try {
     await invoke("open_external_url", { url });
@@ -144,7 +149,7 @@ async function loadInstalled(): Promise<void> {
     }
   } catch (error) {
     // 读不到时不显示装坏了的那几行，其余照常；登记文件读不了（409）要说明原因和怎么处理。
-    if (error instanceof ApiError && error.status === 409) showToast({ message: error.message, error: true });
+    if (error instanceof ApiError && error.status === 409) errorToast(error.message);
   }
   renderAbout();
 }
@@ -285,7 +290,7 @@ async function previewAndConfirm(path: string): Promise<void> {
     if (error instanceof ApiError && error.status === 422) {
       showProblems(path, error.rawMessage);
     } else {
-      showToast({ message: errorText(error, t("无法检查这个扩展。")), error: true });
+      errorToast(errorText(error, t("无法检查这个扩展。")));
     }
     return;
   }
@@ -397,7 +402,7 @@ async function startJob(name: string, key: string, begin: (client: ApiClient) =>
   try {
     job = await begin(await connected());
   } catch (error) {
-    showToast({ message: errorText(error, t("扩展安装失败。")), error: true });
+    errorToast(errorText(error, t("扩展安装失败。")));
     return;
   }
   jobName = name;
@@ -439,7 +444,7 @@ async function finishJob(progress: ExtensionInstallProgress): Promise<void> {
       showToast({ message: t("已安装「{0}」，可在此页设为显示在侧栏。", name), duration: 4500 });
     }
   } else if (progress.error && !progress.cancelled) {
-    showToast({ message: tx(progress.error), error: true, duration: 6000 });
+    errorToast(tx(progress.error));
   }
   job = null;
   jobName = "";
