@@ -44,6 +44,7 @@ KEEP_SOURCE = "\u0000keep-source"
 CONFIRMED = "\u0000confirmed"
 
 _BUSY_ATTEMPTS = 8
+_IMPORTS_KEPT = 5
 _T = TypeVar("_T")
 _TASK_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,80}$")
 
@@ -207,11 +208,49 @@ def load_edits(task_id: str) -> dict[str, dict[str, str]]:
     }
 
 
-def save_edits(task_id: str, edits: Mapping[str, Mapping[str, str]]) -> None:
-    payload = {
+def load_edit_order(task_id: str) -> list[tuple[str, str]]:
+    """待写回的修改按改的先后排（旧的在前）：``[(文件键, 原文键)]``。
+
+    v11.4.2 及更早存的没有先后；它们再存一次也会把这一项去掉。
+    """
+    value = read_json(task_dir(task_id) / EDITS_NAME, raise_busy=True)
+    order = (value or {}).get("order")
+    if not isinstance(order, list):
+        return []
+    return [(str(item[0]), str(item[1])) for item in order if isinstance(item, list) and len(item) == 2]
+
+
+def load_imported(task_id: str) -> dict[str, dict[str, str]]:
+    """导入过的表格里用户改过的格子：``{那次导出的编号: {格子: 改成的值}}``（``workbook_changes.py``）。"""
+    value = read_json(task_dir(task_id) / EDITS_NAME, raise_busy=True)
+    imported = (value or {}).get("imported")
+    if not isinstance(imported, dict):
+        return {}
+    return {str(key): {str(k): str(v) for k, v in cells.items()} for key, cells in imported.items() if isinstance(cells, dict)}
+
+
+def save_imported(task_id: str, export_id: str, cells: Mapping[str, str]) -> None:
+    """记在 ``edits.json`` 里，待写回的修改清空后仍留着；只留最近几次导出的。"""
+    imported = load_imported(task_id)
+    imported[export_id] = {**imported.pop(export_id, {}), **cells}
+    path = task_dir(task_id) / EDITS_NAME
+    value = read_json(path, raise_busy=True) or {"schema_version": SCHEMA_VERSION, "files": {}}
+    write_json(path, {**value, "imported": dict(list(imported.items())[-_IMPORTS_KEPT:])})
+
+
+def save_edits(
+    task_id: str, edits: Mapping[str, Mapping[str, str]], *, latest: tuple[str, str] | None = None
+) -> None:
+    """``latest`` 是刚改的那一条 ``(文件键, 原文键)``：排到先后顺序的最后。"""
+    payload: dict[str, Any] = {
         "schema_version": SCHEMA_VERSION,
         "files": {key: dict(value) for key, value in edits.items() if value},
     }
+    if latest is not None:
+        order = [item for item in load_edit_order(task_id) if item != latest] + [latest]
+        payload["order"] = [[file, key] for file, key in order if key in (edits.get(file) or {})]
+    if imported := load_imported(task_id):
+        payload["imported"] = imported
     write_json(task_dir(task_id) / EDITS_NAME, payload)
 
 

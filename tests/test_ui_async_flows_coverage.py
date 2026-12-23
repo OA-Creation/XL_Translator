@@ -129,5 +129,12 @@ class ReviewSummaryRetryTests(unittest.TestCase):
         _run_scenario("review_buttons_come_back_after_a_failed_summary")
 
 
+class ReviewFineButtonTests(unittest.TestCase):
+    """⑧ 「复核译文」里打了字直接点「没问题」，字要存下，不能记成「没问题」。"""
+
+    def test_typed_text_is_saved_instead_of_marking_fine(self) -> None:
+        _run_scenario("review_fine_button_saves_typed_text")
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
