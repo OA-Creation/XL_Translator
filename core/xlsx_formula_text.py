@@ -5,7 +5,7 @@
 译过的格子原来的内容相同就列出来，宁可多列几条。开头的 ``<``、``>``、``=`` 去掉再比一次；带 ``*``、``?``
 的，各段文字都在译过的内容里出现就算。用 ``&`` 拼出来的文字不核对。一条公式里有一处没把握，整条不动。
 
-续译时公式一律从原文件里的写法重新判断，不在上次换过的文字上再换。
+只在整份任务翻完时换；没翻完的成品只列不换，公式和原文件一样，才能在上面接着续译。
 """
 
 from __future__ import annotations
@@ -13,9 +13,9 @@ from __future__ import annotations
 import re
 from typing import Any, NamedTuple
 
-from openpyxl.utils.cell import get_column_letter, range_boundaries
+from openpyxl.utils.cell import get_column_letter
 
-from core.xlsx_formula_swap import MAX_FORMULA_LEN, Area, SwapPlanner, is_text, text_of, tokens_of
+from core.xlsx_formula_swap import MAX_FORMULA_LEN, Area, SwapPlanner, area_of, tokens_of
 
 REVIEW_CATEGORY_FORMULA_TEXT = "formula_text_mismatch"
 #: 已经换好的公式：列出来给人核对，``severity`` 是 ``info``，不算需复核。
@@ -55,15 +55,14 @@ class _Formula(NamedTuple):
 
 
 class FormulaTextCheck:
-    def __init__(self, originals: SheetTexts | None, formulas: SheetTexts | None = None) -> None:
+    def __init__(self, originals: SheetTexts | None, *, swap: bool = True) -> None:
         #: 续译时原文件里各格的文字：写入源是上次的成品，已经译过的格子只有和原文件比才看得出来。
         #: 不是续译时是空的，``None`` 表示该有却读不了。
         self._originals = originals
-        #: 续译时原文件里各格的公式；读不到公式的（.xls）是空的，不是续译时是 ``None``。
-        self._original_formulas = formulas
-        #: 译过的格子原来的文字（小写），和译成的文字（只在续译时记）。
+        #: 整份翻完、原文件也读得了，才换。
+        self.swaps = swap and originals is not None
+        #: 译过的格子原来的文字（小写）。
         self._changed: set[str] = set()
-        self._written: set[str] = set()
         #: 分表名 →（去掉引用的公式, 里面的文字）→ 公式
         self._formulas: dict[str, dict[tuple[str, tuple[str, ...]], list[_Formula]]] = {}
         #: 分表名 → [(第一格, 写法, 里面的文字, 在哪里)]：条件格式、数据有效性，只列不换
@@ -78,26 +77,27 @@ class FormulaTextCheck:
         self._planner.sheet(name, untouched=untouched)
 
     def cell(
-        self, sheet: str, row: int, col: int, element: Any, before: str | None, after: str | None, *, stored: bool = True
+        self, sheet: str, row: int, col: int, element: Any, before: str | None, after: str | None, *, shows_text: bool = False
     ) -> None:
-        """写完的一格。``element`` 是公式；``before``、``after`` 是写入前后显示的文字；``stored``：存着计算结果。"""
+        """写完的一格。``element`` 是公式；``before``、``after`` 是写入前后显示的文字。
+
+        ``shows_text``：公式显示的是文字（包括空文字），或者没有存计算结果。
+        """
         if element is not None and before == after:  # 公式还留着
-            if before or not stored:
-                self._planner.live_cell(sheet, row, col)
-            self.formula(sheet, row, col, element)
+            self.formula(sheet, row, col, element, shows_text=shows_text)
             return
         old = (self._originals or {}).get(sheet, {}).get((row, col)) or before
         if old and after:
             self._planner.text_cell(sheet, row, col, old, after)
         if old and after is not None and _key(old) != _key(after):
             self._changed.add(_key(old))
-            if self._original_formulas is not None:
-                self._written.add(_key(after))
 
-    def formula(self, sheet: str, row: int, col: int, element: Any) -> None:
+    def formula(self, sheet: str, row: int, col: int, element: Any, *, shows_text: bool = False) -> None:
+        filled = _filled(sheet, element)
+        self._planner.kept_formula(sheet, row, col, element, filled, shows_text=shows_text)
         text = element.text or ""
         if '"' in text and (words := tuple(dict.fromkeys(w for w in _literals(text) if w.strip()))):
-            found = _Formula(row, col, text, _filled(sheet, element), element.get("t") in (None, "normal", "shared"))
+            found = _Formula(row, col, text, filled, element.get("t") in (None, "normal", "shared"))
             self._formulas.setdefault(sheet, {}).setdefault((_REFERENCE_RE.sub("#", text), words), []).append(found)
 
     def rule(self, sheet: str, cell: str, text: str, where: str) -> None:
@@ -123,24 +123,24 @@ class FormulaTextCheck:
                     else:
                         unsure.append((formulas[0].cell, formulas[0].text))
                     continue
-                kept: list[tuple[_Formula, str, list[str]]] = []
-                done: dict[tuple[tuple[str, str], ...], list[tuple[_Formula, str, str]]] = {}
+                kept: list[tuple[_Formula, list[str]]] = []
+                done: dict[tuple[tuple[str, str], ...], list[tuple[_Formula, str]]] = {}
                 for formula in formulas:
-                    source, new, pairs, hits = self._decide(sheet, formula, words)
-                    if new != formula.text:
+                    new, pairs, hits = self._decide(sheet, formula, words)
+                    if pairs:
                         self.edits.setdefault(sheet, {})[formula.cell] = new
                     if hits:
-                        kept.append((formula, source, hits))
+                        kept.append((formula, hits))
                     elif pairs:
-                        done.setdefault(tuple(pairs), []).append((formula, source, new))
+                        done.setdefault(tuple(pairs), []).append((formula, new))
                 if kept:
-                    formula, source, hits = kept[0]
-                    doubtful.append((formula.cell, source, _action(hits, _total([entry[0] for entry in kept]))))
+                    formula, hits = kept[0]
+                    doubtful.append((formula.cell, formula.text, _action(hits, _total([entry[0] for entry in kept]))))
                 for pairs, entries in done.items():
-                    formula, source, new = entries[0]
+                    formula, new = entries[0]
                     count = _total([entry[0] for entry in entries])
-                    self.swapped.append((sheet, formula.cell, count, source, new))
-                    swapped.append((formula.cell, source, _swapped_action(pairs, count)))
+                    self.swapped.append((sheet, formula.cell, count, formula.text, new))
+                    swapped.append((formula.cell, formula.text, _swapped_action(pairs, count)))
             doubtful += self._rule_findings(sheet)
             _list(items, sheet, doubtful, REVIEW_CATEGORY_FORMULA_TEXT, "这张表还有 {0} 条公式也是这样，没有逐条列出，请看看结果。")
             _list(items, sheet, swapped, REVIEW_CATEGORY_FORMULA_SWAPPED, "这张表还有 {0} 条公式也换了文字，完整清单在运行日志里。")
@@ -158,35 +158,25 @@ class FormulaTextCheck:
                 found.append((cell, text, f"{where}里的文字「{_quoted(hits)}」没有翻译，相同内容的单元格已翻译，请看看结果。"))
         return found
 
-    def _decide(
-        self, sheet: str, formula: _Formula, words: tuple[str, ...]
-    ) -> tuple[str, str, list[tuple[str, str]], list[str]]:
-        """返回（原公式, 该写的公式, 换了哪些文字, 没把握的文字）。没把握时该写的就是原公式。"""
-        tokens = None
+    def _decide(self, sheet: str, formula: _Formula, words: tuple[str, ...]) -> tuple[str, list[tuple[str, str]], list[str]]:
+        """返回（该写的公式, 换了哪些文字, 没把握的文字）。没把握时公式不动。"""
         source = formula.text
-        if self._original_formulas is not None:
-            original = self._original_formulas.get(sheet, {}).get((formula.row, formula.col))
-            tokens = _restored(source, original)
-            if tokens is None:  # 找不到原公式：不换；上次换过的看不出对不对，也列出来
-                return source, source, [], [w for w in words if self._translated(w) or _key(w) in self._written]
-            source = "".join(token.value for token in tokens)
-            words = tuple(dict.fromkeys(text_of(token) for token in tokens if is_text(token)))
         hits = [word for word in words if self._translated(word)]
-        if not hits:
-            return source, source, [], []
-        tokens = tokens or tokens_of(source)
+        if not hits or not self.swaps:
+            return source, [], hits
+        tokens = tokens_of(source)
         if tokens is None or not formula.plain:
-            return source, source, [], hits
+            return source, [], hits
         plan = self._planner.replacements(sheet, formula.row, formula.col, tokens, self._translated, formula.filled)
         if plan is None:
-            return source, source, [], hits
+            return source, [], hits
         new = "".join(
             '"' + plan[index][1].replace('"', '""') + '"' if index in plan else token.value
             for index, token in enumerate(tokens)
         )
         if len(new) > MAX_FORMULA_LEN:
-            return source, source, [], hits
-        return source, new, list(dict.fromkeys(plan.values())), []
+            return source, [], hits
+        return new, list(dict.fromkeys(plan.values())), []
 
     def _translated(self, literal: str) -> bool:
         word = _key(literal)
@@ -213,51 +203,8 @@ def _literals(text: str) -> list[str]:
 
 
 def _filled(sheet: str, element: Any) -> Area | None:
-    if element.get("t") != "shared":
-        return None
-    try:
-        first_col, first_row, last_col, last_row = range_boundaries(element.get("ref") or "")
-        return Area(sheet, first_row or 1, first_col or 1, last_row or 1, last_col or 1)
-    except (ValueError, TypeError):  # 范围写坏了：当成只有这一格
-        return None
-
-
-def formula_unchanged(source: str, output: str, cells: dict[str, set[str]]) -> bool:
-    """续译核对：上次成品里的公式是不是原文件里这一条，最多只是文字换成了译文。
-
-    ``cells``：原文件里一格的文字（小写）→ 成品里这些格的文字（小写）。
-    """
-    if source == output:
-        return True
-    before, after = tokens_of(source[1:]), tokens_of(output[1:])
-    if before is None or after is None or len(before) != len(after):
-        return False
-    for old, new in zip(before, after, strict=True):
-        if old.value == new.value:
-            continue
-        if not (is_text(old) and is_text(new)):
-            return False
-        word, written = (_OPERATOR_RE.sub("", text_of(token)).strip().lower() for token in (old, new))
-        if written not in cells.get(word, ()):
-            return False
-    return True
-
-
-def _restored(text: str, original: str | None) -> list | None:
-    """上次成品里的公式，文字换回原文件里的写法。引用照成品的（分表可能改过名）；对不上时是 ``None``。"""
-    if original is None or not original.startswith("="):
-        return None
-    tokens, sources = tokens_of(text), tokens_of(original[1:])
-    if tokens is None or sources is None or len(tokens) != len(sources):
-        return None
-    for token, source in zip(tokens, sources, strict=True):
-        if (token.type, token.subtype) != (source.type, source.subtype):
-            return None
-        if is_text(token):
-            token.value = source.value
-        elif token.value != source.value and token.subtype != "RANGE":
-            return None
-    return tokens
+    """共用公式的区域；范围写坏了当成只有这一格。"""
+    return area_of(sheet, element.get("ref")) if element.get("t") == "shared" else None
 
 
 def _total(formulas: list[_Formula]) -> int:

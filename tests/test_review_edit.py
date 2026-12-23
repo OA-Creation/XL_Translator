@@ -220,6 +220,42 @@ class ReviewEditEndToEndTests(ReviewEditHarness):
         values = [str(cell.value or "") for row in workbook.active.iter_rows() for cell in row]
         self.assertEqual(sum("Railing" in value for value in values), 2)
 
+    def test_excel_formula_text_follows_every_rewrite(self) -> None:
+        """公式里写死的文字每次更新都从原文件重新判断：跟着改、撞车时退回原写法、再改又跟上。"""
+        from settings import load_settings, save_settings
+
+        settings = load_settings()
+        settings.excel_output.output_translation_only = True
+        save_settings(settings)
+        path = self.root / "f.xlsx"
+        book = Workbook()
+        for text in ("栏杆", "模板", "栏杆"):
+            book.active.append([text])
+        book.active["C1"] = '=COUNTIF(A:A,"栏杆")'
+        book.save(path)
+        task_id = self._run("excel", path)["task_id"]
+        ledger = store.load_ledger(task_id)
+        assert ledger is not None
+        output = ledger["files"][0]["output_path"]
+
+        def state() -> tuple[bool, list[str]]:
+            sheet = load_workbook(output).active
+            items = self.client.get(f"/api/tasks/{task_id}").json()["result"]["review"]["items"]
+            swapped = sheet["C1"].value == f'=COUNTIF(A:A,"{sheet["A1"].value}")'
+            return swapped, [item["severity"] for item in items if str(item.get("category")).startswith("formula_text")]
+
+        self.assertEqual(state(), (True, ["info"]))
+        for edits, expected in (
+            ({"栏杆": "Railing"}, (True, ["info"])),
+            ({"模板": "Railing"}, (False, ["needs_review"])),
+            ({"栏杆": "Handrail", "模板": "Formwork"}, (True, ["info"])),
+        ):
+            for source, value in edits.items():
+                file_key, row = self._row(self._page(task_id), source)
+                self._edit(task_id, file_key, row["key"], value=value)
+            self.assertTrue(self._rewrite(task_id).get("ok"))
+            self.assertEqual(state(), expected)
+
     def test_excel_chart_text_is_translated_and_replayed(self) -> None:
         """图表标题走同一条翻译流程，改了以后写回图表也跟着改。"""
         from tests.office_chart_samples import chart_part, excel_with_chart

@@ -5,8 +5,9 @@
 * 文字处在认得的比较位置（``_calls``、``_comparisons``），比较的是普通的格子引用；
 * 逐格核对比较范围：原来等于这段文字的格写完都等于新文字，原来不等于的写完也都不等于
   （两个原文译成同一个词时会多数）；
-* 范围里没有还会重算出文字的公式；
-* 公式里别的引用不碰译过的文字（``LEN(A2)``、``LEFT(A2,3)="三年级"`` 的结果也会跟着译文变）。
+* 比较的范围里没有显示文字（包括空文字）的公式，和空文字、数字比的也一样；
+* 公式里别的引用不碰译过的文字（``LEN(A2)``、``LEFT(A2,3)="三年级"`` 的结果也会跟着译文变）；
+* 公式读到的格里，没有结果会跟着译文变的公式（直接或间接读了译过的文字，见 ``_settle``）。
 
 换成那一格写完以后的整格文字：双语时是「原文⏎译文」。分词用 openpyxl 的 Tokenizer。
 """
@@ -15,17 +16,21 @@ from __future__ import annotations
 
 import re
 import unicodedata
-from bisect import bisect_left
+from bisect import bisect_left, insort
 from collections import defaultdict
 from collections.abc import Callable
-from typing import NamedTuple
+from typing import Any, NamedTuple
 
 from openpyxl.formula import Tokenizer
-from openpyxl.utils.cell import column_index_from_string
+from openpyxl.utils.cell import column_index_from_string, range_boundaries
 
 MAX_ROW, MAX_COL = 1_048_576, 16_384
 #: Excel 的上限：公式里一段文字 255 字，一条公式 8192 字。
 MAX_LITERAL_LEN, MAX_FORMULA_LEN = 255, 8192
+#: 数组公式的区域超过这么多格就不逐格记，整本工作簿都不换。
+_MAX_ARRAY_CELLS = 10_000
+#: 公式一条引一条，最多顺着找这么多遍，再长的都当会变。
+_MAX_ROUNDS = 50
 
 _REF_RE = re.compile(
     r"(?:(?P<sheet>'(?:[^']|'')+'|[^'!:\[\]]+)!)?"
@@ -46,7 +51,7 @@ _DATE_WORD_RE = re.compile(
 )
 #: 精确查找：（一共几个参数, 最后一个参数的写法, 只比范围的哪一边）。LibreOffice 把 FALSE 存成 ``FALSE()``。
 _EXACT = {"0", "FALSE", "FALSE("}
-#: 只看数字或只看空不空的函数：格里的文字译成什么都不影响结果。
+#: 只看数字或只看空不空的函数：格里的文字译成什么都不影响结果（格里的公式变了仍会影响）。
 _IGNORES_TEXT = frozenset(
     "SUM AVERAGE MIN MAX PRODUCT COUNT COUNTA COUNTBLANK SUBTOTAL ROW ROWS COLUMN COLUMNS".split()
 )
@@ -115,17 +120,23 @@ class _Rows:
 
     def __init__(self) -> None:
         self._columns: dict[int, list[tuple[int, str]]] = defaultdict(list)
-        self._sorted = True
+        self._sorted = False
 
     def add(self, row: int, col: int, text: str = "") -> None:
-        self._columns[col].append((row, text))
-        self._sorted = False
+        rows = self._columns[col]
+        if self._sorted and rows and (row, text) < rows[-1]:
+            insort(rows, (row, text))
+        else:
+            rows.append((row, text))
+
+    def sort(self) -> None:
+        for rows in self._columns.values():
+            rows.sort()
+        self._sorted = True
 
     def first_in(self, area: Area) -> str | None:
         if not self._sorted:
-            for rows in self._columns.values():
-                rows.sort()
-            self._sorted = True
+            self.sort()
         for col, rows in self._columns.items():
             if area.first_col <= col <= area.last_col:
                 index = bisect_left(rows, (area.first_row, ""))
@@ -134,15 +145,35 @@ class _Rows:
         return None
 
 
+class _Kept(NamedTuple):
+    """译完还留着的一条公式。``cells``：用这条公式的全部格。"""
+
+    sheet: str
+    row: int
+    col: int
+    text: str
+    filled: Area | None
+    cells: list[tuple[int, int]]
+
+
 class SwapPlanner:
     def __init__(self) -> None:
-        #: 内容和原文件一样的分表（「_原文」分表）：和它们比的文字不用换。
+        #: 软件自己生成的「_原文」分表，内容和原文件一样：和它们比的文字不用换。
         self.untouched: set[str] = set()
         self._sheets: dict[str, str] = {}
         #: （分表, 宽松写法）→ 写入前、写入后是这段文字的格：(行, 列, 写入前, 写入后)
         self._before: dict[tuple[str, str], list[tuple[int, int, str, str]]] = defaultdict(list)
         self._after: dict[tuple[str, str], list[tuple[int, int, str, str]]] = defaultdict(list)
+        #: 显示文字（包括空文字）或没有存结果的公式格。
         self._live: dict[str, _Rows] = defaultdict(_Rows)
+        #: 译文里像数字、日期的格：和数字比的条件会数到它们。
+        self._valuelike: dict[str, _Rows] = defaultdict(_Rows)
+        self._kept: list[_Kept] = []
+        self._shared: dict[tuple[str, str], list[tuple[int, int]]] = defaultdict(list)
+        self._masters: set[tuple[str, str]] = set()
+        #: 重算结果可能跟着译文变的公式格，用到时才算；``_blind``：有看不清范围的公式，一律当会变。
+        self._unstable: dict[str, _Rows] | None = None
+        self._blind = False
         self._translated: dict[str, _Rows] = defaultdict(_Rows)
         self._hits: dict[tuple[str, str], _Rows] = {}
         self._wrong: dict[tuple[str, str, str], _Rows] = {}
@@ -158,10 +189,30 @@ class SwapPlanner:
         self._after[sheet, _loose(after)].append(cell)
         if before != after:
             self._translated[sheet].add(row, col)
+            if _looks_like_value(before) or _looks_like_value(after):
+                self._valuelike[sheet].add(row, col)
 
-    def live_cell(self, sheet: str, row: int, col: int) -> None:
-        """留着的公式，显示的是文字（或没有存结果）：重算以后会变成什么看不出来。"""
-        self._live[sheet].add(row, col)
+    def kept_formula(self, sheet: str, row: int, col: int, element: Any, filled: Area | None, *, shows_text: bool) -> None:
+        """译完还留着的公式格，不管公式里有没有文字。"""
+        if shows_text:
+            self._live[sheet].add(row, col)
+        kind, cells = element.get("t"), [(row, col)]
+        if kind == "shared":
+            key = (sheet, element.get("si") or "")
+            cells = self._shared[key]
+            cells.append((row, col))
+            if not element.text:
+                return
+            self._masters.add(key)
+        elif kind not in (None, "normal"):  # 数组公式、模拟运算表：区域里别的格没有公式
+            area = area_of(sheet, element.get("ref"))
+            if area is None or (area.last_row - area.first_row + 1) * (area.last_col - area.first_col + 1) > _MAX_ARRAY_CELLS:
+                self._blind = True
+                return
+            cells = [(r, c) for r in range(area.first_row, area.last_row + 1) for c in range(area.first_col, area.last_col + 1)]
+            for cell in cells:
+                self._live[sheet].add(*cell)
+        self._kept.append(_Kept(sheet, row, col, element.text or "", filled, cells))
 
     def replacements(
         self, sheet: str, row: int, col: int, tokens: list, concerns: Callable[[str], bool], filled: Area | None
@@ -179,12 +230,20 @@ class SwapPlanner:
         lookups, ignored, returned = calls
         uses = {**_comparisons(tokens), **lookups}
         compared = {use.at for use in uses.values()}
-        for index, token in enumerate(tokens):
-            if not _is_range(token) or index in ignored or (index in compared and index not in returned):
+        areas = self._areas(tokens, ignored, sheet, row, col, filled)
+        if areas is None or any(self._result_may_change(area) for area in areas.values()):
+            return None
+        for index, area in areas.items():
+            if index in compared and self._live[area.sheet].first_in(area) is not None:
+                return None
+            if index in ignored or (index in compared and index not in returned):
                 continue
-            edge, offset = returned.get(index, (None, 0))
-            area = self._area(_Use(index, token.value, edge, False), sheet, row, col, filled)
-            if area is None or self._text_may_change(_shifted(area, edge, offset)):
+            if edge := returned.get(index):
+                area = self._area(_Use(index, tokens[index].value, edge[0], False), sheet, row, col, filled)
+                if area is None:
+                    return None
+                area = _shifted(area, *edge)
+            if any(rows[area.sheet].first_in(area) is not None for rows in (self._translated, self._live)):
                 return None
         result: dict[int, tuple[str, str]] = {}
         for index, token in enumerate(tokens):
@@ -215,28 +274,87 @@ class SwapPlanner:
             result[index] = (word, operator + new)
         return result
 
-    def _text_may_change(self, area: Area) -> bool:
-        return any(rows[area.sheet].first_in(area) is not None for rows in (self._translated, self._live))
+    def _areas(
+        self, tokens: list, ignored: dict[int, int | None], sheet: str, row: int, col: int, filled: Area | None
+    ) -> dict[int, Area] | None:
+        """公式里每个引用（记号序号）读的是哪些格；有一个认不出来（名称、表格列名、外部引用）就是 ``None``。"""
+        areas: dict[int, Area] = {}
+        for index, token in enumerate(tokens):
+            if _is_range(token):
+                if (area := self._area(_Use(index, token.value, None, False), sheet, row, col, filled)) is None:
+                    return None
+                areas[index] = area
+        for index, shape in ignored.items():  # SUMIF(A1:A9,"x",C1) 加的是 C1:C9
+            if shape in areas and index in areas:
+                area, like = areas[index], areas[shape]
+                areas[index] = area._replace(
+                    last_row=max(area.last_row, area.first_row + like.last_row - like.first_row),
+                    last_col=max(area.last_col, area.first_col + like.last_col - like.first_col),
+                )
+        return areas
+
+    def _result_may_change(self, area: Area) -> bool:
+        """范围里有没有重算结果会跟着译文变的公式。"""
+        if self._unstable is None:
+            self._unstable = defaultdict(_Rows)
+            self._settle(self._unstable)
+        return self._blind or self._unstable[area.sheet].first_in(area) is not None
+
+    def _settle(self, unstable: dict[str, _Rows]) -> None:
+        """找出结果会变的公式：读了译过的文字的、认不出读了哪些格的，以及读了这些公式的。"""
+
+        def changes(formula: _Kept) -> None:
+            for cell in formula.cells:
+                unstable[formula.sheet].add(*cell)
+
+        for key, cells in self._shared.items():
+            if key not in self._masters:  # 找不到共用的那条公式
+                self._kept.append(_Kept(key[0], *cells[0], "#REF!(", None, cells))
+        waiting: list[tuple[_Kept, list[Area]]] = []
+        for formula in self._kept:
+            tokens = tokens_of(formula.text)
+            calls = _calls(tokens) if tokens else None
+            areas = self._areas(tokens, calls[1], formula.sheet, formula.row, formula.col, formula.filled) if tokens and calls else None
+            if areas is None or calls is None or any(
+                index not in calls[1] and self._translated[area.sheet].first_in(area) is not None for index, area in areas.items()
+            ):
+                changes(formula)
+            elif areas:
+                waiting.append((formula, list(areas.values())))
+        for _ in range(_MAX_ROUNDS):
+            rest = []
+            for formula, areas in waiting:
+                if any(unstable[area.sheet].first_in(area) is not None for area in areas):
+                    changes(formula)
+                else:
+                    rest.append((formula, areas))
+            if len(rest) == len(waiting):
+                return
+            waiting = rest
+        for formula, _areas in waiting:
+            changes(formula)
 
     def _reads_untouched_only(self, tokens: list, sheet: str, row: int, col: int, filled: Area | None) -> bool:
-        """「_原文」分表里的公式只读没译的分表：结果不会变。"""
+        """「_原文」分表里的公式只读没译的分表，读到的公式也不会变：结果不会变。"""
         for index, token in enumerate(tokens):
             if token.type == "FUNC" and _function(token) in _INDIRECT:
                 return False
             if _is_range(token):
                 area = self._area(_Use(index, token.value, None, False), sheet, row, col, filled)
-                if area is None or area.sheet not in self.untouched:
+                if area is None or area.sheet not in self.untouched or self._result_may_change(area):
                     return False
         return True
 
     def _unaffected(self, use: _Use, area: Area | None, word: str) -> bool:
         """同一条公式里不用换的条件：范围里的格译了以后，符合它的还是原来那些。"""
-        bare = word.removeprefix("<>") if use.criterion else word
-        if not bare.strip() or (use.criterion and _NUMBER_CRITERION_RE.fullmatch(bare)):
-            return True  # 译文不会是空的，也不会变成数字
-        if area is None or (use.criterion and _SPECIAL_RE.search(bare.removeprefix("="))):
+        if area is None or self._live[area.sheet].first_in(area) is not None:
             return False
-        if self._live[area.sheet].first_in(area) is not None:
+        bare = word.removeprefix("<>") if use.criterion else word
+        if not bare.strip():
+            return True  # 译文不会是空的
+        if use.criterion and _NUMBER_CRITERION_RE.fullmatch(bare):
+            return self._valuelike[area.sheet].first_in(area) is None
+        if use.criterion and _SPECIAL_RE.search(bare.removeprefix("=")):
             return False
         bare = bare.removeprefix("=") if use.criterion else bare
         return self._wrong_of(area.sheet, bare, bare).first_in(area) is None
@@ -308,6 +426,14 @@ class SwapPlanner:
         return area
 
 
+def area_of(sheet: str, ref: str | None) -> Area | None:
+    try:
+        first_col, first_row, last_col, last_row = range_boundaries(ref or "")
+        return Area(sheet, first_row or 1, first_col or 1, last_row or 1, last_col or 1)
+    except (ValueError, TypeError):  # 范围写坏了
+        return None
+
+
 def _comparisons(tokens: list) -> dict[int, _Use]:
     """``引用="文字"``、``"文字"<>引用``，两边没有别的运算。"""
     solid = [index for index, token in enumerate(tokens) if token.type != "WHITE-SPACE"]
@@ -339,13 +465,13 @@ def _shifted(area: Area, edge: str | None, offset: int) -> Area:
     return area
 
 
-def _calls(tokens: list) -> tuple[dict[int, _Use], set[int], dict[int, tuple[str, int]]] | None:
+def _calls(tokens: list) -> tuple[dict[int, _Use], dict[int, int | None], dict[int, tuple[str, int]]] | None:
     """条件统计函数的条件、精确查找函数的查找值；括号对不上、有看不出读了哪些格的函数时是 ``None``。
 
-    另外两项都按范围的记号序号：格里的文字不影响结果的范围；查找函数返回的是第一列（行）往后第几列（行）。
+    另外两项都按范围的记号序号：格里的文字不影响结果的范围（→ 大小跟着哪个范围）；查找函数返回的是第一列（行）往后第几列（行）。
     """
     uses: dict[int, _Use] = {}
-    ignored: set[int] = set()
+    ignored: dict[int, int | None] = {}
     returned: dict[int, tuple[str, int]] = {}
     stack: list[tuple[str, list[list[int]]]] = [("", [[]])]
     for index, token in enumerate(tokens):
@@ -362,7 +488,8 @@ def _calls(tokens: list) -> tuple[dict[int, _Use], set[int], dict[int, tuple[str
                 return None
             name, arguments = stack.pop()
             ranges = {at: part[0] for at, part in enumerate(arguments) if len(part) == 1 and _is_range(tokens[part[0]])}
-            ignored.update(index for at, index in ranges.items() if name in _IGNORES_TEXT or at == _SUMMED.get(name))
+            shape = ranges.get(0) if name in ("SUMIF", "AVERAGEIF") else None
+            ignored.update({index: shape for at, index in ranges.items() if name in _IGNORES_TEXT or at == _SUMMED.get(name)})
             for range_at, text_at, edge in _pairs(name, arguments, tokens):
                 pair = (arguments[range_at], arguments[text_at])
                 if all(len(part) == 1 for part in pair) and _is_range(tokens[pair[0][0]]) and is_text(tokens[pair[1][0]]):
@@ -396,4 +523,4 @@ def _pairs(name: str, arguments: list[list[int]], tokens: list) -> list[tuple[in
     return []
 
 
-__all__ = ["MAX_FORMULA_LEN", "Area", "SwapPlanner", "is_text", "text_of", "tokens_of"]
+__all__ = ["MAX_FORMULA_LEN", "Area", "SwapPlanner", "area_of", "is_text", "text_of", "tokens_of"]

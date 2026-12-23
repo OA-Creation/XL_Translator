@@ -100,10 +100,8 @@ def test_time_grows_with_the_number_of_formulas_only() -> None:
 
 def test_written_workbook_lists_formulas_but_skips_the_kept_original_sheet(tmp_path: Path) -> None:
     path = _book(tmp_path / "a.xlsx", {"E1": '=COUNTIF(B:B,"合格"&"")', "F1": "=SUM(C:C)", "G1": '=COUNTIF(B:B,"待定")'})
-    book = openpyxl.load_workbook(path)
-    book.copy_worksheet(book.active).title = "Sheet_原文"
-    book.save(path)
-    assert [(item["worksheet"], item["cell"]) for item in _write(path)] == [("Sheet", "E1")]
+    assert [(item["worksheet"], item["cell"]) for item in _write(path, keep_original_sheets=True)] == [("Sheet", "E1")]
+    assert openpyxl.load_workbook(path).sheetnames == ["Sheet", "Sheet_原文"]
 
 
 @pytest.mark.parametrize("translation_only", [False, True])

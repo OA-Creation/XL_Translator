@@ -4,12 +4,11 @@ from __future__ import annotations
 
 import hashlib
 from collections.abc import Iterable
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
 
 from core import bilingual_writer, xlsx_patcher
 from core.language_registry import get_target_lang_display
-from core.xlsx_formula_text import formula_unchanged
 from core.translation_coverage import (
     COVERAGE_AMBIGUOUS,
     COVERAGE_COVERED,
@@ -33,9 +32,6 @@ class ExcelCoveragePlan:
     sheet_names: tuple[str, ...] = ()
     # 数值、日期、公式等不一定进入翻译单元，续译仍须核对。只存摘要，避免保留整张数值表。
     value_digest: bytes | None = None
-    # 带文字的公式不进摘要（摘要里只记这一格有）：（第几张分表, 坐标）→ 公式。写译文时里面的文字
-    # 可能换成了译文，续译要逐条核对。
-    text_formulas: dict[tuple[int, str], str] = field(default_factory=dict)
 
     @property
     def source_units(self) -> list[CoverageUnit]:
@@ -97,7 +93,6 @@ def build_excel_coverage_plan(
         clone_parent_names = workbook_sheet_names | set(original_sheet_names)
         planned_sheet_names: list[str] = []
         values = hashlib.sha256()
-        text_formulas: dict[tuple[int, str], str] = {}
         for ws in wb.worksheets:
             if _is_generated_original_sheet(ws.title, clone_parent_names):
                 continue
@@ -112,11 +107,7 @@ def build_excel_coverage_plan(
                 for cell in row:
                     if cell.value is not None and cell.data_type not in ("s", "inlineStr", "str"):
                         # 按参与计划的表序定位，允许上次翻译过表名、另存了原文副本。
-                        value = cell.value
-                        if cell.data_type == "f" and isinstance(value, str) and '"' in value:
-                            text_formulas[len(planned_sheet_names), cell.coordinate] = value
-                            value = '"'
-                        entry = (len(planned_sheet_names), cell.coordinate, cell.data_type, value)
+                        entry = (len(planned_sheet_names), cell.coordinate, cell.data_type, cell.value)
                         values.update(repr(entry).encode("utf-8"))
                     raw = _resolve_cell_text(
                         cell, values_by_coordinate, formula_display_value_backfill
@@ -141,19 +132,11 @@ def build_excel_coverage_plan(
             sheet_count=len(wb.worksheets),
             sheet_names=tuple(planned_sheet_names),
             value_digest=values.digest(),
-            text_formulas=text_formulas,
         )
     finally:
         wb.close()
         if wb_values is not None:
             wb_values.close()
-
-
-def text_formulas_match(source: ExcelCoveragePlan, output: ExcelCoveragePlan, cells: dict[str, set[str]]) -> bool:
-    """原文件和上次成品里带文字的公式，是不是只差我们换掉的那几段文字（见 ``formula_unchanged``）。"""
-    return source.text_formulas.keys() == output.text_formulas.keys() and all(
-        formula_unchanged(formula, output.text_formulas[key], cells) for key, formula in source.text_formulas.items()
-    )
 
 
 def write_untranslated_excel_file(
@@ -181,6 +164,7 @@ def write_untranslated_excel_file(
     staging_dir: Path | None = None,
     embedded_text=None,
     resume_source_path: Path | None = None,  # 续译时的原文件，只用来核对公式里写死的文字
+    swap_formula_text: bool = True,
 ) -> Path:
     """Copy an Excel file and patch translations only at plan-limited source-only positions.
 
@@ -260,6 +244,7 @@ def write_untranslated_excel_file(
             stats=stats,
             embedded_text=embedded_text,
             original_path=resume_source_path,
+            swap_formula_text=swap_formula_text,
         ),
         staging_dir=staging_dir,
     )

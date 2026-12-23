@@ -1168,6 +1168,14 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
             ))
             self._queue.put(StatusMsg(phase_desc=self._generating_status(phase_total)))
 
+            # 换过公式的成品和原文件对不上，不能再接着续译：还有内容没翻完、之后要续译的任务一律不换。
+            finished = (
+                not rate_limited
+                and all(result.get("success") for result in file_results)
+                and not any(issue.get("severity") == "needs_action" for issue in quality_issues)
+                and all(text in global_translations for texts in file_texts for text in texts)
+            )
+
             reserved_output_paths: set[Path] = set()
             for fi, file_item in enumerate(self._files):
                 # 阶段 3 进了门就不再半路丢文件：这一步只把已经算好的译文落盘，
@@ -1201,6 +1209,7 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
                     mixed_texts=mixed_texts,
                     file_conversion_modes=file_conversion_modes,
                     _cleanup_excel_conversion_temp=_cleanup_excel_conversion_temp,
+                    swap_formula_text=finished and not self._stop_event.is_set(),
                 )
 
             # 成品体检（R5.15，与 Word 相同）：拿到了译文的格子在写好的表格里还是原文，说明没写进去。
@@ -2672,6 +2681,7 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
         mixed_texts,
         file_conversion_modes,
         _cleanup_excel_conversion_temp,
+        swap_formula_text,
     ) -> None:
         """阶段 3（单个文件）：按全局译文词典写出这份文件的双语表格，结果追加进 file_results。"""
         _raise_if_stopped()
@@ -2797,6 +2807,7 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
                     output_basename=output_basename,
                     staging_dir=(process_artifacts.work_dir if process_artifacts else None),
                     resume_source_path=file_item.path if resume_used_here else None,
+                    swap_formula_text=swap_formula_text,
                 )
             else:
                 out_path = bilingual_writer.write_bilingual_file(
@@ -2831,6 +2842,7 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
                     marked_translations  = (
                         self._inline_mark_engine.marked_translations if self._inline_mark_engine else None
                     ),
+                    swap_formula_text    = swap_formula_text,
                 )
             shapes = int(write_stats.get("shape_paragraphs") or 0)
             comments = int(write_stats.get("comments") or 0)

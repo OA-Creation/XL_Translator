@@ -20,7 +20,7 @@ from loguru import logger
 
 from core.bilingual_writer import bilingual_output_name
 from core.bilingual_writer import _sanitize_filename_fragment as _sanitize_bilingual_fragment
-from core.excel_coverage import build_excel_coverage_plan, text_formulas_match, workbook_sheet_titles
+from core.excel_coverage import build_excel_coverage_plan, workbook_sheet_titles
 from core.output_dir_names import (
     generated_output_dir_prefixes,
     generated_output_dir_timestamp,
@@ -583,7 +583,6 @@ def _excel_positions_match(source_plan: Any, baseline_plan: Any, sheet_alias: di
     for unit in baseline_plan.units:
         sheet = unit.data["sheet"]
         cells[sheet_alias.get(sheet, sheet), unit.data["coordinate"]] = unit
-    written: dict[str, set[str]] = {}  # 原文件里一格的文字 → 成品里这些格的文字
     for unit in source_plan.units:
         previous = cells.pop((unit.data["sheet"], unit.data["coordinate"]), None)
         if previous is None:
@@ -591,10 +590,7 @@ def _excel_positions_match(source_plan: Any, baseline_plan: Any, sheet_alias: di
         current = unit.data["cell_text"]
         if current not in (previous.source_text, previous.data["cell_text"]):
             return False
-        written.setdefault(current.strip().lower(), set()).add(previous.data["cell_text"].strip().lower())
-    if any(unit.status == COVERAGE_IGNORED for unit in cells.values()):
-        return False
-    return text_formulas_match(source_plan, baseline_plan, written)
+    return not any(unit.status == COVERAGE_IGNORED for unit in cells.values())
 
 
 def _word_order_matches(source_plan: Any, baseline_plan: Any) -> bool:
