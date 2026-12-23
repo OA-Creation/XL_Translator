@@ -135,6 +135,28 @@ class ConfirmKeepsEditPdfTests(IsolatedAppDataTestCase):
         self._edit("Plan de toiture", confirm=True)
         self.assertEqual(store.load_edits(self.task_id), {})
 
+    def test_pdf_an_edit_the_font_cannot_show_keeps_what_was_there(self) -> None:
+        """改成字体里没有的字：成品留着改之前的译文，和复核页一致。改过的、没改过的都一样。"""
+        self._start("confirm-font")
+        source, missing = "Plan de toiture", "屋面\U000323AF"
+        for before in (self._row(source)["model"], "手改屋面图"):
+            with self.subTest(before=before):
+                self._edit(source, value=before)
+                if store.load_edits(self.task_id).get(self.file):
+                    self._update(before)
+                self._edit(source, value=missing)
+                self._update(before)
+                row = self._row(source)
+                self.assertEqual((row["current"], row["kept"], row["flagged"]), (before, False, True))
+                self.assertEqual(row["reason"], "本机字体缺少修改译文中的字，这一条仍是改之前的译文")
+        self._edit(source, confirm=True)  # 看过了：能标「没问题」，译文照旧
+        self.assertTrue(self._row(source)["confirmed"])
+        self._update("手改屋面图")
+        row = self._row(source)
+        self.assertEqual((row["current"], row["confirmed"], row["pending"]), ("手改屋面图", True, False))
+        self._edit(source, value="又改")  # 再改就不算「没问题」了
+        self.assertFalse(self._row(source)["confirmed"])
+
     def test_pdf_confirm_stored_by_an_older_version(self) -> None:
         # v11.4.2 及更早存下的：「没问题」盖在写回过的修改上
         other = "Mur coupe feu 1 heure"

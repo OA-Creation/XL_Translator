@@ -196,7 +196,8 @@ class ReviewEditService:
                 key = str(row.get("key"))
                 applied = in_output.get(key)
                 value = values.get(key)
-                confirmed = value == CONFIRMED
+                confirmed = value == CONFIRMED or (  # PDF：手改过的译文也能标，译文照旧
+                    is_pdf and (pending[key] == CONFIRMED if key in pending else bool(row.get("settled"))))
                 current, kept = _shown_text(row, value)
                 review = bool(row.get("review")) and applied is None
                 item: dict[str, Any] = {
@@ -354,7 +355,11 @@ class ReviewEditService:
         baseline = current_values(ledger, {})[file_key].get(key, row.get("translation"))
         cleaned = None if value is None else (value if value in (KEEP_SOURCE, CONFIRMED) else str(value).strip())
         if cleaned == CONFIRMED and (
-            pending.get(key, CONFIRMED) != CONFIRMED or prev_val not in (None, CONFIRMED, row.get("translation"))
+            pending.get(key, CONFIRMED) != CONFIRMED or (
+                prev_val not in (None, CONFIRMED, row.get("translation"))
+                # PDF 手改后还列着提示（空间不足……）的能标：只清提示，译文照旧
+                and not (ledger.get("flow") == _PDF_FLOW and (row.get("listed") or row.get("review"))
+                         and not row.get("settled")))
         ):
             return {"pending": sum(len(item) for item in edits.values())}  # 「没问题」不动译文：改过的句子照旧
         # Word、Excel 同一句在几个文件里只有一个译文：别的文件里有没写回的修改时，改回现在的译文也算一次修改。

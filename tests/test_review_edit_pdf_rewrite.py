@@ -433,8 +433,10 @@ class PdfReviewRewriteTests(IsolatedAppDataTestCase):
         updated_row_nf = _find_row(store.load_ledger(task_nofit) or {}, "Plan de toiture")[1]
         self.assertNotIn("applied", updated_row_nf)
         self.assertTrue(updated_row_nf["review"])
-        self.assertTrue(updated_row_nf["kept"])
-        self.assertIn("放不下", updated_row_nf["reason"])
+        # 改之前成品里有译文：放回去的是那个译文，不是原文
+        self.assertFalse(updated_row_nf["kept"])
+        self.assertEqual(updated_row_nf["reason"], "修改后的译文空间放不下，这一条仍是改之前的译文")
+        self.assertIn(updated_row_nf["translation"], "".join(_page_text(Path(_prep2.record.translated_pdf_path), 0).split()))
 
         # 3c) 含需连写脚本（阿拉伯文）→ unsupported_script 警告且不静默标已更新
         store.save_edits(task_nofit, {fkey_nf: {row_nf["key"]: "مخطط السقف"}})
@@ -1178,7 +1180,16 @@ class PdfReviewRewriteTests(IsolatedAppDataTestCase):
                 listed = (["1 处空间不足，仍写入了译文，需复核"], PDF_OUTPUT_STATE_NEEDS_REVIEW)
                 self.assertEqual(update("Plan de toiture", too_long), listed)
                 self.assertEqual(update(other, store.CONFIRMED), listed)
-                self.assertEqual(update("Plan de toiture", "屋面"), ([], PDF_OUTPUT_STATE_COMPLETED))
+                # 对这一行点「没问题」：提示清掉，译文照旧；同页重画也不回来，再改长了才重新提示
+                output = Path(_prepared.record.translated_pdf_path)
+                done = ([], PDF_OUTPUT_STATE_COMPLETED)
+                self.assertEqual(update("Plan de toiture", store.CONFIRMED), done)
+                self.assertIn(too_long, _page_text(output, 0))
+                self.assertEqual(update(other, "改过"), done)
+                self.assertIn(too_long, _page_text(output, 0))
+                self.assertEqual(update("Plan de toiture", "屋面"), done)
+                self.assertEqual(update("Plan de toiture", too_long), listed)
+                self.assertEqual(update("Plan de toiture", "屋面"), done)
                 self.assertEqual(update(other, store.CONFIRMED), ([], PDF_OUTPUT_STATE_COMPLETED))
 
     @unittest.skipUnless(find_cjk_font(), "no CJK font on this machine")
@@ -1246,13 +1257,15 @@ class PdfReviewRewriteTests(IsolatedAppDataTestCase):
             self.assertEqual(update(other, store.CONFIRMED), listed)
             self.assertEqual(update("Plan de toiture", "缺字一"), listed)
             self.assertEqual(update(other, "改过"), listed)
-            self.assertEqual(update("Plan de toiture", "屋面图"), sorted([page.route_note, overflow]))
-            self.assertEqual(update("Plan de toiture", "缺字二"), listed)
             # 另一行手改过，标「没问题」不动译文，这一页不重画：成品里还是原文，提示也还在
             before = output.read_bytes()
             self.assertEqual(update(other, store.CONFIRMED), listed)
             self.assertEqual(output.read_bytes(), before)
             self.assertIn("Plan de toiture", _page_text(output, 0))
+            self.assertEqual(update("Plan de toiture", "屋面图"), sorted([page.route_note, overflow]))
+            # 写成功过的，再改成写不进去的字：成品留着上一次的译文，「未获得译文」不回来
+            self.assertEqual(update("Plan de toiture", "缺字二"), sorted([page.route_note, overflow]))
+            self.assertIn("屋面图", _page_text(output, 0))
             # 改另一行，整页重画，上次写成功的「屋面图」又写了进去：成品里有译文了，提示就该消失
             self.assertEqual(update(other, "又改"), sorted([page.route_note, overflow]))
             self.assertIn("屋面图", _page_text(output, 0))

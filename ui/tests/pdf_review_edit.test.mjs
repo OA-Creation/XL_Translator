@@ -470,11 +470,11 @@ function makePdfPage(overrides = {}) {
   assert.ok(overflowOnly.includes("2 处改后空间偏紧") && overflowOnly.includes("建议打开文件检查"), overflowOnly);
 
   const skippedOnly = helpers.formatRewriteSuccessToast({ count: 1 }, { skipped_count: 1 });
-  assert.ok(skippedOnly.includes("1 处未能写入仍保留原文") && skippedOnly.includes("建议打开文件检查"), skippedOnly);
+  assert.ok(skippedOnly.includes("1 处未能写入，仍是改之前的内容") && skippedOnly.includes("建议打开文件检查"), skippedOnly);
 
   const bothWarn = helpers.formatRewriteSuccessToast({ count: 4, overflow_count: 2, skipped_count: 1 });
   assert.ok(
-    bothWarn.includes("2 处改后空间偏紧") && bothWarn.includes("1 处未能写入仍保留原文") && bothWarn.includes("建议打开文件检查"),
+    bothWarn.includes("2 处改后空间偏紧") && bothWarn.includes("1 处未能写入，仍是改之前的内容") && bothWarn.includes("建议打开文件检查"),
     bothWarn,
   );
 
