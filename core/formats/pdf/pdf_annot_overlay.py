@@ -27,9 +27,9 @@ from loguru import logger
 # PDF 的批注标志：隐藏（2）、屏幕上不显示（32）。看不见（1）只对不认识的种类有用。
 _UNKNOWN_UNSEEN, _UNSEEN_FLAGS = 1, 2 | 32
 
-# 绘图指令里真的画出东西的，和其中画出字的（Do 是引用另一段，里面多半有字）。
+# 绘图指令里真的画出东西的（BI 是直接写在里面的图片），和其中画出字的（Do 是引用另一段，里面多半有字）。
 _TEXT = re.compile(r"\bT[jJ]\b|\bDo\b|[)]\s*['\"]")
-_PAINTS = re.compile(_TEXT.pattern + r"|(?<!\S)(?:[fFBbSs]\*?|sh)(?!\S)")
+_PAINTS = re.compile(_TEXT.pattern + r"|(?<!\S)(?:[fFBbSs]\*?|sh|BI)(?!\S)")
 
 
 @dataclass
