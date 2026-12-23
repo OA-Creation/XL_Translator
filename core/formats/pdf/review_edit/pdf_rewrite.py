@@ -205,6 +205,9 @@ def _plan_pdf_edits(
             for k, v in (pending_edits.get(fkey) or {}).items()
             if str(k) in rows_by_key
         }
+        for row_key, value in pending.items():
+            if value == CONFIRMED:  # 「没问题」不动译文：写回过的修改照旧（v11.4.2 及更早会存成这样）
+                pending[row_key] = prev_applied.get(row_key, CONFIRMED)
 
         effective = dict(prev_applied)
         dirty_set: set[int] = set()

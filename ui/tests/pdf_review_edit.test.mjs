@@ -478,6 +478,13 @@ function makePdfPage(overrides = {}) {
     bothWarn,
   );
 
+  // CAD 写回完成：每张图纸没有译文的句数加起来说
+  assert.equal(helpers.formatCadRewriteToast([{ untranslated: 0 }, {}]), "已更新 2 个译文文件。");
+  assert.equal(
+    helpers.formatCadRewriteToast([{ untranslated: 4 }, { untranslated: 2 }]),
+    "已更新 2 个译文文件，有 6 句没有译文，已标为需复核。",
+  );
+
   // 任务详情复核表 PDF 行分类（图像翻译页 vs 可编辑文字页 vs 其他不可编辑）
   assert.equal(
     helpers.classifyPdfReviewIssueRow({

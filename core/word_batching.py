@@ -47,7 +47,7 @@ from core.request_progress import (
 )
 from engines.base_engine import TranslationEngine
 from core.call_ledger import ledger_scope, note_plan
-from core.numbered_batch import PartialBatchError
+from core.numbered_batch import PartialBatchError, stop_between_items
 from core.batch_tiers import BatchFeed, FixedSizer, WaveFeed, report_error, report_ok, waves
 from core.unit_order import UnitOrder, plan_batches
 from core.context_pack import ContextPack
@@ -498,7 +498,7 @@ def _translate_units_with_fallback(
                 source_lang=source_lang,
             )
 
-        with ledger_scope(payloads):
+        with ledger_scope(payloads), stop_between_items(should_stop):
             if api_scheduler is None:
                 raw_results = _request_translation()
             else:

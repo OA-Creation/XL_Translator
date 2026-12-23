@@ -54,6 +54,14 @@ from core.formats.cad.cad_columns import (
     split_columns,
 )
 from core.formats.cad.cad_layout_units import ExistingTranslation, find_existing_translations, restore_legacy_text
+from core.formats.cad.cad_multiline_attribute import (
+    ATTRIBUTE_TYPES,
+    bilingual_stored,
+    set_embedded_style,
+    shown_fields,
+    stored_index,
+    stored_value,
+)
 from core.formats.cad.cad_pair_check import apply_pair_check_result, checks_for
 from core.formats.cad.cad_text_merge import MergeGroup, find_layout_merges, find_text_merges, write_text_merges
 from core.drawing import FitSettings
@@ -93,6 +101,7 @@ from core.formats.cad.cad_writeback import (
     MARK_ADDED,
     MARK_COMBINED,
     MARK_MLEADER_ATTRS,
+    MARK_RESTORE,
     MARK_SCALED,
     MARK_TABLE,
     TRANSLATION_STYLE,
@@ -1382,6 +1391,15 @@ def _looks_like_metadata(entity_type: str, text: str, codes: Sequence[int]) -> b
 _LOCK_SPLIT_RE = re.compile(r"[,;/\n\r\t，、；]+")
 
 
+def _in_embedded_text(records: Sequence[DxfRecord], index: int) -> bool:
+    """这条记录是不是在块属性里嵌着的多行文字那一份（``101`` 之后）。"""
+    while index > 0 and records[index].code != 0:
+        if records[index].code == 101:
+            return True
+        index -= 1
+    return False
+
+
 def parse_lock_patterns(value: str | Iterable[str] | None) -> tuple[str, ...]:
     """把用户写的锁定名单拆成去重后的名字/通配符（统一大写）。"""
     if not value:
@@ -1624,9 +1642,13 @@ def extract_cad_raw_entities(records: Sequence[DxfRecord]) -> CadParseFacts:
                     break
         else:
             allowed_codes = {1} if entity_type in {"ATTRIB", "ATTDEF"} | _DIMENSION_TYPES else {1, 3}
-            for index in range(start + 1, end):
-                if records[index].code in allowed_codes:
-                    fields.append(index)
+            if entity_type in ATTRIBUTE_TYPES:
+                # 多行块属性存了两份字：只取图上显示的那份，另一份写回时跟着改。
+                fields = shown_fields(records, start, end, _plain_text)
+            if not fields:
+                for index in range(start + 1, end):
+                    if records[index].code in allowed_codes:
+                        fields.append(index)
             if entity_type == "ATTDEF" and section_by_record[start] != "BLOCKS" and not any(
                 _plain_text(records[index].value) for index in fields
             ):
@@ -1659,7 +1681,9 @@ def extract_cad_raw_entities(records: Sequence[DxfRecord]) -> CadParseFacts:
                         plain_text=plain,
                         visible=True,
                         metadata=False,
-                        runs=_mtext_runs(assembled) if entity_type in {"MTEXT", "MLEADER", "MULTILEADER"} else (CadTextRun(0, len(assembled), plain),),
+                        runs=_mtext_runs(assembled)
+                        if entity_type in {"MTEXT", "MLEADER", "MULTILEADER"} or _in_embedded_text(records, fields[0])
+                        else (CadTextRun(0, len(assembled), plain),),
                         derived_from=str(dimension_of) if dimension_of else "",
                     )
                 )
@@ -2284,6 +2308,41 @@ def _write_mtext_value(records: list[DxfRecord], unit: CadTextUnit, value: str, 
     records[final + len(extra)] = _record_copy(records[final + len(extra)], value=chunks[-1], code=1)
 
 
+def _write_multiline_attribute(
+    records: list[DxfRecord],
+    unit: CadTextUnit,
+    translated: str,
+    *,
+    escape: bool,
+    strip_shx_fonts: bool = False,
+    below: bool | None = None,
+) -> tuple[str, str]:
+    """多行块属性：显示的和存的两份都写。``below`` 不为 None 时写双语（原文在上为真）。
+
+    返回两份原来的内容 ``(显示的, 存的)``。
+    """
+    start = _entity_start(records, unit.record_indices[0])
+    stored = stored_index(records, start, _entity_end(records, start))
+    shown = "".join(records[index].value for index in unit.record_indices)
+    old_stored = records[stored].value if stored is not None else ""
+    if strip_shx_fonts:
+        translated = _MTEXT_SHX_FONT_RE.sub("", translated)
+    if stored is not None:
+        # 存的那份在前面、只换值，不动后面的下标。
+        value = stored_value(
+            old_stored, shown, translated, _plain_text,
+            lambda text: _encode_dxf_text(text, multiline=False, escape=escape),
+        )
+        if below is not None:
+            value = bilingual_stored(old_stored, value, below=below)
+        records[stored] = _record_copy(records[stored], value=value)
+    if below is not None:
+        part = "{\\H%sx;%s}" % (_BILINGUAL_SCALE, translated)
+        translated = f"{shown}\\P{part}" if below else f"{part}\\P{shown}"
+    _write_mtext_value(records, unit, translated, escape=escape)
+    return shown, old_stored
+
+
 def _replace_unit_runs(
     records: list[DxfRecord],
     unit: CadTextUnit,
@@ -2294,6 +2353,12 @@ def _replace_unit_runs(
     run_font: str | None = None,
 ) -> None:
     """Replace MTEXT runs while preserving controls and paragraph topology."""
+    if unit.entity_type in ATTRIBUTE_TYPES and _in_embedded_text(records, unit.record_indices[0]):
+        _write_multiline_attribute(
+            records, unit, _assemble_runs(records, unit, translations, escape=escape, run_font=run_font),
+            escape=escape, strip_shx_fonts=strip_shx_fonts,
+        )
+        return
     if not unit.runs or unit.entity_type not in {"MTEXT", "MLEADER", "MULTILEADER"}:
         value = translations.get(unit.plain_text)
         if value:
@@ -2424,6 +2489,16 @@ def _write_bilingual(
         translated = _assemble_runs(records, unit, translations, escape=escape, run_font=run_font)
         part = "{\\H%sx;%s}" % (_BILINGUAL_SCALE, translated)
         _write_mtext_value(records, unit, f"{original}\\P{part}" if below else f"{part}\\P{original}", escape=escape)
+    elif entity_type in ATTRIBUTE_TYPES and _in_embedded_text(records, unit.record_indices[0]):
+        translated = _assemble_runs(records, unit, translations, escape=escape, run_font=run_font)
+        shown, stored = _write_multiline_attribute(records, unit, translated, escape=escape, below=below)
+        if can_mark:
+            end = _entity_end(records, start)
+            payload = json.dumps({"text": shown, "stored": stored}, ensure_ascii=True, separators=(",", ":"))
+            records[start + 1:end] = append_marker(
+                list(records[start + 1:end]), marker_records(records[start], MARK_RESTORE, payload),
+            )
+        return None
     else:
         translation = translations.get(unit.plain_text)
         if not translation:
@@ -2993,6 +3068,7 @@ class CadTranslationPipeline:
         term_memory: Any = None,
         trust_translations: bool = False,
         reviewed_sources: Collection[str] = (),
+        note_edits: Callable[[V3NoteBlockContext], None] | None = None,
         quality_steps: Any = None,
     ) -> None:
         self.converter = converter
@@ -3006,6 +3082,8 @@ class CadTranslationPipeline:
         self.trust_translations = trust_translations
         # 对照表里列着的原文（重新写回时）：照对照表写，是尺寸公式也不跳过。
         self.reviewed_sources = frozenset(reviewed_sources)
+        # 重新写回时：说明块里改了一行的，和整句的译文对一下（cad_note_edits）。
+        self.note_edits = note_edits
         # 扫描时转换过的 DWG 留在这里，翻译时直接复用，不再转第二遍。
         self.dxf_cache = dxf_cache
         self.memory_lookup = memory_lookup
@@ -3747,6 +3825,8 @@ class CadTranslationPipeline:
                     if _has_translatable_content(merged_text) and merged_text not in filtered_texts:
                         filtered_texts.append(merged_text)
                 texts = filtered_texts
+                if self.note_edits is not None:
+                    self.note_edits(v3_note_ctx)
             # 拿不准语种的整条文字里，各段格式文字自己也拿不准的，翻译时让模型确认语种。
             uncertain_texts = {
                 text
@@ -3996,7 +4076,17 @@ class CadTranslationPipeline:
             ]
             unit_reports: list[dict[str, str]] = []
             sent_texts = set(texts)
-            for unit in [*candidates, *merged_units]:
+            # 说明块里几行合成的整句单独送翻，不属于哪一个实体：各实体之后补上，对照表里才看得到、改得了，
+            # 重新写回才有它的译文。
+            in_units = {
+                folded_from.get(text, text)
+                for unit in [*candidates, *merged_units] for text in ([run.text for run in unit.runs] or [unit.plain_text])
+            }
+            note_units = [
+                replace(units[0], unit_id=f"note:{number}", plain_text=text, runs=())
+                for number, text in enumerate((text for text in texts if text not in in_units), 1)
+            ]
+            for unit in [*candidates, *merged_units, *note_units]:
                 for run in unit.runs or (CadTextRun(0, len(unit.plain_text), unit.plain_text),):
                     source_text = folded_from.get(run.text, run.text)
                     # 一段多行文字里的纯数字、符号小段（「3.0」「Φ4@50」）不翻译、原样保留，
@@ -4412,6 +4502,10 @@ class CadTranslationPipeline:
                 continue
             if unit.entity_type == "MTEXT":
                 cell_sources[id(records[start])] = unit.plain_text
+            # 多行块属性在自己的宽度里换行，不按单行文字缩（单行那份不显示）。
+            multiline_attribute = (
+                unit.entity_type in ATTRIBUTE_TYPES and _in_embedded_text(records, unit.record_indices[0])
+            )
             if bilingual:
                 added = _write_bilingual(
                     records, unit, written, start,
@@ -4430,7 +4524,7 @@ class CadTranslationPipeline:
                     stats.bilingual_added += 1
                     fit_sources[id(added)] = unit.plain_text
                     added_lines[id(added)] = id(records[start])
-                elif unit.entity_type == "ATTRIB":
+                elif unit.entity_type == "ATTRIB" and not multiline_attribute:
                     fit_sources[id(records[start])] = unit.plain_text
                 elif _loose_attdef_as_text(records, unit, start):
                     fit_sources[id(records[start])] = unit.plain_text
@@ -4447,7 +4541,11 @@ class CadTranslationPipeline:
             if restyle:
                 end = _entity_end(records, start)
                 records[start + 1:end] = set_style(list(records[start + 1:end]), TRANSLATION_STYLE)
+                if multiline_attribute:
+                    set_embedded_style(records, start, _entity_end(records, start), TRANSLATION_STYLE)
                 stats.restyled += 1
+            if multiline_attribute:
+                continue
             if unit.entity_type in {"TEXT", "ATTRIB"} or _loose_attdef_as_text(records, unit, start):
                 fit_sources[id(records[start])] = unit.plain_text
         self._write_tick(0.92)

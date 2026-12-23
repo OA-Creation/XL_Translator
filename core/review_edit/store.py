@@ -7,7 +7,7 @@
 - ``edits.json``：用户改过的译文，改一条存一次，关掉软件也不丢；内容损坏时先留一份 ``edits.json.broken-…`` 再重建；
 - ``asks.json``：「按要求重译」在等的、回来还没确定的结果；
 - ``delivered-outputs.json``：写出过的成品的大小、修改时间和内容摘要，替换前用来认出用户改过的文件；
-- ``previous/``：每次写回前的上一版输出文件（只留最近一版），写错了能退回。
+- ``previous/``：每次写回前的上一版输出文件（只留最近一版），写错了能退回；CAD 图纸只在有句子因此没了译文时才留。
 
 文件不存在或内容损坏时不报错卡住：当作「这次任务没有译文记录」，界面提示重新翻译。
 文件在、只是暂时读不了（Windows 上正被替换或被杀毒扫描）是另一回事：先短暂重试，还不行就抛 ``RecordBusyError``。
@@ -44,6 +44,7 @@ KEEP_SOURCE = "\u0000keep-source"
 CONFIRMED = "\u0000confirmed"
 
 _BUSY_ATTEMPTS = 8
+_IMPORTS_KEPT = 5
 _T = TypeVar("_T")
 _TASK_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,80}$")
 
@@ -207,11 +208,49 @@ def load_edits(task_id: str) -> dict[str, dict[str, str]]:
     }
 
 
-def save_edits(task_id: str, edits: Mapping[str, Mapping[str, str]]) -> None:
-    payload = {
+def load_edit_order(task_id: str) -> list[tuple[str, str]]:
+    """待写回的修改按改的先后排（旧的在前）：``[(文件键, 原文键)]``。
+
+    v11.4.2 及更早存的没有先后；它们再存一次也会把这一项去掉。
+    """
+    value = read_json(task_dir(task_id) / EDITS_NAME, raise_busy=True)
+    order = (value or {}).get("order")
+    if not isinstance(order, list):
+        return []
+    return [(str(item[0]), str(item[1])) for item in order if isinstance(item, list) and len(item) == 2]
+
+
+def load_imported(task_id: str) -> dict[str, dict[str, str]]:
+    """导入过的表格里用户改过的格子：``{那次导出的编号: {格子: 改成的值}}``（``workbook_changes.py``）。"""
+    value = read_json(task_dir(task_id) / EDITS_NAME, raise_busy=True)
+    imported = (value or {}).get("imported")
+    if not isinstance(imported, dict):
+        return {}
+    return {str(key): {str(k): str(v) for k, v in cells.items()} for key, cells in imported.items() if isinstance(cells, dict)}
+
+
+def save_imported(task_id: str, export_id: str, cells: Mapping[str, str]) -> None:
+    """记在 ``edits.json`` 里，待写回的修改清空后仍留着；只留最近几次导出的。"""
+    imported = load_imported(task_id)
+    imported[export_id] = {**imported.pop(export_id, {}), **cells}
+    path = task_dir(task_id) / EDITS_NAME
+    value = read_json(path, raise_busy=True) or {"schema_version": SCHEMA_VERSION, "files": {}}
+    write_json(path, {**value, "imported": dict(list(imported.items())[-_IMPORTS_KEPT:])})
+
+
+def save_edits(
+    task_id: str, edits: Mapping[str, Mapping[str, str]], *, latest: tuple[str, str] | None = None
+) -> None:
+    """``latest`` 是刚改的那一条 ``(文件键, 原文键)``：排到先后顺序的最后。"""
+    payload: dict[str, Any] = {
         "schema_version": SCHEMA_VERSION,
         "files": {key: dict(value) for key, value in edits.items() if value},
     }
+    if latest is not None:
+        order = [item for item in load_edit_order(task_id) if item != latest] + [latest]
+        payload["order"] = [[file, key] for file, key in order if key in (edits.get(file) or {})]
+    if imported := load_imported(task_id):
+        payload["imported"] = imported
     write_json(task_dir(task_id) / EDITS_NAME, payload)
 
 
@@ -244,16 +283,33 @@ def back_up_previous(task_id: str, file_key: str, output: Path) -> Path | None:
     """写回前留一份上一版（每个文件只留最近一版）。"""
     if not output.is_file():
         return None
-    name = hashlib.sha1(file_key.encode("utf-8")).hexdigest()[:16] + output.suffix
-    target = task_dir(task_id) / PREVIOUS_DIR / name
+    target = _previous_path(task_id, file_key, output)
     target.parent.mkdir(parents=True, exist_ok=True)
     shutil.copy2(output, target)
     return target
 
 
+def keep_last_translated(task_id: str, file_key: str, output: Path) -> None:
+    """和 ``back_up_previous`` 放在同一处，但已经留过的不换：译文只剩那一份里有，再写回一次不能把它顶掉。"""
+    if previous_copy(task_id, file_key, output) or not output.is_file():
+        return
+    target = _previous_path(task_id, file_key, output)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    partial = target.with_suffix(".partial")
+    try:
+        shutil.copy2(output, partial)
+        os.replace(partial, target)
+    except OSError:
+        partial.unlink(missing_ok=True)
+        raise
+
+
+def _previous_path(task_id: str, file_key: str, output: Path) -> Path:
+    return task_dir(task_id) / PREVIOUS_DIR / (hashlib.sha1(file_key.encode("utf-8")).hexdigest()[:16] + output.suffix)
+
+
 def previous_copy(task_id: str, file_key: str, output: Path) -> Path | None:
-    name = hashlib.sha1(file_key.encode("utf-8")).hexdigest()[:16] + output.suffix
-    target = task_dir(task_id) / PREVIOUS_DIR / name
+    target = _previous_path(task_id, file_key, output)
     return target if target.is_file() else None
 
 
