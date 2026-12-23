@@ -143,6 +143,8 @@ class RenderedPage:
     warnings: list[dict[str, Any]] = field(default_factory=list)
     #: ``{row_key: {"review", "reason", "kept", "issue", "failed_write", "skip_reason"}}``
     row_updates: dict[str, dict[str, Any]] = field(default_factory=dict)
+    #: 这一页真的写进了译文的行。
+    written_keys: set[str] = field(default_factory=set)
     #: 同步内存 ``PdfPageRecord`` 与 ``pdf_translation_manifest.json`` 用的页级统计。
     page_stats: dict[str, Any] = field(default_factory=dict)
     #: 过程目录中对应的单页产物路径（存在时原子覆写，防止后续图像页重生成冲回旧版）。
@@ -898,6 +900,7 @@ def _render_vector_route_pages(ctx: PageRenderContext, *, route: str) -> dict[in
             out_w, out_h = render_pdf_png(out_pdf, rendered_png, source_size)
 
         location = "图片文件" if is_screenshot else f"第 {page_number} 页"
+        written_keys = {f"p{page_number}:{item['id']}" for item in rep.get("written") or []}
         overflow_count, skipped_count, warnings, row_updates, page_stats = _collect_vector_page_feedback(
             rows=rows,
             rep=rep,
@@ -909,8 +912,7 @@ def _render_vector_route_pages(ctx: PageRenderContext, *, route: str) -> dict[in
             pending_edits=ctx.pending_edits,
             manual_write_ids=manual_write_ids,
             # 没写进去的不算：成品里不是用户看过的那个译文，提示要留着
-            dismissed_ids=dismissed_ids | {
-                str(item["id"]) for item in rep.get("written") or [] if f"p{page_number}:{item['id']}" in ctx.settled},
+            dismissed_ids=dismissed_ids | {key.partition(":")[2] for key in written_keys & ctx.settled},
         )
         rendered[page_number] = RenderedPage(
             page_number=page_number,
@@ -922,6 +924,7 @@ def _render_vector_route_pages(ctx: PageRenderContext, *, route: str) -> dict[in
             skipped_count=skipped_count,
             warnings=warnings,
             row_updates=row_updates,
+            written_keys=written_keys,
             page_stats=page_stats,
             process_artifact_path=str(page_meta.get("inplace_pdf_path") or ""),
             process_artifact_field="inplace_pdf_path",
@@ -941,7 +944,7 @@ def _render_and_restore(renderer: RouteRenderer, ctx: PageRenderContext, prev_ap
             key: (number, update)
             for number, page in rendered.items() for key, update in page.row_updates.items()
             if update.get("failed_write") and key not in given_up
-            and (key in prev_applied or not ctx.rows_by_key[key].get("kept"))
+            and (not ctx.rows_by_key[key].get("kept") or prev_applied.get(key, CONFIRMED) != CONFIRMED)
         }
         if not failed:
             return rendered
@@ -958,13 +961,11 @@ def _render_and_restore(renderer: RouteRenderer, ctx: PageRenderContext, prev_ap
         ))
         for number, page in again.items():
             own = {str(item["row_key"]) for item in old_warnings[number]}
-            still_source = {key for key in own if (page.row_updates.get(key) or {}).get("skip_reason")
-                            or prev_applied.get(key) in (KEEP_SOURCE, str(ctx.rows_by_key[key].get("source") or "").strip())}
             page.warnings = [item for item in page.warnings if item.get("row_key") not in own]
             for item in old_warnings[number]:
                 key, update = str(item["row_key"]), dict(given_up[str(item["row_key"])])
                 message = _RESTORED_MESSAGES.get(str(update["skip_reason"]))
-                if message and key not in still_source:
+                if message and key in page.written_keys:
                     item = {**item, "message": str(item["message"]).replace(update["reason"], message)}
                     update.update(kept=False, reason=message, issue={**update["issue"], "problem": message})
                 page.warnings.append(item)
