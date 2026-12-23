@@ -22,19 +22,22 @@ from tests.test_103_w7_preflight_resume import _minimal_dxf
 SOURCE = "Radier 25"
 #: 不符合下面那条「核对」规则（译文里要有 ``Raft``）。
 BAD = "Slab 25"
+#: 同样不符合规则，数字还和原文对不上。
+WRONG_NUMBER = "Slab 30"
 
 
 class Engine(TranslationEngine):
     engine_name = "openai/test"
 
-    def __init__(self, verdict):
+    def __init__(self, verdict, answer):
         self.verdict = verdict  # 复查意见；None：复查没答上
+        self.answer = answer
 
     def translate_batch(self, texts, target_lang, system_prompt, source_lang="zh"):
-        return {text: BAD for text in texts}
+        return {text: self.answer for text in texts}
 
     def translate_batch_with_sources(self, texts, target_lang, system_prompt, source_lang="auto"):
-        return [TranslationLanguageResult(text, BAD, "fr", target_lang) for text in texts]
+        return [TranslationLanguageResult(text, self.answer, "fr", target_lang) for text in texts]
 
     def chat(self, system, user):
         if self.verdict is None:
@@ -57,8 +60,8 @@ def translate(tmp_path, monkeypatch, request):
     token = activate(RuleSession.build([Pack(name="包", rules=[rule])], target_lang="en", surface="cad", preset=""))
     request.addfinalizer(lambda: deactivate(token))
 
-    def run(verdict):
-        engine = Engine(verdict)
+    def run(verdict, answer=BAD):
+        engine = Engine(verdict, answer)
         monkeypatch.setattr("core.engine_dispatcher.build_role_engine", lambda *a, **k: engine)
         source = tmp_path / "d.dxf"
         source.write_text(_minimal_dxf(SOURCE), encoding="utf-8")
@@ -99,3 +102,20 @@ def test_rejected_is_reported_unresolved(translate):
     result, unit = translate(None)
     assert (unit["translation"], unit["status"]) == ("", "unresolved")
     assert [item["source"] for item in result.unresolved] == [SOURCE]
+
+
+@pytest.mark.parametrize("verdict", ["not_equivalent", "equivalent"], ids=["draft", "accepted"])
+def test_wrong_number_keeps_source_and_is_reported(translate, verdict):
+    """复查过的译文仍要过 CAD 的数字检查：对不上的保留原文、列进未译出，不改图纸里的数字。
+
+    普通翻译那一路（``_drawing_receive``）对复查过的不再查数字，会写入；两路的这个差别是有意留着的。
+    """
+    result, unit = translate(verdict, WRONG_NUMBER)
+    assert (unit["translation"], unit["status"]) == ("", "unresolved")
+    assert "数字" in unit["reason"]
+    assert not result.review_drafts and not result.review_accepted
+    drawing = result.output.read_text(encoding="utf-8")
+    assert SOURCE in drawing and WRONG_NUMBER not in drawing
+    report = json.loads(result.report.read_text(encoding="utf-8"))
+    assert report["unresolved"] == [{"source": SOURCE, "reason": unit["reason"]}]
+    assert report["unresolved_count"] == 1

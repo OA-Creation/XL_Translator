@@ -4909,6 +4909,7 @@ class CadTranslationPipeline:
                 value = restored
             else:
                 value = raw_value
+            # 和 _drawing_receive 不同：复查过的也照查数字，对不上的保留原文、列进未译出。
             valid, _reason = self._check_translation(text, value)
             if valid:
                 translations[text] = value
