@@ -372,7 +372,7 @@ def has_natural_language_text(stripped: str) -> bool:
 # 图上什么也画不出来的写法：上下划线和删除线开关、%%000–%%032（控制字符和空格）、不换行空格 \\~、
 # 空的堆叠、写成 \\U+XXXX 的空格，以及 MTEXT 的换行和制表 ^I ^J ^M。
 _DRAWS_NOTHING_RE = re.compile(r"%%(?:[uUoOkK]|0(?:[0-2]\d|3[0-2]))|\\~|\\[Ss][\s^/#]*;|\^[IJM]")
-_BLANK_CHARS = frozenset("\u115f\u1160\u2800\u3164\uffa0")
+_BLANK_CHARS = frozenset("\u034f\u115f\u1160\u2800\u3164\ufe0e\ufe0f\uffa0")
 
 
 def draws_nothing(plain: str) -> bool:
