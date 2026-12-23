@@ -31,7 +31,7 @@ import {
 } from "./tasks-review-ask";
 import "./tasks-review-edit.css";
 import { NOT_LEAVING, leaveAndRemove } from "../motion";
-import { ReviewDrafts } from "../review-edit/drafts";
+import { type ReviewDraft, ReviewDrafts } from "../review-edit/drafts";
 import {
   formatPdfScopeNotice,
   formatProtectedTokensHint,
@@ -423,9 +423,24 @@ function listed(row: ReviewEditRow): boolean {
   return row.flagged || handled(row) || Boolean(row.ask);
 }
 
+/** 现在存着的译文。 */
+function savedText(row: ReviewEditRow): string {
+  return row.kept ? row.source : row.current;
+}
+
 /** 「改成」框里没动过时显示的字。 */
 function shownText(row: ReviewEditRow): string {
-  return row.ask?.state === "ready" ? row.ask.translation ?? "" : row.kept ? row.source : row.current;
+  return row.ask?.state === "ready" ? row.ask.translation ?? "" : savedText(row);
+}
+
+function draftFor(row: ReviewEditRow, value: string): ReviewDraft {
+  return { shown: shownText(row), saved: savedText(row), value };
+}
+
+/** 译文没在别处变过，草稿才能放回，免得盖掉新译文。存着的就是草稿这份，是自己存上的，不算变过。 */
+function draftFits(draft: ReviewDraft, row: ReviewEditRow): boolean {
+  const saved = savedText(row).trim();
+  return draft.shown === shownText(row) && (saved === draft.saved.trim() || saved === draft.value.trim());
 }
 
 /** 这一条的「按要求重译」在等、回来待确定。 */
@@ -793,7 +808,7 @@ export function openReviewEditor(options: ReviewEditOptions): ReviewEditHandle {
       const draft = drafts.get(item.id);
       if (!draft) continue;
       const shown = shownText(item.row);
-      if (!isRowWritable(item.row) || draft.value === shown || draft.base !== shown) drafts.delete(item.id);
+      if (!isRowWritable(item.row) || draft.value === shown || !draftFits(draft, item.row)) drafts.delete(item.id);
     }
     const left = targeted ? undefined : items.find((item) => drafts.get(item.id));
     if (!left) return;
@@ -1345,7 +1360,7 @@ export function openReviewEditor(options: ReviewEditOptions): ReviewEditHandle {
 
   async function applyTaskTermReplace(hint: TermHintState): Promise<void> {
     if (busy || !hint.otherMatches.length) return;
-    await flushDirty();
+    if (!(await flushDirty())) return;
     busy = true;
     renderHead();
     let replaced = 0;
@@ -1529,9 +1544,11 @@ export function openReviewEditor(options: ReviewEditOptions): ReviewEditHandle {
     const input = document.createElement("textarea");
     input.className = running || !writable ? "rve-input locked" : "rve-input";
     const draft = writable && !running ? drafts.get(item.id) : null;
-    if (draft && (live || draft.base === shownText(row))) {
+    // 重译待确定时，手改的存上以后草稿还留着：它已经没有没存的字，译文在别处变了就不再算数。
+    const unsaved = live && draft?.value.trim() !== draft?.saved.trim();
+    if (draft && (unsaved || draftFits(draft, row))) {
       dirtyValue = draft.value;
-      if (draft.base !== shownText(row)) drafts.set(item.id, { base: shownText(row), value: draft.value });
+      drafts.set(item.id, draftFor(row, draft.value));
     } else if (draft) {
       drafts.delete(item.id);
     }
@@ -1543,7 +1560,7 @@ export function openReviewEditor(options: ReviewEditOptions): ReviewEditHandle {
     input.addEventListener("input", () => {
       if (!writable) return;
       dirtyValue = input.value;
-      drafts.set(item.id, { base: shownText(row), value: input.value });
+      drafts.set(item.id, draftFor(row, input.value));
       autosize(input);
       if (liveHintTimer !== null) window.clearTimeout(liveHintTimer);
       liveHintTimer = window.setTimeout(() => {
@@ -2138,14 +2155,15 @@ export function openReviewEditor(options: ReviewEditOptions): ReviewEditHandle {
           label: t("放弃未写回改动"),
           variant: "danger",
           onClick: async () => {
-            drafts.clear();
-            dirtyValue = null;
             if ((page?.totals.pending ?? 0) > 0) {
               const client = await options.client();
               await client.undoAllReviewEdits(taskId);
               mutated = true;
               options.onChange();
             }
+            // 撤销成了才丢掉打的字；没成时窗口还开着，字也还在。
+            drafts.clear();
+            dirtyValue = null;
             doClose({ skipFlush: true, restoreFocus: true });
           },
         },
