@@ -210,6 +210,11 @@ class Handler(BaseHTTPRequestHandler):
             except (ValueError, KeyError, TypeError):
                 pass
         srv.ledger.settle(number, usd, **info)
+        if status == 200 and tag.startswith("probe-") and os.environ.get("BENCH_TRACE"):
+            # 只给 lang_probe.py 用：样本是合成的，留下请求和回答（不含请求头，也就没有口令和 key）。
+            with srv.ledger.lock, open(os.environ["BENCH_TRACE"], "a", encoding="utf-8") as stream:
+                stream.write(json.dumps({"tag": tag, "request": payload, "reply": json.loads(data)["content"]},
+                                        ensure_ascii=False) + "\n")
         self._send(status, data, retry_after)
 
     def _forward(self, raw: bytes, payload: dict) -> tuple[int, bytes, str, int]:
