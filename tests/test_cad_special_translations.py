@@ -327,3 +327,35 @@ class _AnyReply(dict):
 
     def __getitem__(self, key):
         return "Pit ⟦1⟧" if "⟦1⟧" in key else self.reply
+
+
+@pytest.mark.parametrize(("mode", "v3"), [("translation", False), ("source_first", True)])
+@pytest.mark.parametrize("reply", [
+    "See D:\\Files; keep closed", "D:\\Layout", "D:\\Pump", "D:\\PUMP", "\\\\server\\Pump", "and\\or", "\\Site; plan", "\\Hall",
+])
+def test_paths_that_read_as_format_codes_keep_the_source(tmp_path, reply, mode, v3):
+    # 多行文字里「\\Files;」是换字体、「\\L」是下划线、「\\P」是换行：图上会少字，两边取纯文字却一样。
+    result, records, _sent = run_translation(tmp_path, drawing(*mtext("设备基坑")), {"设备基坑": reply}, display_mode=mode, bilingual_v3=v3)
+    assert result.unresolved == [{"source": "设备基坑", "reason": cad_translation.REASON_TEXT_LOST}]
+    assert any(r.value == "设备基坑" for r in records)
+
+
+@pytest.mark.parametrize("reply", [
+    "\\H1.5x;Room", "Room\\PEnd", "Room\\P2", "\\LRoom\\l", "\\fArial|b0|i0;Room", "\\pxqc;Room", "\\S1^2; Room", "a \\\\ b", "\\C1;Room", "Room\\~1",
+])
+def test_real_format_codes_are_still_written(tmp_path, reply):
+    result, _records, _sent = run_translation(tmp_path, drawing(*mtext("设备基坑")), {"设备基坑": reply})
+    assert not result.unresolved
+
+
+def test_lines_of_a_clause_are_blamed_one_by_one(tmp_path):
+    # 分图层时续行也各有译文；整句没译出来就逐行拼：第一行会丢字，退回的是第一行，不是最后一行。
+    lines = ["设计说明", "1、设备基坑应当按照图纸施工并且做好防水以及", "排水措施，验收合格。", "2、会议室的防火门应当常闭。", "3、楼梯间不得堆放任何杂物。"]
+    replies = {lines[0]: "Design notes", lines[1]: "1. Pit D:\\Files", lines[2]: "drain; accepted", lines[3]: "2. Doors", lines[4]: "3. Clear"}
+    result, records, sent = run_translation(tmp_path, drawing(*_notes(lines)), replies, display_mode="layered", bilingual_v3=True)
+    merged = [text for text in sent if text not in lines]
+    assert merged
+    reasons = {item["source"]: item["reason"] for item in result.unresolved}
+    assert reasons[lines[1]] == cad_translation.REASON_TEXT_LOST
+    assert lines[2] not in reasons
+    assert any("drain; accepted" in r.value for r in records)

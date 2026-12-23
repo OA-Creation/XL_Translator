@@ -4416,20 +4416,19 @@ def _apply_v3_bilingual_writeback(
         for clause in blk.clauses:
             src_key = clause.kv_key if clause.is_kv_dotted and clause.kv_key else clause.source_text
             tr_val = written.get(src_key, "")
-            clause_key = src_key
+            keys = [src_key]
             if not tr_val and clause.entity_ids:
-                # 兜底：若测试桩或逐行译文仅按原始单行提供，按续行顺序拼接。
-                line_trs: list[str] = []
-                for eid in clause.entity_ids:
-                    hid = note_ctx.entity_no_to_head_id.get(eid)
-                    if hid is not None and hid in changed_candidates:
-                        line_trs.append(changed_candidates[hid][1])
-                        clause_key = changed_candidates[hid][0].plain_text
-                if line_trs:
-                    tr_val = " ".join(line_trs)
+                # 兜底：若测试桩或逐行译文仅按原始单行提供，按续行顺序拼接。\x1f 也算空白，编号处理完再换成空格。
+                hids = [hid for eid in clause.entity_ids if (hid := note_ctx.entity_no_to_head_id.get(eid)) in changed_candidates]
+                keys = [changed_candidates[hid][0].plain_text for hid in hids]
+                tr_val = "\x1f".join(changed_candidates[hid][1] for hid in hids)
             if tr_val:
-                clause_map[clause.index] = _number_first(clause.marker, clause.clause_number, tr_val)
-                expected[blk.block_id, clause.index] = [(clause_key, clause_map[clause.index])]
+                numbered = _number_first(clause.marker, clause.clause_number, tr_val)
+                clause_map[clause.index] = numbered.replace("\x1f", " ") if len(keys) > 1 else numbered
+                # 逐行拼的按行各记一段：丢了字只怪那一行。
+                expected[blk.block_id, clause.index] = list(
+                    zip(keys, numbered.split("\x1f") if len(keys) > 1 else [numbered], strict=False)
+                )
         title_tr = written.get(blk.title_text, "") if blk.title_text else ""
         if not clause_map and not title_tr:
             continue

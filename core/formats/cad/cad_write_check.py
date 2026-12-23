@@ -16,19 +16,36 @@ from core.formats.cad.cad_control_codes import scan_field_end
 # 拼进去的一段字：（原文，应有的字）；不是译文的（双语里的原文）原文记 None。
 Part = tuple[str | None, str]
 
-_OPEN_CODE_RE = re.compile(r"(?<!\\)(?:\\\\)*\\[fFhHwWcCaAtTqQpSs][^;]*$")
+# 多行文字里认得出是格式代码、不会吃掉字的写法。模型和用户加的「\\H1x;」「\\P」照旧能用。
+_REAL_CODE_RE = re.compile(
+    r"\\[\\{}~]|\\U\+[0-9A-Fa-f]{4}|\\M\+[1-5][0-9A-Fa-f]{4}"
+    r"|\\[HhWwTtQq][-+]?[\d.]+x?;|\\[CcAa]\d+;|\\p(?=[^;]*\d|x?q[lrcjd];)[a-z\d.,*+-]*;"
+    r"|\\[fF][^;\\]*(?:\|[^;\\]*|\.shx);|\\S[^;\\]*[\^/#][^;]*;"
+    # 后面紧跟小写字母或一串大写的更像单词（\\Layout、\\PUMP），不当成下划线、换行。
+    r"|\\[LlOoKkPNX](?![a-z]|[A-Z]{2})",
+)
+_DRIVE_PATH_RE = re.compile(r"(?<![A-Za-z])[A-Za-z]:\\[A-Za-z]")
+_ANY_CODE_RE = re.compile(r"\\[A-Za-z]")
 
 
-def _open_ended(value: str) -> bool:
-    """多行文字没写完就到头：格式代码少分号、字段少 ``>%``。CAD 把后面的字都当成参数，不显示。"""
-    start = value.find("%<\\")
+def _eats_letters(text: str, source: str) -> bool:
+    """译文写进多行文字时，有没有字会被 CAD 当成格式代码、不显示。
+
+    「D:\\Files; ok」的 ``\\Files;`` 会当成字体，「\\Layout」的 ``\\L`` 会当成下划线，「\\Hall」没有分号，后面全吞掉。
+    字段、原文自带的堆叠不算。
+    """
+    start = text.find("%<\\")
     while start >= 0:
-        end = scan_field_end(value, start)
+        end = scan_field_end(text, start)
         if end is None:
             return True
-        value = value[:start] + value[end:]
-        start = value.find("%<\\", start)
-    return bool(_OPEN_CODE_RE.search(value))
+        text = f"{text[:start]} {text[end:]}"
+        start = text.find("%<\\", start)
+    if _DRIVE_PATH_RE.search(text):
+        return True
+    for stack in re.findall(r"\\S[^;]*;", source):
+        text = text.replace(stack, " ")
+    return bool(_ANY_CODE_RE.search(_REAL_CODE_RE.sub(" ", text)))
 
 
 class SentencesLost(Exception):
@@ -56,7 +73,8 @@ class WriteCheck:
     def intact(self, values: Sequence[str], parts: Sequence[Part], *, multiline: bool = False) -> bool:
         """``values``（依次写进各个实体的最终值）里按顺序找得到每一段字；找不到的记下是哪句的错。
 
-        ``multiline``：写进的是多行文字，译文收尾没写完的格式代码后面没有字也不行。单行文字照字面显示，不管。
+        ``multiline``：写进的是多行文字，译文里会被当成格式代码的字也算丢（见 :func:`_eats_letters`）。
+        单行文字照字面显示，不管。
         """
         shown = "".join(self._shown(value) for value in values)
         position = 0
@@ -68,8 +86,8 @@ class WriteCheck:
                 missing.append(number)
             else:
                 position = found + len(wanted)
-        if multiline and not missing and any(map(_open_ended, values)):
-            missing = [n for n, (source, text) in enumerate(parts) if source is not None and _open_ended(text)]
+        if multiline and not missing:
+            missing = [n for n, (source, text) in enumerate(parts) if source is not None and _eats_letters(text, source)]
         if not missing:
             return True
         guilty = [source for number in missing if (source := parts[number][0]) is not None]
