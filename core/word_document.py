@@ -695,7 +695,11 @@ def _build_word_parse_facts_from_doc(
             is_hf = story.location.startswith(("header[", "footer["))
             for p_idx, paragraph in enumerate(story.paragraphs):
                 source = _paragraph_source_text(paragraph)
-                if not source or _is_toc_or_field_paragraph(paragraph):
+                if (
+                    not source
+                    or _is_toc_or_field_paragraph(paragraph)
+                    or word_embedded_text.in_hint_control(paragraph)
+                ):
                     continue
                 raw_stories.append(
                     {

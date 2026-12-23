@@ -95,7 +95,7 @@ class OpenedControl:
 
 
 def _text_of(nodes) -> str:
-    return "".join(text.text or "" for node in nodes for text in node.iter(f"{_W}t"))
+    return "".join(text.text or "" for node in nodes for text in node.iter(f"{_W}t", f"{_W}delText"))
 
 
 def _is_inline_control(control) -> bool:
@@ -112,7 +112,7 @@ def _is_readable_control(control) -> bool:
         content is not None
         and _is_inline_control(control)
         and control.find(f"{_W}sdtPr/{_W}showingPlcHdr") is None
-        and any((node.text or "").strip() for node in content.iter(f"{_W}t"))
+        and any((node.text or "").strip() for node in content.iter(f"{_W}t", f"{_W}delText"))
     )
 
 
@@ -160,7 +160,8 @@ def unwrap_root(root) -> bool:
 def _word_roots(path):
     with zipfile.ZipFile(path) as package:
         for name in package.namelist():
-            if name.startswith("word/") and name.endswith(".xml"):
+            # 子目录里的（文档构建基块 glossary）不读也不翻译
+            if name.startswith("word/") and name.count("/") == 1 and name.endswith(".xml"):
                 try:
                     yield parse_xml(package.read(name))
                 except etree.XMLSyntaxError:

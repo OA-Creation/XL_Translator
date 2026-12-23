@@ -46,6 +46,7 @@ def _control(inner: str, properties: str = "<w:date/>") -> str:
 
 
 RUBY = f"<w:r><w:ruby><w:rubyPr/><w:rt>{_run('zhu')}</w:rt><w:rubyBase>{_run('注音')}</w:rubyBase></w:ruby></w:r>"
+W15 = "http://schemas.microsoft.com/office/word/2012/wordml"
 BINDING = '<w:dataBinding w:xpath="/a" w:storeItemID="{6C3C8BC8-F283-45AE-878A-BAB7291924A1}"/>'
 
 
@@ -176,7 +177,7 @@ class InlineControlTests(unittest.TestCase):
             items = {name: package.read(name) for name in package.namelist()}
         box = "<w:txbxContent>"
         items["word/document.xml"] = items["word/document.xml"].replace(
-            box.encode(), (box + _control(f"<w:p>{_run(TITLE)}</w:p>", BINDING)).encode()
+            box.encode(), (box + _control(f"<w:p>{_run(TITLE)}</w:p>", BINDING) + _control(f"<w:p>{_run(HINT)}</w:p>", "<w:showingPlcHdr/>")).encode()
         )
         items["word/footnotes.xml"] = items["word/footnotes.xml"].replace(
             '<w:r><w:t xml:space="preserve"> 脚注正文</w:t></w:r>'.encode(), _control(_run(NOTE)).encode()
@@ -187,12 +188,16 @@ class InlineControlTests(unittest.TestCase):
         for only in (False, True):
             output = self._write(only=only)
             self.assertIn(self._en(TITLE), _text(output.element.body))
+            self.assertNotIn(HINT, self._sources())
             self.assertIsNone(next(output.element.body.iter(qn("w:dataBinding")), None))
             notes = next(p for p in output.part.package.iter_parts() if str(p.partname) == "/word/footnotes.xml")
             self.assertIn(self._en(NOTE), _text(parse_xml(notes.blob)))
             self.assertEqual([_text(c) for c in parse_xml(notes.blob).iter(qn("w:sdt"))], [] if only else [NOTE])
             self.assertFalse(lacks_control_text(self.output))
         self.assertTrue(lacks_control_text(self.source))
+        with zipfile.ZipFile(self.source, "w") as package:  # 文档构建基块不读，里面的控件不算
+            package.writestr("word/glossary/document.xml", items["word/footnotes.xml"])
+        self.assertFalse(lacks_control_text(self.source))
 
     def test_translating_revisions_leaves_hints_and_readings_alone(self) -> None:
         hint = _control(_run(HINT), "<w:showingPlcHdr/>")
@@ -209,6 +214,32 @@ class InlineControlTests(unittest.TestCase):
             self.assertEqual(_text(body.find(f".//{qn('w:showingPlcHdr')}").getparent().getparent()), HINT)
             self.assertEqual([_text(ruby) for ruby in body.iter(qn("w:ruby"))], ["zhu注音"])
             self.assertEqual("前面的字" in _text(body), not only)
+
+    def test_block_controls_with_revisions(self) -> None:
+        """绑定数据、显示着提示文字的整段控件里有修订：照样原样留着。w15 绑定的照常翻译并解除绑定；
+        控件里只剩删除的字时，删除的字也要送翻。"""
+        inserted = f'<w:ins w:id="1" w:author="a">{_run("新增")}</w:ins>'
+        deleted = '<w:del w:id="2" w:author="a"><w:r><w:delText>一百万元</w:delText></w:r></w:del>'
+        rich = f'<w15:dataBinding xmlns:w15="{W15}" w:xpath="/a"/>'
+        doc = Document()
+        for index, properties in enumerate((BINDING, "<w:showingPlcHdr/>", rich)):
+            block = _control(f"<w:p>{_run(f'整段控件{index}')}{inserted}</w:p>", properties)
+            doc.element.body.insert(index, parse_xml(f"<w:body {W}>{block}</w:body>")[0])
+        doc.element.body.insert(0, parse_xml(f"<w:p {W}>{_run('金额为')}{_control(deleted)}{_run('整')}</w:p>"))
+        doc.save(str(self.source))
+        for mode in ("skip", "translate"):
+            segments = extract_word_segments(self.source, target_lang="en", revision_mode=mode)
+            sources = [segment.source for segment in segments]
+            self.assertFalse([text for text in sources if "控件0" in text or "控件1" in text])
+            self.assertEqual("金额为一百万元整" in sources, mode == "translate")
+            issues: list[dict] = []
+            output = write_bilingual_docx(
+                source_path=self.source, output_dir=self.root, translations={text: "EN" for text in sources},
+                target_lang="en", output_translation_only=True, revision_mode=mode, issue_callback=issues.append,
+            )
+            self.assertEqual(issues, [{"kind": "unbound_control", "count": 1}])
+            blocks = [_text(block) for block in Document(str(output)).element.body.iterchildren(qn("w:sdt"))]
+            self.assertEqual(blocks[:2], ["整段控件0新增", "整段控件1新增"])
 
     def test_whole_paragraph_controls_left_as_they_are_are_reported(self) -> None:
         doc = Document()

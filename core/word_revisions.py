@@ -399,6 +399,9 @@ def revision_layout(doc, *, front_matter=None) -> RevisionLayout:
         paragraph = paragraph_of(element)
         if paragraph is None or _in_embedded_story(paragraph, body):
             continue
+        control = _owning_content_control(paragraph, body)
+        if control is not None and _is_bound_or_placeholder(control):
+            continue  # 整段绑定数据或显示着提示文字的控件，常规写回和这里都原样留着
         counts[paragraph] = counts.get(paragraph, 0) + 1
     if not counts:
         return EMPTY_REVISION_LAYOUT
@@ -796,6 +799,7 @@ def apply_revision_translations(
         _paragraph_has_field,
         _replace_paragraph_text,
         _resolve_translation,
+        unbind_content_controls,
     )
     from core.word_layout_fixes import loosen_row_height
 
@@ -862,6 +866,7 @@ def apply_revision_translations(
                     target.remove(run)
             _append_pieces(target, pieces, rpr=rpr, templates=templates, ids=ids)
             count += unit.revision_count
+        unbind_content_controls(paragraph)
         cell = unit.paragraph.getparent()
         if cell is not None and cell.tag == qn("w:tc"):
             loosen_row_height(_CellShim(cell))
@@ -1089,6 +1094,7 @@ def apply_content_control_translations(
         _replace_paragraph_text,
         _replace_paragraph_text_around_fields,
         _resolve_translation,
+        unbind_content_controls,
     )
 
     entries, control_paragraphs = _control_entries(doc, front_matter=front_matter)
@@ -1124,6 +1130,7 @@ def apply_content_control_translations(
             if ids is None:
                 ids = _RevisionIds(doc)
             ids.renumber_copied_marks(added._p)
+        unbind_content_controls(paragraph)
         written += 1
     return written
 
@@ -1137,7 +1144,9 @@ def untranslated_control_count(root, *, include_bound: bool = False) -> int:
     counted: set = set()
     for control in root.iter(qn("w:sdt")):
         placeholder = control.find(f"{qn('w:sdtPr')}/{qn('w:showingPlcHdr')}") is not None
-        bound = include_bound and is_bound(control) and next(control.iter(qn("w:p")), None) is not None
+        bound = include_bound and is_bound(control) and any(
+            _owning_content_control(paragraph, root) is control for paragraph in control.iter(qn("w:p"))
+        )
         if (
             (placeholder or bound)
             and _visible_text(control, ("w:t",))

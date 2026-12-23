@@ -164,6 +164,12 @@ def _story_paragraphs(container, doc, own_tag: str) -> list[Paragraph]:
     ]
 
 
+def in_hint_control(paragraph) -> bool:
+    """段落在还显示着「单击此处输入文字」之类提示的控件里：只有提示，不翻译。"""
+    hint = f"{qn('w:sdtPr')}/{qn('w:showingPlcHdr')}"
+    return any(control.find(hint) is not None for control in paragraph._p.iterancestors(qn("w:sdt")))
+
+
 def _textbox_stories(doc) -> list[_Story]:
     stories: list[_Story] = []
     body = doc.element.body
@@ -268,7 +274,7 @@ def iter_story_sources(
             source = _paragraph_source_text(paragraph)
             if not _is_translatable_source(source, target_lang=target_lang, source_lang=source_lang):
                 continue
-            if _is_toc_or_field_paragraph(paragraph):
+            if _is_toc_or_field_paragraph(paragraph) or in_hint_control(paragraph):
                 continue
             if untranslated_only and (
                 not looks_like_source_text(source, source_lang=source_lang, target_lang=target_lang)
