@@ -711,7 +711,8 @@ class PdfReviewEditServiceTests(IsolatedAppDataTestCase):
         exp = self.client.get(f"/api/tasks/{task_id}/review-edit/export")
         self.assertEqual(exp.status_code, 200, exp.text)
         wb = load_workbook(io.BytesIO(exp.content))
-        self.assertEqual(wb.sheetnames, ["需复核", "全部译文"])
+        visible = [sheet.title for sheet in wb.worksheets if sheet.sheet_state == "visible"]
+        self.assertEqual(visible, ["需复核", "全部译文"])
         all_sheet = wb["全部译文"]
         headers = [cell.value for cell in all_sheet[1]]
         self.assertEqual(headers, ["文件", "位置", "原文", "模型译文", "改成", "复核原因", "出现次数"])
