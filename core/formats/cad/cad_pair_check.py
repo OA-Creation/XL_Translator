@@ -16,7 +16,10 @@ maple 2026-12-14 确认的三层方案：
 
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
+from collections import Counter
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
+from dataclasses import dataclass, replace
+from typing import Any
 
 from core.formats.cad.cad_layout_units import ExistingTranslation
 from core.translation_core.pair_check import (
@@ -88,7 +91,110 @@ def apply_model_check(
     return apply_pair_check_result(existing, unsure, result), result
 
 
+#: 旧记录没记是图上哪一处，或这次在图上找不到那一处，分不清这一处当时翻没翻：照翻，不让译文悄悄消失。
+PAIR_UNKNOWN_REVIEW = "原图旁边已有外文，记录里看不出这一处上次翻没翻，已按要翻的处理，请核对"
+
+
+@dataclass(frozen=True)
+class RecordedPairs:
+    """上次翻译时认定「原图旁边已有译文、不翻」的结果；对照表重新写回时照它来，不再判断一遍。
+
+    ``units`` 是逐处记下的（位置、图上原样的字、判断结果）；旧记录没有（``None``），只能从跳过的原文（``skipped``）和已送翻的文字（``sent``）推出来。
+    """
+
+    units: tuple[tuple[str, str, ExistingTranslation], ...] | None
+    skipped: tuple[str, ...]
+    sent: frozenset[str]
+
+    @classmethod
+    def from_manifest(cls, manifest: Mapping[str, Any]) -> RecordedPairs:
+        """逐张清单里的记录；连跳过的原文都没记的，是还不会跳过的版本（v11.3 及以前）翻的：每一处都翻过。"""
+        skipped = manifest.get("existing_translation_skipped") or []
+        units = manifest.get("existing_translation_units")
+        return cls(
+            units=tuple(
+                (
+                    str(item["place"]), str(item["text"]),
+                    ExistingTranslation("", str(item["source"]), str(item["translation"]), bool(item["confident"])),
+                )
+                for item in units
+            ) if isinstance(units, list) else None,
+            skipped=tuple(map(str, skipped)),
+            # 次序编号只有原图是 DXF 时才靠得住；DWG 重新转换后可能落到另一处同文上，不拿它当依据。
+            sent=frozenset(
+                str(unit.get("unit_id") or "").removeprefix("merge:")
+                for unit in manifest.get("units") or [] if isinstance(unit, dict) and manifest.get("source_extension") == ".dxf"
+            ),
+        )
+
+    def settle(
+        self, existing: Mapping[str, ExistingTranslation], unsure: Sequence[ExistingTranslation], texts: Mapping[str, str],
+        places: Mapping[str, str],
+    ) -> tuple[dict[str, ExistingTranslation], set[str]]:
+        """``(不翻的, 看不出上次翻没翻的 unit_id)``；``texts`` 是图上待翻译的各处 ``{unit_id: 原文}``，``places`` 见 :func:`unit_places`。"""
+        if self.units is not None:
+            return self._settle_places(texts, places)
+        maybe: dict[str, list[ExistingTranslation]] = {}
+        for item in {**{item.unit_id: item for item in unsure}, **existing}.values():
+            if item.unit_id not in self.sent:
+                maybe.setdefault(item.source, []).append(item)
+        counts = Counter(self.skipped)
+        kept: dict[str, ExistingTranslation] = {}
+        unknown: set[str] = set()
+        for source, items in maybe.items():
+            if len(items) <= counts[source]:
+                kept.update((item.unit_id, item) for item in items)
+            elif counts[source]:
+                unknown.update(item.unit_id for item in items)
+        return kept, unknown
+
+    def _settle_places(self, texts: Mapping[str, str], places: Mapping[str, str]) -> tuple[dict[str, ExistingTranslation], set[str]]:
+        """按位置认回上次没翻的；有对不上的，同一句的其余几处都算看不出。"""
+        ids = {place: unit_id for unit_id, place in places.items()}
+        kept: dict[str, ExistingTranslation] = {}
+        lost: set[str] = set()
+        for place, text, item in self.units or ():
+            unit_id = ids.get(place, "")
+            if texts.get(unit_id) == text:
+                kept[unit_id] = replace(item, unit_id=unit_id)
+            else:
+                lost.add(text)
+        return kept, {unit_id for unit_id, text in texts.items() if text in lost and unit_id not in kept}
+
+
+def unit_places(records: Sequence[Any], units: Sequence[Any]) -> dict[str, str]:
+    """``{unit_id: 位置}``：用实体自己的句柄。``unit_id`` 是读到的次序，DWG 每次重新转换都可能变。没有句柄的旧 DXF 不经转换，用 ``unit_id``。"""
+    seen: Counter[str] = Counter()
+    out: dict[str, str] = {}
+    for unit in units:
+        start = unit.record_indices[0]
+        while start > 0 and records[start].code != 0:
+            start -= 1
+        handle = ""
+        index = start + 1
+        while index < len(records) and records[index].code not in {0, 5, 100}:
+            index += 1
+        if index < len(records) and records[index].code == 5:
+            handle = records[index].value.strip().upper()
+        out[unit.unit_id] = f"{handle}#{seen[handle]}" if handle else unit.unit_id
+        seen[handle] += 1
+    return out
+
+
+def texts_with(
+    unit_ids: Collection[str], units: Sequence[Any], groups: Sequence[Any], clauses: Iterable[tuple[str, Iterable[int]]],
+) -> set[str]:
+    """这几处送翻用的原文：各处自己的，和它们合进去的整句（拆开写的文字；说明块的条款 ``clauses``：整句原文、各行的实体序号）。"""
+    texts = {text for unit in units if unit.unit_id in unit_ids for text in ([run.text for run in unit.runs] or [unit.plain_text])}
+    texts.update(group.text for group in groups if any(member in unit_ids for member in group.unit_ids))
+    entities = {int(unit_id.split(":", 1)[0]) for unit_id in unit_ids}
+    texts.update(key for key, entity_ids in clauses if not entities.isdisjoint(entity_ids))
+    return texts
+
+
 __all__ = [
+    "PAIR_UNKNOWN_REVIEW",
+    "RecordedPairs",
     "BATCH_PAIRS",
     "MAX_CANDIDATE_CHARS",
     "Judge",
@@ -100,4 +206,6 @@ __all__ = [
     "check_pairs",
     "checks_for",
     "parse_answer",
+    "texts_with",
+    "unit_places",
 ]

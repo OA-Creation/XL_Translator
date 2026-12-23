@@ -25,6 +25,7 @@ from pathlib import Path
 from typing import Any
 
 from core.busy_files import keep_broken
+from core.formats.cad.cad_pair_check import RecordedPairs
 from core.formats.cad.cad_parse_cache import hash_cad_file, resolve_parse_cache
 from core.formats.cad.cad_note_edits import NoteEdits
 from core.review_edit.store import EDITS_BROKEN
@@ -49,6 +50,7 @@ _REPLACE_ATTEMPTS = 6
 _BUSY = "复核记录正被其他程序占用，暂时读不了。已有的修改都还在，请稍后再试。"
 RECORD_NOT_UPDATED = "图纸已更新，但修改记录没能更新。请稍后再更新一次。"
 _NOT_KEPT = "没能先留一份上次译好的图纸，所以没有写回，图纸没有改动。请检查磁盘空间后再试。"
+_NOT_FOUND = "重新写回时没能在图上认出这句原文，译文没有写进图纸"
 _DAMAGED = "这次任务的译文记录已被清理或损坏，无法查看。请重新翻译这批图纸。"
 
 
@@ -443,6 +445,18 @@ def _untranslated(manifest: Mapping[str, Any]) -> set[str]:
     return {row["source"] for row in _rows(manifest, {}) if row["status"] == "unresolved"}
 
 
+def _carry_missing(manifest: Mapping[str, Any], new_manifest: dict[str, Any], rows: Iterable[Mapping[str, Any]]) -> int:
+    """上次有译文、这次图上却没认出来的原文：连同译文留在新记录里，列「未译出」，不悄悄消失。返回有几句。"""
+    units = new_manifest.setdefault("units", [])
+    present = {str(unit.get("source") or "") for unit in units if isinstance(unit, dict)}
+    missing = {row["source"] for row in rows if row["translation"]} - present
+    units.extend(
+        {**unit, "status": "unresolved", "reason": _NOT_FOUND}
+        for unit in manifest.get("units") or [] if isinstance(unit, dict) and unit.get("source") in missing
+    )
+    return len(missing)
+
+
 def _rewrite_one(
     manifest_path: Path,
     source: Path,
@@ -489,6 +503,7 @@ def _rewrite_one(
         staged = Path(temporary) / output.name
         result = CadTranslationPipeline(
             converter=converter,
+            recorded_pairs=RecordedPairs.from_manifest(manifest),
             translator=translator,
             language_translator=language_translator,
             dxf_cache=dxf_cache,
@@ -522,6 +537,7 @@ def _rewrite_one(
                 if source_text in still_review and unit.get("status") == "translated":
                     unit["status"] = "review"
                     unit["reason"] = reasons.get(source_text, "")
+        missing = _carry_missing(manifest, new_manifest, rows)
         if keep_previous is not None and _untranslated(new_manifest) - _untranslated(manifest):
             try:
                 keep_previous(output)
@@ -543,7 +559,7 @@ def _rewrite_one(
             "ok": True,
             "applied": sorted(source for source in edits if source in written),
             "changed": stats.changed,
-            "untranslated": stats.untranslated,
+            "untranslated": stats.untranslated + missing,
             "layout_unresolved": stats.layout_unresolved,
             "message": "",
         }

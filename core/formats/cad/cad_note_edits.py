@@ -7,15 +7,10 @@ from __future__ import annotations
 from collections.abc import Iterable, Mapping
 from typing import Any
 
-from core.formats.cad.cad_bilingual_v3 import V3NoteBlockContext
+from core.formats.cad.cad_bilingual_v3 import V3NoteBlockContext, clause_key
 from core.formats.cad.cad_translation import fold_cjk_spaces
 
 LINE_EDITED_REVIEW = "这句里有一行改过译文，整句的译文没有跟着改，请核对"
-
-
-def clause_key(clause: Any) -> str:
-    """这一条送翻用的原文（和 ``detect_v3_note_blocks`` 同一个取法）。"""
-    return str(clause.kv_key if clause.is_kv_dotted and clause.kv_key else clause.source_text)
 
 
 class NoteEdits:
