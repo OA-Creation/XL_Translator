@@ -402,7 +402,7 @@ def _top_paragraphs(raw: str) -> list[str]:
     return parts
 
 
-def _english_paragraphs(raw: str, height: float) -> list[tuple[str, float, str]]:
+def english_paragraphs(raw: str, height: float) -> list[tuple[str, float, str]]:
     """英文按段：``(段落内容, 字高倍数, 纯文字)``；中文里给表格留的一串空行，英文里只留一行。"""
     out: list[tuple[str, float, str]] = []
     for part in _top_paragraphs(raw):
@@ -910,7 +910,7 @@ def _choose_column_scales(
         text, entity = texts.get(number), by_number.get(number)
         if text is None or entity is None:
             continue
-        english = _english_paragraphs(pending[number].english, entity.height)
+        english = english_paragraphs(pending[number].english, entity.height)
         if not english:
             continue
         space = entity.container[1]
@@ -1028,7 +1028,7 @@ def place_column_translations(
         space = entity.container[1]
         others = [box for owner, box in obstacles.get(space, []) if owner != number]
         lines = segments.get(("SPACE", space), [])
-        english = _english_paragraphs(item.english, entity.height)
+        english = english_paragraphs(item.english, entity.height)
         if not english:
             continue
         source_scale = source_scales.get(number, 1.0)
