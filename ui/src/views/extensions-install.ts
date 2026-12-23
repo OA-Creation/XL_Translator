@@ -142,8 +142,9 @@ async function loadInstalled(): Promise<void> {
       jobName = payload.install.label ?? "";
       poll();
     }
-  } catch {
-    // 读不到时不显示装坏了的那几行，其余照常。
+  } catch (error) {
+    // 读不到时不显示装坏了的那几行，其余照常；登记文件读不了（409）要说明原因和怎么处理。
+    if (error instanceof ApiError && error.status === 409) showToast({ message: error.message, error: true });
   }
   renderAbout();
 }
