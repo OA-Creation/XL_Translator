@@ -328,3 +328,31 @@ def test_page_terms_only_look_at_unanswered_texts(tmp_path, rules):
     finally:
         prepare_page_terms.reset(token)
     assert seen == [[PLAIN[2]]]
+
+
+@pytest.mark.parametrize("auto", [False, True])
+def test_full_answer_with_one_lost_fragment_only_asks_that_one(tmp_path, rules, auto):
+    """整批都答了、有一句的保护片段没原样回来：只补问它，上次付过的和这次拿到的都不重付。"""
+    from core.engine_dispatcher import translate_texts, translate_texts_with_sources
+
+    sent = masked(GUARDED)
+    first, second = tmp_path / "0.jsonl", tmp_path / "1.jsonl"
+    for text in sent[:3]:
+        resume_ledger.LedgerWriter(first).answer("f", text, answer(text), lang="en" if auto else "")
+    model = Model(special={sent[4]: "戊墙锚栓"})
+    real = model._answers
+
+    def once(texts):
+        got = real(texts)
+        model.special = {}
+        return got
+
+    model._answers = once
+    engine = resume_ledger.ReplayEngine(model, fp="f", replay=resume_ledger.load([first]),
+                                        writer=resume_ledger.LedgerWriter(second))
+    run = translate_texts_with_sources if auto else translate_texts
+    result = run(GUARDED, engine, "zh", "p", batch_size=10, concurrency=1)
+    assert {t: getattr(v, "translation", v) for t, v in result.items()} == {
+        text: answer(one).replace("⟦R1⟧", "Hilti") for text, one in zip(GUARDED, sent, strict=True)
+    }
+    assert model.calls == [sent[3:], [sent[4]]]
