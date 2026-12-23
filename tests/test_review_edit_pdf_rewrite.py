@@ -1098,6 +1098,51 @@ class PdfReviewRewriteTests(IsolatedAppDataTestCase):
             self.assertEqual(state()[0], left)
 
     @unittest.skipUnless(find_cjk_font(), "no CJK font on this machine")
+    def test_an_edit_that_does_not_fit_stays_listed_when_another_line_is_confirmed(self) -> None:
+        """改后的译文放不下：只给同页另一条标「没问题」时提示还在，改短以后才消失。重启前后都一样。"""
+        from core.formats.pdf.pdf_vector import writeback
+
+        too_long = "放不下的译文"
+        real = writeback.run
+
+        def run(*args, **kwargs):
+            report = real(*args, **kwargs)
+            rows = json.loads(Path(args[1]).read_text(encoding="utf-8"))["rows"]
+            long_ids = {row["id"] for row in rows if row.get("translation") == too_long}
+            for item in report["written"]:
+                if item["id"] in long_ids:
+                    item["fit"] = "overflow"
+            return report
+
+        for live in (True, False):
+            with self.subTest(live=live), patch.object(writeback, "run", run):
+                task_id = f"overflow-{live}"
+                runner, prepared, _source, _out = self._run_mixed_pdf_task(
+                    task_id=task_id, name=f"{task_id}.pdf", compressed=False)
+                latest = {"result": runner.result_patch()}
+                manager = SimpleNamespace(
+                    live_pdf_runner=lambda _id, runner=runner, live=live: runner if live else None,
+                    task_result_snapshot=lambda _id, latest=latest: latest["result"],
+                    apply_review_rewrite=lambda _id, result, _log, latest=latest, **_kw: latest["result"].update(result),
+                )
+
+                def update(source: str, value: str, *, task_id=task_id, manager=manager, latest=latest):
+                    fkey, row = _find_row(store.load_ledger(task_id) or {}, source)
+                    store.save_edits(task_id, {fkey: {row["key"]: value}})
+                    pdf_rewrite.rewrite(task_id, task_manager=manager)
+                    result = latest["result"]
+                    return [item["problem"] for item in result["issues"]], result["file_results"][0]["status"]
+
+                other = next(label for label in LABELS if label != "Plan de toiture"
+                             and any(row["source"] == label for entry in store.load_ledger(task_id)["files"]
+                                     for row in entry["rows"]))
+                listed = (["1 处空间不足，仍写入了译文，需复核"], PDF_OUTPUT_STATE_NEEDS_REVIEW)
+                self.assertEqual(update("Plan de toiture", too_long), listed)
+                self.assertEqual(update(other, store.CONFIRMED), listed)
+                self.assertEqual(update("Plan de toiture", "屋面"), ([], PDF_OUTPUT_STATE_COMPLETED))
+                self.assertEqual(update(other, store.CONFIRMED), ([], PDF_OUTPUT_STATE_COMPLETED))
+
+    @unittest.skipUnless(find_cjk_font(), "no CJK font on this machine")
     def test_detached_rewrite_updates_manifest_file_when_present(self) -> None:
         task_id = "restart-with-manifest"
         _runner, prepared, _source_pdf, _out_dir = self._run_mixed_pdf_task(

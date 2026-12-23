@@ -1221,7 +1221,9 @@ def _compute_confirmed_only_page_stats(
             kept += 1
         else:
             written += 1
-        if not row.get("review") or applied is not None:
+        # 改过的行一般不再算；改后的译文仍放不下、没写进去的（still_flagged）还要列
+        settled = applied is not None and (applied in (CONFIRMED, KEEP_SOURCE) or not row.get("still_flagged"))
+        if not row.get("review") or settled:
             continue
         issue = row.get("issue") if isinstance(row.get("issue"), Mapping) else {}
         kind = str(issue.get("kind") or "")
@@ -1990,6 +1992,8 @@ def _rewrite_locked(
                             row["reason"] = str(upd["reason"] or "")
                         if "issue" in upd:
                             row["issue"] = upd["issue"]
+                    # 台账上的复核标记是这次写回后的（True），还是修改之前留下的
+                    row["still_flagged"] = bool(upd.get("review")) and not upd.get("preserve_flagged")
 
                 if row_key in final_applied:
                     row["applied"] = final_applied[row_key]
