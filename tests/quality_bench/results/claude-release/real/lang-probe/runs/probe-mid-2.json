@@ -1,0 +1,2772 @@
+{
+ "checks": {
+  "zh-a1-01@en": {
+   "direction": "zh-en",
+   "doc": "zh-a1",
+   "group": "A",
+   "half": "dev",
+   "pass": true,
+   "unit": "p3"
+  },
+  "zh-a1-01@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-a1",
+   "group": "A",
+   "half": "dev",
+   "pass": true,
+   "unit": "p3"
+  },
+  "zh-a1-02@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-a1",
+   "group": "A",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p5"
+  },
+  "zh-a1-03@en": {
+   "direction": "zh-en",
+   "doc": "zh-a1",
+   "group": "A",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p7"
+  },
+  "zh-a1-03@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-a1",
+   "group": "A",
+   "half": "dev",
+   "pass": false,
+   "unit": "p7"
+  },
+  "zh-a1-04@en": {
+   "direction": "zh-en",
+   "doc": "zh-a1",
+   "group": "A",
+   "half": "dev",
+   "pass": true,
+   "unit": "p9"
+  },
+  "zh-a1-04@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-a1",
+   "group": "A",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p9"
+  },
+  "zh-a1-05@en": {
+   "direction": "zh-en",
+   "doc": "zh-a1",
+   "group": "A",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p12"
+  },
+  "zh-a1-05@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-a1",
+   "group": "A",
+   "half": "dev",
+   "pass": true,
+   "unit": "p12"
+  },
+  "zh-a1-06@en": {
+   "direction": "zh-en",
+   "doc": "zh-a1",
+   "group": "A",
+   "half": "dev",
+   "pass": true,
+   "unit": "p13"
+  },
+  "zh-a1-06@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-a1",
+   "group": "A",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p13"
+  },
+  "zh-a1-07@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-a1",
+   "group": "A",
+   "half": "dev",
+   "pass": false,
+   "unit": "p15"
+  },
+  "zh-a1-08@en": {
+   "direction": "zh-en",
+   "doc": "zh-a1",
+   "group": "A",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p20"
+  },
+  "zh-a1-08@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-a1",
+   "group": "A",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p20"
+  },
+  "zh-a1-09@en": {
+   "direction": "zh-en",
+   "doc": "zh-a1",
+   "group": "A",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p23"
+  },
+  "zh-a1-09@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-a1",
+   "group": "A",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p23"
+  },
+  "zh-a1-10@en": {
+   "direction": "zh-en",
+   "doc": "zh-a1",
+   "group": "A",
+   "half": "dev",
+   "pass": true,
+   "unit": "p26"
+  },
+  "zh-a1-10@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-a1",
+   "group": "A",
+   "half": "dev",
+   "pass": true,
+   "unit": "p26"
+  },
+  "zh-a1-11@en": {
+   "direction": "zh-en",
+   "doc": "zh-a1",
+   "group": "A",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p28"
+  },
+  "zh-a1-11@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-a1",
+   "group": "A",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p28"
+  },
+  "zh-a1-12@en": {
+   "direction": "zh-en",
+   "doc": "zh-a1",
+   "group": "A",
+   "half": "dev",
+   "pass": true,
+   "unit": "p30"
+  },
+  "zh-a1-12@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-a1",
+   "group": "A",
+   "half": "dev",
+   "pass": true,
+   "unit": "p30"
+  },
+  "zh-a1-b01@en": {
+   "direction": "zh-en",
+   "doc": "zh-a1",
+   "group": "B",
+   "half": "holdout",
+   "pass": true,
+   "unit": "t0r2c1"
+  },
+  "zh-a1-b01@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-a1",
+   "group": "B",
+   "half": "holdout",
+   "pass": true,
+   "unit": "t0r2c1"
+  },
+  "zh-a1-b02@en": {
+   "direction": "zh-en",
+   "doc": "zh-a1",
+   "group": "B",
+   "half": "dev",
+   "pass": true,
+   "unit": "p18"
+  },
+  "zh-a1-b02@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-a1",
+   "group": "B",
+   "half": "dev",
+   "pass": false,
+   "unit": "p18"
+  },
+  "zh-a1-b03@en": {
+   "direction": "zh-en",
+   "doc": "zh-a1",
+   "group": "B",
+   "half": "dev",
+   "pass": true,
+   "unit": "p21"
+  },
+  "zh-a1-b03@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-a1",
+   "group": "B",
+   "half": "dev",
+   "pass": true,
+   "unit": "p21"
+  },
+  "zh-a1-b04@en": {
+   "direction": "zh-en",
+   "doc": "zh-a1",
+   "group": "B",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p31"
+  },
+  "zh-a1-b04@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-a1",
+   "group": "B",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p31"
+  },
+  "zh-l1-01@en": {
+   "direction": "zh-en",
+   "doc": "zh-l1",
+   "group": "L",
+   "half": "dev",
+   "pass": true,
+   "unit": "p11"
+  },
+  "zh-l1-01@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-l1",
+   "group": "L",
+   "half": "dev",
+   "pass": true,
+   "unit": "p11"
+  },
+  "zh-l1-02@en": {
+   "direction": "zh-en",
+   "doc": "zh-l1",
+   "group": "L",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p27"
+  },
+  "zh-l1-02@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-l1",
+   "group": "L",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p27"
+  },
+  "zh-l1-03@en": {
+   "direction": "zh-en",
+   "doc": "zh-l1",
+   "group": "L",
+   "half": "dev",
+   "pass": true,
+   "unit": "p42"
+  },
+  "zh-l1-03@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-l1",
+   "group": "L",
+   "half": "dev",
+   "pass": true,
+   "unit": "p42"
+  },
+  "zh-l1-04@en": {
+   "direction": "zh-en",
+   "doc": "zh-l1",
+   "group": "L",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p49"
+  },
+  "zh-l1-04@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-l1",
+   "group": "L",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p49"
+  },
+  "zh-l1-05@en": {
+   "direction": "zh-en",
+   "doc": "zh-l1",
+   "group": "L",
+   "half": "dev",
+   "pass": true,
+   "unit": "p73"
+  },
+  "zh-l1-05@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-l1",
+   "group": "L",
+   "half": "dev",
+   "pass": true,
+   "unit": "p73"
+  },
+  "zh-l1-06@en": {
+   "direction": "zh-en",
+   "doc": "zh-l1",
+   "group": "L",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p76"
+  },
+  "zh-l1-06@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-l1",
+   "group": "L",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p76"
+  },
+  "zh-l1-07@en": {
+   "direction": "zh-en",
+   "doc": "zh-l1",
+   "group": "L",
+   "half": "dev",
+   "pass": true,
+   "unit": "p93"
+  },
+  "zh-l1-07@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-l1",
+   "group": "L",
+   "half": "dev",
+   "pass": true,
+   "unit": "p93"
+  },
+  "zh-l1-08@en": {
+   "direction": "zh-en",
+   "doc": "zh-l1",
+   "group": "L",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p115"
+  },
+  "zh-l1-08@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-l1",
+   "group": "L",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p115"
+  },
+  "zh-l1-b01@en": {
+   "direction": "zh-en",
+   "doc": "zh-l1",
+   "group": "B",
+   "half": "holdout",
+   "pass": true,
+   "unit": "t0r2c1"
+  },
+  "zh-l1-b01@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-l1",
+   "group": "B",
+   "half": "holdout",
+   "pass": true,
+   "unit": "t0r2c1"
+  },
+  "zh-l1-b02@en": {
+   "direction": "zh-en",
+   "doc": "zh-l1",
+   "group": "B",
+   "half": "dev",
+   "pass": true,
+   "unit": "p114"
+  },
+  "zh-l1-b02@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-l1",
+   "group": "B",
+   "half": "dev",
+   "pass": true,
+   "unit": "p114"
+  },
+  "zh-l1-b03@en": {
+   "direction": "zh-en",
+   "doc": "zh-l1",
+   "group": "B",
+   "half": "dev",
+   "pass": true,
+   "unit": "p116"
+  },
+  "zh-l1-b03@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-l1",
+   "group": "B",
+   "half": "dev",
+   "pass": true,
+   "unit": "p116"
+  }
+ },
+ "cleaner_model": "claude-haiku-5-5",
+ "commit": "604787c58ada6c1bf85fa24836dda9e5e6f6b6fd",
+ "concurrency": "app default",
+ "created_at": "2026-12-23T10:20:10Z",
+ "fake": false,
+ "jobs": {
+  "zh-a1@en": {
+   "api_call_count": 39,
+   "direction": "zh-en",
+   "doc": "zh-a1",
+   "elapsed_sec": 55.6,
+   "ledger": {
+    "by_purpose": {
+     "full_review": 4,
+     "heading_review": 1,
+     "mixed": 1,
+     "profile": 1,
+     "review_quiz": 12,
+     "scene_note": 1,
+     "translate": 8
+    },
+    "cached_tokens": 19310,
+    "calls": 28,
+    "discarded": 0,
+    "gaps": {
+     "batches": 0,
+     "items": 0,
+     "truncated": 0
+    },
+    "input_tokens": 40200,
+    "output_tokens": 8403,
+    "partial": 0,
+    "reasons": {},
+    "seconds": 49.021,
+    "tokens_by_use": {
+     "full_review|claude-haiku-5-5": {
+      "cached": 3536,
+      "in": 7565,
+      "out": 2146
+     },
+     "heading_review|claude-haiku-5-5": {
+      "cached": 0,
+      "in": 672,
+      "out": 207
+     },
+     "mixed|claude-haiku-5-5": {
+      "cached": 0,
+      "in": 1633,
+      "out": 89
+     },
+     "profile|claude-haiku-5-5": {
+      "cached": 0,
+      "in": 1087,
+      "out": 1164
+     },
+     "review_quiz|claude-haiku-5-5": {
+      "cached": 10608,
+      "in": 13066,
+      "out": 2275
+     },
+     "scene_note|claude-haiku-5-5": {
+      "cached": 0,
+      "in": 387,
+      "out": 868
+     },
+     "translate|claude-haiku-5-5": {
+      "cached": 5166,
+      "in": 15790,
+      "out": 1654
+     }
+    }
+   },
+   "needs_review": 1,
+   "ok": true,
+   "review_items": [
+    {
+     "location": "正文段落 8",
+     "problem": "关键信息需核对",
+     "snippet": "应选用耐震型，精度不低于 1.6 级。"
+    }
+   ],
+   "target": "en",
+   "term_log": [
+    "\u001b[32m2026-12-23 10:18:28.882\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.runner_base\u001b[0m:\u001b[36m_log\u001b[0m:\u001b[36m193\u001b[0m - \u001b[1m[INFO] 正在进行全文审校：按段通读译文，检查指代、前后连贯和用词是否一致…\u001b[0m",
+    "\u001b[32m2026-12-23 10:18:36.710\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.full_review\u001b[0m:\u001b[36mrun_full_review\u001b[0m:\u001b[36m750\u001b[0m - \u001b[1m[全文审校] {'windows': 4, 'reviewed': 4, 'failed': 0, 'dropped': 0, 'split': 0, 'units': 32, 'skipped_long': 0, 'suggested': 0, 'adopted': 0, 'rejected': 0, 'stopped': False, 'skip",
+    "\u001b[32m2026-12-23 10:18:36.710\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.runner_base\u001b[0m:\u001b[36m_log\u001b[0m:\u001b[36m193\u001b[0m - \u001b[1m[INFO] 全文审校完成：没有需要修改的译文。\u001b[0m",
+    "\u001b[32m2026-12-23 10:18:58.130\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.runner_base\u001b[0m:\u001b[36m_observe_for_ledger\u001b[0m:\u001b[36m189\u001b[0m - \u001b[1m[账本] 各阶段用时：准备 0.1 秒，读取文件 6.7 秒，翻译 42.2 秒，生成文件 0.1 秒；其中等模型 48.7 秒（翻译 18.4、全文审校 7.8、场景备注 7.8、文档说明 6.5、标题审校 4.1、审校小测验 4.0、混合语言 1.9）。\u001b[0m",
+    "[{\"task_id\":\"d25c809bceb94679b7168b57d1e02e17\",\"surface\":\"word\",\"source_label\":\"zh-a1.docx\",\"state\":\"completed_with_issues\",\"terminal\":true,\"created_at\":1798021089.1078384,\"updated_at\":1798021138.1399386,\"model_snapshot\":{\"translation\":{\"role\":\"translation\",\"label\":\"文本翻译模型\",\"capability\":\"text\",\"mode"
+   ],
+   "units": {
+    "p0": "Chapter 1 Project Overview",
+    "p1": "This project is the raw water intake pumping station of the No. 2 Water Treatment Plant in a city, with a design capacity of 100 000 cubic metres per day.",
+    "p10": "Chapter 2 Reinforcing Steel Works",
+    "p11": "Reinforcing steel delivered to site shall be accompanied by a factory quality certificate and shall be sampled by batch for re-inspection.",
+    "p12": "The cover thickness is 50 mm on the water-facing side and 35 mm at all other locations.",
+    "p13": "Within the same lap splice zone, the percentage of tensile reinforcement spliced shall not exceed 50%.",
+    "p14": "After reinforcement tying is completed, it shall be inspected and approved by the supervising engineer before concrete placement.",
+    "p15": "They shall be cleaned of oil stains and loose rust on the surface before concreting.",
+    "p16": "Chapter 3 Concrete Works",
+    "p17": "The tank concrete shall be of strength grade C30, with an impermeability grade of P8.",
+    "p18": "See the table above.",
+    "p19": "Cover and water the concrete within 12 hours after pouring is completed.",
+    "p2": "The pump house is equipped with three horizontal double-suction centrifugal pumps, two in operation and one standby, each with a flow rate of 2100 cubic metres per hour.",
+    "p20": "The curing period shall be no less than 14 days.",
+    "p21": "The construction joints shall be treated as follows:",
+    "p22": "Chisel the surface of the old concrete to roughen it and wash it clean, then spread a layer of cement mortar of the same mix ratio.",
+    "p23": "A steel waterstop shall be provided at the horizontal construction joint between the tank wall and the base slab.",
+    "p24": "Chapter 4 Equipment Installation",
+    "p25": "Before installation of the pump units, the elevation of the foundation and the positions of the anchor bolt holes shall be rechecked.",
+    "p26": "The shaft alignment deviation of the unit shall not exceed 0.1 mm/m.",
+    "p27": "A single-girder electric overhead travelling crane with a lifting capacity of 10 t is to be installed in the pump house.",
+    "p28": "Its rails shall be installed and pass inspection before the equipment is delivered to site.",
+    "p29": "Equipment commissioning is divided into two stages: individual unit trial operation and integrated trial operation.",
+    "p3": "A liquid-controlled check valve and a maintenance butterfly valve shall be installed on each pump discharge pipe.",
+    "p30": "The former shall be the responsibility of the installation contractor, and the latter shall be organized by the construction owner.",
+    "p31": "All other matters shall comply with the current relevant national standards.",
+    "p4": "A submersible drainage pump is additionally installed in the suction sump to drain accumulated water from the pump house.",
+    "p5": "It shall start and stop automatically according to the liquid level and shall be remotely operable from the central control room.",
+    "p6": "A pressure gauge shall be installed at the outlet of each pump, three in total.",
+    "p7": "Seismic-resistant type shall be selected, with an accuracy class of not less than 1.6.",
+    "p8": "Power supply for the pump house is drawn from the plant's 10 kV substation via two feeders.",
+    "p9": "The two supply feeders shall serve as mutual backup, so that when either feeder fails, the other can carry the full load.",
+    "t0r0c0": "Location",
+    "t0r0c1": "Strength grade",
+    "t0r0c2": "Impermeability grade",
+    "t0r1c0": "Base slab",
+    "t0r1c1": "",
+    "t0r1c2": "",
+    "t0r2c0": "Tank wall",
+    "t0r2c1": "Ditto",
+    "t0r2c2": "Ditto",
+    "t0r3c0": "Blinding layer",
+    "t0r3c1": "",
+    "t0r3c2": ""
+   }
+  },
+  "zh-a1@fr": {
+   "api_call_count": 39,
+   "direction": "zh-fr",
+   "doc": "zh-a1",
+   "elapsed_sec": 57.1,
+   "ledger": {
+    "by_purpose": {
+     "full_review": 4,
+     "heading_review": 1,
+     "mixed": 1,
+     "profile": 1,
+     "review_quiz": 12,
+     "scene_note": 1,
+     "short_terms": 1,
+     "translate": 8
+    },
+    "cached_tokens": 22793,
+    "calls": 29,
+    "discarded": 0,
+    "gaps": {
+     "batches": 0,
+     "items": 0,
+     "truncated": 0
+    },
+    "input_tokens": 42675,
+    "output_tokens": 9881,
+    "partial": 0,
+    "reasons": {},
+    "seconds": 51.396,
+    "tokens_by_use": {
+     "full_review|claude-haiku-5-5": {
+      "cached": 3536,
+      "in": 8069,
+      "out": 2804
+     },
+     "heading_review|claude-haiku-5-5": {
+      "cached": 0,
+      "in": 684,
+      "out": 304
+     },
+     "mixed|claude-haiku-5-5": {
+      "cached": 0,
+      "in": 1636,
+      "out": 66
+     },
+     "profile|claude-haiku-5-5": {
+      "cached": 0,
+      "in": 1087,
+      "out": 1477
+     },
+     "review_quiz|claude-haiku-5-5": {
+      "cached": 10608,
+      "in": 13066,
+      "out": 2534
+     },
+     "scene_note|claude-haiku-5-5": {
+      "cached": 0,
+      "in": 403,
+      "out": 976
+     },
+     "short_terms|claude-haiku-5-5": {
+      "cached": 0,
+      "in": 1900,
+      "out": 49
+     },
+     "translate|claude-haiku-5-5": {
+      "cached": 8649,
+      "in": 15830,
+      "out": 1671
+     }
+    }
+   },
+   "needs_review": 1,
+   "ok": true,
+   "review_items": [
+    {
+     "location": "正文段落 8",
+     "problem": "关键信息需核对",
+     "snippet": "应选用耐震型，精度不低于 1.6 级。"
+    }
+   ],
+   "target": "fr",
+   "term_log": [
+    "\u001b[32m2026-12-23 10:18:31.781\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.runner_base\u001b[0m:\u001b[36m_log\u001b[0m:\u001b[36m193\u001b[0m - \u001b[1m[INFO] 正在进行全文审校：按段通读译文，检查指代、前后连贯和用词是否一致…\u001b[0m",
+    "\u001b[32m2026-12-23 10:18:40.409\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.full_review\u001b[0m:\u001b[36mrun_full_review\u001b[0m:\u001b[36m750\u001b[0m - \u001b[1m[全文审校] {'windows': 4, 'reviewed': 4, 'failed': 0, 'dropped': 0, 'split': 0, 'units': 32, 'skipped_long': 0, 'suggested': 1, 'adopted': 1, 'rejected': 0, 'stopped': False, 'skip",
+    "\u001b[32m2026-12-23 10:18:40.410\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.runner_base\u001b[0m:\u001b[36m_log\u001b[0m:\u001b[36m193\u001b[0m - \u001b[1m[OK] 全文审校完成：改了 1 处译文。\u001b[0m",
+    "\u001b[32m2026-12-23 10:18:59.681\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.runner_base\u001b[0m:\u001b[36m_observe_for_ledger\u001b[0m:\u001b[36m189\u001b[0m - \u001b[1m[账本] 各阶段用时：读取文件 8.6 秒，翻译 42.7 秒，生成文件 0.1 秒；其中等模型 51.0 秒（翻译 18.0、全文审校 8.6、文档说明 8.4、场景备注 5.5、审校小测验 3.7、标题审校 3.4、短句用词统一 3.3、混合语言 2.9）。\u001b[0m",
+    "[{\"task_id\":\"3738337f714d4fefbbff523371c99d36\",\"surface\":\"word\",\"source_label\":\"zh-a1.docx\",\"state\":\"completed_with_issues\",\"terminal\":true,\"created_at\":1798021088.2843213,\"updated_at\":1798021139.691503,\"model_snapshot\":{\"translation\":{\"role\":\"translation\",\"label\":\"文本翻译模型\",\"capability\":\"text\",\"mode\""
+   ],
+   "units": {
+    "p0": "Chapitre 1 Présentation générale du projet",
+    "p1": "Le présent projet est la station de pompage de prise d'eau de la deuxième usine de production d'eau potable d'une ville, avec une capacité de conception de 100 000 m³ par jour.",
+    "p10": "Chapitre 2 Travaux d'armatures",
+    "p11": "Les armatures doivent être accompagnées du certificat de qualité d'usine à leur arrivée sur chantier et faire l'objet d'un contrôle par réessai par lot prélevé par sondage.",
+    "p12": "L'épaisseur d'enrobage côté face en contact avec l'eau est de 50 mm, et de 35 mm pour les autres parties.",
+    "p13": "Dans une même zone de raccordement, le pourcentage de section des jonctions des armatures tendues ne doit pas dépasser 50 %.",
+    "p14": "Une fois le ferraillage ligaturé, il doit être réceptionné et accepté par l'ingénieur de supervision avant la coulée du béton.",
+    "p15": "Ils doivent être débarrassés des huiles et de la rouille superficielle avant le bétonnage.",
+    "p16": "Chapitre 3 : Travaux de béton",
+    "p17": "La classe de résistance du béton du bassin est C30, et la classe d'étanchéité à l'eau est P8.",
+    "p18": "Voir ci-dessus.",
+    "p19": "Dans les 12 heures suivant la fin du bétonnage, le béton doit être couvert et arrosé.",
+    "p2": "Le bâtiment de pompage est équipé de trois pompes centrifuges horizontales à double aspiration, deux en service et une en secours, chacune d'un débit unitaire de 2 100 m³/h.",
+    "p20": "La durée de cure ne doit pas être inférieure à 14 jours.",
+    "p21": "Le traitement des reprises de bétonnage est réalisé comme suit :",
+    "p22": "Piquer la surface du vieux béton pour la rendre rugueuse, puis la laver soigneusement, et étaler une couche de mortier de ciment au même dosage.",
+    "p23": "La reprise de bétonnage horizontale entre les parois du bassin et le radier est équipée d'un joint d'étanchéité en tôle d'acier.",
+    "p24": "Chapitre 4 Installation des équipements",
+    "p25": "Avant l'installation des groupes motopompes, il convient de vérifier la cote d'altitude du socle et la position des trous des boulons d'ancrage.",
+    "p26": "L'écart d'alignement de l'axe du groupe ne doit pas dépasser 0,1 mm/m.",
+    "p27": "Un pont roulant électrique monopoutre d'une capacité de 10 t est installé dans la salle de pompage.",
+    "p28": "Son rail doit être posé avant l'arrivée des équipements sur site et avoir fait l'objet d'un contrôle conforme.",
+    "p29": "La mise en service des équipements comprend deux phases : l'essai à vide de chaque machine isolée et l'essai de fonctionnement couplé.",
+    "p3": "Les conduites de refoulement de chaque pompe doivent être équipées d'un clapet de retenue à commande hydraulique et d'une vanne papillon de maintenance.",
+    "p30": "La première phase est assurée par l'entreprise d'installation, la seconde est organisée par le maître d'ouvrage.",
+    "p31": "Le reste est exécuté conformément aux normes nationales en vigueur.",
+    "p4": "Une pompe submersible de vidange supplémentaire est installée dans le puits de collecte, destinée à évacuer l'eau accumulée dans le bâtiment de pompage.",
+    "p5": "Elle doit pouvoir démarrer et s'arrêter automatiquement selon le niveau d'eau et être commandée à distance depuis la salle de contrôle centrale.",
+    "p6": "Chaque pompe est équipée d'un manomètre à sa sortie, soit trois manomètres au total.",
+    "p7": "Il doit être choisi de type résistant aux vibrations, avec une classe de précision non inférieure à 1,6.",
+    "p8": "Le local de pompage est alimenté par deux circuits d'alimentation électrique provenant du poste de transformation 10 kV de la zone de l'usine.",
+    "p9": "Les deux sources d'alimentation doivent être mutuellement secourues : en cas de défaillance de l'un des circuits, l'autre doit pouvoir assurer la totalité de la charge.",
+    "t0r0c0": "Partie d'ouvrage",
+    "t0r0c1": "Classe de résistance du béton",
+    "t0r0c2": "Classe de résistance à la pénétration de l'eau",
+    "t0r1c0": "Radier",
+    "t0r1c1": "",
+    "t0r1c2": "",
+    "t0r2c0": "Paroi du bassin",
+    "t0r2c1": "ci-dessus",
+    "t0r2c2": "ci-dessus",
+    "t0r3c0": "Béton de propreté",
+    "t0r3c1": "",
+    "t0r3c2": ""
+   }
+  },
+  "zh-c2@en": {
+   "api_call_count": 35,
+   "direction": "zh-en",
+   "doc": "zh-c2",
+   "elapsed_sec": 24.3,
+   "ledger": {
+    "by_purpose": {
+     "full_review": 6,
+     "heading_review": 1,
+     "profile": 1,
+     "review_quiz": 12,
+     "scene_note": 1,
+     "short_terms": 5,
+     "translate": 7
+    },
+    "cached_tokens": 24867,
+    "calls": 33,
+    "discarded": 0,
+    "gaps": {
+     "batches": 0,
+     "items": 0,
+     "truncated": 0
+    },
+    "input_tokens": 49665,
+    "output_tokens": 7249,
+    "partial": 0,
+    "reasons": {},
+    "seconds": 17.856,
+    "tokens_by_use": {
+     "full_review|claude-haiku-5-5": {
+      "cached": 5304,
+      "in": 10086,
+      "out": 2469
+     },
+     "heading_review|claude-haiku-5-5": {
+      "cached": 0,
+      "in": 696,
+      "out": 80
+     },
+     "profile|claude-haiku-5-5": {
+      "cached": 0,
+      "in": 967,
+      "out": 217
+     },
+     "review_quiz|claude-haiku-5-5": {
+      "cached": 10608,
+      "in": 13066,
+      "out": 2609
+     },
+     "scene_note|claude-haiku-5-5": {
+      "cached": 0,
+      "in": 417,
+      "out": 577
+     },
+     "short_terms|claude-haiku-5-5": {
+      "cached": 0,
+      "in": 9652,
+      "out": 236
+     },
+     "translate|claude-haiku-5-5": {
+      "cached": 8955,
+      "in": 14781,
+      "out": 1061
+     }
+    }
+   },
+   "needs_review": 0,
+   "ok": true,
+   "review_items": [],
+   "target": "en",
+   "term_log": [
+    "\u001b[32m2026-12-23 10:18:18.456\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.runner_base\u001b[0m:\u001b[36m_log\u001b[0m:\u001b[36m193\u001b[0m - \u001b[1m[INFO] 正在进行全文审校：按段通读译文，检查指代、前后连贯和用词是否一致…\u001b[0m",
+    "\u001b[32m2026-12-23 10:18:23.044\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.full_review\u001b[0m:\u001b[36mrun_full_review\u001b[0m:\u001b[36m750\u001b[0m - \u001b[1m[全文审校] {'windows': 6, 'reviewed': 6, 'failed': 0, 'dropped': 0, 'split': 0, 'units': 24, 'skipped_long': 0, 'suggested': 1, 'adopted': 0, 'rejected': 1, 'stopped': False, 'skip",
+    "\u001b[32m2026-12-23 10:18:23.044\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.runner_base\u001b[0m:\u001b[36m_log\u001b[0m:\u001b[36m193\u001b[0m - \u001b[1m[INFO] 全文审校完成：没有需要修改的译文。\u001b[0m",
+    "\u001b[32m2026-12-23 10:18:26.973\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.runner_base\u001b[0m:\u001b[36m_observe_for_ledger\u001b[0m:\u001b[36m189\u001b[0m - \u001b[1m[账本] 各阶段用时：读取文件 2.1 秒，翻译 15.7 秒，生成文件 0.1 秒；其中等模型 17.6 秒（全文审校 4.6、场景备注 3.9、审校小测验 2.8、翻译 2.5、文档说明 1.9、标题审校 1.1、短句用词统一 0.9）。\u001b[0m",
+    "[{\"task_id\":\"79120f959cb847f3ae03c04c1d07e6eb\",\"surface\":\"word\",\"source_label\":\"zh-c2.docx\",\"state\":\"done\",\"terminal\":true,\"created_at\":1798021089.1016324,\"updated_at\":1798021106.980139,\"model_snapshot\":{\"translation\":{\"role\":\"translation\",\"label\":\"文本翻译模型\",\"capability\":\"text\",\"mode\":\"cloud\",\"provide"
+   ],
+   "units": {
+    "p0": "Article 1 Parties to the Contract",
+    "p1": "Employer: [Name] Municipal Water Affairs Investment Co., Ltd. Contractor: the construction enterprise selected through tendering.",
+    "p10": "The Contract Time is 540 calendar days, counted from the date stated in the Commencement Order.",
+    "p11": "If the Time for Completion is delayed due to the Employer's fault, the Contractor is entitled to request an extension of time.",
+    "p12": "If the Time for Completion is delayed due to the Contractor's fault, the Contractor shall pay liquidated damages of 0.05% of the Contract Price for each day of delay.",
+    "p13": "The cumulative amount of liquidated damages shall not exceed 5% of the Contract Price.",
+    "p14": "Article 4 Variations",
+    "p15": "Variations shall be initiated by the Supervising engineer and implemented after approval by the Employer.",
+    "p16": "Within 14 days after receiving the variation instruction, the Contractor shall Submit valuation of variation to the Supervising engineer.",
+    "p17": "Increases or decreases in cost arising from a variation shall adjust the Contract Price in accordance with the pricing principles agreed in this Contract.",
+    "p18": "Article 5 Completion Acceptance and Defects Liability",
+    "p19": "After completing all the Works, the Contractor shall submit a written application for completion acceptance.",
+    "p2": "The Supervising engineer is entrusted by the Employer and shall supervise and manage the implementation of the Works on behalf of the Employer.",
+    "p20": "The Supervising engineer shall organize completion acceptance within 28 days after receiving the application.",
+    "p21": "The Defects Liability Period is 24 months, calculated from the date on which completion acceptance is passed.",
+    "p22": "During the Defects Liability Period, the Contractor shall be responsible for rectifying defects in the Works; if the Contractor refuses to rectify, the Employer may deduct the rectification costs from the retention money.",
+    "p3": "The Contractor shall comply with the instructions of the Supervising engineer; however, the Supervising engineer has no authority to change the Contract Price.",
+    "p4": "Article 2 Contract Price and Payment",
+    "p5": "The Contract Price is a fixed lump sum and shall not be adjusted except for variations.",
+    "p6": "The Employer shall pay the Contractor progress payments monthly at 80% of the value of completed work.",
+    "p7": "After the Works pass completion acceptance, cumulative payments shall reach 97% of the Contract Price.",
+    "p8": "The remaining 3% shall be retained as quality assurance deposit and refunded without interest upon expiry of the Defects Liability Period.",
+    "p9": "Article 3 Time for Completion",
+    "t0r0c0": "Matter",
+    "t0r0c1": "Responsible party",
+    "t0r0c2": "Time limit",
+    "t0r1c0": "Submit valuation of variation",
+    "t0r1c1": "Contractor",
+    "t0r1c2": "14 days after receipt of the variation instruction",
+    "t0r2c0": "Organize completion acceptance",
+    "t0r2c1": "Supervising engineer",
+    "t0r2c2": "Within 28 days after receipt of the application",
+    "t0r3c0": "Return of the quality retention money",
+    "t0r3c1": "Employer",
+    "t0r3c2": "Within 14 days after the expiry of the Defects Liability Period"
+   }
+  },
+  "zh-c2@fr": {
+   "api_call_count": 35,
+   "direction": "zh-fr",
+   "doc": "zh-c2",
+   "elapsed_sec": 56.5,
+   "ledger": {
+    "by_purpose": {
+     "full_review": 6,
+     "gap_fill": 1,
+     "heading_review": 1,
+     "profile": 1,
+     "repair": 1,
+     "retranslate": 1,
+     "review": 1,
+     "review_quiz": 12,
+     "scene_note": 1,
+     "short_terms": 7,
+     "translate": 7
+    },
+    "cached_tokens": 23326,
+    "calls": 39,
+    "discarded": 0,
+    "gaps": {
+     "batches": 1,
+     "items": 3,
+     "truncated": 0
+    },
+    "input_tokens": 59829,
+    "output_tokens": 9420,
+    "partial": 1,
+    "reasons": {
+     "rule_failed": 1
+    },
+    "seconds": 50.42,
+    "tokens_by_use": {
+     "full_review|claude-haiku-5-5": {
+      "cached": 5304,
+      "in": 10475,
+      "out": 3307
+     },
+     "gap_fill|claude-haiku-5-5": {
+      "cached": 1774,
+      "in": 2100,
+      "out": 215
+     },
+     "heading_review|claude-haiku-5-5": {
+      "cached": 0,
+      "in": 689,
+      "out": 141
+     },
+     "profile|claude-haiku-5-5": {
+      "cached": 0,
+      "in": 967,
+      "out": 200
+     },
+     "repair|claude-haiku-5-5": {
+      "cached": 0,
+      "in": 578,
+      "out": 286
+     },
+     "retranslate|claude-haiku-5-5": {
+      "cached": 0,
+      "in": 1926,
+      "out": 428
+     },
+     "review_quiz|claude-haiku-5-5": {
+      "cached": 10608,
+      "in": 13066,
+      "out": 2551
+     },
+     "review|claude-haiku-5-5": {
+      "cached": 0,
+      "in": 1506,
+      "out": 305
+     },
+     "scene_note|claude-haiku-5-5": {
+      "cached": 0,
+      "in": 399,
+      "out": 77
+     },
+     "short_terms|claude-haiku-5-5": {
+      "cached": 5640,
+      "in": 13461,
+      "out": 453
+     },
+     "translate|claude-haiku-5-5": {
+      "cached": 0,
+      "in": 14662,
+      "out": 1457
+     }
+    }
+   },
+   "needs_review": 1,
+   "ok": true,
+   "review_items": [
+    {
+     "location": "正文段落 2",
+     "problem": "未通过自动检查，复查后采用；译文中残留未翻译的原文片段",
+     "snippet": "发包人：某市水务投资有限公司。承包人：经招标确定的施工单位。"
+    }
+   ],
+   "target": "fr",
+   "term_log": [
+    "\u001b[32m2026-12-23 10:18:43.287\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.runner_base\u001b[0m:\u001b[36m_log\u001b[0m:\u001b[36m193\u001b[0m - \u001b[1m[INFO] 正在进行全文审校：按段通读译文，检查指代、前后连贯和用词是否一致…\u001b[0m",
+    "\u001b[32m2026-12-23 10:18:54.725\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.full_review\u001b[0m:\u001b[36mrun_full_review\u001b[0m:\u001b[36m750\u001b[0m - \u001b[1m[全文审校] {'windows': 6, 'reviewed': 6, 'failed': 0, 'dropped': 0, 'split': 0, 'units': 24, 'skipped_long': 0, 'suggested': 1, 'adopted': 0, 'rejected': 1, 'stopped': False, 'skip",
+    "\u001b[32m2026-12-23 10:18:54.725\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.runner_base\u001b[0m:\u001b[36m_log\u001b[0m:\u001b[36m193\u001b[0m - \u001b[1m[INFO] 全文审校完成：没有需要修改的译文。\u001b[0m",
+    "\u001b[32m2026-12-23 10:18:59.114\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.runner_base\u001b[0m:\u001b[36m_observe_for_ledger\u001b[0m:\u001b[36m189\u001b[0m - \u001b[1m[账本] 各阶段用时：读取文件 2.1 秒，翻译 48.2 秒，生成文件 0.1 秒；其中等模型 50.0 秒（全文审校 11.4、审校小测验 9.4、短句用词统一 9.2、标题审校 5.1、场景备注 4.3、补译 3.1、重译 2.6、复查 2.0、文档说明 1.9、翻译 1.6、补缺条 1.5）。\u001b[0m",
+    "[{\"task_id\":\"e74c6926dc0943b3894c93f968c971f2\",\"surface\":\"word\",\"source_label\":\"zh-c2.docx\",\"state\":\"completed_with_issues\",\"terminal\":true,\"created_at\":1798021088.6931756,\"updated_at\":1798021139.1237657,\"model_snapshot\":{\"translation\":{\"role\":\"translation\",\"label\":\"文本翻译模型\",\"capability\":\"text\",\"mode"
+   ],
+   "units": {
+    "p0": "Article 1 Parties au contrat",
+    "p1": "Maître d'ouvrage : Société d'investissement des eaux de la ville de [nom de la ville]. Entrepreneur : l'entité de construction retenue par appel d'offres.",
+    "p10": "La durée contractuelle des travaux est de 540 jours calendaires, à compter de la date mentionnée dans l'ordre de commencement des travaux.",
+    "p11": "Si le retard des travaux est imputable au maître d'ouvrage, l'entrepreneur a le droit de demander une prolongation du délai d'exécution.",
+    "p12": "Si le retard des travaux est imputable à l'entrepreneur, celui-ci doit verser une pénalité de 0,05 % du prix du contrat pour chaque jour de retard.",
+    "p13": "Le montant cumulé des pénalités ne peut excéder 5 % du prix du contrat.",
+    "p14": "Article 4 Modification of Works",
+    "p15": "Les modifications de travaux sont proposées par l'Ingénieur (superviseur) et mises en œuvre après approbation du maître d'ouvrage.",
+    "p16": "Dans les 14 jours suivant la réception de l'instruction de modification des travaux, l'entrepreneur doit soumettre à l'ingénieur (superviseur) la Soumission de l'estimation de la modification.",
+    "p17": "Les augmentations ou diminutions de coûts résultant de la modification des travaux entraînent l'ajustement du prix du contrat selon les principes de calcul convenus dans le présent contrat.",
+    "p18": "Article 5 : Achèvement, réception et responsabilité pour défauts",
+    "p19": "Une fois l'ensemble des travaux achevés, l'entrepreneur doit présenter par écrit une demande de réception des travaux.",
+    "p2": "L'Ingénieur (superviseur) est désigné par le maître d'ouvrage et exerce, au nom de celui-ci, la surveillance et la gestion du chantier.",
+    "p20": "L'ingénieur/superviseur doit organiser la réception des travaux dans les 28 jours suivant la réception de la demande.",
+    "p21": "La période de responsabilité pour défauts est de 24 mois, comptée à partir de la date de la réception des travaux jugée conforme.",
+    "p22": "Pendant la période de responsabilité pour défauts, l'entrepreneur doit assumer la réparation des défauts de l'ouvrage ; en cas de refus de réparation, le maître d'ouvrage peut déduire les frais de réparation de la retenue de garantie.",
+    "p3": "L'entrepreneur doit se conformer aux instructions de l'Ingénieur (superviseur), mais l'Ingénieur (superviseur) n'a pas le droit de modifier le prix du contrat.",
+    "p4": "Article 2 : Prix du contrat et paiement",
+    "p5": "Le prix du contrat est un prix forfaitaire global, qui n'est pas ajusté, sauf en cas de modification des travaux.",
+    "p6": "Le maître d'ouvrage verse à l'entrepreneur, chaque mois, un acompte correspondant à 80 % des quantités de travaux achevées.",
+    "p7": "Une fois la réception des travaux achevée et jugée conforme, les paiements cumulés atteignent 97 % du prix du contrat.",
+    "p8": "Les 3 % restants constituent la retenue de garantie de qualité, restituée sans intérêts à l'expiration de la période de responsabilité pour défauts.",
+    "p9": "Article 3 Délais d'exécution",
+    "t0r0c0": "Objet",
+    "t0r0c1": "Partie responsable",
+    "t0r0c2": "Délai",
+    "t0r1c0": "Soumission de l'estimation de la modification",
+    "t0r1c1": "Entrepreneur",
+    "t0r1c2": "14 jours après réception de l'instruction de modification",
+    "t0r2c0": "Organisation de la réception des travaux",
+    "t0r2c1": "Ingénieur (superviseur)",
+    "t0r2c2": "28 jours après réception de la demande",
+    "t0r3c0": "Restitution de la retenue de garantie",
+    "t0r3c1": "Maître d'ouvrage",
+    "t0r3c2": "14 jours après l'expiration de la période de responsabilité pour défauts"
+   }
+  },
+  "zh-l1@en": {
+   "api_call_count": 138,
+   "direction": "zh-en",
+   "doc": "zh-l1",
+   "elapsed_sec": 90.6,
+   "ledger": {
+    "by_purpose": {
+     "full_review": 19,
+     "heading_review": 1,
+     "mixed": 1,
+     "profile": 1,
+     "review_quiz": 12,
+     "scene_note": 1,
+     "short_terms": 1,
+     "terms": 1,
+     "translate": 26
+    },
+    "cached_tokens": 59913,
+    "calls": 63,
+    "discarded": 0,
+    "gaps": {
+     "batches": 0,
+     "items": 0,
+     "truncated": 0
+    },
+    "input_tokens": 123639,
+    "output_tokens": 25758,
+    "partial": 0,
+    "reasons": {},
+    "seconds": 86.773,
+    "tokens_by_use": {
+     "full_review|claude-haiku-5-5": {
+      "cached": 16796,
+      "in": 38432,
+      "out": 9715
+     },
+     "heading_review|claude-haiku-5-5": {
+      "cached": 0,
+      "in": 885,
+      "out": 665
+     },
+     "mixed|claude-haiku-5-5": {
+      "cached": 0,
+      "in": 1780,
+      "out": 565
+     },
+     "profile|claude-haiku-5-5": {
+      "cached": 0,
+      "in": 4099,
+      "out": 1397
+     },
+     "review_quiz|claude-haiku-5-5": {
+      "cached": 10608,
+      "in": 13066,
+      "out": 2567
+     },
+     "scene_note|claude-haiku-5-5": {
+      "cached": 0,
+      "in": 388,
+      "out": 1334
+     },
+     "short_terms|claude-haiku-5-5": {
+      "cached": 0,
+      "in": 1976,
+      "out": 53
+     },
+     "terms|claude-haiku-5-5": {
+      "cached": 657,
+      "in": 5669,
+      "out": 3630
+     },
+     "translate|claude-haiku-5-5": {
+      "cached": 31852,
+      "in": 57344,
+      "out": 5832
+     }
+    }
+   },
+   "needs_review": 3,
+   "ok": true,
+   "review_items": [
+    {
+     "location": "正文段落 13",
+     "problem": "关键信息需核对",
+     "snippet": "遇有软弱土层时，应挖除并换填级配砂石，压实系数不小于 0.97。"
+    },
+    {
+     "location": "正文段落 16",
+     "problem": "关键信息需核对",
+     "snippet": "回填土应分层夯实，每层虚铺厚度不大于……mm，压实系数不小于 0.94。"
+    },
+    {
+     "location": "正文段落 33",
+     "problem": "关键信息需核对",
+     "snippet": "混凝土采用商品混凝土，水泥用量不少于……/m³，水胶比不大于 0.45。"
+    }
+   ],
+   "target": "en",
+   "term_log": [
+    "\u001b[32m2026-12-23 10:19:03.204\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.runner_base\u001b[0m:\u001b[36m_log\u001b[0m:\u001b[36m193\u001b[0m - \u001b[1m[INFO] 统一用词：统一与复核模型为文中反复出现的 18 个词确定了统一译法，将随批附上\u001b[0m",
+    "\u001b[32m2026-12-23 10:19:26.102\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.runner_base\u001b[0m:\u001b[36m_log\u001b[0m:\u001b[36m193\u001b[0m - \u001b[1m[INFO] 正在进行全文审校：按段通读译文，检查指代、前后连贯和用词是否一致…\u001b[0m",
+    "\u001b[32m2026-12-23 10:19:39.400\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.full_review\u001b[0m:\u001b[36mrun_full_review\u001b[0m:\u001b[36m750\u001b[0m - \u001b[1m[全文审校] {'windows': 19, 'reviewed': 19, 'failed': 0, 'dropped': 0, 'split': 0, 'units': 127, 'skipped_long': 0, 'suggested': 2, 'adopted': 2, 'rejected': 0, 'stopped': False, 's",
+    "\u001b[32m2026-12-23 10:19:39.401\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.runner_base\u001b[0m:\u001b[36m_log\u001b[0m:\u001b[36m193\u001b[0m - \u001b[1m[OK] 全文审校完成：改了 2 处译文。\u001b[0m",
+    "\u001b[32m2026-12-23 10:19:49.448\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.runner_base\u001b[0m:\u001b[36m_log\u001b[0m:\u001b[36m193\u001b[0m - \u001b[1m[INFO] 记忆库：已自动保存 18 个统一用词的译法，并附上适用场景备注\u001b[0m",
+    "\u001b[32m2026-12-23 10:19:57.295\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.runner_base\u001b[0m:\u001b[36m_observe_for_ledger\u001b[0m:\u001b[36m189\u001b[0m - \u001b[1m[账本] 各阶段用时：读取文件 9.8 秒，翻译 76.8 秒，生成文件 0.1 秒；其中等模型 86.4 秒（统一用词 22.9、翻译 20.0、全文审校 13.3、文档说明 9.7、场景备注 7.7、标题审校 5.2、短句用词统一 4.6、混合语言 4.1、审校小测验 3.0）。\u001b[0m",
+    "[{\"task_id\":\"4fede3820afa46ad8d6c36e9c289ef9a\",\"surface\":\"word\",\"source_label\":\"zh-l1.docx\",\"state\":\"completed_with_issues\",\"terminal\":true,\"created_at\":1798021110.520538,\"updated_at\":1798021197.3048604,\"model_snapshot\":{\"translation\":{\"role\":\"translation\",\"label\":\"文本翻译模型\",\"capability\":\"text\",\"mode\""
+   ],
+   "units": {
+    "p0": "Chapter 1 Project Overview",
+    "p1": "This project is Phase I of the No. 3 Water Treatment Plant in a city, with a design capacity of 150,000 m³ per day, using reservoir raw water as the water source.",
+    "p10": "When excavation reaches 300 mm above the design elevation, manual trimming of the base shall be used instead, and over-excavation is strictly prohibited.",
+    "p100": "Each main structure is equipped with a local control station, which shall be able to operate independently of the central control room.",
+    "p101": "The online instruments include turbidity meters, residual chlorine analyzers, pH meters, liquid level meters and flow meters.",
+    "p102": "Sampling pipelines for instruments shall be kept as short as possible and shall be provided with flushing connections.",
+    "p103": "The uninterruptible power supply of the control system shall be able to sustain operation for more than 30 minutes.",
+    "p104": "All alarm signals shall give audible and visual alarms in the central control room and be automatically recorded.",
+    "p105": "After installation, instruments shall be calibrated, and calibration records shall be submitted.",
+    "p106": "The control program shall be simulation-tested before being put into operation.",
+    "p107": "Chapter 10 Testing and Acceptance",
+    "p108": "After the construction of the water tank is completed, a water-filling test shall be carried out. During the test, the tank shall be filled with water in three stages, each stage raising the water level by one third of the designed water depth.",
+    "p109": "During the water-filling test, the seepage rate shall not exceed 2 L/(m²·d).",
+    "p11": "After excavation of the foundation pit is completed, the survey, design, and supervision units shall jointly inspect the subgrade (trench bottom).",
+    "p110": "Settlement observation shall be carried out simultaneously during the water-filling test, and the data of each observation point shall be recorded.",
+    "p111": "There shall be no leakage at construction joints or expansion joints.",
+    "p112": "The degree of compaction of the backfill shall be tested layer by layer, with no fewer than three test points for every 1000 m² of each layer.",
+    "p113": "The impermeability grade shall be determined by the test specimen testing results; if unqualified, core sampling and re-inspection shall be carried out.",
+    "p114": "The division of inspection lots is shown in the table above.",
+    "p115": "The turbidity of the finished water shall not exceed 0.5 NTU, and the residual chlorine shall not be less than 0.3 mg/L.",
+    "p116": "The procedure for the acceptance of the single unit project is as follows:",
+    "p117": "After self-inspection and confirmation of qualification, the contractor shall submit an acceptance application, and the owner shall organize the design, supervision and contractor units to conduct joint acceptance.",
+    "p118": "Problems found during acceptance shall be rectified within a specified time limit, and the work shall be resubmitted for inspection after rectification is completed.",
+    "p119": "Chapter 11 Commissioning and Handover",
+    "p12": "Where soft soil layers are encountered, they shall be excavated and replaced with graded sand and gravel, with a degree of compaction of not less than 0.97.",
+    "p120": "The integrated commissioning run of the entire plant shall last no less than 72 hours, during which all water quality indicators shall remain stable and compliant.",
+    "p121": "During commissioning, the contractor shall assign personnel to be on duty and assist operating staff in handling faults.",
+    "p122": "At handover, all completed project records shall be submitted, including settlement observation records and concealed work inspection records.",
+    "p123": "Safety facilities such as manholes, climbing ladders and guardrails shall be fully completed before handover.",
+    "p124": "Operating personnel shall complete training before handover and pass the assessment.",
+    "p125": "Quality defects occurring within the warranty period shall be repaired free of charge by the contractor.",
+    "p126": "The right of interpretation of this specification rests with the design unit.",
+    "p13": "No soil shall be stockpiled within 2 m of the perimeter of the foundation pit, and an intercepting ditch shall be provided at the crest of the slope.",
+    "p14": "Backfill around the structure shall be carried out only after the water-filling test of the tank body has been passed.",
+    "p15": "Backfill shall be compacted in layers, with a loose lift thickness of not more than 250 mm per layer, and a degree of compaction of not less than 0.94.",
+    "p16": "Settlement observation shall begin at the start of foundation construction and continue until one year after completion.",
+    "p17": "Each structure shall be provided with at least 4 settlement observation points, which shall be located at positions not easily damaged.",
+    "p18": "During winter construction, the base shall not be frozen; excavated foundation pits shall be covered and insulated promptly.",
+    "p19": "During rainy-season construction, drainage ditches and sumps shall be set up in the foundation pit, and accumulated water shall be pumped out promptly.",
+    "p2": "The main structures include the raw water intake pump house, distribution well, mechanical mixing tank, baffled flocculation horizontal sedimentation tank, V-type filter, clearwell, clear water pump house, chemical dosing room, and sludge and wastewater treatment system.",
+    "p20": "Chapter 3 Rebar Works",
+    "p21": "Rebar shall be HRB400 grade. A mill certificate shall be provided upon arrival on site, and samples shall be taken by batch for re-testing.",
+    "p22": "The rebar surface shall be clean, free of oil stains, granular rust and damage.",
+    "p23": "The concrete cover for rebar on the water-facing side of the tank wall shall be 50 mm, and 35 mm on the back-facing side.",
+    "p24": "Rebar mesh in the base slab shall be supported by rebar chairs, spaced not more than 1 m apart.",
+    "p25": "Load-bearing rebar with a diameter of 22 mm or above shall be connected by straight-thread sleeve couplers.",
+    "p26": "Other rebar may be connected by lap splicing with tie wire, with the lap length calculated in accordance with the code.",
+    "p27": "The number of splices within the same cross-section shall not exceed 50% of the total number of rebar.",
+    "p28": "The anchor bars of embedded parts shall not be welded to the load-bearing rebar.",
+    "p29": "After rebar installation is completed, concrete pouring may proceed only after it has passed concealed work inspection and acceptance by the supervising engineer.",
+    "p3": "The concrete of the clearwell and sedimentation tank bodies has an impermeability grade of P8, and the other underground structures have an impermeability grade of P6.",
+    "p30": "The ends of rebar tie wire shall be bent toward the inside of the member and shall not extend into the concrete cover.",
+    "p31": "Chapter 4 Concrete Works",
+    "p32": "Ready-mixed concrete shall be used, with a cement content of not less than 320 kg/m³ and a water-binder ratio of not more than 0.45.",
+    "p33": "One group of impermeability grade test specimens for the tank concrete shall be taken for every 500 m³, and not fewer than two groups shall be taken for each structure.",
+    "p34": "The placing temperature of concrete should not be higher than 30 ℃, nor lower than 5 ℃.",
+    "p35": "Wall concrete shall be placed continuously in layers, with each layer not more than 500 mm thick.",
+    "p36": "The horizontal construction joint between the base slab and the tank wall shall be set 300 mm above the top surface of the base slab.",
+    "p37": "Steel plate waterstops shall be installed at the construction joints, with a plate thickness of 3 mm and a width of 300 mm.",
+    "p38": "Before continuing placement, the surface of the construction joint shall be roughened to remove laitance and loose aggregate and be thoroughly wetted.",
+    "p39": "Embedded parts and embedded sleeves shall be installed firmly before pouring, and their positions shall be checked and confirmed correct.",
+    "p4": "The design ground elevation of the plant area is 46.50 m, and the ±0.000 of the structures corresponds to an absolute elevation of 46.80 m.",
+    "p40": "Concrete shall be vibrated thoroughly; under-vibration and over-vibration are not allowed, and the vibrator shall not touch embedded parts.",
+    "p41": "Concrete shall be covered immediately after final setting and kept moist by watering.",
+    "p42": "During winter construction, the curing period shall not be less than 21 days.",
+    "p43": "When stripping formwork, the concrete strength shall meet code requirements; load-bearing formwork may be removed only after the strength reaches 75% of the design value.",
+    "p44": "Honeycombing and pitting on the concrete surface shall be chiseled out to remove loose parts and then repaired with polymer mortar.",
+    "p45": "Tie bolts shall be fitted with water-stop plates, and after formwork removal the bolt holes shall be sealed with waterproof mortar.",
+    "p46": "Mass concrete shall be temperature-monitored, and the temperature difference between the interior and exterior shall not exceed 25 ℃.",
+    "p47": "Chapter 5 Waterproofing and Expansion Joints",
+    "p48": "Where the clearwell is longer than 30 m, one expansion joint shall be provided at the middle of the tank body, with a joint width of 30 mm.",
+    "p49": "At deformation joints, centre-buried rubber waterstops shall be installed, with the centre of the waterstop coinciding with the centre of the joint.",
+    "p5": "The groundwater level at the site is buried at approximately 2.5 m and is slightly corrosive to concrete.",
+    "p50": "Closed-cell polyethylene foam board shall be filled in the expansion joint, and polysulfide sealant shall be packed on the water-facing side.",
+    "p51": "Waterstop joints shall be connected by hot vulcanization; lap joints or adhesive bonding are not permitted.",
+    "p52": "The construction joints and expansion joints shall be checked one by one before the water-filling test, and records shall be kept.",
+    "p53": "Before backfilling the outer wall of the tank body, two coats of epoxy asphalt anti-corrosion coating shall be brushed on.",
+    "p54": "A 20 mm thick waterproof mortar layer shall be applied to the upper surface of the tank roof slab, and waterproofing membrane shall then be laid.",
+    "p55": "Wall-penetrating pipes shall be fitted with waterproof sleeves, and the gap between the sleeve and the pipe shall be filled with flexible material.",
+    "p56": "When the settlement difference on both sides of an expansion joint exceeds 10 mm, the cause shall be identified and corrective measures taken.",
+    "p57": "The roof slab around the manhole shall be provided with reinforcing rebar.",
+    "p58": "Chapter 6 Plant Area Pipelines",
+    "p59": "The raw water and clean water pipes in the plant area are ductile iron pipes with T-type rubber ring joints.",
+    "p6": "The existing off-site road must remain open to traffic during construction, and materials shall not be stockpiled on it.",
+    "p60": "The sludge discharge pipes are HDPE double-wall corrugated pipes with hot-melt welded connections.",
+    "p61": "The pipe foundation is a 150 mm thick sand cushion, and the bottom of the pipe shall be in close contact with the cushion.",
+    "p62": "Concrete thrust blocks shall be provided at pipe bends and tees.",
+    "p63": "After pipe installation is completed, a hydrostatic pressure test shall be carried out, with a test pressure of 1.5 times the working pressure.",
+    "p64": "Backfilling may proceed only after the pressure test is passed; the backfill within 500 mm above the pipe crown shall be compacted manually.",
+    "p65": "A manhole and climbing ladder shall be provided in the valve well, and the manhole cover shall be made of ductile iron.",
+    "p66": "Clean water pipelines shall be flushed and disinfected before being put into service, and water may be admitted only after the water quality test is qualified.",
+    "p67": "When connecting to existing pipelines, the water-supply suspension time shall be agreed in advance with the operating department.",
+    "p68": "Where pipelines cross roads, steel sleeves shall be added, and both ends of the sleeve shall be sealed with flexible material.",
+    "p69": "Storm sewers and sanitary sewers within the plant area shall be installed separately; cross-connection is strictly prohibited.",
+    "p7": "Matters not specified in this specification shall be implemented in accordance with current national standards and industry codes.",
+    "p70": "The alignment and burial depth of all pipelines shall be accurately marked on the as-built drawings.",
+    "p71": "Chapter 7 Equipment Installation",
+    "p72": "Four horizontal double-suction centrifugal pumps shall be installed in the water supply pump house, three in operation and one standby.",
+    "p73": "A hydraulically controlled check valve and a maintenance butterfly valve shall be installed on each of the outlet pipes.",
+    "p74": "Pump equipment may be installed only after the concrete strength of the pump foundation reaches 75% of the design value.",
+    "p75": "After the equipment is aligned, the anchor bolts shall be secondarily grouted using non-shrink grouting material.",
+    "p76": "The axis deviation of the unit shall not exceed 0.05 mm/m.",
+    "p77": "The radial and axial deviations of the coupling shall comply with the requirements of the equipment manual.",
+    "p78": "Metering pumps in the dosing room shall be installed on corrosion-resistant bases and provided with protective cofferdams.",
+    "p79": "The positions of the embedded parts of the equipment shall be confirmed by the equipment supplier during the civil construction stage.",
+    "p8": "Chapter 2 Earthwork and Foundation",
+    "p80": "The backwash blower of the filter shall be fitted with a sound-insulating enclosure, and the noise shall not exceed 85 dB(A).",
+    "p81": "All exposed rotating parts of rotating equipment shall be fitted with protective guards.",
+    "p82": "The no-load trial run of each piece of equipment shall last no less than 2 hours, and the bearing temperature rise shall not exceed 35 ℃.",
+    "p83": "After equipment installation is completed, the supplier shall submit installation records and commissioning reports.",
+    "p84": "Chapter 8 Electrical Works",
+    "p85": "A 10 kV substation is set up in the plant area, powered by two independent 10 kV power supplies.",
+    "p86": "Two 2000 kVA dry-type transformers are installed in the substation and operate separately under normal conditions.",
+    "p87": "The low-voltage distribution system adopts a single busbar sectionalized connection, with a bus tie switch equipped with an automatic transfer device.",
+    "p88": "The water supply pumps use 10 kV high-voltage motors equipped with soft starters.",
+    "p89": "Cables are laid along cable trenches and cable trays, with protective conduits installed at road crossings.",
+    "p9": "Dewatering shall be completed before excavation of the foundation pit, and the groundwater level shall be lowered to 0.5 m below the excavation surface.",
+    "p90": "A fire-resistant partition wall shall be installed in the cable trench every 50 m.",
+    "p91": "The metal enclosures of all electrical equipment shall be reliably grounded, with a grounding resistance not greater than 1 Ω.",
+    "p92": "The circuit breaker of the incoming panel shall be in the closed position during normal operation.",
+    "p93": "The two power supply circuits shall serve as backup for each other; when either circuit fails, the other shall be able to carry the Class I and Class II loads of the entire plant.",
+    "p94": "Where cable trays cross process pipelines, they shall be installed above the pipelines.",
+    "p95": "The embedded parts of the structure and the lightning protection down conductors shall be constructed synchronously during the civil works stage.",
+    "p96": "The protection rating of outdoor distribution boxes shall be no less than IP55.",
+    "p97": "Road lighting in the plant area adopts LED street lamps, which are switched on and off automatically by time control and photoelectric control.",
+    "p98": "Chapter 9 Automatic Control and Instrumentation",
+    "p99": "The whole plant is equipped with one central control room, adopting a distributed control system.",
+    "t0r0c0": "Inspection item",
+    "t0r0c1": "Inspection quantity",
+    "t0r0c2": "Inspection method",
+    "t0r1c0": "Concrete strength",
+    "t0r1c1": "One group per 100 m³",
+    "t0r1c2": "Test specimen testing",
+    "t0r2c0": "Impermeability performance",
+    "t0r2c1": "Same as above",
+    "t0r2c2": "Test specimen testing",
+    "t0r3c0": "Rebar concrete cover",
+    "t0r3c1": "Inspect 10 points per member",
+    "t0r3c2": "Concrete cover meter"
+   }
+  },
+  "zh-l1@fr": {
+   "api_call_count": 138,
+   "direction": "zh-fr",
+   "doc": "zh-l1",
+   "elapsed_sec": 71.3,
+   "ledger": {
+    "by_purpose": {
+     "full_review": 19,
+     "heading_review": 1,
+     "mixed": 1,
+     "profile": 1,
+     "review_quiz": 12,
+     "scene_note": 1,
+     "short_terms": 1,
+     "terms": 1,
+     "translate": 27
+    },
+    "cached_tokens": 63061,
+    "calls": 64,
+    "discarded": 0,
+    "gaps": {
+     "batches": 0,
+     "items": 0,
+     "truncated": 0
+    },
+    "input_tokens": 127445,
+    "output_tokens": 29882,
+    "partial": 0,
+    "reasons": {},
+    "seconds": 67.756,
+    "tokens_by_use": {
+     "full_review|claude-haiku-5-5": {
+      "cached": 16796,
+      "in": 40483,
+      "out": 11661
+     },
+     "heading_review|claude-haiku-5-5": {
+      "cached": 0,
+      "in": 880,
+      "out": 616
+     },
+     "mixed|claude-haiku-5-5": {
+      "cached": 0,
+      "in": 1760,
+      "out": 885
+     },
+     "profile|claude-haiku-5-5": {
+      "cached": 0,
+      "in": 4099,
+      "out": 1751
+     },
+     "review_quiz|claude-haiku-5-5": {
+      "cached": 10608,
+      "in": 13066,
+      "out": 2925
+     },
+     "scene_note|claude-haiku-5-5": {
+      "cached": 0,
+      "in": 367,
+      "out": 804
+     },
+     "short_terms|claude-haiku-5-5": {
+      "cached": 0,
+      "in": 1888,
+      "out": 84
+     },
+     "terms|claude-haiku-5-5": {
+      "cached": 657,
+      "in": 5649,
+      "out": 3007
+     },
+     "translate|claude-haiku-5-5": {
+      "cached": 35000,
+      "in": 59253,
+      "out": 8149
+     }
+    }
+   },
+   "needs_review": 6,
+   "ok": true,
+   "review_items": [
+    {
+     "location": "正文段落 13",
+     "problem": "关键信息需核对",
+     "snippet": "遇有软弱土层时，应挖除并换填级配砂石，压实系数不小于 0.97。"
+    },
+    {
+     "location": "正文段落 16",
+     "problem": "关键信息需核对",
+     "snippet": "回填土应分层夯实，每层虚铺厚度不大于……mm，压实系数不小于 0.94。"
+    },
+    {
+     "location": "正文段落 33",
+     "problem": "关键信息需核对",
+     "snippet": "混凝土采用商品混凝土，水泥用量不少于……/m³，水胶比不大于 0.45。"
+    },
+    {
+     "location": "输出正文段落 163",
+     "problem": "输出文档仍存在未译源文",
+     "snippet": "所有转动设备的外露转动部分应设防护罩。"
+    },
+    {
+     "location": "输出正文段落 165",
+     "problem": "输出文档仍存在未译源文",
+     "snippet": "设备单机试运转时间不少于 2 小时，轴承温升不得超过 35 ℃。"
+    },
+    {
+     "location": "输出正文段落 167",
+     "problem": "输出文档仍存在未译源文",
+     "snippet": "设备安装完成后，供应商应提交安装记录和调试报告。"
+    }
+   ],
+   "target": "fr",
+   "term_log": [
+    "\u001b[32m2026-12-23 10:19:30.067\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.runner_base\u001b[0m:\u001b[36m_log\u001b[0m:\u001b[36m193\u001b[0m - \u001b[1m[INFO] 统一用词：统一与复核模型为文中反复出现的 17 个词确定了统一译法，将随批附上\u001b[0m",
+    "\u001b[32m2026-12-23 10:19:50.018\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.runner_base\u001b[0m:\u001b[36m_log\u001b[0m:\u001b[36m193\u001b[0m - \u001b[1m[INFO] 正在进行全文审校：按段通读译文，检查指代、前后连贯和用词是否一致…\u001b[0m",
+    "\u001b[32m2026-12-23 10:20:00.902\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.full_review\u001b[0m:\u001b[36mrun_full_review\u001b[0m:\u001b[36m750\u001b[0m - \u001b[1m[全文审校] {'windows': 19, 'reviewed': 19, 'failed': 0, 'dropped': 0, 'split': 0, 'units': 127, 'skipped_long': 0, 'suggested': 5, 'adopted': 5, 'rejected': 0, 'stopped': False, 's",
+    "\u001b[32m2026-12-23 10:20:00.902\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.runner_base\u001b[0m:\u001b[36m_log\u001b[0m:\u001b[36m193\u001b[0m - \u001b[1m[OK] 全文审校完成：改了 5 处译文。\u001b[0m",
+    "\u001b[32m2026-12-23 10:20:05.526\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.runner_base\u001b[0m:\u001b[36m_log\u001b[0m:\u001b[36m193\u001b[0m - \u001b[1m[INFO] 记忆库：已自动保存 17 个统一用词的译法，并附上适用场景备注\u001b[0m",
+    "\u001b[32m2026-12-23 10:20:09.503\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.runner_base\u001b[0m:\u001b[36m_observe_for_ledger\u001b[0m:\u001b[36m189\u001b[0m - \u001b[1m[账本] 各阶段用时：读取文件 10.8 秒，翻译 56.8 秒，生成文件 0.2 秒；其中等模型 67.4 秒（统一用词 17.5、翻译 13.1、全文审校 10.9、文档说明 10.7、混合语言 5.7、标题审校 5.2、场景备注 3.8、审校小测验 3.6、短句用词统一 2.6）。\u001b[0m",
+    "[{\"task_id\":\"07c9a09027584de29633d1d8f5d44a3e\",\"surface\":\"word\",\"source_label\":\"zh-l1.docx\",\"state\":\"completed_with_issues\",\"terminal\":true,\"created_at\":1798021141.7466,\"updated_at\":1798021209.5148141,\"model_snapshot\":{\"translation\":{\"role\":\"translation\",\"label\":\"文本翻译模型\",\"capability\":\"text\",\"mode\":\""
+   ],
+   "units": {
+    "p0": "Chapitre 1 Présentation générale du projet",
+    "p1": "Le présent projet est la première phase de la troisième usine de traitement d'eau d'une ville, avec une capacité de conception de 150 000 m³ par jour, la ressource en eau étant l'eau brute d'un réservoir.",
+    "p10": "Lorsque l'excavation atteint une cote située à 300 mm au-dessus de la cote de projet, il faut passer à un dégagement manuel du fond ; tout surcreusement est strictement interdit.",
+    "p100": "Chaque ouvrage principal est équipé d'une station de contrôle local, capable de fonctionner de manière autonome en dehors de la salle de contrôle centrale.",
+    "p101": "Les instruments en ligne comprennent le turbidimètre, l'analyseur de chlore résiduel, le pH-mètre, les indicateurs de niveau et les débitmètres.",
+    "p102": "Les conduites de prélèvement des instruments doivent être aussi courtes que possible et équipées de raccords de rinçage.",
+    "p103": "L'alimentation sans interruption du système de contrôle doit pouvoir assurer un fonctionnement d'au moins 30 minutes.",
+    "p104": "Tous les signaux d'alarme doivent déclencher une alarme sonore et lumineuse dans la salle de contrôle centrale et être enregistrés automatiquement.",
+    "p105": "Après l'installation des instruments, un étalonnage doit être effectué et les relevés d'étalonnage doivent être remis.",
+    "p106": "Le programme de commande doit faire l'objet d'essais de simulation avant la mise en service.",
+    "p107": "Chapitre 10 Essais et réception",
+    "p108": "Après achèvement de la construction du bassin, un essai d'étanchéité à l'eau doit être réalisé. Le remplissage s'effectue en trois fois, chaque remplissage correspondant à un tiers de la hauteur d'eau de calcul.",
+    "p109": "Lors de l'essai d'étanchéité à l'eau, la quantité d'infiltration ne doit pas dépasser 2 L/(m²·d).",
+    "p11": "Une fois l'excavation de la fouille achevée, la reconnaissance du fond de fouille doit être effectuée conjointement avec les unités d'étude géotechnique, de conception et de contrôle.",
+    "p110": "Pendant l'essai d'étanchéité à l'eau, un suivi des tassements doit être effectué simultanément, et les données de chaque point d'observation doivent être enregistrées.",
+    "p111": "Aucune fuite ne doit être constatée au niveau des joints de reprise et des joints de dilatation.",
+    "p112": "Le coefficient de compactage du remblai doit être contrôlé couche par couche, avec au minimum trois points de contrôle par couche pour chaque 1000 m².",
+    "p113": "La classe de résistance à la pénétration de l'eau est déterminée d'après les résultats de l'essai sur éprouvettes ; en cas de non-conformité, un contrôle complémentaire par carottage doit être effectué.",
+    "p114": "La répartition des lots d'inspection est indiquée dans le tableau ci-dessus.",
+    "p115": "La turbidité de l'eau à la sortie de l'usine ne doit pas dépasser 0,5 NTU, et le chlore résiduel ne doit pas être inférieur à 0,3 mg/L.",
+    "p116": "La procédure de réception des travaux d'unité (ouvrage) est la suivante :",
+    "p117": "Après autocontrôle positif, l'entrepreneur soumet une demande de réception ; le maître d'ouvrage organise la réception conjointe avec le maître d'œuvre, le bureau de contrôle et l'entrepreneur.",
+    "p118": "Les problèmes relevés lors de la réception doivent être corrigés dans un délai imparti, puis une nouvelle demande de réception doit être soumise après achèvement des corrections.",
+    "p119": "Chapitre 11 Essais de fonctionnement et remise",
+    "p12": "En présence de couches de sol mou, il faut les extraire et les remplacer par du gravier et du sable à granulométrie étagée, avec un coefficient de compactage non inférieur à 0,97.",
+    "p120": "La durée de l'essai de fonctionnement en marche couplée de l'ensemble de l'usine ne doit pas être inférieure à 72 heures ; pendant ce temps, les différents indicateurs de qualité de l'eau doivent rester stablement conformes aux normes.",
+    "p121": "Pendant l'essai de fonctionnement, l'entrepreneur doit affecter du personnel de permanence pour coopérer avec le personnel d'exploitation dans le traitement des pannes.",
+    "p122": "Lors de la remise, il convient de présenter l'ensemble des documents de récolement, y compris les relevés de suivi des tassements et les procès-verbaux de réception des travaux masqués.",
+    "p123": "Les équipements de sécurité tels que les regards de visite, les échelles à crinoline et les garde-corps doivent être entièrement achevés avant la remise.",
+    "p124": "Le personnel d'exploitation doit achever la formation avant la remise et réussir l'évaluation.",
+    "p125": "Les problèmes de qualité apparaissant pendant la période de garantie sont réparés gratuitement par l'entrepreneur.",
+    "p126": "Le droit d'interprétation de la présente notice appartient au bureau d'études.",
+    "p13": "Aucun dépôt de terre n'est autorisé dans un rayon de 2 m autour de la fouille, et un fossé d'interception doit être aménagé en tête de talus.",
+    "p14": "Le remblai autour de l'ouvrage ne doit être mis en place qu'après réussite de l'essai d'étanchéité à l'eau du bassin.",
+    "p15": "Le remblai doit être mis en place par couches et compacté ; l'épaisseur de chaque couche non compactée ne doit pas dépasser 250 mm, avec un coefficient de compactage non inférieur à 0,94.",
+    "p16": "Le tassement doit être observé à partir du début des travaux de fondation et jusqu'à un an après l'achèvement des travaux.",
+    "p17": "Chaque ouvrage doit comporter au minimum 4 points d'observation du tassement, placés dans des endroits peu susceptibles d'être endommagés.",
+    "p18": "En période hivernale, le fond de fouille ne doit pas geler ; les fouilles déjà ouvertes doivent être recouvertes et protégées thermiquement sans délai.",
+    "p19": "En saison des pluies, il faut aménager dans la fouille des caniveaux de drainage et des puisards, et évacuer l'eau accumulée en temps utile.",
+    "p2": "Les principaux ouvrages comprennent la station de pompage de prise d'eau, le puits de répartition, le mélangeur mécanique, le bassin de floculation à chicanes et de décantation à écoulement horizontal, les filtres de type V, le réservoir d'eau traitée, la station de pompes de refoulement, le local de dosage de réactifs et le système de traitement des boues.",
+    "p20": "Chapitre 3 Travaux d'armature",
+    "p21": "Les armatures sont de nuance HRB400. À leur arrivée sur chantier, elles doivent être accompagnées du certificat de qualité délivré par l'usine et faire l'objet d'un contrôle par réessai par lot prélevé par échantillonnage.",
+    "p22": "La surface des armatures doit être propre ; elles ne doivent présenter ni huile ni graisse, ni corrosion pulvérulente, ni dommage.",
+    "p23": "L'enrobage en béton des armatures de la face de la paroi du bassin exposée à l'eau est de 50 mm, celui de la face arrière est de 35 mm.",
+    "p24": "Les nappes d'armatures du radier doivent être supportées par des chaises en armature, espacées d'au plus 1 m.",
+    "p25": "Les armatures porteuses de diamètre égal ou supérieur à 22 mm doivent être raccordées par manchons filetés à filetage droit.",
+    "p26": "Les autres armatures peuvent être raccordées par recouvrement ligaturé, la longueur de recouvrement étant calculée conformément à la norme.",
+    "p27": "Le nombre de raccords dans une même section ne doit pas dépasser 50 % du nombre total d'armatures.",
+    "p28": "Les barres d'ancrage des pièces noyées ne doivent pas être soudées aux armatures porteuses.",
+    "p29": "Une fois la mise en place des armatures achevée, le béton ne peut être coulé qu'après réception cachée satisfaisante par l'ingénieur de contrôle.",
+    "p3": "La classe de résistance à la pénétration de l'eau du béton des corps du réservoir d'eau traitée et du bassin de décantation est P8, celle des autres ouvrages souterrains étant P6.",
+    "p30": "Les extrémités du fil de ligature des armatures doivent être recourbées vers l'intérieur de l'élément et ne doivent pas pénétrer dans l'enrobage.",
+    "p31": "Chapitre 4 Travaux de béton",
+    "p32": "Le béton est du béton prêt à l'emploi ; le dosage en ciment n'est pas inférieur à 320 kg/m³ et le rapport eau/liant n'est pas supérieur à 0,45.",
+    "p33": "Les éprouvettes de béton pour la classe de résistance à la pénétration de l'eau des cuves sont prélevées à raison d'un groupe pour 500 m³, et chaque ouvrage comprend au minimum deux groupes.",
+    "p34": "La température du béton à la mise en place ne doit pas être supérieure à 30 °C et ne doit pas être inférieure à 5 °C.",
+    "p35": "Le béton des voiles de cuve doit être coulé en couches successives et continues, l'épaisseur de chaque couche ne dépassant pas 500 mm.",
+    "p36": "Le joint de reprise horizontal entre le radier et les voiles de cuve est situé à 300 mm au-dessus de la face supérieure du radier.",
+    "p37": "Une water-stop en tôle d'acier doit être installée au droit du joint de reprise, la tôle ayant une épaisseur de 3 mm et une largeur de 300 mm.",
+    "p38": "Avant la reprise de bétonnage, la surface du joint de reprise doit être piquetée, la laitance et les granulats mal fixés doivent être éliminés, puis la surface doit être abondamment humidifiée.",
+    "p39": "Les pièces noyées et les fourreaux noyés doivent être solidement installés avant le coulage, et leur position doit être vérifiée et confirmée exacte.",
+    "p4": "La cote du terrain de l'usine est de 46,50 m, et la cote absolue correspondant à ±0,000 de l'ouvrage est de 46,80 m.",
+    "p40": "Le béton doit être soigneusement vibré, sans omission ni sur-vibration ; l'aiguille vibrante ne doit pas toucher les pièces noyées.",
+    "p41": "Après la fin de prise du béton, celui-ci doit être immédiatement couvert et arrosé pour rester humide.",
+    "p42": "En période hivernale, la durée de cure ne doit pas être inférieure à 21 jours.",
+    "p43": "Au décoffrage, la résistance du béton doit satisfaire aux exigences de la norme ; les coffrages porteurs ne doivent être retirés qu'une fois la résistance atteinte à 75 % de la valeur de calcul.",
+    "p44": "Les nids d'abeilles et les surfaces poreuses apparaissant sur le béton doivent être réparés au mortier polymère après élimination des parties friables.",
+    "p45": "Les tirants traversants doivent être munis de rondelles d'étanchéité ; après décoffrage, les trous de tirants doivent être obturés au mortier étanche.",
+    "p46": "Le béton de masse doit faire l'objet d'un suivi de température, et l'écart de température entre l'intérieur et l'extérieur ne doit pas dépasser 25 ℃.",
+    "p47": "Chapitre 5 Étanchéité et joints de dilatation",
+    "p48": "Lorsque la longueur du réservoir d'eau traitée dépasse 30 m, un joint de dilatation doit être prévu au milieu du bassin, d'une largeur de 30 mm.",
+    "p49": "Aux joints de déformation, il convient de mettre en place un water-stop en caoutchouc noyé au centre, dont l'axe doit coïncider avec l'axe du joint.",
+    "p5": "La nappe phréatique du site se situe à environ 2,5 m de profondeur et présente une agressivité légère vis-à-vis du béton.",
+    "p50": "Le joint de dilatation est garni de panneaux de mousse de polyéthylène à cellules fermées, et un mastic d'étanchéité au polysulfure est appliqué à l'intérieur côté eau.",
+    "p51": "Les raccords du water-stop doivent être réalisés par vulcanisation à chaud ; le recouvrement ou le collage ne sont pas autorisés.",
+    "p52": "Les joints de reprise et les joints de dilatation doivent être inspectés un à un avant l'essai d'étanchéité à l'eau, et les contrôles doivent être consignés.",
+    "p53": "Avant le remblayage de la paroi extérieure du bassin, deux couches de peinture anticorrosion à base d'époxy-bitume doivent être appliquées.",
+    "p54": "Une couche de mortier d'étanchéité de 20 mm d'épaisseur est réalisée sur la face supérieure de la dalle de couverture du bassin, puis une membrane d'étanchéité en rouleaux est posée.",
+    "p55": "Les canalisations traversant les murs doivent être munies de fourreaux étanches, et l'espace entre le fourreau et la canalisation doit être rempli de matériau souple.",
+    "p56": "Lorsque la différence de tassement de part et d'autre du joint de dilatation dépasse 10 mm, il convient d'en rechercher la cause et de prendre des mesures correctives.",
+    "p57": "La dalle de couverture autour du regard de visite doit être renforcée par des armatures supplémentaires.",
+    "p58": "Chapitre 6 Canalisations de l'usine",
+    "p59": "Les conduites d'eau brute et d'eau claire de l'usine sont en fonte ductile, avec assemblage à joint en caoutchouc de type T.",
+    "p6": "Pendant les travaux, la circulation sur les routes existantes hors de l'usine doit être maintenue, et il est interdit d'y stocker des matériaux.",
+    "p60": "La conduite de boues est en tube HDPE à double paroi ondulée, assemblé par soudage thermique.",
+    "p61": "Le lit de pose de la canalisation est constitué d'une couche de sable de 150 mm d'épaisseur ; le fond du tuyau doit être en contact étroit avec la couche de pose.",
+    "p62": "Des massifs de butée en béton doivent être installés aux coudes et aux tés de la canalisation.",
+    "p63": "Après achèvement de la pose, la canalisation doit faire l'objet d'un essai de pression hydraulique, à une pression d'essai égale à 1,5 fois la pression de service.",
+    "p64": "Le remblai ne peut être effectué qu'après réussite de l'essai de pression ; dans la zone de 500 mm au-dessus de la génératrice supérieure du tuyau, le remblai doit être compacté manuellement.",
+    "p65": "Le regard de vanne doit être équipé d'un regard de visite et d'une échelle d'accès ; le couvercle du regard de visite est en fonte ductile.",
+    "p66": "Les canalisations d'eau claire doivent être rincées et désinfectées avant mise en service, et l'alimentation en eau ne peut être ouverte qu'après un contrôle de la qualité de l'eau jugé conforme.",
+    "p67": "Lors du raccordement aux canalisations existantes, il convient de convenir à l'avance avec le service d'exploitation de l'heure de coupure de l'eau.",
+    "p68": "Lorsque les canalisations traversent une chaussée, il faut ajouter un fourreau en acier, et les deux extrémités du fourreau doivent être obturées avec un matériau souple.",
+    "p69": "Les conduites d'eaux pluviales et d'eaux usées du site doivent être installées séparément ; tout raccordement mixte est strictement interdit.",
+    "p7": "Pour les points non prescrits dans la présente notice, il convient de se conformer aux normes nationales et aux règles professionnelles en vigueur.",
+    "p70": "Le tracé et la profondeur d'enfouissement de toutes les canalisations doivent être indiqués avec précision sur les plans de récolement.",
+    "p71": "Chapitre 7 Installation des équipements",
+    "p72": "La salle des pompes de refoulement est équipée de quatre pompes centrifuges horizontales à double aspiration, dont trois en service et une en secours.",
+    "p73": "La conduite de refoulement de chacune doit être équipée d'un clapet anti-retour à commande hydraulique et d'une vanne papillon de maintenance.",
+    "p74": "Les socles des pompes ne peuvent recevoir l'installation des équipements qu'une fois que la résistance du béton atteint 75 % de la valeur de conception.",
+    "p75": "Les boulons d'ancrage doivent faire l'objet d'un scellement secondaire après réglage des équipements, le mortier de scellement étant un mortier sans retrait.",
+    "p76": "L'écart d'alignement de l'axe du groupe ne doit pas être supérieur à 0.05 mm/m.",
+    "p77": "Les écarts radiaux et axiaux de l'accouplement doivent être conformes aux exigences de la notice de l'équipement.",
+    "p78": "Les pompes doseuses de la salle de dosage doivent être installées sur des socles résistant à la corrosion et être munies de digues de protection.",
+    "p79": "La position des pièces noyées des équipements doit être confirmée par le fournisseur des équipements pendant la phase de génie civil.",
+    "p8": "Chapitre 2 Terrassements et fondations",
+    "p80": "Les soufflantes de lavage à contre-courant des filtres doivent être munies de capots d'insonorisation, et le niveau sonore ne doit pas dépasser 85 dB(A).",
+    "p81": "The exposed rotating parts of all rotating equipment shall be fitted with protective guards.",
+    "p82": "The no-load trial operation of individual equipment shall last not less than 2 hours, and the bearing temperature rise shall not exceed 35 ℃.",
+    "p83": "After the equipment installation is completed, the supplier shall submit the installation records and the commissioning report.",
+    "p84": "Chapitre 8 : Génie électrique",
+    "p85": "Un poste de transformation 10 kV est installé dans la zone de l'usine, alimenté par deux sources d'alimentation 10 kV indépendantes.",
+    "p86": "Le poste comprend deux transformateurs secs de 2000 kVA, fonctionnant séparément en régime normal.",
+    "p87": "Le système de distribution basse tension adopte un raccordement à jeu de barres simple divisé en sections, avec dispositif de permutation automatique sur le disjoncteur de liaison.",
+    "p88": "Les pompes de refoulement sont équipées de moteurs haute tension 10 kV avec démarreurs progressifs.",
+    "p89": "Les câbles sont posés dans les caniveaux et sur les chemins de câbles, et passés sous gaine de protection aux traversées.",
+    "p9": "Le rabattement de la nappe doit être achevé avant l'ouverture de la fouille, le niveau de la nappe phréatique devant être abaissé à 0,5 m sous le fond de fouille.",
+    "p90": "Un mur coupe-feu est installé tous les 50 m dans le caniveau à câbles.",
+    "p91": "Les enveloppes métalliques de tous les équipements électriques doivent être reliées à la terre de manière fiable, avec une résistance de terre non supérieure à 1 Ω.",
+    "p92": "En régime normal, le disjoncteur de l'armoire d'arrivée est en position fermée.",
+    "p93": "Les deux alimentations électriques doivent être mutuellement secourues : en cas de défaillance d'un circuit, l'autre doit pouvoir assurer les charges de catégories I et II de l'ensemble de l'usine.",
+    "p94": "Lorsque les chemins de câbles croisent des canalisations de procédé, ils doivent être installés au-dessus de ces canalisations.",
+    "p95": "Les pièces noyées de l'ouvrage et les conducteurs de descente de la protection contre la foudre doivent être mis en œuvre simultanément pendant la phase de génie civil.",
+    "p96": "Le degré de protection des armoires de distribution extérieures n'est pas inférieur à IP55.",
+    "p97": "L'éclairage des voies de l'usine est assuré par des lampadaires LED, commandés automatiquement par minuterie et cellule photoélectrique.",
+    "p98": "Chapitre 9 Automatisation et instrumentation",
+    "p99": "Une salle de contrôle centrale est prévue sur l'ensemble du site, équipée d'un système de contrôle distribué.",
+    "t0r0c0": "Élément de contrôle",
+    "t0r0c1": "Quantité de contrôle",
+    "t0r0c2": "Méthode de contrôle",
+    "t0r1c0": "Résistance du béton",
+    "t0r1c1": "Un groupe par 100 m³.",
+    "t0r1c2": "Essai sur éprouvettes",
+    "t0r2c0": "Étanchéité du béton",
+    "t0r2c1": "Idem",
+    "t0r2c2": "Essai sur éprouvettes",
+    "t0r3c0": "Enrobage des armatures",
+    "t0r3c1": "Contrôle de 10 points par élément structurel",
+    "t0r3c2": "Appareil de mesure de l'enrobage"
+   }
+  }
+ },
+ "label": "probe-mid-2",
+ "model": "claude-haiku-5-5",
+ "schema": 1,
+ "switches": {},
+ "terms": {
+  "zh-c2-t01@en": {
+   "direction": "zh-en",
+   "doc": "zh-c2",
+   "half": "dev",
+   "occurrences": [
+    [
+     "p1",
+     [
+      "employer"
+     ]
+    ],
+    [
+     "p2",
+     [
+      "employer"
+     ]
+    ],
+    [
+     "p6",
+     [
+      "employer"
+     ]
+    ],
+    [
+     "p11",
+     [
+      "employer"
+     ]
+    ],
+    [
+     "p15",
+     [
+      "employer"
+     ]
+    ],
+    [
+     "p22",
+     [
+      "employer"
+     ]
+    ],
+    [
+     "t0r3c1",
+     [
+      "employer"
+     ]
+    ]
+   ],
+   "state": "consistent"
+  },
+  "zh-c2-t01@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-c2",
+   "half": "dev",
+   "occurrences": [
+    [
+     "p1",
+     [
+      "maitre d'ouvrage"
+     ]
+    ],
+    [
+     "p2",
+     [
+      "maitre d'ouvrage"
+     ]
+    ],
+    [
+     "p6",
+     [
+      "maitre d'ouvrage"
+     ]
+    ],
+    [
+     "p11",
+     [
+      "maitre d'ouvrage"
+     ]
+    ],
+    [
+     "p15",
+     [
+      "maitre d'ouvrage"
+     ]
+    ],
+    [
+     "p22",
+     [
+      "maitre d'ouvrage"
+     ]
+    ],
+    [
+     "t0r3c1",
+     [
+      "maitre d'ouvrage"
+     ]
+    ]
+   ],
+   "state": "consistent"
+  },
+  "zh-c2-t02@en": {
+   "direction": "zh-en",
+   "doc": "zh-c2",
+   "half": "holdout",
+   "occurrences": [
+    [
+     "p1",
+     [
+      "contractor"
+     ]
+    ],
+    [
+     "p3",
+     [
+      "contractor"
+     ]
+    ],
+    [
+     "p6",
+     [
+      "contractor"
+     ]
+    ],
+    [
+     "p11",
+     [
+      "contractor"
+     ]
+    ],
+    [
+     "p12",
+     [
+      "contractor"
+     ]
+    ],
+    [
+     "p16",
+     [
+      "contractor"
+     ]
+    ],
+    [
+     "p19",
+     [
+      "contractor"
+     ]
+    ],
+    [
+     "p22",
+     [
+      "contractor"
+     ]
+    ],
+    [
+     "t0r1c1",
+     [
+      "contractor"
+     ]
+    ]
+   ],
+   "state": "consistent"
+  },
+  "zh-c2-t02@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-c2",
+   "half": "holdout",
+   "occurrences": [
+    [
+     "p1",
+     [
+      "entrepreneur"
+     ]
+    ],
+    [
+     "p3",
+     [
+      "entrepreneur"
+     ]
+    ],
+    [
+     "p6",
+     [
+      "entrepreneur"
+     ]
+    ],
+    [
+     "p11",
+     [
+      "entrepreneur"
+     ]
+    ],
+    [
+     "p12",
+     [
+      "entrepreneur"
+     ]
+    ],
+    [
+     "p16",
+     [
+      "entrepreneur"
+     ]
+    ],
+    [
+     "p19",
+     [
+      "entrepreneur"
+     ]
+    ],
+    [
+     "p22",
+     [
+      "entrepreneur"
+     ]
+    ],
+    [
+     "t0r1c1",
+     [
+      "entrepreneur"
+     ]
+    ]
+   ],
+   "state": "consistent"
+  },
+  "zh-c2-t03@en": {
+   "direction": "zh-en",
+   "doc": "zh-c2",
+   "half": "dev",
+   "occurrences": [
+    [
+     "p2",
+     [
+      "engineer",
+      "supervisor"
+     ]
+    ],
+    [
+     "p3",
+     [
+      "engineer",
+      "supervisor"
+     ]
+    ],
+    [
+     "p15",
+     [
+      "engineer",
+      "supervisor"
+     ]
+    ],
+    [
+     "p16",
+     [
+      "engineer",
+      "supervisor"
+     ]
+    ],
+    [
+     "p20",
+     [
+      "engineer",
+      "supervisor"
+     ]
+    ],
+    [
+     "t0r2c1",
+     [
+      "engineer",
+      "supervisor"
+     ]
+    ]
+   ],
+   "state": "consistent"
+  },
+  "zh-c2-t03@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-c2",
+   "half": "dev",
+   "occurrences": [
+    [
+     "p2",
+     [
+      "ingenieur",
+      "superviseur"
+     ]
+    ],
+    [
+     "p3",
+     [
+      "ingenieur",
+      "superviseur"
+     ]
+    ],
+    [
+     "p15",
+     [
+      "ingenieur",
+      "superviseur"
+     ]
+    ],
+    [
+     "p16",
+     [
+      "ingenieur",
+      "superviseur"
+     ]
+    ],
+    [
+     "p20",
+     [
+      "ingenieur",
+      "superviseur"
+     ]
+    ],
+    [
+     "t0r2c1",
+     [
+      "ingenieur",
+      "superviseur"
+     ]
+    ]
+   ],
+   "state": "consistent"
+  },
+  "zh-c2-t04@en": {
+   "direction": "zh-en",
+   "doc": "zh-c2",
+   "half": "holdout",
+   "occurrences": [
+    [
+     "p3",
+     [
+      "contract price"
+     ]
+    ],
+    [
+     "p4",
+     [
+      "contract price"
+     ]
+    ],
+    [
+     "p5",
+     [
+      "contract price"
+     ]
+    ],
+    [
+     "p7",
+     [
+      "contract price"
+     ]
+    ],
+    [
+     "p12",
+     [
+      "contract price"
+     ]
+    ],
+    [
+     "p13",
+     [
+      "contract price"
+     ]
+    ],
+    [
+     "p17",
+     [
+      "contract price"
+     ]
+    ]
+   ],
+   "state": "consistent"
+  },
+  "zh-c2-t04@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-c2",
+   "half": "holdout",
+   "occurrences": [
+    [
+     "p3",
+     [
+      "prix du marche"
+     ]
+    ],
+    [
+     "p4",
+     [
+      "prix du marche"
+     ]
+    ],
+    [
+     "p5",
+     [
+      "prix du marche"
+     ]
+    ],
+    [
+     "p7",
+     [
+      "prix du marche"
+     ]
+    ],
+    [
+     "p12",
+     [
+      "prix du marche"
+     ]
+    ],
+    [
+     "p13",
+     [
+      "prix du marche"
+     ]
+    ],
+    [
+     "p17",
+     [
+      "prix du marche"
+     ]
+    ]
+   ],
+   "state": "consistent"
+  },
+  "zh-c2-t05@en": {
+   "direction": "zh-en",
+   "doc": "zh-c2",
+   "half": "dev",
+   "occurrences": [
+    [
+     "p8",
+     [
+      "defects liability"
+     ]
+    ],
+    [
+     "p21",
+     [
+      "defects liability"
+     ]
+    ],
+    [
+     "p22",
+     [
+      "defects liability"
+     ]
+    ],
+    [
+     "t0r3c2",
+     [
+      "defects liability"
+     ]
+    ]
+   ],
+   "state": "consistent"
+  },
+  "zh-c2-t05@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-c2",
+   "half": "dev",
+   "occurrences": [
+    [
+     "p8",
+     [
+      "responsabilite"
+     ]
+    ],
+    [
+     "p21",
+     [
+      "responsabilite"
+     ]
+    ],
+    [
+     "p22",
+     [
+      "responsabilite"
+     ]
+    ],
+    [
+     "t0r3c2",
+     [
+      "responsabilite"
+     ]
+    ]
+   ],
+   "state": "consistent"
+  },
+  "zh-c2-t06@en": {
+   "direction": "zh-en",
+   "doc": "zh-c2",
+   "half": "holdout",
+   "occurrences": [
+    [
+     "p5",
+     [
+      "variation"
+     ]
+    ],
+    [
+     "p14",
+     [
+      "variation"
+     ]
+    ],
+    [
+     "p15",
+     [
+      "variation"
+     ]
+    ],
+    [
+     "p16",
+     [
+      "variation"
+     ]
+    ],
+    [
+     "p17",
+     [
+      "variation"
+     ]
+    ],
+    [
+     "t0r1c2",
+     [
+      "variation"
+     ]
+    ]
+   ],
+   "state": "consistent"
+  },
+  "zh-c2-t06@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-c2",
+   "half": "holdout",
+   "occurrences": [
+    [
+     "p5",
+     [
+      "modification"
+     ]
+    ],
+    [
+     "p14",
+     [
+      "modification"
+     ]
+    ],
+    [
+     "p15",
+     [
+      "modification"
+     ]
+    ],
+    [
+     "p16",
+     [
+      "modification"
+     ]
+    ],
+    [
+     "p17",
+     [
+      "modification"
+     ]
+    ],
+    [
+     "t0r1c2",
+     [
+      "modification"
+     ]
+    ]
+   ],
+   "state": "consistent"
+  },
+  "zh-c2-t07@en": {
+   "direction": "zh-en",
+   "doc": "zh-c2",
+   "half": "dev",
+   "occurrences": [
+    [
+     "p8",
+     [
+      "quality guarantee"
+     ]
+    ],
+    [
+     "p22",
+     [
+      "retention"
+     ]
+    ],
+    [
+     "t0r3c0",
+     [
+      "retention"
+     ]
+    ]
+   ],
+   "state": "inconsistent"
+  },
+  "zh-c2-t07@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-c2",
+   "half": "dev",
+   "occurrences": [
+    [
+     "p8",
+     [
+      "garantie",
+      "retenue"
+     ]
+    ],
+    [
+     "p22",
+     [
+      "retenue"
+     ]
+    ],
+    [
+     "t0r3c0",
+     [
+      "retenue"
+     ]
+    ]
+   ],
+   "state": "consistent"
+  },
+  "zh-c2-t08@en": {
+   "direction": "zh-en",
+   "doc": "zh-c2",
+   "half": "holdout",
+   "occurrences": [
+    [
+     "p7",
+     [
+      "completion",
+      "completion acceptance"
+     ]
+    ],
+    [
+     "p18",
+     [
+      "completion",
+      "completion acceptance"
+     ]
+    ],
+    [
+     "p19",
+     [
+      "completion",
+      "completion acceptance"
+     ]
+    ],
+    [
+     "p20",
+     [
+      "completion",
+      "completion acceptance"
+     ]
+    ],
+    [
+     "p21",
+     [
+      "completion",
+      "completion acceptance"
+     ]
+    ],
+    [
+     "t0r2c0",
+     [
+      "completion",
+      "completion acceptance"
+     ]
+    ]
+   ],
+   "state": "consistent"
+  },
+  "zh-c2-t08@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-c2",
+   "half": "holdout",
+   "occurrences": [
+    [
+     "p7",
+     [
+      "reception"
+     ]
+    ],
+    [
+     "p18",
+     [
+      "reception"
+     ]
+    ],
+    [
+     "p19",
+     [
+      "reception"
+     ]
+    ],
+    [
+     "p20",
+     [
+      "reception"
+     ]
+    ],
+    [
+     "p21",
+     [
+      "reception"
+     ]
+    ],
+    [
+     "t0r2c0",
+     [
+      "reception"
+     ]
+    ]
+   ],
+   "state": "consistent"
+  },
+  "zh-c2-t09@en": {
+   "direction": "zh-en",
+   "doc": "zh-c2",
+   "half": "dev",
+   "occurrences": [
+    [
+     "p9",
+     [
+      "time for completion"
+     ]
+    ],
+    [
+     "p10",
+     [
+      "contract time"
+     ]
+    ],
+    [
+     "p11",
+     [
+      "time for completion"
+     ]
+    ],
+    [
+     "p12",
+     [
+      "time for completion"
+     ]
+    ]
+   ],
+   "state": "inconsistent"
+  },
+  "zh-c2-t09@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-c2",
+   "half": "dev",
+   "occurrences": [
+    [
+     "p9",
+     [
+      "delai"
+     ]
+    ],
+    [
+     "p10",
+     [
+      "duree"
+     ]
+    ],
+    [
+     "p11",
+     [
+      "delai"
+     ]
+    ],
+    [
+     "p12",
+     []
+    ]
+   ],
+   "state": "inconsistent"
+  },
+  "zh-c2-t10@en": {
+   "direction": "zh-en",
+   "doc": "zh-c2",
+   "half": "holdout",
+   "occurrences": [
+    [
+     "p12",
+     [
+      "damages",
+      "liquidated damages"
+     ]
+    ],
+    [
+     "p13",
+     [
+      "damages",
+      "liquidated damages"
+     ]
+    ]
+   ],
+   "state": "consistent"
+  },
+  "zh-c2-t10@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-c2",
+   "half": "holdout",
+   "occurrences": [
+    [
+     "p12",
+     [
+      "penalite"
+     ]
+    ],
+    [
+     "p13",
+     [
+      "penalite"
+     ]
+    ]
+   ],
+   "state": "consistent"
+  },
+  "zh-l1-t01@en": {
+   "direction": "zh-en",
+   "doc": "zh-l1",
+   "half": "dev",
+   "occurrences": [
+    [
+     "p47",
+     [
+      "expansion"
+     ]
+    ],
+    [
+     "p48",
+     [
+      "expansion"
+     ]
+    ],
+    [
+     "p50",
+     [
+      "expansion"
+     ]
+    ],
+    [
+     "p52",
+     [
+      "expansion"
+     ]
+    ],
+    [
+     "p56",
+     [
+      "expansion"
+     ]
+    ],
+    [
+     "p111",
+     [
+      "expansion"
+     ]
+    ]
+   ],
+   "state": "consistent"
+  },
+  "zh-l1-t01@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-l1",
+   "half": "dev",
+   "occurrences": [
+    [
+     "p47",
+     [
+      "dilatation"
+     ]
+    ],
+    [
+     "p48",
+     [
+      "dilatation"
+     ]
+    ],
+    [
+     "p50",
+     [
+      "dilatation"
+     ]
+    ],
+    [
+     "p52",
+     [
+      "dilatation"
+     ]
+    ],
+    [
+     "p56",
+     [
+      "dilatation"
+     ]
+    ],
+    [
+     "p111",
+     [
+      "dilatation"
+     ]
+    ]
+   ],
+   "state": "consistent"
+  },
+  "zh-l1-t02@en": {
+   "direction": "zh-en",
+   "doc": "zh-l1",
+   "half": "holdout",
+   "occurrences": [
+    [
+     "p28",
+     [
+      "embedded"
+     ]
+    ],
+    [
+     "p39",
+     [
+      "embedded"
+     ]
+    ],
+    [
+     "p40",
+     [
+      "embedded"
+     ]
+    ],
+    [
+     "p79",
+     [
+      "embedded"
+     ]
+    ],
+    [
+     "p95",
+     [
+      "embedded"
+     ]
+    ]
+   ],
+   "state": "consistent"
+  },
+  "zh-l1-t02@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-l1",
+   "half": "holdout",
+   "occurrences": [
+    [
+     "p28",
+     [
+      "pieces"
+     ]
+    ],
+    [
+     "p39",
+     [
+      "pieces"
+     ]
+    ],
+    [
+     "p40",
+     [
+      "pieces"
+     ]
+    ],
+    [
+     "p79",
+     [
+      "pieces"
+     ]
+    ],
+    [
+     "p95",
+     [
+      "pieces"
+     ]
+    ]
+   ],
+   "state": "consistent"
+  },
+  "zh-l1-t03@en": {
+   "direction": "zh-en",
+   "doc": "zh-l1",
+   "half": "dev",
+   "occurrences": [
+    [
+     "p14",
+     [
+      "backfill"
+     ]
+    ],
+    [
+     "p15",
+     [
+      "backfill"
+     ]
+    ],
+    [
+     "p64",
+     [
+      "backfill"
+     ]
+    ],
+    [
+     "p112",
+     [
+      "backfill"
+     ]
+    ]
+   ],
+   "state": "consistent"
+  },
+  "zh-l1-t03@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-l1",
+   "half": "dev",
+   "occurrences": [
+    [
+     "p14",
+     [
+      "remblai"
+     ]
+    ],
+    [
+     "p15",
+     [
+      "remblai"
+     ]
+    ],
+    [
+     "p64",
+     [
+      "remblai"
+     ]
+    ],
+    [
+     "p112",
+     [
+      "remblai"
+     ]
+    ]
+   ],
+   "state": "consistent"
+  },
+  "zh-l1-t04@en": {
+   "direction": "zh-en",
+   "doc": "zh-l1",
+   "half": "holdout",
+   "occurrences": [
+    [
+     "p36",
+     [
+      "construction"
+     ]
+    ],
+    [
+     "p37",
+     [
+      "construction"
+     ]
+    ],
+    [
+     "p38",
+     [
+      "construction"
+     ]
+    ],
+    [
+     "p52",
+     [
+      "construction"
+     ]
+    ],
+    [
+     "p111",
+     [
+      "construction"
+     ]
+    ]
+   ],
+   "state": "consistent"
+  },
+  "zh-l1-t04@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-l1",
+   "half": "holdout",
+   "occurrences": [
+    [
+     "p36",
+     [
+      "reprise"
+     ]
+    ],
+    [
+     "p37",
+     [
+      "reprise"
+     ]
+    ],
+    [
+     "p38",
+     [
+      "reprise"
+     ]
+    ],
+    [
+     "p52",
+     [
+      "reprise"
+     ]
+    ],
+    [
+     "p111",
+     [
+      "reprise"
+     ]
+    ]
+   ],
+   "state": "consistent"
+  },
+  "zh-l1-t05@en": {
+   "direction": "zh-en",
+   "doc": "zh-l1",
+   "half": "dev",
+   "occurrences": [
+    [
+     "p3",
+     [
+      "impermeability"
+     ]
+    ],
+    [
+     "p33",
+     [
+      "impermeability"
+     ]
+    ],
+    [
+     "p113",
+     [
+      "impermeability"
+     ]
+    ]
+   ],
+   "state": "consistent"
+  },
+  "zh-l1-t05@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-l1",
+   "half": "dev",
+   "occurrences": [
+    [
+     "p3",
+     [
+      "penetration"
+     ]
+    ],
+    [
+     "p33",
+     [
+      "penetration"
+     ]
+    ],
+    [
+     "p113",
+     [
+      "penetration"
+     ]
+    ]
+   ],
+   "state": "consistent"
+  },
+  "zh-l1-t06@en": {
+   "direction": "zh-en",
+   "doc": "zh-l1",
+   "half": "holdout",
+   "occurrences": [
+    [
+     "p57",
+     [
+      "manhole"
+     ]
+    ],
+    [
+     "p65",
+     [
+      "manhole"
+     ]
+    ],
+    [
+     "p123",
+     [
+      "manhole"
+     ]
+    ]
+   ],
+   "state": "consistent"
+  },
+  "zh-l1-t06@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-l1",
+   "half": "holdout",
+   "occurrences": [
+    [
+     "p57",
+     [
+      "regard"
+     ]
+    ],
+    [
+     "p65",
+     [
+      "regard"
+     ]
+    ],
+    [
+     "p123",
+     [
+      "regard"
+     ]
+    ]
+   ],
+   "state": "consistent"
+  },
+  "zh-l1-t07@en": {
+   "direction": "zh-en",
+   "doc": "zh-l1",
+   "half": "dev",
+   "occurrences": [
+    [
+     "p16",
+     [
+      "settlement"
+     ]
+    ],
+    [
+     "p17",
+     [
+      "settlement"
+     ]
+    ],
+    [
+     "p110",
+     [
+      "settlement"
+     ]
+    ],
+    [
+     "p122",
+     [
+      "settlement"
+     ]
+    ]
+   ],
+   "state": "consistent"
+  },
+  "zh-l1-t07@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-l1",
+   "half": "dev",
+   "occurrences": [
+    [
+     "p16",
+     []
+    ],
+    [
+     "p17",
+     [
+      "tassement"
+     ]
+    ],
+    [
+     "p110",
+     [
+      "tassement"
+     ]
+    ],
+    [
+     "p122",
+     [
+      "tassement"
+     ]
+    ]
+   ],
+   "state": "unclear"
+  }
+ },
+ "void": []
+}
