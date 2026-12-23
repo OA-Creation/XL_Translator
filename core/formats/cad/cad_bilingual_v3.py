@@ -88,6 +88,7 @@ from core.formats.cad.cad_geometry import (
     vertical_span,
     viewport_segments,
 )
+from core.formats.cad.cad_multiline_attribute import embedded_range
 from core.formats.cad.cad_spatial_index import (
     COARSE_QUERY_SLACK,
     QUERY_MAX_CELLS,
@@ -4755,6 +4756,8 @@ def _apply_v3_bilingual_writeback(
             continue
         if geom.height <= 1e-6:
             continue
+        if embedded_range(records, *head_ranges[hid]) is not None:
+            continue  # 多行块属性：这一级只改得了不显示的那份，走局部标注另加译文
         tier2_candidates.append((head_ranges[hid][0], hid, unit, tr_plain, ent, geom))
 
     tier2_candidates.sort(key=lambda item: item[0], reverse=True)
