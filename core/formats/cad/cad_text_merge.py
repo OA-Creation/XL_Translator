@@ -38,6 +38,7 @@ from core.formats.cad.cad_geometry import (
     local_anchor,
     text_box,
 )
+from core.formats.cad.cad_single_line import unescape_single_line
 from core.formats.cad.cad_spatial_index import SegmentBoxIndex, local_rect_world_aabb
 from core.formats.cad.cad_write_check import WriteCheck
 
@@ -827,8 +828,9 @@ def write_text_merges(
     entities = {id(records[entity.start]): entity for entity in collect_entities(records, plain_text)}
     writes: list[tuple[Any, int, str, MergeGroup]] = []
     for group in groups:
-        translation = str(translations.get(group.text) or "").strip()
-        if group.text in kept_texts or translation == group.text.strip():
+        # 单行文字照字面写：写回这一段用的转义先还原，再拆行。
+        translation = unescape_single_line(str(translations.get(group.text) or "").strip(), group.text)
+        if group.text in kept_texts or translation == unescape_single_line(group.text.strip(), group.text):
             result.kept += group.candidates
             continue
         if not translation:

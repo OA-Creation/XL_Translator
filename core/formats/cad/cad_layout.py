@@ -67,6 +67,7 @@ from core.formats.cad.cad_geometry import (
     write_mtext_size,
     write_size,
 )
+from core.formats.cad.cad_single_line import escape_single_line, literal, report_source
 from core.formats.cad.cad_source_shrink import choose_source_scales
 from core.drawing import (
     DEFAULT_FIT_SETTINGS as DEFAULT_FIT_SETTINGS,
@@ -363,7 +364,7 @@ def fit_added_lines(
     for source_no, scale in scales.items():
         source = plan.by_no[source_no]
         if scaled is not None:
-            scaled.append({"source": source.text, "scale": scale})
+            scaled.append({"source": report_source(source), "scale": scale})
         if mark_scaled is not None:
             marks[source_no] = json.dumps(_original_geometry(records, source.start, source.end), ensure_ascii=False)
     # 改字高可能多插一条记录，从后往前改，前面实体的位置不受影响。
@@ -574,7 +575,7 @@ class _AddedLinePlan:
                     new_height = next((height for height in tiers if height <= fit * source_height + 1e-9), tiers[-1])
                     fits = new_height <= fit * source_height + 1e-9
                 if not fits:
-                    unresolved.append({"source": source.text, "translation": line.text, "entity": added_no})
+                    unresolved.append({"source": report_source(source), "translation": line.text, "entity": added_no})
                 current_gap = source_box.bottom - line_box.top if below else line_box.bottom - source_box.top
                 # 放得下时，挤出来的空上下各留一半，不贴着任何一边。
                 gap = min(current_gap, max(min_gap, (available - new_height * reach) / 2)) if fits else min_gap
@@ -1093,7 +1094,7 @@ def sync_start_points(
     """
     fonts = read_style_fonts(records)
     changed = 0
-    for start, end, _type, fields in reversed(_single_line_fields(records)):
+    for start, end, etype, fields in reversed(_single_line_fields(records)):
         halign = parse_int(fields.get(72))
         if halign not in {1, 2, 4} or 11 not in fields:
             continue
@@ -1102,7 +1103,8 @@ def sync_start_points(
         if handle and before.get(handle) == now:
             continue
         height = parse_float(fields.get(40))
-        text = plain_text(str(fields.get(1, "")))
+        raw = str(fields.get(1, ""))
+        text = plain_text(raw) if etype != "TEXT" else literal(plain_text(escape_single_line(raw)))
         if height <= 0 or not text:
             continue
         width = estimate_text_width(

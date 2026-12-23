@@ -28,6 +28,7 @@ from core.busy_files import keep_broken
 from core.formats.cad.cad_parse_cache import hash_cad_file, resolve_parse_cache
 from core.formats.cad.cad_note_edits import NoteEdits
 from core.review_edit.store import EDITS_BROKEN
+from core.formats.cad.cad_single_line import single_line_literal
 from core.formats.cad.cad_translation import (
     CadPipelineError,
     CadPipelineOptions,
@@ -481,7 +482,10 @@ def _rewrite_one(
                 out[text] = (text, target)
         return out
 
-    with tempfile.TemporaryDirectory(prefix="xl-cad-rewrite-") as temporary:
+    with (
+        tempfile.TemporaryDirectory(prefix="xl-cad-rewrite-") as temporary,
+        single_line_literal(bool(manifest.get("single_line_literal"))),
+    ):
         staged = Path(temporary) / output.name
         result = CadTranslationPipeline(
             converter=converter,

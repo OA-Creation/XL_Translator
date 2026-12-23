@@ -12,6 +12,7 @@ import re
 from collections.abc import Callable, Iterable, Sequence
 
 from core.formats.cad.cad_control_codes import scan_field_end
+from core.formats.cad.cad_single_line import without_mark
 
 # 拼进去的一段字：（原文，应有的字）；不是译文的（双语里的原文）原文记 None。
 Part = tuple[str | None, str]
@@ -74,7 +75,7 @@ class WriteCheck:
     ) -> None:
         # 同一句会查几遍（排版前后、同样的字出现多次），算过的记着。
         # 先去掉「\\S」「\\P」：堆叠里的字照样显示，排版折行可能把换行插在字段中间，都不算少字。
-        self._shown = functools.cache(lambda text: content_key(plain_text(_SHOWN_RE.sub(r"\1 ", text))))
+        self._shown = functools.cache(lambda text: content_key(plain_text(_SHOWN_RE.sub(r"\1 ", without_mark(text)))))
         self._blame_all = blame_all
         self._lost: dict[str, None] = {}
         self.unsure: dict[str, None] = {}
