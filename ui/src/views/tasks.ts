@@ -807,6 +807,7 @@ const EXCEL_REVIEW_CATEGORY_LABELS: Record<string, string> = {
   term_not_applied: "未采用设定译法", // i18n-ignore 参与复核判断与合并，显示时 tx()
   key_info: "关键信息需核对", // i18n-ignore 参与复核判断与合并，显示时 tx()
   formula_text_mismatch: "公式里的文字没有翻译", // i18n-ignore 参与复核判断与合并，显示时 tx()
+  formula_text_replaced: "公式里的文字已跟着译文换", // i18n-ignore 参与复核判断与合并，显示时 tx()
   post_write_untranslated: "输出表格里这一格仍是原文", // i18n-ignore 参与复核判断与合并，显示时 tx()
 };
 

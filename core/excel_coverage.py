@@ -21,6 +21,7 @@ from core.translation_coverage import (
     looks_like_target_text,
     split_existing_bilingual_text,
 )
+from core.xlsx_formula_text import without_texts
 
 
 @dataclass
@@ -107,7 +108,10 @@ def build_excel_coverage_plan(
                 for cell in row:
                     if cell.value is not None and cell.data_type not in ("s", "inlineStr", "str"):
                         # 按参与计划的表序定位，允许上次翻译过表名、另存了原文副本。
-                        entry = (len(planned_sheet_names), cell.coordinate, cell.data_type, cell.value)
+                        value = cell.value
+                        if cell.data_type == "f" and isinstance(value, str):
+                            value = without_texts(value)
+                        entry = (len(planned_sheet_names), cell.coordinate, cell.data_type, value)
                         values.update(repr(entry).encode("utf-8"))
                     raw = _resolve_cell_text(
                         cell, values_by_coordinate, formula_display_value_backfill

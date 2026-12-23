@@ -2061,7 +2061,8 @@ def _process_sheet(
                     dirty = True
 
             if formula_text is not None:
-                formula_text.cell(entry.name, row_num, col_index, formula_el, current_text, final_text)
+                stored = bool(_cell_v_text(cell)) or cell.get("t") == "str"  # 有的软件写空的 <v/>，等于没算过
+                formula_text.cell(entry.name, row_num, col_index, formula_el, current_text, final_text, stored=stored)
 
             if final_text:
                 collected.append((col_index, final_text, _cell_style_index(cell)))
@@ -3074,7 +3075,7 @@ def _iter_sheet_roots(file_path: str | Path):
             yield entry.name, root
 
 
-_TEXT_FORMULA_RE = re.compile(rb'<(?:\w+:)?f(?:\s[^>]*)?>[^<]*(?:"|&quot;|&#34;|&#x22;)')
+_TEXT_FORMULA_RE = re.compile(rb'<(?:\w+:)?(?:f|formula[12]?)(?:\s[^>]*)?>[^<]*(?:"|&quot;|&#34;|&#x22;)')
 
 
 def _formula_text_check(
@@ -3087,12 +3088,15 @@ def _formula_text_check(
     # 上次的成品里母表可能已改成译名，「报价单_原文」要拿原文件的分表名才认得出是副本。
     parents = set(names)
     originals: SheetTexts | None = {}
+    formulas: SheetTexts | None = None
     if original_path:
         try:
             sheets = _original_texts(original_path)
             parents.update(sheets)
             # 先按名字对应；改过名的按顺序对应（「_原文」分表都加在最后）
             originals = {**dict(zip(names, sheets.values(), strict=False)), **sheets}
+            sheets = {} if original_path.suffix.lower() == ".xls" else _original_texts(original_path, formulas=True)
+            formulas = {**dict(zip(names, sheets.values(), strict=False)), **sheets}
         except Exception as exc:  # noqa: BLE001 - 只用来多列几条复核，读不了不能连累写入
             logger.warning(f"续译时读不了原文件，公式里的文字核对不全：{exc!r}")
             originals = None
@@ -3101,11 +3105,66 @@ def _formula_text_check(
         for name in names
         if is_generated_original_sheet_title(name, parents) or (originals is None and ORIGINAL_SHEET_SUFFIX in name)
     }
-    return FormulaTextCheck(originals), copies
+    check = FormulaTextCheck(originals, formulas)
+    for name in names:
+        check.sheet(name, untouched=name in copies)
+    return check, copies
 
 
-def _original_texts(original_path: Path) -> SheetTexts:
-    """原文件里各格显示的文字，分表按文件里的顺序。"""
+def _rewrite_formulas(
+    package: _Package, check: FormulaTextCheck, checked: list[_SheetEntry], clones: list[_SheetEntry], workbook_root
+) -> tuple[list[dict[str, str]], bool]:
+    """公式里的文字跟着单元格的译文换。返回复核项，和有没有改公式。
+
+    ``clones``：新加的「_原文」分表。它们的格子没译，但公式可能数的是译过的别的分表。
+    """
+    for clone in clones:
+        check.sheet(clone.name, untouched=True)
+        for row_num, row in _iter_rows(_parse(package.read(clone.part) or b"")):
+            for _, col_index, cell in _iter_cells(row, row_num):
+                if (formula_el := _cell_formula(cell)) is not None and not _is_dispimg_formula(formula_el):
+                    check.formula(clone.name, row_num, col_index, formula_el)
+    for entry in checked:
+        if b"<conditionalFormatting" in (data := package.read(entry.part) or b"") or b"dataValidation" in data:
+            _collect_rules(check, entry.name, _parse(data))
+    items = check.findings()
+    for entry in [*checked, *clones]:
+        if not (edits := check.edits.get(entry.name)):
+            continue
+        root = _parse(package.read(entry.part) or b"")
+        for row_num, row in _iter_rows(root):
+            for _, col_index, cell in _iter_cells(row, row_num):
+                new = edits.get(f"{_column_letter(col_index)}{row_num}")
+                if new is not None and (formula_el := _cell_formula(cell)) is not None:
+                    formula_el.text = new
+        package.write(entry.part, _serialize(root))
+    if not check.edits:
+        return items, False
+    # 存着的结果是换之前算的；让 Excel 打开时全部重算一遍，不靠它。
+    calc = workbook_root.find(_m("calcPr"))
+    if calc is None:
+        calc = etree.Element(_m("calcPr"))
+        before = [
+            el for el in workbook_root
+            if _local(el) in {"bookViews", "sheets", "functionGroups", "externalReferences", "definedNames"}
+        ]  # fmt: skip
+        before[-1].addnext(calc)
+    calc.set("fullCalcOnLoad", "1")
+    return items, True
+
+
+def _collect_rules(check: FormulaTextCheck, sheet: str, root) -> None:
+    """条件格式和数据有效性（含下拉选项）里的公式。扩展写法里公式和范围是 ``xm:f``、``xm:sqref``。"""
+    for tag, where in (("conditionalFormatting", "条件格式"), ("dataValidation", "数据有效性")):
+        for block in root.iter(f"{{*}}{tag}"):
+            sqref = block.get("sqref") or next((el.text or "" for el in block.iter("{*}sqref")), "")
+            for el in block.iter("{*}formula", "{*}formula1", "{*}formula2", "{*}f"):
+                if el.text and '"' in el.text:
+                    check.rule(sheet, re.split(r"[ :]", sqref.strip())[0], el.text, where)
+
+
+def _original_texts(original_path: Path, *, formulas: bool = False) -> SheetTexts:
+    """原文件里各格显示的文字（``formulas``：各格的公式），分表按文件里的顺序。"""
     if original_path.suffix.lower() == ".xls":
         # 直接读 .xls：转换件在换成上次成品时已经删了，这里也只要文字。
         from core.xls_converter import read_xls_texts
@@ -3115,11 +3174,12 @@ def _original_texts(original_path: Path) -> SheetTexts:
 
     sheets: SheetTexts = {}
     with open(original_path, "rb") as handle:
-        book = load_workbook(handle, read_only=True, data_only=True)
+        book = load_workbook(handle, read_only=True, data_only=not formulas)
         for sheet in book.worksheets:
             sheet.reset_dimensions()  # 有的软件写的表格范围不对，按范围读会漏格
             cells = ((r, c, v) for r, row in enumerate(sheet.values, 1) for c, v in enumerate(row, 1))
-            sheets[sheet.title] = {(r, c): v for r, c, v in cells if v and isinstance(v, str)}
+            wanted = "=" if formulas else ""
+            sheets[sheet.title] = {(r, c): v for r, c, v in cells if v and isinstance(v, str) and v.startswith(wanted)}
     return sheets
 
 
@@ -3469,12 +3529,6 @@ def write_bilingual_workbook(
                     review_summary += "）"
                 log_callback(f"[INFO] 工作表已处理：{entry.name}{review_summary}")
 
-        if formula_text is not None and review_positions is not None:
-            mismatched = formula_text.findings()
-            review_positions.extend(mismatched)
-            if mismatched and log_callback:
-                log_callback(f"[WARN] 公式里的文字没有翻译，结果可能会变，已列入需复核 {len(mismatched)} 项")
-
         # 图表和 SmartArt 在单元格之后写：链接到格子的系列名、类别名照格子写完的文字写。
         if embedded_text is not None and getattr(embedded_text, "charts", False):
             from core.xlsx_charts import apply_chart_translations
@@ -3517,6 +3571,19 @@ def write_bilingual_workbook(
                     "（与译文分表是同一批图片，不计入汇总）"
                 )
             workbook_dirty = True
+
+        # 在克隆原文分表之后：那些分表里的公式也可能数译过的分表。
+        if formula_text is not None and review_positions is not None:
+            clones = _load_sheet_entries(package, workbook_root, workbook_part, workbook_rels_root)[len(entries) :]
+            checked = [entry for entry in entries if entry.name not in unchecked_sheets]
+            found, swapped_any = _rewrite_formulas(package, formula_text, checked, clones, workbook_root)
+            workbook_dirty = workbook_dirty or swapped_any
+            review_positions.extend(found)
+            if log_callback:
+                for sheet, cell, count, old, new in formula_text.swapped:
+                    log_callback(f"[INFO] {sheet}!{cell} 公式里的文字已跟着译文换（同样的公式共 {count} 格）：={old} → ={new}")
+                if doubtful := sum(item["severity"] == "needs_review" for item in found):
+                    log_callback(f"[WARN] 公式里的文字没有翻译，结果可能会变，已列入需复核 {doubtful} 项")
 
         if removed_formula and _drop_calc_chain(
             package, content_types, workbook_part, workbook_rels_root

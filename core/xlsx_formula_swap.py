@@ -1,0 +1,330 @@
+"""公式里写死的文字跟着单元格的译文换：``COUNTIF(B:B,"合格")`` → ``COUNTIF(B:B,"Pass")``。
+
+只有换完以后结果一定不变才换，其余返回「没把握」，由 ``core.xlsx_formula_text`` 列入需复核：
+
+* 文字处在认得的比较位置（``_calls``、``_comparisons``），比较的是普通的格子引用；
+* 逐格核对比较范围：原来等于这段文字的格写完都等于新文字，原来不等于的写完也都不等于
+  （两个原文译成同一个词时会多数）；
+* 范围里没有还会重算出文字的公式。
+
+换成那一格写完以后的整格文字：双语时是「原文⏎译文」。分词用 openpyxl 的 Tokenizer。
+"""
+
+from __future__ import annotations
+
+import re
+import unicodedata
+from bisect import bisect_left
+from collections import defaultdict
+from collections.abc import Callable
+from typing import NamedTuple
+
+from openpyxl.formula import Tokenizer
+from openpyxl.utils.cell import column_index_from_string
+
+MAX_ROW, MAX_COL = 1_048_576, 16_384
+#: Excel 的上限：公式里一段文字 255 字，一条公式 8192 字。
+MAX_LITERAL_LEN, MAX_FORMULA_LEN = 255, 8192
+
+_REF_RE = re.compile(
+    r"(?:(?P<sheet>'(?:[^']|'')+'|[^'!:\[\]]+)!)?"
+    r"(\$?)([A-Za-z]{1,3})(\$?)(\d+)(?::(\$?)([A-Za-z]{1,3})(\$?)(\d+))?"
+)
+_COLUMNS_RE = re.compile(r"(?:(?P<sheet>'(?:[^']|'')+'|[^'!:\[\]]+)!)?(\$?)([A-Za-z]{1,3}):(\$?)([A-Za-z]{1,3})")
+_CRITERION_RE = re.compile(r"(<>|=)?(.*)", re.DOTALL)
+#: 条件和查找值里有特殊含义的写法：通配符、开头的比较符号。
+_SPECIAL_RE = re.compile(r"[*?~]|^\s*[<>=]")
+_NUMBER_CRITERION_RE = re.compile(r"[<>=]*\s*-?[\d.,]+%?")
+#: 单元格里 ``_x000a_`` 这样的转义和控制符，公式里的写法不一定一样。
+_ESCAPED_RE = re.compile(r"_x[0-9A-Fa-f]{4}_|[\x00-\x09\x0b-\x1f]")
+_LOGICAL = frozenset("true false vrai faux wahr falsch verdadero falso vero verdadeiro".split())
+#: 带数字时会被 Excel 当成日期、时间的词（各语言月份名的开头）。
+_DATE_WORD_RE = re.compile(
+    r"(?:jan|feb|fév|fev|mar|mär|apr|avr|abr|may|mai|mag|jun|jui|giu|jul|lug|aug|aoû|aou|ago|sep|set|oct|okt|ott|out|nov|"
+    r"dec|déc|dez|dic|ene|gen|янв|фев|мар|апр|мая|май|июн|июл|авг|сен|окт|ноя|дек|am$|pm$|e$|de$|[年月日时時分秒上下午]+$)"
+)
+#: 精确查找：（一共几个参数, 最后一个参数的写法, 只比范围的哪一边）。LibreOffice 把 FALSE 存成 ``FALSE()``。
+_EXACT = {"0", "FALSE", "FALSE("}
+_LOOKUPS = {"MATCH": (3, {"0"}, None), "VLOOKUP": (4, _EXACT, "column"), "HLOOKUP": (4, _EXACT, "row")}
+
+
+class Area(NamedTuple):
+    sheet: str
+    first_row: int
+    first_col: int
+    last_row: int
+    last_col: int
+
+
+class _Use(NamedTuple):
+    """一段文字和哪个范围比。``edge``：只比范围的第一列（column）或第一行（row）。"""
+
+    reference: str
+    edge: str | None
+    criterion: bool
+
+
+def tokens_of(formula: str) -> list | None:
+    try:
+        return Tokenizer("=" + formula).items
+    except Exception:  # noqa: BLE001 - 分词器认不出的公式一律当没把握，不能让写入失败
+        return None
+
+
+def is_text(token) -> bool:
+    return token.type == "OPERAND" and token.subtype == "TEXT"
+
+
+def text_of(token) -> str:
+    return token.value[1:-1].replace('""', '"')
+
+
+def _is_range(token) -> bool:
+    return token.type == "OPERAND" and token.subtype == "RANGE"
+
+
+def _exact(text: str) -> str:
+    """Excel 判断相等的口径：不分大小写，空格、全角半角都算不同。"""
+    return text.lower()
+
+
+def _loose(text: str) -> str:
+    return "".join(unicodedata.normalize("NFKC", text).casefold().split())
+
+
+def _looks_like_value(text: str) -> bool:
+    """会不会被 Excel 当成数字、日期或逻辑值去比。宁可多认。"""
+    words = re.findall(r"[^\W\d_]+", text.casefold())
+    if not any(char.isdigit() for char in text):
+        return text.strip().casefold() in _LOGICAL or text.lstrip().startswith("#")
+    return all(_DATE_WORD_RE.match(word) for word in words)
+
+
+class _Rows:
+    """按分表、列记下的行号，查「这个范围里有没有」。"""
+
+    def __init__(self) -> None:
+        self._columns: dict[int, list[tuple[int, str]]] = defaultdict(list)
+        self._sorted = True
+
+    def add(self, row: int, col: int, text: str = "") -> None:
+        self._columns[col].append((row, text))
+        self._sorted = False
+
+    def first_in(self, area: Area) -> str | None:
+        if not self._sorted:
+            for rows in self._columns.values():
+                rows.sort()
+            self._sorted = True
+        for col, rows in self._columns.items():
+            if area.first_col <= col <= area.last_col:
+                index = bisect_left(rows, (area.first_row, ""))
+                if index < len(rows) and rows[index][0] <= area.last_row:
+                    return rows[index][1]
+        return None
+
+
+class SwapPlanner:
+    def __init__(self) -> None:
+        #: 内容和原文件一样的分表（「_原文」分表）：和它们比的文字不用换。
+        self.untouched: set[str] = set()
+        self._sheets: dict[str, str] = {}
+        #: （分表, 宽松写法）→ 写入前、写入后是这段文字的格：(行, 列, 写入前, 写入后)
+        self._before: dict[tuple[str, str], list[tuple[int, int, str, str]]] = defaultdict(list)
+        self._after: dict[tuple[str, str], list[tuple[int, int, str, str]]] = defaultdict(list)
+        self._live: dict[str, _Rows] = defaultdict(_Rows)
+        self._hits: dict[tuple[str, str], _Rows] = {}
+        self._wrong: dict[tuple[str, str, str], _Rows] = {}
+
+    def sheet(self, name: str, *, untouched: bool = False) -> None:
+        self._sheets[name.casefold()] = name
+        if untouched:
+            self.untouched.add(name)
+
+    def text_cell(self, sheet: str, row: int, col: int, before: str, after: str) -> None:
+        cell = (row, col, before, after)
+        self._before[sheet, _loose(before)].append(cell)
+        self._after[sheet, _loose(after)].append(cell)
+
+    def live_cell(self, sheet: str, row: int, col: int) -> None:
+        """留着的公式，显示的是文字（或没有存结果）：重算以后会变成什么看不出来。"""
+        self._live[sheet].add(row, col)
+
+    def replacements(
+        self, sheet: str, row: int, col: int, tokens: list, concerns: Callable[[str], bool], filled: Area | None
+    ) -> dict[int, tuple[str, str]] | None:
+        """要换的文字：记号序号 →（原来的文字, 新文字）；有一处没把握就是 ``None``。
+
+        ``concerns``：这段文字和某个译过的格子有没有关系，没关系的不看。
+        ``filled``：成片填充、共用这一条公式的区域。
+        """
+        calls = _calls(tokens)
+        if calls is None:
+            return None
+        uses = {**_comparisons(tokens), **calls}
+        result: dict[int, tuple[str, str]] = {}
+        for index, token in enumerate(tokens):
+            if not is_text(token):
+                continue
+            word = text_of(token)
+            use = uses.get(index)
+            area = self._area(use, sheet, row, col, filled) if use else None
+            if not concerns(word):
+                if use is None or self._unaffected(use, area, word):
+                    continue
+                return None
+            if use is None or area is None:
+                return None
+            operator, bare = "", word
+            if use.criterion and (match := _CRITERION_RE.fullmatch(word)):
+                operator, bare = match.group(1) or "", match.group(2)
+            new = self._new_text(area, bare)
+            if new is None:
+                return None
+            if new == bare:
+                continue
+            written = (operator + new).replace('"', '""')
+            if len(written.encode("utf-16-le")) // 2 > MAX_LITERAL_LEN or _ESCAPED_RE.search(bare + new):
+                return None
+            if use.criterion and any(_SPECIAL_RE.search(text) or _looks_like_value(text) for text in (bare, new)):
+                return None
+            result[index] = (word, operator + new)
+        return result
+
+    def _unaffected(self, use: _Use, area: Area | None, word: str) -> bool:
+        """同一条公式里不用换的条件：范围里的格译了以后，符合它的还是原来那些。"""
+        bare = word.removeprefix("<>") if use.criterion else word
+        if not bare.strip() or (use.criterion and _NUMBER_CRITERION_RE.fullmatch(bare)):
+            return True  # 译文不会是空的，也不会变成数字
+        if area is None or (use.criterion and _SPECIAL_RE.search(bare.removeprefix("="))):
+            return False
+        bare = bare.removeprefix("=") if use.criterion else bare
+        return self._wrong_of(area.sheet, bare, bare).first_in(area) is None
+
+    def _new_text(self, area: Area, word: str) -> str | None:
+        """范围里原来是 ``word`` 的格现在都是什么；有一格对不上就是 ``None``。"""
+        if area.sheet in self.untouched:
+            return word
+        hits = self._hits_of(area.sheet, word)
+        new = hits.first_in(area)
+        if new is None:
+            # 这一行暂时不是这段文字（整列填充的公式每行比自己那一格）：看同一列。
+            area = area._replace(first_row=1, last_row=MAX_ROW)
+            new = hits.first_in(area)
+        if new is None or self._live[area.sheet].first_in(area) is not None:
+            return None
+        if self._wrong_of(area.sheet, word, new).first_in(area) is not None:
+            return None
+        return word if _exact(new) == _exact(word) else new
+
+    def _hits_of(self, sheet: str, word: str) -> _Rows:
+        if (rows := self._hits.get((sheet, word))) is None:
+            rows = self._hits[sheet, word] = _Rows()
+            for row, col, before, after in self._before.get((sheet, _loose(word)), ()):
+                if _exact(before) == _exact(word):
+                    rows.add(row, col, after)
+        return rows
+
+    def _wrong_of(self, sheet: str, word: str, new: str) -> _Rows:
+        """写入前是 ``word``、写入后是 ``new``，这两件事没有同时成立的格（只差空格、全角半角的也算）。"""
+        if (rows := self._wrong.get((sheet, word, new))) is None:
+            rows = self._wrong[sheet, word, new] = _Rows()
+            for index, text in ((self._before, word), (self._after, new)):
+                for row, col, before, after in index.get((sheet, _loose(text)), ()):
+                    if _exact(before) != _exact(word) or _exact(after) != _exact(new):
+                        rows.add(row, col)
+        return rows
+
+    def _area(self, use: _Use, sheet: str, row: int, col: int, filled: Area | None) -> Area | None:
+        if match := _REF_RE.fullmatch(use.reference):
+            name, *parts = match.groups()
+            corners = [parts[:4], parts[4:] if parts[5] else parts[:4]]
+        elif match := _COLUMNS_RE.fullmatch(use.reference):
+            name, *parts = match.groups()
+            corners = [[parts[0], parts[1], "$", "1"], [parts[2], parts[3], "$", str(MAX_ROW)]]
+        else:
+            return None
+        if name:
+            name = name[1:-1].replace("''", "'") if name.startswith("'") else name
+            if (known := self._sheets.get(name.casefold())) is None:
+                return None
+            sheet = known
+        filled = filled or Area("", row, col, row, col)
+        rows: list[int] = []
+        cols: list[int] = []
+        for fixed_col, letters, fixed_row, digits in corners:
+            number, column = int(digits), column_index_from_string(letters)
+            rows += [number] if fixed_row else [number + filled.first_row - row, number + filled.last_row - row]
+            cols += [column] if fixed_col else [column + filled.first_col - col, column + filled.last_col - col]
+        area = Area(sheet, min(rows), min(cols), max(rows), max(cols))
+        if area.first_row < 1 or area.first_col < 1 or area.last_row > MAX_ROW or area.last_col > MAX_COL:
+            return None
+        if use.edge == "column":  # 首列随填充移动时，移到过的列都算
+            shift = 0 if corners[0][0] and corners[1][0] else filled.last_col - filled.first_col
+            return area._replace(last_col=min(column_index_from_string(c[1]) for c in corners) + shift)
+        if use.edge == "row":
+            shift = 0 if corners[0][2] and corners[1][2] else filled.last_row - filled.first_row
+            return area._replace(last_row=min(int(c[3]) for c in corners) + shift)
+        return area
+
+
+def _comparisons(tokens: list) -> dict[int, _Use]:
+    """``引用="文字"``、``"文字"<>引用``，两边没有别的运算。"""
+    solid = [index for index, token in enumerate(tokens) if token.type != "WHITE-SPACE"]
+    uses: dict[int, _Use] = {}
+    for at in range(len(solid) - 2):
+        left, middle, right = (tokens[index] for index in solid[at : at + 3])
+        if middle.type != "OPERATOR-INFIX" or middle.value not in ("=", "<>"):
+            continue
+        opened = at == 0 or tokens[solid[at - 1]].type == "SEP" or tokens[solid[at - 1]].subtype == "OPEN"
+        closed = at + 3 == len(solid) or tokens[solid[at + 3]].type == "SEP" or tokens[solid[at + 3]].subtype == "CLOSE"
+        if not (opened and closed):
+            continue
+        if _is_range(left) and is_text(right):
+            uses[solid[at + 2]] = _Use(left.value, None, False)
+        elif is_text(left) and _is_range(right):
+            uses[solid[at]] = _Use(right.value, None, False)
+    return uses
+
+
+def _calls(tokens: list) -> dict[int, _Use] | None:
+    """条件统计函数的条件、精确查找函数的查找值；括号对不上时是 ``None``。"""
+    uses: dict[int, _Use] = {}
+    stack: list[tuple[str, list[list[int]]]] = [("", [[]])]
+    for index, token in enumerate(tokens):
+        if token.type == "WHITE-SPACE":
+            continue
+        if token.subtype == "OPEN":
+            stack[-1][1][-1].append(index)
+            stack.append((token.value[:-1].upper().removeprefix("_XLFN.") if token.type == "FUNC" else "", [[]]))
+        elif token.subtype == "CLOSE":
+            if len(stack) == 1:
+                return None
+            name, arguments = stack.pop()
+            for range_at, text_at, edge in _pairs(name, arguments, tokens):
+                pair = (arguments[range_at], arguments[text_at])
+                if all(len(part) == 1 for part in pair) and _is_range(tokens[pair[0][0]]) and is_text(tokens[pair[1][0]]):
+                    uses[pair[1][0]] = _Use(tokens[pair[0][0]].value, edge, True)
+        elif token.type == "SEP":
+            stack[-1][1].append([])
+        else:
+            stack[-1][1][-1].append(index)
+    return uses if len(stack) == 1 else None
+
+
+def _pairs(name: str, arguments: list[list[int]], tokens: list) -> list[tuple[int, int, str | None]]:
+    """（范围是第几个参数, 文字是第几个参数, 只比哪一边）。"""
+    count = len(arguments)
+    if name in ("COUNTIF", "SUMIF", "AVERAGEIF"):
+        return [(0, 1, None)] if count >= 2 else []
+    if name in ("COUNTIFS", "SUMIFS", "AVERAGEIFS", "MAXIFS", "MINIFS"):
+        return [(at, at + 1, None) for at in range(0 if name == "COUNTIFS" else 1, count - 1, 2)]
+    if name in _LOOKUPS:
+        needed, exact, edge = _LOOKUPS[name]
+        last = arguments[-1]
+        if count == needed and len(last) == 1 and tokens[last[0]].value.upper() in exact:
+            return [(1, 0, edge)]
+    return []
+
+
+__all__ = ["MAX_FORMULA_LEN", "Area", "SwapPlanner", "is_text", "text_of", "tokens_of"]

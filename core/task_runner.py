@@ -138,7 +138,7 @@ from core.term_session import TaskTermSession
 from core import tm_manager
 from core import xlsx_charts
 from core.xlsx_embedded_text import KIND_SHAPE, EmbeddedTextOptions, collect_embedded_units
-from core.xlsx_formula_text import REVIEW_CATEGORY_FORMULA_TEXT
+from core.xlsx_formula_text import REVIEW_CATEGORY_FORMULA_SWAPPED, REVIEW_CATEGORY_FORMULA_TEXT
 from core.xlsx_patcher import is_generated_original_sheet_title
 from core.xlsx_rich_text import collect_marked_sources
 from core.word_inline_marks import InlineMarkEngine, place_marks, strip_marks
@@ -2925,7 +2925,9 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
                 "output":  str(out_path),
                 "output_path": str(out_path),
                 "status": "succeeded",
-                "review_count": len(file_review_positions),
+                "review_count": sum(
+                    item.get("category") != REVIEW_CATEGORY_FORMULA_SWAPPED for item in file_review_positions
+                ),
                 "review_items": file_review_positions,
                 "sheet_name_status": write_stats.get("sheet_name_status", "unchanged"),
                 "sheet_name_changes": dict(write_stats.get("sheet_name_changes") or {}),
@@ -4109,7 +4111,7 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
                 if not isinstance(item, dict):
                     continue
                 category = str(item.get("category") or "")
-                if category:
+                if category and category != REVIEW_CATEGORY_FORMULA_SWAPPED:  # 换好的公式只列出来，不算待办
                     review_counts[category] = review_counts.get(category, 0) + 1
                 review_items.append(
                     {
@@ -4124,7 +4126,7 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
                 )
         # 公式项不是单元格标记：只有它们时，没有记下位置的标记照样要计数。
         unlocated_count = 0
-        if all(item["category"] == REVIEW_CATEGORY_FORMULA_TEXT for item in review_items):
+        if all(item["category"] in (REVIEW_CATEGORY_FORMULA_TEXT, REVIEW_CATEGORY_FORMULA_SWAPPED) for item in review_items):
             for mark in review_marks.values():
                 review_counts[mark] = review_counts.get(mark, 0) + 1
             # 任务中心和命令行有清单时按行数：不在清单里的标记另给个数，让它们加上。
