@@ -33,6 +33,16 @@ def _source(path: Path, unit: str | None, rotation: int = 0, size: float = 14,
     return path
 
 
+def _refer(path: Path, unit: str | None) -> None:
+    """把 /UserUnit 写成引用；``unit`` 是 None 时引用的对象不存在。"""
+    with fitz.open(path) as doc:
+        number = doc.get_new_xref()
+        if unit is not None:
+            doc.update_object(number, unit)
+        doc.xref_set_key(doc.page_xref(0), "UserUnit", f"{number} 0 R")
+        doc.saveIncr()
+
+
 def _translate(source: Path, work: Path, **options):
     result = translate_page_inplace(
         source, 0, work, translate=lambda texts, _prompt, **_extra: {t: ZH[t] for t in texts},
@@ -70,9 +80,13 @@ def test_the_translation_sits_where_it_does_on_an_ordinary_page(tmp_path, unit, 
     assert float(_unit(scaled.output_pdf)) == float(unit)
 
 
-@pytest.mark.parametrize("unit", [None, "1", "/Bad", "0"])
-def test_pages_without_a_larger_unit_are_not_touched(tmp_path, unit):
-    path = _source(tmp_path / "page.pdf", unit)
+@pytest.mark.parametrize("unit", [
+    None, "1", "/Bad", "(2)", "[2]", "true", "null", "0", "-2", "-0.5", "0.00001", "75001", "99999999999999999999"])
+@pytest.mark.parametrize("by_reference", [False, True])
+def test_pages_without_a_larger_unit_are_not_touched(tmp_path, unit, by_reference):
+    path = _source(tmp_path / "page.pdf", None if by_reference else unit)
+    if by_reference:
+        _refer(path, unit)
     before = path.read_bytes()
     assert take_user_unit(path) == 1.0
     put_user_unit(path, 1.0)
@@ -81,11 +95,7 @@ def test_pages_without_a_larger_unit_are_not_touched(tmp_path, unit):
 
 def test_the_unit_can_be_a_reference(tmp_path):
     path = _source(tmp_path / "page.pdf", None)
-    with fitz.open(path) as doc:
-        number = doc.get_new_xref()
-        doc.update_object(number, "2.5")
-        doc.xref_set_key(doc.page_xref(0), "UserUnit", f"{number} 0 R")
-        doc.saveIncr()
+    _refer(path, "2.5")
     assert take_user_unit(path) == 2.5
     assert _unit(path) == "null"
 
