@@ -69,6 +69,20 @@ class TranslationResults(dict):
         self.drafts: dict[str, str] = dict(drafts or {})
 
 
+class LanguageAnswer(tuple):
+    """``(译文, 语种)``，另带这一条的规则复查结果，含义同 :class:`TranslationResults`；没有的是 None。
+
+    ``rejected`` 的译文位置是原文占位。标记跟着每一条走，续译记账那层合并结果时不会丢。
+    """
+
+    def __new__(cls, translation: str, source_lang: str, *, accepted=None, draft=None, rejected=None):
+        answer = super().__new__(cls, (translation, source_lang))
+        answer.accepted: str | None = accepted
+        answer.draft: str | None = draft
+        answer.rejected: str | None = rejected
+        return answer
+
+
 class TextTranslationService:
     """一个任务里文字翻译的共用部分：引擎、提示词、分批请求、记忆库。
 
@@ -313,6 +327,8 @@ class TextTranslationService:
     ) -> dict[str, tuple[str, str]]:
         """程序判断不了语种的文字：翻译的同时让模型回报原文语种，返回 ``{原文: (译文, 语种)}``。
 
+        「我的规则」的复查结果带在各条上（:class:`LanguageAnswer`）。
+
         接口放弃或停止时没发出去的条目按原文占位交回，那不是译文，也不是语种判断，不返回。
         """
         stats = engine_dispatcher.TranslationBatchRunStats()
@@ -336,7 +352,17 @@ class TextTranslationService:
         if fail_if_nothing_translated:
             raise_if_nothing_translated(texts, stats, should_stop=should_stop)
         failed = stats.untranslated_sources | stats.stopped_sources
-        return {text: (item.translation, item.source_lang) for text, item in results.items() if text not in failed}
+        return {
+            text: LanguageAnswer(
+                item.translation,
+                item.source_lang,
+                accepted=stats.review_accepted.get(text),
+                draft=stats.review_drafts.get(text),
+                rejected=stats.quality_reset_reasons.get(text),
+            )
+            for text, item in results.items()
+            if text not in failed
+        }
 
     def document_profile(
         self,
