@@ -1,0 +1,838 @@
+{
+ "cache": {
+  "fr-d1-pdf/s0!B3@zh#0cdc1b9fca494c82": {
+   "answers": [
+    "tie",
+    "tie"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "两译都准确，仅语序不同，路缘石为通用译法。",
+    "两种语序在中文工程文件中都常见，意思一致。"
+   ],
+   "winner": "tie"
+  },
+  "fr-d1-pdf/s0!C6@zh#19e6fa4063216200": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "reasons": [
+    "ens指整体总包，“整项”比“套”更贴合，“套”易被理解为成套设备。",
+    "「ens」作总价项计量单位，「整项」比「套」更符合工程量清单习惯。"
+   ],
+   "winner": "new"
+  },
+  "fr-d1-pdf/s1!A2@zh#6ae3bcbec20f4a20": {
+   "answers": [
+    "tie",
+    "new"
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "reasons": [
+    "承压板与承载板在不同规范中均有使用，无明显优劣。",
+    "「plaque」指平板载荷试验的载荷板，「承载板」是道路试验中的通用术语。"
+   ],
+   "winner": "tie"
+  },
+  "fr-d1-pdf/s1!A3@zh#e209f7c5de13e427": {
+   "answers": [
+    "old",
+    "old"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "列名为试验类别，“注水试验”完整；“注水”作试验名不够明确。",
+    "所在表为试验项目，「注水试验」准确；「注水」只是动作，缺少试验含义。"
+   ],
+   "winner": "old"
+  },
+  "fr-d1-pdf/s1!D4@zh#9ed1dad53ceb5235": {
+   "answers": [
+    "tie",
+    "new"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "两译文都准确传达了“不合格”和“需返工”，仅标点处理不同，质量相当。",
+    "意思相同，译文1用中文逗号，更符合中文表达习惯"
+   ],
+   "winner": "tie"
+  },
+  "zh-a2/p12@en#23f7a57b7a97df5d": {
+   "answers": [
+    "old",
+    "old"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "“核定”含核实与认定之意，译文1的 verification and approval 更贴切。",
+    "“核定”含审核认定之意，译文2的 approval 更准确完整"
+   ],
+   "winner": "old"
+  },
+  "zh-a2/p14@en#15b31055da085014": {
+   "answers": [
+    "new",
+    "tie"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "译文2句式更地道，marker tags shall be attached 符合合同用语习惯。",
+    "两译均忠实通顺，无漏译或错译"
+   ],
+   "winner": "tie"
+  },
+  "zh-a2/p14@fr#083d1319e5781a1c": {
+   "answers": [
+    "old",
+    "old"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "\"plaquettes de repérage\"是电缆标识的常用术语，更专业",
+    "电缆标识的专业术语用 repérage 更准确"
+   ],
+   "winner": "old"
+  },
+  "zh-a2/p16@en#c4df411f954c2364": {
+   "answers": [
+    "old",
+    "tie"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "“测试合格”用 qualified 更符合工程英语习惯，passed 略生硬。",
+    "合格与填写的译法各有可取，整体相当"
+   ],
+   "winner": "tie"
+  },
+  "zh-a2/p16@fr#98c378491b6fdcdb": {
+   "answers": [
+    "old",
+    "old"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "“travaux masqués”是隐蔽工程的规范术语，译文2用“dissimulés”不够专业",
+    "“masqués”是隐蔽工程的惯用说法，“dissimulés”不够规范"
+   ],
+   "winner": "old"
+  },
+  "zh-a2/p18@fr#aac5b5ddbfff8dad": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "“不宜”译为“devrait”更贴切，译文1的“doit...de préférence”语义别扭",
+    "“不宜”是软性建议，译文1准确；译文2“doit…de préférence”语义矛盾"
+   ],
+   "winner": "new"
+  },
+  "zh-a2/p21@fr#110dd5cf8594e840": {
+   "answers": [
+    "tie",
+    "tie"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "两者准确通顺，仅句式主语略有不同，无实质差异",
+    "两译文意思准确，句式通顺，差别很小"
+   ],
+   "winner": "tie"
+  },
+  "zh-a2/p23@fr#3c00bbba28083cb8": {
+   "answers": [
+    "tie",
+    "tie"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "“à compter de”与“comptée à partir de”均准确，差异很小",
+    "两种“自…起计算”的法语表达都准确自然"
+   ],
+   "winner": "tie"
+  },
+  "zh-a2/p25@en#6fde2d2ff7f97b84": {
+   "answers": [
+    "old",
+    "old"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "译文1明确指出 survival rate，指代清楚；译文2的 this 指代模糊。",
+    "译文2明确指出成活率未达标，译文1的 this 指代模糊"
+   ],
+   "winner": "old"
+  },
+  "zh-a2/p25@fr#1425f6bcc4a9f481": {
+   "answers": [
+    "tie",
+    "old"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "两种表达均准确自然，含义一致",
+    "“Si ce taux n'est pas atteint”比“en cas de non-atteinte”更自然，意思一致"
+   ],
+   "winner": "tie"
+  },
+  "zh-a2/p27@en#c407f3128f1be79a": {
+   "answers": [
+    "tie",
+    "tie"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "两译均准确通顺，any 与 all 在此无实质差别。",
+    "All 与 Any 均可，意思一致"
+   ],
+   "winner": "tie"
+  },
+  "zh-a2/p27@fr#9b997addedc17ea7": {
+   "answers": [
+    "tie",
+    "tie"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "两译均准确通顺，reglées与résolues都可用。",
+    "两译文均准确通顺，「résoudre」与「régler」用于此语境都自然。"
+   ],
+   "winner": "tie"
+  },
+  "zh-a2/p2@en#2cc61a1596d2a797": {
+   "answers": [
+    "old",
+    "old"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "“其”最近的指代是发包人，译文1用 Employer 更贴合原文，译文2 擅自改为 Engineer。",
+    "“其”指发包人，译文1误改为监理人，属错译。"
+   ],
+   "winner": "old"
+  },
+  "zh-a2/p2@fr#ebaf1d41f4d32d5d": {
+   "answers": [
+    "tie",
+    "old"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "两译均准确，表述各有小差异，质量相当",
+    "介词位置更符合法语习惯，语义同样准确"
+   ],
+   "winner": "tie"
+  },
+  "zh-a2/p4@en#8b7522d3457b4a2a": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "译文1 “Its” 指代不明，译文2 明确译出 Engineer，与原文“它”指监理人一致。",
+    "“它”指监理人，译文1明确指出，Its 指代不清。"
+   ],
+   "winner": "new"
+  },
+  "zh-a2/p6@fr#df49c527062a104d": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "\"Ce délai\"更贴合\"期限\"，\"période\"略偏离原意",
+    "“期限”对应 délai，译文2 的 période 不够准确"
+   ],
+   "winner": "new"
+  },
+  "zh-a2/p8@en#ae637f0ed3030bd6": {
+   "answers": [
+    "tie",
+    "tie"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "两者意思一致，措辞都通顺，无明显错误。",
+    "两译文意思准确，措辞差异不影响理解。"
+   ],
+   "winner": "tie"
+  },
+  "zh-a2/p8@fr#2561f6e00627ca91": {
+   "answers": [
+    "tie",
+    "old"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "\"recevoir l'accord\"与\"approuvées\"均可准确表达\"同意\"，质量相当",
+    "“经……同意”用 recevoir l'accord 更贴合原意"
+   ],
+   "winner": "tie"
+  },
+  "zh-a2/t0r1c2@en#7d64d8c6c8e3caed": {
+   "answers": [
+    "old",
+    "old"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "“measured by actual quantities”是计量领域的常见说法，译文2 单数形式不够地道。",
+    "“measured by actual quantities”是工程合同惯用说法。"
+   ],
+   "winner": "old"
+  },
+  "zh-a2/t0r1c2@fr#2dd1a55ba0e013ef": {
+   "answers": [
+    "old",
+    "tie"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "\"Mesurage au réel\"是法语工程计量的规范表达，译文2稍生硬",
+    "两种写法都能表意，各有小瑕疵"
+   ],
+   "winner": "tie"
+  },
+  "zh-a2/t0r2c1@en#cd92a94571a8014c": {
+   "answers": [
+    "tie",
+    "tie"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "两者都把“同左”译成纵向的同义表达，都有偏差；Ditto 偏口语，Same as above 略正式，难分高下。",
+    "Ditto 与 Same as above 都可用于表格，意思相同。"
+   ],
+   "winner": "tie"
+  }
+ },
+ "errors": 0,
+ "judge": "claude-haiku-5-5",
+ "new": "new-aa31d0f6-3",
+ "old": "new-aa31d0f6-2",
+ "verdicts": {
+  "fr-d1-pdf/s0!B3@zh": {
+   "answers": [
+    "tie",
+    "tie"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "两译都准确，仅语序不同，路缘石为通用译法。",
+    "两种语序在中文工程文件中都常见，意思一致。"
+   ],
+   "winner": "tie"
+  },
+  "fr-d1-pdf/s0!C2@zh": {
+   "answers": [
+    "same"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "fr-d1-pdf/s0!C3@zh": {
+   "answers": [
+    "same"
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "fr-d1-pdf/s0!C6@zh": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "reasons": [
+    "ens指整体总包，“整项”比“套”更贴合，“套”易被理解为成套设备。",
+    "「ens」作总价项计量单位，「整项」比「套」更符合工程量清单习惯。"
+   ],
+   "winner": "new"
+  },
+  "fr-d1-pdf/s0!F2@zh": {
+   "answers": [
+    "same"
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "fr-d1-pdf/s0!F3@zh": {
+   "answers": [
+    "same"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "fr-d1-pdf/s0!F4@zh": {
+   "answers": [
+    "same"
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "fr-d1-pdf/s0!F5@zh": {
+   "answers": [
+    "same"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "fr-d1-pdf/s0!F6@zh": {
+   "answers": [
+    "same"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "fr-d1-pdf/s1!A2@zh": {
+   "answers": [
+    "tie",
+    "new"
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "reasons": [
+    "承压板与承载板在不同规范中均有使用，无明显优劣。",
+    "「plaque」指平板载荷试验的载荷板，「承载板」是道路试验中的通用术语。"
+   ],
+   "winner": "tie"
+  },
+  "fr-d1-pdf/s1!A3@zh": {
+   "answers": [
+    "old",
+    "old"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "列名为试验类别，“注水试验”完整；“注水”作试验名不够明确。",
+    "所在表为试验项目，「注水试验」准确；「注水」只是动作，缺少试验含义。"
+   ],
+   "winner": "old"
+  },
+  "fr-d1-pdf/s1!A4@zh": {
+   "answers": [
+    "same"
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "fr-d1-pdf/s1!D4@zh": {
+   "answers": [
+    "tie",
+    "new"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "两译文都准确传达了“不合格”和“需返工”，仅标点处理不同，质量相当。",
+    "意思相同，译文1用中文逗号，更符合中文表达习惯"
+   ],
+   "winner": "tie"
+  },
+  "zh-a2/p12@en": {
+   "answers": [
+    "old",
+    "old"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "“核定”含核实与认定之意，译文1的 verification and approval 更贴切。",
+    "“核定”含审核认定之意，译文2的 approval 更准确完整"
+   ],
+   "winner": "old"
+  },
+  "zh-a2/p12@fr": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "zh-a2/p14@en": {
+   "answers": [
+    "new",
+    "tie"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "译文2句式更地道，marker tags shall be attached 符合合同用语习惯。",
+    "两译均忠实通顺，无漏译或错译"
+   ],
+   "winner": "tie"
+  },
+  "zh-a2/p14@fr": {
+   "answers": [
+    "old",
+    "old"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "\"plaquettes de repérage\"是电缆标识的常用术语，更专业",
+    "电缆标识的专业术语用 repérage 更准确"
+   ],
+   "winner": "old"
+  },
+  "zh-a2/p16@en": {
+   "answers": [
+    "old",
+    "tie"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "“测试合格”用 qualified 更符合工程英语习惯，passed 略生硬。",
+    "合格与填写的译法各有可取，整体相当"
+   ],
+   "winner": "tie"
+  },
+  "zh-a2/p16@fr": {
+   "answers": [
+    "old",
+    "old"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "“travaux masqués”是隐蔽工程的规范术语，译文2用“dissimulés”不够专业",
+    "“masqués”是隐蔽工程的惯用说法，“dissimulés”不够规范"
+   ],
+   "winner": "old"
+  },
+  "zh-a2/p18@en": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "zh-a2/p18@fr": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "“不宜”译为“devrait”更贴切，译文1的“doit...de préférence”语义别扭",
+    "“不宜”是软性建议，译文1准确；译文2“doit…de préférence”语义矛盾"
+   ],
+   "winner": "new"
+  },
+  "zh-a2/p21@en": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "zh-a2/p21@fr": {
+   "answers": [
+    "tie",
+    "tie"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "两者准确通顺，仅句式主语略有不同，无实质差异",
+    "两译文意思准确，句式通顺，差别很小"
+   ],
+   "winner": "tie"
+  },
+  "zh-a2/p23@en": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "zh-a2/p23@fr": {
+   "answers": [
+    "tie",
+    "tie"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "“à compter de”与“comptée à partir de”均准确，差异很小",
+    "两种“自…起计算”的法语表达都准确自然"
+   ],
+   "winner": "tie"
+  },
+  "zh-a2/p25@en": {
+   "answers": [
+    "old",
+    "old"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "译文1明确指出 survival rate，指代清楚；译文2的 this 指代模糊。",
+    "译文2明确指出成活率未达标，译文1的 this 指代模糊"
+   ],
+   "winner": "old"
+  },
+  "zh-a2/p25@fr": {
+   "answers": [
+    "tie",
+    "old"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "两种表达均准确自然，含义一致",
+    "“Si ce taux n'est pas atteint”比“en cas de non-atteinte”更自然，意思一致"
+   ],
+   "winner": "tie"
+  },
+  "zh-a2/p26@en": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "zh-a2/p26@fr": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "zh-a2/p27@en": {
+   "answers": [
+    "tie",
+    "tie"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "两译均准确通顺，any 与 all 在此无实质差别。",
+    "All 与 Any 均可，意思一致"
+   ],
+   "winner": "tie"
+  },
+  "zh-a2/p27@fr": {
+   "answers": [
+    "tie",
+    "tie"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "两译均准确通顺，reglées与résolues都可用。",
+    "两译文均准确通顺，「résoudre」与「régler」用于此语境都自然。"
+   ],
+   "winner": "tie"
+  },
+  "zh-a2/p2@en": {
+   "answers": [
+    "old",
+    "old"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "“其”最近的指代是发包人，译文1用 Employer 更贴合原文，译文2 擅自改为 Engineer。",
+    "“其”指发包人，译文1误改为监理人，属错译。"
+   ],
+   "winner": "old"
+  },
+  "zh-a2/p2@fr": {
+   "answers": [
+    "tie",
+    "old"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "两译均准确，表述各有小差异，质量相当",
+    "介词位置更符合法语习惯，语义同样准确"
+   ],
+   "winner": "tie"
+  },
+  "zh-a2/p4@en": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "译文1 “Its” 指代不明，译文2 明确译出 Engineer，与原文“它”指监理人一致。",
+    "“它”指监理人，译文1明确指出，Its 指代不清。"
+   ],
+   "winner": "new"
+  },
+  "zh-a2/p4@fr": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "zh-a2/p6@en": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "zh-a2/p6@fr": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "\"Ce délai\"更贴合\"期限\"，\"période\"略偏离原意",
+    "“期限”对应 délai，译文2 的 période 不够准确"
+   ],
+   "winner": "new"
+  },
+  "zh-a2/p8@en": {
+   "answers": [
+    "tie",
+    "tie"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "两者意思一致，措辞都通顺，无明显错误。",
+    "两译文意思准确，措辞差异不影响理解。"
+   ],
+   "winner": "tie"
+  },
+  "zh-a2/p8@fr": {
+   "answers": [
+    "tie",
+    "old"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "\"recevoir l'accord\"与\"approuvées\"均可准确表达\"同意\"，质量相当",
+    "“经……同意”用 recevoir l'accord 更贴合原意"
+   ],
+   "winner": "tie"
+  },
+  "zh-a2/p9@en": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "zh-a2/p9@fr": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "zh-a2/t0r1c2@en": {
+   "answers": [
+    "old",
+    "old"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "“measured by actual quantities”是计量领域的常见说法，译文2 单数形式不够地道。",
+    "“measured by actual quantities”是工程合同惯用说法。"
+   ],
+   "winner": "old"
+  },
+  "zh-a2/t0r1c2@fr": {
+   "answers": [
+    "old",
+    "tie"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "\"Mesurage au réel\"是法语工程计量的规范表达，译文2稍生硬",
+    "两种写法都能表意，各有小瑕疵"
+   ],
+   "winner": "tie"
+  },
+  "zh-a2/t0r2c1@en": {
+   "answers": [
+    "tie",
+    "tie"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "两者都把“同左”译成纵向的同义表达，都有偏差；Ditto 偏口语，Same as above 略正式，难分高下。",
+    "Ditto 与 Same as above 都可用于表格，意思相同。"
+   ],
+   "winner": "tie"
+  },
+  "zh-a2/t0r2c1@fr": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "winner": "tie"
+  }
+ }
+}
