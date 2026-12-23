@@ -25,6 +25,7 @@ from typing import Any
 from loguru import logger
 
 from core.formats.pdf import pdf_component
+from core.formats.pdf.pdf_navigation import Placement, carry
 from core.formats.pdf.pdf_annot_overlay import AnnotationGaps, AnnotationOverlays, visible_annotations
 
 # 文件名里的变体后缀，和「压缩」同一个位置：原文名_语言_双语.pdf
@@ -198,6 +199,8 @@ def build_side_by_side_pdf(
     block_doc: Any = None
     block_pages = 0
     page_count = 0
+    lefts: list[Placement] = []
+    rights: list[Placement] = []
 
     def flush_block() -> None:
         # 一块拼好后整块导入成品：导入一次只是挂上对象，几乎不花时间。
@@ -235,6 +238,10 @@ def build_side_by_side_pdf(
                 translated_size[0] * height / translated_size[1] if translated_size else reference[0]
             )
             page_width = left_width + GUTTER_PT + right_width
+            if source_size is not None and source_index is not None:
+                lefts.append(Placement(source_index, page_count, (0.0, 0.0, left_width / page_width, 1.0)))
+            if translated_size is not None and translated_index is not None:
+                rights.append(Placement(translated_index, page_count, (1 - right_width / page_width, 0.0, 1.0, 1.0)))
             if block_doc is None:
                 block_doc = pdfium.PdfDocument.new()
             out_page = block_doc.new_page(page_width, height)
@@ -288,6 +295,8 @@ def build_side_by_side_pdf(
         merge_identical_objects(temp_pdf)
     except Exception as exc:  # noqa: BLE001 - 合并只为省体积，失败不影响结果。
         logger.debug(f"[PDF 双语] 合并相同对象失败，保留未合并版：{exc!r}")
+    # 书签照译文 PDF 的；旧任务的译文里没有，照原文的
+    gaps.navigation_lost = not carry(temp_pdf, [(translated_pdf, rights), (source_pdf, lefts)])
     try:
         replace(temp_pdf, output_pdf)
     except BaseException:

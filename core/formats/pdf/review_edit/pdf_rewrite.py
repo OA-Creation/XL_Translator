@@ -38,6 +38,7 @@ from core.review_edit import history as review_history
 from core.review_edit import memory as review_memory
 from core.formats.pdf import pdf_reopen
 from core.formats.pdf.pdf_annot_overlay import AnnotationGaps
+from core.formats.pdf.pdf_navigation import FAILED_NOTE, Placement, carry
 from core.formats.pdf.pdf_layers import (
     OLD_LAYERS_WARNING,
     apply_states,
@@ -1059,6 +1060,10 @@ def _assemble_partial_pdf(
         warnings.append({"kind": "old_layers", "message": f"{existing_pdf.name}：{OLD_LAYERS_WARNING}"})
     if unsure and warnings is not None:
         warnings.append({"kind": "same_name_layers", "message": f"{existing_pdf.name}：{same_name_warning(unsure)}"})
+    # 逐页拷的这一份没有书签和页间的链接：照改之前的那份补上，用户自己加的也在里面
+    if (not carry(staged_pdf, [(private, [Placement(slot, slot) for slot in range(expected_page_count)])])
+            and warnings is not None):
+        warnings.append({"kind": "navigation", "message": f"{existing_pdf.name}：{FAILED_NOTE}"})
     try:
         private.unlink()
     except OSError as exc:  # the task's temporary folder is removed as a whole later
@@ -2205,7 +2210,7 @@ def _rewrite_locked(
             f"压缩版打不开，或者和高清版对不上，所以没有更新，里面还是旧译文，请用高清版：{plan.ledger_file.get('name')}"
             for plan in plans if plan.file_key in outdated)
         log_lines.extend(str(item["message"]) for item in warnings
-                         if item.get("kind") in ("old_layers", "same_name_layers"))
+                         if item.get("kind") in ("old_layers", "same_name_layers", "navigation"))
         log_lines.extend(bilingual_notes)
         if remembered:
             log_lines.append(

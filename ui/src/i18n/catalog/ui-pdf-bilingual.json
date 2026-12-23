@@ -54,5 +54,17 @@
   "- 双语对照版可能缺少表单里填的内容和批注：没装「PDF 处理组件」，或任务是旧版本翻的，这些不会放进来。原文里有的话，请查看原文件，或装好组件后重新翻译。": {
     "en": "- Bilingual PDF: form entries and comments may be missing. They are left out when the PDF processing component is not installed or the task was translated by an older version. If the source has any, check the original file, or install the component and translate again.",
     "fr": "- PDF bilingue : des champs remplis ou des commentaires peuvent manquer. Ils ne sont pas ajoutés si le composant de traitement PDF n'est pas installé ou si la tâche a été traduite par une ancienne version. Si le fichier d'origine en contient, consultez-le, ou installez le composant puis relancez la traduction."
+  },
+  "[{0}] 原文的书签和链接没能带过来（没装「PDF 处理组件」时带不了），译文内容不受影响。": {
+    "en": "[{0}] Bookmarks and links from the source could not be carried over (this needs the PDF processing component). The translation itself is not affected.",
+    "fr": "[{0}] Les signets et les liens du fichier d'origine n'ont pas pu être repris (le composant de traitement PDF est nécessaire). La traduction elle-même n'est pas concernée."
+  },
+  "[{0}] 双语对照版：原文的书签和链接没能带过来（没装「PDF 处理组件」时带不了），译文内容不受影响。": {
+    "en": "[{0}] Bilingual PDF: Bookmarks and links from the source could not be carried over (this needs the PDF processing component). The translation itself is not affected.",
+    "fr": "[{0}] PDF bilingue : Les signets et les liens du fichier d'origine n'ont pas pu être repris (le composant de traitement PDF est nécessaire). La traduction elle-même n'est pas concernée."
+  },
+  "- 双语对照版：原文的书签和链接没能带过来（没装「PDF 处理组件」时带不了），译文内容不受影响。": {
+    "en": "- Bilingual PDF: Bookmarks and links from the source could not be carried over (this needs the PDF processing component). The translation itself is not affected.",
+    "fr": "- PDF bilingue : Les signets et les liens du fichier d'origine n'ont pas pu être repris (le composant de traitement PDF est nécessaire). La traduction elle-même n'est pas concernée."
   }
 }

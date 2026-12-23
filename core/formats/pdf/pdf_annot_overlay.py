@@ -24,6 +24,8 @@ from typing import Any
 
 from loguru import logger
 
+from core.formats.pdf.pdf_navigation import FAILED_NOTE
+
 # PDF 的批注标志：隐藏（2）、屏幕上不显示（32）。看不见（1）只对不认识的种类有用。
 _UNKNOWN_UNSEEN, _UNSEEN_FLAGS = 1, 2 | 32
 
@@ -39,6 +41,7 @@ class AnnotationGaps:
     left_only: list[int] = field(default_factory=list)   # 只在左边原文上
     missing: list[int] = field(default_factory=list)     # 两边都没画出来
     withheld: bool = False                               # 没装组件或是旧任务，整份都没放
+    navigation_lost: bool = False                        # 书签和链接没能带过来
 
     def notes(self) -> list[str]:
         notes = ["双语对照版可能缺少表单里填的内容和批注：没装「PDF 处理组件」，或任务是旧版本翻的，这些不会放进来。"
@@ -49,6 +52,8 @@ class AnnotationGaps:
                          "右边译文上没有，请对照左边查看。")
         if missing:
             notes.append(f"双语对照版第 {missing} 页：有表单内容或批注没能画出来，请查看原文件。")
+        if self.navigation_lost:
+            notes.append(f"双语对照版：{FAILED_NOTE}")
         return notes
 
 
