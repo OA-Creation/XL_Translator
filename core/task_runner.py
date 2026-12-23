@@ -3689,36 +3689,37 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
             # 没问出结果的那批不上底色：接口抖一下就是整整一批落到 uncertain，
             # 全涂上底色，用户点开发现全是好好的译文——底色一失信，真正判出问题的
             # 那几格就跟着一起被跳过了。这一类只在报告里留一行。
-            issue = {
-                "file": file_name,
-                "sheet": str(unit.data.get("sheet") or ""),
-                "cell": str(unit.data.get("coordinate") or ""),
-                "location": unit.location,
-                "snippet": _build_excel_source_excerpt(unit.source_text),
-                "problem": (
-                    "同一单元格中的两行完全相同，疑似未翻译"
-                    if identical
-                    else "同一单元格中的译文与该单元格原文不对应"
-                    if judged
-                    else "无法判定同一单元格中的译文是否与该单元格原文对应"
-                ),
-                "status": (
-                    (
-                        "已按未翻译处理并补充译文；原有内容保持不变，但很可能不是该单元格的译文，"
-                        "请对照源文件人工核对并修改或删除。"
-                    )
-                    if judged
-                    else (
-                        "已按未翻译处理并补上译文，原有内容保持不变。"
+            quality_issues.append(
+                {
+                    "file": file_name,
+                    "sheet": str(unit.data.get("sheet") or ""),
+                    "cell": str(unit.data.get("coordinate") or ""),
+                    "location": unit.location,
+                    "snippet": _build_excel_source_excerpt(unit.source_text),
+                    "problem": (
+                        "同一单元格中的两行完全相同，疑似未翻译"
                         if identical
-                        else "未取得判定结果，已从严按未翻译处理并补上译文，原有内容保持不变。"
-                    )
-                ),
-                "severity": "needs_review" if judged else "resolved",
-            }
-            quality_issues.append(issue)
+                        else "同一单元格中的译文与该单元格原文不对应"
+                        if judged
+                        else "无法判定同一单元格中的译文是否与该单元格原文对应"
+                    ),
+                    "status": (
+                        (
+                            "已按未翻译处理并补充译文；原有内容保持不变，但很可能不是该单元格的译文，"
+                            "请对照源文件人工核对并修改或删除。"
+                        )
+                        if judged
+                        else (
+                            "已按未翻译处理并补上译文，原有内容保持不变。"
+                            if identical
+                            else "未取得判定结果，已从严按未翻译处理并补上译文，原有内容保持不变。"
+                        )
+                    ),
+                    "severity": "needs_review" if judged else "resolved",
+                }
+            )
             if resumed:
-                unit.data[ARBITRATION_ISSUE] = issue
+                unit.data[ARBITRATION_ISSUE] = quality_issues[-1]
 
     def _log_excel_coverage_plan(
         self, file_name: str, plan, *, resume_baseline: bool = False

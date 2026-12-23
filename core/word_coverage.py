@@ -21,6 +21,7 @@ from core.translation_coverage import (
     COVERAGE_COVERED,
     COVERAGE_IGNORED,
     COVERAGE_SOURCE_ONLY,
+    TRANSLATION_LABELS,
     CoverageUnit,
     clean_coverage_text,
     coverage_summary,
@@ -28,6 +29,7 @@ from core.translation_coverage import (
     join_lines,
     looks_like_source_text,
     looks_like_target_text,
+    non_empty_lines,
     residual_cjk_fragments,
     split_existing_bilingual_text,
 )
@@ -73,6 +75,7 @@ from core.word_document import (
     log_story_summary,
     _review_mark_highlight_values,
     _sanitize_filename_fragment,
+    existing_translation_labels,
     find_word_front_matter_boundary,
 )
 
@@ -731,6 +734,8 @@ def _classify_body_paragraphs(
                     location=f"body.paragraph[{next_index}]",
                     index=next_index,
                 )
+                if labels := existing_translation_labels([paragraph]):
+                    data[TRANSLATION_LABELS] = labels
                 units.append(
                     CoverageUnit(
                         source_text=text,
@@ -836,9 +841,24 @@ def _classify_table_cells(
                     ),
                 )
             if unit is not None:
+                if unit.status == COVERAGE_COVERED:
+                    if labels := existing_translation_labels(_cell_source_paragraphs(cell, unit.source_text)):
+                        data[TRANSLATION_LABELS] = labels
                 units.append(unit)
             cell_index += 1
     return units
+
+
+def _cell_source_paragraphs(cell, source_text: str) -> list:
+    """「原文在前、译文在后」的单元格里，前面属于原文的那几段。"""
+    remaining = len(non_empty_lines(source_text))
+    paragraphs: list = []
+    for paragraph in _cell_text_paragraphs(cell):
+        if remaining <= 0:
+            break
+        paragraphs.append(paragraph)
+        remaining -= len(non_empty_lines(paragraph.text))
+    return paragraphs
 
 
 def _is_translation_line(text: str, *, source_lang: str, target_lang: str) -> bool:

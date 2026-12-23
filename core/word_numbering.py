@@ -34,6 +34,7 @@ from docx.text.paragraph import Paragraph
 from loguru import logger
 
 from core.call_ledger import with_purpose
+from core.line_labels import with_line_labels
 from core.word_document import (
     _CHINESE_NUMBER_FORMATS,
     _LABEL_SEPARATORS,
@@ -85,6 +86,12 @@ class TranslationNumbering:
     ilvl: int
     label: str = ""
     level: NumberingLevelDefinition | None = None
+    # 续译底稿：自动编号的译文级别写成文字是什么号。只用来认单元格里已有的译文，写入时不用。
+    existing_label: str = ""
+
+    def text_label(self, label: str) -> str:
+        """编号连同后面的分隔符；没有编号就是空串。"""
+        return label + _LABEL_SEPARATORS.get(self.level.suffix if self.level else "tab", "\t") if label else ""
 
 
 @dataclass
@@ -859,15 +866,17 @@ def _context_from_existing_shadow(part) -> dict:
         counters[(num_id, ilvl)] += 1
         if ilvl % 2 == 1:
             continue
-        if ilvl < SOURCE_ILVL_FOR_TEXT_RANK:
-            context[paragraph._p] = TranslationNumbering(num_id, ilvl + 1)
-            continue
+        automatic = ilvl < SOURCE_ILVL_FOR_TEXT_RANK  # 译文用下一级自己的格式，号按原文级别数
+        written = definitions.get(ilvl + 1, definition) if automatic else definition
         label = _format_numbering_label(
             num_id=num_id,
             ilvl=ilvl,
             counters=counters,
-            level_definitions={(num_id, key): value for key, value in definitions.items()},
+            level_definitions={(num_id, key): value for key, value in {**definitions, ilvl: written}.items()},
         )
+        if automatic:
+            context[paragraph._p] = TranslationNumbering(num_id, ilvl + 1, "", written, existing_label=label)
+            continue
         context[paragraph._p] = TranslationNumbering(None, 0, label, definition)
     return context
 
@@ -885,24 +894,22 @@ def apply_translation_numbering(source: Paragraph, translation: Paragraph, text:
         return text
     if spec.level is not None:
         _materialize_numbering_indent(translation, spec.level)
-    separator = _LABEL_SEPARATORS.get(spec.level.suffix if spec.level else "tab", "\t")
-    return f"{spec.label}{separator}{text.lstrip()}"
+    return with_line_labels(text, [spec.text_label(spec.label)])
 
 
 def cell_translation_with_labels(paragraphs: list[Paragraph], text: str) -> str:
     """单元格里几段带编号时，整格译文是一段多行文字，没法逐行自动编号：
     行数对得上就在各行前写上按译文格式算好的号。"""
     specs = [translation_numbering_for(paragraph) for paragraph in paragraphs]
-    if not any(spec is not None and spec.label for spec in specs):
-        return text
-    lines = (text or "").split("\n")
-    if len(lines) != len(paragraphs):
-        return text
-    result = []
-    for line, spec in zip(lines, specs):
-        if spec is not None and spec.label and line.strip():
-            separator = _LABEL_SEPARATORS.get(spec.level.suffix if spec.level else "tab", "\t")
-            result.append(f"{spec.label}{separator}{line.lstrip()}")
-        else:
-            result.append(line)
-    return "\n".join(result)
+    return with_line_labels(text, [spec.text_label(spec.label) if spec else "" for spec in specs])
+
+
+def existing_translation_labels(paragraphs: list[Paragraph]) -> list[list[str]]:
+    """续译底稿里这几段原文的译文，写入时可能各带什么写成文字的编号（每种写法一份）；都没有就是空列表。
+
+    单元格里几段带编号时，第一次翻译每行都写号，续译时补写的只有第 5 级写号，两种都要认。"""
+    specs = [translation_numbering_for(paragraph) for paragraph in paragraphs]
+    ways = [[spec.text_label(spec.label) if spec else "" for spec in specs]]
+    if len(specs) > 1:
+        ways.append([spec.text_label(spec.label or spec.existing_label) if spec else "" for spec in specs])
+    return [labels for labels in ways if any(labels)]

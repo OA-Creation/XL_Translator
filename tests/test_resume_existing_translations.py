@@ -7,19 +7,16 @@
 from __future__ import annotations
 
 import json
-import tempfile
-import time
-from contextlib import ExitStack
+import tracemalloc
 from pathlib import Path
-from unittest.mock import patch
 
 from docx import Document
-from fastapi.testclient import TestClient
 from openpyxl import Workbook, load_workbook
 
-from core.api_config_check import ApiConfigCheckResult
-from tests.app_data_isolation import IsolatedAppDataTestCase
-from tests.output_mode_pins import save_task_folder_settings
+from core.coverage_arbitration import _is_already_there
+from core.translation_coverage import TRANSLATION_LABELS, CoverageUnit
+from tests.test_resume_ledger_office import OfficeTaskCase
+from tests.test_word_numbering import _numbered_doc, _set_num
 
 DRAWING, WELD, CURING = "施工前应核对图纸。", "所有焊缝必须检查。", "混凝土养护不少于七天。"
 TRANSLATIONS = {
@@ -27,6 +24,10 @@ TRANSLATIONS = {
     WELD: "All welds must be inspected.",
     CURING: "Concrete shall be cured for at least seven days.",
 }
+
+
+def _done(source: str) -> str:
+    return f"{source}\n{TRANSLATIONS[source]}"
 
 
 class FakeEngine:
@@ -52,46 +53,17 @@ class FakeEngine:
         return json.dumps({"results": [{"id": pair["id"], "verdict": self.verdict} for pair in pairs]})
 
 
-class _ResumeCase(IsolatedAppDataTestCase):
+class _ResumeCase(OfficeTaskCase):
     __test__ = False
-    surface = ""
-    suffix = ""
+    engine_class = FakeEngine
+    surface = suffix = ""
 
     def setUp(self) -> None:
         super().setUp()
-        self.engine = FakeEngine()
-        stack = ExitStack()
-        self.addCleanup(stack.close)
-        stack.enter_context(
-            patch("api.surfaces.base.check_translation_api_config", return_value=ApiConfigCheckResult(ok=True))
-        )
-        for target in (
-            "core.engine_dispatcher.build_role_engine",
-            "core.task_runner.build_role_engine",
-            "core.task_runner.build_engine",
-            "core.word_task_runner.build_engine",
-        ):
-            stack.enter_context(patch(target, return_value=self.engine))
-        from api.app import create_app
-
-        save_task_folder_settings()
-        self.client = stack.enter_context(TestClient(create_app()))
-        url = "http://127.0.0.1:9/v1"
-        role = {"mode": "cloud", "provider": "custom_openai", "model": "fake-model", "base_url": url}
-        self.assertLess(self.client.put("/api/models/roles/translation", json=role).status_code, 300)
-        key = {"api_key": "fake-key", "base_url": url}
-        self.assertLess(self.client.put("/api/keys/custom_openai", json=key).status_code, 300)
-        temporary = tempfile.TemporaryDirectory()
-        self.addCleanup(temporary.cleanup)
-        self.source = Path(temporary.name) / "src"
+        self.source = self.tmp / "src"
         self.source.mkdir()
 
-    # ── 各格式自己的读写：一处原文连同它的译文算一项 ──
-    def write(self, path: Path, items: list[str]) -> None:
-        raise NotImplementedError
-
-    def read(self, path: Path) -> list[str]:
-        raise NotImplementedError
+    # 各格式自己实现 write / read / marked：一处原文连同它的译文算一项，marked 数带复核标记的有几处。
 
     def raw(self, path: Path) -> str:
         """第一张表（正文）里的全部文字。"""
@@ -101,27 +73,15 @@ class _ResumeCase(IsolatedAppDataTestCase):
         cells = [row.cells[0].text for table in document.tables for row in table.rows]
         return "\n".join([paragraph.text for paragraph in document.paragraphs] + cells)
 
-    def marked(self, path: Path) -> int:
-        """有几处带复核标记。"""
-        raise NotImplementedError
-
-    def _run(self, **options) -> dict:
+    def _translate(self, **options) -> dict:
         from core.tm_manager import clear_entries
 
         clear_entries()
         self.engine.sent.clear()
         self.engine.reviewed = 0
-        body = {"surface": self.surface, "source_path": str(self.source), "target_lang": "en", "source_lang": "zh"}
-        response = self.client.post("/api/tasks", json={**body, **options})
-        self.assertLess(response.status_code, 300, response.text)
-        deadline = time.monotonic() + 90
-        while time.monotonic() < deadline:
-            status = self.client.get(f"/api/tasks/{response.json()['task_id']}").json()
-            if status.get("terminal"):
-                self.assertNotEqual(status["state"], "failed", status)
-                return status
-            time.sleep(0.05)
-        self.fail("task did not finish")
+        status = self._run(self.surface, self.source, **options)
+        self.assertNotEqual(status["state"], "failed", status)
+        return status
 
     def _output(self, status: dict) -> Path:
         files = sorted(Path(status["result"]["output_dir"]).rglob("*" + self.suffix))
@@ -131,9 +91,9 @@ class _ResumeCase(IsolatedAppDataTestCase):
     def _interrupted(self, sources: list[str], *, ledger: bool, left: list[str] | None = None) -> str:
         """翻完一份再改成「中途退出」，返回输出文件夹。``ledger=False`` 去掉续译记录；``left`` 换掉成品内容。"""
         self.write(self.source / ("a" + self.suffix), sources)
-        status = self._run()
+        status = self._translate()
         output = self._output(status)
-        self.assertEqual(self.read(output), [f"{text}\n{TRANSLATIONS[text]}" for text in sources])
+        self.assertEqual(self.read(output), [_done(text) for text in sources])
         if left is not None:
             self.write(output, left)
         self._interrupt(status["result"]["output_dir"], ledger=ledger)
@@ -152,7 +112,7 @@ class _ResumeCase(IsolatedAppDataTestCase):
             (run / LEDGER_NAME).unlink()
 
     def _resume(self, folder: str) -> dict:
-        return self._run(resume_output_dir=folder, untranslated_only=True)
+        return self._translate(resume_dir=folder)
 
     @staticmethod
     def _review_issues(status: dict) -> list[dict]:
@@ -162,37 +122,28 @@ class _ResumeCase(IsolatedAppDataTestCase):
 
 
 class _Cases:
-    def test_previous_finals_confirm_existing_translations(self) -> None:
-        folder = self._interrupted([DRAWING, WELD], ledger=True)
-        status = self._resume(folder)
-        self.assertEqual(self.read(self._output(status)), [f"{t}\n{TRANSLATIONS[t]}" for t in (DRAWING, WELD)])
-        self.assertEqual(self.engine.reviewed, 0)
-        self.assertEqual(self.engine.sent, [])
-
     def test_same_translation_is_not_written_twice(self) -> None:
-        folder = self._interrupted([DRAWING, WELD], ledger=False)
-        status = self._resume(folder)
-        self.assertGreater(self.engine.reviewed, 0)
-        self.assertCountEqual(self.engine.sent, [DRAWING, WELD])
-        self.assertEqual(self.read(self._output(status)), [f"{t}\n{TRANSLATIONS[t]}" for t in (DRAWING, WELD)])
-        self.assertEqual(self._review_issues(status), [])
+        for ledger in (True, False):
+            with self.subTest(ledger=ledger):
+                status = self._resume(self._interrupted([DRAWING, WELD], ledger=ledger))
+                self.assertEqual(self.engine.reviewed == 0, ledger)
+                self.assertCountEqual(self.engine.sent, [] if ledger else [DRAWING, WELD])
+                self.assertEqual(self.read(self._output(status)), [_done(DRAWING), _done(WELD)])
+                self.assertEqual(self._review_issues(status), [])
 
     def test_repeated_sentence_gets_a_translation_at_every_place(self) -> None:
-        done = f"{WELD}\n{TRANSLATIONS[WELD]}"
+        done = _done(WELD)
         for ledger in (True, False):
             with self.subTest(ledger=ledger):
                 folder = self._interrupted([WELD, CURING, WELD], ledger=ledger, left=[done, CURING, WELD])
-                status = self._resume(folder)
-                self.assertEqual(
-                    self.read(self._output(status)), [done, f"{CURING}\n{TRANSLATIONS[CURING]}", done]
-                )
+                self.assertEqual(self.read(self._output(self._resume(folder))), [done, _done(CURING), done])
 
     def test_different_translation_is_still_added(self) -> None:
         folder = self._interrupted([DRAWING, WELD], ledger=False)
         self.engine.table[WELD] = "Every weld shall be examined."
         status = self._resume(folder)
         drawing, weld = self.read(self._output(status))
-        self.assertEqual(drawing, f"{DRAWING}\n{TRANSLATIONS[DRAWING]}")
+        self.assertEqual(drawing, _done(DRAWING))
         self.assertCountEqual(weld.split("\n"), [WELD, TRANSLATIONS[WELD], "Every weld shall be examined."])
         self.assertEqual(len(self._review_issues(status)), 1)
 
@@ -229,16 +180,16 @@ class _Cases:
         folder = self._interrupted([DRAWING, WELD], ledger=False)
         self.engine.verdict = "not_equivalent"
         status = self._resume(folder)
-        self.assertEqual(self.read(self._output(status)), [f"{t}\n{TRANSLATIONS[t]}" for t in (DRAWING, WELD)])
+        self.assertEqual(self.read(self._output(status)), [_done(DRAWING), _done(WELD)])
         issues = self._review_issues(status)
         self.assertEqual(len(issues), 2)
         self.assertTrue(all("未重复写入" in issue["status"] for issue in issues), issues)
         self.assertEqual(self.marked(self._output(status)), 2)
 
     def test_without_resume_nothing_changes(self) -> None:
-        self.write(self.source / ("a" + self.suffix), [f"{WELD}\n{TRANSLATIONS[WELD]}"])
-        status = self._run(untranslated_only=True)
-        self.assertEqual(self.read(self._output(status)), [f"{WELD}\n{TRANSLATIONS[WELD]}\n{TRANSLATIONS[WELD]}"])
+        self.write(self.source / ("a" + self.suffix), [_done(WELD)])
+        status = self._translate(untranslated_only=True)
+        self.assertEqual(self.read(self._output(status)), [f"{_done(WELD)}\n{TRANSLATIONS[WELD]}"])
 
 
 class ExcelResumeTests(_Cases, _ResumeCase):
@@ -293,8 +244,7 @@ class WordTableResumeTests(_Cases, _ResumeCase):
         document = Document()
         table = document.add_table(rows=len(items), cols=1)
         for row, item in zip(table.rows, items):
-            first, *rest = item.split("\n")
-            row.cells[0].text = first
+            row.cells[0].text, *rest = item.split("\n")
             for line in rest:
                 row.cells[0].add_paragraph(line)
         document.save(path)
@@ -305,3 +255,51 @@ class WordTableResumeTests(_Cases, _ResumeCase):
     def marked(self, path: Path) -> int:
         cells = [row.cells[0] for row in Document(path).tables[0].rows]
         return sum(any(run.font.highlight_color for p in cell.paragraphs for run in p.runs) for cell in cells)
+
+
+class WordNumberedResumeTests(_ResumeCase):
+    """译文前面有写成文字的编号：正文第 5 级，和几段带编号的单元格。"""
+
+    __test__ = True
+    surface, suffix = "word", ".docx"
+
+    def test_translations_with_written_numbers_are_recognised(self) -> None:
+        self.engine.table["第%1条"] = "Article %1"
+        sources = (DRAWING, WELD, CURING, "钢筋表面应当清洁。", "模板拆除前应检查强度。")
+        self.engine.table.update({sources[3]: "Rebar shall be clean.", sources[4]: "Check strength before stripping."})
+        self.engine.table[f"{WELD}\n{CURING}"] = f"{TRANSLATIONS[WELD]}\n{TRANSLATIONS[CURING]}"
+        formats = ["第%1条", "%1.%2", "%1.%2.%3", "%1.%2.%3.%4", "%1.%2.%3.%4.%5", "", "", "", ""]
+        document = _numbered_doc(list(enumerate(sources)), texts=formats, fmt0="chineseCounting")
+        cell = document.add_table(rows=1, cols=1).cell(0, 0)
+        for paragraph, text in ((cell.paragraphs[0], WELD), (cell.add_paragraph(), CURING)):
+            paragraph.text = text
+            _set_num(paragraph, "1", 0)
+        document.save(self.source / "a.docx")
+        for ledger in (True, False):
+            with self.subTest(ledger=ledger):
+                status = self._translate()
+                before, folder = self.raw(self._output(status)), status["result"]["output_dir"]
+                self.assertIn("一.1.1.1.1\tCheck strength", before)
+                self.assertIn(f"Article 2\t{TRANSLATIONS[WELD]}\nArticle 3\t{TRANSLATIONS[CURING]}", before)
+                self._interrupt(folder, ledger=ledger)
+                status = self._resume(folder)
+                self.assertEqual(self.raw(self._output(status)), before)
+                self.assertEqual(self._review_issues(status), [])
+                self.assertEqual(self.engine.reviewed == 0, ledger)
+
+
+def test_match_needs_whole_lines_and_stays_small() -> None:
+    def there(translation: str, existing: str, labels=()) -> bool:
+        data = {TRANSLATION_LABELS: [labels]}
+        return _is_already_there(CoverageUnit("原文", "covered", "A1", "", target_text=existing, data=data), translation)
+
+    assert there("Check  the\nwelds.", "Old one.\nCheck the welds.\nAnother.")
+    assert not there("Check the welds.", "Check the welds. Twice.")
+    assert not there("Check the welds.", "1.\tCheck the welds.")
+    assert there("Check the welds.", "1.\tCheck the welds.", ["1.\t"])
+    assert not there("Check the welds.", "2.\tCheck the welds.", ["1.\t"])
+    lines = [f"Line {number} " + "x" * 100 for number in range(300)]
+    tracemalloc.start()
+    found, peak = there("\n".join(lines[100:200]), "\n".join(lines)), tracemalloc.get_traced_memory()[1]
+    tracemalloc.stop()
+    assert found and peak < 2_000_000

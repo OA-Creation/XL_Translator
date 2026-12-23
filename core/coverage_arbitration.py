@@ -27,12 +27,15 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
+from itertools import accumulate
 from typing import Any, Callable, Iterable
 
+from core.line_labels import with_line_labels
 from core.translation_coverage import (
     ALREADY_WRITTEN,
     COVERAGE_COVERED,
     COVERAGE_SOURCE_ONLY,
+    TRANSLATION_LABELS,
     CoverageUnit,
     clean_coverage_text,
     looks_like_short_target_token,
@@ -161,10 +164,9 @@ def review_coverage_pairs(
         clean_coverage_text(source): clean_coverage_text(translation)
         for source, translation in (known_translations or {}).items()
     }
-    finals = {
-        (clean_coverage_text(source), _normalize_for_compare(translation))
-        for source, translation in previous_finals
-    }
+    finals: dict[str, list[str]] = {}
+    for source, translation in previous_finals:
+        finals.setdefault(clean_coverage_text(source), []).append(translation)
 
     reviews: list[PairReview] = []
     needs_model: list[CoverageUnit] = []
@@ -173,7 +175,9 @@ def review_coverage_pairs(
             reviews.append(PairReview(unit=unit, trusted=False, reason=RETRANSLATE_IDENTICAL))
             continue
         reason = _cheap_verdict(unit, known)
-        if reason is None and _matches_previous_final(unit, finals):
+        if reason is None and any(
+            _is_already_there(unit, translation) for translation in finals.get(clean_coverage_text(unit.source_text), ())
+        ):
             reason = TRUST_KNOWN_TRANSLATION
         if reason is not None:
             reviews.append(PairReview(unit=unit, trusted=True, reason=reason))
@@ -269,7 +273,7 @@ def apply_arbitration(outcome: ArbitrationOutcome) -> list[CoverageUnit]:
 def settle_rewritten_units(
     units: Iterable[CoverageUnit], translations: Mapping[str, str]
 ) -> tuple[list[dict[str, Any]], int]:
-    """接着上次翻译时，被打回重译、译出来和已有的某一条一字不差的位置：记上 ``ALREADY_WRITTEN``，写入器不再写一遍。
+    """接着上次翻译时，被打回重译、译出来和已有的某一条一样的位置：记上 ``ALREADY_WRITTEN``，写入器不再写一遍。
 
     只看登记过报告条目（``ARBITRATION_ISSUE``）的位置，执行器只在续译底稿上登记。逐个位置和它自己旁边那条比，
     同一句在别处没有译文的照常写。译文不同的不动。
@@ -283,8 +287,7 @@ def settle_rewritten_units(
         issue = unit.data.get(ARBITRATION_ISSUE)
         if issue is None or unit.data.get("arbitration") == RETRANSLATE_IDENTICAL:
             continue
-        translation = " ".join(str(translations.get(unit.source_text.strip()) or "").split())
-        if not translation or translation not in _existing_translations(unit.target_text):
+        if not _is_already_there(unit, translations.get(unit.source_text.strip()) or ""):
             continue
         unit.data[ALREADY_WRITTEN] = True
         count += 1
@@ -328,24 +331,24 @@ def _cheap_verdict(unit: CoverageUnit, known: dict[str, str]) -> str | None:
     return None
 
 
-def _existing_translations(text: str) -> set[str]:
-    """已有译文里可能的每一条：整段，和其中连着的几行（上次并列写过两条时，一格里不止一条）。"""
-    lines = [" ".join(line.split()) for line in str(text or "").splitlines() if line.strip()]
-    return {
-        " ".join(lines[start:end])
-        for start in range(len(lines))
-        for end in range(start + 1, len(lines) + 1)
-    }
+def _is_already_there(unit: CoverageUnit, translation: str) -> bool:
+    """``translation`` 是不是已经写在这一处：和整段已有译文、或其中连着的几行一样（上次并列写过两条时，
+    一格里不止一条）。写入时可能在前面加上写成文字的编号，加了和没加都算；空白和不可见字符不比。"""
+    lines = [line for line in map(_visible_text, unit.target_text.splitlines()) if line]
+    text = "".join(lines)
+    edges = {0, *accumulate(map(len, lines))}
+    ways = [translation, *(with_line_labels(translation, labels) for labels in unit.data.get(TRANSLATION_LABELS) or ())]
+    for wanted in {_visible_text(way) for way in ways} - {""}:
+        start = text.find(wanted)
+        while start >= 0:
+            if start in edges and start + len(wanted) in edges:
+                return True
+            start = text.find(wanted, start + 1)
+    return False
 
 
-def _matches_previous_final(unit: CoverageUnit, finals: set[tuple[str, str]]) -> bool:
-    if not finals:
-        return False
-    source = clean_coverage_text(unit.source_text)
-    return any(
-        (source, _normalize_for_compare(existing)) in finals
-        for existing in _existing_translations(unit.target_text)
-    )
+def _visible_text(text: str) -> str:
+    return "".join(char for char in text if char.isprintable() and not char.isspace())
 
 
 def _is_untranslated_copy(unit: CoverageUnit) -> bool:

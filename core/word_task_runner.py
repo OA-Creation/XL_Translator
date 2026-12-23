@@ -624,39 +624,40 @@ class WordTaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
             # 没问出结果的那批不上底色。接口抖一下就是整整一批（25 对）落到 uncertain，
             # 给它们全涂上红底，用户点开发现全是好好的译文——底色一失信，真正判出问题
             # 的那几段就跟着一起被跳过了。这一类只在报告里留一行。
-            issue = {
-                "file": file_identity,
-                "kind": unit.kind,
-                "location": unit.location,
-                # 补译计划（core/word_coverage.py）的单元格编号是全文连着数的。
-                "cell_numbering": "document",
-                "location_label": _format_location_label(unit.location),
-                "section_path": unit.section_path or "正文",
-                "snippet": _build_source_excerpt(unit.source_text),
-                "problem": (
-                    "紧邻段落与本段完全相同，疑似未翻译"
-                    if identical
-                    else "紧邻段落不是这一段的译文"
-                    if judged
-                    else "无法判定紧邻段落是否为本段的译文"
-                ),
-                "status": (
-                    (
-                        "已按未翻译处理并补充译文；原有紧邻内容保持不变，但很可能不是本段的译文，"
-                        "请对照源文件人工核对并修改。"
-                    )
-                    if judged
-                    else (
-                        "已按未翻译处理并补上译文，原有内容保持不变。"
+            quality_issues.append(
+                {
+                    "file": file_identity,
+                    "kind": unit.kind,
+                    "location": unit.location,
+                    # 补译计划（core/word_coverage.py）的单元格编号是全文连着数的。
+                    "cell_numbering": "document",
+                    "location_label": _format_location_label(unit.location),
+                    "section_path": unit.section_path or "正文",
+                    "snippet": _build_source_excerpt(unit.source_text),
+                    "problem": (
+                        "紧邻段落与本段完全相同，疑似未翻译"
                         if identical
-                        else "未取得判定结果，已从严按未翻译处理并补上译文，原有内容保持不变。"
-                    )
-                ),
-                "severity": "needs_review" if judged else "resolved",
-            }
-            quality_issues.append(issue)
+                        else "紧邻段落不是这一段的译文"
+                        if judged
+                        else "无法判定紧邻段落是否为本段的译文"
+                    ),
+                    "status": (
+                        (
+                            "已按未翻译处理并补充译文；原有紧邻内容保持不变，但很可能不是本段的译文，"
+                            "请对照源文件人工核对并修改。"
+                        )
+                        if judged
+                        else (
+                            "已按未翻译处理并补上译文，原有内容保持不变。"
+                            if identical
+                            else "未取得判定结果，已从严按未翻译处理并补上译文，原有内容保持不变。"
+                        )
+                    ),
+                    "severity": "needs_review" if judged else "resolved",
+                }
+            )
             if resumed:
-                unit.data[ARBITRATION_ISSUE] = issue
+                unit.data[ARBITRATION_ISSUE] = quality_issues[-1]
 
     def _split_header_channel_lines(
         self,

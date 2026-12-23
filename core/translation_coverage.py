@@ -19,6 +19,8 @@ COVERAGE_IGNORED = "ignored"
 
 # unit.data 里的键：接着上次翻译时，重译结果和旁边已有的译文一字不差，写入器不再写一遍。
 ALREADY_WRITTEN = "already_written"
+# 同上：写译文时会在前面写成文字的编号（Word），每种写法一份，一段原文一个；认已有译文时两边要一起算。
+TRANSLATION_LABELS = "translation_labels"
 
 _CJK_RE = re.compile(r"[\u4e00-\u9fff]")
 _NON_CJK_LETTER_RUN_RE = re.compile(r"[^\W\d_]+", re.UNICODE)
