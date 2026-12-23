@@ -16,7 +16,7 @@
 from __future__ import annotations
 
 import os
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from contextlib import closing
 from itertools import zip_longest
 from pathlib import Path
@@ -24,8 +24,8 @@ from typing import Any
 
 from loguru import logger
 
-from core.formats.pdf.pdf_annot_overlay import (
-    AnnotationGaps, AnnotationOverlays, is_translated_image, must_withhold, visible_annotations)
+from core.formats.pdf import pdf_component
+from core.formats.pdf.pdf_annot_overlay import AnnotationGaps, AnnotationOverlays, visible_annotations
 
 # 文件名里的变体后缀，和「压缩」同一个位置：原文名_语言_双语.pdf
 BILINGUAL_VARIANT_LABEL = "双语"  # i18n-ignore 文件名后缀，和「压缩」一致不随界面语言变
@@ -136,7 +136,7 @@ def _draw_divider(pdfium: Any, out_page: Any, x: float, height: float) -> None:
 
 def _place_annotations(pdfium: Any, overlays: AnnotationOverlays, block_doc: Any, out_page: Any, source_index: int,
                        translated_doc: Any, translated_index: int | None, *,
-                       scale: float, right_left: float, gaps: AnnotationGaps) -> None:
+                       scale: float, right_left: float, drawn: bool, gaps: AnnotationGaps) -> None:
     """原文页的表单和批注盖到两边；放不上去的记进 ``gaps``，不影响页面本身。"""
     layer = None
     left_done = right_done = False
@@ -151,12 +151,12 @@ def _place_annotations(pdfium: Any, overlays: AnnotationOverlays, block_doc: Any
         if translated_index is not None:
             with closing(translated_doc[translated_index]) as page:
                 # 译文页上还带着原文的批注，说明它是在原文页上改的，位置对得上。别的页（转 Word
-                # 重新排过版的）不猜位置。任务记录里不用另存，旧任务也一样判断。
+                # 重新排过版的）不猜位置。
                 same_page = bool(found.marks & visible_annotations(pdfium, page).marks)
-                in_image = not found.has_fields and is_translated_image(pdfium, page)
             if same_page:
                 _place_page(pdfium, block_doc, out_page, layer, 0, scale=scale, left=right_left, bottom=0.0)
-            right_done = same_page or in_image
+            # 整页图像翻译的图里已经有批注，没有表单里填的内容。
+            right_done = same_page or (drawn and not found.has_fields)
         if not right_done:
             gaps.left_only.append(source_index + 1)
     except Exception as exc:  # noqa: BLE001 - 这一页照样有原文和译文，只少了批注，要说出来。
@@ -175,12 +175,12 @@ def build_side_by_side_pdf(
     *,
     replace: Callable[[Path, Path], None] = os.replace,
     gaps: AnnotationGaps | None = None,
-    original: Path | None = None,
+    drawn_pages: Collection[int] | None = None,
 ) -> int:
     """把 ``pairs`` 里的每一对拼成一页写到 ``output_pdf``，返回页数。
 
     没放上去的表单内容和批注记进 ``gaps``，调用方要告诉用户。
-    ``source_pdf`` 是处理过图层的副本时，``original`` 给用户的原文。
+    ``drawn_pages`` 见 ``pdf_annot_overlay.drawn_pages``；是 None 时不放表单和批注。
 
     先写同目录的临时文件，整份写成了再用 ``replace`` 原子替换：拼到一半出错时，上一份双语版原样留着。
     """
@@ -213,7 +213,7 @@ def build_side_by_side_pdf(
             block_pages = 0
 
     try:
-        gaps.withheld = must_withhold(pdfium, original or source_pdf)
+        gaps.withheld = drawn_pages is None or not pdf_component.is_available()
         overlays = None if gaps.withheld else AnnotationOverlays(pdfium, source_pdf)
         source_total = len(source_doc)
         translated_total = len(translated_doc)
@@ -249,10 +249,11 @@ def build_side_by_side_pdf(
                         pdfium, block_doc, out_page, translated_doc, translated_index,
                         scale=height / translated_size[1], left=left_width + GUTTER_PT, bottom=0.0,
                     )
-                if overlays is not None and source_size is not None and source_index is not None:
+                if overlays and drawn_pages is not None and source_size is not None and source_index is not None:
                     _place_annotations(pdfium, overlays, block_doc, out_page, source_index,
                                        translated_doc, translated_index if translated_size else None,
-                                       scale=height / source_size[1], right_left=left_width + GUTTER_PT, gaps=gaps)
+                                       scale=height / source_size[1], right_left=left_width + GUTTER_PT,
+                                       drawn=source_index + 1 in drawn_pages, gaps=gaps)
                 _draw_divider(pdfium, out_page, left_width + GUTTER_PT / 2, height)
                 out_page.gen_content()
             finally:

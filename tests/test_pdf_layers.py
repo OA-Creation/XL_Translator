@@ -2,11 +2,12 @@
 from __future__ import annotations
 
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import pytest
 
-from core.formats.pdf import pdf_component, pdf_layers
+from core.formats.pdf import pdf_annot_overlay, pdf_component, pdf_layers
 from core.formats.pdf.pdf_image_translation import (
     PdfFileItem,
     PdfImageTranslationRunner,
@@ -487,8 +488,6 @@ def test_same_name_layer_stays_closed_when_only_the_open_one_is_left(tmp_path):
 
 
 def test_bilingual_copy_is_rebuilt_from_an_unmarked_original(tmp_path):
-    from types import SimpleNamespace
-
     from core.formats.pdf.review_edit.pdf_rewrite import _refresh_bilingual_outputs
 
     source = _layered(tmp_path / "plan.pdf")
@@ -504,6 +503,30 @@ def test_bilingual_copy_is_rebuilt_from_an_unmarked_original(tmp_path):
         assert doc[0].rect.width > A4[0] * 1.5
     assert _ink(bilingual, 0, (0, 480, 1300, 600)) == 0 and SECRET in _all_text(bilingual)
     assert source.read_bytes() == before
+
+
+def test_comments_on_a_closed_layer_stay_out_when_the_component_came_after_the_translation(tmp_path):
+    from core.formats.pdf.review_edit.pdf_rewrite import _refresh_bilingual_outputs
+
+    source = _layered(tmp_path / "plan.pdf", sizes=(A2, A2))
+    with fitz.open(source) as doc:   # 第 2 页只有批注的样子挂在关着的图层上：没装组件时副本里看不出来
+        shut = next(xref for xref, info in doc.get_ocgs().items() if not info["on"])
+        doc.delete_page(1)
+        annot = _page(doc, A2).add_freetext_annot(fitz.Rect(60, 500, 300, 530), SECRET)
+        doc.xref_set_key(int(doc.xref_get_key(annot.xref, "AP/N")[1].split()[0]), "OC", f"{shut} 0 R")
+        doc.saveIncr()
+    with patch.object(pdf_layers, "require_fitz", side_effect=pdf_component.PdfComponentMissing("none")), \
+            patch.object(pdf_component, "is_available", return_value=False):
+        record, _sent, logs = _translate(source, route="image", generate_bilingual_pdf=True)
+    bilingual, both = Path(record.bilingual_pdf_path), (0, 480, 2400, 600)
+    assert _ink(bilingual, 1, both) == 0
+    assert sum("表单里填的内容和批注" in message for message in logs) == len(record.bilingual_notes) == 1
+
+    item = SimpleNamespace(file_key="f", source_path=source, output_path=Path(record.translated_pdf_path))
+    notes = _refresh_bilingual_outputs("task", [item], {"f": {  # type: ignore[list-item]
+        "bilingual_output_path": str(bilingual), "bilingual_source_path": record.source_copy_path,
+        "bilingual_page_pairs": [[0, 0], [1, 1]], "bilingual_drawn_pages": pdf_annot_overlay.drawn_pages(record)}})
+    assert _ink(bilingual, 1, both) == 0 and any("可能缺少" in note for note in notes)
 
 
 def test_old_task_is_assembled_with_the_layers_closed(tmp_path):

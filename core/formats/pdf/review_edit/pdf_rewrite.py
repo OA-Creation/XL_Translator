@@ -1185,7 +1185,7 @@ def _refresh_bilingual_outputs(
             with marked_source(source_path) as (marked, _closed):
                 build_side_by_side_pdf(marked, item.output_path, pairs, bilingual_path,
                                        replace=restore_then(partial(replace_output, outputs, metadata=metadata)),
-                                       gaps=gaps, original=source_path)
+                                       gaps=gaps, drawn_pages=rfile.get("bilingual_drawn_pages"))
             store.rebuilt(task_id, bilingual_path)
             if owed:
                 notes.append(f"双语对照版已重新生成：{bilingual_path.name}")

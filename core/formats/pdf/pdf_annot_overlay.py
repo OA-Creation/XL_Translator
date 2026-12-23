@@ -5,11 +5,11 @@
 
 画法：原文页导进一份临时文档，只留批注，再让 pdfium 把批注压成页面内容。没有的页不加这一层。
 
-放不上去的一律记进 ``AnnotationGaps``，由任务日志、报告和「复核译文」写回时说出来：
+放不上去的一律记进 ``AnnotationGaps``，由任务日志和报告说出来（软件重启后再写回的，只写任务日志）：
 - 译文页上没有原文的这些批注（转 Word 重新排过版、整页图像翻译、没有译文页）：右边不盖；
 - pdfium 画不出来（文件里没存样子，又不是它会补画的种类），或批注自己挂在图层上
   （压平后就不受图层管了）：两边都不画；
-- 没装「PDF 处理组件」、原文又有图层：看不准哪些批注是关着的，整份都不画。
+- 没装「PDF 处理组件」：看不准哪些批注在关着的图层上，整份都不画。旧版本翻的任务没记下当时装没装，也不画。
   装了组件的，关着的图层拼之前已经记了号，拼完会照样关上（``pdf_layers``）。
 """
 from __future__ import annotations
@@ -23,9 +23,6 @@ from pathlib import Path
 from typing import Any
 
 from loguru import logger
-
-from core.formats.pdf.pdf_component import PdfComponentMissing, require_fitz
-from core.formats.pdf.pdf_layers import has_layers, is_marked
 
 # PDF 的批注标志：隐藏（2）、屏幕上不显示（32）。看不见（1）只对不认识的种类有用。
 _UNKNOWN_UNSEEN, _UNSEEN_FLAGS = 1, 2 | 32
@@ -41,11 +38,11 @@ class AnnotationGaps:
 
     left_only: list[int] = field(default_factory=list)   # 只在左边原文上
     missing: list[int] = field(default_factory=list)     # 两边都没画出来
-    withheld: bool = False                               # 看不准图层，整份都没放
+    withheld: bool = False                               # 没装组件或是旧任务，整份都没放
 
     def notes(self) -> list[str]:
-        notes = ["双语对照版没有放表单里填的内容和批注：原文有图层，没装「PDF 处理组件」时看不准哪些该隐藏。"
-                 "请查看原文件，或装好组件后重新翻译。"] if self.withheld else []
+        notes = ["双语对照版可能缺少表单里填的内容和批注：没装「PDF 处理组件」，或任务是旧版本翻的，这些不会放进来。"
+                 "原文里有的话，请查看原文件，或装好组件后重新翻译。"] if self.withheld else []
         left_only, missing = ("、".join(map(str, sorted(set(pages)))) for pages in (self.left_only, self.missing))
         if left_only:
             notes.append(f"双语对照版第 {left_only} 页：表单里填的内容或批注只在左边原文上显示，"
@@ -123,17 +120,13 @@ def _value_not_drawn(raw: Any, page: Any, annot: Any, drawing: str) -> bool:
             and raw.FPDFAnnot_GetFormFieldValue(page.formenv, annot, None, 0) > 2 and not _TEXT.search(drawing))
 
 
-def must_withhold(pdfium: Any, original: Path) -> bool:
-    """整份都不放：没装组件，原文又有图层，还有看得见的表单或批注。处理过的副本已经看不出有没有图层，要看原文。"""
-    try:
-        require_fitz()
-        return False
-    except PdfComponentMissing as exc:
-        logger.debug(f"[PDF 双语] 没有 PDF 处理组件，有图层的原文不放表单和批注：{exc}")
-    if not has_layers(original) and not is_marked(original):
-        return False
-    with closing(AnnotationOverlays(pdfium, original)) as overlays:
-        return any(found.keep or found.undrawn for found in map(overlays.visible, range(overlays.page_count)))
+def drawn_pages(record: Any) -> list[int] | None:
+    """译文是整页图像翻译的页（1 起），占位页不算。原文副本不是装着组件处理的，或旧记录里没写，是 None。"""
+    if not record.annotations_readable:
+        return None
+    return [page.page_number for page in record.pages
+            if page.translated_image_path and not (page.placeholder or page.skipped_oversize)
+            and "done" not in (page.word_status, page.babeldoc_status, page.inplace_status)]
 
 
 class AnnotationOverlays:
@@ -141,7 +134,6 @@ class AnnotationOverlays:
 
     def __init__(self, pdfium: Any, source_pdf: Path) -> None:
         self._pdfium, self._doc = pdfium, pdfium.PdfDocument(str(source_pdf))
-        self.page_count = len(self._doc)
         try:
             # 填了值但没带外观的表单，由表单环境按值补出来。要在打开任何一页之前。
             self._doc.init_forms()
@@ -151,13 +143,10 @@ class AnnotationOverlays:
     def close(self) -> None:
         self._doc.close()
 
-    def visible(self, index: int) -> PageAnnotations:
-        with closing(self._doc[index]) as page:
-            return visible_annotations(self._pdfium, page)
-
     def layer(self, index: int) -> tuple[Any | None, PageAnnotations]:
         """第 ``index`` 页的批注层：一份只有一页的临时文档（用完要关），没有可画的是 None。"""
-        found = self.visible(index)
+        with closing(self._doc[index]) as page:
+            found = visible_annotations(self._pdfium, page)
         if not found.keep:
             return None, found
         layer = self._pdfium.PdfDocument.new()
@@ -192,13 +181,3 @@ class AnnotationOverlays:
 
     def _has_blank(self, page: Any) -> bool:
         return not all([_drawing(self._pdfium.raw, annot) for _index, annot in _annots(self._pdfium.raw, page)])
-
-
-def is_translated_image(pdfium: Any, page: Any) -> bool:
-    """译文页是不是整页图像翻译的：只有一张铺满整页的图。图里已经有批注，没有表单里填的内容。"""
-    items = list(page.get_objects(max_depth=1))
-    if pdfium.raw.FPDFPage_GetAnnotCount(page) or [item.type for item in items] != [pdfium.raw.FPDF_PAGEOBJ_IMAGE]:
-        return False
-    left, bottom, right, top = items[0].get_pos()
-    width, height = page.get_size()
-    return left <= 1 and bottom <= 1 and right >= width - 1 and top >= height - 1

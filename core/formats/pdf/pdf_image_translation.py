@@ -140,7 +140,8 @@ from settings import AppSettings, provider_key_overrides  # noqa: F401
 from core.parse_cache import task_scope
 from core.formats.pdf.pdf_output_publish import publish_pdf_set
 from core.output_guard import DeliveredOutputs, replace_output
-from core.formats.pdf.pdf_annot_overlay import AnnotationGaps
+from core.formats.pdf import pdf_component
+from core.formats.pdf.pdf_annot_overlay import AnnotationGaps, drawn_pages
 from core.formats.pdf.pdf_bilingual import BILINGUAL_VARIANT_LABEL, bilingual_page_pairs, build_side_by_side_pdf
 from core.formats.pdf.pdf_layers import (
     OLD_LAYERS_WARNING,
@@ -3350,6 +3351,8 @@ class PdfImageTranslationRunner(
 
     def _prepare_layers(self, record: PdfFileRecord) -> set[int]:
         """原文副本里默认关着的图层记下开关（core/pdf_layers.py）；返回有这种图层的页。"""
+        # 没装组件时下面会重做副本，之后再装上也看不出哪些批注该隐藏
+        record.annotations_readable = pdf_component.is_available()
         try:
             closed = prepare_source(Path(record.source_copy_path), _append_page_picture)
         except Exception as exc:  # noqa: BLE001 - 没有图层的文件照常翻译，其余这一份记失败
@@ -4664,7 +4667,7 @@ class PdfImageTranslationRunner(
                         marked, prepared.translated_pdf_path, pairs, target,
                         replace=restore_then(
                             partial(replace_output, self._outputs, metadata=self._output_metadata(record))),
-                        gaps=gaps, original=source_pdf,
+                        gaps=gaps, drawn_pages=drawn_pages(record),
                     )
                 record.bilingual_notes = gaps.notes()
                 for note in record.bilingual_notes:

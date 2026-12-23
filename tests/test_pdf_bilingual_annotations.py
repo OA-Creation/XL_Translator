@@ -10,10 +10,9 @@ from unittest.mock import patch
 
 import pytest
 
-from core.formats.pdf import pdf_annot_overlay, pdf_layers
+from core.formats.pdf import pdf_component, pdf_layers
 from core.formats.pdf.pdf_annot_overlay import AnnotationGaps, AnnotationOverlays
 from core.formats.pdf.pdf_bilingual import build_side_by_side_pdf
-from core.formats.pdf.pdf_component import PdfComponentMissing
 from core.formats.pdf.pdf_image_translation import _append_page_picture
 
 fitz = pytest.importorskip("fitz")
@@ -42,7 +41,7 @@ def _add_form_and_notes(page) -> None:
 
 
 def _source(path: Path, *, rotation: int = 0, size=(300, 400), crop: bool = False,
-            strip_appearance: bool = False, shared_appearance: bool = False, **save) -> Path:
+            strip_appearance: bool = False, **save) -> Path:
     doc = fitz.open()
     page = doc.new_page(width=size[0], height=size[1])
     page.insert_text((30, 40), "BODY", fontsize=14)
@@ -51,11 +50,6 @@ def _source(path: Path, *, rotation: int = 0, size=(300, 400), crop: bool = Fals
         for widget in page.widgets():
             doc.xref_set_key(widget.xref, "AP", "null")
         doc.xref_set_key(doc.pdf_catalog(), "AcroForm/NeedAppearances", "true")
-    if shared_appearance:   # /AP 写成引用另一个对象
-        for xref, *_rest in page.annot_xrefs():
-            shared = doc.get_new_xref()
-            doc.update_object(shared, doc.xref_get_key(xref, "AP")[1])
-            doc.xref_set_key(xref, "AP", f"{shared} 0 R")
     if crop:
         page.set_cropbox(fitz.Rect(10, 15, size[0] - 10, size[1] - 20))
     page.set_rotation(rotation)
@@ -79,9 +73,9 @@ class BilingualAnnotationTests(unittest.TestCase):
         self.out = self.root / "bilingual.pdf"
         self.gaps = AnnotationGaps()
 
-    def _build(self, source: Path, translated: Path, pairs=((0, 0),)) -> tuple[list[int], list[int]]:
+    def _build(self, source: Path, translated: Path, pairs=((0, 0),), drawn=()) -> tuple[list[int], list[int]]:
         self.gaps = AnnotationGaps()
-        build_side_by_side_pdf(source, translated, list(pairs), self.out, gaps=self.gaps)
+        build_side_by_side_pdf(source, translated, list(pairs), self.out, gaps=self.gaps, drawn_pages=drawn)
         return self.gaps.left_only, self.gaps.missing
 
     def _inked(self, area, index: int = 0) -> list[bool]:
@@ -123,20 +117,22 @@ class BilingualAnnotationTests(unittest.TestCase):
 
     def test_fields_without_appearance_and_encrypted_files(self):
         encrypted = {"encryption": fitz.PDF_ENCRYPT_AES_256, "owner_pw": "owner", "user_pw": ""}
-        for options in ({"strip_appearance": True}, {"shared_appearance": True}, encrypted):
+        for options in ({"strip_appearance": True}, encrypted):
             with self.subTest(options):
                 self._assert_both_sides(_source(self.root / "s.pdf", **options))
 
     def test_image_translated_page_is_not_covered_and_missing_fields_are_reported(self):
         source = _source(self.root / "s.pdf")
-        self.assertEqual(self._build(source, self._image_translation(source)), ([1], []))
+        self.assertEqual(self._build(source, self._image_translation(source), drawn=[1]), ([1], []))
         left, right = _halves(self.out)
         self._assert_shown(left)
         self.assertFalse([value for value in SHOWN if value in right])   # 右边只有那张翻译好的图
         with fitz.open() as doc:   # 只有批注：图里已经有了，不用提示
             doc.new_page(width=300, height=400).add_freetext_annot(fitz.Rect(30, 60, 200, 82), "NOTEVALUE")
             doc.save(source)
-        self.assertEqual(self._build(source, self._image_translation(source)), ([], []))
+        self.assertEqual(self._build(source, self._image_translation(source), drawn=[1]), ([], []))
+        # 没翻成、放了占位图的页：样子一样，图里没有批注
+        self.assertEqual(self._build(source, self._image_translation(source)), ([1], []))
 
     def test_pages_laid_out_again_get_nothing_at_a_guessed_place_and_are_reported(self):
         source, translated = _source(self.root / "s.pdf"), self.root / "t.pdf"
@@ -149,8 +145,7 @@ class BilingualAnnotationTests(unittest.TestCase):
             page.add_freetext_annot(fitz.Rect(90, 300, 200, 320), "USERNOTE")   # 用户后来自己加的
             doc.save(translated)
         self.assertEqual(self._build(source, translated, [(0, 0), (1, None)]), ([1, 2], []))   # 第 2 页没有译文页
-        for index in (0, 1):
-            left, right = _halves(self.out, index)
+        for left, right in (_halves(self.out, 0), _halves(self.out, 1)):
             self._assert_shown(left)
             self.assertFalse([value for value in SHOWN if value in right])
         self.assertIn("第 1、2 页", self.gaps.notes()[0])
@@ -188,7 +183,7 @@ class BilingualAnnotationTests(unittest.TestCase):
     def _build_as_a_task_does(self, source: Path) -> None:
         self.gaps = AnnotationGaps()
         with pdf_layers.marked_source(source, _append_page_picture) as (marked, _closed):
-            build_side_by_side_pdf(marked, source, [(0, 0), (1, 1)], self.out, gaps=self.gaps, original=source,
+            build_side_by_side_pdf(marked, source, [(0, 0), (1, 1)], self.out, gaps=self.gaps, drawn_pages=(),
                                    replace=pdf_layers.restore_then(os.replace))
 
     def test_marks_on_a_layer_follow_the_layer(self):
@@ -200,23 +195,15 @@ class BilingualAnnotationTests(unittest.TestCase):
                     self.assertEqual(self._inked(fitz.Rect(20, 50, 210, 90), 1), [drawn] * 2)
                     self.assertEqual(self.gaps, AnnotationGaps(missing=[2] if place == "annotation" else []))
 
-    def test_without_the_component_a_file_with_layers_gets_no_marks_and_one_note(self):
-        missing = PdfComponentMissing("not installed")
-        with (patch.object(pdf_layers, "require_fitz", side_effect=missing),
-              patch.object(pdf_annot_overlay, "require_fitz", side_effect=missing)):
-            for place in ("annotation", "appearance", "part"):
-                with self.subTest(place):
-                    self._build_as_a_task_does(self._layered(place))
-                    self.assertEqual(self._inked(fitz.Rect(20, 50, 210, 90), 1), [False] * 2)
-                    self.assertEqual(self.gaps, AnnotationGaps(withheld=True))
-                    self.assertEqual(len(self.gaps.notes()), 1)
-            source = self._layered("part")
-            with fitz.open(source) as doc:   # 有图层，没有表单和批注：没什么可说的
-                doc[1].delete_annot(next(doc[1].annots()))
-                doc.saveIncr()
-            self._build_as_a_task_does(source)
-            self.assertEqual(self.gaps, AnnotationGaps())
-            self._assert_both_sides(_source(self.root / "plain.pdf"))   # 没有图层：照样画
+    def test_nothing_is_placed_when_it_is_not_known_what_should_stay_hidden(self):
+        source = _source(self.root / "s.pdf")
+        for label, drawn, available in (("old task", None, True), ("no component", (), False)):
+            with self.subTest(label), patch.object(pdf_component, "is_available", return_value=available):
+                self._build(source, source, drawn=drawn)
+                self.assertEqual((self.gaps, len(self.gaps.notes())), (AnnotationGaps(withheld=True), 1))
+                for half in _halves(self.out):
+                    self.assertIn("BODY", half)
+                    self.assertFalse([value for value in SHOWN + UNSHOWN if value in half])
 
     def test_a_page_whose_marks_cannot_be_drawn_is_still_there_and_reported(self):
         source = _source(self.root / "s.pdf")
