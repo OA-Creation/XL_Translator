@@ -2095,10 +2095,6 @@ def cad_rule_problem(source: str, target: str) -> str:
 
 # 半个字符（落单的代理项）：存不进任何文件，整张图都会写不出来。
 _BROKEN_CHAR_RE = re.compile(r"[\ud800-\udfff]")
-# 译文末尾没写完的格式代码（少了分号）、没写完的字段。
-_OPEN_COMMAND_RE = re.compile(r"\\[fFhHwWcCaAtTqQpSs][^;]*$")
-_OPEN_FIELD_RE = re.compile(r"%<\\(?:(?!>%).)*$", re.DOTALL)
-REASON_OPEN_COMMAND = "译文末尾的格式代码不完整，写进图里会吞掉后面的文字，已保留原文"
 
 
 def _font_safe(
@@ -2107,34 +2103,6 @@ def _font_safe(
     """写进图纸的译文：字体里没有的字符换成同义写法。"""
     written = {key: shx_safe(value) for key, value in translations.items()} if font == compatible_font("en") else translations
     return {key: ttf_safe(value) for key, value in written.items()} if own_font else written
-
-
-def _open_ended(value: str) -> bool:
-    return bool(_OPEN_COMMAND_RE.search(value) or _OPEN_FIELD_RE.search(value))
-
-
-def _swallowing_texts(
-    units: Sequence[CadTextUnit], written: Mapping[str, str], note_blocks: Sequence[Any] = (),
-) -> set[str]:
-    """译文以没写完的格式代码收尾、后面又接着别的字的那几段：会一直吞到后面的分号（或字段结尾）。
-
-    后面接着字的有两种：多行文字里不止一段或原文自带代码的，和 V3 拼成一段多行文字的说明块。
-    """
-    open_ended = {key for key, value in written.items() if _open_ended(value)}
-    if not open_ended:
-        return set()
-    found: set[str] = set()
-    for unit in units:
-        if unit.entity_type not in {"MTEXT", "MLEADER", "MULTILEADER"}:
-            continue
-        if len(unit.runs) > 1 or ";" in unit.original or ">%" in unit.original:
-            found.update(run.text for run in unit.runs if run.text in open_ended)
-    for block in note_blocks:
-        members = {str(number) for number in block.entity_ids}
-        texts = {block.title_text, *(clause.source_text for clause in block.clauses)}
-        texts.update(unit.plain_text for unit in units if unit.unit_id.partition(":")[0] in members)
-        found.update(texts & open_ended)
-    return found
 
 
 def _valid_translation(source: str, target: str, *, check_rules: bool = True) -> tuple[bool, str]:
@@ -3963,14 +3931,12 @@ class CadTranslationPipeline:
                     translations.setdefault(original, translations[folded])
                 if folded in job.kept_texts:
                     job.kept_texts.add(original)
-            # 真正要写的字（换过全角标点之后）再查一遍：写进去看不见的、会吞掉后面文字的，保留原文。
+            # 真正要写的字（换过全角标点之后）再查一遍：写进去看不见的，保留原文。
             to_write = _font_safe(translations, font, own_font)
             refused = {
                 key: "译文为空" for key, value in to_write.items()
                 if key not in job.kept_texts and draws_nothing(_plain_text(value))
             }
-            for key in _swallowing_texts(candidates, to_write, v3_note_ctx.blocks):
-                refused.setdefault(key, REASON_OPEN_COMMAND)
             for text, reason in {folded_from.get(key, key): reason for key, reason in refused.items()}.items():
                 for key in [key for key in translations if folded_from.get(key, key) == text]:
                     del translations[key]

@@ -757,31 +757,6 @@ def split_translation(text: str, widths: Sequence[float], measure: Callable[[str
     return pieces
 
 
-def _join_blank_pieces(pieces: Sequence[str], plain_text: Callable[[str], str]) -> list[str]:
-    """拆出来的某一行只剩格式代码（``{}``、``\\H1x;``）时并到前一行（第一行并到后一行），自己留空。
-
-    单独写进图里读回来不算一段字，整张图会因为少一段而失败。
-    """
-    joined: list[str] = []
-    carry = ""
-    for piece in pieces:
-        if piece and not plain_text(piece):
-            shown = next((index for index in reversed(range(len(joined))) if joined[index]), None)
-            if shown is None:
-                carry = f"{carry} {piece}".strip()
-            else:
-                joined[shown] = f"{joined[shown]} {piece}"
-            joined.append("")
-            continue
-        joined.append(f"{carry} {piece}" if carry and piece else piece)
-        if piece:
-            carry = ""
-    if carry:
-        # 每一行单看都是空的，合起来才有字：整句写进第一行。
-        joined[0] = carry
-    return joined
-
-
 @dataclass
 class MergeWriteResult:
     """写回结果：``fit_sources`` 0 记录对象 id → 原文（给防溢出用）；删掉了几个实体；
@@ -863,7 +838,9 @@ def write_text_merges(
                     token, group.height, group.width_factor, group.font_class,
                 ),
             )
-            pieces = _join_blank_pieces(pieces, plain_text)
+            if any(piece and not plain_text(piece) for piece in pieces):
+                # 某一行只剩格式代码（``{}``、``\\H1x;``）：读回来不算一段字，整句写进第一行。
+                pieces = [translation] + [""] * (len(group.heads) - 1)
         elif group.kind == "column":
             # 竖排写进最下面那个字，转 90 度从下往上顺着这一列写。
             pieces = [""] * (len(group.heads) - 1) + [translation]
