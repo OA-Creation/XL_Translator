@@ -51,6 +51,7 @@ from core.formats.pdf.review_edit.pdf_ledger import (
     load_pdf_replay,
     validate_edit_value,
 )
+from core.formats.pdf.pdf_review_positions import page_position as bookmark_page_position
 from core.review_edit.rewrite import (
     RewriteError,
     RewriteOutcome,
@@ -1557,7 +1558,6 @@ def _build_detached_result_patch(
         PDF_OUTPUT_STATE_COMPLETED,
         PDF_OUTPUT_STATE_NEEDS_REVIEW,
     )
-    from core.formats.pdf.pdf_review_positions import page_position as bookmark_page_position
     from core.formats.pdf.pdf_task_report import inplace_count_problems, is_inplace_count_problem
 
     files_by_key = {
