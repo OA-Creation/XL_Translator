@@ -36,11 +36,13 @@ import { ApiClient, ApiError, type LocalizedText, type ReviewEditSummary, type S
 import { exportReviewWorkbook, importReviewWorkbook, openReviewEditor, type ReviewEditHandle, type ReviewEditTarget } from "./tasks-review-edit";
 import {
   classifyPdfReviewIssueRow,
+  formatCadRewriteToast,
   formatRewriteSuccessToast,
   notifyReviewRewriteComplete,
   onReviewRewriteComplete,
   parsePageNumberFromLocation,
 } from "../review-edit/pdf-helpers";
+import { forgetReviewDrafts } from "../review-edit/drafts";
 import { isSummaryUnsupported, SummaryRetry } from "../review-edit/summary-retry";
 import { refreshTermsAdvancedMode, renderTermsSection, resetTermsEntryCache } from "./task-terms";
 import { createTaskFeedbackButton } from "../task-feedback";
@@ -1337,6 +1339,7 @@ const ARCHIVE_RETRY_MS = 30_000;
 
 /** 任务记录清空后：登记册里已结束的任务一起拿掉。 */
 export function forgetClearedTasks(): void {
+  forgetReviewDrafts();
   archive = newArchiveCursor();
   for (const [id, entry] of tasks) if (!isTaskActive(entry.task)) tasks.delete(id);
   order = order.filter((id) => tasks.has(id));
@@ -1962,6 +1965,7 @@ async function deleteTaskRecord(taskId: string): Promise<void> {
   // 只有终态任务能删（后端 409 挡住运行中的），所以这里没有事件流要收——
   // watchTask() 对 terminal 任务直接返回，不会有 watcher 把记录 upsert 回来。
   // 但轮询快照可能是 DELETE 之前成的像，所以还要立个墓碑（见 deletedTaskIds）。
+  forgetReviewDrafts(taskId);
   deletedTaskIds.add(taskId);
   tasks.delete(taskId);
   order = order.filter((id) => id !== taskId);
@@ -2426,7 +2430,7 @@ function watchBackgroundRewrite(taskId: string): void {
       if (state?.results) {
         const failed = state.results.filter((result) => !result.ok);
         if (failed.length) showToast({ message: tx(failed[0].message) || t("更新译文失败，译文文件没有改动。"), error: true });
-        else showToast({ message: t("已更新 {0} 个译文文件。", state.results.length) });
+        else showToast({ message: formatCadRewriteToast(state.results) });
       } else if (state?.ok) {
         showToast({ message: formatRewriteSuccessToast(state, summary) });
       } else if (state?.message) {
@@ -2570,6 +2574,7 @@ function confirmUndoAllReviewEdits(taskId: string, pending: number): void {
           try {
             const client = await getClient();
             await client.undoAllReviewEdits(taskId);
+            forgetReviewDrafts(taskId);
           } catch (error) {
             showToast({ message: error instanceof Error ? tx(error.message) : t("撤销失败。"), error: true });
           }

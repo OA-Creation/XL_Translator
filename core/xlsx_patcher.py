@@ -12,6 +12,7 @@ openpyxl 的「load → 改 cell → save」是整本重建，保存时会丢弃
   - ``xl/styles.xml``             追加 fill / font / xf 条目
   - ``xl/workbook.xml``、``xl/_rels/workbook.xml.rels``、``[Content_Types].xml``
                                   仅在 keep_original_sheets 克隆原文分表时
+  - ``xl/tables/tableN.xml``      标题格写了译文时同步列名（core/xlsx_tables.py）
   - ``xl/calcChain.xml``          只有确实删除过公式时才丢弃，交给 Excel 重建
 
 其余部件（sharedStrings.xml、media、cellimages.xml、richData、metadata、theme、
@@ -59,6 +60,7 @@ from core.opc_package import (
 from core.translation_protocol import extract_replace_translation, is_replace_translation
 from core.xls_converter import read_xls_texts
 from core.xlsx_formula_text import FormulaTextCheck, SheetTexts
+from core.xlsx_tables import MAX_COLUMN_NAME_LEN, TableSync
 from core.xlsx_rich_text import plan_rich_runs, restyle_runs, rich_cell, string_item_runs, write_rich_inline
 
 # ── 命名空间 ──────────────────────────────────────────────────────────────────
@@ -745,8 +747,8 @@ class _SheetGeometry:
     def extent(self) -> tuple[int, int] | None:
         """整表的 ``(最大行号, 最大列号)``（都是 1-based）；拿不到返回 ``None``。
 
-        优先读 ``<dimension ref>``（Excel / WPS / openpyxl 都会写），缺失或写坏了
-        才退回扫描 sheetData。只有 absoluteAnchor 换算需要它，所以延迟计算并缓存，
+        取 ``<dimension ref>`` 和 sheetData 里实际单元格两者的较大值：登记的范围
+        可能写小了（有些软件固定写 ``A1``）。只有 absoluteAnchor 换算需要它，所以延迟计算并缓存，
         避免给没有绝对锚点的分表白白加一趟全表遍历。
         """
         if self._extent_ready:
@@ -771,8 +773,6 @@ def _compute_sheet_extent(root) -> tuple[int, int] | None:
             row_num, col_index = coordinate
             max_row = max(max_row, row_num)
             max_col = max(max_col, col_index)
-    if max_row > 0 and max_col > 0:
-        return max_row, max_col
 
     for row_num, row in _iter_rows(root):
         for _, col_index, _cell in _iter_cells(row, row_num):
@@ -1775,6 +1775,7 @@ def _process_sheet(
     shared_items: list | None = None,
     marked_translations: dict[str, tuple[str, str]] | None = None,
     formula_text: FormulaTextCheck | None = None,
+    tables: TableSync | None = None,
 ) -> _SheetOutcome:
     data = package.read(entry.part)
     if data is None:
@@ -1883,6 +1884,20 @@ def _process_sheet(
                             "该单元格保持原样（未写入译文）"
                         )
                     mutation = None
+
+            # 「表格」的标题格：列名同步进表格定义，重名的加序号，超长的整格保持原文。
+            if tables is not None and mutation is not None and mutation[0] is not None:
+                planned = sanitize_cell_text(mutation[0])[0]
+                claimed = tables.claim(entry.part, row_num, col_index, planned)
+                if claimed is None:
+                    if log_callback:
+                        log_callback(
+                            f"[WARN] {entry.name}!{_column_letter(col_index)}{row_num} 是表格的列标题，"
+                            f"加上译文超过 Excel 列标题上限 {MAX_COLUMN_NAME_LEN} 字，该单元格保持原文"
+                        )
+                    mutation = None
+                elif claimed != planned:
+                    mutation = (claimed, mutation[1])
 
             if mutation is not None:
                 new_text, mark_kind = mutation
@@ -3402,6 +3417,7 @@ def write_bilingual_workbook(
         formula_text, unchecked_sheets = (
             _formula_text_check(package, entries, original_path) if review_positions is not None else (None, set())
         )
+        tables = TableSync.load(package, [entry.part for entry in entries])
         removed_formula = False
         workbook_dirty = styles_data is _MINIMAL_STYLES_XML
         total_mutated_cells = 0
@@ -3439,6 +3455,7 @@ def write_bilingual_workbook(
                 shared_items=shared_items,
                 marked_translations=marked_translations,
                 formula_text=None if entry.name in unchecked_sheets else formula_text,
+                tables=tables,
             )
             removed_formula = removed_formula or outcome.removed_formula
             total_rich_cells += outcome.rich_cells
@@ -3515,6 +3532,12 @@ def write_bilingual_workbook(
                     "（与译文分表是同一批图片，不计入汇总）"
                 )
             workbook_dirty = True
+
+        # 克隆原文分表之后做：原文分表里的公式指向同一张表格，也要跟着新列名走。
+        if tables.tables:
+            all_entries = _load_sheet_entries(package, workbook_root, workbook_part, workbook_rels_root)
+            if tables.finish(package, [entry.part for entry in all_entries], workbook_root):
+                workbook_dirty = True
 
         if removed_formula and _drop_calc_chain(
             package, content_types, workbook_part, workbook_rels_root

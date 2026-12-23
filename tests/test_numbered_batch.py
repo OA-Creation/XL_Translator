@@ -202,6 +202,142 @@ def test_still_missing_after_the_second_ask_raises_partial_with_what_was_kept():
     assert TEXTS[2] not in str(caught.value)  # 报错里不带原文
 
 
+def _renumbered(items, *, start=1) -> str:
+    return json.dumps({str(n): tr(i["text"]) for n, i in enumerate(items, start)}, ensure_ascii=False)
+
+
+def _sent_texts(model) -> list[list[str]]:
+    return [[i["text"] for i in call] for call in model.calls]
+
+
+@pytest.mark.parametrize("start", [0, 1])
+def test_a_renumbered_gap_answer_is_rejected_and_each_item_asked_alone(start):
+    # 漏了第 3、4 条，补问 2–5；模型自己从头编号。照编号收就会把后一句的译文写到前一句上。
+    def script(n, items):
+        if n == 1:
+            return _answer(items, skip={"3", "4"})
+        return _renumbered(items, start=start) if n == 2 else None
+
+    model = ScriptedModel(script)
+    assert model.translate_batch(TEXTS, "en", "S") == {t: tr(t) for t in TEXTS}
+    assert _sent_texts(model)[1:] == [TEXTS[1:5], *([t] for t in TEXTS[1:5])]
+    assert all(call[0]["id"] == "1" for call in model.calls[2:])  # 单独问时从 1 编号，模型重编也对得上
+
+
+def test_a_model_that_always_renumbers_never_misplaces_a_translation():
+    def script(n, items):
+        return _answer(items, skip={"2", "5"}) if n == 1 else _renumbered(items)
+
+    model = ScriptedModel(script)
+    assert model.translate_batch(TEXTS, "en", "S") == {t: tr(t) for t in TEXTS}
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        '{"2": "x", "3": "y", "3": "z", "4": "w"}',  # 同一个编号两次
+        '{"2": "x", "3": "y", "4": "w", "7": "v"}',  # 没问过的编号
+        '{"translations": {"1": "x", "2": "y", "3": "z"}}',
+        '[{"id": 1, "translation": "x"}, {"id": 2, "translation": "y"}, {"id": 3, "translation": "z"}]',
+        '[{"id": 2, "translation": "x"}, {"id": 3, "translation": "y"}, {"id": 3, "translation": "z"}]',
+    ],
+)
+def test_a_gap_answer_with_wrong_ids_is_not_used_at_all(bad):
+    def script(n, items):
+        return _answer(items, skip={"3"}) if n == 1 else (bad if n == 2 else None)
+
+    model = ScriptedModel(script)
+    assert model.translate_batch(TEXTS, "en", "S") == {t: tr(t) for t in TEXTS}
+    assert _sent_texts(model)[2:] == [[t] for t in TEXTS[1:4]]
+
+
+@pytest.mark.parametrize(
+    "good",
+    [
+        '{"3": "T3", "4": "T4", "2": "T2"}',
+        '{"2": "T2", "3": "T3", "4": "T4", "note": "done"}',  # 不是编号的键不算
+        '{"translations": {"2": "T2", "3": "T3", "4": "T4"}}',
+        '[{"id": 2, "text": "T2"}, {"id": 3, "text": "T3"}, {"id": 4, "text": "T4"}]',
+        '["T2", "T3", "T4"]',
+        '{"3": "T3"}',
+    ],
+)
+def test_a_usable_gap_answer_costs_no_extra_request(good):
+    model = ScriptedModel(lambda n, items: _answer(items, skip={"3"}) if n == 1 else good)
+    assert model.translate_batch(TEXTS, "en", "S")[TEXTS[2]] == "T3"
+    assert len(model.calls) == 2
+
+
+def test_a_truncated_renumbered_gap_answer_is_rejected_too():
+    def script(n, items):
+        if n == 1:
+            return _answer(items, skip={"3", "4"})
+        if n == 2:
+            raise TextTransportError("截断", kind=TRUNCATED_ANSWER, partial_text=_renumbered(items)[:-5])
+        return None
+
+    model = ScriptedModel(script)
+    assert model.translate_batch(TEXTS, "en", "S") == {t: tr(t) for t in TEXTS}
+    assert _sent_texts(model)[2:] == [[t] for t in TEXTS[1:5]]
+
+
+def test_a_swallowed_neighbour_is_still_replaced_when_asked_alone():
+    def script(n, items):
+        if n == 1:
+            return _answer(items, merge=("2", "3"))
+        return _renumbered(items) if n == 2 else None
+
+    model = ScriptedModel(script)
+    assert model.translate_batch(TEXTS, "en", "S") == {t: tr(t) for t in TEXTS}
+
+
+def test_asking_alone_stops_at_the_first_failed_request_and_keeps_what_came_back():
+    def script(n, items):
+        if n == 1:
+            return _answer(items, skip={"3", "4"})
+        if n == 2:
+            return _renumbered(items)
+        if n == 5:
+            raise TextTransportError("请求已取消。", kind="cancelled")
+        return None
+
+    model = ScriptedModel(script)
+    with pytest.raises(PartialBatchError) as caught:
+        model.translate_batch(TEXTS, "en", "S")
+    assert len(model.calls) == 5
+    assert caught.value.missing == [TEXTS[3]]
+    assert caught.value.partial == {t: tr(t) for t in TEXTS if t != TEXTS[3]}
+    assert getattr(caught.value.__cause__, "kind", "") == "cancelled"
+
+
+def test_stopping_a_word_task_ends_the_one_by_one_requests():
+    def script(n, items):
+        if n == 1:
+            return _answer(items, skip={"3", "4"})
+        return _renumbered(items) if n == 2 else None
+
+    model = ScriptedModel(script)
+    settings = WordBatchSettings()
+    settings.max_paragraphs_per_batch = 8
+    settings.max_chars_per_batch = 2000
+    translate_word_texts(
+        TEXTS, model, "en", "S", settings, concurrency=1, source_lang="zh", stats=WordBatchRunStats(),
+        should_stop=lambda: len(model.calls) >= 3,
+    )
+    assert len(model.calls) == 3  # 第 1 条单独问完时按了停止，后面三条不再发
+
+
+def test_with_sources_rejects_a_renumbered_gap_answer():
+    def script(n, items):
+        values = [{"translation": tr(i["text"]), "source_lang": "fr"} for i in items]
+        ids = [i["id"] for i in items] if n != 2 else [str(k + 1) for k in range(len(items))]
+        return json.dumps({k: v for k, v in zip(ids, values) if n > 1 or k != "3"}, ensure_ascii=False)
+
+    model = ScriptedModel(script)
+    items = model.translate_batch_with_sources(TEXTS, "zh", "S")
+    assert [item.translation for item in items] == [tr(t) for t in TEXTS]
+
+
 def test_nothing_usable_is_still_a_whole_batch_failure():
     model = ScriptedModel(lambda n, items: '{"x": "y"}')
     with pytest.raises(NumberedParseError):
