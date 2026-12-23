@@ -16,7 +16,10 @@ maple 2026-12-14 确认的三层方案：
 
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
+from collections import Counter
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass
+from typing import Any
 
 from core.formats.cad.cad_layout_units import ExistingTranslation
 from core.translation_core.pair_check import (
@@ -88,7 +91,67 @@ def apply_model_check(
     return apply_pair_check_result(existing, unsure, result), result
 
 
+#: 旧记录只记了原文、没记是图上哪一处，分不清这一处当时翻没翻：照翻，不让译文悄悄消失。
+PAIR_UNKNOWN_REVIEW = "原图旁边已有外文，旧记录里看不出这一处上次翻没翻，已按要翻的处理，请核对"
+
+
+@dataclass(frozen=True)
+class RecordedPairs:
+    """上次翻译时认定「原图旁边已有译文、不翻」的结果；对照表重新写回时照它来，不再判断一遍。
+
+    ``units`` 是逐处记下的（图上原样的字、判断结果）；旧记录没有（``None``），只能从跳过的原文（``skipped``）和已送翻的文字（``sent``）推出来。
+    """
+
+    units: tuple[tuple[str, ExistingTranslation], ...] | None
+    skipped: tuple[str, ...]
+    sent: frozenset[str]
+
+    @classmethod
+    def from_manifest(cls, manifest: Mapping[str, Any]) -> RecordedPairs | None:
+        """逐张清单里的记录；更旧的清单连跳过的原文都没记，返回 ``None``（照规则重新判断）。"""
+        skipped = manifest.get("existing_translation_skipped")
+        if not isinstance(skipped, list):
+            return None
+        units = manifest.get("existing_translation_units")
+        return cls(
+            units=tuple(
+                (
+                    str(item["text"]),
+                    ExistingTranslation(str(item["unit_id"]), str(item["source"]), str(item["translation"]), bool(item["confident"])),
+                )
+                for item in units
+            ) if isinstance(units, list) else None,
+            skipped=tuple(map(str, skipped)),
+            sent=frozenset(
+                str(unit.get("unit_id") or "").removeprefix("merge:")
+                for unit in manifest.get("units") or [] if isinstance(unit, dict)
+            ),
+        )
+
+    def settle(
+        self, existing: Mapping[str, ExistingTranslation], unsure: Sequence[ExistingTranslation], texts: Mapping[str, str],
+    ) -> tuple[dict[str, ExistingTranslation], set[str]]:
+        """``(不翻的, 看不出上次翻没翻的原文)``；``texts`` 是图上待翻译的各处 ``{unit_id: 原文}``。"""
+        if self.units is not None:
+            return {item.unit_id: item for text, item in self.units if texts.get(item.unit_id) == text}, set()
+        maybe: dict[str, list[ExistingTranslation]] = {}
+        for item in {**{item.unit_id: item for item in unsure}, **existing}.values():
+            if item.unit_id not in self.sent:
+                maybe.setdefault(item.source, []).append(item)
+        counts = Counter(self.skipped)
+        kept: dict[str, ExistingTranslation] = {}
+        unknown: set[str] = set()
+        for source, items in maybe.items():
+            if len(items) <= counts[source]:
+                kept.update((item.unit_id, item) for item in items)
+            elif counts[source]:
+                unknown.add(source)
+        return kept, unknown
+
+
 __all__ = [
+    "PAIR_UNKNOWN_REVIEW",
+    "RecordedPairs",
     "BATCH_PAIRS",
     "MAX_CANDIDATE_CHARS",
     "Judge",
