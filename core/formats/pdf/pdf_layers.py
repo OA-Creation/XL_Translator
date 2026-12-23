@@ -7,6 +7,9 @@ pdfium 的 import_pages 和 page_as_xobject）只带走页面，不带目录，�
 做法：动手之前在每个图层对象上记下它原来开还是关（_STATE）。图层对象会跟着页面一起拷走，拷完按这个记号把
 目录补回去。没有关着的图层的文件不加记号，一个字节都不变。
 
+译文 PDF 里留着记号，用户可以在阅读器里再改开关，所以只要文件有目录就按目录重新记，旧记号不算数。以前的版本拼出来的
+译文既没有目录也没有记号，按图层名从原文取回开关（layer_states）。
+
 没装「PDF 处理组件」（PyMuPDF）时补不了目录：有关着的图层的页，换成它显示出来的样子（一张图），见
 picture_closed_pages。
 """
@@ -17,7 +20,10 @@ import io
 import mmap
 import os
 import re
-from collections.abc import Callable, Iterable
+import shutil
+import tempfile
+from collections.abc import Callable, Iterable, Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
@@ -29,6 +35,8 @@ from core.formats.pdf.pdf_component import PdfComponentMissing, require_fitz
 _STATE = "XLTLayerState"
 _REF = re.compile(r"(\d+) \d+ R\b")
 _NEGATIVE = re.compile(r"/P\s*/(?:AllOff|AnyOff)\b|/VE\b")
+OLD_LAYERS_WARNING = ("这份译文有几页是旧版本翻的，原文里关着的图层现在已经重新关上；但旧版本可能把里面的字也译了出来，"
+                      "写在页面上。要去掉这些字，请把整份文件重新翻译一次。")
 _COMPARE_MAX_PIXELS = 4_000_000
 #: 把 pdfium 的一页画成图，加到另一份 pdfium 文档末尾。
 AddPicture = Callable[[Any, Any], None]
@@ -86,7 +94,7 @@ def _set_state(doc: Any, xref: int, shown: bool) -> None:
 def mark_layers(doc: Any, *, negative: bool = False) -> bool:
     """按目录里现在的开关，在 ``doc``（PyMuPDF 文档，只改内存）的图层上重新记下开关。
 
-    没有关着的图层时不动，返回 False。``negative``：有反过来的组合条件，图层全开着也要记。"""
+    没有关着的图层时去掉旧记号，返回 False。``negative``：有反过来的组合条件，图层全开着也要记。"""
     if not _has_catalog(doc):
         return False
     layers = doc.get_ocgs()
@@ -102,10 +110,18 @@ def mark_layers(doc: Any, *, negative: bool = False) -> bool:
     closed = {xref for xref, info in layers.items()
               if not usage.get(xref, shown(xref)) and {"View", "All"} & set(info.get("intent") or ["View"])}
     if not closed and not negative:
+        _forget_marks(doc, layers)
         return False
     for xref in layers:
         _set_state(doc, xref, xref not in closed)
     return True
+
+
+def _forget_marks(doc: Any, xrefs: Iterable[int]) -> bool:
+    old = [xref for xref in xrefs if doc.xref_get_key(xref, _STATE)[0] != "null"]
+    for xref in old:
+        doc.xref_set_key(xref, _STATE, "null")
+    return bool(old)
 
 
 def restore_layers(doc: Any) -> bool:
@@ -149,6 +165,42 @@ def _type(doc: Any, xref: int) -> str:
     return doc.xref_get_key(xref, "Type")[1]
 
 
+def layer_states(source: Path | Any) -> dict[str, bool]:
+    """``source``（路径，或已打开的文档：会在内存里重新记号）的图层名 → 现在开不开。没有目录时是空的。
+
+    同名的图层有一个关着就算关着：宁可少显示，不能把藏的露出来。"""
+    if isinstance(source, Path):
+        try:
+            fitz = require_fitz()
+        except PdfComponentMissing as exc:
+            logger.debug(f"[PDF] 没有 PDF 处理组件，读不了图层：{exc}")
+            return {}
+        with fitz.open(str(source), filetype="pdf") as doc:
+            return layer_states(doc)
+    if not _has_catalog(source):
+        return {}
+    mark_layers(source, negative=bool(_negative_membership(source, range(1, source.xref_length()))))
+    states: dict[str, bool] = {}
+    for xref in source.get_ocgs():
+        name = source.xref_get_key(xref, "Name")[1]
+        states[name] = states.get(name, True) and source.xref_get_key(xref, _STATE)[1] != "/OFF"
+    return states
+
+
+def apply_states(doc: Any, states: dict[str, bool], *, unmarked_only: bool = False) -> int:
+    """按图层名给 ``doc`` 里的图层记号，返回记了几个。"""
+    count = 0
+    if states:
+        for xref in range(1, doc.xref_length()):
+            if _type(doc, xref) != "/OCG" or unmarked_only and doc.xref_get_key(xref, _STATE)[0] != "null":
+                continue
+            shown = states.get(doc.xref_get_key(xref, "Name")[1])
+            if shown is not None:
+                _set_state(doc, xref, shown)
+                count += 1
+    return count
+
+
 def is_marked(path: Path) -> bool:
     """文件里有没有带记号的图层。记号所在的对象从不压缩（本软件存盘、pdfium 存盘都是），直接找字节。"""
     with open(path, "rb") as stream:
@@ -188,10 +240,23 @@ def _plain_bytes(path: Path) -> bytes:
         source.close()
 
 
-def restore_file(path: Path) -> None:
-    """拼好的 ``path`` 里有带记号的图层时，把开关补回目录。补不成就抛异常：不能交出一份露着的。"""
-    if is_marked(path):
-        _edit(path, restore_layers)
+def restore_file(path: Path, states: dict[str, bool] | None = None) -> bool:
+    """拼好的 ``path`` 里有带记号的图层时，把开关补回目录。补不成就抛异常：不能交出一份露着的。
+
+    ``states``：原文的图层开关（layer_states），给以前的版本拷出来、没有记号的图层用。用上了返回 True：
+    那几页是旧版本翻的，藏着的字可能已经翻出来写在了页面上。"""
+    states = states or {}
+    if not is_marked(path) and all(states.values()):
+        return False
+    adopted = 0
+
+    def restore(doc: Any) -> bool:
+        nonlocal adopted
+        adopted = apply_states(doc, states, unmarked_only=True)
+        return restore_layers(doc)
+
+    _edit(path, restore)
+    return adopted > 0
 
 
 def restore_then(replace: Callable[[Path, Path], None]) -> Callable[[Path, Path], None]:
@@ -264,16 +329,37 @@ def prepare_source(path: Path, add_picture: AddPicture) -> set[int]:
     pages: set[int] = set()
 
     def prepare(doc: Any) -> bool:
-        if doc.needs_pass or not _has_catalog(doc):
+        old = is_marked(path)
+        if doc.needs_pass or not _has_catalog(doc) and not old:
             return False
-        negative = _negative_membership(doc, range(1, doc.xref_length()))
+        every = range(1, doc.xref_length())
+        stale = old and _forget_marks(doc, every)
+        negative = _negative_membership(doc, every)
         if not mark_layers(doc, negative=bool(negative)):
-            return False
+            return stale
         pages.update(_pages_with_closed_layers(doc, negative))
         return True
 
     _edit(path, prepare)
     return pages
+
+
+def _no_picture(_page: Any, _document: Any) -> None:
+    raise PdfComponentMissing("没有「PDF 处理组件」，关着的图层补不回去。")
+
+
+@contextmanager
+def marked_source(path: Path, add_picture: AddPicture = _no_picture) -> Iterator[tuple[Path, set[int]]]:
+    """拿来拼页的原文和其中有关着的图层的页。有图层的原文按目录重新记号，记在临时副本里：
+
+    以前的版本留下的副本没有记号，用户自己的原文不能改。"""
+    if path.suffix.lower() != ".pdf" or not path.is_file() or not has_layers(path):
+        yield path, set()
+        return
+    with tempfile.TemporaryDirectory(prefix="xl-translator-layers-") as folder:
+        copy = Path(folder) / "source.pdf"
+        shutil.copyfile(path, copy)
+        yield copy, prepare_source(copy, add_picture)
 
 
 def picture_closed_pages(path: Path, add_picture: AddPicture) -> set[int]:
@@ -285,7 +371,9 @@ def picture_closed_pages(path: Path, add_picture: AddPicture) -> set[int]:
     changed: set[int] = set()
     staged = path.with_name(f"{path.name}.layers")
     try:
-        if b"/OCProperties" not in _plain_bytes(path):
+        plain = _plain_bytes(path)
+        stale = _STATE.encode() in plain  # 原文是我们自己的译文
+        if b"/OCProperties" not in plain and not stale:
             return changed
         for index in range(len(source)):
             result.import_pages(source, pages=[index])
@@ -299,12 +387,15 @@ def picture_closed_pages(path: Path, add_picture: AddPicture) -> set[int]:
                 result.del_page(index)
                 add_picture(page, result)
             page.close()
-        if changed:
+        if changed or stale:
             result.save(str(staged))
     finally:
         result.close()
         source.close()
-    if changed:
+    if stale:
+        # 藏着的内容已经不在了，旧记号作废：改成一样长的别的名字，文件里的位置都不变
+        staged.write_bytes(staged.read_bytes().replace(_STATE.encode(), _STATE[::-1].encode()))
+    if changed or stale:
         os.replace(staged, path)
     return changed
 
