@@ -155,6 +155,7 @@ from core.formats.pdf.pdf_layers import (
 )
 from core.formats.pdf.pdf_parse_cache import render_page_png
 from core.formats.pdf.pdf_shared_objects import merge_identical_objects
+from core.formats.pdf.pdf_unseen_text import lines_without_unseen
 
 # 数据模型与结果整理已拆到独立模块，这里原样再导出，保持旧的导入路径可用。
 from core.formats.pdf.pdf_routes import (
@@ -5744,10 +5745,18 @@ def _pdf_text_lines(path: Path, *, max_pages: int = _PROFILE_TEXT_MAX_PAGES) -> 
     seen = visible_text_lines(path, max_pages)
     if seen is not None:
         return seen
+    try:
+        kept = lines_without_unseen(path, max_pages)
+    except Exception as exc:  # noqa: BLE001 - PyMuPDF 打不开的文件，照原来的办法读
+        logger.warning(f"[PDF] 没能去掉看不见的字：{exc!r}")
+        kept = {}
     doc = _open_pdf_document(path)
     lines: list[str] = []
     try:
         for index in range(min(len(doc), max_pages)):
+            if index in kept:
+                lines.extend(kept[index])
+                continue
             page = doc[index]
             try:
                 textpage = page.get_textpage()

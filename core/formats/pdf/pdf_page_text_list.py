@@ -45,6 +45,7 @@ from PIL import Image, ImageDraw, ImageFont
 
 from core.internal_switches import PAGE_KEY_INFO, PAGE_TARGET_LANGUAGE_CHECK, SCAN_NUMBER_CONFIRM, is_enabled
 from core.formats.pdf.pdf_layers import copy_page
+from core.formats.pdf.pdf_unseen_text import text_layer_is_invisible
 from core.formats.pdf.pdf_scan_numbers import corrected_lines, remember_numbers
 from core.formats.pdf.pdf_image_list_prompt import one_line
 from core.formats.pdf.pdf_parse_cache import get_or_build_pdf_page_extract
@@ -194,18 +195,10 @@ def read_rows(page_pdf: Path, work_dir: Path, *, ocr_reader: Any = None, tessera
 
 
 def _text_layer_is_invisible(page_pdf: Path) -> bool:
-    """这一页的文字层几乎都看不见（渲染模式 3 或全透明）：扫描件上叠的文字识别结果。"""
     from core.formats.pdf.pdf_vector.common import fitz
 
-    visible = hidden = 0
     with fitz.open(page_pdf) as doc:
-        for span in doc[0].get_texttrace():
-            count = len(span.get("chars", ()))
-            if span.get("type") == 3 or span.get("opacity", 1) <= 0:
-                hidden += count
-            else:
-                visible += count
-    return hidden >= 20 and hidden > visible * 4
+        return text_layer_is_invisible(doc[0])
 
 
 def _line_box(page, textpage, start: int, length: int) -> list[float] | None:

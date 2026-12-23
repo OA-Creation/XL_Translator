@@ -30,6 +30,7 @@ from PIL import Image
 
 from core.formats.pdf.ocr_engine import png_bytes, tesseract_options
 from core.formats.pdf.pdf_text_operators import keep_text_when_redacting
+from core.formats.pdf.pdf_unseen_text import SeenText
 from core.formats.pdf.wrapped_lines import first_word, full, hanging, wrapped_text
 
 from .common import fitz, geo, is_blank, join_words, norm_text, sha256, write_json
@@ -285,7 +286,10 @@ def native_rows(page: fitz.Page, dpi: float) -> list[dict]:
 
     The row's box covers its characters, not the leading and trailing spaces: a legend
     line 「     Black    zone +」 begins with spaces over the colour dot, and a box from
-    the line's start would put the translation on the dot."""
+    the line's start would put the translation on the dot.
+
+    Text the author hid (render mode 3 or fully transparent, nothing drawn there)
+    is left out: its translation would be painted, and show it."""
     k = dpi / 72.0
     rm = page.rotation_matrix
     out = []
@@ -293,10 +297,14 @@ def native_rows(page: fitz.Page, dpi: float) -> list[dict]:
     drawings = None
     fills: list = []
     pieces: list[tuple] = []
+    seen = SeenText(page)
     for b in d["blocks"]:
         if b.get("type") != 0:
             continue
         for ln in b["lines"]:
+            kept = seen.spans(ln)
+            if len(kept) < len(ln["spans"]):
+                ln = dict(ln, spans=kept)
             if all(is_blank(c["c"]) for s in ln["spans"] for c in s["chars"]):
                 continue
             if drawings is None:
