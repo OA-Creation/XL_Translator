@@ -264,7 +264,7 @@ class WordCoverageTests(unittest.TestCase):
             doc = Document()
             cover_table = doc.add_table(rows=2, cols=2)
             cover_table.cell(0, 0).text = "文件编号"
-            cover_table.cell(0, 1).text = "ONEBTR-MS-035"
+            cover_table.cell(0, 1).text = "DEMO-MS-014"
             cover_table.cell(1, 0).text = "编制人"
             cover_table.cell(1, 1).text = "张三"
             doc.add_paragraph("第一章 工程概况")
@@ -525,9 +525,9 @@ class ReviewMarkTests(unittest.TestCase):
             output_path = Path(tmp) / "双语(法文)_成品.docx"
             doc = Document()
             doc.add_paragraph("三、质量目标")  # 未译源文
-            doc.add_paragraph("本工程竣工日期为 2026 年 8 月 9 日。")
+            doc.add_paragraph("本工程竣工日期为 2031 年 5 月 6 日。")
             doc.add_paragraph(
-                "La date d’achèvement du présent projet est fixée au 2026年8月9日."
+                "La date d’achèvement du présent projet est fixée au 2031年5月6日."
             )  # 已翻好，只残留中文日期
             table = doc.add_table(rows=1, cols=1)
             table.cell(0, 0).text = "专用砌筑砂浆"  # 未译单元格
@@ -543,11 +543,11 @@ class ReviewMarkTests(unittest.TestCase):
             self.assertIn("三、质量目标", marked)
             self.assertIn("专用砌筑砂浆", marked)
             self.assertIn(
-                "La date d’achèvement du présent projet est fixée au 2026年8月9日.",
+                "La date d’achèvement du présent projet est fixée au 2031年5月6日.",
                 marked,
             )
             # 中文原文段本身没问题，不涂。
-            self.assertNotIn("本工程竣工日期为 2026 年 8 月 9 日。", marked)
+            self.assertNotIn("本工程竣工日期为 2031 年 5 月 6 日。", marked)
 
     def test_post_write_audit_does_not_double_mark_what_the_writer_marked(self) -> None:
         """写入时已经涂过的位置，体检那一趟不能按「已有底色」再叠一层红色下划线。"""

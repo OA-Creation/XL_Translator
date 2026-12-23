@@ -2,8 +2,6 @@ from __future__ import annotations
 
 from pathlib import Path
 
-import pytest
-
 from api.app import CadScanRequest, ScanRequest, TaskStartRequest
 from core.path_utils import normalize_user_path
 
@@ -18,7 +16,7 @@ def test_normalize_user_path_removes_common_matching_wrappers_only() -> None:
 
 
 def test_api_path_models_normalize_pasted_paths() -> None:
-    source = "/Users/someone/Downloads/海关、开闭所图纸_法语原版&中文翻译件/法语原版/海关全套图纸/电气/应急照明/PDF/SNRS.DIA.DCE.PLAN.EDS.BAT DOUANE.pdf"
+    source = "/Users/someone/Downloads/样例、教学楼资料_第一版&校对稿/资料 汇总/给排水/DEMO.A1.PLAN.SALLE DE CLASSE.pdf"
     scan = ScanRequest(
         path=f"'{source}'",
         paths=[f'“{source}”'],
@@ -41,13 +39,10 @@ def test_api_path_models_normalize_pasted_paths() -> None:
     assert start.selected_paths == [source]
 
 
-def test_real_user_pdf_path_is_recovered_after_unwrapping() -> None:
-    source = Path.home() / (
-        "Downloads/海关、开闭所图纸_法语原版&中文翻译件/法语原版/海关全套图纸/电气/应急照明/PDF/SNRS.DIA.DCE.PLAN.EDS.BAT DOUANE.pdf"
-    )
-    if not source.is_file():
-        # 这是维护者本机上一份真实的报错文件，换台机器（包括 CI）没有它就无从验证。
-        pytest.skip("本机没有这份真实样本文件")
+def test_existing_pdf_path_is_recovered_after_unwrapping(tmp_path: Path) -> None:
+    source = tmp_path / "样例、教学楼资料_第一版&校对稿/给排水/DEMO.A1.PLAN.SALLE DE CLASSE.pdf"
+    source.parent.mkdir(parents=True)
+    source.write_bytes(b"%PDF-1.4\n")
     assert Path(normalize_user_path(f"'{source}'")).is_file()
 
 

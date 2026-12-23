@@ -102,8 +102,8 @@ class MiningTests(unittest.TestCase):
         self.assertEqual(example, "限速器钢丝绳张紧后复测 ／ 曳引钢丝绳安装前检查外观")
 
     def test_terms_below_three_texts_are_ignored(self) -> None:
-        texts = ["盛泰公司负责供货", "盛泰公司负责安装", "其余由总包负责"]
-        self.assertNotIn("盛泰公司", [item.source for item in find_recurring_terms(texts)])
+        texts = ["晨星公司负责供货", "晨星公司负责安装", "其余由总包负责"]
+        self.assertNotIn("晨星公司", [item.source for item in find_recurring_terms(texts)])
 
     def test_exclude_and_known_callbacks(self) -> None:
         candidates = find_recurring_terms(
@@ -117,11 +117,11 @@ class MiningTests(unittest.TestCase):
 
     def test_latin_phrases_keep_original_case(self) -> None:
         texts = [
-            f"Line {n}: the Shengtai site office keeps the earthwork excavation records, batch {n}."
+            f"Line {n}: the Chenxing site office keeps the earthwork excavation records, batch {n}."
             for n in range(3)
         ] + [f"Earthwork excavation stops at night ({n})." for n in range(2)]
         sources = [item.source for item in find_recurring_terms(texts)]
-        self.assertIn("Shengtai", sources)
+        self.assertIn("Chenxing", sources)
         self.assertTrue(any(source.lower() == "earthwork excavation" for source in sources))
         # 汉字和标点不当拉丁词组的一部分。
         self.assertFalse(any("，" in source or "第" in source for source in sources))

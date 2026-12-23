@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """
 PoC：残留中文「分类→修复阶梯→文档级一致性→报告锚定」重构的核心机制验证。
-离线运行，不调 API。语料 = 真实双语输出文档。
+离线运行，不调 API。语料 = 双语输出文档。
 """
 import re
 import sys
@@ -193,8 +193,8 @@ def replay(path):
             "heading_fixes": [heading_fix(t, f[1])[:60] for s, t, i, f in outliers]}
 
 def test_surgical_validator():
-    orig = ("Mise en œuvre du matériau de scellement : utiliser le mortier de réparation sans retrait "
-            "à haute résistance pour injection Vetogrout CG518, remplir la rainure en V 型槽, "
+    orig = ("Mise en œuvre du matériau de scellement : employer un mortier de scellement "
+            "à prise rapide pour injection DemoGrout X100, remplir la rainure en V 型槽, "
             "lisser la surface et assurer une cure pendant au moins 3 jours.")
     s = orig.index("型槽")
     cases = [
@@ -202,7 +202,7 @@ def test_surgical_validator():
         ("好修补：残留处改写", orig.replace("rainure en V 型槽", "rainure en V"), True),
         ("坏修补：顺手改了远处措辞", orig.replace(" 型槽", "").replace("Mise en œuvre", "Application"), False),
         ("坏修补：数字被改", orig.replace(" 型槽", "").replace("3 jours", "5 jours"), False),
-        ("坏修补：整句重写", "Remplir la rainure en V avec le mortier CG518 et curer 3 jours.", False),
+        ("坏修补：整句重写", "Remplir la rainure en V avec le mortier X100 et curer 3 jours.", False),
         ("坏修补：残留还在", orig, False),
     ]
     print("=" * 100)

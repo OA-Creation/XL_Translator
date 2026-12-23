@@ -2,7 +2,7 @@
 
 ## 工作目录
 
-**`~/vibecoding/claude/XL_Translator`**（不是 BTR project plan，上一轮是从那个目录起的会话）。
+**`~/vibecoding/claude/XL_Translator`**（不是 另一个项目，上一轮是从那个目录起的会话）。
 先读 `AGENTS.md`：本项目要求「改完先自测再交付」，并规定了 GitHub 同步规则（remote 必须是
 `https://github.com/KlaraGraff/XL_Translator`，默认分支 `main`，不要新建仓库或分支）。
 

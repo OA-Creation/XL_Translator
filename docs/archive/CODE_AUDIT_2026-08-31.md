@@ -214,7 +214,7 @@ source_lang=en  summary={'covered':0,'source_only':0,'ignored':4}   ← 连假�
 **机制**：`RESIDUAL_EXEMPT_TARGET_LANGS = frozenset({"zh", "ja"})` 是一张**只认内置语言码**的硬编码白名单。而自定义目标语言的码是 `x-custom-<base64>`（language_registry.py:89 `CUSTOM_TARGET_LANG_PREFIX`），永远进不了这张表。于是任何用汉字书写的自定义目标语言——繁体中文、粤语、文言文、日语的敬体/简体变体——都会被残留链路当成「译文里不该有中文」来处理。
 
 两条后果叠加：
-1. `translation_filter.py:519` 的 `_residual_cn_date_unit_issue` 对译文里的「2026年8月9日 / 18個月 / 500萬元」判 fail；`is_translation_redundant` 返回 True；`engine_dispatcher.py:1027` 的 `_apply_quality_filter` 执行 `results[src] = src`——**把正确的译文重置成中文原文**。这是上一轮高-2 的同一条重置路径，只是入口换成了自定义语言。
+1. `translation_filter.py:519` 的 `_residual_cn_date_unit_issue` 对译文里的「2031年5月6日 / 18個月 / 500萬元」判 fail；`is_translation_redundant` 返回 True；`engine_dispatcher.py:1027` 的 `_apply_quality_filter` 执行 `results[src] = src`——**把正确的译文重置成中文原文**。这是上一轮高-2 的同一条重置路径，只是入口换成了自定义语言。
 2. `residual_pipeline.py:70` 的豁免判断同样落空，整句被 `classify_residual_spans` 切成 `cn_date_unit + sentence_block`，进 `needs_review`，在报告里报成「残留未译」。
 
 实测（t1_custom_lang.py，源文中文、译文繁体）：
@@ -1263,7 +1263,7 @@ PDF 单项：`pytest tests/test_audit_pdf_fixes.py tests/test_pdf_page_review.py
 **排除掉的假阳性 / 查过没问题的：**
 1. `coverage_arbitration` 的批次对齐——id 用 `str(index)`、每批 `allowed` 白名单过滤越界 id、缺项按 uncertain，仲裁结果直接改 `unit.status` 且写入端读的是同一批 CoverageUnit 对象（内存同一引用，不存在上一轮中-29 那种 key 对不上）。没有发现。
 2. 仲裁「限流抖动 → 整批 uncertain → 全部重译」是**设计上的取舍**（coverage_review.py 注释明写「宁可多翻，不可漏翻」，且 uncertain 数单独上报），不当发现报。
-3. `RESIDUAL_EXEMPT_TARGET_LANGS` 缺 `ko`：现代韩文译文不写「2026年8月9日」，构造不出误判样本，不报。
+3. `RESIDUAL_EXEMPT_TARGET_LANGS` 缺 `ko`：现代韩文译文不写「2031年5月6日」，构造不出误判样本，不报。
 4. Excel/Word 产物恒为双语（`bilingual_output_name`，无替换模式），所以「双语/替换模式切换」这条边界在当前产品形态下不存在。
 5. 续译换语言：Excel/Word 靠文件名里的语言片段天然错开；PDF 有 `_pdf_manifest_lang_matches` 语言闸。核对过，没问题。
 6. 续译目录发现：`_glob_output_dirs` 用 iterdir 字面量前缀比对（不受 `[ ] * ?` 影响），`file_scanner.py:166` 会把带 `_翻译输出_` 的路径整条排除，不会把上次产物当新源文件重扫。没问题。

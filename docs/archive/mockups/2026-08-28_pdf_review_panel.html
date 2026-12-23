@@ -218,7 +218,7 @@ tr.hid{display:none}
   <div class="pdf-fixbar busy">
     <span class="spin"></span>
     <span class="txt">
-      正在重跑 <em>第 1 / 2 页</em>：UNITE INDUSTRIELLE BTR ANODE BATIMENT 2 (5).pdf 第 6 页
+      正在重跑 <em>第 1 / 2 页</em>：UNITE DEMONSTRATION ABC PILES BATIMENT 2 (5).pdf 第 6 页
       <small>单页通常 60–150 秒。跑完会自动替换译文页并重新装订这个文件的 PDF。</small>
     </span>
     <button class="btn mini">停止</button>
@@ -276,8 +276,8 @@ tr.hid{display:none}
     <h3>重跑这 2 页？</h3>
     <p>会重新调用 gpt-image-2 生成下面这 2 页，并<b>覆盖</b>当前输出文件夹里对应的译文页和 PDF：</p>
     <ul>
-      <li>UNITE INDUSTRIELLE BTR ANODE BATIMENT 2 (5).pdf · 第 6 页</li>
-      <li>NTS BTR ANOD BATIMENT 4 030525.pdf · 第 7 页</li>
+      <li>UNITE DEMONSTRATION ABC PILES BATIMENT 2 (5).pdf · 第 6 页</li>
+      <li>NTS ABC PILE BATIMENT 4 010124.pdf · 第 7 页</li>
     </ul>
     <p style="font-size:12.5px;color:var(--ink-3)">
       其余 82 页不受影响，不会重新计费。原 PDF 会先备份一份再覆盖。
@@ -295,11 +295,11 @@ tr.hid{display:none}
 const CV = '<svg class="cv" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6l4 4 4-4"/></svg>';
 
 const FILES = [
-  {n:"UNITE INDUSTRIELLE BTR ANODE BATIMENT 1 (2).pdf", pages:17, bad:[]},
-  {n:"UNITE INDUSTRIELLE BTR ANODE BATIMENT 2 (5).pdf", pages:17, bad:[{p:6,why:"页面生成失败：安全连接校验没通过（已重试 4 次）。"}]},
-  {n:"NTS BTR ANOD BATIMENT 4 030525.pdf", pages:17, bad:[{p:7,why:"页面生成失败：等待模型返回超时（已重试 4 次）。"}]},
-  {n:"UNITE INDUSTRIELLE BTR ANODE BATIMENT 3.pdf", pages:16, bad:[]},
-  {n:"NTS BTR ANOD BATIMENT 5 030525.pdf", pages:17, bad:[]},
+  {n:"UNITE DEMONSTRATION ABC PILES BATIMENT 1 (2).pdf", pages:17, bad:[]},
+  {n:"UNITE DEMONSTRATION ABC PILES BATIMENT 2 (5).pdf", pages:17, bad:[{p:6,why:"页面生成失败：安全连接校验没通过（已重试 4 次）。"}]},
+  {n:"NTS ABC PILE BATIMENT 4 010124.pdf", pages:17, bad:[{p:7,why:"页面生成失败：等待模型返回超时（已重试 4 次）。"}]},
+  {n:"UNITE DEMONSTRATION ABC PILES BATIMENT 3.pdf", pages:16, bad:[]},
+  {n:"NTS ABC PILE BATIMENT 5 010124.pdf", pages:17, bad:[]},
 ];
 
 function grpRow(f, id, open){

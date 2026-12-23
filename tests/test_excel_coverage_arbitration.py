@@ -29,8 +29,8 @@ from core.mixed_language import MIXED_MARK_FOREIGN_NOISE
 from core.translation_coverage import COVERAGE_COVERED, COVERAGE_SOURCE_ONLY
 
 SOURCE = (
-    "本工程受甲供短柱供货严重滞后影响，土建结构施工无法按原计划穿插进行，"
-    "经与监理及业主协商，工期顺延一百六十九天。"
+    "教学楼项目受甲供门窗到货时间推迟影响，室内装修工序需要重新排列先后顺序，"
+    "经参建各方共同确认，完工时间推后一百二十四天。"
 )
 # 长度正常、句子通顺，但讲的完全是另一件事——这一格配错了对。
 MISMATCHED = (
@@ -38,10 +38,9 @@ MISMATCHED = (
     "personal protective equipment required on site."
 )
 CORRECT = (
-    "Owing to the severe delay in the owner-supplied short columns, the structural "
-    "works could not be interleaved as originally planned; after consultation with "
-    "the supervisor and the owner, the schedule is extended by one hundred and "
-    "sixty-nine days."
+    "Because the owner-supplied doors and windows for the school building arrive later "
+    "than planned, the interior finishing steps must be put in a new order; as agreed "
+    "by all parties, completion is moved back by one hundred and twenty-four days."
 )
 
 

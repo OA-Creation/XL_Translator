@@ -8,11 +8,11 @@ from core.residual_pipeline import run_residual_pass
 from core.tm_hygiene import sanitize_tm_pairs
 from core.translation_filter import is_translation_redundant, validate_translation
 
-SOURCE = "本工程于2026年8月9日完工，工期为18个月，总金额500万元。"
-TRADITIONAL = "本工程於2026年8月9日完工，工期為18個月，總金額500萬元。"
-# 真实繁中合同译文：条款名与标准号常带英文，汉字仍占多数。
+SOURCE = "本工程于2031年5月6日完工，工期为18个月，总金额500万元。"
+TRADITIONAL = "本工程於2031年5月6日完工，工期為18個月，總金額500萬元。"
+# 繁中合同译文样例：条款名与标准号常带英文，汉字仍占多数。
 TRADITIONAL_WITH_ENGLISH_TERMS = (
-    "本工程於2026年8月9日完工（Practical Completion），工期為18個月。"
+    "本工程於2031年5月6日完工（Practical Completion），工期為18個月。"
 )
 
 
@@ -33,7 +33,7 @@ def test_custom_han_script_translation_is_kept():
 
 def test_custom_latin_script_translation_still_catches_leftover_chinese_dates():
     code = build_custom_target_lang_code("法语（瑞士）")
-    leftover = "Les travaux ont été achevés le 2026年8月9日, durée 18 mois."
+    leftover = "Les travaux ont été achevés le 2031年5月6日, durée 18 mois."
     result = validate_translation(SOURCE, leftover, target_lang=code)
     assert "residual_cn_date_unit" in [issue.code for issue in result.issues]
 
@@ -42,10 +42,10 @@ def test_han_translation_with_english_contract_terms_is_kept():
     """繁中/粤语译文夹带英文条款名、标准号时仍是汉字书写，不能判成残留中文。
 
     按字符数一比一比较是旧逻辑的漏洞：汉字 14 个对拉丁字母 19 个，译文被判成
-    「拉丁语里夹了中文」，「2026年8月9日」随即报 residual_cn_date_unit，
+    「拉丁语里夹了中文」，「2031年5月6日」随即报 residual_cn_date_unit，
     ``_apply_quality_filter`` 把整句重置回中文原文（审计 高-10 的原始形态）。
     """
-    source = "本工程于2026年8月9日完工，工期为18个月。"
+    source = "本工程于2031年5月6日完工，工期为18个月。"
     for name in ("繁體中文", "粵語"):
         code = build_custom_target_lang_code(name)
         result = validate_translation(source, TRADITIONAL_WITH_ENGLISH_TERMS, target_lang=code)

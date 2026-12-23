@@ -99,7 +99,7 @@ class StructuredMixedEngine(TranslationEngine):
                     {
                         "id": item["id"],
                         "action": MIXED_ACTION_TRANSLATE,
-                        "translation": "Projet BTR",
+                        "translation": "Projet QRS",
                         "note": "proper noun",
                     }
                 )
@@ -118,7 +118,7 @@ class MixedLanguageTests(unittest.TestCase):
         self.assertEqual(decision.reason, "short_label")
 
     def test_long_body_whitelist_allows_units_models_and_abbreviations(self) -> None:
-        source = "本工程采用 BTR 工艺，C30 混凝土，DN50 管道，GB/T 标准，厚度 300mm。"
+        source = "本工程采用 QRS 工艺，C30 混凝土，DN50 管道，GB/T 标准，厚度 300mm。"
 
         decision = classify_mixed_language_source(
             source,
@@ -187,7 +187,7 @@ class MixedLanguageTests(unittest.TestCase):
         self.assertEqual(mixed, [])
 
     def test_structured_results_are_matched_by_id_not_order(self) -> None:
-        texts = ["内容 Contenu", "沉降观测 asdfg", "贝特瑞 BTR 项目"]
+        texts = ["内容 Contenu", "沉降观测 asdfg", "晨星园 QRS 项目"]
 
         results = translate_mixed_language_texts(
             texts,
@@ -201,8 +201,8 @@ class MixedLanguageTests(unittest.TestCase):
         self.assertEqual(results["内容 Contenu"].action, MIXED_ACTION_EXISTING_BILINGUAL)
         self.assertEqual(results["沉降观测 asdfg"].action, MIXED_ACTION_FOREIGN_NOISE)
         self.assertEqual(results["沉降观测 asdfg"].translation, "Observation du tassement")
-        self.assertEqual(results["贝特瑞 BTR 项目"].action, MIXED_ACTION_TRANSLATE)
-        self.assertEqual(results["贝特瑞 BTR 项目"].translation, "Projet BTR")
+        self.assertEqual(results["晨星园 QRS 项目"].action, MIXED_ACTION_TRANSLATE)
+        self.assertEqual(results["晨星园 QRS 项目"].translation, "Projet QRS")
 
 
 class MixedLanguageStopTests(unittest.TestCase):
@@ -216,7 +216,7 @@ class MixedLanguageStopTests(unittest.TestCase):
                 stop["set"] = True
                 raise ConnectionError("connection aborted while stopping")
 
-        sources = ["项目 BTR", "设备 ABC 型号"]
+        sources = ["项目 QRS", "设备 ABC 型号"]
         results = translate_mixed_language_texts(
             sources,
             engine=_CutOffEngine(),
@@ -240,7 +240,7 @@ class MixedLanguageStopTests(unittest.TestCase):
 
         with patch("core.api_concurrency_control._interruptible_sleep", seen.record):
             _translate_mixed_batch_with_fallback(
-                ["项目 BTR"],
+                ["项目 QRS"],
                 engine=_StoppedInBackoffEngine(),
                 target_lang="fr",
                 system_prompt="system",
@@ -262,7 +262,7 @@ class MixedLanguageStopTests(unittest.TestCase):
 
         with patch("core.api_concurrency_control._interruptible_sleep", seen.record):
             _retry_one_mixed_source(
-                "项目 BTR",
+                "项目 QRS",
                 engine=_StoppedInBackoffEngine(),
                 target_lang="fr",
                 system_prompt="system",
@@ -330,7 +330,7 @@ class MixedLanguageRateLimitStopTests(unittest.TestCase):
 
         started = time.monotonic()
         results = _translate_mixed_batch_with_fallback(
-            ["项目 BTR"],
+            ["项目 QRS"],
             engine=engine,
             target_lang="fr",
             system_prompt="system",
@@ -345,7 +345,7 @@ class MixedLanguageRateLimitStopTests(unittest.TestCase):
 
         self.assertLess(time.monotonic() - started, 5.0)
         self.assertEqual(engine.calls, 1)
-        self.assertEqual(results["项目 BTR"].note, "stopped")
+        self.assertEqual(results["项目 QRS"].note, "stopped")
 
     def test_retry_loop_hands_the_stop_signal_to_the_rate_limit_wait(self) -> None:
         stop = {"set": False}
@@ -355,7 +355,7 @@ class MixedLanguageRateLimitStopTests(unittest.TestCase):
 
         started = time.monotonic()
         result = _retry_one_mixed_source(
-            "项目 BTR",
+            "项目 QRS",
             engine=engine,
             target_lang="fr",
             system_prompt="system",

@@ -344,8 +344,8 @@ class WordDocumentTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp_dir:
             temp_path = Path(temp_dir)
             source_path = temp_path / "mixed.docx"
-            line = "贝特瑞项目PROJET BTR 地面裂缝修复施工方案"
-            composed = f"{line} Plan de réparation"
+            line = "晨星园项目PROJET ABC 外墙清洗保养施工方案"
+            composed = f"{line} Plan de nettoyage"
             doc = Document()
             doc.add_paragraph("施工内容")
             doc.sections[0].header.paragraphs[0].text = line
@@ -1849,10 +1849,10 @@ class WordDocumentTests(unittest.TestCase):
             output_path = Path(temp_dir) / "双语(法文)_工期.docx"
 
             doc = Document()
-            doc.add_paragraph("本工程合同约定的竣工日期为 2026 年 8 月 9 日。")
+            doc.add_paragraph("本工程合同约定的竣工日期为 2031 年 5 月 6 日。")
             doc.add_paragraph(
                 "La date d’achèvement contractuelle du présent projet est fixée "
-                "au 2026年8月9日."
+                "au 2031年5月6日."
             )
             doc.save(str(output_path))
 
@@ -1869,7 +1869,7 @@ class WordDocumentTests(unittest.TestCase):
             self.assertEqual(len(issues), 1)
             self.assertEqual(issues[0]["problem"], "译文中仍有少量未翻译的原文")
             self.assertEqual(issues[0]["location"], "body.paragraph[1]")
-            self.assertIn("2026年8月9日", issues[0]["status"])
+            self.assertIn("2031年5月6日", issues[0]["status"])
 
     def test_post_write_coverage_reports_untranslated_table_cells(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
@@ -1916,9 +1916,9 @@ class WordDocumentTests(unittest.TestCase):
             output_path = Path(temp_dir) / "双语(法文)_成品.docx"
             doc = Document()
             doc.add_paragraph("三、质量目标")
-            doc.add_paragraph("本工程竣工日期为 2026 年 8 月 9 日。")
+            doc.add_paragraph("本工程竣工日期为 2031 年 5 月 6 日。")
             doc.add_paragraph(
-                "La date d’achèvement du présent projet est fixée au 2026年8月9日."
+                "La date d’achèvement du présent projet est fixée au 2031年5月6日."
             )
             doc.save(str(output_path))
 

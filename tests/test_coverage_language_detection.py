@@ -1,6 +1,6 @@
 """覆盖率判定里的语言识别回归。
 
-这三条都来自一次真实任务：一份纯中文施工方案翻成法文，输出双语 docx 之后，
+这三条覆盖同一类情形：一份纯中文施工方案翻成法文，输出双语 docx 之后，
 质量报告报了 38 条「需人工复核」，其中 23 条是误报。误报的机制逐条实测坐实：
 
 1. 1330 字的法文译文段里夹了 15 个中文字（全是日期），整段被判成中文原文，
@@ -23,15 +23,15 @@ from core.translation_coverage import (
     split_existing_bilingual_text,
 )
 
-# 真实输出文档 body.paragraph[153] 的开头，中文日期原样留在法文句子里。
+# 双语成品里的一段（自编文字），中文日期原样留在法文句子里。
 FRENCH_WITH_CHINESE_DATES = (
-    "Notre société a respectivement adressé, le 2025年12月8日, la lettre "
-    "BTR-ANODE-CCTEB-032 intitulée « Questions relatives à l’impact des essais "
-    "des fondations sur pieux réalisés par le maître d’ouvrage et des potelets "
-    "courts encastrés fournis par le maître d’ouvrage sur la durée totale des "
-    "travaux », puis le 2026年1月5日 la lettre BTR-ANODE-CCTEB-057, et enfin le "
-    "2026年4月2日 la lettre BTR-ANODE-CCTEB-108 concernant le rejet et le "
-    "recours relatifs à la réclamation sur les potelets courts."
+    "Notre société a respectivement adressé, le 2030年11月3日, la lettre "
+    "ABC-PILES-XYZEB-014 intitulée « Questions relatives à l’impact des livraisons "
+    "des portes intérieures commandées par le maître d’ouvrage et des fenêtres "
+    "vitrées coulissantes fournies par le maître d’ouvrage sur la durée totale des "
+    "travaux », puis le 2031年2月7日 la lettre ABC-PILES-XYZEB-025, et enfin le "
+    "2031年6月4日 la lettre ABC-PILES-XYZEB-063 concernant le rejet et le "
+    "recours relatifs à la réclamation sur les fenêtres vitrées."
 )
 
 
@@ -59,7 +59,7 @@ class IncidentalChineseTests(unittest.TestCase):
             self.assertFalse(_is_target(heading), heading)
 
     def test_mostly_chinese_paragraph_is_not_treated_as_translation(self) -> None:
-        mixed = "本工程按合同竣工日期 2026年8月9日 执行，受甲供材料延误影响需顺延 169 天。"
+        mixed = "本工程按合同竣工日期 2031年5月6日 执行，受甲供材料延误影响需顺延 120 天。"
         self.assertTrue(_is_source(mixed))
         self.assertFalse(_is_target(mixed))
 

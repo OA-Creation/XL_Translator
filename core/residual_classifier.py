@@ -40,7 +40,7 @@ RESIDUAL_EXEMPT_TARGET_LANGS = frozenset({"zh", "ja"})
 _CUSTOM_TARGET_LANG_PREFIX = "x-custom-"
 _CJK_SCRIPT_RE = re.compile(r"[一-龥぀-ヿ가-힯]")
 # 连着两个以上的汉字/假名/谚文才算「这门语言真在用它写字」：汉字书写的译文里总有
-# 「本工程」「工期為」这样的双字词。拉丁文里夹带的「2026年8月9日」只剩单字，
+# 「本工程」「工期為」这样的双字词。拉丁文里夹带的「2031年5月6日」只剩单字，
 # 「1,2 万 EUR」也只有孤零零一个「万」。
 _CJK_SCRIPT_WORD_RE = re.compile(r"[一-龥぀-ヿ가-힯]{2,}")
 # 一个汉字抵三个字母：同一句话用汉字写出来只有字母文字三分之一上下的长度
@@ -70,7 +70,7 @@ def is_residual_exempt_target(target_lang: str, target_text: str | None = None) 
     per three letters — are not outnumbered by the rest of the text. Contract
     terms and standard numbers (Practical Completion、ISO 9001) do not tip that
     balance, while a Latin-script translation carrying a leftover
-    「2026年8月9日」does: there the CJK side is a pair of one-character
+    「2031年5月6日」does: there the CJK side is a pair of one-character
     fragments, and 3 × 3 characters do not outweigh a whole French sentence.
 
     Comparing raw character counts on a 1:1 basis (the earlier rule) is what

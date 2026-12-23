@@ -4,8 +4,8 @@ Windows 有三条 macOS 没有的限制，名字踩中任何一条都会出事�
 
 * 不能含 ``<>:"/\\|?*`` 和控制字符；
 * 名字结尾不能是点或空格。建文件夹时系统会悄悄把结尾的点去掉，可后面往里写文件时
-  路径中间那一段又原样保留，于是「DEVIS CHINA CONSTRUCTION..」这种文件夹建出来叫
-  「DEVIS CHINA CONSTRUCTION」，再往里写页图就报「文件不存在」（反馈 #32）；
+  路径中间那一段又原样保留，于是「PLAN DEMO ATELIER NORD..」这种文件夹建出来叫
+  「PLAN DEMO ATELIER NORD」，再往里写页图就报「文件不存在」（反馈 #32）；
 * ``CON``、``PRN``、``AUX``、``NUL``、``COM1``–``COM9``、``LPT1``–``LPT9`` 是设备名，
   带不带扩展名都不能当文件名用。
 

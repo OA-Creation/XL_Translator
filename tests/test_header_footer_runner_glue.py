@@ -15,11 +15,11 @@ from core.header_footer_channel import build_header_footer_payload
 from core.translation_protocol import REPLACE_TRANSLATION_PREFIX
 from core.word_document import WordSegment
 
-REAL_HEADER = (
-    "贝特瑞地中海负极项目总包一标段PROJETBTRANODEMÉDITERRANÉE(Lot1)"
-    "                  地面裂缝修复施工方案"
+MIXED_HEADER = (
+    "晨星园示范区储能项目总包一标段PROJETABCPILESDÉMONSTRATION(Lot1)"
+    "                  外墙清洗保养施工方案"
 )
-REAL_ADDED = "Plan de réparation des fissures du sol"
+ADDED_TITLE = "Plan de nettoyage des façades du site"
 
 
 def _segment(source: str, index: int = 0) -> WordSegment:
@@ -61,7 +61,7 @@ class _TmManager:
         return {text: self.entries.get(text) for text in texts}
 
 
-def _reply(lines: list[str], added: str = REAL_ADDED) -> str:
+def _reply(lines: list[str], added: str = ADDED_TITLE) -> str:
     return json.dumps(
         [
             {"id": index, "line": f"{line} {added}", "added": added}
@@ -98,23 +98,23 @@ class ChannelGlueTests(unittest.TestCase):
         logs: list[tuple[str, str]] = []
         translations: dict[str, str] = {}
         issues: list[dict] = []
-        engine = _Engine(_reply([REAL_HEADER]))
+        engine = _Engine(_reply([MIXED_HEADER]))
 
         self._resolve(
             self._runner(logs),
-            [("方案.docx", _segment(REAL_HEADER))],
+            [("方案.docx", _segment(MIXED_HEADER))],
             engine=engine,
             global_translations=translations,
             quality_issues=issues,
         )
 
-        value = translations[REAL_HEADER]
+        value = translations[MIXED_HEADER]
         self.assertTrue(value.startswith(REPLACE_TRANSLATION_PREFIX))
         # 原行逐字保留，新译文接在后面——这是整套逻辑唯一的验收标准。
-        self.assertTrue(value.endswith(f"{REAL_HEADER} {REAL_ADDED}"))
+        self.assertTrue(value.endswith(f"{MIXED_HEADER} {ADDED_TITLE}"))
         self.assertEqual(issues, [])
         self.assertEqual(len(engine.calls), 1)
-        self.assertIn(REAL_HEADER, engine.calls[0][1])
+        self.assertIn(MIXED_HEADER, engine.calls[0][1])
 
     def test_a_line_that_also_exists_in_the_body_is_left_to_the_normal_path(
         self,
@@ -122,14 +122,14 @@ class ChannelGlueTests(unittest.TestCase):
         """通道的成品是整行替换，拿去替换正文段落会把那一段的排版一起改掉。"""
         logs: list[tuple[str, str]] = []
         translations: dict[str, str] = {}
-        engine = _Engine(_reply([REAL_HEADER]))
+        engine = _Engine(_reply([MIXED_HEADER]))
 
         self._resolve(
             self._runner(logs),
-            [("方案.docx", _segment(REAL_HEADER))],
+            [("方案.docx", _segment(MIXED_HEADER))],
             engine=engine,
             global_translations=translations,
-            body_texts={REAL_HEADER},
+            body_texts={MIXED_HEADER},
         )
 
         self.assertEqual(engine.calls, [])
@@ -141,8 +141,8 @@ class ChannelGlueTests(unittest.TestCase):
     def test_the_body_translation_of_a_residual_fragment_skips_the_model(self) -> None:
         """整行只剩一处中文残片、而正文刚好翻过它——这一趟模型钱不用花。"""
         logs: list[tuple[str, str]] = []
-        line = "PROJET BTR ANODE MÉDITERRANÉE 地面裂缝修复施工方案"
-        translations = {"地面裂缝修复施工方案": REAL_ADDED}
+        line = "PROJET ABC PILES DÉMONSTRATION 外墙清洗保养施工方案"
+        translations = {"外墙清洗保养施工方案": ADDED_TITLE}
         engine = _Engine(_reply([line]))
 
         self._resolve(
@@ -153,14 +153,14 @@ class ChannelGlueTests(unittest.TestCase):
         )
 
         self.assertEqual(engine.calls, [])
-        self.assertEqual(translations[line], REAL_ADDED)
+        self.assertEqual(translations[line], ADDED_TITLE)
 
     def test_a_replace_marked_body_value_is_never_reused_as_a_fragment(self) -> None:
         """整体替换标记是「那一行的成品」，不是这段原文的译文，拼过去就是一行乱码。"""
         logs: list[tuple[str, str]] = []
-        line = "PROJET BTR ANODE MÉDITERRANÉE 地面裂缝修复施工方案"
+        line = "PROJET ABC PILES DÉMONSTRATION 外墙清洗保养施工方案"
         translations = {
-            "地面裂缝修复施工方案": f"{REPLACE_TRANSLATION_PREFIX}某一整行成品"
+            "外墙清洗保养施工方案": f"{REPLACE_TRANSLATION_PREFIX}某一整行成品"
         }
         engine = _Engine(_reply([line]))
 
@@ -173,17 +173,17 @@ class ChannelGlueTests(unittest.TestCase):
 
         self.assertEqual(len(engine.calls), 1)
         self.assertTrue(translations[line].startswith(REPLACE_TRANSLATION_PREFIX))
-        self.assertIn(REAL_ADDED, translations[line])
+        self.assertIn(ADDED_TITLE, translations[line])
 
     def test_the_memory_bank_is_consulted_before_the_model(self) -> None:
         logs: list[tuple[str, str]] = []
         translations: dict[str, str] = {}
-        tm = _TmManager({REAL_HEADER: REAL_ADDED})
-        engine = _Engine(_reply([REAL_HEADER]))
+        tm = _TmManager({MIXED_HEADER: ADDED_TITLE})
+        engine = _Engine(_reply([MIXED_HEADER]))
 
         self._resolve(
             self._runner(logs),
-            [("方案.docx", _segment(REAL_HEADER))],
+            [("方案.docx", _segment(MIXED_HEADER))],
             engine=engine,
             tm_manager=tm,
             global_translations=translations,
@@ -191,7 +191,7 @@ class ChannelGlueTests(unittest.TestCase):
 
         self.assertEqual(engine.calls, [])
         # 整行命中走追加，不带整体替换标记——追加不动原行一个字。
-        self.assertEqual(translations, {REAL_HEADER: REAL_ADDED})
+        self.assertEqual(translations, {MIXED_HEADER: ADDED_TITLE})
         self.assertTrue(tm.queries)
 
     def test_a_rewritten_line_falls_back_to_appending_and_says_so(self) -> None:
@@ -200,24 +200,24 @@ class ChannelGlueTests(unittest.TestCase):
         translations: dict[str, str] = {}
         issues: list[dict] = []
         rewritten = (
-            "贝特瑞地中海负极项目总包一标段 PROJET BTR ANODE MÉDITERRANÉE (Lot 1) "
-            f"地面裂缝修复施工方案 {REAL_ADDED}"
+            "晨星园示范区储能项目总包一标段 PROJET ABC PILES DÉMONSTRATION (Lot 1) "
+            f"外墙清洗保养施工方案 {ADDED_TITLE}"
         )
         engine = _Engine(
             json.dumps(
-                [{"id": 0, "line": rewritten, "added": REAL_ADDED}], ensure_ascii=False
+                [{"id": 0, "line": rewritten, "added": ADDED_TITLE}], ensure_ascii=False
             )
         )
 
         self._resolve(
             self._runner(logs),
-            [("方案.docx", _segment(REAL_HEADER))],
+            [("方案.docx", _segment(MIXED_HEADER))],
             engine=engine,
             global_translations=translations,
             quality_issues=issues,
         )
 
-        self.assertEqual(translations, {REAL_HEADER: REAL_ADDED})
+        self.assertEqual(translations, {MIXED_HEADER: ADDED_TITLE})
         self.assertEqual(len(issues), 1)
         self.assertEqual(issues[0]["problem"], "页眉页脚整行改写未通过自动检查")
         self.assertEqual(issues[0]["severity"], "resolved")
@@ -230,7 +230,7 @@ class ChannelGlueTests(unittest.TestCase):
 
         self._resolve(
             self._runner(logs),
-            [("方案.docx", _segment(REAL_HEADER))],
+            [("方案.docx", _segment(MIXED_HEADER))],
             engine=engine,
             global_translations=translations,
             quality_issues=issues,
@@ -247,12 +247,12 @@ class ChannelGlueTests(unittest.TestCase):
         logs: list[tuple[str, str]] = []
         issues: list[dict] = []
         engine = _Engine(
-            json.dumps([{"id": 0, "line": REAL_HEADER, "added": ""}], ensure_ascii=False)
+            json.dumps([{"id": 0, "line": MIXED_HEADER, "added": ""}], ensure_ascii=False)
         )
 
         self._resolve(
             self._runner(logs),
-            [("方案.docx", _segment(REAL_HEADER))],
+            [("方案.docx", _segment(MIXED_HEADER))],
             engine=engine,
             quality_issues=issues,
         )
@@ -266,7 +266,7 @@ class ChannelGlueTests(unittest.TestCase):
 
         self._resolve(
             self._runner(logs),
-            [("方案.docx", _segment(REAL_HEADER))],
+            [("方案.docx", _segment(MIXED_HEADER))],
             global_translations=translations,
             quality_issues=issues,
         )
@@ -277,13 +277,13 @@ class ChannelGlueTests(unittest.TestCase):
     def test_stopping_the_task_writes_nothing_instead_of_half_a_line(self) -> None:
         logs: list[tuple[str, str]] = []
         translations: dict[str, str] = {}
-        engine = _Engine(_reply([REAL_HEADER]))
+        engine = _Engine(_reply([MIXED_HEADER]))
         runner = self._runner(logs)
         runner._stop_event.set()
 
         self._resolve(
             runner,
-            [("方案.docx", _segment(REAL_HEADER))],
+            [("方案.docx", _segment(MIXED_HEADER))],
             engine=engine,
             global_translations=translations,
         )
@@ -299,8 +299,8 @@ class ChannelGlueTests(unittest.TestCase):
         self._resolve(
             self._runner(logs),
             [
-                ("甲.docx", _segment(REAL_HEADER)),
-                ("乙.docx", _segment(REAL_HEADER, index=1)),
+                ("甲.docx", _segment(MIXED_HEADER)),
+                ("乙.docx", _segment(MIXED_HEADER, index=1)),
             ],
             engine=engine,
             quality_issues=issues,
@@ -327,19 +327,19 @@ class SplitTests(unittest.TestCase):
     def test_only_mixed_header_and_footer_lines_leave_the_normal_path(self) -> None:
         plain_header = _segment("某某工程 抢工方案")
         mixed_footer = WordSegment(
-            source="编制单位：中建八局 CSCEC 8e Bureau 审核版",
+            source="编制单位：示例八局 DEMO 8e Bureau 审核版",
             kind="footer",
             location="footer[footer1].paragraph[0]",
             section_path="页脚",
         )
         body = WordSegment(
-            source=REAL_HEADER,
+            source=MIXED_HEADER,
             kind="paragraph",
             location="body.paragraph[3]",
             section_path="正文",
         )
 
-        normal, entries = self._split([_segment(REAL_HEADER), plain_header, mixed_footer, body])
+        normal, entries = self._split([_segment(MIXED_HEADER), plain_header, mixed_footer, body])
 
         # 正文段落即使同样混排也不进通道——通道的成品是整行替换，会把正文排版一起改掉。
         self.assertEqual(
@@ -354,18 +354,18 @@ class SplitTests(unittest.TestCase):
 
 class BatchRequestTests(unittest.TestCase):
     def test_a_good_reply_is_parsed_into_line_and_added(self) -> None:
-        engine = _Engine(_reply([REAL_HEADER]))
+        engine = _Engine(_reply([MIXED_HEADER]))
 
         answers = word_task_runner._run_header_footer_batch(
             engine,
-            [REAL_HEADER],
+            [MIXED_HEADER],
             source_lang="zh",
             target_lang="fr",
             api_scheduler=None,
         )
 
-        self.assertEqual(answers, [(f"{REAL_HEADER} {REAL_ADDED}", REAL_ADDED)])
-        self.assertEqual(engine.calls[0][1], build_header_footer_payload([REAL_HEADER]))
+        self.assertEqual(answers, [(f"{MIXED_HEADER} {ADDED_TITLE}", ADDED_TITLE)])
+        self.assertEqual(engine.calls[0][1], build_header_footer_payload([MIXED_HEADER]))
 
     def test_a_failed_request_returns_nothing_and_warns(self) -> None:
         """页眉补不上不该掀掉整批任务——正文译文这时候已经全部付费拿到手了。"""
@@ -374,7 +374,7 @@ class BatchRequestTests(unittest.TestCase):
 
         answers = word_task_runner._run_header_footer_batch(
             engine,
-            [REAL_HEADER],
+            [MIXED_HEADER],
             source_lang="zh",
             target_lang="fr",
             api_scheduler=None,
@@ -392,7 +392,7 @@ class BatchRequestTests(unittest.TestCase):
 
         answers = word_task_runner._run_header_footer_batch(
             engine,
-            [REAL_HEADER],
+            [MIXED_HEADER],
             source_lang="zh",
             target_lang="fr",
             api_scheduler=None,

@@ -162,7 +162,7 @@ class ChineseToJapaneseTests(_WorkbookCase):
     """中-12：已有日文译文的格子不许再补一条。"""
 
     def test_japanese_translation_is_not_mistaken_for_chinese_source(self) -> None:
-        for text in ("工事は2026年8月9日に完了する", "契約書の内容について", "コンクリート打設"):
+        for text in ("工事は2031年5月6日に完了する", "契約書の内容について", "コンクリート打設"):
             self.assertTrue(
                 looks_like_target_text(text, source_lang="zh", target_lang="ja"),
                 text,
@@ -186,7 +186,7 @@ class ChineseToJapaneseTests(_WorkbookCase):
     def test_bilingual_cell_with_japanese_translation_counts_as_covered(self) -> None:
         statuses = self._plan(
             {
-                "A1": "施工进度计划\n工事は2026年8月9日に完了する",
+                "A1": "施工进度计划\n工事は2031年5月6日に完了する",
                 "A2": "混凝土浇筑",
             },
             source_lang="zh",
@@ -197,7 +197,7 @@ class ChineseToJapaneseTests(_WorkbookCase):
 
     def test_standalone_japanese_cell_is_skipped_not_retranslated(self) -> None:
         statuses = self._plan(
-            {"A1": "工事は2026年8月9日に完了する"},
+            {"A1": "工事は2031年5月6日に完了する"},
             source_lang="zh",
             target_lang="ja",
         )
@@ -427,7 +427,7 @@ class KanaPunctuationTests(_WorkbookCase):
         self.assertEqual(statuses["A1"], COVERAGE_SOURCE_ONLY)
 
     def test_real_kana_is_still_kana(self) -> None:
-        for text in ("工事は2026年8月9日に完了する", "コンクリート打設", "ｺﾝｸﾘｰﾄ"):
+        for text in ("工事は2031年5月6日に完了する", "コンクリート打設", "ｺﾝｸﾘｰﾄ"):
             self.assertTrue(contains_kana(text), text)
 
 
@@ -440,7 +440,7 @@ class JapaneseSourceCoverageTests(_WorkbookCase):
     """
 
     def test_japanese_cells_are_source_text_under_a_chinese_target(self) -> None:
-        for text in ("工事契約書", "コンクリート打設", "工事は2026年8月9日に完了する"):
+        for text in ("工事契約書", "コンクリート打設", "工事は2031年5月6日に完了する"):
             self.assertTrue(
                 looks_like_source_text(text, source_lang="ja", target_lang="zh"),
                 text,

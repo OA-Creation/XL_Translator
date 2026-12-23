@@ -6,7 +6,7 @@
   中文 → 跳过」把 `工事契約書` 这类纯汉字标题整条踢出流水线——不抽取、不
   翻译、也不进报告。
 - 高-2 中译日：`_residual_cn_date_unit_issue` 没按 residual_classifier 的目标语
-  豁免表放过 ja，`本工事は2026年8月9日に完了する` 被判 fail，engine_dispatcher
+  豁免表放过 ja，`本工事は2031年5月6日に完了する` 被判 fail，engine_dispatcher
   随即把正确译文重置回中文原文。
 - 中-11 数字 token 只认 ASCII 数字与「逗号换点」，`1500天 → 1 500 jours`
   （法语标准千分位写法）被判 missing_number；同一套 token 逻辑在
@@ -158,10 +158,10 @@ class ChineseTargetRegressionTests(unittest.TestCase):
 
 
 class ChineseToJapaneseDateUnitTests(unittest.TestCase):
-    """高-2：日文本来就写「2026年8月9日」，这条残留规则对 ja 必须整条豁免。"""
+    """高-2：日文本来就写「2031年5月6日」，这条残留规则对 ja 必须整条豁免。"""
 
     JA_SENTENCES = (
-        "本工事は2026年8月9日に完了する",
+        "本工事は2031年5月6日に完了する",
         "工期は30日間、年齢制限は18周岁とする",
         "契約金額は20000元とする",
     )
@@ -170,7 +170,7 @@ class ChineseToJapaneseDateUnitTests(unittest.TestCase):
         for translated in self.JA_SENTENCES:
             with self.subTest(translated=translated):
                 result = validate_translation(
-                    "本工程于2026年8月9日完工，工期30日，年龄限制18周岁，金额20000元",
+                    "本工程于2031年5月6日完工，工期30日，年龄限制18周岁，金额20000元",
                     translated,
                     target_lang="ja",
                     source_lang="zh",
@@ -182,8 +182,8 @@ class ChineseToJapaneseDateUnitTests(unittest.TestCase):
         # engine_dispatcher 用 is_translation_redundant 决定是否把译文重置回原文。
         self.assertFalse(
             is_translation_redundant(
-                "本工程于2026年8月9日完工",
-                "本工事は2026年8月9日に完了する",
+                "本工程于2031年5月6日完工",
+                "本工事は2031年5月6日に完了する",
                 target_lang="ja",
                 source_lang="zh",
             )
@@ -191,8 +191,8 @@ class ChineseToJapaneseDateUnitTests(unittest.TestCase):
 
     def test_word_recovery_profile_does_not_fail_japanese(self) -> None:
         result = validate_translation(
-            "本工程于2026年8月9日完工",
-            "本工事は2026年8月9日に完了する",
+            "本工程于2031年5月6日完工",
+            "本工事は2031年5月6日に完了する",
             target_lang="ja",
             source_lang="zh",
             profile=VALIDATION_PROFILE_WORD_RECOVERY,
@@ -201,8 +201,8 @@ class ChineseToJapaneseDateUnitTests(unittest.TestCase):
 
     def test_region_tagged_japanese_target_is_exempt_too(self) -> None:
         result = validate_translation(
-            "本工程于2026年8月9日完工",
-            "本工事は2026年8月9日に完了する",
+            "本工程于2031年5月6日完工",
+            "本工事は2031年5月6日に完了する",
             target_lang="ja-JP",
             source_lang="zh",
         )
@@ -211,8 +211,8 @@ class ChineseToJapaneseDateUnitTests(unittest.TestCase):
     def test_french_target_still_fails(self) -> None:
         # 豁免只给 zh / ja；法语译文里夹中文日期依旧要打回重译。
         result = validate_translation(
-            "竣工日期为2026年8月9日",
-            "La date d'achèvement est le 2026年8月9日.",
+            "竣工日期为2031年5月6日",
+            "La date d'achèvement est le 2031年5月6日.",
             target_lang="fr",
             source_lang="zh",
             profile=VALIDATION_PROFILE_STRICT,

@@ -650,13 +650,13 @@ def test_bilingual_line_in_a_tight_table_shrinks_into_the_gap_above_the_next_row
 
 
 def test_bilingual_line_that_still_contains_chinese_keeps_the_source_style(tmp_path):
-    drawing = _drawing(*_text("20", "盛泰大厦", x=0, y=100), *_text("21", "设备基坑", x=0, y=50))
+    drawing = _drawing(*_text("20", "晨星大厦", x=0, y=100), *_text("21", "设备基坑", x=0, y=50))
     _result, output, _messages = _translate(
-        tmp_path, drawing, {"盛泰大厦": "Immeuble 盛泰", "设备基坑": "Fosse"},
+        tmp_path, drawing, {"晨星大厦": "Immeuble 晨星", "设备基坑": "Fosse"},
         display_mode="source_first", translation_font="compatible",
     )
     texts = {_field(body, 1): body for body in _entities(output, "TEXT")}
-    assert _field(texts["Immeuble 盛泰"], 7) == "Standard"
+    assert _field(texts["Immeuble 晨星"], 7) == "Standard"
     assert _field(texts["Fosse"], 7) == TRANSLATION_STYLE
 
 

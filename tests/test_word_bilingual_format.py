@@ -1,6 +1,6 @@
 """双语译文段的格式：编号扁平化后的缩进、译文字符格式、页眉页脚文本框、Tab 编号条目。
 
-样例是一份自造的法文合同（复现 2026-12 一份法译中合同的问题，不含用户数据）。
+样例是一份自造的法文合同。
 """
 
 from __future__ import annotations
@@ -482,10 +482,10 @@ def _logo_run(x_emu: int) -> str:
 
 
 class HeaderLogoTests(unittest.TestCase):
-    """法文合同第 2 页页眉：原文夹在左右两个 logo 中间（Mac 真 Word 2026-12-01 量的位置）。"""
+    """页眉：原文夹在左右两个 logo 中间（位置按 Word 的排法算）。"""
 
-    LINE = "TRAVAUX DE CONSTRUCTION D'UNE UNITÉ INDUSTRIELLE DE COMPOSANTS DE SÉCURITÉ AUTOMOBILE"
-    ZH = "汽车安全部件工业厂房建设工程"
+    LINE = "TRAVAUX DE CONSTRUCTION D'UNE UNITÉ DE DÉMONSTRATION DE PANNEAUX ISOLANTS POUR ÉCOLES"
+    ZH = "学校保温板材示范厂房建设工程"
 
     def _header_texts(self, temp: Path, *, logos: bool) -> list[str]:
         from docx.shared import Pt

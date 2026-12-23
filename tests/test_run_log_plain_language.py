@@ -67,7 +67,7 @@ class MixedLanguageLogTests(unittest.TestCase):
     def test_mixed_language_failures_log_plain_sentences(self) -> None:
         lines: list[str] = []
         translate_mixed_language_texts(
-            ["沉降观测 asdfg", "贝特瑞 BTR 项目"],
+            ["沉降观测 asdfg", "晨星园 QRS 项目"],
             engine=_BrokenMixedEngine(),
             target_lang="en",
             system_prompt="base",

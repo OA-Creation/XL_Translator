@@ -211,7 +211,7 @@ _SHORT_TARGET_TOKEN_RE = re.compile(
 )
 
 
-# 外文简称：CCTEB、ONEE、SARL、PV、BTR-ANODE-CCTEB-032 这类全大写缩写和文号。
+# 外文简称：XYZEB、ONEE、SARL、PV、ABC-PILES-XYZEB-014 这类全大写缩写和文号。
 # 单位名称、公司名、文件编号在双语文档里大量出现，它们本身就是"译文"——法文版和
 # 中文版写的是同一串字母。这类内容既不该送去翻译，也不值得占用一次模型判定。
 # 只认全大写：小写混进来（Béton、Travaux）就不是缩写，走正常的自然语言词检测。
@@ -230,7 +230,7 @@ def looks_like_foreign_acronym(text: str) -> bool:
 
 
 def looks_like_short_target_token(text: str) -> bool:
-    """Return whether text is a short target-language token (N°、m²、kg、罗马数字、CCTEB……)."""
+    """Return whether text is a short target-language token (N°、m²、kg、罗马数字、XYZEB……)."""
     cleaned = clean_coverage_text(text)
     if not cleaned:
         return False
@@ -619,7 +619,7 @@ def looks_like_target_text(
 
     if target == "ja" and contains_kana(cleaned):
         # 日文译文天然含汉字，「夹带零星 CJK」那把尺子量不了它——中译日时
-        # 「工事は2026年8月9日に完了する」会被当成中文原文，整表再补一遍重复译文。
+        # 「工事は2031年5月6日に完了する」会被当成中文原文，整表再补一遍重复译文。
         # 假名才是可靠证据：中文里不会出现平假名/片假名。
         return True
 

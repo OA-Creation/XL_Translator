@@ -37,7 +37,7 @@ ROWS = [f"施工安全检查记录表第{a}{b}项" for a in "甲乙丙丁戊己�
 JA_ROWS = [text.replace("施工安全检查记录表", "安全な作業手順の") for text in ROWS]
 
 
-TITLE = "地面裂缝修复方案"
+TITLE = "外墙清洗保养方案"
 
 
 def _make_docx(path: Path, rows: list[str], case: str = "") -> None:
@@ -45,8 +45,8 @@ def _make_docx(path: Path, rows: list[str], case: str = "") -> None:
     for text in ("栏杆", "栏杆", *([TITLE] if case in ("title", "line") else []), *rows):
         document.add_paragraph(text)
     section = document.sections[0]
-    section.header.paragraphs[0].text = "负极项目 PROJET BTR ANODE 地面裂缝修复方案"
-    section.footer.paragraphs[0].text = "PROJET BTR 地面裂缝修复方案"
+    section.header.paragraphs[0].text = "储能项目 PROJET ABC PILES 外墙清洗保养方案"
+    section.footer.paragraphs[0].text = "PROJET ABC 外墙清洗保养方案"
     numbering = document.part.numbering_part.element
     level = next(iter(numbering.iter(qn("w:lvl"))))
     level.find(qn("w:numFmt")).set(qn("w:val"), "decimal")
@@ -108,7 +108,7 @@ def _translate(harness, root: Path, case: str) -> None:
     if case == "memory":
         assert tm_manager.insert_manual_entry_detailed(TITLE, "THEN IN MEMORY", "zh-en")
     if case == "line":
-        assert tm_manager.insert_manual_entry_detailed(f"PROJET BTR {TITLE}", "WHOLE LINE", "zh-en")
+        assert tm_manager.insert_manual_entry_detailed(f"PROJET ABC {TITLE}", "WHOLE LINE", "zh-en")
     settings = load_settings()
     settings.excel_output.translate_output_filename = settings.word_output.translate_output_filename = True
     save_settings(settings)
@@ -143,7 +143,7 @@ def _write_back(harness, root: Path, mode: str, case: str) -> None:
     settings.target_lang = "fr"
     settings.excel_output.translate_sheet_names = settings.word_output.translate_output_filename = False
     save_settings(settings)
-    assert tm_manager.insert_manual_entry_detailed("地面裂缝修复方案", "FROM MEMORY", "zh-en")
+    assert tm_manager.insert_manual_entry_detailed("外墙清洗保养方案", "FROM MEMORY", "zh-en")
     manager = harness.client.app.state.task_manager
     for surface, task_id in json.loads((root / "tasks.json").read_text(encoding="utf-8")).items():
         if mode != "new":  # 改成以前版本留下的样子：只有请求的指纹；lost 连回答也没有
