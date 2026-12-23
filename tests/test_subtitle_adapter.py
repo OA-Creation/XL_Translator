@@ -469,6 +469,207 @@ def test_a_split_sentence_losing_one_subtitle_is_still_listed(tmp_path: Path, na
     assert _not_found(source, out, {"c1-2": _DIGITS_FR, "c3": "Merci."}) == ["c1-2"]
 
 
+# ── an empty line inside a subtitle ─────────────────────────────────────────
+
+BLANK_SRT = (
+    "1\r\n00:00:01,000 --> 00:00:05,000\r\n第一条上半\r\n \r\n\r\n空行后的下半\r\n还有一行\r\n\r\n"
+    "2\r\n00:00:05,000 --> 00:00:09,000\r\n第二条内容。\r\n"
+)
+ASS_HEAD = "[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n"
+ASS_LINE = "Dialogue: 0,0:00:01.00,0:00:09.00,Default,,0,0,0,,"
+
+
+def test_srt_text_after_an_empty_line_is_translated_in_place(tmp_path: Path) -> None:
+    source = _file(tmp_path, "a.srt", BLANK_SRT)
+    units = _units(source)
+    # The first half is not joined with the next subtitle.
+    assert [(unit.id, unit.text, unit.marked) for unit in units] == [
+        ("c1.1", "第一条上半", ""),
+        ("c1.2", "空行后的下半还有一行", ""),
+        ("c2", "第二条内容。", ""),
+    ]
+    assert [unit.context for unit in units[:2]] == ["第 1 条第 1 行 · 00:00:01", "第 1 条第 4 行 · 00:00:01"]
+    text, review = _write(source, _keep_marks)
+    assert text == (
+        "1\r\n00:00:01,000 --> 00:00:05,000\r\nT c1.1\r\n \r\n\r\nT c1.2\r\n\r\n"
+        "2\r\n00:00:05,000 --> 00:00:09,000\r\nT c2\r\n"
+    )
+    assert review == []
+    text, _review = _write(source, _keep_marks, MODE_BILINGUAL)
+    assert "\r\n第一条上半\r\nT c1.1\r\n \r\n\r\n空行后的下半\r\n还有一行\r\nT c1.2\r\n\r\n2\r\n" in text
+
+
+def test_a_piece_without_a_translation_keeps_its_text(tmp_path: Path) -> None:
+    source = _file(tmp_path, "a.srt", BLANK_SRT)
+    out = tmp_path / "out.srt"
+    units = [TranslatedUnit(id="c1.1", text="第一条上半", translation="Un")]
+    for mode, first in ((MODE_TRANSLATION_ONLY, "Un"), (MODE_BILINGUAL, "第一条上半\r\nUn")):
+        HOST.write(source, units, mode, out, {"target_lang": "fr"})
+        assert out.read_bytes().decode() == BLANK_SRT.replace("第一条上半", first)
+
+
+@pytest.mark.parametrize(
+    "between",
+    ["\n2\n", "2\n", "\n\n2\n\n", "\n", "\n1984\n\n2\n", "\nscene-b\n"],
+    ids=["plain", "no-blank", "blank-after-number", "no-number", "stray-number", "label"],
+)
+def test_numbers_and_labels_before_a_timing_line_are_not_text(tmp_path: Path, between: str) -> None:
+    body = f"1\n00:00:01,000 --> 00:00:02,000\n甲\n{between}00:00:02,000 --> 00:00:03,000\n乙\n\n3\n"
+    source = _file(tmp_path, "a.srt", body)
+    assert [(unit.id, unit.text) for unit in _units(source)] == [("c1-2", "甲乙")]
+    text, _review = _write(source, _keep_marks)
+    assert text == body.replace("甲", "T1").replace("乙", "T2")
+
+
+BAD_TIMINGS = [
+    # parts missing or separated differently
+    "00:00:05 --> 00:00:09",
+    "00:05 --> 00:09",
+    "5.000 --> 9.000",
+    "00:00:05:000 --> 00:00:09:000",
+    "00.00.05,000 --> 00.00.09,000",
+    "00;00;05,000 --> 00;00;09,000",
+    "00-00-05,000 --> 00-00-09,000",
+    "00: 00: 05, 000 --> 00: 00: 09, 000",
+    "00 00 05 000 --> 00 00 09 000",
+    "00h00m05s --> 00h00m09s",
+    "00：00：05,000 --> 00：00：09,000",
+    "００：００：０５，０００ －－＞ ００：００：０９，０００",
+    "00∶00∶05。000 --> 00∶00∶09。000",
+    # other arrows, or none
+    "00:00:5,000 -> 00:00:9,000",
+    "00:00:05,000 → 00:00:09,000",
+    "00:00:05,000 —> 00:00:09,000",
+    "00:00:05,000 –> 00:00:09,000",
+    "00:00:05,000 -- > 00:00:09,000",
+    "00:00:05,000 ==> 00:00:09,000",
+    "00:00:05,000 --&gt; 00:00:09,000",
+    "00:00:05,000 - 00:00:09,000",
+    "00:00:05,000-00:00:09,000",
+    "00:00:05,000 ~ 00:00:09,000",
+    "00:00:05,000 至 00:00:09,000",
+    "00:00:05,000 to 00:00:09,000",
+    "00:00:05,000 00:00:09,000",
+    "00:00:05,000,00:00:09,000",
+    # something in front, letters for digits, one time missing, two lines
+    "-00:00:01,000 --> 00:00:09,000",
+    "[00:00:05,000] --> [00:00:09,000]",
+    "时间 00:00:05,000 --> 00:00:09,000",
+    "OO:OO:O5,OOO --> OO:OO:O9,OOO",
+    "00:00:05,000 -->",
+    "--> 00:00:09,000",
+    "-->",
+    "00:00:05,000",
+    "00:00:05,000\n00:00:09,000",
+]
+
+
+@pytest.mark.parametrize("before", ["\n2\n", "\n7\n", "\n2\n\n", "\n2.\n", "2\n", "\n"])
+@pytest.mark.parametrize("timing", BAD_TIMINGS)
+def test_a_timing_line_that_cannot_be_read_is_not_text(tmp_path: Path, timing: str, before: str) -> None:
+    body = (
+        f"1\n00:00:01,000 --> 00:00:04,000\n甲。\n\n甲二。\n{before}{timing}\n乙。\n\n乙二。\n\n"
+        "3\n00:00:10,000 --> 00:00:12,000\n丙。\n"
+    )
+    source = _file(tmp_path, "a.srt", body)
+    assert [unit.text for unit in _units(source)] == ["甲。", "甲二。", "丙。"]
+    text, _review = _write(source, _keep_marks)
+    assert text == body.replace("甲。", "T c1.1").replace("甲二。", "T c1.2").replace("丙。", "T c2")
+
+
+@pytest.mark.parametrize("first", ["1\n", ""], ids=["numbered", "no-number"])
+@pytest.mark.parametrize(
+    "block", ["2\n乙。", "7\n乙。", "1\n乙。", "7\n5s - 9s\n乙。", "7\nscene-b\n00:00:05,000 --> 00:00:09,000\n丁。"]
+)
+def test_a_number_where_a_subtitle_starts_is_not_text(tmp_path: Path, block: str, first: str) -> None:
+    body = first + "00:00:01,000 --> 00:00:04,000\n甲。\n\n" + block + "\n\n3\n00:00:10,000 --> 00:00:12,000\n丙。\n"
+    source = _file(tmp_path, "a.srt", body)
+    assert [unit.text for unit in _units(source) if unit.text != "丁。"] == ["甲。", "丙。"]
+    text, _review = _write(source, lambda unit: unit.text.replace("。", "."))
+    assert text == body.replace("甲。", "甲.").replace("丙。", "丙.").replace("丁。", "丁.")
+
+
+@pytest.mark.parametrize("line", ["会议 8:30 开始。", "8:00-12:00 开放。", "宽 3.5 米，高 4.2 米。", "2026.12.23 完成。", "<i>共 5 人</i>"])
+def test_text_with_numbers_after_an_empty_line_is_still_translated(tmp_path: Path, line: str) -> None:
+    body = f"1\n00:00:01,000 --> 00:00:04,000\n甲。\n\n{line}\n\n2\n00:00:10,000 --> 00:00:12,000\n丙。\n"
+    assert len(_units(_file(tmp_path, "a.srt", body))) == 3
+
+
+def test_a_number_right_after_the_text_and_a_blank_line_before_the_timing(tmp_path: Path) -> None:
+    body = "1\n00:00:01,000 --> 00:00:04,000\n甲\n\n乙\n2\n\n00:00:05,000 --> 00:00:09,000\n丙\n"
+    source = _file(tmp_path, "a.srt", body)
+    assert [unit.text for unit in _units(source)] == ["甲", "乙", "丙"]
+    text, _review = _write(source, _keep_marks)
+    assert text == body.replace("甲", "T c1.1").replace("乙", "T c1.2").replace("丙", "T c2")
+
+
+def test_a_blank_line_still_ends_a_vtt_subtitle(tmp_path: Path) -> None:
+    body = "WEBVTT\n\n00:01.000 --> 00:02.000\n甲。\n\nNOTE 说明\n\n00:03.000 --> 00:04.000\n乙。\n"
+    for name in ("a.vtt", "a.srt"):  # a WebVTT file with the wrong extension keeps its notes too
+        assert [unit.text for unit in _units(_file(tmp_path, name, body))] == ["甲。", "乙。"]
+
+
+def test_ass_text_around_empty_lines_is_translated_in_place(tmp_path: Path) -> None:
+    source = _file(tmp_path, "a.ass", f"{ASS_HEAD}{ASS_LINE}{{\\an8}}第一行\\N\\n空行后\\N内容\\N\n{ASS_LINE}\\N正常一句。\n")
+    assert [(unit.id, unit.text) for unit in _units(source)] == [
+        ("c1.1", "第一行"),
+        ("c1.2", "空行后内容"),
+        ("c2", "正常一句。"),
+    ]
+    text, review = _write(source, _keep_marks)
+    assert text == f"{ASS_HEAD}{ASS_LINE}{{\\an8}}T c1.1\\N\\nT c1.2\\N\n{ASS_LINE}\\NT c2\n"
+    assert review == []
+    text, _review = _write(source, _keep_marks, MODE_BILINGUAL)
+    assert "{\\an8}第一行\\NT c1.1\\N\\n空行后\\N内容\\NT c1.2\\N\n" in text
+
+
+def test_speaker_lines_with_an_empty_line_between_them(tmp_path: Path) -> None:
+    body = "1\n00:00:01,000 --> 00:00:09,000\n- 有问题吗？\n\n- 没有。\n\n♪♪\n"
+    source = _file(tmp_path, "a.srt", body)
+    assert [(unit.id, unit.text) for unit in _units(source)] == [("c1.1", "有问题吗？"), ("c1.2", "没有。")]
+    text, _review = _write(source, _keep_marks)
+    assert text == body.replace("有问题吗？", "T c1.1").replace("没有。", "T c1.2")
+
+
+@pytest.mark.parametrize("mode", [MODE_TRANSLATION_ONLY, MODE_BILINGUAL])
+@pytest.mark.parametrize("name,body", [("a.srt", BLANK_SRT), ("a.ass", f"{ASS_HEAD}{ASS_LINE}第一行\\N\\N空行后内容\n")])
+def test_the_check_after_writing_finds_each_piece(tmp_path: Path, name: str, body: str, mode: str) -> None:
+    source = _file(tmp_path, name, body)
+    out = tmp_path / f"out_{name}"
+    answers = {unit.id: f"Partie {number}" for number, unit in enumerate(_units(source))}
+    _write(source, lambda unit: answers[unit.id], mode, out=out)
+    assert _not_found(source, out, answers) == []
+    out.write_bytes(out.read_bytes().replace(b"Partie 1", b""))
+    assert _not_found(source, out, answers) == ["c1.2"]
+
+
+@pytest.mark.parametrize(
+    "target,answer,expected",
+    [
+        ("zh", "译文第一行\n\n译文第二行", "译文第一行译文第二行"),
+        ("zh", "使用 BIM\r\nmodel 检查", "使用 BIM model 检查"),
+        ("ko", "안전\n점검", "안전 점검"),
+        ("fr", "Une\nligne", "Une ligne"),
+    ],
+)
+def test_line_breaks_from_the_model_never_cut_a_subtitle(tmp_path: Path, target: str, answer: str, expected: str) -> None:
+    ass = _file(tmp_path, "a.ass", f"{ASS_HEAD}{ASS_LINE}Hello there\n")
+    text, _review = _write(ass, lambda unit: answer, target_lang=target)
+    assert text == f"{ASS_HEAD}{ASS_LINE}{expected}\n"
+    speakers = _file(tmp_path, "b.ass", f"{ASS_HEAD}{ASS_LINE}- Hello\\N- there\n")
+    text, _review = _write(speakers, lambda unit: answer, target_lang=target)
+    assert text == f"{ASS_HEAD}{ASS_LINE}- {expected}\\N- {expected}\n"
+
+
+def test_line_breaks_inside_marks_never_cut_a_subtitle(tmp_path: Path) -> None:
+    source = _file(tmp_path, "a.srt", SRT)
+    marked = "<g1>第一\n\n段</g1>\n<g2>第二段</g2>"
+    text, _review = _write(
+        source, lambda unit: (_MARK.sub("", marked), marked) if unit.marked else "下一个", target_lang="zh"
+    )
+    assert "\n第一段\n\n2\n" in text and "\n第二段\n\n3\n" in text
+
+
 # ── a whole task ────────────────────────────────────────────────────────────
 
 _NON_ASCII = re.compile(r"[^\x00-\x7f⟦⟧]")
