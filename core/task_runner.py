@@ -2793,6 +2793,7 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
                     stats=write_stats,
                     output_basename=output_basename,
                     staging_dir=(process_artifacts.work_dir if process_artifacts else None),
+                    resume_source_path=file_item.path if resume_used_here else None,
                 )
             else:
                 out_path = bilingual_writer.write_bilingual_file(
@@ -4114,6 +4115,7 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
                         **({"position": item["position"]} if item.get("position") else {}),
                         "category": category,
                         "action": item.get("action", ""),
+                        **{key: item[key] for key in ("severity", "excerpt") if item.get(key)},
                     }
                 )
         if not review_items:
