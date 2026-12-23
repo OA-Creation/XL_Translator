@@ -3089,6 +3089,7 @@ def _formula_text_check(
     parents = set(names)
     originals: SheetTexts | None = {}
     formulas: SheetTexts | None = None
+    copied: list[str] = []
     if original_path:
         try:
             sheets = _original_texts(original_path)
@@ -3105,10 +3106,15 @@ def _formula_text_check(
         for name in names
         if is_generated_original_sheet_title(name, parents) or (originals is None and ORIGINAL_SHEET_SUFFIX in name)
     }
+    if formulas:
+        for name in copies:  # 上次留下的「_原文」分表：原公式和它的母表一样
+            if parent := next((sheet for sheet in formulas if is_generated_original_sheet_title(name, {sheet})), None):
+                formulas[name] = formulas[parent]
+                copied.append(name)
     check = FormulaTextCheck(originals, formulas)
     for name in names:
         check.sheet(name, untouched=name in copies)
-    return check, copies
+    return check, copies.difference(copied) if original_path else set()
 
 
 def _rewrite_formulas(

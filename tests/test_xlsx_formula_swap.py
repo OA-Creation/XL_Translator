@@ -169,17 +169,86 @@ def test_resume_starts_again_from_the_original_formula(tmp_path: Path, second: s
     assert [(item["excerpt"], item["severity"]) for item in items] == [('=COUNTIF(A:A,"合格")', "info" if swapped else "needs_review")]
 
 
-@pytest.mark.parametrize(
-    ("formula", "usable"),
-    [('=COUNTIF(A:A,"Pass")', True), ('=COUNTIF(A:A,"")', False), ('=COUNTIF(B:B,"合格")', False), ('=COUNTIF(A:A,"合格")+1', False)],
-)
-def test_swapped_text_does_not_make_the_last_output_unusable_for_resume(tmp_path: Path, formula: str, usable: bool) -> None:
+def _resumable(source: Path, output: Path) -> bool:
     from core.resume_detection import baseline_missing_source_texts
 
-    source = _book(tmp_path / "a.xlsx", {"D1": '=COUNTIF(A:A,"合格")'})
-    baseline = _book(tmp_path / "b.xlsx", {"D1": formula})
-    missing = baseline_missing_source_texts(source, baseline, surface="excel", target_lang="en", source_lang="zh")
-    assert (missing == []) == usable
+    return baseline_missing_source_texts(source, output, surface="excel", target_lang="en", source_lang="zh") == []
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "usable"),
+    [
+        ('COUNTIF(A:A,"<>合格")', None, True),
+        ('COUNTIF(A:A,"合格")', 'COUNTIF(A:A,"不合格")', False),
+        ('COUNTIF(A:A,"合格")', 'COUNTIF(A:A,"")', False),
+        ('COUNTIF(A:A,"合格")', 'COUNTIF(B:B,"合格")', False),
+        ('COUNTIF(A:A,"合格")', 'COUNTIF(A:A,"合格")+1', False),
+        ('_xlfn.DISPIMG("ID_AAA",1)', '_xlfn.DISPIMG("ID_BBB",1)', False),
+    ],
+)
+def test_last_output_is_resumed_only_when_nothing_but_our_swaps_differs(
+    tmp_path: Path, old: str, new: str | None, usable: bool
+) -> None:
+    source = _book(tmp_path / "a.xlsx", {"D1": f"={old}"})
+    output = _book(tmp_path / "b.xlsx", {"D1": f"={old}"})
+    _write(output, output_translation_only=False)
+    assert _resumable(source, output)
+    if new is not None:
+        assert _resumable(_book(tmp_path / "c.xlsx", {"D1": f"={new}"}), output) == usable
+
+
+@pytest.mark.parametrize("cell", ["D1", "D5"])
+def test_changing_one_cell_of_a_filled_formula_is_noticed_on_resume(tmp_path: Path, cell: str) -> None:
+    output = _shared(_book(tmp_path / "b.xlsx", {}), "D1:D5", 'IF(A1="合格",1,0)')
+    _write(output, output_translation_only=False)
+    formulas = {f"D{row}": f'=IF(A{row}="合格",1,0)' for row in range(1, 6)}
+    assert _resumable(_book(tmp_path / "a.xlsx", formulas), output)
+    formulas[cell] = formulas[cell].replace("合格", "不合格")
+    assert not _resumable(_book(tmp_path / "c.xlsx", formulas), output)
+
+
+def test_kept_original_sheet_from_last_time_follows_on_resume(tmp_path: Path) -> None:
+    formulas = {"D1": '=COUNTIF(别的!A:A,"合格")', "D2": '=COUNTIF(A:A,"合格")'}
+    source, output = (_book(tmp_path / name, formulas, other=["合格"]) for name in ("a.xlsx", "b.xlsx"))
+    _write(output, translations={"待定": "TBD"}, keep_original_sheets=True)
+    _, items = _write(output, allowed_positions={"别的": {"A1"}}, original_path=source)
+    sheet = openpyxl.load_workbook(output)["数据_原文"]
+    assert (sheet["D1"].value, sheet["D2"].value) == ('=COUNTIF(别的!A:A,"Pass")', '=COUNTIF(A:A,"合格")')
+    assert [(item["worksheet"], item["cell"]) for item in items if item["worksheet"] == "数据_原文"] == [("数据_原文", "D1")]
+
+
+@pytest.mark.parametrize(
+    "formula",
+    [
+        'SUMPRODUCT((A2:A5="合格")*(RIGHT(C2:C5,1)="班"))', 'COUNTIFS(A2:A5,"合格",C2:C5,"*"&F1&"*")', 'IF(A2="合格",LEN(C2),0)',
+        'IF(AND(A2="合格",ISNUMBER(FIND("甲",C2))),1,0)', 'COUNTIFS(A2:A5,"合格",C2:C5,"甲"&"*")', 'COUNTIFS(A2:A5,"合格",C2:C5,C3)',
+        'COUNTIFS(A2:A5,"合格",E2:E5,"甲")', 'LEN(VLOOKUP("合格",A2:C5,3,FALSE))', 'VLOOKUP("合格",A2:C5,B1,FALSE)',
+        'COUNTIF(A2:A5,"合格")+LEN(INDIRECT("C2"))', 'COUNTIF(A2:A5,"合格")+LEN(OFFSET(B2,0,1))', 'IF(A2="合格",IF(C2=C3,1,2),0)',
+        'IF(A2="合格",LEN(名称),0)',
+    ],
+)  # fmt: skip
+@pytest.mark.parametrize("only", [True, False])
+def test_formula_that_also_reads_translated_cells_elsewhere_is_left_alone(tmp_path: Path, formula: str, only: bool) -> None:
+    extra = {**{f"C{row}": "甲班" for row in range(2, 6)}, **{f"E{row}": f"=LEFT(C{row},1)" for row in range(2, 6)}}
+    path = _book(tmp_path / "a.xlsx", {"D1": f"={formula}", **extra})
+    formulas, items = _write(path, translations={**TRANSLATIONS, "甲班": "Class A"}, output_translation_only=only)
+    assert formulas["D1"] == f"={formula}"
+    assert [(item["cell"], item["severity"]) for item in items] == [("D1", "needs_review")]
+
+
+@pytest.mark.parametrize(
+    "formula",
+    ['IF(A2="合格",B2*2,B3)', 'VLOOKUP("合格",A1:C5,2,0)', 'COUNTIF(A:A,"合格")/COUNTA(A:A)', 'SUMIF(A:A,"合格",A:A)+COUNTBLANK(A1:C5)'],
+)
+def test_reading_numbers_or_only_counting_cells_does_not_stop_the_swap(tmp_path: Path, formula: str) -> None:
+    formulas, items = _write(_book(tmp_path / "a.xlsx", {"D1": f"={formula}", "C2": "水泵"}))
+    assert formulas == {"D1": f"={formula}".replace("合格", "Pass")} and [item["severity"] for item in items] == ["info"]
+
+
+def test_kept_original_sheet_lists_nothing_that_only_reads_itself(tmp_path: Path) -> None:
+    formulas = {"D1": '=IF(B1>5,1,"合格")', "D2": '=COUNTIF(A:A,"合格"&"")'}
+    _, items = _write(_book(tmp_path / "a.xlsx", formulas), keep_original_sheets=True)
+    assert [(item["worksheet"], item["cell"]) for item in items] == [("数据", "D1"), ("数据", "D2")]
 
 
 def test_resume_without_the_original_formula_swaps_nothing(tmp_path: Path) -> None:

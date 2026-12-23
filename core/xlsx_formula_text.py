@@ -222,14 +222,25 @@ def _filled(sheet: str, element: Any) -> Area | None:
         return None
 
 
-def without_texts(formula: str) -> str:
-    """``=`` 开头的公式去掉里面的文字，续译核对「公式变没变」用：上次的成品里文字可能换成了译文。
+def formula_unchanged(source: str, output: str, cells: dict[str, set[str]]) -> bool:
+    """续译核对：上次成品里的公式是不是原文件里这一条，最多只是文字换成了译文。
 
-    文字真变了也不会漏：续译写入时按原文件重写（``_restored``）。分词器认不出的不去掉，照整条比。
+    ``cells``：原文件里一格的文字（小写）→ 成品里这些格的文字（小写）。
     """
-    if '"' not in formula or (tokens := tokens_of(formula[1:])) is None:
-        return formula
-    return "=" + "".join('"…"' if is_text(token) and text_of(token).strip() else token.value for token in tokens)
+    if source == output:
+        return True
+    before, after = tokens_of(source[1:]), tokens_of(output[1:])
+    if before is None or after is None or len(before) != len(after):
+        return False
+    for old, new in zip(before, after, strict=True):
+        if old.value == new.value:
+            continue
+        if not (is_text(old) and is_text(new)):
+            return False
+        word, written = (_OPERATOR_RE.sub("", text_of(token)).strip().lower() for token in (old, new))
+        if written not in cells.get(word, ()):
+            return False
+    return True
 
 
 def _restored(text: str, original: str | None) -> list | None:

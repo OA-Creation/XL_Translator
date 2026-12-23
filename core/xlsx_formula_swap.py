@@ -5,7 +5,8 @@
 * 文字处在认得的比较位置（``_calls``、``_comparisons``），比较的是普通的格子引用；
 * 逐格核对比较范围：原来等于这段文字的格写完都等于新文字，原来不等于的写完也都不等于
   （两个原文译成同一个词时会多数）；
-* 范围里没有还会重算出文字的公式。
+* 范围里没有还会重算出文字的公式；
+* 公式里别的引用不碰译过的文字（``LEN(A2)``、``LEFT(A2,3)="三年级"`` 的结果也会跟着译文变）。
 
 换成那一格写完以后的整格文字：双语时是「原文⏎译文」。分词用 openpyxl 的 Tokenizer。
 """
@@ -45,6 +46,14 @@ _DATE_WORD_RE = re.compile(
 )
 #: 精确查找：（一共几个参数, 最后一个参数的写法, 只比范围的哪一边）。LibreOffice 把 FALSE 存成 ``FALSE()``。
 _EXACT = {"0", "FALSE", "FALSE("}
+#: 只看数字或只看空不空的函数：格里的文字译成什么都不影响结果。
+_IGNORES_TEXT = frozenset(
+    "SUM AVERAGE MIN MAX PRODUCT COUNT COUNTA COUNTBLANK SUBTOTAL ROW ROWS COLUMN COLUMNS".split()
+)
+#: 条件统计函数里拿来求和、求平均的是第几个参数。
+_SUMMED = {"SUMIF": 2, "AVERAGEIF": 2, "SUMIFS": 0, "AVERAGEIFS": 0, "MAXIFS": 0, "MINIFS": 0}
+#: 引用写在文字里、或者会落到别的格上的函数：看不出读了哪些格。
+_INDIRECT = frozenset("INDIRECT OFFSET FORMULATEXT CELL GETPIVOTDATA EVALUATE".split())
 _LOOKUPS = {"MATCH": (3, {"0"}, None), "VLOOKUP": (4, _EXACT, "column"), "HLOOKUP": (4, _EXACT, "row")}
 
 
@@ -59,6 +68,7 @@ class Area(NamedTuple):
 class _Use(NamedTuple):
     """一段文字和哪个范围比。``edge``：只比范围的第一列（column）或第一行（row）。"""
 
+    at: int  # 范围是第几个记号
     reference: str
     edge: str | None
     criterion: bool
@@ -133,6 +143,7 @@ class SwapPlanner:
         self._before: dict[tuple[str, str], list[tuple[int, int, str, str]]] = defaultdict(list)
         self._after: dict[tuple[str, str], list[tuple[int, int, str, str]]] = defaultdict(list)
         self._live: dict[str, _Rows] = defaultdict(_Rows)
+        self._translated: dict[str, _Rows] = defaultdict(_Rows)
         self._hits: dict[tuple[str, str], _Rows] = {}
         self._wrong: dict[tuple[str, str, str], _Rows] = {}
 
@@ -145,6 +156,8 @@ class SwapPlanner:
         cell = (row, col, before, after)
         self._before[sheet, _loose(before)].append(cell)
         self._after[sheet, _loose(after)].append(cell)
+        if before != after:
+            self._translated[sheet].add(row, col)
 
     def live_cell(self, sheet: str, row: int, col: int) -> None:
         """留着的公式，显示的是文字（或没有存结果）：重算以后会变成什么看不出来。"""
@@ -158,10 +171,21 @@ class SwapPlanner:
         ``concerns``：这段文字和某个译过的格子有没有关系，没关系的不看。
         ``filled``：成片填充、共用这一条公式的区域。
         """
+        if sheet in self.untouched and self._reads_untouched_only(tokens, sheet, row, col, filled):
+            return {}
         calls = _calls(tokens)
         if calls is None:
             return None
-        uses = {**_comparisons(tokens), **calls}
+        lookups, ignored, returned = calls
+        uses = {**_comparisons(tokens), **lookups}
+        compared = {use.at for use in uses.values()}
+        for index, token in enumerate(tokens):
+            if not _is_range(token) or index in ignored or (index in compared and index not in returned):
+                continue
+            edge, offset = returned.get(index, (None, 0))
+            area = self._area(_Use(index, token.value, edge, False), sheet, row, col, filled)
+            if area is None or self._text_may_change(_shifted(area, edge, offset)):
+                return None
         result: dict[int, tuple[str, str]] = {}
         for index, token in enumerate(tokens):
             if not is_text(token):
@@ -191,12 +215,28 @@ class SwapPlanner:
             result[index] = (word, operator + new)
         return result
 
+    def _text_may_change(self, area: Area) -> bool:
+        return any(rows[area.sheet].first_in(area) is not None for rows in (self._translated, self._live))
+
+    def _reads_untouched_only(self, tokens: list, sheet: str, row: int, col: int, filled: Area | None) -> bool:
+        """「_原文」分表里的公式只读没译的分表：结果不会变。"""
+        for index, token in enumerate(tokens):
+            if token.type == "FUNC" and _function(token) in _INDIRECT:
+                return False
+            if _is_range(token):
+                area = self._area(_Use(index, token.value, None, False), sheet, row, col, filled)
+                if area is None or area.sheet not in self.untouched:
+                    return False
+        return True
+
     def _unaffected(self, use: _Use, area: Area | None, word: str) -> bool:
         """同一条公式里不用换的条件：范围里的格译了以后，符合它的还是原来那些。"""
         bare = word.removeprefix("<>") if use.criterion else word
         if not bare.strip() or (use.criterion and _NUMBER_CRITERION_RE.fullmatch(bare)):
             return True  # 译文不会是空的，也不会变成数字
         if area is None or (use.criterion and _SPECIAL_RE.search(bare.removeprefix("="))):
+            return False
+        if self._live[area.sheet].first_in(area) is not None:
             return False
         bare = bare.removeprefix("=") if use.criterion else bare
         return self._wrong_of(area.sheet, bare, bare).first_in(area) is None
@@ -281,35 +321,64 @@ def _comparisons(tokens: list) -> dict[int, _Use]:
         if not (opened and closed):
             continue
         if _is_range(left) and is_text(right):
-            uses[solid[at + 2]] = _Use(left.value, None, False)
+            uses[solid[at + 2]] = _Use(solid[at], left.value, None, False)
         elif is_text(left) and _is_range(right):
-            uses[solid[at]] = _Use(right.value, None, False)
+            uses[solid[at]] = _Use(solid[at + 2], right.value, None, False)
     return uses
 
 
-def _calls(tokens: list) -> dict[int, _Use] | None:
-    """条件统计函数的条件、精确查找函数的查找值；括号对不上时是 ``None``。"""
+def _function(token) -> str:
+    return token.value.rstrip("()").upper().removeprefix("_XLFN.")
+
+
+def _shifted(area: Area, edge: str | None, offset: int) -> Area:
+    if edge == "column":
+        return area._replace(first_col=area.first_col + offset, last_col=area.last_col + offset)
+    if edge == "row":
+        return area._replace(first_row=area.first_row + offset, last_row=area.last_row + offset)
+    return area
+
+
+def _calls(tokens: list) -> tuple[dict[int, _Use], set[int], dict[int, tuple[str, int]]] | None:
+    """条件统计函数的条件、精确查找函数的查找值；括号对不上、有看不出读了哪些格的函数时是 ``None``。
+
+    另外两项都按范围的记号序号：格里的文字不影响结果的范围；查找函数返回的是第一列（行）往后第几列（行）。
+    """
     uses: dict[int, _Use] = {}
+    ignored: set[int] = set()
+    returned: dict[int, tuple[str, int]] = {}
     stack: list[tuple[str, list[list[int]]]] = [("", [[]])]
     for index, token in enumerate(tokens):
         if token.type == "WHITE-SPACE":
             continue
         if token.subtype == "OPEN":
+            name = _function(token) if token.type == "FUNC" else ""
+            if name in _INDIRECT or ":" in name:
+                return None
             stack[-1][1][-1].append(index)
-            stack.append((token.value[:-1].upper().removeprefix("_XLFN.") if token.type == "FUNC" else "", [[]]))
+            stack.append((name, [[]]))
         elif token.subtype == "CLOSE":
             if len(stack) == 1:
                 return None
             name, arguments = stack.pop()
+            ranges = {at: part[0] for at, part in enumerate(arguments) if len(part) == 1 and _is_range(tokens[part[0]])}
+            ignored.update(index for at, index in ranges.items() if name in _IGNORES_TEXT or at == _SUMMED.get(name))
             for range_at, text_at, edge in _pairs(name, arguments, tokens):
                 pair = (arguments[range_at], arguments[text_at])
                 if all(len(part) == 1 for part in pair) and _is_range(tokens[pair[0][0]]) and is_text(tokens[pair[1][0]]):
-                    uses[pair[1][0]] = _Use(tokens[pair[0][0]].value, edge, True)
+                    uses[pair[1][0]] = _Use(pair[0][0], tokens[pair[0][0]].value, edge, True)
+                    column = tokens[arguments[2][0]].value if edge and len(arguments[2]) == 1 else ""
+                    if column.isdecimal() and edge:
+                        returned[pair[0][0]] = (edge, int(column) - 1)
+                    elif edge:
+                        return None
+        elif token.type == "OPERATOR-INFIX" and token.value == ":":
+            return None
         elif token.type == "SEP":
             stack[-1][1].append([])
         else:
             stack[-1][1][-1].append(index)
-    return uses if len(stack) == 1 else None
+    return (uses, ignored, returned) if len(stack) == 1 else None
 
 
 def _pairs(name: str, arguments: list[list[int]], tokens: list) -> list[tuple[int, int, str | None]]:
