@@ -26,6 +26,7 @@ from typing import Any
 
 from core.formats.cad.cad_bilingual_v3 import resolve_dxf_text_geometry
 from core.formats.cad.cad_geometry import collect_entities, read_style_fonts
+from core.formats.cad.cad_single_line import escape_single_line, unescape_single_line
 from core.formats.cad.cad_spatial_index import (
     QUERY_MAX_CELLS,
     CoarseBoxIndex,
@@ -104,6 +105,12 @@ def restore_legacy_text(text: str) -> str | None:
         if common >= 0.8 * len(cjk):
             return restored
     return None
+
+
+def restore_legacy_plain(text: str) -> str | None:
+    """取字以后的老编码中文还原：汉字第二个字节可能正好是反斜杠或花括号（「誠」「調」），先解开取字时加的转义。"""
+    restored = restore_legacy_text(unescape_single_line(text, "\\"))
+    return None if restored is None else escape_single_line(restored)
 
 
 # ── 原图已有译文 ──────────────────────────────────────────────────────────────
@@ -187,7 +194,7 @@ def _boxes(records: Sequence[Any], units: Sequence[Any], plain_text: Callable[[s
             continue
         boxes.append(_Box(
             # 老编码乱码按还原出来的中文认（A1 那列：乱码不像中文，以前连原文都算不上，旁边的法文对不上）。
-            unit_id=unit.unit_id, text=restore_legacy_text(unit.plain_text) or unit.plain_text, container=entity.container,
+            unit_id=unit.unit_id, text=restore_legacy_plain(unit.plain_text) or unit.plain_text, container=entity.container,
             rotation=geometry.rotation_deg % 360.0, height=height,
             left=left, bottom=bottom, right=right, top=top,
             line_count=max(1, geometry.line_count), halign=geometry.halign,

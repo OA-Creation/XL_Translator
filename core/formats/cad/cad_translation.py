@@ -54,7 +54,7 @@ from core.formats.cad.cad_columns import (
     place_column_translations,
     split_columns,
 )
-from core.formats.cad.cad_layout_units import ExistingTranslation, find_existing_translations, restore_legacy_text
+from core.formats.cad.cad_layout_units import ExistingTranslation, find_existing_translations, restore_legacy_plain, restore_legacy_text
 from core.formats.cad.cad_multiline_attribute import (
     ATTRIBUTE_TYPES,
     bilingual_stored,
@@ -3004,9 +3004,14 @@ def derive_dimension_translations(
     return derived, extra
 
 
+def source_in_old_records(text: str) -> str:
+    """单行文字的「\\P」「{}」照字面取字以前，同一句在译文记录里的写法。"""
+    return _plain_text(unescape_single_line(text, "\\"))
+
+
 def _legacy_chinese(text: str) -> str | None:
     """老编码中文还原（先按原样还原：清理控制符会把乱码里的 ± 这类字节换掉）。"""
-    return restore_legacy_text(text) or restore_legacy_text(strip_cad_controls(text))
+    return restore_legacy_plain(text) or restore_legacy_text(strip_cad_controls(text))
 
 
 def _select_candidates(

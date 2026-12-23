@@ -50,6 +50,14 @@ def test_backslashes_and_braces_of_single_line_text_are_kept(tmp_path, source, t
         assert any(source in text for text in shown)
 
 
+@pytest.mark.parametrize("line", ["誠信基础说明", "調试基础说明"])
+def test_legacy_chinese_with_a_backslash_or_brace_byte_is_restored(tmp_path, line):
+    """老编码乱码里，汉字的第二个字节可能正好是反斜杠或花括号，那不是图上的字。"""
+    garbled = line.encode("gbk").decode("cp1252")
+    _result, records, sent = run_translation(tmp_path, drawing(*text_entity(garbled)), {}, display_mode="source_first")
+    assert [unescape_single_line(text, "\\") for text in sent] == [line]
+
+
 def test_path_is_sent_whole_to_the_model(tmp_path):
     _result, _records, sent = run_translation(tmp_path, drawing(*text_entity("水泵见D:\\Pump目录")), {})
     assert any("Pump" in text for text in sent)
@@ -72,3 +80,14 @@ def test_escaping_round_trip(value):
 
 def test_single_backslash_reply_to_a_plain_source_is_not_changed():
     assert unescape_single_line("\\\\server", "设备") == "\\\\server"
+
+
+def test_start_point_of_right_aligned_text_uses_the_text_as_shown(tmp_path):
+    """右对齐的「D:\\Pump」按图上的字估宽挪起点，和一样长的普通字差不多，不是只算最长一行。"""
+    starts = []
+    for number, target in enumerate(("D:\\Pump folder", "D:/Pump folder")):
+        entity = [*text_entity("设备基坑"), (72, 2), (11, 0), (21, -20)]
+        _result, records, _sent = run_translation(tmp_path, drawing(*entity), {"设备基坑": target}, name=f"out{number}")
+        at = next(i for i, record in enumerate(records) if record.value == target)
+        starts.append(float(next(record.value for record in reversed(records[:at]) if record.code == 10)))
+    assert starts[0] == pytest.approx(starts[1], abs=1.0)

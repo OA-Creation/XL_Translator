@@ -31,6 +31,7 @@ from core.formats.cad.cad_translation import (
     CadPipelineOptions,
     CadTranslationPipeline,
     _has_translatable_content,
+    source_in_old_records,
 )
 
 EDITS_FILENAME = "cad-review-edits.json"
@@ -454,16 +455,25 @@ def _rewrite_one(
     kept = {row["source"] for row in rows if row["status"] == "kept" and not row["edited"]}
     target = re.split(r"[-_]", str(options.target_lang or "").lower(), maxsplit=1)[0]
 
+    listed = {row["source"] for row in rows}
+    renamed: dict[str, str] = {}
+
+    def recorded(text: str) -> str:
+        """这句在对照表里的写法：旧版本把单行文字里的「\\P」「{}」当格式代码去掉了，旧记录里是去掉以后的字。"""
+        if text not in listed and (old := source_in_old_records(text)) in listed:
+            renamed[text] = old
+        return renamed.get(text, text)
+
     def translator(texts: list[str], glossary: Mapping[str, str], **_: Any) -> dict[str, str]:
-        return {text: mapping[text] for text in texts if text in mapping}
+        return {text: mapping[recorded(text)] for text in texts if recorded(text) in mapping}
 
     def language_translator(texts: list[str], glossary: Mapping[str, str], **_: Any) -> dict[str, Any]:
         # 第一次由模型确认「已是目标语言」的文字照样保留原文；其余按对照表。
         out: dict[str, Any] = {}
         for text in texts:
-            if text in mapping:
-                out[text] = (mapping[text], "")
-            elif text in kept:
+            if recorded(text) in mapping:
+                out[text] = (mapping[recorded(text)], "")
+            elif recorded(text) in kept:
                 out[text] = (text, target)
         return out
 
@@ -475,7 +485,7 @@ def _rewrite_one(
             language_translator=language_translator,
             dxf_cache=dxf_cache,
             trust_translations=True,
-            reviewed_sources={row["source"] for row in rows},
+            reviewed_sources=listed,
         ).translate_file(source, staged, options=options, stop_requested=stop_requested)
         # 要读的都在换图纸之前读好：读不了时图纸还没动，提示「被占用」才是对的。
         # 新的逐张清单换掉旧的：对照表里的「第一次译文」从此就是这次写进图纸的译文，
@@ -498,7 +508,7 @@ def _rewrite_one(
                 if isinstance(unit, dict) and unit.get("status") == "review"
             }
             for unit in new_manifest.get("units") or []:
-                source_text = str(unit.get("source") or "") if isinstance(unit, dict) else ""
+                source_text = recorded(str(unit.get("source") or "")) if isinstance(unit, dict) else ""
                 if source_text in still_review and unit.get("status") == "translated":
                     unit["status"] = "review"
                     unit["reason"] = reasons.get(source_text, "")
@@ -509,7 +519,7 @@ def _rewrite_one(
             raise CadReviewError(RECORD_NOT_UPDATED) from exc
         # 核对每条修改是否真的写进了图纸：没写进去的留在修改记录里，不能悄悄丢掉。
         written = {
-            str(unit.get("source") or "")
+            recorded(str(unit.get("source") or ""))
             for unit in new_manifest.get("units") or []
             if isinstance(unit, dict) and unit.get("status") in {"translated", "review"}
         }
