@@ -10,7 +10,13 @@ from fastapi.testclient import TestClient
 import settings as settings_module
 from api.app import create_app
 from core.model_roles import resolve_effective_model_config
-from settings import connection_key_scope, load_imported_key_scopes, load_keys, load_settings, save_connection_key
+from settings import (
+    connection_key_scope,
+    is_imported_connection_key,
+    load_keys,
+    load_settings,
+    save_connection_key,
+)
 from tests.app_data_isolation import IsolatedAppDataTestCase
 
 POOL = "/api/models/roles/translation/connections"
@@ -53,7 +59,7 @@ class ConnectionKeyTogetherTests(IsolatedAppDataTestCase):
                     self.assertEqual(response.status_code, 409, response.text)
                     self.assertEqual(response.json()["reason"], "data_file_busy")
                     self.assertNotIn("sk-", response.text)
-                self.assertEqual(self._files(), before)
+                self.assertEqual(self._files()[0], before[0])
                 self.assertEqual(self._in_use(), (OLD["base_url"], "sk-old"))
         self.assertEqual(list(self.app_data_dir.glob(".*.rollback")), [])
 
@@ -76,4 +82,4 @@ class ConnectionKeyTogetherTests(IsolatedAppDataTestCase):
     def test_a_key_typed_by_the_user_is_no_longer_marked_as_imported(self) -> None:
         save_connection_key("pool-translation", "sk-theirs", origin="imported")
         self.assertEqual(self.client.put(EDIT, json=NEW).status_code, 200)
-        self.assertEqual(load_imported_key_scopes(), set())
+        self.assertFalse(is_imported_connection_key("pool-translation", "openai"))

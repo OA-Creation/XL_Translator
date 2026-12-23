@@ -190,6 +190,20 @@ def connection_key_scope(connection_id: str) -> str:
     return f"{CONNECTION_KEY_SCOPE_PREFIX}{API_KEY_SCOPE_SEPARATOR}{normalized}"
 
 
+def _kept_key_scope(connection_id: str, provider: str) -> str:
+    """换服务商后，这条连接在原服务商用的密钥存在这里，换回去时再用。
+
+    每条连接各存各的，同一服务商的几条连接不会互相盖掉。
+    """
+    scope, provider = connection_key_scope(connection_id), _normalize_api_key_provider(provider)
+    return f"{scope}{API_KEY_SCOPE_SEPARATOR}{provider}" if scope and provider else ""
+
+
+def is_kept_key_scope(scope: str) -> bool:
+    """Return whether a stored scope is a key kept for a connection's other provider."""
+    return is_connection_key_scope(scope) and str(scope).count(API_KEY_SCOPE_SEPARATOR) > 1
+
+
 def is_connection_key_scope(scope: str) -> bool:
     """Return whether a stored scope belongs to one pool connection."""
     raw_scope = str(scope or "").strip()
@@ -3494,6 +3508,9 @@ def save_settings(
         # 审核用的也是同一组连接。
         settings.sync_review_with_cleaner()
         content = settings.model_dump_json(indent=2)
+        if replace_incompatible and state in {"current", "adopted"}:
+            stored = AppSettings.model_validate(_payload)
+        _keep_keys_of_changed_providers(stored, settings)
         if key_updates:
             _save_settings_and_keys_unlocked(content, key_updates, key_origin)
         else:
@@ -3753,6 +3770,66 @@ def _rollback_copy(path: Path):
                 logger.warning("未能清理撤回用的临时文件 {}", backup)
 
 
+def _own_endpoints(source: AppSettings) -> dict[str, tuple[str, str]]:
+    """每条连接自己的云端服务商和地址；改成跟随、本地或订阅后，记的是改之前的那个。"""
+    found: dict[str, tuple[str, str]] = {}
+    for role in (source.engine, source.cleaner_model_role, source.image_model_role):
+        for index, conn in enumerate(role.connections):
+            if conn.connection_mode != "cloud":
+                found[conn.id] = conn.cloud_provider, conn.cloud_base_url
+            elif index:
+                found[conn.id] = conn.provider, conn.base_url
+            else:
+                # 主用连接以用途上的那份为准，读文件时也是这样（_sync_connection_pool）。
+                found[conn.id] = role.cloud_provider, role.cloud_base_url
+    return found
+
+
+def _keep_keys_of_changed_providers(stored: AppSettings, updated: AppSettings) -> None:
+    """换了服务商的连接，先把密钥移到原服务商名下，再写设置。调用方已持有设置的锁。
+
+    移完、设置还没写时被中断也没关系：设置里仍是原服务商，照样取得到这把密钥。
+    写不进密钥文件就报错，设置也不改。
+    """
+    after = _own_endpoints(updated)
+    moves = {
+        connection_key_scope(connection_id): _kept_key_scope(connection_id, provider)
+        for connection_id, (provider, base_url) in _own_endpoints(stored).items()
+        if provider and connection_id in after and provider != after[connection_id][0]
+        # 先填密钥、还没选服务商：这把密钥不属于任何服务商，跟着连接走。
+        and (provider != "custom_openai" or base_url)
+    }
+    if not moves:
+        return
+    with _exclusive_file_lock(_keys_lock_path()):
+        keys = _load_keys_unlocked(strict=True)
+        moves = {scope: kept for scope, kept in moves.items() if keys.get(scope)}
+        if not moves:
+            return
+        previous = _load_imported_key_scopes_unlocked(strict_read=True)
+        origins = previous | {kept for scope, kept in moves.items() if scope in previous}
+        for scope, kept in moves.items():
+            keys[kept] = keys.pop(scope)
+        # 标记先写：中断时最多是多标了一把，不会把别人的密钥当成自己的导出去。
+        if origins != previous:
+            _write_imported_key_scopes_unlocked(origins)
+        write_private_text_file(KEYS_PATH, json.dumps(keys, indent=2, ensure_ascii=False))
+        current = origins - {kept for scope, kept in moves.items() if scope not in previous} - set(moves)
+        if current != origins:
+            _write_imported_key_scopes_unlocked(current)
+
+
+def _set_key_unlocked(keys: dict[str, str], scope: str, value: str) -> None:
+    """删一条连接的密钥时，它留在其他服务商名下的也一起删。"""
+    if value:
+        keys[scope] = value
+        return
+    keys.pop(scope, None)
+    if is_connection_key_scope(scope):
+        for kept in [key for key in keys if key.startswith(f"{scope}{API_KEY_SCOPE_SEPARATOR}")]:
+            del keys[kept]
+
+
 def _save_settings_and_keys_unlocked(content: str, updates: dict[str, str], origin: str) -> None:
     """Caller holds the settings lock. Keep both locks through any rollback."""
     with _exclusive_file_lock(_keys_lock_path()):
@@ -3761,10 +3838,7 @@ def _save_settings_and_keys_unlocked(content: str, updates: dict[str, str], orig
         previous = _load_imported_key_scopes_unlocked(strict_read=True)
         origins = previous.copy()
         for scope, value in updates.items():
-            if value:
-                keys[scope] = value
-            else:
-                keys.pop(scope, None)
+            _set_key_unlocked(keys, scope, value)
             if value and origin == KEY_ORIGIN_IMPORTED:
                 origins.add(scope)
             else:
@@ -3817,11 +3891,13 @@ def load_imported_key_scopes() -> set[str]:
     return _load_imported_key_scopes_unlocked()
 
 
-def is_imported_connection_key(connection_id: str) -> bool:
+def is_imported_connection_key(connection_id: str, provider: str = "") -> bool:
     """这条连接自己那把 Key 是不是导入来的。"""
     scope = connection_key_scope(connection_id)
     if not scope:
         return False
+    if not load_keys().get(scope):
+        scope = _kept_key_scope(connection_id, provider) or scope
     return scope in load_imported_key_scopes()
 
 
@@ -3862,10 +3938,7 @@ def save_key(
     with _exclusive_file_lock(_keys_lock_path()):
         keys = _load_keys_unlocked(strict=True)
         origins = _load_imported_key_scopes_unlocked(strict_read=True)
-        if api_key:
-            keys[scope] = api_key
-        else:
-            keys.pop(scope, None)
+        _set_key_unlocked(keys, scope, api_key)
         write_private_text_file(
             KEYS_PATH,
             json.dumps(keys, indent=2, ensure_ascii=False),
@@ -3929,10 +4002,7 @@ def save_connection_key(
     with _exclusive_file_lock(_keys_lock_path()):
         keys = _load_keys_unlocked(strict=True)
         origins = _load_imported_key_scopes_unlocked(strict_read=True)
-        if api_key:
-            keys[scope] = api_key
-        else:
-            keys.pop(scope, None)
+        _set_key_unlocked(keys, scope, api_key)
         write_private_text_file(
             KEYS_PATH,
             json.dumps(keys, indent=2, ensure_ascii=False),
@@ -3946,8 +4016,11 @@ def delete_connection_key(connection_id: str) -> None:
     save_connection_key(connection_id, "")
 
 
-def get_connection_scoped_key(connection_id: str) -> str:
+def get_connection_scoped_key(connection_id: str, provider: str = "") -> str:
     """Get only the key stored under one connection's own scope.
+
+    With ``provider``, a key this connection used with that provider before it
+    was switched away counts too, so switching back finds it again.
 
     Kept separate from the provider fallback so callers can decide where the
     fallback comes from; ``core.model_roles`` needs it to stay on its own
@@ -3961,7 +4034,8 @@ def get_connection_scoped_key(connection_id: str) -> str:
         value = str(overrides.get(scope) or "").strip()
         if value:
             return value
-    return str(load_keys().get(scope) or "").strip()
+    keys = load_keys()
+    return str(keys.get(scope) or keys.get(_kept_key_scope(connection_id, provider)) or "").strip()
 
 
 def get_connection_key(connection_id: str, provider: str, base_url: str = "") -> str:
@@ -3971,7 +4045,7 @@ def get_connection_key(connection_id: str, provider: str, base_url: str = "") ->
     working: their single connection has no connection-scoped key yet, so it
     still resolves through provider/Base URL.
     """
-    return get_connection_scoped_key(connection_id) or get_key(provider, base_url)
+    return get_connection_scoped_key(connection_id, provider) or get_key(provider, base_url)
 
 
 def mask_api_key(api_key: str) -> str:

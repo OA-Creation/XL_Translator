@@ -22,6 +22,7 @@ from settings import (
     AppSettings,
     delete_key,
     get_connection_scoped_key,
+    is_kept_key_scope,
     get_key,
     load_keys,
     load_settings,
@@ -45,6 +46,8 @@ def register(app: FastAPI) -> None:
     def list_keys() -> dict[str, list[dict[str, str | bool]]]:
         scopes = []
         for scope, value in sorted(load_keys().items()):
+            if is_kept_key_scope(scope):
+                continue
             provider, base_url = parse_api_key_scope(scope)
             scopes.append(
                 {
@@ -120,7 +123,7 @@ def _connection_credentials(settings: AppSettings) -> dict[tuple[str, str], str]
             continue
         for connection in connections:
             snapshot[(role, connection.id)] = get_connection_scoped_key(
-                connection.id
+                connection.id, connection.provider
             ) or get_key(connection.provider, connection.base_url)
     return snapshot
 
@@ -141,7 +144,7 @@ def _reset_connections_with_changed_credential(
         for connection in connections:
             if connection.id != connection_id:
                 continue
-            current = get_connection_scoped_key(connection.id) or get_key(
+            current = get_connection_scoped_key(connection.id, connection.provider) or get_key(
                 connection.provider, connection.base_url
             )
             if current != previous:
