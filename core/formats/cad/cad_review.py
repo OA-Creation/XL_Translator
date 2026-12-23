@@ -321,7 +321,7 @@ def parse_workbook(review: Mapping[str, Any], payload: bytes) -> dict[str, dict[
 
     和当前译文、第一次的译文都不一样才算改过。
     """
-    from core.openpyxl_compat import load_workbook
+    from openpyxl import load_workbook
 
     try:
         workbook = load_workbook(io.BytesIO(payload), read_only=True, data_only=True)
@@ -334,6 +334,7 @@ def parse_workbook(review: Mapping[str, Any], payload: bytes) -> dict[str, dict[
     matched = False
     # 先读「需复核」再读「全部译文」（老表只有一张也能读）；同一句以先读到的修改为准。
     for sheet in sorted(workbook.worksheets, key=lambda item: item.title != "需复核"):
+        sheet.reset_dimensions()  # 登记的数据范围写错时照实际格子读
         rows = sheet.iter_rows(values_only=True)
         header = [str(value or "").strip() for value in next(rows, ())]
         try:

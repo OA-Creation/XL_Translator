@@ -173,13 +173,14 @@ def _pick_sheet(sheets: list[tuple[str, list[list[str]]]]) -> tuple[str, list[li
 
 
 def _read_xlsx(data: bytes) -> ParsedTable:
-    from core.openpyxl_compat import load_workbook
+    from openpyxl import load_workbook
 
     workbook = load_workbook(io.BytesIO(data), read_only=True, data_only=True)
     try:
         sheets: list[tuple[str, list[list[str]]]] = []
         for sheet in workbook.worksheets:
             rows: list[list[str]] = []
+            sheet.reset_dimensions()  # 登记的数据范围写错时照实际格子读
             for row in sheet.iter_rows(values_only=True):
                 rows.append([_cell_text(value) for value in row])
                 if len(rows) > MAX_IMPORT_ROWS:

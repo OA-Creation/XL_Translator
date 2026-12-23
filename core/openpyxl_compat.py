@@ -39,7 +39,7 @@ def _install() -> None:
 
     from openpyxl.worksheet._read_only import ReadOnlyWorksheet
 
-    original_get_row = ReadOnlyWorksheet._get_row
+    original_get_row = ReadOnlyWorksheet._get_row  # pyright: ignore[reportAttributeAccessIssue]
 
     def get_row(self, row, min_col=1, max_col=None, values_only=False):
         # 没给右边界时 openpyxl 拿这一行最后一个单元格当边界；格子没按列排好就会丢。
@@ -47,8 +47,8 @@ def _install() -> None:
             max_col = max(cell["column"] for cell in row)
         return original_get_row(self, row, min_col, max_col, values_only)
 
-    ReadOnlyWorksheet._get_size = lambda self: None
-    ReadOnlyWorksheet._get_row = get_row
+    ReadOnlyWorksheet._get_size = lambda self: None  # pyright: ignore[reportAttributeAccessIssue]
+    ReadOnlyWorksheet._get_row = get_row  # pyright: ignore[reportAttributeAccessIssue]
     _installed = True
 
 
