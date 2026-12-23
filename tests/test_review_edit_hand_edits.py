@@ -76,6 +76,19 @@ class HandEditTests(shared.ReviewEditHarness):
         self.client.delete(f"/api/tasks/{task_id}/review-edit/edits")
         self.assertEqual(self._shown(task_id), ["In the output"] * 2)
 
+    def test_saving_answers_with_the_text_now_stored(self) -> None:
+        task_id = self._start("word", "answer")
+        self._change(task_id, "z", "In the output")
+        self._update(task_id, "In the output")
+        url, body = f"/api/tasks/{task_id}/review-edit/edits", {"file": self._page(task_id)["files"][0]["key"], "key": SHARED}
+        for change, current, kept in (
+            ({"value": " Typed "}, "Typed", False), ({"undo": True}, "In the output", False), ({"keep_source": True}, SHARED, True),
+        ):
+            answer = self.client.put(url, json={**body, **change}).json()
+            self.assertEqual((answer["current"], answer["kept"]), (current, kept))
+            row = next(row for row in self._rows(task_id) if row["key"] == SHARED)
+            self.assertEqual((row["current"], row["kept"]), (current, kept))
+
     # ── 导入表格 ──
 
     def _export(self, task_id: str) -> bytes:

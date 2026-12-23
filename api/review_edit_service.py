@@ -197,14 +197,13 @@ class ReviewEditService:
                 applied = in_output.get(key)
                 value = values.get(key)
                 confirmed = value == CONFIRMED
-                current = row.get("translation") if value is None or confirmed else value
-                kept = current == KEEP_SOURCE or ((value is None or confirmed) and bool(row.get("kept")))
+                current, kept = _shown_text(row, value)
                 review = bool(row.get("review")) and applied is None
                 item: dict[str, Any] = {
                     "key": key,
                     "source": row.get("source") or "",
                     "model": row.get("translation") or "",
-                    "current": row.get("source") if current == KEEP_SOURCE else current,
+                    "current": current,
                     "kept": kept,
                     "pending": key in pending,
                     "applied": applied is not None,
@@ -382,7 +381,12 @@ class ReviewEditService:
             pending[key] = cleaned
         edits[file_key] = pending
         store.save_edits(task_id, edits, latest=(file_key, key))
-        out: dict[str, Any] = {"pending": sum(len(item) for item in edits.values())}
+        after_save = current_values(ledger, edits, store.load_edit_order(task_id))
+        current, kept = _shown_text(row, after_save[file_key].get(key))
+        # 存完以后这条的译文：撤销会回到上次写回的或别的文件里改的，界面自己猜不出来。
+        out: dict[str, Any] = {
+            "pending": sum(len(item) for item in edits.values()), "current": current or "", "kept": kept,
+        }
         if cleaned is not None and cleaned not in ("", KEEP_SOURCE, CONFIRMED) and previous_text and cleaned != previous_text:
             try:
                 replay = store.load_replay(task_id) or {}
@@ -397,7 +401,7 @@ class ReviewEditService:
                 source=str(row.get("source") or ""),
                 file_path=str(entry.get("path") or ""),
                 files=ledger.get("files") or [],
-                edits=current_values(ledger, edits, store.load_edit_order(task_id)),
+                edits=after_save,
                 exclude_file=file_key,
                 exclude_key=key,
                 source_lang=source_lang,
@@ -886,7 +890,21 @@ class ReviewEditService:
         values = {key: ("" if value is None else (key if value == KEEP_SOURCE else value)) for key, value in changes.items()}
         review = self._cad.review(task_id)
         self._cad.save(task_id, file_key, values)
-        return {"pending": _cad_pending(review, {file_key: values})}
+        out: dict[str, Any] = {"pending": _cad_pending(review, {file_key: values})}
+        file = next((item for item in review.get("files") or [] if str(item.get("key")) == file_key), {})
+        for row in file.get("rows") or []:
+            if row["source"] in values:
+                out["current"] = values[row["source"]].strip() or row.get("original") or ""
+        return out
+
+
+def _shown_text(row: Mapping[str, Any], value: str | None) -> tuple[Any, bool]:
+    """这一条现在的译文、是不是保留原文；``value`` 是 current_values 里的值，没动过为 ``None``。"""
+    untouched = value is None or value == CONFIRMED
+    current = row.get("translation") if untouched else value
+    if current == KEEP_SOURCE:
+        return row.get("source"), True
+    return current, untouched and bool(row.get("kept"))
 
 
 def _cad_pending(review: Mapping[str, Any], changes: Mapping[str, Mapping[str, str]]) -> int:

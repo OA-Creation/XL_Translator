@@ -1118,7 +1118,7 @@ export class ApiClient {
     file: string,
     key: string,
     change: { value?: string; undo?: boolean; keepSource?: boolean; confirm?: boolean },
-  ): Promise<{ pending: number }> {
+  ): Promise<{ pending: number; current?: string; kept?: boolean }> {
     return this.request(`/api/tasks/${taskId}/review-edit/edits`, {
       method: "PUT",
       body: JSON.stringify({ file, key, value: change.value ?? "", undo: !!change.undo, keep_source: !!change.keepSource, confirm: !!change.confirm }),

@@ -135,6 +135,9 @@ class ReviewFineButtonTests(unittest.TestCase):
     def test_typed_text_is_saved_instead_of_marking_fine(self) -> None:
         _run_scenario("review_fine_button_saves_typed_text")
 
+    def test_typed_text_survives_redraws_failed_saves_and_quitting(self) -> None:
+        _run_scenario("review_typed_text_is_never_dropped")
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
