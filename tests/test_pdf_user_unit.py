@@ -129,7 +129,7 @@ def _rewrite(source: Path, manifest: dict, work: Path) -> Path:
     """「更新译文」重画这一页：不重新读页面，也不调模型。"""
     ctx = SimpleNamespace(
         task_id="unit", work_dir=work, dirty_pages=[1], stop_requested=None, effective_edits={}, rows_by_key={},
-        pending_edits={}, replay={"target_lang": "zh"}, ledger_file={},
+        pending_edits={}, settled=frozenset(), replay={"target_lang": "zh"}, ledger_file={},
         replay_file={"source_path": str(source), "pages": {"1": {"source_page_index": 0, "output_page_index": 0}}})
     with patch.object(pdf_rewrite, "load_page_manifest", return_value=manifest):
         return pdf_rewrite._render_vector_route_pages(ctx, route=pdf_rewrite.ROUTE_INPLACE)[1].rendered_pdf
