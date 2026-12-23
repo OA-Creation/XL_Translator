@@ -17,7 +17,7 @@ import time
 from collections import Counter
 from collections.abc import Callable, Iterable  # noqa: F401
 from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from datetime import datetime
 from functools import partial
 from io import BytesIO
@@ -142,6 +142,13 @@ from core.parse_cache import task_scope
 from core.formats.pdf.pdf_output_publish import publish_pdf_set
 from core.output_guard import DeliveredOutputs, replace_output
 from core.formats.pdf.pdf_bilingual import BILINGUAL_VARIANT_LABEL, bilingual_page_pairs, build_side_by_side_pdf
+from core.formats.pdf.pdf_layers import (
+    has_layers,
+    prepare_source,
+    restore_file,
+    restore_then,
+    visible_text_lines,
+)
 from core.formats.pdf.pdf_parse_cache import render_page_png
 from core.formats.pdf.pdf_shared_objects import merge_identical_objects
 
@@ -1434,10 +1441,14 @@ def pdf_resume_source_matches(
     source_path: Path,
     *,
     current_digest: str | None = None,
+    current_size: int | None = None,
 ) -> bool:
-    """扫描和实际续译共用同一判定。旧清单只信过程目录内的源文件副本。"""
+    """扫描和实际续译共用同一判定。旧清单只信过程目录内的源文件副本。
+
+    ``source_path`` 的图层加过记号（pdf_layers）时，用 ``current_*`` 传加记号之前的大小和摘要。"""
     previous_size = _resume_int(entry.get("source_pdf_size_bytes"))
-    current_size = _safe_file_size(source_path)
+    if current_size is None:
+        current_size = _safe_file_size(source_path)
     if previous_size and current_size and previous_size != current_size:
         return False
     if entry.get("source_type") == SOURCE_TYPE_IMAGE:
@@ -3297,6 +3308,7 @@ class PdfImageTranslationRunner(
                 self._queue.put(ProgressMsg(1, 4, "读取文件", index, max(1, len(self._files))))
                 continue
 
+            closed: set[int] = set()
             try:
                 doc = _open_pdf_document(source_copy_path)
                 try:
@@ -3307,12 +3319,15 @@ class PdfImageTranslationRunner(
                 record.status = PDF_OUTPUT_STATE_FAILED
                 record.error = _pdf_read_error_message(exc)
             if record.status != PDF_OUTPUT_STATE_FAILED:
-                self._classify_for_route(item, record)
+                closed = self._prepare_layers(record)
+            if record.status != PDF_OUTPUT_STATE_FAILED:
+                self._classify_for_route(item, record, closed)
             if (
                 record.status != PDF_OUTPUT_STATE_FAILED
                 and profile_executor is not None
             ):
-                future = self._submit_document_context(profile_executor, item.path)
+                future = self._submit_document_context(
+                    profile_executor, source_copy_path if closed else item.path)
                 if future is not None:
                     profile_futures[str(item.path)] = future
 
@@ -3336,12 +3351,31 @@ class PdfImageTranslationRunner(
                 self._file_progress.emit(item.path, "waiting", "translate", total=record.page_count)
             self._queue.put(ProgressMsg(1, 4, "读取文件", index, max(1, len(self._files))))
 
-    def _classify_for_route(self, item: PdfFileItem, record: PdfFileRecord) -> None:
+    def _prepare_layers(self, record: PdfFileRecord) -> set[int]:
+        """原文副本里默认关着的图层记下开关（core/pdf_layers.py）；返回有这种图层的页。"""
+        try:
+            closed = prepare_source(Path(record.source_copy_path), _append_page_picture)
+        except Exception as exc:  # noqa: BLE001 - 没有图层的文件照常翻译，其余这一份记失败
+            logger.opt(exception=exc).warning("[PDF] 检查图层出错")
+            if has_layers(Path(record.source_copy_path)):
+                record.status = PDF_OUTPUT_STATE_FAILED
+                record.error = ("没能检查这份 PDF 的图层。原文里可能有关着的图层，继续翻译会把藏着的内容显示出来，"
+                                "所以没有翻译。请用 PDF 阅读器打开原文，另存一份再翻译。")
+            return set()
+        if closed:
+            self._log("INFO", f"[{record.name}] 第 {'、'.join(map(str, sorted(closed)))} 页有默认关着的图层："
+                              "里面的内容不翻译，译文里也不显示。")
+        return closed
+
+    def _classify_for_route(self, item: PdfFileItem, record: PdfFileRecord, closed: set[int]) -> None:
         """翻译方式不是整页图像翻译时，读文件判断类型，决定整份转 Word 还是逐页处理。"""
         pdf_settings = self._settings.pdf
         if getattr(pdf_settings, "translation_route", "image") == "image":
             return
         kind = classify_document(item.path, is_oversized=exceeds_word_page)
+        # 转 Word、段落重排都会重排整页，留不住关着的图层：这些文字页和图纸一样用原位替换
+        kind.pages = [replace(page, kind=KIND_DRAWING, layout=False) if page.kind == KIND_TEXT and page.page_number in closed
+                      else page for page in kind.pages]
         self._document_kinds[str(item.path)] = kind
         record.document_kind = kind.kind
         label = _DOCUMENT_KIND_LABELS.get(kind.kind, "")
@@ -3515,7 +3549,7 @@ class PdfImageTranslationRunner(
                 continue
             if not pdf_resume_source_matches(
                 entry, resume_archive_path, Path(record.source_copy_path),
-                current_digest=record.source_pdf_sha256,
+                current_digest=record.source_pdf_sha256, current_size=record.source_pdf_size_bytes,
             ):
                 self._log(
                     "WARN",
@@ -4627,7 +4661,8 @@ class PdfImageTranslationRunner(
                 source_pdf = Path(record.source_copy_path or record.source_path)
                 page_count = build_side_by_side_pdf(
                     source_pdf, prepared.translated_pdf_path, pairs, target,
-                    replace=partial(replace_output, self._outputs, metadata=self._output_metadata(record)),
+                    replace=restore_then(
+                        partial(replace_output, self._outputs, metadata=self._output_metadata(record))),
                 )
                 record.bilingual_pdf_path = str(target)
                 return page_count
@@ -5369,6 +5404,7 @@ class PdfImageTranslationRunner(
                 out_doc = None
                 if vector_imported:
                     merge_identical_objects(temp_pdf)
+                    restore_file(temp_pdf)
                 image_review_info: dict[str, Any] | None = None
                 page_reviews = self._record_page_reviews_for_output(record)
                 if page_reviews:
@@ -5702,6 +5738,9 @@ _PROFILE_TEXT_MAX_PAGES = 30
 
 def _pdf_text_lines(path: Path, *, max_pages: int = _PROFILE_TEXT_MAX_PAGES) -> list[str]:
     """PDF 文字层里的文字，按行拆开；扫描件或文字已转成线条时返回空。"""
+    seen = visible_text_lines(path, max_pages)
+    if seen is not None:
+        return seen
     doc = _open_pdf_document(path)
     lines: list[str] = []
     try:
@@ -5794,6 +5833,16 @@ def _append_pdf_image_page(
             bitmap.close()
         if page is not None:
             page.close()
+
+
+def _append_page_picture(page, document) -> None:
+    """把 pdfium 的一页按整页图像翻译的清晰度画成图，加到 ``document`` 末尾。"""
+    width, height = page.get_size()
+    with tempfile.TemporaryDirectory(prefix="xl-translator-pdf-") as folder:
+        picture = Path(folder) / "page.png"
+        page.render(scale=_pdf_render_scale_for_page(width, height)[0]).to_pil().save(picture)
+        _append_pdf_image_page(_load_pdfium(), document, image_path=picture, page_width_pt=width,
+                               page_height_pt=height)
 
 
 def _safe_ratio(width: int, height: int) -> float:

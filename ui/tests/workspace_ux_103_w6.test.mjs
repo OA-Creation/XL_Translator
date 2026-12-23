@@ -476,6 +476,14 @@ test("A-06 & C-06: shared connection modal is removed and completion card offers
   );
 });
 
+test("completionReviewCount keeps counting issues when formula items are the only review items", () => {
+  const issues = [1, 2, 3].map((n) => ({ file: `${n}.xlsx`, severity: "needs_review" }));
+  const count = (counts, total_count) => workspace.completionReviewCount("excel", { issues, review: { counts, total_count } });
+  assert.equal(count({}, 0), 3);
+  assert.equal(count({ formula_text_mismatch: 1 }, 1), 4);
+  assert.equal(count({ key_info: 5, formula_text_mismatch: 1 }, 6), 6);
+});
+
 test("completionReviewCount does not double-count PDF pageProblems and keeps non-PDF counts", () => {
   // PDF summary with review=2 and pageProblems=2 (1 failed + 1 suspect) covering the same two items -> 2.
   assert.equal(

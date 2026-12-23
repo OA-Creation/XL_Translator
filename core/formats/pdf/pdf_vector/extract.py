@@ -1404,7 +1404,7 @@ def read_outlines(page, dpi: float, reader: Callable[..., list[dict]],
 
 def run(source: Path, out_dir: Path, dpi: float, langs: str, rotations, workers: int,
         tesseract: str | None = "tesseract", progress: Callable[[int, int], None] | None = None,
-        reader: Callable[..., list[dict]] | None = None) -> dict:
+        reader: Callable[..., list[dict]] | None = None, ocr_dpi: float = OCR_DPI) -> dict:
     """Rows for page 1 of ``source``.  Outline lettering is read by ``reader``
     (``reader(gray, progress) -> rows``: the PP-OCR models of the text recognition
     component, Chinese, Japanese and Latin script; see core.pdf_vector.cjk_ocr) when given,
@@ -1439,7 +1439,7 @@ def run(source: Path, out_dir: Path, dpi: float, langs: str, rotations, workers:
     ir = (tp.rect * fitz.Matrix(dpi / 72, dpi / 72)).irect
     size = [ir.width, ir.height]
     if reader is not None:
-        raw = read_outlines(tp, dpi, reader, progress)
+        raw = read_outlines(tp, dpi, reader, progress, ocr_dpi)
     elif tesseract:
         pix = tp.get_pixmap(matrix=fitz.Matrix(dpi / 72, dpi / 72), alpha=False)
         gray = Image.frombytes("RGB", (pix.width, pix.height), pix.samples).convert("L")

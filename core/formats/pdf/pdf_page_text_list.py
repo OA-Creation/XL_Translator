@@ -44,6 +44,7 @@ from loguru import logger
 from PIL import Image, ImageDraw, ImageFont
 
 from core.internal_switches import PAGE_KEY_INFO, PAGE_TARGET_LANGUAGE_CHECK, SCAN_NUMBER_CONFIRM, is_enabled
+from core.formats.pdf.pdf_layers import copy_page
 from core.formats.pdf.pdf_scan_numbers import corrected_lines, remember_numbers
 from core.formats.pdf.pdf_image_list_prompt import one_line
 from core.formats.pdf.pdf_parse_cache import get_or_build_pdf_page_extract
@@ -117,7 +118,7 @@ def make_page_pdf(dest: Path, *, source_pdf: Path | None = None, page_index: int
     with fitz.open(source_pdf) as src:
         one = fitz.open()
         try:
-            one.insert_pdf(src, from_page=page_index, to_page=page_index)
+            copy_page(src, page_index, one)
             one.save(dest)
         finally:
             one.close()
