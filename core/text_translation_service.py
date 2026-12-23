@@ -328,17 +328,19 @@ class TextTranslationService:
         should_stop: Callable[[], bool] | None = None,
         error_callback: Callable[[str], None] | None = None,
         fail_if_nothing_translated: bool = False,
+        engine: Any = None,
     ) -> dict[str, tuple[str, str]]:
         """程序判断不了语种的文字：翻译的同时让模型回报原文语种，返回 ``{原文: (译文, 语种)}``。
 
         「我的规则」的复查结果带在各条上（:class:`LanguageAnswer`）。
 
         接口放弃或停止时没发出去的条目按原文占位交回，那不是译文，也不是语种判断，不返回。
+        ``engine`` 同 :meth:`translate`。
         """
         stats = engine_dispatcher.TranslationBatchRunStats()
         results = engine_dispatcher.translate_texts_with_sources(
             texts,
-            self._engine_for(term_session),
+            self._engine_for(term_session, engine),
             self.target_lang,
             self._prompt(None, glossary, context),
             self.rate.batch_items,

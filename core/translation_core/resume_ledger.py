@@ -7,7 +7,9 @@
 - ``final``：一个文件走完全部检查、不需复核的定稿译文；
 - ``review``：PDF 原位替换某一页、CAD 某一张图纸上这句带了复查标记（写最后一版、复查后采用），或停止时还没来得及
   复查。同一句可能在别的页（图纸）检查通过、已经记过回答或定稿，标记和原因又没有记下来，所以续译时这句记过的
-  都不用，每页（每张）重新问。旧文件没有这种行。
+  都不用，每页（每张）重新问。旧文件没有这种行；
+- ``void``：PDF 原位替换某一页上这句没通过检查、保留了原文：到这一行为止记过的回答不用，续译时重新问，
+  别的页检查通过的定稿照用。旧版软件不认这种行，会跳过。
 
 下次「继续上次翻译」时（:func:`load`）：
 
@@ -27,6 +29,7 @@ import json
 import threading
 from collections import deque
 from collections.abc import Iterable, Iterator, Mapping
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -71,6 +74,7 @@ class LedgerWriter:
         self._lock = threading.Lock()
         self._failed = False
         self._held: set[tuple[str, str]] = set()
+        self._final_keys: set[tuple[str, str]] = set()
 
     def _write(self, record: dict[str, Any]) -> None:
         if self._failed:
@@ -111,6 +115,11 @@ class LedgerWriter:
                 self._held.add((fp, source))
                 self._write({"k": "review", "p": fp, "s": source})
 
+    def void(self, fp: str, sources: Iterable[str]) -> None:
+        """这几句到现在为止的回答都没通过检查：续译时重新问，不再交回它们（定稿不受影响）。"""
+        for source in sources:
+            self._write({"k": "void", "p": fp, "s": source})
+
     def task(self, *, surface: str, target_lang: str, files: Iterable[str]) -> None:
         """第一行：这次任务是哪一页、译成什么、有哪些文件（扫描时据此认出「这批文件上次没翻完」）。"""
         self._write({"k": "task", "surface": surface, "target": target_lang, "files": [str(item) for item in files]})
@@ -129,6 +138,7 @@ class LedgerWriter:
         file: str = "",
     ) -> None:
         for source, translation in pairs.items():
+            self._final_keys.add((fp, source))
             record: dict[str, Any] = {"k": "final", "p": fp, "s": source, "t": translation}
             if file:
                 record["f"] = file
@@ -151,6 +161,11 @@ class Replay:
     finals: dict[str, dict[str, tuple[str, Any, str]]] = field(default_factory=dict)
     #: 带过复查标记或没来得及复查的 (指纹, 原文)：上面两样里都没有它们。
     held: set[tuple[str, str]] = field(default_factory=set)
+    #: 有一次请求没成：交回的回答还没用上，这次的记录里也没有（见 ``carry_if_cut``）。
+    cut: bool = False
+    #: 取走了、还在等同一批请求的回答；整份抄进新记录的 (指纹, 原文)。
+    _out: dict[tuple[str, str], list[Answer]] = field(default_factory=dict, repr=False)
+    _carried: set[tuple[str, str]] = field(default_factory=set, repr=False)
     _lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
 
     def final(self, fp: str, source: str) -> tuple[str, Any, str] | None:
@@ -159,11 +174,49 @@ class Replay:
     def take(self, fp: str, source: str) -> Answer | None:
         with self._lock:
             queue = self.answers.get(fp, {}).get(source)
-            return queue.popleft() if queue else None
+            if not queue:
+                return None
+            entry = queue.popleft()
+            self._out.setdefault((fp, source), []).append(entry)
+            return entry
+
+    def _returned(self, fp: str, source: str, entry: Answer) -> None:
+        if entry in self._out.get((fp, source), ()):
+            self._out[fp, source].remove(entry)
+
+    def settle(self, fp: str, source: str, entry: Answer) -> bool:
+        """取走的这个回答用上了；返回要不要记进新记录（已经抄过去的不再记）。"""
+        with self._lock:
+            self._returned(fp, source, entry)
+            return (fp, source) not in self._carried
+
+    def has_answer(self, fp: str, source: str) -> bool:
+        with self._lock:
+            return bool(self.answers.get(fp, {}).get(source))
 
     def put_back(self, fp: str, source: str, entry: Answer) -> None:
         with self._lock:
+            self.cut = True
+            self._returned(fp, source, entry)
             self.answers.setdefault(fp, {}).setdefault(source, deque()).appendleft(entry)
+
+    def carry(self, writer: LedgerWriter) -> None:
+        """把还没用掉的回答（含还在等请求的）、定稿和复查标记抄进这次的记录：下次续译只读最近一份。"""
+        with self._lock:
+            left = {(fp, s): list(queue) for fp, group in self.answers.items() for s, queue in group.items()}
+            for key, waiting in self._out.items():
+                left[key] = [*waiting, *left.get(key, [])]
+            left = {key: entries for key, entries in left.items() if entries and key not in self._carried}
+            self._carried.update(left)
+        for fp, source in sorted(self.held):
+            writer.hold(fp, [source])
+        for (fp, source), entries in left.items():
+            for value, marked, lang, eligible in entries:
+                writer.answer(fp, source, value, marked=marked, lang=lang, eligible=eligible)
+        for fp, group in self.finals.items():
+            for source, (value, marked, terms) in group.items():
+                if (fp, source) not in writer._final_keys:
+                    writer.finals(fp, {source: value}, {source: marked}, {source: terms})
 
     def counts(self, fp: str | None = None) -> tuple[int, int]:
         """(定稿句数, 只有回答的句数)；``fp`` 为空时数全部。"""
@@ -171,6 +224,20 @@ class Replay:
         finals = {source for key in groups for source in self.finals.get(key, {})}
         answered = {source for key in groups for source in self.answers.get(key, {}) if source not in finals}
         return len(finals), len(answered)
+
+
+@contextmanager
+def carry_if_cut(writer: LedgerWriter | None, replay: Replay | None, stopped: Any = None) -> Iterator[None]:
+    """这一页（这张图纸）被打断时（出错、停止、有请求没成），上次记下、这次没用上的都抄进新记录。"""
+    done = False
+    try:
+        yield
+        done = True
+    finally:
+        if writer is not None and replay is not None and (
+            not done or replay.cut or (stopped is not None and stopped())
+        ):
+            replay.carry(writer)
 
 
 def _records(path: Path) -> Iterator[tuple[int, dict[str, Any]]]:
@@ -200,6 +267,9 @@ def load(paths: Iterable[Path]) -> Replay:
                 continue
             if record["k"] == "review":
                 replay.held.add((str(record.get("p")), str(record.get("s"))))
+                continue
+            if record["k"] == "void":
+                replay.answers.get(str(record.get("p")), {}).pop(str(record.get("s")), None)
                 continue
             try:
                 kind, fp, source, translation = record["k"], record["p"], record["s"], record["t"]
@@ -284,6 +354,10 @@ def open_for_task(
     return writer, replay
 
 
+def _same_language(one: str, other: Any) -> bool:
+    return one.split("-")[0].lower() == str(other or "").split("-")[0].lower()
+
+
 def previous_finals(output_dir: Path | str | None, *, kind: str, target_lang: str) -> list[tuple[str, str]]:
     """``output_dir`` 上次没做完的任务记下的（原文, 定稿译文），同一句可能有几条。
 
@@ -298,14 +372,18 @@ def previous_finals(output_dir: Path | str | None, *, kind: str, target_lang: st
 class ReplayEngine:
     """包住这个文件送模型用的引擎：记过回答的句子交回同一个回答（不发请求），其余照常发、交回后记下来。
 
+    ``keep_echo``：原样交回、报的又是目标语言的也记（CAD 请模型认语种：「已是目标语言」不必再问）。
     包在段内格式引擎外面时，交回记过的回答同时把模型带回的带标记版本放回段内格式引擎，补标记那一步就不再问模型。
     """
 
     # engines.base_engine.engine_supports_chat 等据此看里面那个引擎
     _delegates_capabilities = True
 
-    def __init__(self, inner: Any, *, fp: str, replay: Replay | None, writer: LedgerWriter | None) -> None:
+    def __init__(
+        self, inner: Any, *, fp: str, replay: Replay | None, writer: LedgerWriter | None, keep_echo: bool = False
+    ) -> None:
         self.inner = inner
+        self._keep_echo = keep_echo
         self._fp = fp
         self._replay = replay
         self._writer = writer
@@ -340,8 +418,10 @@ class ReplayEngine:
     def _accept_replay(self, hits: Mapping[str, Answer]) -> None:
         # 混合批次请求失败会退回命中项。成功后才按使用顺序续记，避免重试时同一句多出一版。
         table = self._marks()
-        for text, (value, marked, lang, eligible) in hits.items():
-            if self._writer is not None:
+        for text, entry in hits.items():
+            value, marked, lang, eligible = entry
+            fresh = self._replay is None or self._replay.settle(self._fp, text, entry)
+            if self._writer is not None and fresh:
                 self._writer.answer(self._fp, text, value, marked=marked, lang=lang, eligible=eligible)
             if table is not None and marked is not None:
                 table[text] = tuple(marked)
@@ -361,8 +441,10 @@ class ReplayEngine:
     def _record_items(self, items: Iterable[Any]) -> None:
         for item in items:
             text, value = getattr(item, "source_text", None), getattr(item, "translation", None)
-            if isinstance(text, str) and isinstance(value, str) and value and value != text:
-                lang = str(getattr(item, "source_lang", "") or "")
+            lang = str(getattr(item, "source_lang", "") or "")
+            if not (isinstance(text, str) and isinstance(value, str) and value):
+                continue
+            if value != text or (self._keep_echo and lang and _same_language(lang, getattr(item, "target_lang", ""))):
                 self._record(text, value, lang, bool(getattr(item, "tm_eligible", False)))
 
     def translate_batch(self, texts, target_lang, system_prompt, source_lang="zh"):

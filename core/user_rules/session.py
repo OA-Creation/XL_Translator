@@ -266,6 +266,10 @@ class RuleSession:
             return None
         return [(start, end) for start, end, _ in spans]
 
+    def masked_form(self, text: str) -> tuple[str, list[str]]:
+        """用一份副本试遮：不动这次任务的命中数和用时。"""
+        return RuleSession([dataclasses.replace(item, seconds=0.0, stuck=0.0) for item in self.rules]).mask(text)
+
     def mask(self, text: str) -> tuple[str, list[str]]:
         """把受保护的片段换成 ⟦R1⟧…；返回 (换过的文字, 片段)。没有命中时原样返回、片段为空。"""
         if "⟦R" in text:
