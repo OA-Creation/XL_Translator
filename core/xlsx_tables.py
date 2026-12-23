@@ -64,9 +64,12 @@ def _key(name: str) -> str:
 @dataclass
 class _Table:
     part: str
+    sheet_part: str
     root: etree._Element
     names: tuple[str, ...]
     header_row: int | None
+    first_row: int  # 数据行的第一行和最后一行
+    last_row: int
     totals_row: int | None
     first_col: int
     columns: list[etree._Element]
@@ -75,6 +78,15 @@ class _Table:
     #: 汇总行写了译文的列：列序号 → 新的 ``totalsRowLabel``。标题格没改时不写，部件原样不动。
     totals_labels: dict[int, str] = field(default_factory=dict)
     dirty: bool = False
+
+    def formulas(self) -> Iterator[tuple[tuple[str, int, str], etree._Element, tuple[int, int, int]]]:
+        """定义里的计算列、汇总行公式：（部件名, 第几列, 标签名）、元素、用在哪些格（列, 首行, 末行）。"""
+        for index, column in enumerate(self.columns):
+            for element in column.iterchildren(etree.Element):
+                tag = etree.QName(element).localname
+                rows = (self.totals_row, self.totals_row) if tag == "totalsRowFormula" else (self.first_row, self.last_row)
+                if tag in _TABLE_FORMULA_TAGS and element.text and rows[0] is not None and rows[1] is not None:
+                    yield (self.part, index, tag), element, (self.first_col + index, rows[0], rows[1])
 
 
 @dataclass
@@ -96,7 +108,7 @@ class TableSync:
                     continue
                 part = resolve_part(sheet_part, rel.get("Target") or "")
                 data = package.read(part)
-                table = _read_table(part, data) if data is not None else None
+                table = _read_table(part, data, sheet_part) if data is not None else None
                 if table is None:
                     continue
                 sync.tables.append(table)
@@ -161,7 +173,7 @@ class TableSync:
         return workbook_changed
 
 
-def _read_table(part: str, data: bytes) -> _Table | None:
+def _read_table(part: str, data: bytes, sheet_part: str = "") -> _Table | None:
     root = _parse(data)
     columns_el = root.find(f"{{{NS_MAIN}}}tableColumns")
     if columns_el is None:
@@ -173,12 +185,16 @@ def _read_table(part: str, data: bytes) -> _Table | None:
     if first_col is None or first_row is None or last_row is None:
         return None
     names = {str(root.get(attr) or "").casefold() for attr in ("name", "displayName")} - {""}
+    headed, totalled = root.get("headerRowCount") != "0", (root.get("totalsRowCount") or "0") != "0"
     return _Table(
         part=part,
+        sheet_part=sheet_part,
         root=root,
         names=tuple(names),
-        header_row=None if root.get("headerRowCount") == "0" else first_row,
-        totals_row=last_row if (root.get("totalsRowCount") or "0") != "0" else None,
+        header_row=first_row if headed else None,
+        first_row=first_row + headed,
+        last_row=last_row - totalled,
+        totals_row=last_row if totalled else None,
         first_col=first_col,
         columns=columns_el.findall(f"{{{NS_MAIN}}}tableColumn"),
     )

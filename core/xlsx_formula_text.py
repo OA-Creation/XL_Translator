@@ -7,6 +7,9 @@
 
 写文件时公式先不动，只把要换的记在 ``FormulaSwaps`` 里：整份任务都写完、确认没有一格还要续译，才统一换。
 没翻完的成品里公式和原文件一样，才能在上面接着续译。
+
+「表格」的计算列、汇总行在表格定义里另存一份公式，用户加行时 Excel 照那一份填。它和这一列各格一起换；
+对不上、或各格换法不一样，整列都不换。
 """
 
 from __future__ import annotations
@@ -33,6 +36,9 @@ _MAX_ITEMS_PER_SHEET = 30
 #: 不同的通配条件最多查这么多个（每个都要翻一遍全部译过的文字），再多的直接算受影响。
 _MAX_WILDCARDS = 2000
 
+#: 拆出行号：带引号的内容原样留着，``LOG10(`` 这样的函数名不算。
+_ROW_RE = re.compile(r"""("(?:[^"]|"")*"|'(?:[^']|'')*')|(?<![\w.])(\$?[A-Za-z]{1,3})(\$?)(\d+)(?![\w.(])""")
+
 #: 分表名 →（行, 列）→ 文字
 SheetTexts = dict[str, dict[tuple[int, int], str]]
 
@@ -41,12 +47,17 @@ SheetTexts = dict[str, dict[tuple[int, int], str]]
 SheetEdits = dict[str, dict[int, tuple[str, str]]]
 
 
+#: 表格定义里的一条公式：（部件名, 第几列, 标签名）
+TableKey = tuple[str, int, str]
+
+
 class FormulaSwaps(NamedTuple):
     """一份成品里有把握换的公式。``edits`` 按分表的先后记：写完以后分表可能改名。"""
 
     edits: dict[int, SheetEdits]
     items: list[dict[str, str]]  # 换了以后的复核项，替下只列不换的那些
     log: list[tuple[str, str, int, str, str]]
+    tables: dict[TableKey, dict[int, tuple[str, str]]]  # 表格定义里跟着换的公式
 
 
 def replace_texts(formula: str, edit: dict[int, tuple[str, str]]) -> str | None:
@@ -55,6 +66,25 @@ def replace_texts(formula: str, edit: dict[int, tuple[str, str]]) -> str | None:
     if tokens is None or any(at >= len(tokens) or not is_text(tokens[at]) or text_of(tokens[at]) != old for at, (old, _) in edit.items()):
         return None
     return "".join('"' + edit[at][1].replace('"', '""') + '"' if at in edit else token.value for at, token in enumerate(tokens))
+
+
+def _same_but_rows(one: str, other: str) -> bool:
+    """两条公式是不是同一条填到了不同的行：不带 ``$`` 的行号全差一样多，别的一字不差。"""
+    rows: list[list[int]] = []
+    shapes: list[str] = []
+    for text in (one, other):
+        found: list[int] = []
+
+        def shape(match: re.Match[str], found: list[int] = found) -> str:
+            quoted, column, fixed, row = match.groups()
+            if quoted is not None or fixed:
+                return match.group()
+            found.append(int(row))
+            return f"{column}#"
+
+        shapes.append(_ROW_RE.sub(shape, text))
+        rows.append(found)
+    return shapes[0] == shapes[1] and len({a - b for a, b in zip(*rows, strict=True)}) <= 1
 
 
 class _Formula(NamedTuple):
@@ -68,6 +98,9 @@ class _Formula(NamedTuple):
     @property
     def cell(self) -> str:
         return f"{get_column_letter(self.col)}{self.row}"
+
+    def area(self, sheet: str) -> Area:
+        return self.filled or Area(sheet, self.row, self.col, self.row, self.col)
 
     @property
     def cells(self) -> int:
@@ -88,9 +121,13 @@ class FormulaTextCheck:
         self._formulas: dict[str, dict[tuple[str, tuple[str, ...]], list[_Formula]]] = {}
         #: 分表名 → [(第一格, 写法, 里面的文字, 在哪里)]：条件格式、数据有效性，只列不换
         self._rules: dict[str, list[tuple[str, str, tuple[str, ...], str]]] = {}
+        #: 分表名 → [(哪一条, 用在哪些格, 公式)]：表格定义里的计算列、汇总行公式
+        self._tables: dict[str, list[tuple[TableKey, Area, str]]] = {}
         self._planner = SwapPlanner()
         #: 分表名 → 要换的公式，``findings`` 之后才有
         self.edits: dict[str, SheetEdits] = {}
+        self.table_edits: dict[TableKey, dict[int, tuple[str, str]]] = {}
+        self._plans: dict[tuple[str, str], tuple[dict[int, tuple[str, str]] | None, str]] = {}
         #: 换过的公式，给日志用：（分表名, 单元格, 一共几格, 原公式, 新公式）
         self.swapped: list[tuple[str, str, int, str, str]] = []
 
@@ -128,6 +165,11 @@ class FormulaTextCheck:
         if words:
             self._rules.setdefault(sheet, []).append((cell, text, tuple(dict.fromkeys(words)), where))
 
+    def table_formula(self, key: TableKey, area: Area, text: str) -> None:
+        """表格定义里的一条公式；``area``：它管的那些格。"""
+        if '"' in text:
+            self._tables.setdefault(area.sheet, []).append((key, area, text))
+
     def findings(self, *, swap: bool = True) -> list[dict[str, str]]:
         """每条公式一项，形状和 ``review_positions`` 一样；成片填充的合成一项，每张表条数有上限。
 
@@ -143,6 +185,7 @@ class FormulaTextCheck:
             doubtful: list[tuple[str, str, str]] = []
             swapped: list[tuple[str, str, str]] = []
             unsure: list[tuple[str, str]] = []
+            blocked = self._match_tables(sheet, groups) if swap else set()
             for (_, words), formulas in groups.items():
                 if self._originals is None:
                     if hits := [word for word in words if self._translated(word)]:
@@ -154,9 +197,8 @@ class FormulaTextCheck:
                 done: dict[tuple[tuple[str, str], ...], list[tuple[_Formula, str]]] = {}
                 for formula in formulas:
                     hits = [word for word in words if self._translated(word)]
-                    plan = self._decide(sheet, formula) if hits and swap else None
-                    new = replace_texts(formula.text, plan) if plan is not None else None
-                    if plan is not None and new is not None and len(new) <= MAX_FORMULA_LEN:
+                    plan, new = self._plan(sheet, formula) if hits and swap and formula.cell not in blocked else (None, "")
+                    if plan is not None:
                         hits = []
                         if plan:
                             self.edits.setdefault(sheet, {})[formula.cell] = plan
@@ -187,6 +229,43 @@ class FormulaTextCheck:
             if hits := [word for word in words if self._translated(word)]:
                 found.append((cell, text, f"{where}里的文字「{_quoted(hits)}」没有翻译，相同内容的单元格已翻译，请看看结果。"))
         return found
+
+    def _match_tables(self, sheet: str, groups: dict[tuple[str, tuple[str, ...]], list[_Formula]]) -> set[str]:
+        """表格定义里的公式和它那一列各格一起换，记进 ``table_edits``；返回因为对不上而不能换的格。"""
+        waiting: list[tuple[TableKey, str, list[_Formula], list[_Formula]]] = []
+        places = [(formula.area(sheet), formula) for formulas in groups.values() for formula in formulas] if sheet in self._tables else []
+        for key, area, text in self._tables.get(sheet, []):
+            words = tuple(dict.fromkeys(word for word in _literals(text) if word.strip()))
+            if not any(self._translated(word) for word in words):
+                continue
+            column = [formula for place, formula in places if _overlap(place, area)]
+            waiting.append((key, text, column, [formula for formula in column if _same_but_rows(text, formula.text)]))
+        blocked: set[str] = set()
+        while waiting:
+            rest = []
+            for key, text, column, same in waiting:
+                plans = [None if formula.cell in blocked else self._plan(sheet, formula)[0] for formula in same]
+                if same and all(plan == plans[0] for plan in plans):
+                    rest.append((key, text, column, same))
+                    if plans[0]:
+                        self.table_edits[key] = plans[0]
+                        continue
+                else:
+                    blocked.update(formula.cell for formula in column)
+                self.table_edits.pop(key, None)
+            if len(rest) == len(waiting):
+                break
+            waiting = rest  # 不换的格可能是成片填充到别的列的，剩下的再看一遍
+        return blocked
+
+    def _plan(self, sheet: str, formula: _Formula) -> tuple[dict[int, tuple[str, str]] | None, str]:
+        """（要换哪些文字, 换好的公式）；没把握或换完太长时第一项是 ``None``。"""
+        if (known := self._plans.get((sheet, formula.cell))) is None:
+            plan = self._decide(sheet, formula)
+            new = replace_texts(formula.text, plan) if plan is not None else None
+            known = (plan, new) if new is not None and len(new) <= MAX_FORMULA_LEN else (None, "")
+            self._plans[sheet, formula.cell] = known
+        return known
 
     def _decide(self, sheet: str, formula: _Formula) -> dict[int, tuple[str, str]] | None:
         """这条公式要换哪些文字；有一处没把握就是 ``None``，整条不动。"""
@@ -222,6 +301,13 @@ def _literals(text: str) -> list[str]:
 def _filled(sheet: str, element: Any) -> Area | None:
     """共用公式的区域；范围写坏了当成只有这一格。"""
     return area_of(sheet, element.get("ref")) if element.get("t") == "shared" else None
+
+
+def _overlap(one: Area, other: Area) -> bool:
+    return (
+        one.first_row <= other.last_row and other.first_row <= one.last_row
+        and one.first_col <= other.last_col and other.first_col <= one.last_col
+    )  # fmt: skip
 
 
 def _total(formulas: list[_Formula]) -> int:
