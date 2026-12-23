@@ -2819,7 +2819,7 @@ class WordTaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
                 # 外壳里的字以前没翻到，从成品上又看不出来，不能拿来当底稿。
                 self._log(
                     "WARNING",
-                    f"继续上次翻译：{file_item.name} 上次的结果是旧版本翻译的，原文里有智能标记、内容控件等标签，"
+                    f"继续上次翻译：{file_item.name} 上次的结果是旧版本翻译的，原文里有智能标记、内容控件、超链接等标签，"
                     "标签里的字（常见的是日期、尺寸、地名）当时没有翻译，译文可能缺字。"
                     "本次将完整翻译（已翻译的内容将尽量直接从记忆库调用）。",
                 )
