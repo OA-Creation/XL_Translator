@@ -33,6 +33,7 @@ from core.formats.pdf.pdf_text_operators import keep_text_when_redacting
 from core.formats.pdf.wrapped_lines import first_word, full, hanging, wrapped_text
 
 from .common import fitz, geo, is_blank, join_words, norm_text, sha256, write_json
+from .form_fields import has_form_fields, only_form_fields, without_form_fields
 
 Image.MAX_IMAGE_PIXELS = None
 TILE, STEP = 1800, 1560
@@ -1416,7 +1417,12 @@ def run(source: Path, out_dir: Path, dpi: float, langs: str, rotations, workers:
     if len(doc) != 1:
         raise ValueError(f"single-page drawings only (got {len(doc)} pages)")
     page = doc[0]
-    nat = native_rows(page, dpi)
+    form_rows: list[dict] = []
+    if has_form_fields(page):
+        nat = native_rows(without_form_fields(source)[0], dpi)
+        form_rows = native_rows(only_form_fields(source)[0], dpi)
+    else:
+        nat = native_rows(page, dpi)
     garbled_native = False
     if nat and (reader is not None or tesseract):
         from .classify import assess_text_layer_health
@@ -1427,7 +1433,7 @@ def run(source: Path, out_dir: Path, dpi: float, langs: str, rotations, workers:
             nat = []
             garbled_native = True
     # OCR raster without the native text layer, so nothing is read twice
-    tmp = fitz.open(source)
+    tmp = without_form_fields(source) if form_rows else fitz.open(source)
     tp = tmp[0]
     if nat:
         keep_text_when_redacting(tp)
@@ -1468,6 +1474,7 @@ def run(source: Path, out_dir: Path, dpi: float, langs: str, rotations, workers:
             sum(c.isalpha() for c in w) >= 3 for w in r["source_text"].split())) and covered(r)) or partial(r))]
     ocr += extra
     rows = group_paragraphs(nat + ocr, V, Hs)
+    rows += [dict(r, form_field=True) for r in group_paragraphs(form_rows, V, Hs)]
     rows.sort(key=lambda r: (r["display_box"][1], r["display_box"][0]))
     for i, r in enumerate(rows, 1):
         r["id"] = f"R{i:04d}"

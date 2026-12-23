@@ -468,6 +468,11 @@ def busy_background_count(page: Any) -> int:
     return sum(1 for item in page.inplace_review_items if item.get("kind") == "busy_background")
 
 
+def form_field_count(page: Any) -> int:
+    """表单里填的、没有翻译的内容有几处。"""
+    return sum(1 for item in page.inplace_review_items if item.get("kind") == "form_field")
+
+
 def record_review_reasons(record: PdfFileRecord) -> list[str]:
     """这份文件为什么要复核，一条一句；空列表就是不用复核。文件、任务的「需复核」状态就看它有没有。"""
     reasons: list[str] = []
@@ -503,6 +508,9 @@ def record_review_reasons(record: PdfFileRecord) -> list[str]:
         busy = busy_background_count(page)
         if busy:
             reasons.append(f"第 {page.page_number} 页 {busy} 处压在图片、印章、手写或色块边上，保留了原文")
+        form = form_field_count(page)
+        if form and page.inplace_status == "done":
+            reasons.append(f"第 {page.page_number} 页 {form} 处表单里填的内容没有翻译")
     for page in record.pages:
         if page.kept_reason:
             reasons.append(f"第 {page.page_number} 页：{page.kept_reason}")
@@ -1207,6 +1215,8 @@ def _summary_issues(file_records: list[PdfFileRecord]) -> list[dict[str, Any]]:
             if busy_background_count(page):
                 rows.append((f"{busy_background_count(page)} 处压在图片、印章、手写或色块边上，保留了原文，需复核",
                              "原位替换"))
+            if form_field_count(page) and page.inplace_status == "done":
+                rows.append((f"{form_field_count(page)} 处表单里填的内容没有翻译", "原位替换"))
             for problem, status in rows:
                 issues.append(
                     {

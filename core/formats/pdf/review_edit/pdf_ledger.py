@@ -65,6 +65,7 @@ BABELDOC_BATCHES_DIR = "babeldoc_batches"
 _UNWRITABLE_REASONS: dict[str, str] = {
     "source_not_removable": "原文位于图片或不可安全擦除区域，无法原位改写",
     "graphics_nearby": "擦掉原文会连带擦掉旁边的图形，无法原位改写",
+    "form_field": "表单里填的内容没有翻译，也无法原位改写",
 }
 
 #: 复核问题类型优先级（同一行命中多个复核原因时取最靠前的 kind）。
@@ -73,6 +74,7 @@ _ISSUE_KIND_PRIORITY: dict[str, int] = {
     "skipped": 1,
     "graphics_nearby": 2,
     "review": 3,
+    "form_field": 3,
     "term": 4,
     "review_draft": 5,
     "overflow": 6,
@@ -276,7 +278,7 @@ def _build_manifest_rows(
                     reasons,
                     kinds,
                     details,
-                    "review",
+                    "form_field" if decision_reason == "form_field" else "review",
                     _UNWRITABLE_REASONS.get(decision_reason) or _reason_text(decision_reason) or "需要人工复核",
                     review_note,
                 )

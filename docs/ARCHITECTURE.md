@@ -71,6 +71,7 @@
 | `core/formats/pdf/pdf_output_publish.py` | 首次交付 PDF 和附带的 Word 时独占创建文件。遇到重名只撤回本次已创建的文件，由 PDF 执行器给整组重新编号后重试。 |
 | `core/formats/pdf/pdf_bilingual.py` | PDF 双语对照输出：在最终装配后把原文页和译文页并排拼到同一页（左原文、右译文），与翻译方式无关；设置 `pdf.generate_bilingual_pdf`，复核写回后跟着重拼 |
 | `core/formats/pdf/pdf_vector/user_unit.py` | 页面单位放大（/UserUnit）的页：原位替换和「更新译文」处理前拿掉、写完放回，读和写用同一套坐标 |
+| `core/formats/pdf/pdf_vector/form_fields.py` | PDF 表单里填的内容和页面自己的字分开取：不送翻，列成「表单里填的内容没有翻译」 |
 | `core/formats/pdf/pdf_scan_scene.py` | 扫描件开始时写不出整份文档说明：读出前几页的字后写一份，整份共用（翻译和图像模型） |
 | `core/formats/pdf/pdf_reflow_core.py` | PDF 段落重排（BabelDOC）的页接统一核心：先取段、按文件走核心、再拿定稿排版；调用在 `core/formats/pdf/pdf_babeldoc_pages.py` |
 | `core/formats/pdf/pdf_leftover_words.py` | PDF 逐页检查（`core/formats/pdf/pdf_babeldoc_check.py`）用：译成中日韩文时译文同一行里夹着没翻的原文虚词 |

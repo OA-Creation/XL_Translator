@@ -460,6 +460,7 @@ def _format_inplace_page_message(
     untranslated: int,
     term_review: int,
     review_draft: int,
+    form: int,
     is_screenshot: bool,
 ) -> str:
     if is_screenshot:
@@ -471,8 +472,10 @@ def _format_inplace_page_message(
         return note
     message = (
         f"已替换 {written} 处，数字和编号等 {kept} 处不需要翻译，"
-        f"{review} 处认不准保留原文"
+        f"{review - form} 处认不准保留原文"
     )
+    if form:
+        message += f"；{form} 处表单里填的内容没有翻译"
     if overflow:
         message += f"；{overflow} 处空间不足仍写入译文，需复核"
     if untranslated:
@@ -692,6 +695,8 @@ def _collect_vector_page_feedback(
             }
             if rid in missing:
                 item["kind"] = "untranslated"
+            elif code == "form_field":
+                item["kind"] = "form_field"
             if r.get("decision") == "review" and r.get("review_note"):
                 item["detail"] = r["review_note"]
             review_items.append(item)
@@ -758,6 +763,7 @@ def _collect_vector_page_feedback(
         untranslated=inplace_untranslated,
         term_review=term_review_count,
         review_draft=review_draft_count,
+        form=sum(1 for item in review_items if item.get("kind") == "form_field"),
         is_screenshot=is_screenshot,
     )
     page_stats = {
@@ -1247,6 +1253,7 @@ def _compute_confirmed_only_page_stats(
         untranslated=untranslated,
         term_review=term_review,
         review_draft=review_draft,
+        form=sum(1 for item in review_items if item.get("kind") == "form_field"),
         is_screenshot=is_screenshot,
     )
     return {

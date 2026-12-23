@@ -187,6 +187,7 @@ _REASON_TEXT = {
     "font_missing_glyph": "本机字体缺少译文中的字",
     "unsupported_script": "译文需要连写排版，暂不支持原位替换",
     "busy_background": "压在图片、印章、手写或色块边上，没有盖住原文",
+    "form_field": "表单里填的内容没有翻译",
     "unsure_numeric": "水印遮挡或识别存疑，保留原文数字像素",
     "unit_mismatch": "重量单位与原文不一致，保留原文像素",
     "invented_text": "译文多出原文没有的说明句，保留原文像素",
@@ -563,6 +564,7 @@ def write_page(job: PageWrite, *, report: ReportFn | None = None, log: LogFn | N
         {"text": r["source_text"], "reason": reason_text(r["decision_reason"] if r["decision"] == "review"
                                                          else skipped.get(r["id"], "")),
          "box_px": r["display_box"], **({"kind": "untranslated"} if r["id"] in missing else {}),
+         **({"kind": "form_field"} if r["decision_reason"] == "form_field" else {}),
          **({"kind": "busy_background"} if skipped.get(r["id"]) == "busy_background" else {}),
          **({"detail": r["review_note"]} if r["decision"] == "review" and r.get("review_note") else {})}
         for r in rows

@@ -713,6 +713,8 @@ def classify_and_translate(rows: list[dict], *, translate: TranslateFn | None, p
               if r.get("origin") == "ocr" and (r.get("ocr_score") or 0) >= 0.9 and int(r.get("display_rotation", 0)) == 0}
     for r in rows:
         dec, why = classify(r, min_ocr, source_lang, strong, target_lang)
+        if dec == "translate" and r.get("form_field"):
+            dec, why = "review", "form_field"  # 写不回去，不送翻（form_fields.py）
         r["classification"] = why
         r["decision"], r["decision_reason"] = dec, why
         r["translation"], r["translation_source"] = r["source_text"], "none"
