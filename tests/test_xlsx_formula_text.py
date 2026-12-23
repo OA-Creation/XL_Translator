@@ -10,6 +10,8 @@ import openpyxl
 import pytest
 
 import core.xls_converter
+from cli.flow import review_count
+from core.review_edit.rewrite import drop_confirmed
 from core.task_runner import TaskRunner
 from core.xlsx_formula_text import _MAX_ITEMS_PER_SHEET, _MAX_WILDCARDS, FormulaTextCheck
 from core.xlsx_patcher import write_bilingual_workbook
@@ -141,14 +143,14 @@ def test_resume_skips_kept_original_sheet_whose_parent_was_renamed(tmp_path: Pat
     assert [(item["worksheet"], item["cell"]) for item in items] == [("Data", "E1")]
 
 
-def _review(items: list[dict]) -> dict:
+def _review(items: list[dict], **kwargs) -> dict:
     runner = SimpleNamespace(
         _files=[], _source_lang="zh", _connection_switch_summary=lambda: {}, _finish_terms=lambda: {}, _relative_source_path=str
     )
     return TaskRunner._build_result_contract(
         runner, file_results=[{"status": "succeeded", "review_items": items}], output_dir="", tm_hit_count=0, api_text_count=0,
         elapsed_sec=0.0, stopped=False, source_lang="zh", target_lang="en", preflights={}, file_texts=[], actual_results={},
-        review_marks={"甲": "key_info", "乙": "key_info"},
+        review_marks={"甲": "key_info", "乙": "key_info"}, **kwargs,
     )["review"]  # fmt: skip
 
 
@@ -159,5 +161,18 @@ def test_formula_items_do_not_hide_marks_counted_without_positions() -> None:
     review = _review(formula_items)
     assert review["counts"] == {"key_info": 2, "formula_text_mismatch": 1} and review["total_count"] == 3
     assert (review["items"][0]["severity"], review["items"][0]["excerpt"]) == ("needs_review", '=COUNTIF(A:A,"合格")')
+    # 任务中心和命令行按清单逐行数，清单里没有的标记由后端单独给个数。
+    assert review["unlocated_count"] == 2 and "unlocated_count" not in _review([])
+    assert review_count({"review": _review([])}) == 2 and review_count({"review": review}) == 3
     located = {"worksheet": "S", "cell": "A1", "category": "key_info"}
-    assert _review([located, *formula_items])["counts"] == {"key_info": 1, "formula_text_mismatch": 1}
+    review = _review([located, *formula_items])
+    assert review["counts"] == {"key_info": 1, "formula_text_mismatch": 1} and "unlocated_count" not in review
+    # 有 issue 时本来就按 issue 数，不能再加一遍标记。
+    issues = [{"file": "a.xlsx", "severity": "needs_review", "message": "x"}]
+    assert review_count({"issues": issues, "review": _review(formula_items, issues=issues)}) == 2
+
+
+def test_rewritten_result_does_not_keep_the_old_unlocated_count() -> None:
+    review = drop_confirmed({"review": _review(_findings(["合格"], ['COUNTIF(A:A,"合格")']))}, {"甲"})["review"]
+    assert review["total_count"] == 1 == review_count({"review": review})
+    assert review["counts"] == {"formula_text_mismatch": 1}  # 仍按 category 分桶，界面才不会当成 Word 的结果

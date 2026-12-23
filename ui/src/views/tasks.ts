@@ -2071,6 +2071,8 @@ function visibleOrder(): string[] {
  * 数字只认一个来源：能列出定位清单时就数清单里的位置（reviewRows 已按位置合并，
  * 同一段的两条判定算一处），列不出来才退回后端的 `review` 段。徽章上的数字必须能和
  * 下面那张表一行一行对上——数字 5、表里 3 行，用户会以为界面漏了内容。
+ * 唯一的例外是关掉「标记需复核内容」的 Excel 任务：公式项有位置，其余标记没有，后端用
+ * `review.unlocated_count` 给出后者的个数，这里加上，表下面照旧说明它们为什么没有位置。
  *
  * 退回后端时也不能直接用 `review.total_count`：Word 的 review_items 里混着
  * severity=resolved 的条目（首次没出译文、严格重试已经把译文补回来了，用户不用管），
@@ -2080,7 +2082,7 @@ function visibleOrder(): string[] {
  */
 function reviewCount(task: TaskStatus): number | null {
   const rows = reviewRows(task);
-  if (rows.length) return rows.filter((row) => row.needsReview).length;
+  if (rows.length) return rows.filter((row) => row.needsReview).length + unlocatedReviewCount(task);
   const result = record(task.result);
   const review = record(result.review);
   const counts = record(review.counts);
@@ -2093,6 +2095,11 @@ function reviewCount(task: TaskStatus): number | null {
     firstNumber(review, ["total_count"]) ??
     firstNumber(merged, ["review_count", "review_items_count", "review_total", "review_text_count"])
   );
+}
+
+/** 不在清单里、只有个数的复核标记（core/task_runner.py，只在同时有公式项时才有）。 */
+function unlocatedReviewCount(task: TaskStatus): number {
+  return num(record(record(task.result).review).unlocated_count);
 }
 
 /**
@@ -3076,7 +3083,8 @@ function renderDetail(): void {
       note.textContent = t("仅显示前 50 处，共 {0} 处。完整清单见运行日志与诊断包。", reviews.length);
       detailRootEl.append(note);
     }
-  } else if ((reviewCount(task) ?? 0) > 0) {
+  }
+  if (reviews.length ? unlocatedReviewCount(task) > 0 : (reviewCount(task) ?? 0) > 0) {
     // 关掉「标记需复核内容」时后端仍然数得出条数，但没有一条能逐格定位（Excel 那一路会
     // 用 review_marks 回填计数，见 core/task_runner.py）。什么都不显示的话，徽章上的
     // 「需复核 37」在详情页里无处可查，用户只能以为界面漏了内容。

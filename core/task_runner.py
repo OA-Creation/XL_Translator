@@ -1306,6 +1306,7 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
                 file_texts=file_texts,
                 actual_results=normal_api_language_results,
                 review_marks=excel_review_marks,
+                issues=quality_issues,
             )
             # 与续译弹窗「补 N 格」同一口径（产物里还是原文的格子数），横幅据此报
             # 「还有 N 格没翻」。数不出来时不写这个键（与 Word 一致），界面按「没数清」
@@ -1383,6 +1384,7 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
             file_texts=file_texts,
             actual_results=normal_api_language_results,
             review_marks=excel_review_marks,
+            issues=quality_issues,
         )
         process_status = (
             "needs_review"
@@ -4039,6 +4041,7 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
         actual_results: dict,
         review_marks: dict[str, str],
         error_message: str = "",
+        issues: list[dict] | None = None,
     ) -> dict[str, object]:
         """Build the Phase 4 result contract; the only document text is what review items quote."""
         files = [dict(item) for item in file_results]
@@ -4120,9 +4123,14 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
                     }
                 )
         # 公式项不是单元格标记：只有它们时，没有记下位置的标记照样要计数。
+        unlocated_count = 0
         if all(item["category"] == REVIEW_CATEGORY_FORMULA_TEXT for item in review_items):
             for mark in review_marks.values():
                 review_counts[mark] = review_counts.get(mark, 0) + 1
+            # 任务中心和命令行有清单时按行数：不在清单里的标记另给个数，让它们加上。
+            # 有 issue 时它们本来就按 issue 数，再加会重复。
+            if review_items and not issues:
+                unlocated_count = len(review_marks)
         succeeded = sum(1 for item in files if item.get("status") == "succeeded")
         failed = sum(1 for item in files if item.get("status") == "failed")
         unstarted = sum(1 for item in files if item.get("status") == "unstarted")
@@ -4141,6 +4149,7 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
             "review": {
                 "counts": review_counts,
                 "total_count": sum(review_counts.values()),
+                **({"unlocated_count": unlocated_count} if unlocated_count else {}),
                 "items": review_items,
             },
             # 全文审校改了哪些译文（工作包 4）：单独一节，不算需复核。
