@@ -436,14 +436,14 @@ class ReviewEditService:
             exclude_key=exclude_key,
         )
         replaced = 0
+        pending = sum(len(item) for item in edits.values())
         for match in matches:
             try:
-                self.save(task_id, str(match["file"]), str(match["key"]), str(match["after"]))
+                pending = self.save(task_id, str(match["file"]), str(match["key"]), str(match["after"]))["pending"]
                 replaced += 1
             except (TaskInputError, TaskConflictError) as exc:
                 logger.debug(f"[复核短词替换] 跳过条目 {match['file']}:{match['key']}：{exc}")
-        latest = store.load_edits(task_id)
-        return {"replaced": replaced, "pending": sum(len(item) for item in latest.values())}
+        return {"replaced": replaced, "pending": pending}
 
     def undo_all(self, task_id: str) -> dict[str, Any]:
         with DATA_LOCK:
@@ -532,6 +532,8 @@ class ReviewEditService:
                 "warnings": outcome.warnings,
             }
         pending = store.load_edits(task_id)
+        # 记账要用的也在动手之前读好：成品换掉以后再读不到，就补不回来了。
+        request = (store.load_replay(task_id) or {}).get("request") or {}
         outcome = rewrite(task_id, build_runner=self._tasks.build_review_runner)
         # 从这里起成品已经是新的：后面再出错，不能说「输出文件没有改动」。
         try:
@@ -540,7 +542,7 @@ class ReviewEditService:
             # 待写回的修改还在，再更新一次会重写同样的内容并补上记录。
             raise written_then_failed(outcome.written, []) from exc
         try:
-            remembered = self._finish_rewrite(task_id, ledger, changed, manual, outcome)
+            remembered = self._finish_rewrite(task_id, ledger, request, changed, manual, outcome)
         except Exception as exc:
             # 待写回已清空，再更新一次补不了，所以不这样建议。
             raise WrittenThenFailedError(
@@ -586,12 +588,16 @@ class ReviewEditService:
         return changed, manual
 
     def _finish_rewrite(
-        self, task_id: str, ledger: Mapping[str, Any], changed: list[dict[str, Any]], manual: int, outcome: RewriteOutcome
+        self,
+        task_id: str,
+        ledger: Mapping[str, Any],
+        request: Mapping[str, Any],
+        changed: list[dict[str, Any]],
+        manual: int,
+        outcome: RewriteOutcome,
     ) -> int:
         """存记忆库和修改历史，更新任务详情；返回存进记忆库的条数。"""
         stamp = time.strftime("%H:%M")
-        replay = store.load_replay(task_id) or {}
-        request = replay.get("request") or {}
         settings = request.get("settings")
         max_len = int(getattr(getattr(settings, "tm", None), "max_len", 0) or 25)
         remembered = review_memory.remember(

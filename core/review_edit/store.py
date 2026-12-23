@@ -106,11 +106,15 @@ def write_json(path: Path, value: Any) -> None:
     _atomic_write_bytes(path, json.dumps(value, ensure_ascii=False, indent=1).encode("utf-8"))
 
 
-def read_json(path: Path, *, raise_busy: bool = False) -> dict[str, Any] | None:
+def read_json(path: Path, *, raise_busy: bool = False, expected_sha256: str = "") -> dict[str, Any] | None:
     """不存在或内容损坏返回 ``None``。用户的数据、读完还要写回去的，一律 ``raise_busy=True``：读不了时抛
-    ``RecordBusyError``；只供参考、没有也行的（PDF 页报告等）才当作没有。"""
+    ``RecordBusyError``；只供参考、没有也行的（PDF 页报告等）才当作没有。
+    给了 ``expected_sha256`` 而内容对不上，也算损坏。"""
     try:
-        value = json.loads(_read_bytes(path).decode("utf-8"))
+        raw = _read_bytes(path)
+        if expected_sha256 and hashlib.sha256(raw).hexdigest() != expected_sha256:
+            raise ValueError("摘要不匹配")
+        value = json.loads(raw.decode("utf-8"))
     except FileNotFoundError:
         return None
     except RecordBusyError:

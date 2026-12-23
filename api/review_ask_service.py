@@ -395,30 +395,38 @@ class ReviewAskService:
             asks = store.load_asks(task_id)
             item = asks.pop(ident, None)
             if item is not None and item.get("state") == RUNNING:
-                asks[ident] = item
                 raise TaskConflictError("这一条正在重译，请等它回来或先取消。", reason="review_ask_running")
+            chosen = self._chosen(item, picks) if accept and item is not None else []
+            # 要读的先读好再删这条：删了以后才发现读不了，重试时勾选的就找不到了。
+            target = self._pick_target(task_id, item) if chosen and item is not None else None
             self._store(task_id, asks)
-        if not accept or item is None:
+        if target is None:
             return {"saved": {"memory": 0, "rules": 0}}
-        return {"saved": self._save_picks(task_id, item, picks)}
+        return {"saved": self._save_picks(task_id, chosen, *target)}
 
-    def _save_picks(self, task_id: str, item: Mapping[str, Any], picks: Sequence[Mapping[str, Any]]) -> dict[str, int]:
+    @staticmethod
+    def _chosen(item: Mapping[str, Any], picks: Sequence[Mapping[str, Any]]) -> list[tuple[dict[str, Any], str]]:
         by_id = {str(s.get("id")): s for s in item.get("suggestions") or []}
-        chosen = [(by_id[str(p.get("id"))], str(p.get("scope") if p.get("scope") is not None else "")) for p in picks if str(p.get("id")) in by_id]
-        if not chosen:
-            return {"memory": 0, "rules": 0}
-        page = self._edit.page(task_id)
+        return [(by_id[str(p.get("id"))], str(p.get("scope") if p.get("scope") is not None else "")) for p in picks if str(p.get("id")) in by_id]
+
+    def _pick_target(self, task_id: str, item: Mapping[str, Any]) -> tuple[str, str, str | None]:
+        """存词条和规则要用的：目标语言、页面类型、语言对。"""
+        from core.review_edit.memory import memory_pair
+
+        page, _file, row = self._row(task_id, str(item["file"]), str(item["key"]))
         ledger = store.load_ledger(task_id) or {}
         target_lang = str(page.get("target_lang") or ledger.get("target_lang") or "")
         surface = str(ledger.get("surface") or ("cad" if page.get("kind") == "cad" else ""))
+        source_lang = self._source_lang(task_id, ledger, file_key=str(item["file"]), page_num=row.get("page"))
+        return target_lang, surface, memory_pair(str(row["source"]), source_lang, target_lang)
+
+    def _save_picks(
+        self, task_id: str, chosen: Sequence[tuple[Mapping[str, Any], str]], target_lang: str, surface: str, lang_pair: str | None
+    ) -> dict[str, int]:
+        from core import tm_manager
+
         undo: list[dict[str, Any]] = []
         memory = rules = 0
-        from core import tm_manager
-        from core.review_edit.memory import memory_pair
-
-        _page, _file, row = self._row(task_id, str(item["file"]), str(item["key"]))
-        source_lang = self._source_lang(task_id, ledger, file_key=str(item["file"]), page_num=row.get("page"))
-        lang_pair = memory_pair(str(row["source"]), source_lang, target_lang)
         new_rules = []
         for suggestion, scope in chosen:
             if suggestion.get("kind") == "memory":
