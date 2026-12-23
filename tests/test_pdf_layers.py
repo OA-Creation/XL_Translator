@@ -472,6 +472,20 @@ def test_same_name_layers_without_numbers_warn_when_the_new_page_loses_content(t
     assert _shown(tmp_path / "staged.pdf")[0] == (False, False)
 
 
+def test_same_name_layer_stays_closed_when_only_the_open_one_is_left(tmp_path):
+    # 别的软件去掉了编号，又删掉了关着的图层：只剩同名开着的那个，新换的页上关着的不能跟着打开
+    source = _same_name(tmp_path / "plan.pdf")
+    existing = tmp_path / "out.pdf"
+    doc = fitz.open()
+    shown = doc.add_ocg("CALQUE", on=True)
+    for _index in range(2):
+        _page(doc).insert_text((60, 650), "Calque ouvert", fontsize=14, oc=shown)
+    doc.save(existing)
+    warnings = _update_page(existing, source, 0, tmp_path / "staged.pdf")
+    assert _shown(tmp_path / "staged.pdf") == [(False, True), (False, True)]
+    assert [item["kind"] for item in warnings] == ["same_name_layers"]
+
+
 def test_bilingual_copy_is_rebuilt_from_an_unmarked_original(tmp_path):
     from types import SimpleNamespace
 
