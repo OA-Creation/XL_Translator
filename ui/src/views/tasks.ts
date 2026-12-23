@@ -806,6 +806,7 @@ const EXCEL_REVIEW_CATEGORY_LABELS: Record<string, string> = {
   locked_row_overflow: "行高已锁定，缩到最小字号仍放不下", // i18n-ignore 参与复核判断与合并，显示时 tx()
   term_not_applied: "未采用设定译法", // i18n-ignore 参与复核判断与合并，显示时 tx()
   key_info: "关键信息需核对", // i18n-ignore 参与复核判断与合并，显示时 tx()
+  formula_text_mismatch: "公式里的文字没有翻译", // i18n-ignore 参与复核判断与合并，显示时 tx()
   post_write_untranslated: "输出表格里这一格仍是原文", // i18n-ignore 参与复核判断与合并，显示时 tx()
 };
 

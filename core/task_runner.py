@@ -138,6 +138,7 @@ from core.term_session import TaskTermSession
 from core import tm_manager
 from core import xlsx_charts
 from core.xlsx_embedded_text import KIND_SHAPE, EmbeddedTextOptions, collect_embedded_units
+from core.xlsx_formula_text import REVIEW_CATEGORY_FORMULA_TEXT
 from core.xlsx_patcher import is_generated_original_sheet_title
 from core.xlsx_rich_text import collect_marked_sources
 from core.word_inline_marks import InlineMarkEngine, place_marks, strip_marks
@@ -2793,6 +2794,7 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
                     stats=write_stats,
                     output_basename=output_basename,
                     staging_dir=(process_artifacts.work_dir if process_artifacts else None),
+                    resume_source_path=file_item.path if resume_used_here else None,
                 )
             else:
                 out_path = bilingual_writer.write_bilingual_file(
@@ -4038,7 +4040,7 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
         review_marks: dict[str, str],
         error_message: str = "",
     ) -> dict[str, object]:
-        """Build the Phase 4 result contract without exposing document text."""
+        """Build the Phase 4 result contract; the only document text is what review items quote."""
         files = [dict(item) for item in file_results]
         terminal_sources = {str(item.get("source_path") or "") for item in files}
         # 停止和整批失败（持续限流、上游不可用……）都会在写盘前收尾：此时 file_results
@@ -4114,9 +4116,11 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
                         **({"position": item["position"]} if item.get("position") else {}),
                         "category": category,
                         "action": item.get("action", ""),
+                        **{key: item[key] for key in ("severity", "excerpt") if item.get(key)},
                     }
                 )
-        if not review_items:
+        # 公式项不是单元格标记：只有它们时，没有记下位置的标记照样要计数。
+        if all(item["category"] == REVIEW_CATEGORY_FORMULA_TEXT for item in review_items):
             for mark in review_marks.values():
                 review_counts[mark] = review_counts.get(mark, 0) + 1
         succeeded = sum(1 for item in files if item.get("status") == "succeeded")

@@ -56,6 +56,7 @@ from core.opc_package import (
     resolve_part,
 )
 from core.translation_protocol import extract_replace_translation, is_replace_translation
+from core.xlsx_formula_text import FormulaTextCheck, SheetTexts
 from core.xlsx_rich_text import plan_rich_runs, restyle_runs, rich_cell, string_item_runs, write_rich_inline
 
 # ── 命名空间 ──────────────────────────────────────────────────────────────────
@@ -1771,6 +1772,7 @@ def _process_sheet(
     min_row_heights: dict[int, float] | None = None,
     shared_items: list | None = None,
     marked_translations: dict[str, tuple[str, str]] | None = None,
+    formula_text: FormulaTextCheck | None = None,
 ) -> _SheetOutcome:
     data = package.read(entry.part)
     if data is None:
@@ -1809,6 +1811,8 @@ def _process_sheet(
                     if formula_el is not None
                     else _cell_static_text(cell, shared_strings)
                 )
+                if formula_text is not None:
+                    formula_text.cell(entry.name, row_num, col_index, formula_el, text, text)
                 if text:
                     collected.append((col_index, text, _cell_style_index(cell)))
                 continue
@@ -2055,6 +2059,9 @@ def _process_sheet(
                     )
                     _set_cell_style_index(cell, new_index)
                     dirty = True
+
+            if formula_text is not None:
+                formula_text.cell(entry.name, row_num, col_index, formula_el, current_text, final_text)
 
             if final_text:
                 collected.append((col_index, final_text, _cell_style_index(cell)))
@@ -3067,6 +3074,55 @@ def _iter_sheet_roots(file_path: str | Path):
             yield entry.name, root
 
 
+_TEXT_FORMULA_RE = re.compile(rb'<(?:\w+:)?f(?:\s[^>]*)?>[^<]*(?:"|&quot;|&#34;|&#x22;)')
+
+
+def _formula_text_check(
+    package: _Package, entries: list[_SheetEntry], original_path: Path | None
+) -> tuple[FormulaTextCheck | None, set[str]]:
+    """核对用的记录，和不核对的分表：「_原文」副本里没有译文。"""
+    if not any(_TEXT_FORMULA_RE.search(package.read(entry.part) or b"") for entry in entries):
+        return None, set()  # 没有一条公式带文字，什么都不多做
+    names = [entry.name for entry in entries]
+    # 上次的成品里母表可能已改成译名，「报价单_原文」要拿原文件的分表名才认得出是副本。
+    parents = set(names)
+    originals: SheetTexts | None = {}
+    if original_path:
+        try:
+            sheets = _original_texts(original_path)
+            parents.update(sheets)
+            # 先按名字对应；改过名的按顺序对应（「_原文」分表都加在最后）
+            originals = {**dict(zip(names, sheets.values(), strict=False)), **sheets}
+        except Exception as exc:  # noqa: BLE001 - 只用来多列几条复核，读不了不能连累写入
+            logger.warning(f"续译时读不了原文件，公式里的文字核对不全：{exc!r}")
+            originals = None
+    copies = {
+        name
+        for name in names
+        if is_generated_original_sheet_title(name, parents) or (originals is None and ORIGINAL_SHEET_SUFFIX in name)
+    }
+    return FormulaTextCheck(originals), copies
+
+
+def _original_texts(original_path: Path) -> SheetTexts:
+    """原文件里各格显示的文字，分表按文件里的顺序。"""
+    if original_path.suffix.lower() == ".xls":
+        # 直接读 .xls：转换件在换成上次成品时已经删了，这里也只要文字。
+        from core.xls_converter import read_xls_texts
+
+        return read_xls_texts(original_path)
+    from openpyxl import load_workbook
+
+    sheets: SheetTexts = {}
+    with open(original_path, "rb") as handle:
+        book = load_workbook(handle, read_only=True, data_only=True)
+        for sheet in book.worksheets:
+            sheet.reset_dimensions()  # 有的软件写的表格范围不对，按范围读会漏格
+            cells = ((r, c, v) for r, row in enumerate(sheet.values, 1) for c, v in enumerate(row, 1))
+            sheets[sheet.title] = {(r, c): v for r, c, v in cells if v and isinstance(v, str)}
+    return sheets
+
+
 def merged_rows_by_sheet(file_path: str | Path) -> dict[str, set[int]]:
     """每张分表里被合并单元格占到的行号（1 起），按分表名索引。读不出来的分表略过。
 
@@ -3190,6 +3246,7 @@ def write_bilingual_workbook(
     stats: dict[str, object] | None = None,
     embedded_text=None,
     marked_translations: dict[str, tuple[str, str]] | None = None,
+    original_path: Path | None = None,  # 续译时的原文件，只用来核对公式里写死的文字
 ) -> None:
     """就地补丁式回填双语内容（``file_path`` 应当已是输出副本）。
 
@@ -3344,6 +3401,9 @@ def write_bilingual_workbook(
                 grow_rows=not lock_row_height,
             )
 
+        formula_text, unchecked_sheets = (
+            _formula_text_check(package, entries, original_path) if review_positions is not None else (None, set())
+        )
         removed_formula = False
         workbook_dirty = styles_data is _MINIMAL_STYLES_XML
         total_mutated_cells = 0
@@ -3380,6 +3440,7 @@ def write_bilingual_workbook(
                 ),
                 shared_items=shared_items,
                 marked_translations=marked_translations,
+                formula_text=None if entry.name in unchecked_sheets else formula_text,
             )
             removed_formula = removed_formula or outcome.removed_formula
             total_rich_cells += outcome.rich_cells
@@ -3407,6 +3468,12 @@ def write_bilingual_workbook(
                         review_summary += f"，保留原底色未改 {outcome.review_skipped} 处"
                     review_summary += "）"
                 log_callback(f"[INFO] 工作表已处理：{entry.name}{review_summary}")
+
+        if formula_text is not None and review_positions is not None:
+            mismatched = formula_text.findings()
+            review_positions.extend(mismatched)
+            if mismatched and log_callback:
+                log_callback(f"[WARN] 公式里的文字没有翻译，结果可能会变，已列入需复核 {len(mismatched)} 项")
 
         # 图表和 SmartArt 在单元格之后写：链接到格子的系列名、类别名照格子写完的文字写。
         if embedded_text is not None and getattr(embedded_text, "charts", False):

@@ -88,6 +88,14 @@ def _open_xls_with_xlrd(xls_path: Path, *, structure_only: bool = False):
             raise XlsFileCorruptedError() from error
 
 
+def read_xls_texts(xls_path: Path) -> dict[str, dict[tuple[int, int], str]]:
+    """不转换，直接读出 .xls 每张分表各格显示的文字：分表名 →（行, 列，从 1 起）→ 文字。"""
+    return {
+        sheet.name: {(r + 1, c): v for r in range(sheet.nrows) for c, v in enumerate(sheet.row_values(r), 1) if v and isinstance(v, str)}
+        for sheet in _open_xls_with_xlrd(xls_path).sheets()
+    }
+
+
 def check_xls_readable(xls_path: Path) -> None:
     """转换前的完整性检查：真 .xls（OLE2 容器）读不出来就抛 XlsFileCorruptedError。
 
