@@ -288,6 +288,8 @@ def _replayed(
             raise RewriteError("写回没有完成：" + str(payload.get("message") or "出现意外问题") + "。输出文件没有改动。")
         if plan.misses:
             logger.warning(f"[复核译文] 写回时有 {len(plan.misses)} 次请求记录里没有：{sorted(set(plan.misses))}")
+            if "source_text" in plan.misses:
+                raise RewriteError("这次读到的原文和翻译时的记录对不上（多半是旧版本翻译的），没有写回，输出文件没有改动。请重新翻译。")
             raise RewriteError("这份文件写回时还需要重新问模型（多半是改过的文字牵动了文件名、页眉等），没有写回。请重新翻译。")
         outputs: list[tuple[Path, Path]] = []
         staged_by_source = outputs_by_source(payload, Path(str(request.get("source_root") or "")))
