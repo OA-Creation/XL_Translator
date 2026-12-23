@@ -2216,6 +2216,11 @@ class V3NoteBlockContext:
     curve_segments: dict[tuple[str, str], list[Segment2D]] = field(default_factory=dict)
 
 
+def clause_key(clause: Any) -> str:
+    """这一条送翻用的原文（和 ``detect_v3_note_blocks`` 同一个取法）。"""
+    return str(clause.kv_key if clause.is_kv_dotted and clause.kv_key else clause.source_text)
+
+
 @dataclass
 class V3WritebackStats:
     """V3 主管道写回统计，用于同步主管道计数、实体守恒核对与日志提示。"""

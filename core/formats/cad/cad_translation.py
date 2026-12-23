@@ -63,7 +63,7 @@ from core.formats.cad.cad_multiline_attribute import (
     stored_index,
     stored_value,
 )
-from core.formats.cad.cad_pair_check import PAIR_UNKNOWN_REVIEW, RecordedPairs, apply_pair_check_result, checks_for
+from core.formats.cad.cad_pair_check import PAIR_UNKNOWN_REVIEW, RecordedPairs, apply_pair_check_result, checks_for, texts_with, unit_places
 from core.formats.cad.cad_text_merge import MergeGroup, find_layout_merges, find_text_merges, write_text_merges
 from core.drawing import FitSettings
 from core.formats.cad.cad_layout import (
@@ -85,6 +85,7 @@ from core.formats.cad.cad_bilingual_v3 import (
     V3_STEP_NOTES,
     V3NoteBlockContext,
     apply_v3_bilingual_writeback,
+    clause_key,
     detect_v3_note_blocks,
     ensure_appid_registered,
     normalize_notes_layout_mode,
@@ -3821,7 +3822,7 @@ class CadTranslationPipeline:
             existing_model_check: dict[str, object] | None = None
             existing_skipped: list[str] = []
             existing_units: list[dict[str, object]] = []
-            pairs_unknown: set[str] = set()
+            unknown_ids: set[str] = set()
             shared_geometry: (
                 tuple[
                     dict[tuple[str, str], list[tuple[float, float, float, float]]],
@@ -3852,20 +3853,18 @@ class CadTranslationPipeline:
                 if self.recorded_pairs is not None:
                     existing, unknown_ids = self.recorded_pairs.settle(
                         existing, unsure_existing, {unit.unit_id: unit.plain_text for unit in candidates},
+                        unit_places(records, units),
                     )
-                    pairs_unknown = {
-                        text for unit in candidates if unit.unit_id in unknown_ids
-                        for text in ([run.text for run in unit.runs] or [unit.plain_text])
-                    }
                 if pair_check is not None:
                     existing_model_check = pair_check.report()
                 if existing:
                     existing_ids = set(existing)
                     existing_skipped = [item.source for item in existing.values()]
                     drawn = {unit.unit_id: unit.plain_text for unit in candidates}
+                    places = unit_places(records, units)
                     existing_units = [
                         # text 是图上原样的字（老编码中文是乱码），source 是还原后的。
-                        {"unit_id": item.unit_id, "text": drawn[item.unit_id], "source": item.source, "translation": item.partner, "confident": item.confident}
+                        {"place": places[item.unit_id], "text": drawn[item.unit_id], "source": item.source, "translation": item.partner, "confident": item.confident}
                         for item in existing.values()
                     ]
                     candidates = [unit for unit in candidates if unit.unit_id not in existing]
@@ -3943,6 +3942,8 @@ class CadTranslationPipeline:
                     for_writing(unit, taken).plain_text for unit in candidates if unit.entity_type == "TEXT"
                 )) if key not in taken and literal(key) != key
             }
+            note_clauses = [(clause_key(clause), clause.entity_ids) for block in v3_note_ctx.blocks for clause in block.clauses]
+            pairs_unknown = {shown_as.get(text, text) for text in texts_with(unknown_ids, units, layout_groups, note_clauses)}
             v3_note_ctx = replace(
                 v3_note_ctx, extra_texts=[shown_as.get(text, text) for text in v3_note_ctx.extra_texts],
                 merged_fragment_texts={shown_as.get(text, text) for text in v3_note_ctx.merged_fragment_texts},

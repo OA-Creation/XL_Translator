@@ -4,11 +4,12 @@ from __future__ import annotations
 import json
 import re
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
 from core.formats.cad.cad_layout_units import ExistingTranslation
-from core.formats.cad.cad_pair_check import PAIR_UNKNOWN_REVIEW, PairCheckResult, RecordedPairs
+from core.formats.cad.cad_pair_check import PAIR_UNKNOWN_REVIEW, PairCheckResult, RecordedPairs, texts_with, unit_places
 from core.formats.cad.cad_review import clear_applied_edits, load_review, rewrite_files, save_edits
 from core.formats.cad.cad_translation import CadPipelineOptions
 from core.translation_core.drawing_flow import DrawingCoreFlow
@@ -69,15 +70,15 @@ def test_old_record_with_fewer_skips_than_places_is_unclear():
     item = ExistingTranslation("a", "檩条", "Pannes Z", False)
     twin = ExistingTranslation("b", "檩条", "Pannes Z", False)
     record = RecordedPairs(units=None, skipped=("檩条",), sent=frozenset())
-    assert record.settle({"a": item, "b": twin}, [], {}) == ({}, {"a", "b"})
-    assert record.settle({"a": item}, [], {}) == ({"a": item}, set())
+    assert record.settle({"a": item, "b": twin}, [], {}, {}) == ({}, {"a", "b"})
+    assert record.settle({"a": item}, [], {}, {}) == ({"a": item}, set())
 
 
 def test_unclear_source_is_marked_for_review(tmp_path, monkeypatch):
     batch, key, output = _run(tmp_path, monkeypatch, "rejected")
     before = output.read_bytes()
     monkeypatch.setattr(
-        RecordedPairs, "settle", lambda _record, _existing, _unsure, texts: ({}, {key for key, text in texts.items() if text == "混凝土 C30"}),
+        RecordedPairs, "settle", lambda _record, _existing, _unsure, texts, _places: ({}, {key for key, text in texts.items() if text == "混凝土 C30"}),
     )
     [result] = rewrite_files(batch, [key], converter=None)
     assert result["ok"] and output.read_bytes() == before
@@ -102,8 +103,8 @@ def test_translation_that_cannot_be_placed_stays_listed(tmp_path, monkeypatch):
     save_edits(batch, key, {"混凝土 C30": "Béton C30"})
     settle = RecordedPairs.settle
 
-    def skip_one(record, existing, unsure, texts):
-        kept, unknown = settle(record, existing, unsure, texts)
+    def skip_one(record, existing, unsure, texts, places):
+        kept, unknown = settle(record, existing, unsure, texts, places)
         return {**kept, **{item.unit_id: item for item in unsure if item.source == "混凝土 C30"}}, unknown
 
     previous = []
@@ -122,30 +123,48 @@ def test_translation_that_cannot_be_placed_stays_listed(tmp_path, monkeypatch):
     assert result["untranslated"] == 0 and result["applied"] == ["混凝土 C30"]
 
 
+def _place(place: str, partner: str = "Pannes Z") -> tuple[str, str, ExistingTranslation]:
+    return place, "檩条", ExistingTranslation("", "檩条", partner, True)
+
+
+def test_places_are_found_by_handle_after_renumbering():
+    """DWG 重新转换后读到的次序会变，还可能正好和另一处同文的旧编号一样：只认句柄。"""
+    record = RecordedPairs(units=(_place("A1#0"),), skipped=("檩条",), sent=frozenset())
+    texts = {"5:TEXT:50": "檩条", "6:TEXT:62": "檩条"}
+    kept, unknown = record.settle({}, [], texts, {"5:TEXT:50": "B2#0", "6:TEXT:62": "A1#0"})
+    assert (list(kept), unknown) == (["6:TEXT:62"], set())
+    assert kept["6:TEXT:62"].unit_id == "6:TEXT:62"
+    assert record.settle({}, [], texts, {"5:TEXT:50": "B2#0", "6:TEXT:62": "C3#0"}) == ({}, set(texts))
+
+
+def test_unit_places_use_the_entity_handle():
+    rows = [(0, "TEXT"), (5, "a1"), (100, "AcDbEntity"), (1, "檩条"), (0, "TEXT"), (8, "0"), (1, "檩条"), (0, "MTEXT"), (5, "A1"), (1, "檩条")]
+    records = [SimpleNamespace(code=code, value=value) for code, value in rows]
+    units = [SimpleNamespace(unit_id=name, record_indices=(index,)) for name, index in (("x", 3), ("y", 6), ("z", 9))]
+    assert unit_places(records, units) == {"x": "A1#0", "y": "y", "z": "A1#1"}
+
+
 @pytest.mark.parametrize("verdict", ["rejected", "confirmed"])
-def test_renumbered_drawing_follows_the_first_decision(tmp_path, monkeypatch, verdict):
-    """DWG 重新转换后，图上各处的编号可能和上次不一样。"""
-    batch, key, output = _run(tmp_path, monkeypatch, verdict)
-    before, rows = output.read_bytes(), load_review(batch)["files"][0]["rows"]
-    skipped = len(json.loads(Path(key).read_text(encoding="utf-8"))["existing_translation_units"])
-
-    def renumber(manifest):
-        for unit in manifest["units"] + manifest["existing_translation_units"]:
-            unit["unit_id"] = "9" + unit["unit_id"]
-
-    _edit_record(key, renumber)
+def test_reordered_drawing_follows_the_first_decision(tmp_path, monkeypatch, verdict):
+    batch, key, _output = _run(tmp_path, monkeypatch, verdict)
+    before = json.loads(Path(key).read_text(encoding="utf-8"))
+    source = Path(before["source"])
+    text = source.read_text(encoding="utf-8")
+    head, body = text.split("ENTITIES\n", 1)
+    extra = "  0\nTEXT\n  5\nFFF0\n100\nAcDbEntity\n  8\n0\n100\nAcDbText\n 10\n-9000\n 20\n-9000\n 40\n2.5\n  1\n12\n100\nAcDbText\n"
+    source.write_text(head + "ENTITIES\n" + extra + body, encoding="utf-8")
+    _edit_record(key, lambda manifest: manifest.update(source_sha256=""))
     [result] = rewrite_files(batch, [key], converter=None)
-    assert result["ok"] and result["untranslated"] == 0 and output.read_bytes() == before
-    assert load_review(batch)["files"][0]["rows"] == rows
-    assert len(json.loads(Path(key).read_text(encoding="utf-8"))["existing_translation_units"]) == skipped
+    after = json.loads(Path(key).read_text(encoding="utf-8"))
+    assert result["ok"] and result["untranslated"] == 0
+    assert after["existing_translation_units"] == before["existing_translation_units"]
+    assert [(unit["source"], unit["status"]) for unit in after["units"]] == [(unit["source"], unit["status"]) for unit in before["units"]]
 
 
-def test_renumbered_places_with_the_same_text():
-    """同一句两处、上次只跳过一处：旁边的译文认得出是哪处就照旧，认不出两处都照翻并标需复核。"""
-    record = RecordedPairs(units=(("檩条", ExistingTranslation("old", "檩条", "Pannes Z", True)),), skipped=("檩条",), sent=frozenset())
-    texts = {"a": "檩条", "b": "檩条"}
-    same = ExistingTranslation("a", "檩条", "Pannes Z", False)
-    other = ExistingTranslation("b", "檩条", "Voir détail", False)
-    assert record.settle({}, [same, other], texts) == ({"a": ExistingTranslation("a", "檩条", "Pannes Z", True)}, set())
-    twin = ExistingTranslation("b", "檩条", "Pannes Z", False)
-    assert record.settle({}, [same, twin], texts) == ({}, {"a", "b"})
+def test_unclear_mark_reaches_the_sentence_it_was_merged_into():
+    units = [SimpleNamespace(unit_id=f"{no}:TEXT:{no}", plain_text=text, runs=()) for no, text in ((1, "钢"), (2, "柱"), (3, "梁"), (4, "1. 混凝土"), (5, "等级 C30"))]
+    group = SimpleNamespace(unit_ids=("1:TEXT:1", "2:TEXT:2"), text="钢柱")
+    clauses = [("1. 混凝土等级 C30", [4, 5])]
+    assert texts_with({"2:TEXT:2"}, units, [group], clauses) == {"柱", "钢柱"}
+    assert texts_with({"5:TEXT:5"}, units, [group], clauses) == {"等级 C30", "1. 混凝土等级 C30"}
+    assert texts_with(set(), units, [group], clauses) == set()

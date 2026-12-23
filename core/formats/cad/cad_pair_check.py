@@ -17,8 +17,9 @@ maple 2026-12-14 确认的三层方案：
 from __future__ import annotations
 
 from collections import Counter
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
+from itertools import islice
 from typing import Any
 
 from core.formats.cad.cad_layout_units import ExistingTranslation
@@ -91,7 +92,7 @@ def apply_model_check(
     return apply_pair_check_result(existing, unsure, result), result
 
 
-#: 旧记录没记是图上哪一处，或图纸重新转换后编号变了，分不清这一处当时翻没翻：照翻，不让译文悄悄消失。
+#: 旧记录没记是图上哪一处，或这次在图上找不到那一处，分不清这一处当时翻没翻：照翻，不让译文悄悄消失。
 PAIR_UNKNOWN_REVIEW = "原图旁边已有外文，记录里看不出这一处上次翻没翻，已按要翻的处理，请核对"
 
 
@@ -99,10 +100,10 @@ PAIR_UNKNOWN_REVIEW = "原图旁边已有外文，记录里看不出这一处上
 class RecordedPairs:
     """上次翻译时认定「原图旁边已有译文、不翻」的结果；对照表重新写回时照它来，不再判断一遍。
 
-    ``units`` 是逐处记下的（图上原样的字、判断结果）；旧记录没有（``None``），只能从跳过的原文（``skipped``）和已送翻的文字（``sent``）推出来。
+    ``units`` 是逐处记下的（位置、图上原样的字、判断结果）；旧记录没有（``None``），只能从跳过的原文（``skipped``）和已送翻的文字（``sent``）推出来。
     """
 
-    units: tuple[tuple[str, ExistingTranslation], ...] | None
+    units: tuple[tuple[str, str, ExistingTranslation], ...] | None
     skipped: tuple[str, ...]
     sent: frozenset[str]
 
@@ -114,8 +115,8 @@ class RecordedPairs:
         return cls(
             units=tuple(
                 (
-                    str(item["text"]),
-                    ExistingTranslation(str(item["unit_id"]), str(item["source"]), str(item["translation"]), bool(item["confident"])),
+                    str(item["place"]), str(item["text"]),
+                    ExistingTranslation("", str(item["source"]), str(item["translation"]), bool(item["confident"])),
                 )
                 for item in units
             ) if isinstance(units, list) else None,
@@ -128,10 +129,11 @@ class RecordedPairs:
 
     def settle(
         self, existing: Mapping[str, ExistingTranslation], unsure: Sequence[ExistingTranslation], texts: Mapping[str, str],
+        places: Mapping[str, str],
     ) -> tuple[dict[str, ExistingTranslation], set[str]]:
-        """``(不翻的, 看不出上次翻没翻的 unit_id)``；``texts`` 是图上待翻译的各处 ``{unit_id: 原文}``。"""
+        """``(不翻的, 看不出上次翻没翻的 unit_id)``；``texts`` 是图上待翻译的各处 ``{unit_id: 原文}``，``places`` 见 :func:`unit_places`。"""
         if self.units is not None:
-            return self._settle_places(self.units, {**{item.unit_id: item for item in unsure}, **existing}, texts)
+            return self._settle_places(texts, places)
         maybe: dict[str, list[ExistingTranslation]] = {}
         for item in {**{item.unit_id: item for item in unsure}, **existing}.values():
             if item.unit_id not in self.sent:
@@ -146,35 +148,49 @@ class RecordedPairs:
                 unknown.update(item.unit_id for item in items)
         return kept, unknown
 
-    @staticmethod
-    def _settle_places(
-        units: Sequence[tuple[str, ExistingTranslation]], near: Mapping[str, ExistingTranslation], texts: Mapping[str, str],
-    ) -> tuple[dict[str, ExistingTranslation], set[str]]:
-        """先按编号对；DWG 重新转换后编号会变，对不上的再按图上的字、旁边的译文找回是哪几处。"""
-        kept = {item.unit_id: item for text, item in units if texts.get(item.unit_id) == text}
-        moved: dict[str, list[ExistingTranslation]] = {}
-        for text, item in units:
-            if texts.get(item.unit_id) != text:
-                moved.setdefault(text, []).append(item)
-        places: dict[str, list[str]] = {}
-        for unit_id, text in texts.items():
-            if text in moved and unit_id not in kept:
-                places.setdefault(text, []).append(unit_id)
-        unknown: set[str] = set()
-        for text, found in places.items():
-            items = moved[text]
-            if len(found) > len(items):
-                partners = {item.partner for item in items}
-                beside = [unit_id for unit_id in found if unit_id in near and near[unit_id].partner in partners]
-                if len(beside) != len(items):
-                    unknown.update(found)
-                    continue
-                found = beside
-            by_partner = {item.partner: item for item in items}
-            for unit_id, item in zip(found, items):
-                match = by_partner.get(near[unit_id].partner, item) if unit_id in near else item
-                kept[unit_id] = replace(match, unit_id=unit_id)
-        return kept, unknown
+    def _settle_places(self, texts: Mapping[str, str], places: Mapping[str, str]) -> tuple[dict[str, ExistingTranslation], set[str]]:
+        """按位置认回上次没翻的；有对不上的，同一句的其余几处都算看不出。"""
+        ids = {place: unit_id for unit_id, place in places.items()}
+        kept: dict[str, ExistingTranslation] = {}
+        lost: set[str] = set()
+        for place, text, item in self.units or ():
+            unit_id = ids.get(place, "")
+            if texts.get(unit_id) == text:
+                kept[unit_id] = replace(item, unit_id=unit_id)
+            else:
+                lost.add(text)
+        return kept, {unit_id for unit_id, text in texts.items() if text in lost and unit_id not in kept}
+
+
+def unit_places(records: Sequence[Any], units: Sequence[Any]) -> dict[str, str]:
+    """``{unit_id: 位置}``：用实体自己的句柄。``unit_id`` 是读到的次序，DWG 每次重新转换都可能变。没有句柄的旧 DXF 不经转换，用 ``unit_id``。"""
+    seen: Counter[str] = Counter()
+    out: dict[str, str] = {}
+    for unit in units:
+        start = unit.record_indices[0]
+        while start > 0 and records[start].code != 0:
+            start -= 1
+        handle = ""
+        for record in islice(records, start + 1, None):
+            if record.code in {0, 100}:
+                break
+            if record.code == 5:
+                handle = record.value.strip().upper()
+                break
+        out[unit.unit_id] = f"{handle}#{seen[handle]}" if handle else unit.unit_id
+        seen[handle] += 1
+    return out
+
+
+def texts_with(
+    unit_ids: Collection[str], units: Sequence[Any], groups: Sequence[Any], clauses: Iterable[tuple[str, Iterable[int]]],
+) -> set[str]:
+    """这几处送翻用的原文：各处自己的，和它们合进去的整句（拆开写的文字；说明块的条款 ``clauses``：整句原文、各行的实体序号）。"""
+    texts = {text for unit in units if unit.unit_id in unit_ids for text in ([run.text for run in unit.runs] or [unit.plain_text])}
+    texts.update(group.text for group in groups if any(member in unit_ids for member in group.unit_ids))
+    entities = {int(unit_id.split(":", 1)[0]) for unit_id in unit_ids}
+    texts.update(key for key, entity_ids in clauses if not entities.isdisjoint(entity_ids))
+    return texts
 
 
 __all__ = [
@@ -191,4 +207,6 @@ __all__ = [
     "check_pairs",
     "checks_for",
     "parse_answer",
+    "texts_with",
+    "unit_places",
 ]
