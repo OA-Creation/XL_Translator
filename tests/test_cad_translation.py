@@ -518,7 +518,7 @@ def test_gbk_dxf_is_read_and_written_back_in_its_own_codepage(tmp_path):
 
 
 def _label_value_drawing(*, label_style="_TCH_DIM", font="SIMPLEX.shx", value_offset=1474.47, label_width=(41, "0.6")):
-    """天正常见的「标签 + 数值」：两段单行文字紧挨着（坐标、字高取自真实图纸）。"""
+    """天正常见的「标签 + 数值」：两段单行文字紧挨着。"""
     return _dxf(
         (0, "SECTION"), (2, "TABLES"),
         (0, "TABLE"), (2, "STYLE"), (70, "1"),

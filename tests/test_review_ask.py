@@ -74,7 +74,7 @@ def test_suggestions_are_checked_against_source_and_translation() -> None:
 
 
 def test_default_scope_uses_folder_or_file_name() -> None:
-    assert ask_terms.default_scope("/Users/a/Work/盛泰项目/合同.docx") == "盛泰项目"
+    assert ask_terms.default_scope("/Users/a/Work/晨星项目/合同.docx") == "晨星项目"
     assert ask_terms.default_scope("/Users/a/Downloads/合同 A.docx") == "合同 A"
     assert ask_terms.default_scope("C:\\Users\\a\\Desktop\\b.xlsx".replace("\\", "/")) == "b"
 
@@ -158,10 +158,10 @@ def test_check_reports_numbers_terms_and_protected() -> None:
 def test_rule_scope_paths_round_trip_and_match() -> None:
     plain = Rule(name="a", kind=KIND_PROTECT, match=Match(MODE_CONTAINS, "X"))
     assert "paths" not in plain.to_dict()["when"]  # 旧规则存出来一字不差
-    scoped = Rule(name="b", kind=KIND_PROTECT, match=Match(MODE_CONTAINS, "X"), when=When(paths=["盛泰项目"]))
+    scoped = Rule(name="b", kind=KIND_PROTECT, match=Match(MODE_CONTAINS, "X"), when=When(paths=["晨星项目"]))
     again = Rule.from_dict(json.loads(json.dumps(scoped.to_dict())))
-    assert again.when.paths == ["盛泰项目"]
-    assert again.when.holds(target_lang="zh", surface="word", preset="", file_paths=["/w/盛泰项目/a.docx"])
+    assert again.when.paths == ["晨星项目"]
+    assert again.when.holds(target_lang="zh", surface="word", preset="", file_paths=["/w/晨星项目/a.docx"])
     assert not again.when.holds(target_lang="zh", surface="word", preset="", file_paths=["/w/别的/a.docx"])
     assert not again.when.holds(target_lang="zh", surface="word", preset="")
     session = RuleSession.build([Pack(name="p", rules=[plain, scoped])], target_lang="zh", surface="word",
@@ -232,7 +232,7 @@ class ReviewAskEndToEndTests(IsolatedAppDataTestCase):
         self.client = stack.enter_context(TestClient(create_app()))
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
-        self.root = Path(temporary.name) / "盛泰项目"
+        self.root = Path(temporary.name) / "晨星项目"
         self.root.mkdir()
 
     def _task(self) -> str:
@@ -300,7 +300,7 @@ class ReviewAskEndToEndTests(IsolatedAppDataTestCase):
         kinds = {item["kind"]: item for item in ask["suggestions"]}
         self.assertTrue(kinds["memory"]["checked"])
         self.assertFalse(kinds["keep"]["checked"])
-        self.assertEqual(ask["scope"]["default"], {"kind": "folder", "value": "盛泰项目"})
+        self.assertEqual(ask["scope"]["default"], {"kind": "folder", "value": "晨星项目"})
         # 同样的问题：另一段「这里的栏杆很高。」
         self.assertEqual(ask["similar"]["count"], 1)
 
@@ -321,16 +321,16 @@ class ReviewAskEndToEndTests(IsolatedAppDataTestCase):
         response = self.client.post(
             f"/api/tasks/{task_id}/review-edit/ask/settle",
             json={"file": file_key, "key": row["key"], "accept": True,
-                  "picks": [{"id": kinds["memory"]["id"], "scope": "盛泰项目"}, {"id": kinds["keep"]["id"], "scope": "盛泰项目"}]},
+                  "picks": [{"id": kinds["memory"]["id"], "scope": "晨星项目"}, {"id": kinds["keep"]["id"], "scope": "晨星项目"}]},
         )
         self.assertEqual(response.json()["saved"], {"memory": 1, "rules": 1})
         with sqlite3.connect(self.app_data_dir / "tm.db") as connection:
             rows = connection.execute("SELECT source_text, target_text, scope, usage FROM tm_entries WHERE source_text='栏杆'").fetchall()
-        self.assertEqual(rows, [("栏杆", "guardrail", "盛泰项目", "always")])
+        self.assertEqual(rows, [("栏杆", "guardrail", "晨星项目", "always")])
         from core.user_rules import store as rules_store
 
         pack = next(p for p in rules_store.load().packs if p.name == "复核时添加")
-        self.assertEqual(pack.rules[0].when.paths, ["盛泰项目"])
+        self.assertEqual(pack.rules[0].when.paths, ["晨星项目"])
         page = self._page(task_id)
         self.assertEqual(page["totals"]["pending"], 2)
         self.assertIsNone(self._row(page, SOURCE)[1]["ask"])
@@ -382,12 +382,12 @@ class MemoryScopeTests(IsolatedAppDataTestCase):
         from core.review_edit import memory
 
         saved = memory.remember(
-            [("栏杆", "guardrail", "/w/盛泰项目/a.docx"), ("门", "door")], source_lang="zh", target_lang="en", max_len=25
+            [("栏杆", "guardrail", "/w/晨星项目/a.docx"), ("门", "door")], source_lang="zh", target_lang="en", max_len=25
         )
         self.assertEqual(saved, 2)
         with sqlite3.connect(self.app_data_dir / "tm.db") as connection:
             scopes = dict(connection.execute("SELECT source_text, scope FROM tm_entries").fetchall())
-        self.assertEqual(scopes, {"栏杆": "盛泰项目", "门": ""})
+        self.assertEqual(scopes, {"栏杆": "晨星项目", "门": ""})
 
 
 # ── 我的规则命中时跳过自动存的记忆库旧整句 ──────────────────────

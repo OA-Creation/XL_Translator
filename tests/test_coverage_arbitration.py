@@ -49,15 +49,15 @@ from core.word_coverage import WordCoveragePlan, build_word_coverage_plan, write
 
 # 一段真实长度的中文，和一条明显只翻了个开头的"译文"——长度比 0.2，可疑。
 LONG_SOURCE = (
-    "本工程受甲供短柱供货严重滞后影响，土建结构施工无法按原计划穿插进行，"
-    "经与监理及业主协商，工期顺延一百六十九天。"
+    "教学楼项目受甲供门窗到货时间推迟影响，室内装修工序需要重新排列先后顺序，"
+    "经参建各方共同确认，完工时间推后一百二十四天。"
 )
 PARTIAL_TARGET = "Retard de livraison."
 FULL_TARGET = (
-    "En raison du retard important de livraison des potelets courts fournis par le "
-    "maître d’ouvrage, les travaux de structure n’ont pas pu être menés selon le "
-    "planning initial ; après concertation avec le maître d’œuvre et le maître "
-    "d’ouvrage, le délai est prolongé de cent soixante-neuf jours."
+    "En raison du report de la livraison des portes et fenêtres fournies par le "
+    "maître d’ouvrage pour l’école, l’ordre des travaux de finition intérieure doit "
+    "être revu ; avec l’accord de toutes les parties, la date d’achèvement est "
+    "reportée de cent vingt-quatre jours."
 )
 
 
@@ -95,7 +95,7 @@ def _batch_arbitrate(verdict: str, *, seen: list[list[ArbitrationPair]] | None =
 
 class ForeignAcronymTests(unittest.TestCase):
     def test_all_caps_abbreviations_count_as_translation(self) -> None:
-        for token in ("CCTEB", "ONEE", "SARL", "PV", "N/A", "BTR-ANODE-CCTEB-032"):
+        for token in ("XYZEB", "ONEE", "SARL", "PV", "N/A", "ABC-PILES-XYZEB-014"):
             self.assertTrue(looks_like_foreign_acronym(token), token)
             self.assertTrue(
                 looks_like_target_text(token, source_lang="zh", target_lang="fr"),
@@ -151,7 +151,7 @@ class CheapRuleTests(unittest.TestCase):
         seen: list[list[ArbitrationPair]] = []
 
         outcome = review_coverage_pairs(
-            [_pair("序号", "N°"), _pair("施工单位", "CCTEB")],
+            [_pair("序号", "N°"), _pair("施工单位", "XYZEB")],
             arbitrate=_batch_arbitrate("not_equivalent", seen=seen),
         )
 

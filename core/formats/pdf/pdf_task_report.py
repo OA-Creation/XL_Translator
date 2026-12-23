@@ -146,7 +146,7 @@ _SAME_NAME_DIRNAME = "_same_name"
 def _page_archive_stem(relative_pdf: Path) -> Path:
     """这份 PDF 的页图文件夹（相对路径）。
 
-    每一段都按 Windows 规则洗过：「DEVIS CHINA CONSTRUCTION...pdf」去掉扩展名后以点结尾，
+    每一段都按 Windows 规则洗过：「PLAN DEMO ATELIER NORD...pdf」去掉扩展名后以点结尾，
     原样当文件夹名在 Windows 上建出来就对不上，往里写页图报「文件不存在」（反馈 #32）。
     """
     return safe_relative_path(relative_pdf.with_suffix(""), fallback="未命名 PDF")

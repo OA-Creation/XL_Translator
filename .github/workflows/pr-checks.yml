@@ -175,7 +175,7 @@ jobs:
         run: python scripts/live_model_smoke.py
 
   # 文件名在 Windows 上的限制（结尾的点和空格、设备名 CON/NUL…）只有真 Windows 才会暴露：
-  # 反馈 #32 里「DEVIS CHINA CONSTRUCTION...pdf」在 macOS / Linux 上一切正常。
+  # 反馈 #32 里「PLAN DEMO ATELIER NORD...pdf」在 macOS / Linux 上一切正常。
   # 这里只跑相关的那个测试文件，按生产路径真走一遍 PDF 翻译（假模型）。
   windows-filenames:
     name: Windows file names (pytest)

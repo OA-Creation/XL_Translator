@@ -809,8 +809,8 @@ def _validate_translation_strict(
         return _validation_result_from_issues(issues)
 
     # 目标语言既不是中文也不是日文时，译文本身不应残留「数字 + 中文日期/数量
-    # 单位」写法（如 "2026年8月9日"、"18周岁"）；只查译文，不查原文。
-    # 豁免表与 residual_classifier 共用一份：日文本来就写「2026年8月9日」，
+    # 单位」写法（如 "2031年5月6日"、"18周岁"）；只查译文，不查原文。
+    # 豁免表与 residual_classifier 共用一份：日文本来就写「2031年5月6日」，
     # 在这里判 fail 会让 engine_dispatcher 把正确的日文译文重置回中文原文。
     if not is_residual_exempt_target(target_lang, tran):
         cn_date_unit_issue = _residual_cn_date_unit_issue(tran)
@@ -992,7 +992,7 @@ def _residual_cn_date_unit_issue(
 ) -> TranslationValidationIssue | None:
     """
     检测译文中是否残留「数字 + 中文日期/数量单位」组合，例如日译文中夹带的
-    "2026年8月9日"、"18周岁"、"20000元"。编号（BTR-ANODE-CCTEB-032、1#）与国际
+    "2031年5月6日"、"18周岁"、"20000元"。编号（ABC-PILES-XYZEB-014、1#）与国际
     单位（38℃、m²）本身不含中文字符，不会被 CN_DATE_UNIT_RE 命中。
     """
     matches = _unique_fragments(CN_DATE_UNIT_RE.findall(str(translated or "")))

@@ -196,7 +196,7 @@ def build_mixed(path: Path) -> None:
     # 3 表格 + 页码字段。
     slide = prs.slides.add_slide(prs.slide_layouts[5])
     slide.shapes.title.text = "施工进度"
-    rows = [("序号", "工作内容", "负责单位"), ("1", "基础施工", "中建一局"), ("2", "钢结构安装", "安装公司")]
+    rows = [("序号", "工作内容", "负责单位"), ("1", "基础施工", "示例一局"), ("2", "钢结构安装", "安装公司")]
     table = slide.shapes.add_table(3, 3, Inches(1), Inches(1.8), Inches(11), Inches(2.4)).table
     for r, row in enumerate(rows):
         for c, value in enumerate(row):

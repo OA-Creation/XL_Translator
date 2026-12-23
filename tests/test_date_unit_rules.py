@@ -1,7 +1,7 @@
 """「数字 + 中文日期/数量单位」残留校验规则。
 
 对应问题：中文施工方案翻译成法文后，法文译文里经常夹带中式日期写法，例如
-"la date d'achèvement est fixée au 2026年8月9日"。根因是旧提示词把「编号必须
+"la date d'achèvement est fixée au 2031年5月6日"。根因是旧提示词把「编号必须
 原样保留」和「日期必须原样保留」捆在一起，模型照做后把中文日期单位一起抄了
 过去。本测试覆盖两部分：
 
@@ -25,7 +25,7 @@ from core.translation_filter import (
 
 
 class ResidualChineseDateUnitPositiveCasesTests(unittest.TestCase):
-    """该抓的 7 条真实例句（最后一条含两个子例句，共 8 个断言）。"""
+    """该抓的 7 条例句（最后一条含两个子例句，共 8 个断言）。"""
 
     def _assert_fails_with_cn_date_unit(self, translated: str) -> None:
         result = validate_translation(
@@ -40,27 +40,27 @@ class ResidualChineseDateUnitPositiveCasesTests(unittest.TestCase):
 
     def test_completion_date(self) -> None:
         self._assert_fails_with_cn_date_unit(
-            "la date d'achèvement est fixée au 2026年8月9日"
+            "la date d'achèvement est fixée au 2031年5月6日"
         )
 
     def test_date_range_with_full_cn_dates(self) -> None:
         self._assert_fails_with_cn_date_unit(
-            "reportée du 2026年8月9日 au 2027年1月25日"
+            "reportée du 2031年5月6日 au 2031年9月14日"
         )
 
     def test_year_month_range_no_spaces(self) -> None:
         self._assert_fails_with_cn_date_unit(
-            "De 2025年11月至2026年2月, précipitations importantes prévues"
+            "De 2030年10月至2031年3月, précipitations importantes prévues"
         )
 
     def test_year_month_with_spaces(self) -> None:
         self._assert_fails_with_cn_date_unit(
-            "À partir de 2025 年 11 月, le site sera réorganisé"
+            "À partir de 2030 年 10 月, le site sera réorganisé"
         )
 
     def test_month_day_with_spaces(self) -> None:
         self._assert_fails_with_cn_date_unit(
-            "L'objectif d'achèvement au 10 月 31 日"
+            "L'objectif d'achèvement au 8 月 24 日"
         )
 
     def test_month_range_dash(self) -> None:
@@ -94,11 +94,11 @@ class ResidualChineseDateUnitNegativeCasesTests(unittest.TestCase):
             msg=f"不应被 residual_cn_date_unit 误伤：{translated!r}",
         )
 
-    def test_project_code_btr_anode(self) -> None:
-        self._assert_passes("Réf. BTR-ANODE-CCTEB-032")
+    def test_project_code_letters_and_number(self) -> None:
+        self._assert_passes("Réf. ABC-PILES-XYZEB-014")
 
-    def test_project_code_btr_dzhfj(self) -> None:
-        self._assert_passes("Réf. BTR-DZHFJ-ZB1-008")
+    def test_project_code_letters_and_lot(self) -> None:
+        self._assert_passes("Réf. ABC-QWRTP-KD3-005")
 
     def test_axis_number_hash(self) -> None:
         self._assert_passes("Axe 1#")
@@ -112,31 +112,31 @@ class ResidualChineseDateUnitNegativeCasesTests(unittest.TestCase):
     def test_percentage_unit(self) -> None:
         self._assert_passes("Taux d'humidité de 30 %")
 
-    def test_days_unit_169(self) -> None:
-        self._assert_passes("Durée totale de 169 jours")
+    def test_days_unit_120(self) -> None:
+        self._assert_passes("Durée totale de 120 jours")
 
-    def test_days_unit_86(self) -> None:
-        self._assert_passes("Durée totale de 86 jours")
+    def test_days_unit_75(self) -> None:
+        self._assert_passes("Durée totale de 75 jours")
 
     def test_square_meter_unit(self) -> None:
         self._assert_passes("Surface de 120 m²")
 
     def test_combined_codes_and_units_sentence(self) -> None:
-        # 真实场景里编号、国际单位常常混在同一句译文里，仍不应误伤。
+        # 编号、国际单位常常混在同一句译文里，仍不应误伤。
         self._assert_passes(
-            "L'axe 1# (Réf. BTR-ANODE-CCTEB-032) mesure 120 m² à 38℃ et 30 %."
+            "L'axe 1# (Réf. ABC-PILES-XYZEB-014) mesure 120 m² à 38℃ et 30 %."
         )
 
     def test_target_lang_zh_never_triggers_even_with_cn_dates(self) -> None:
-        # 目标语言本身是中文时，规则完全不生效——译文里出现「2026年8月9日」
+        # 目标语言本身是中文时，规则完全不生效——译文里出现「2031年5月6日」
         # 是正常现象，不能被这条规则拦截。
-        self._assert_passes("竣工日期为 2026年8月9日", target_lang="zh")
+        self._assert_passes("竣工日期为 2031年5月6日", target_lang="zh")
 
     def test_source_only_cn_dates_are_not_checked(self) -> None:
         # 规则只查译文，不查原文：原文里全是中文日期，只要译文本身干净就该通过。
         result = validate_translation(
-            "竣工日期定于2026年8月9日，年龄限制为18周岁",
-            "La date d'achèvement est fixée au 9 août 2026, limite d'âge 18 ans.",
+            "竣工日期定于2031年5月6日，年龄限制为18周岁",
+            "La date d'achèvement est fixée au 6 mai 2031, limite d'âge 18 ans.",
             target_lang="fr",
             source_lang="zh",
         )
@@ -151,8 +151,8 @@ class ResidualChineseDateUnitTriggersRetryTests(unittest.TestCase):
 
     def test_strict_profile_fails(self) -> None:
         result = validate_translation(
-            "竣工日期为2026年8月9日",
-            "La date d'achèvement est le 2026年8月9日.",
+            "竣工日期为2031年5月6日",
+            "La date d'achèvement est le 2031年5月6日.",
             target_lang="fr",
             source_lang="zh",
             profile=VALIDATION_PROFILE_STRICT,
@@ -161,8 +161,8 @@ class ResidualChineseDateUnitTriggersRetryTests(unittest.TestCase):
 
     def test_word_recovery_profile_does_not_soft_pass(self) -> None:
         result = validate_translation(
-            "竣工日期为2026年8月9日",
-            "La date d'achèvement est le 2026年8月9日.",
+            "竣工日期为2031年5月6日",
+            "La date d'achèvement est le 2031年5月6日.",
             target_lang="fr",
             source_lang="zh",
             profile=VALIDATION_PROFILE_WORD_RECOVERY,

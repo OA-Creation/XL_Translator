@@ -63,7 +63,7 @@ def _issue_for(issues: list[dict], problem: str) -> dict | None:
 class MixedLanguageMarkingTests(unittest.TestCase):
     def test_semantically_accepted_translation_is_reported_but_not_highlighted(self) -> None:
         """仲裁说它跟原文等义，那它就是好译文，用户没有任何事要做。"""
-        source = "本项目按合同竣工日期2026年8月9日组织施工。"
+        source = "本项目按合同竣工日期2031年5月6日组织施工。"
         translations, issues, marks = _apply(
             {
                 source: MixedLanguageResult(
@@ -85,13 +85,13 @@ class MixedLanguageMarkingTests(unittest.TestCase):
 
     def test_suspect_source_is_highlighted_and_needs_a_human(self) -> None:
         """原文里混着疑似写错的外文——程序照常翻，但对不对只有拿原件的人能定。"""
-        source = "3#一体化车间 CCTEB 短柱移交 sitr 完成。"
+        source = "2#示范生产车间 XYZEB 门窗移交 sitr 完成。"
         _, issues, marks = _apply(
             {
                 source: MixedLanguageResult(
                     source=source,
                     action=MIXED_ACTION_FOREIGN_NOISE,
-                    translation="Transfert des poteaux courts terminé.",
+                    translation="Transfert des portes et fenêtres terminé.",
                 )
             }
         )
@@ -162,9 +162,9 @@ class ExcelMarkKindTests(unittest.TestCase):
 
     def test_the_two_cases_a_person_still_has_to_look_at_do_get_filled(self) -> None:
         suspect = MixedLanguageResult(
-            source="3#一体化车间 sitr 完成。",
+            source="2#示范生产车间 sitr 完成。",
             action=MIXED_ACTION_FOREIGN_NOISE,
-            translation="Atelier intégré n°3 terminé.",
+            translation="Atelier pilote n°2 terminé.",
         )
         undecided = MixedLanguageResult(
             source="现场动火作业 hot work 管控要求。",

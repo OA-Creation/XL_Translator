@@ -59,7 +59,7 @@ class WrappedBreakRuleTests(unittest.TestCase):
             (LONG_ZH_HEAD, "1. 第一条"),
             (LONG_ZH_HEAD, "（一）总则"),
             ("Le présent document est établi conformément à l'instal-", "lation"),  # 断词
-            ("项目名称", "盛泰纺织"),  # 短的中文行
+            ("项目名称", "晨星纺织"),  # 短的中文行
         ]
         for head, tail in cases:
             with self.subTest(head=head, tail=tail):

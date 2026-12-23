@@ -1,6 +1,6 @@
 """按文件名拼路径时 Windows 的三条限制（反馈 #32：以点结尾的文件名报「文件不存在」）。
 
-最后一个用例按生产路径真跑一份名叫「DEVIS CHINA CONSTRUCTION...pdf」的 PDF。
+最后一个用例按生产路径真跑一份名叫「PLAN DEMO ATELIER NORD...pdf」的 PDF。
 它在 Windows 上才真正有意义：PR 检查里的 Windows 任务专门跑这个文件。
 """
 
@@ -32,7 +32,7 @@ from core.safe_filename import (
 from settings import AppSettings
 from tests.test_pdf_image_translation import _FakeImageClient, _png_bytes, _run_single_file
 
-DOTTED_NAME = "DEVIS CHINA CONSTRUCTION...pdf"
+DOTTED_NAME = "PLAN DEMO ATELIER NORD...pdf"
 
 
 def _windows_safe(part: str) -> bool:
@@ -45,7 +45,7 @@ def _windows_safe(part: str) -> bool:
 
 class SafeFilenameTests(unittest.TestCase):
     def test_trailing_dots_and_spaces_become_underscores(self) -> None:
-        self.assertEqual(safe_path_component("DEVIS CHINA CONSTRUCTION.."), "DEVIS CHINA CONSTRUCTION__")
+        self.assertEqual(safe_path_component("PLAN DEMO ATELIER NORD.."), "PLAN DEMO ATELIER NORD__")
         self.assertEqual(safe_path_component("报价 "), "报价_")
         # 「a..」和「a.」不能挤进同一个文件夹。
         self.assertNotEqual(safe_path_component("a.."), safe_path_component("a."))
@@ -70,8 +70,8 @@ class SafeFilenameTests(unittest.TestCase):
 
     def test_relative_path_is_cleaned_part_by_part(self) -> None:
         self.assertEqual(
-            safe_relative_path(Path("合同. ") / "CON" / "DEVIS CHINA CONSTRUCTION.."),
-            Path("合同__") / "CON_" / "DEVIS CHINA CONSTRUCTION__",
+            safe_relative_path(Path("合同. ") / "CON" / "PLAN DEMO ATELIER NORD.."),
+            Path("合同__") / "CON_" / "PLAN DEMO ATELIER NORD__",
         )
         self.assertEqual(safe_relative_path(Path("")), Path("_"))
 
@@ -92,7 +92,7 @@ class PdfPageArchiveNameTests(unittest.TestCase):
         for directory in dirs:
             parts = directory.relative_to(output_dir).parts
             self.assertTrue(all(_windows_safe(part) for part in parts), parts)
-            self.assertEqual(directory.name, "DEVIS CHINA CONSTRUCTION__")
+            self.assertEqual(directory.name, "PLAN DEMO ATELIER NORD__")
 
     def test_ordinary_names_keep_their_old_folder(self) -> None:
         source_dir, _ = resolve_pdf_page_archive_dirs(Path("/out"), Path("section/source.pdf"))
@@ -102,12 +102,12 @@ class PdfPageArchiveNameTests(unittest.TestCase):
     def test_old_unsanitized_archive_from_macos_is_still_found(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             output_dir = Path(tmp)
-            legacy = output_dir / "_pdf_pages" / "source_pages" / "DEVIS CHINA CONSTRUCTION.."
+            legacy = output_dir / "_pdf_pages" / "source_pages" / "PLAN DEMO ATELIER NORD.."
             legacy.mkdir(parents=True)
             source_dir, translated_dir = resolve_pdf_page_archive_dirs(output_dir, Path(DOTTED_NAME))
             self.assertEqual(source_dir, legacy)
             # 没有旧文件夹的那一类照样用新名字。
-            self.assertEqual(translated_dir.name, "DEVIS CHINA CONSTRUCTION__")
+            self.assertEqual(translated_dir.name, "PLAN DEMO ATELIER NORD__")
 
 
 class DottedFileNamePipelineTests(unittest.TestCase):

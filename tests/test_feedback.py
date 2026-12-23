@@ -26,25 +26,25 @@ def _task_record(task_id: str = "task-1", *, state: str = "error") -> dict[str, 
         "surface": "excel",
         "state": state,
         "terminal": True,
-        "source_label": "盛泰项目报价单.xlsx 等 2 个文件",
+        "source_label": "晨星项目报价单.xlsx 等 2 个文件",
         "created_at": 1_760_000_000,
         "updated_at": 1_760_000_100,
         "model_snapshot": {"model": "secret-model", "base_url": "https://api.example.com"},
         "file_progress": {
             "revision": 3,
             "files": [
-                {"file_id": "a", "name": "盛泰项目报价单.xlsx", "state": "failed"},
+                {"file_id": "a", "name": "晨星项目报价单.xlsx", "state": "failed"},
                 {"file_id": "b", "name": "客户清单.docx", "state": "done"},
             ],
         },
         "result": {
             "output_dir": "/Users/someone/项目/输出",
-            "message": "盛泰项目报价单.xlsx 翻译失败",
+            "message": "晨星项目报价单.xlsx 翻译失败",
             "local_operations": [{"action": "open_output", "path": "/Users/someone/项目/输出"}],
         },
         "logs": [
-            {"level": "INFO", "message": "开始读取 盛泰项目报价单.xlsx"},
-            {"level": "INFO", "message": "已写出 盛泰项目报价单_FR.xlsx"},
+            {"level": "INFO", "message": "开始读取 晨星项目报价单.xlsx"},
+            {"level": "INFO", "message": "已写出 晨星项目报价单_FR.xlsx"},
             {"level": "ERROR", "message": "无法打开 /Users/someone/项目/旧合同.pdf"},
             {"level": "WARNING", "message": "其他文件 未知附件.dwg 跳过"},
         ],
@@ -100,7 +100,7 @@ class FeedbackPackageTests(IsolatedAppDataTestCase):
         self.assertFalse([name for name in names if name.startswith("files/")])
 
         everything = "\n".join(archive.read(name).decode("utf-8") for name in names)
-        for leaked in ("盛泰", "客户清单", "旧合同", "未知附件", "/Users/someone", "secret-model", "api.example.com"):
+        for leaked in ("晨星", "客户清单", "旧合同", "未知附件", "/Users/someone", "secret-model", "api.example.com"):
             self.assertNotIn(leaked, everything)
 
         log = archive.read("tasks/1-excel/log.txt").decode("utf-8")
@@ -183,7 +183,7 @@ class FeedbackPackageTests(IsolatedAppDataTestCase):
         context = self.client.get("/api/feedback/context").json()
         self.assertEqual([task["task_id"] for task in context["tasks"]], ["task-1"])
         # 界面按结果摘要判定状态词（和任务中心同一套），所以要带 result；日志不带。
-        self.assertEqual(context["tasks"][0]["result"]["message"], "盛泰项目报价单.xlsx 翻译失败")
+        self.assertEqual(context["tasks"][0]["result"]["message"], "晨星项目报价单.xlsx 翻译失败")
         self.assertNotIn("logs", context["tasks"][0])
 
     def test_send_without_a_relay_says_so(self) -> None:
@@ -226,7 +226,7 @@ class FeedbackPackageTests(IsolatedAppDataTestCase):
         self.assertEqual(seen["url"], "https://relay.example/v1/feedback")
         self.assertIn(b'name="meta"', seen["body"])
         self.assertIn(b'name="package"', seen["body"])
-        self.assertNotIn("盛泰".encode("utf-8"), seen["body"])
+        self.assertNotIn("晨星".encode("utf-8"), seen["body"])
 
     def test_send_failures_map_to_reasons(self) -> None:
         def offline(request: httpx.Request) -> httpx.Response:
@@ -271,7 +271,7 @@ class FeedbackPackageTests(IsolatedAppDataTestCase):
         return path.read_text(encoding="utf-8") if path.exists() else ""
 
     def _assert_nothing_private(self, log: str) -> None:
-        for private in ("导出时报错", "a@example.com", "盛泰", "客户清单", "/Users/someone"):
+        for private in ("导出时报错", "a@example.com", "晨星", "客户清单", "/Users/someone"):
             self.assertNotIn(private, log)
 
     def test_every_send_attempt_leaves_a_private_free_trace_in_app_log(self) -> None:
@@ -329,11 +329,11 @@ class FeedbackPackageTests(IsolatedAppDataTestCase):
 
     def test_error_text_drops_paths_file_names_and_credentials(self) -> None:
         try:
-            raise PermissionError(13, "Permission denied", "/Users/someone/项目/盛泰报价单.xlsx")
+            raise PermissionError(13, "Permission denied", "/Users/someone/项目/晨星报价单.xlsx")
         except PermissionError as exc:
             text = feedback._error_text(exc)
         self.assertTrue(text.startswith("PermissionError: [Errno 13] Permission denied"), text)
-        self.assertNotIn("盛泰", text)
+        self.assertNotIn("晨星", text)
         self.assertNotIn("/Users", text)
         self.assertIn("@ test_feedback.py:", text)
         try:

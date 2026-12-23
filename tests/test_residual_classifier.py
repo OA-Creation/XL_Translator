@@ -2,8 +2,8 @@
 """残留分类器与确定性修复的回归（设计文档 §3.1–§3.5、§五 的机器化版本）。
 
 这套用例的立场：残留中文按「类」处置而不是按「量」放行。每个用例对应一类
-真实失败（序号未译、术语尾巴复读、成句未译、标题写法两套），全部取材自
-历史交付文档的实测形态——改这里的断言之前先回放语料，别拍脑袋。
+常见失败（序号未译、术语尾巴复读、成句未译、标题写法两套），句子都是按这些
+形态自编的。
 """
 
 from __future__ import annotations
@@ -56,7 +56,7 @@ class ClassifierTest(unittest.TestCase):
         # 与 _light_residual_chinese_issue 的豁免语言保持一致
         for lang in ("zh", "ja"):
             self.assertEqual(
-                classify_residual_spans("地面裂缝修复方案", target_lang=lang), []
+                classify_residual_spans("外墙清洗保养方案", target_lang=lang), []
             )
 
     def test_numbering_prefix_paren_cn(self):

@@ -51,7 +51,7 @@ def _plain_document(path: Path) -> None:
     table = doc.add_table(rows=1, cols=2)
     table.cell(0, 0).text = "施工日期安排"
     table.cell(0, 1).text = "栏杆高度要求"
-    doc.sections[0].header.paragraphs[0].text = "负极材料项目"
+    doc.sections[0].header.paragraphs[0].text = "储能设备项目"
     doc.sections[0].footer.paragraphs[0].text = "施工组织设计"
     doc.save(str(path))
 
@@ -130,7 +130,7 @@ class WrapperTagTests(unittest.TestCase):
     def test_extracts_the_same_sources_in_the_same_places(self) -> None:
         self._assert_same_segments()
         sources = set(_translations(self.wrapped))
-        self.assertLessEqual({DATED, WHOLE, "详见项目网站说明", "施工日期安排", "负极材料项目", "图例说明", "脚注正文"}, sources)
+        self.assertLessEqual({DATED, WHOLE, "详见项目网站说明", "施工日期安排", "储能设备项目", "图例说明", "脚注正文"}, sources)
 
     def test_written_files_match_the_document_without_wrappers(self) -> None:
         translations = _translations(self.plain)

@@ -25,7 +25,7 @@ XSS 专项:前端全部 `innerHTML` 均为静态字面量或清空,markdown 渲�
 `core/translation_filter.py:316-318`。`_contains_chinese` 的 `一-龥` 同时匹配日文汉字。源 ja → 目标 zh 时,`工事契約書` 这类纯汉字标题/表头/条款名不抽取、不翻译、不进报告,整份文档只有假名句子被翻。
 
 **高-2 中译日:含「年/月/日/分」的正确译文被残留检查打回,改写回中文原文**
-`core/translation_filter.py:459-461, 609-624`。`_residual_cn_date_unit_issue` 未按 `residual_classifier.py:34` 的豁免表放过 ja。`本工事は2026年8月9日に完了する` 被判 fail → `engine_dispatcher.py:999-1022` 将结果重置为原文。中译日的日期/时长句几乎必踩。
+`core/translation_filter.py:459-461, 609-624`。`_residual_cn_date_unit_issue` 未按 `residual_classifier.py:34` 的豁免表放过 ja。`本工事は2031年5月6日に完了する` 被判 fail → `engine_dispatcher.py:999-1022` 将结果重置为原文。中译日的日期/时长句几乎必踩。
 
 **高-3 8 种文字系统不在语言预检白名单,自动检测下整份文件原样输出**
 `core/language_preflight.py:133`。阿拉伯、希伯来、泰、老挝、缅甸、高棉、埃塞俄比亚、谚文(韩语)不在候选正则内。源语言选「自动」时预检零调用,回落默认 zh,补译模式下全部单元格判 `ignored`,输出与输入逐字相同。

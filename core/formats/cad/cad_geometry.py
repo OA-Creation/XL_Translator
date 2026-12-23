@@ -22,8 +22,8 @@ from core.drawing.fit import (
 )
 
 # 单个字符的前进宽度，单位是「字高 × 宽度比例」。
-# SHX：GBCBIG 等大字体的汉字约 0.73，SIMPLEX/gbenor 等西文平均约 0.59（盛泰
-# 项目实图里「设备基坑：」「坑底标高」两处量得），这里各取略宽的值。
+# SHX：GBCBIG 等大字体的汉字约 0.73，SIMPLEX/gbenor 等西文平均约 0.59（用
+#「设备基坑：」「坑底标高」两处量得），这里各取略宽的值。
 # TrueType：宋体/黑体汉字是满宽 1.0，Arial 一类西文平均约 0.55。
 _SHX_METRICS = {"wide": 0.75, "narrow": 0.6, "space": 0.5}
 _TTF_METRICS = {"wide": 1.0, "narrow": 0.56, "space": 0.3}

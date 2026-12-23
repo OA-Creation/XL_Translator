@@ -714,7 +714,7 @@ class PdfImageTranslationTests(unittest.TestCase):
         self.assertTrue(_is_new_style_translated_name("diagram_英文.jpg"))
         self.assertFalse(
             _is_new_style_translated_name(
-                "UNITE INDUSTRIELLE BTR ANODE BATIMENT 1 (2).pdf"
+                "UNITE DEMONSTRATION ABC PILES BATIMENT 1 (2).pdf"
             )
         )
         self.assertFalse(_is_new_style_translated_name("quarterly_report.pdf"))
