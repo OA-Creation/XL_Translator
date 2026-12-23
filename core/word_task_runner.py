@@ -15,6 +15,7 @@ from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import datetime
+from functools import partial
 from pathlib import Path
 from collections.abc import Mapping, Sequence
 from typing import Any, Callable, Iterable
@@ -211,9 +212,9 @@ from core.word_numbering import (
     DEEP_LEVEL_NOTICE,
     NumberingWriteStats,
     collect_numbering_templates,
-    numbering_level_texts,
     translate_numbering_templates,
 )
+from core.word_rewrite_check import headers_match, numbering_matches
 from core.phase_progress import PhaseProgress
 from core.prompt_cache import carry_meter
 from core.request_log import BatchRequestLog
@@ -729,6 +730,7 @@ class WordTaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
                 return dict(tm_manager.lookup_batch(missing, pair) or {})
             # 写回时记录里没有当时查到什么：不查现在的记忆库，它后来可能变了。以前的任务都没有这份
             # 记录，先当没查到，按当时的请求找模型的回答，找不到就拒绝写回；没有模型可问的直接拒绝。
+            # 当时整行或片段也可能命中过记忆库、没问模型：成品的页眉要核对过才能写回。
             if not plan.legacy or ask_model is None:
                 plan.miss("header_memory")
             return {}
@@ -773,6 +775,11 @@ class WordTaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
                     ),
                 )
 
+        if plan is not None and plan.legacy:
+            affected = {identity for identity, segment in entries if segment.source in lines}
+            for item in self._files:
+                if _file_result_identity(item, self._source_root) in affected:
+                    plan.unsure(item.path, headers_match)
         outcome = resolve_header_footer_lines(
             lines,
             source_lang=source_lang,
@@ -3612,10 +3619,8 @@ class WordTaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
         )
         plan = review_replay.current()
         if plan is not None and plan.legacy and plan.asked_before("numbering", templates, target_lang, source_lang):
-            # 以前的任务只记着第一份文件问到的回答：后面的文件要和现在的成品对得上才用。
-            used = numbering_level_texts(plan.outputs.get(str(file_item.path)))
-            if any(translated.get(item, item) == item or translated[item] not in used for item in templates):
-                plan.miss("numbering")
+            # 以前的任务只记着第一份文件问到的回答：后面的文件要和现在的成品对得上才写回。
+            plan.unsure(file_item.path, partial(numbering_matches, [translated.get(item, item) for item in templates]))
         missing = [item for item in templates if item not in translated]
         if missing:
             self._log(

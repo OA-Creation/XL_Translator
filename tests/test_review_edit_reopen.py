@@ -13,28 +13,36 @@ import re
 import subprocess
 import sys
 from contextlib import ExitStack
+from copy import deepcopy
 from pathlib import Path
 from unittest.mock import patch
 
 import pytest
 from docx import Document
+from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
 from openpyxl import Workbook
 
 from core.language_preflight import extract_preflight_candidates, stable_sample_order
 from core.review_edit.record import call_key
 from core.review_edit.replay import Plan, ReplayMiss
+from core.word_rewrite_check import headers_match, numbering_matches
 
 ROOT = Path(__file__).resolve().parents[1]
 CALLS: list[str] = []
+#: 以前的任务分不清当时的回答，只能拒绝写回的情况。
+REFUSED = ("differs", "fails", "memory", "line", "decoy")
 NUMBERING = ["Article %1"]  # 每份 Word 问一次编号格式，依次取一个，最后一个一直用；空的是请求失败
 ROWS = [f"施工安全检查记录表第{a}{b}项" for a in "甲乙丙丁戊己庚辛壬癸子丑寅卯辰巳" for b in "零一二三四五六七八九十百千万"]
 JA_ROWS = [text.replace("施工安全检查记录表", "安全な作業手順の") for text in ROWS]
 
 
-def _make_docx(path: Path, rows: list[str]) -> None:
+TITLE = "地面裂缝修复方案"
+
+
+def _make_docx(path: Path, rows: list[str], case: str = "") -> None:
     document = Document()
-    for text in ("栏杆", "栏杆", *rows):
+    for text in ("栏杆", "栏杆", *([TITLE] if case in ("title", "line") else []), *rows):
         document.add_paragraph(text)
     section = document.sections[0]
     section.header.paragraphs[0].text = "负极项目 PROJET BTR ANODE 地面裂缝修复方案"
@@ -42,15 +50,24 @@ def _make_docx(path: Path, rows: list[str]) -> None:
     numbering = document.part.numbering_part.element
     level = next(iter(numbering.iter(qn("w:lvl"))))
     level.find(qn("w:numFmt")).set(qn("w:val"), "decimal")
-    level.find(qn("w:lvlText")).set(qn("w:val"), "第%1条")
+    level.find(qn("w:lvlText")).set(qn("w:val"), "Article %1" if case == "echo" else "第%1条")
+    if case == "decoy":  # 模板里带着、没有用到的编号定义，正好和第一份的回答一样
+        list(numbering.iter(qn("w:abstractNum")))[-1].find(f"{qn('w:lvl')}/{qn('w:lvlText')}").set(qn("w:val"), "Article %1")
+    if case == "title":  # 两级编号
+        for old in level.getparent().findall(qn("w:lvl"))[1:]:
+            level.getparent().remove(old)
+        level.addnext(second := deepcopy(level))
+        second.set(qn("w:ilvl"), "1")
+        second.find(qn("w:lvlText")).set(qn("w:val"), "第%1.%2条")
     abstract = level.getparent().get(qn("w:abstractNumId"))
     number = next(
         item.get(qn("w:numId")) for item in numbering.iter(qn("w:num"))
         if item.find(qn("w:abstractNumId")).get(qn("w:val")) == abstract
     )
-    properties = document.add_paragraph("编号条目内容")._p.get_or_add_pPr().get_or_add_numPr()
-    properties.get_or_add_ilvl().val = 0
-    properties.get_or_add_numId().val = int(number)
+    for depth, text in enumerate(("编号条目内容", "二级编号条目内容") if case == "title" else ("编号条目内容",)):
+        properties = document.add_paragraph(text)._p.get_or_add_pPr().get_or_add_numPr()
+        properties.get_or_add_ilvl().val = depth
+        properties.get_or_add_numId().val = int(number)
     document.save(str(path))
 
 
@@ -79,7 +96,7 @@ def _translate_batch(self, texts, target_lang, system_prompt, source_lang="zh"):
         answer = NUMBERING.pop(0) if len(NUMBERING) > 1 else NUMBERING[0]
         if not answer:
             raise RuntimeError("network down")
-        return {text: answer for text in texts}
+        return {text: "Article %1.%2" if "%2" in text else answer for text in texts}
     return {text: f"{fake(text)} {source_lang}" for text in texts}
 
 
@@ -87,9 +104,11 @@ def _translate(harness, root: Path, case: str) -> None:
     from core import tm_manager
     from settings import load_settings, save_settings
 
-    NUMBERING[:] = {"differs": ["Article %1", "Clause %1"], "fails": ["Article %1", ""]}.get(case, NUMBERING)
+    NUMBERING[:] = {"differs": ["Article %1", "Clause %1"], "decoy": ["Article %1", "Clause %1"], "fails": ["Article %1", ""]}.get(case, NUMBERING)
     if case == "memory":
-        assert tm_manager.insert_manual_entry_detailed("地面裂缝修复方案", "THEN IN MEMORY", "zh-en")
+        assert tm_manager.insert_manual_entry_detailed(TITLE, "THEN IN MEMORY", "zh-en")
+    if case == "line":
+        assert tm_manager.insert_manual_entry_detailed(f"PROJET BTR {TITLE}", "WHOLE LINE", "zh-en")
     settings = load_settings()
     settings.excel_output.translate_output_filename = settings.word_output.translate_output_filename = True
     save_settings(settings)
@@ -97,8 +116,9 @@ def _translate(harness, root: Path, case: str) -> None:
     for surface, suffix, make in (("word", ".docx", _make_docx), ("excel", ".xlsx", _make_xlsx)):
         folder = root / surface
         folder.mkdir()
-        make(folder / f"日文说明{suffix}", JA_ROWS)
-        make(folder / f"中文说明{suffix}", ROWS)
+        extra = {"case": case} if surface == "word" else {}
+        make(folder / f"日文说明{suffix}", JA_ROWS, **extra)
+        make(folder / f"中文说明{suffix}", ROWS, **extra)
         tasks[surface] = _run(harness, surface, folder)
     (root / "a.srt").write_text("1\n00:00:01,000 --> 00:00:02,000\n栏杆\n\n", encoding="utf-8")
     tasks["ext:subtitle"] = _run(harness, "ext:subtitle", root / "a.srt")
@@ -132,7 +152,7 @@ def _write_back(harness, root: Path, mode: str, case: str) -> None:
         outputs = [Path(entry["output_path"]) for entry in store.load_ledger(task_id)["files"]]
         before = [_parts(output) for output in outputs]
         # 以前的任务分不清几份 Word 各自的编号回答，也不知道页眉当时查到了什么：都不能猜。
-        if surface in {"lost": ("word", "excel"), "legacy": ("word",) if case else ()}.get(mode, ()):
+        if surface in {"lost": ("word", "excel"), "legacy": ("word",) if case in REFUSED else ()}.get(mode, ()):
             with pytest.raises(RewriteError, match="重新翻译"):
                 rewrite(task_id, build_runner=manager.build_review_runner)
             assert [_parts(output) for output in outputs] == before
@@ -145,7 +165,17 @@ def _write_back(harness, root: Path, mode: str, case: str) -> None:
             state = harness._rewrite(task_id)
             assert state.get("ok"), (surface, state)
             assert all(value in str(_parts(output)) for output in outputs)
+        if surface == "word" and case == "title":  # 改的正是页眉用到的那句：页眉跟着变，再改一次也行
+            for value in ("Crack one", "Crack two"):
+                file_key, row = harness._row(harness._page(task_id), TITLE)
+                harness._edit(task_id, file_key, row["key"], value=value)
+                assert harness._rewrite(task_id).get("ok")
+                assert all(value in _footer(output) for output in outputs)
     assert CALLS == [], "写回不能调用模型"
+
+
+def _footer(path: Path) -> str:
+    return "".join(paragraph.text for paragraph in Document(str(path)).sections[0].footer.paragraphs)
 
 
 def _child(mode: str, root: Path, case: str) -> None:
@@ -171,7 +201,8 @@ def _child(mode: str, root: Path, case: str) -> None:
 
 @pytest.mark.parametrize(("mode", "case"), [
     ("new", ""), ("legacy", ""), ("lost", ""),
-    *((mode, case) for mode in ("new", "legacy") for case in ("differs", "fails", "memory")),
+    *((mode, case) for mode in ("new", "legacy") for case in ("differs", "fails", "memory", "line")),
+    *(("legacy", case) for case in ("title", "echo", "decoy")),
 ])
 def test_write_back_after_reopening(mode: str, case: str, tmp_path: Path) -> None:
     for step, seed in (("translate", "1"), (mode, "2")):
@@ -200,3 +231,31 @@ def test_languages_are_used_only_when_they_match_the_files() -> None:
     assert Plan({}, {}, result).file_languages(1) == found
     assert Plan({}, {}, result).file_languages(2) is None
     assert Plan({}, {}, {"language": {**result["language"], "mode": "manual"}}).file_languages(1) is None
+
+
+def _output(path: Path, header: str = "页眉", page: str = "1", levels: tuple[str, ...] = ("第%1条",), body: str = "") -> Path:
+    document = Document()
+    paragraph = document.sections[0].header.paragraphs[0]
+    paragraph.text = header
+    field = OxmlElement("w:fldSimple")
+    field.set(qn("w:instr"), " PAGE ")
+    field.append(deepcopy(paragraph.add_run(page)._r))
+    paragraph._p.replace(paragraph.runs[-1]._r, field)
+    document.add_paragraph(body)
+    for level, text in zip(document.part.numbering_part.element.iter(qn("w:lvlText")), levels):
+        level.set(qn("w:val"), text)
+    document.save(str(path))
+    return path
+
+
+def test_the_check_ignores_what_word_and_the_user_change(tmp_path: Path) -> None:
+    ours = _output(tmp_path / "a.docx", levels=("Article %1", "Clause %1"))
+    assert headers_match(ours, _output(tmp_path / "b.docx", page="7", body="用户改过正文"))
+    assert not headers_match(ours, _output(tmp_path / "b.docx", header="用户改过页眉"))
+    assert not headers_match(ours, tmp_path / "deleted.docx")
+    formats = ["Article %1", "Clause %1"]
+    added = _output(tmp_path / "b.docx", levels=("Article %1", "Clause %1", "Added %1"))
+    assert numbering_matches(formats, ours, added)
+    assert not numbering_matches(formats, ours, _output(tmp_path / "b.docx", levels=("Clause %1", "Article %1")))
+    deep = _output(tmp_path / "b.docx", levels=("Article %1", "Clause %1"), body="Clause 5 第五级写成文字")
+    assert not numbering_matches(formats, ours, deep)

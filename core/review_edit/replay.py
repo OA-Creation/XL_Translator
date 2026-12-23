@@ -13,6 +13,7 @@ import re
 import threading
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
+from pathlib import Path
 from typing import Any
 
 from loguru import logger
@@ -152,8 +153,8 @@ class Plan:
         self.chat_capable = bool(replay.get("chat_capable"))
         self.engine_name = str(replay.get("engine_name") or "")
         self.misses: list[str] = []
-        #: 每个原文件现在的成品（写回时填），以前的任务拿它核对找到的回答。
-        self.outputs: dict[str, str] = {}
+        #: 以前的任务里推出来、不确定的步骤：原文件 → 核对（重新生成的, 现有成品）是否一样的函数。
+        self.checks: dict[str, list[Callable[[Path, Path], bool]]] = {}
         self._asked: set[str] = set()
         self._lock = threading.Lock()
 
@@ -165,6 +166,11 @@ class Plan:
         with self._lock:
             self.misses.append(step)
         logger.info(f"[复核译文] 写回时记录里没有这次请求（{step}）")
+
+    def unsure(self, path: Any, check: Callable[[Path, Path], bool]) -> None:
+        """这份文件的这一步是推出来的：和现有成品核对过才能写回（``rewrite._check_guesses``）。"""
+        with self._lock:
+            self.checks.setdefault(str(path), []).append(check)
 
     def asked_before(self, step: str, *about: Any) -> bool:
         """这次写回里同样的问题是不是已经问过（以前的任务，同样的请求只记着第一次的回答）。"""

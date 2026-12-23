@@ -17,7 +17,8 @@ import os
 import shutil
 import tempfile
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterator, Mapping
+from contextlib import AbstractContextManager, contextmanager
 from dataclasses import asdict, dataclass, field, is_dataclass, replace
 from pathlib import Path
 from typing import Any
@@ -170,13 +171,17 @@ def rewrite(
     edits = store.load_edits(task_id)
     planned = plan_edits(ledger, edits)
     plan = Plan(replay, planned, task_result)
-    plan.outputs = {str(entry.get("path")): str(entry.get("output_path") or "") for entry in ledger.get("files") or []}
-    request = dict(replay.get("request") or {})
     written: list[str] = []
     try:
-        result = _replay_and_publish(
-            task_id, ledger, replay, plan, request, written, build_runner=build_runner, stop_requested=stop_requested
-        )
+        with _replayed(ledger, plan, build_runner=build_runner, stop_requested=stop_requested) as (result, outputs):
+
+            def before() -> AbstractContextManager[tuple[dict[str, Any], list[tuple[Path, Path]]]]:
+                # 读一份新的记录：上一遍可能动过里面的设置对象。
+                old = Plan(store.load_replay(task_id) or {}, plan_edits(ledger, {}), task_result)
+                return _replayed(ledger, old, build_runner=build_runner, stop_requested=stop_requested)
+
+            _check_guesses(ledger, plan, outputs, before)
+            _publish(task_id, ledger, outputs, written)
     except Exception as exc:
         if not written:
             raise  # 一份都没换：输出文件确实没动
@@ -185,18 +190,17 @@ def rewrite(
     return RewriteOutcome(written=written, result=result, applied=planned["by_file"])
 
 
-def _replay_and_publish(
-    task_id: str,
+@contextmanager
+def _replayed(
     ledger: Mapping[str, Any],
-    replay: Mapping[str, Any],
     plan: Plan,
-    request: Mapping[str, Any],
-    written: list[str],
     *,
     build_runner: Callable[..., Any],
     stop_requested: Callable[[], bool] | None,
-) -> dict[str, Any]:
-    """在临时文件夹里重写一遍，再逐份换掉成品。每换好一份就记进 ``written``，出错时调用方据此说明。"""
+) -> Iterator[tuple[dict[str, Any], list[tuple[Path, Path]]]]:
+    """按 ``plan`` 在临时文件夹里重写一遍，交回结果和每个文件的（重新生成的, 成品）。"""
+    replay = plan.replay
+    request = dict(replay.get("request") or {})
     with tempfile.TemporaryDirectory(prefix="xl-review-rewrite-") as temporary:
         staging = Path(temporary) / "out"
         staging.mkdir()
@@ -228,18 +232,47 @@ def _replay_and_publish(
             if staged is None:
                 raise RewriteError(f"「{output.name}」没有重新生成出来，输出文件没有改动。")
             outputs.append((staged, output))
-        # 先全部检查一遍再动手：中途发现被占用时一个都不覆盖。
-        for _staged, output in outputs:
-            if _locked(output):
-                raise RewriteError(f"「{output.name}」正在 Word / Excel 里打开着，请先关掉它再写回。")
-        for (staged, output), entry in zip(outputs, ledger.get("files") or [], strict=False):
-            store.back_up_previous(task_id, str(entry.get("key")), output)
-            publish = output.with_name(f".{output.name}.review-rewrite")
-            shutil.copy2(staged, publish)
-            os.replace(publish, output)
-            written.append(output.name)
-        result: dict[str, Any] = _replace_paths(payload, str(staging), original_dir)
-    return result
+        yield _replace_paths(payload, str(staging), original_dir), outputs
+
+
+def _check_guesses(
+    ledger: Mapping[str, Any],
+    plan: Plan,
+    outputs: list[tuple[Path, Path]],
+    before: Callable[[], AbstractContextManager[tuple[dict[str, Any], list[tuple[Path, Path]]]]],
+) -> None:
+    """以前的任务：推出来的页眉、编号（``Plan.unsure``）和现有成品对不上就拒绝写回。
+
+    先比这次重新生成的，一样就没有东西会被改错。不一样可能只是这次的修改牵动了页眉：用改之前的译文
+    （已写回过的修改算在内）再生成一份来比，还不一样才是推错了，或者用户自己改过那里。
+    """
+    doubtful = [
+        (index, check)
+        for index, (entry, (staged, output)) in enumerate(zip(ledger.get("files") or [], outputs, strict=True))
+        for check in plan.checks.get(str(entry.get("path")), ())
+        if not check(staged, output)
+    ]
+    if not doubtful:
+        return
+    with before() as (_result, earlier):
+        for index, check in doubtful:
+            if not check(*earlier[index]):
+                name = earlier[index][1].name
+                raise RewriteError(f"「{name}」的页眉页脚或编号和翻译时的记录对不上，没有写回，输出文件没有改动。请重新翻译。")
+
+
+def _publish(task_id: str, ledger: Mapping[str, Any], outputs: list[tuple[Path, Path]], written: list[str]) -> None:
+    """逐份换掉成品。每换好一份就记进 ``written``，出错时调用方据此说明。"""
+    # 先全部检查一遍再动手：中途发现被占用时一个都不覆盖。
+    for _staged, output in outputs:
+        if _locked(output):
+            raise RewriteError(f"「{output.name}」正在 Word / Excel 里打开着，请先关掉它再写回。")
+    for (staged, output), entry in zip(outputs, ledger.get("files") or [], strict=False):
+        store.back_up_previous(task_id, str(entry.get("key")), output)
+        publish = output.with_name(f".{output.name}.review-rewrite")
+        shutil.copy2(staged, publish)
+        os.replace(publish, output)
+        written.append(output.name)
 
 
 def _find_staged(staging: Path, output: Path, payload: Mapping[str, Any]) -> Path | None:
