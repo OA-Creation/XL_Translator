@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+from contextlib import suppress
 from unittest.mock import patch
 
 import psutil
@@ -11,6 +12,7 @@ from fastapi.testclient import TestClient
 from api.app import create_app
 from core import maintenance
 from core.review_edit import cleanup, history, store
+from core.task_history import TaskHistoryStore
 from tests.test_review_data_removal import FILES, ReviewDataCase
 
 
@@ -103,6 +105,18 @@ class FullResetTests(ReviewDataCase):
         self._manager().resume_review_cleanup()
 
         self.assertEqual([path.exists() for path in (*directories, shared)], [False] * 3)
+
+    def test_a_record_that_could_not_be_saved_before_the_reset_does_not_come_back(self) -> None:
+        self._task("saved")
+        with patch.object(TaskHistoryStore, "_write_locked", side_effect=OSError("disk full")), suppress(OSError):
+            self.manager._history.upsert({"task_id": "unsaved", "state": "done", "terminal": True})
+        self.assertTrue(self.manager._history.has_unwritten_updates())
+
+        self._reset()
+
+        self.manager._history.flush()
+        self.assertEqual(self.manager._history.task_ids(), set())
+        self.assertEqual(TaskHistoryStore(self.app_data_dir / "task_history.json").records(), [])
 
     def test_the_edit_history_goes_whatever_it_holds(self) -> None:
         shared = self._shared_history()
