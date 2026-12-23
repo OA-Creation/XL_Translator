@@ -59,6 +59,7 @@ from core.opc_package import (
 )
 from core.translation_protocol import extract_replace_translation, is_replace_translation
 from core.xls_converter import read_xls_texts
+from core.xlsx_formula_swap import Area
 from core.xlsx_formula_text import FormulaSwaps, FormulaTextCheck, SheetTexts, replace_texts
 from core.xlsx_tables import MAX_COLUMN_NAME_LEN, TableSync
 from core.xlsx_rich_text import plan_rich_runs, restyle_runs, rich_cell, string_item_runs, write_rich_inline
@@ -3096,10 +3097,12 @@ _TEXT_FORMULA_RE = re.compile(rb'<(?:\w+:)?(?:f|formula[12]?)(?:\s[^>]*)?>[^<]*(
 
 
 def _formula_text_check(
-    package: _Package, entries: list[_SheetEntry], original_path: Path | None
+    package: _Package, entries: list[_SheetEntry], original_path: Path | None, tables: TableSync
 ) -> tuple[FormulaTextCheck | None, set[str]]:
     """核对用的记录，和软件自己生成的「_原文」分表：里面没有译文。"""
-    if not any(_TEXT_FORMULA_RE.search(package.read(entry.part) or b"") for entry in entries):
+    if not any(_TEXT_FORMULA_RE.search(package.read(entry.part) or b"") for entry in entries) and not any(
+        '"' in element.text for table in tables.tables for _, element, _ in table.formulas()
+    ):
         return None, set()  # 没有一条公式带文字，什么都不多做
     names = [entry.name for entry in entries]
     originals: SheetTexts | None = {}
@@ -3128,7 +3131,8 @@ def _formula_shows_text(cell) -> bool:
 
 
 def _formula_findings(
-    package: _Package, check: FormulaTextCheck, checked: list[_SheetEntry], clones: list[_SheetEntry], entries: list[_SheetEntry]
+    package: _Package, check: FormulaTextCheck, checked: list[_SheetEntry], clones: list[_SheetEntry], entries: list[_SheetEntry],
+    tables: TableSync,
 ) -> tuple[list[dict[str, str]], FormulaSwaps | None]:
     """公式里的文字没跟着换的复核项，和有把握换、有把握不用换的公式（没有时是 ``None``）。
 
@@ -3143,12 +3147,17 @@ def _formula_findings(
     for entry in checked:
         if b"conditionalFormatting" in (data := package.read(entry.part) or b"") or b"dataValidation" in data:
             _collect_rules(check, entry.name, _parse(data))
+    names = {entry.part: entry.name for entry in checked}
+    for table in tables.tables:
+        for key, element, (col, first_row, last_row) in table.formulas():
+            if (name := names.get(table.sheet_part)) is not None:
+                check.table_formula(key, Area(name, first_row, col, last_row, col), element.text)
     listed = check.findings(swap=False)
     if not check.swaps:
         return listed, None
     items = check.findings()
     edits = {at: check.edits[entry.name] for at, entry in enumerate(entries) if entry.name in check.edits}
-    return listed, FormulaSwaps(edits, items, check.swapped) if edits or items != listed else None
+    return listed, FormulaSwaps(edits, items, check.swapped, check.table_edits) if edits or items != listed else None
 
 
 def apply_formula_swaps(file_path: Path, swaps: FormulaSwaps) -> None:
@@ -3178,6 +3187,16 @@ def apply_formula_swaps(file_path: Path, swaps: FormulaSwaps) -> None:
             if left:
                 raise ValueError("找不到要换的公式")
             package.write(entries[at].part, _serialize(root))
+        left_tables = dict(swaps.tables)
+        for table in TableSync.load(package, [entry.part for entry in entries]).tables if left_tables else ():
+            for key, element, _ in table.formulas():
+                if (edit := left_tables.pop(key, None)) is not None:
+                    if (new := replace_texts(element.text, edit)) is None:
+                        raise ValueError("表格定义里的公式和写入时不一样")
+                    element.text = new
+                    package.write(table.part, _serialize(table.root))
+        if left_tables:
+            raise ValueError("找不到要换的表格定义")
         # 存着的结果是换之前算的；让 Excel 打开时全部重算一遍，不靠它。
         calc = workbook_root.find(_m("calcPr"))
         if calc is None:
@@ -3497,10 +3516,10 @@ def write_bilingual_workbook(
                 grow_rows=not lock_row_height,
             )
 
-        formula_text, unchecked_sheets = (
-            _formula_text_check(package, entries, original_path) if review_positions is not None else (None, set())
-        )
         tables = TableSync.load(package, [entry.part for entry in entries])
+        formula_text, unchecked_sheets = (
+            _formula_text_check(package, entries, original_path, tables) if review_positions is not None else (None, set())
+        )
         removed_formula = False
         workbook_dirty = styles_data is _MINIMAL_STYLES_XML
         total_mutated_cells = 0
@@ -3615,7 +3634,7 @@ def write_bilingual_workbook(
             written = _load_sheet_entries(package, workbook_root, workbook_part, workbook_rels_root)
             clones = written[len(entries) :] + [entry for entry in entries if entry.name in unchecked_sheets]
             checked = [entry for entry in entries if entry.name not in unchecked_sheets]
-            found, swaps = _formula_findings(package, formula_text, checked, clones, written)
+            found, swaps = _formula_findings(package, formula_text, checked, clones, written, tables)
             review_positions.extend(found)
             if found and swaps is None and log_callback:  # 有能换的，由调用方换完再报
                 log_callback(f"[WARN] 公式里的文字没有翻译，结果可能会变，已列入需复核 {len(found)} 项")
