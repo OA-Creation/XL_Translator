@@ -58,7 +58,7 @@ from core.word_inline_marks import (
 )
 from core.word_layout_fixes import apply_east_asian_language, loosen_row_height
 from core.output_metadata import is_translation_output
-from core.markup_wrappers import save_document, starts_opened_control, unwrap_wrapper_tags
+from core.markup_wrappers import label_position, save_document, unwrap_wrapper_tags
 from core import office_parse_cache, word_charts, word_embedded_text, word_revisions
 from core.word_revisions import (
     EMPTY_REVISION_LAYOUT,
@@ -1540,11 +1540,22 @@ def apply_header_footer_translations(
 
 
 def unbind_content_controls(paragraph: Paragraph) -> None:
-    """译文写进了绑定文档属性的控件：解除绑定，不然 Word 一打开就用属性里的原文盖掉译文。"""
+    """译文写进了绑定数据的控件：解除绑定，不然 Word 一打开就用绑定的原文盖掉译文。解除了几个
+    记在文件上，由 report_unbound_controls 写进任务报告。"""
     for control in paragraph._p.iterancestors(qn("w:sdt")):
-        binding = control.find(f"{qn('w:sdtPr')}/{qn('w:dataBinding')}")
-        if binding is not None:
-            binding.getparent().remove(binding)
+        properties = control.find(qn("w:sdtPr"))
+        if properties is None:
+            continue
+        for binding in [node for node in properties if str(node.tag).endswith("}dataBinding")]:  # 还有 w15 的
+            properties.remove(binding)
+            package = paragraph.part.package
+            setattr(package, "unbound_controls", getattr(package, "unbound_controls", 0) + 1)
+
+
+def report_unbound_controls(doc, issue_callback) -> None:
+    count = getattr(doc.part.package, "unbound_controls", 0)
+    if count and issue_callback:
+        issue_callback({"kind": "unbound_control", "count": count})
 
 
 def _header_translation_needs_own_line(paragraph: Paragraph, text: str) -> bool:
@@ -1696,7 +1707,7 @@ def _has_ancestor_clark(element, clark_tag: str, root) -> bool:
     return False
 
 
-def _note_roots(doc: Document) -> list:
+def _note_roots(doc) -> list:
     from lxml import etree
 
     roots = []
@@ -2349,6 +2360,7 @@ def write_bilingual_docx(
     )
     if revision_callback is not None:
         revision_callback(revision_stats)
+    report_unbound_controls(doc, issue_callback)
     highlight_count += story_stats.highlight_count
     highlight_skip_count += story_stats.highlight_skip_count
 
@@ -4133,10 +4145,11 @@ def _prepend_paragraph_text(paragraph: Paragraph, label: str, *, separator: str 
         paragraph.add_run(prefix + source)
         return True
     first_run = runs[0]
-    if starts_opened_control(paragraph.part, first_run._r):
+    position = label_position(paragraph._p, first_run._r, paragraph.part)
+    if position is not None:
         # 段落以行内内容控件开头：编号写在控件外面，控件里的字不变，存盘时才套得回去。
         label_run = deepcopy(first_run._r)
-        first_run._r.addprevious(label_run)
+        position.addprevious(label_run)
         Run(label_run, paragraph).text = prefix
         return True
     if first_run._r.getparent() is paragraph._p:

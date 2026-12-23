@@ -727,6 +727,14 @@
     "en": "{0} content {0|control|controls}",
     "fr": "{0} {0|contrôle|contrôles} de contenu"
   },
+  "已解除 {0} 个内容控件的数据绑定": {
+    "en": "Data binding removed from {0} content {0|control|controls}",
+    "fr": "Liaison de données supprimée pour {0} {0|contrôle|contrôles} de contenu"
+  },
+  "这些控件原来显示文档属性等数据，译文写入后不再随数据更新；修改文档属性时，请同时修改控件里的文字。": {
+    "en": "These controls showed data such as document properties. With the translation in place, they no longer update with that data; when you change a document property, edit the text in the control as well.",
+    "fr": "Ces contrôles affichaient des données telles que les propriétés du document. Une fois la traduction insérée, ils ne se mettent plus à jour avec ces données ; si vous modifiez une propriété, modifiez aussi le texte du contrôle."
+  },
   "带注音的文字 {0} 处": {
     "en": "{0} {0|word or phrase|words or phrases} with a phonetic guide",
     "fr": "{0} {0|texte|textes} avec guide phonétique"

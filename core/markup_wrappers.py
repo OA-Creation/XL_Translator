@@ -17,13 +17,9 @@ Word 2003/2007 会自动给日期、尺寸、地名套上智能标记，一处�
 本身有用（表单还要接着填），所以记下拆了哪些，存盘前（:func:`save_document`）里面的字没动过的原样
 套回去：双语版式的原文段、没翻的段落控件都在。只输出译文时整段换成了译文，那一段的控件跟着去掉。
 还显示着「单击此处输入文字」的控件不拆，里面只有提示。
-
-用域写的超链接（``HYPERLINK "地址"``）换成 Word 现在用的 ``w:hyperlink``，指向不变：域里的字按「刷新
-就没了」一律不翻，可链接上显示的字刷新不会变，是作者自己写的。目录条目不换。
 """
 from __future__ import annotations
 
-import re
 import zipfile
 from copy import deepcopy
 from dataclasses import dataclass
@@ -109,19 +105,24 @@ def _is_inline_control(control) -> bool:
     return parent is not None and parent.tag in _INLINE_PARENTS
 
 
+def _is_readable_control(control) -> bool:
+    """行内控件里有真的字（不是提示文字）：要拆开来读。"""
+    content = control.find(f"{_W}sdtContent")
+    return (
+        content is not None
+        and _is_inline_control(control)
+        and control.find(f"{_W}sdtPr/{_W}showingPlcHdr") is None
+        and any((node.text or "").strip() for node in content.iter(f"{_W}t"))
+    )
+
+
 def open_inline_controls(root) -> list[OpenedControl]:
     """拆开 root 里的行内内容控件，里面的节点留在原位。返回的清单交给 :func:`close_inline_controls`。"""
     opened: list[OpenedControl] = []
     for control in reversed(list(root.iter(f"{_W}sdt"))):  # 倒着来：套着的先拆里层
-        content = control.find(f"{_W}sdtContent")
-        if (
-            content is None
-            or not _is_inline_control(control)
-            or control.find(f"{_W}sdtPr/{_W}showingPlcHdr") is not None
-            or not any((node.text or "").strip() for node in content.iter(f"{_W}t"))
-        ):
+        if not _is_readable_control(control):
             continue
-        nodes = tuple(content)
+        nodes = tuple(control.find(f"{_W}sdtContent"))
         opened.append(OpenedControl(control, nodes, _text_of(nodes)))
         for node in nodes:
             control.addprevious(node)
@@ -145,91 +146,6 @@ def close_inline_controls(opened: list[OpenedControl], *, source_edited: bool = 
         control.shell.find(f"{_W}sdtContent").extend(control.nodes)
 
 
-_RELATIONSHIPS = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
-_LINK_RE = re.compile(r'\s*HYPERLINK((?:\s+(?:"[^"]*"|\\[lot]\s+"[^"]*"|\\[hn]))+)\s*', re.IGNORECASE)
-_LINK_PART_RE = re.compile(r'(?:\\([lot])\s+)?"([^"]*)"', re.IGNORECASE)
-#: 域的开关 → w:hyperlink 的属性
-_LINK_SWITCHES = {"l": "anchor", "o": "tooltip", "t": "tgtFrame"}
-_LINK_CONTENT = frozenset(f"{_W}{name}" for name in ("r", "proofErr", "bookmarkStart", "bookmarkEnd"))
-_LINK_CODE = frozenset((f"{_W}r", f"{_W}proofErr"))
-
-
-def _new_link(paragraph, instruction: str, part):
-    """按域代码建一个空的 w:hyperlink；看不懂的写法、目录条目返回 None。"""
-    match = _LINK_RE.fullmatch(instruction)
-    if match is None:
-        return None
-    values = {(switch or "").lower(): value for switch, value in _LINK_PART_RE.findall(match.group(1))}
-    if values.get("l", "").startswith("_Toc") or not (values.get("") or values.get("l")):
-        return None
-    link = paragraph.makeelement(f"{_W}hyperlink", nsmap={"r": _RELATIONSHIPS})
-    if values.get(""):
-        address = values[""].replace("\\\\", "\\")
-        link.set(f"{{{_RELATIONSHIPS}}}id", part.relate_to(address, f"{_RELATIONSHIPS}/hyperlink", is_external=True))
-    for switch, name in _LINK_SWITCHES.items():
-        if values.get(switch):
-            link.set(f"{_W}{name}", values[switch])
-    return link
-
-
-def _field_mark(run) -> str | None:
-    """run 里只有一个域标记（和格式）时返回它的种类；没有域标记返回空串，混着别的返回 None。"""
-    marks = run.findall(f"{_W}fldChar")
-    if not marks:
-        return ""
-    if len(marks) > 1 or any(child is not marks[0] and child.tag != f"{_W}rPr" for child in run):
-        return None
-    return str(marks[0].get(f"{_W}fldCharType"))
-
-
-def _convert_link_fields(paragraph, part) -> None:
-    for simple in list(paragraph.iterchildren(f"{_W}fldSimple")):
-        link = _new_link(paragraph, simple.get(f"{_W}instr") or "", part)
-        if link is not None and all(child.tag in _LINK_CONTENT for child in simple):
-            simple.addprevious(link)
-            link.extend(list(simple))
-            paragraph.remove(simple)
-    machinery: list = []  # 域标记和域代码所在的 run
-    shown: list = []  # 显示的字
-    state = ""
-    for child in list(paragraph):
-        mark = _field_mark(child) if child.tag == f"{_W}r" else ""
-        if mark == "begin" and not state:
-            machinery, shown, state = [child], [], "code"
-        elif not state:
-            continue
-        elif mark == "separate" and state == "code":
-            machinery.append(child)
-            state = "shown"
-        elif mark == "end" and state == "shown":
-            machinery.append(child)
-            state = ""
-            code = "".join(node.text or "" for run in machinery for node in run.iter(f"{_W}instrText"))
-            link = _new_link(paragraph, code, part) if shown else None
-            if link is not None:
-                machinery[0].addprevious(link)
-                link.extend(shown)
-                for run in machinery:
-                    paragraph.remove(run)
-        elif mark or mark is None or child.tag not in (_LINK_CONTENT if state == "shown" else _LINK_CODE):
-            return  # 域套着域、写法特别：后面的边界说不准，都不动
-        else:
-            (machinery if state == "code" else shown).append(child)
-
-
-def convert_link_fields(root, part) -> None:
-    """root 里用域写的超链接换成 w:hyperlink。"""
-    codes = [*root.iter(f"{_W}instrText"), *root.iter(f"{_W}fldSimple")]
-    paragraphs = []
-    for node in codes:
-        if "HYPERLINK" in (node.text or node.get(f"{_W}instr") or "").upper():
-            paragraph = next(node.iterancestors(f"{_W}p"), None)
-            if paragraph is not None and not any(paragraph is known for known in paragraphs[-1:]):
-                paragraphs.append(paragraph)
-    for paragraph in paragraphs:
-        _convert_link_fields(paragraph, part)
-
-
 def unwrap_root(root) -> bool:
     """拆掉 root 里的外壳，返回有没有拆过。"""
     if next(root.iter(*_ANNOTATIONS, *_DIRECTIONS), None) is None:
@@ -241,21 +157,53 @@ def unwrap_root(root) -> bool:
     return True
 
 
+def _word_roots(path):
+    with zipfile.ZipFile(path) as package:
+        for name in package.namelist():
+            if name.startswith("word/") and name.endswith(".xml"):
+                try:
+                    yield parse_xml(package.read(name))
+                except etree.XMLSyntaxError:
+                    continue  # 读不出的部件本来就不翻译
+
+
 def has_wrapper_tags(path) -> bool:
     """正文、脚注、页眉等任何一处还有没有该拆的外壳。
 
     拆过再写出的成品没有；有就是旧版本的成品，里面的译文可能缺字。
     """
-    with zipfile.ZipFile(path) as package:
-        for name in package.namelist():
-            if name.startswith("word/") and name.endswith(".xml"):
-                try:
-                    root = parse_xml(package.read(name))
-                except etree.XMLSyntaxError:
-                    continue  # 读不出的部件本来就不翻译
-                if any(not _cuts_a_field(shell) for shell in root.iter(*_ANNOTATIONS, *_DIRECTIONS)):
-                    return True
-    return False
+    return any(
+        not _cuts_a_field(shell) for root in _word_roots(path) for shell in root.iter(*_ANNOTATIONS, *_DIRECTIONS)
+    )
+
+
+#: 控件在新成品里也会套回去，看有没有控件分不出新旧：写出时在文档设置里记一个文档变量，界面上看不见
+_CONTROLS_READ = "TranslatorInlineControlsRead"
+#: 文档设置里按标准必须排在文档变量后面的节点
+_AFTER_VARIABLES = ("rsids", "attachedSchema", "themeFontLang", "clrSchemeMapping", "doNotIncludeSubdocsInStats",
+                    "doNotAutoCompressPictures", "forceUpgrade", "captions", "readModeInkLockDown", "smartTagType",
+                    "shapeDefaults", "doNotEmbedSmartTags", "decimalSymbol", "listSeparator")
+
+
+def _note_controls_read(settings) -> None:
+    variables = settings.find(f"{_W}docVars")
+    if variables is None:
+        variables = etree.SubElement(settings, f"{_W}docVars")
+        later = [node for node in settings if not str(node.tag).startswith(_W) or node.tag[len(_W):] in _AFTER_VARIABLES]
+        if later:
+            later[0].addprevious(variables)
+    if not any(item.get(f"{_W}name") == _CONTROLS_READ for item in variables):
+        etree.SubElement(variables, f"{_W}docVar", {f"{_W}name": _CONTROLS_READ, f"{_W}val": "1"})
+
+
+def lacks_control_text(path) -> bool:
+    """这份成品是读不到行内控件的旧版本写的：译文里缺控件里的字，却看不出来。"""
+    readable = False
+    for root in _word_roots(path):
+        if any(item.get(f"{_W}name") == _CONTROLS_READ for item in root.iter(f"{_W}docVar")):
+            return False
+        readable = readable or any(_is_readable_control(control) for control in root.iter(f"{_W}sdt"))
+    return readable
 
 
 def unwrap_wrapper_tags(doc):
@@ -268,20 +216,39 @@ def unwrap_wrapper_tags(doc):
         root = getattr(part, "element", None)  # 只有解析成 XML 的部件才有
         if root is not None:
             unwrap_root(root)
-            convert_link_fields(root, part)
             opened = open_inline_controls(root)
             if opened:
                 part.opened_controls = opened
     return doc
 
 
-def starts_opened_control(part, run) -> bool:
-    """这个 run 是不是拆开的某个行内控件里的第一个。"""
-    return any(control.nodes[0] is run for control in getattr(part, "opened_controls", None) or [])
+def label_position(paragraph, run, part):
+    """段首编号要写成文字、又不能写进 run 里时，返回该插在哪个节点前面；直接写进 run 就行时返回 None。
+
+    run 是这一段第一个有字的 run。段落以行内控件开头时，编号写在最外层那个控件外面（控件里第一个节点不
+    一定是 run，也可能是拼写标记、书签、链接、修订、里层控件）；run 里挂着注音时写进去会把注音清掉。
+    """
+    holders = [run, *run.iterancestors()]
+    top = holders[holders.index(paragraph) - 1]
+    for sibling in top.itersiblings(preceding=True):
+        if sibling.tag == f"{_W}sdt":  # 没拆的控件（显示着提示文字）排在最前面
+            top = sibling
+    if top.tag == f"{_W}sdt":
+        return top
+    for control in reversed(getattr(part, "opened_controls", None) or []):  # 外层的后拆，先看
+        if any(node in holders for node in control.nodes):
+            node = control.nodes[0]
+            while node.getparent() is not paragraph:
+                node = node.getparent()
+            return node
+    return run if top is run and run.find(f"{_W}ruby") is not None else None
 
 
 def save_document(doc, path, *, source_edited: bool = False) -> None:
     """存盘；:func:`unwrap_wrapper_tags` 拆开的行内控件先套回去。"""
-    for part in doc.part.package.iter_parts():
-        close_inline_controls(getattr(part, "opened_controls", None) or [], source_edited=source_edited)
+    parts = [part for part in doc.part.package.iter_parts() if hasattr(part, "opened_controls")]
+    for part in parts:
+        close_inline_controls(part.opened_controls, source_edited=source_edited)
+    if parts:
+        _note_controls_read(doc.settings.element)
     doc.save(str(path))

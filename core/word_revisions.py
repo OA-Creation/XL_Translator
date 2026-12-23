@@ -262,11 +262,17 @@ def _run_text(run) -> str:
 
 
 def _paragraph_runs(paragraph) -> list:
-    """段落自己的 run（含修订、超链接、行内控件里的），不进文本框和旧版备份。"""
+    """段落自己的 run（含修订、超链接里的），不进文本框和旧版备份。
+
+    注音、还没拆开的行内控件（显示着提示文字）里的也不算：别处读不到这些字，报告说保持原文，这里
+    就不能当原文送翻，也不能清掉。
+    """
     return [
         run
         for run in paragraph.iter(qn("w:r"))
-        if not _in_embedded_story(run, paragraph) and paragraph_of(run) is paragraph
+        if not _in_embedded_story(run, paragraph)
+        and paragraph_of(run) is paragraph
+        and not any(_has_ancestor_tag(run, tag, paragraph) for tag in ("w:ruby", "w:sdt"))
     ]
 
 
@@ -1137,14 +1143,9 @@ def untranslated_control_count(root, *, include_bound: bool = False) -> int:
             and _visible_text(control, ("w:t",))
             and not any(parent in counted for parent in control.iterancestors(qn("w:sdt")))
             and not _has_ancestor_clark(control, _MC_FALLBACK, root)
-            and not _in_embedded_bound(control, root, placeholder)
+            and (placeholder or not _in_embedded_story(control, root))  # 文本框里绑定的照常翻译
             and not in_cover_page(control, root)
             and not any(_is_toc_control(item) for item in (control, *control.iterancestors(qn("w:sdt"))))
         ):
             counted.add(control)
     return len(counted)
-
-
-def _in_embedded_bound(control, root, placeholder: bool) -> bool:
-    """文本框里绑定的控件照常翻译（写回时解除绑定），不算没翻。"""
-    return not placeholder and _in_embedded_story(control, root)

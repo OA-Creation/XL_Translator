@@ -1,18 +1,21 @@
-"""行内和页眉页脚里的内容控件（w:sdt）、用域写的超链接里的字照常翻译（core/markup_wrappers.py）。"""
+"""行内和页眉页脚里的内容控件（w:sdt）里的字照常翻译（core/markup_wrappers.py）。"""
 
 from __future__ import annotations
 
+import time
 import unittest
 import zipfile
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from unittest.mock import patch
 
 from docx import Document
 from docx.oxml import parse_xml
 from docx.oxml.ns import nsdecls, qn
 from lxml import etree
 
-from core.markup_wrappers import save_document, unwrap_wrapper_tags
+from core.markup_wrappers import _INLINE_PARENTS, lacks_control_text, save_document, unwrap_wrapper_tags
+from core.parse_cache import clear_all_parse_caches
 from core.word_document import (
     detect_hidden_word_content,
     extract_word_segments,
@@ -20,14 +23,14 @@ from core.word_document import (
     write_bilingual_docx,
 )
 from core.word_layout_fixes import join_wrapped_line_breaks_in_file
+from tests.test_review_edit import ReviewEditHarness
 from tests.test_word_embedded_text import build_document
 
 W = nsdecls("w")
 DATED = "签订日期为2008年5月1日，合同生效。"
 TITLE = "页眉里绑定的标题"
-LINKED = "整段都是链接的说明文字"
-MIXED = "详细要求请访问公司网站说明"
 HINT = "单击此处输入文字"
+NOTE = "脚注控件里的说明"
 
 
 def _run(text: str) -> str:
@@ -42,15 +45,15 @@ def _control(inner: str, properties: str = "<w:date/>") -> str:
     return f"<w:sdt><w:sdtPr>{properties}</w:sdtPr><w:sdtContent>{inner}</w:sdtContent></w:sdt>"
 
 
-def _link_field(text: str, code: str = 'HYPERLINK "https://example.com/a" \\o "提示"') -> str:
-    return (
-        '<w:r><w:fldChar w:fldCharType="begin"/></w:r>'
-        f"<w:r><w:instrText> {code} </w:instrText></w:r>"
-        f'<w:r><w:fldChar w:fldCharType="separate"/></w:r>{_run(text)}<w:r><w:fldChar w:fldCharType="end"/></w:r>'
-    )
-
-
+RUBY = f"<w:r><w:ruby><w:rubyPr/><w:rt>{_run('zhu')}</w:rt><w:rubyBase>{_run('注音')}</w:rubyBase></w:ruby></w:r>"
 BINDING = '<w:dataBinding w:xpath="/a" w:storeItemID="{6C3C8BC8-F283-45AE-878A-BAB7291924A1}"/>'
+
+
+def _one_paragraph(path: Path, inner: str) -> Path:
+    doc = Document()
+    doc.element.body.insert(0, parse_xml(f"<w:p {W}>{inner}</w:p>"))
+    doc.save(str(path))
+    return path
 
 
 def _document(path: Path) -> None:
@@ -60,11 +63,7 @@ def _document(path: Path) -> None:
         # 控件里再套控件
         _run("签订日期为") + _control(_control(_run("2008年")) + _run("5月1日")) + _run("，合同生效。"),
         _run("项目名称：") + _control(_run(HINT), "<w:showingPlcHdr/>"),
-        _link_field(LINKED),
-        _run("详细要求请访问") + _link_field("公司网站说明"),
-        _link_field("第一章总则", 'HYPERLINK \\l "_Toc123"'),
-        _run("前面的字") + "<w:r><w:ruby><w:rubyPr/><w:rt><w:r><w:t>zhu</w:t></w:r></w:rt>"
-        f"<w:rubyBase>{_run('注音')}</w:rubyBase></w:ruby></w:r>",
+        _run("前面的字") + RUBY,
     ):
         end.addprevious(parse_xml(f"<w:p {W}>{inner}</w:p>"))
     header = doc.sections[0].header
@@ -92,24 +91,27 @@ class InlineControlTests(unittest.TestCase):
         return [s.source for s in extract_word_segments(self.source, target_lang="en", include_headers_footers=True)]
 
     def _write(self, *, only: bool):
-        output = write_bilingual_docx(
+        issues: list[dict] = []
+        self.output = write_bilingual_docx(
             source_path=self.source,
             output_dir=self.root / f"out{only}",
             translations={source: f"EN {index}" for index, source in enumerate(self._sources())},
             target_lang="en",
             translate_headers_footers=True,
             output_translation_only=only,
+            issue_callback=issues.append,
         )
-        return Document(str(output))
+        self.assertEqual(issues, [{"kind": "unbound_control", "count": 1}])
+        return Document(str(self.output))
 
     def _en(self, source: str) -> str:
         return f"EN {self._sources().index(source)}"
 
-    def test_text_in_controls_and_link_fields_is_sent_in_place(self) -> None:
+    def test_text_in_controls_is_sent_in_place(self) -> None:
         sources = self._sources()
-        for text in (DATED, LINKED, MIXED, TITLE, "页眉普通文字", "编号页眉行内控件"):
+        for text in (DATED, TITLE, "页眉普通文字", "编号页眉行内控件"):
             self.assertEqual(sources.count(text), 1, text)
-        self.assertFalse([text for text in sources if HINT in text or "第一章" in text or text.startswith("第 ")])
+        self.assertFalse([text for text in sources if HINT in text or text.startswith("第 ")])
 
     def test_what_is_still_left_out_is_reported(self) -> None:
         report = detect_hidden_word_content(self.source)
@@ -120,15 +122,10 @@ class InlineControlTests(unittest.TestCase):
     def test_bilingual_keeps_the_controls_around_the_source(self) -> None:
         doc = self._write(only=False)
         paragraphs = list(doc.element.body.iter(qn("w:p")))
-        first = paragraphs[0]
-        self.assertEqual(_text(first), DATED)
-        outer = first.find(qn("w:sdt"))
-        self.assertEqual(_text(outer), "2008年5月1日")
-        self.assertEqual(_text(outer.find(f"{qn('w:sdtContent')}/{qn('w:sdt')}")), "2008年")
-        self.assertEqual(_text(paragraphs[1]), self._en(DATED))
+        self.assertEqual([_text(p) for p in paragraphs[:2]], [DATED, self._en(DATED)])
+        self.assertEqual([_text(control) for control in paragraphs[0].iter(qn("w:sdt"))], ["2008年5月1日", "2008年"])
         header = doc.sections[0].header._element
-        texts = [_text(p) for p in header.iter(qn("w:p"))]
-        self.assertIn(f"{TITLE} / {self._en(TITLE)}", texts)
+        self.assertIn(f"{TITLE} / {self._en(TITLE)}", [_text(p) for p in header.iter(qn("w:p"))])
         # 译文写进了绑定属性的控件：解除绑定，Word 打开时才不会盖掉译文
         self.assertIsNone(next(header.iter(qn("w:dataBinding")), None))
 
@@ -136,57 +133,44 @@ class InlineControlTests(unittest.TestCase):
         doc = self._write(only=True)
         texts = [_text(p) for p in doc.element.body.iter(qn("w:p"))]
         self.assertEqual(texts[0], self._en(DATED))
-        self.assertEqual(texts[2:4], [self._en(LINKED), self._en(MIXED)])
         self.assertIn(HINT, texts[1])
-        self.assertIn("注音", texts[5])  # 报告说保持原文，就不能删掉
+        self.assertIn("注音", texts[2])  # 报告说保持原文，就不能删掉
         header = [_text(p) for p in doc.sections[0].header._element.iter(qn("w:p"))]
         self.assertEqual(header[:3], [self._en(t) for t in ("页眉普通文字", TITLE, "编号页眉行内控件")])
 
-    def test_link_field_becomes_the_same_link(self) -> None:
-        doc = self._write(only=False)
-        links = list(doc.element.body.iter(qn("w:hyperlink")))
-        self.assertEqual([_text(link) for link in links], [LINKED, "公司网站说明"])
-        for link in links:
-            self.assertEqual(doc.part.rels[link.get(qn("r:id"))].target_ref, "https://example.com/a")
-            self.assertEqual(link.get(qn("w:tooltip")), "提示")
-
     def test_opening_and_saving_puts_every_control_back(self) -> None:
-        def body(path: Path) -> bytes:
-            with zipfile.ZipFile(path) as package:
-                root = etree.fromstring(package.read("word/header1.xml"))
-                document = etree.fromstring(package.read("word/document.xml"))
-            return etree.tostring(root, method="c14n") + etree.tostring(document[0][0], method="c14n")
+        def parts(path: Path) -> list[bytes]:
+            doc = Document(str(path))
+            return [etree.tostring(root, method="c14n") for root in (doc.element, doc.sections[0].header._element)]
 
         saved = self.root / "saved.docx"
         save_document(unwrap_wrapper_tags(Document(str(self.source))), saved)
-        self.assertEqual(body(saved), body(self.source))
-
-    def _one_paragraph(self, inner: str) -> Path:
-        doc = Document()
-        doc.element.body.insert(0, parse_xml(f"<w:p {W}>{inner}</w:p>"))
-        path = self.root / "one.docx"
-        doc.save(str(path))
-        return path
+        self.assertEqual(parts(saved), parts(self.source))
 
     def test_preparing_the_source_keeps_the_controls(self) -> None:
         """翻译前把自动编号写成文字、合并句中折行，控件都还在。"""
-        numbered = self._one_paragraph(
-            '<w:pPr><w:pStyle w:val="ListNumber"/></w:pPr>' + _control(_run("下拉选项内容"), "<w:dropDownList/>") + _run("后面的字")
-        )
-        result = normalize_docx_automatic_numbering(numbered, output_path=self.root / "numbered.docx")
-        self.assertEqual(result.stats.labels_prepended, 1)
-        paragraph = Document(str(result.path)).element.body[0]
-        self.assertEqual(_text(paragraph.find(qn("w:sdt"))), "下拉选项内容")
-        self.assertRegex(_text(paragraph), r"^1\W+下拉选项内容后面的字$")
+        inserted = f'<w:ins w:id="1" w:author="a">{_run("插入")}</w:ins>'
+        for first in ("", '<w:proofErr w:type="spellStart"/>', '<w:bookmarkStart w:id="5" w:name="x"/><w:bookmarkEnd w:id="5"/>',
+                      f'<w:hyperlink w:anchor="z">{_run("链接")}</w:hyperlink>', inserted, _control(_run("里层")),
+                      _control(_run(HINT), "<w:showingPlcHdr/>"), RUBY):
+            for inner in (_control(first + _run("选项")), first + _control(_run("选项"))):
+                if inner.startswith("<w:ins"):
+                    continue  # 段首是修订：编号的位置和没有控件时一样，不归这里
+                with self.subTest(inner):
+                    numbered = _one_paragraph(self.source, '<w:pPr><w:pStyle w:val="ListNumber"/></w:pPr>' + inner + _run("后面"))
+                    before = Document(str(numbered)).element.body[0]
+                    result = normalize_docx_automatic_numbering(numbered, output_path=self.root / "numbered.docx")
+                    after = Document(str(result.path)).element.body[0]
+                    self.assertRegex(_text(after), rf"^1\W+{_text(before)}$")
+                    self.assertEqual(*([_text(control) for control in p.iter(qn("w:sdt"))] for p in (before, after)))
 
-        wrapped = self._one_paragraph(
-            _control("<w:r><w:t>The contractor shall submit the</w:t><w:br/><w:t>detailed programme of works.</w:t></w:r>", "<w:text/>")
-        )
+        broken = "<w:r><w:t>The contractor shall submit the</w:t><w:br/><w:t>detailed programme of works.</w:t></w:r>"
+        wrapped = _one_paragraph(self.source, _control(broken))
         self.assertEqual(join_wrapped_line_breaks_in_file(wrapped), 1)
         control = Document(str(wrapped)).element.body[0].find(qn("w:sdt"))
         self.assertEqual(_text(control), "The contractor shall submit the detailed programme of works.")
 
-    def test_bound_control_in_a_text_box_and_link_field_in_a_footnote(self) -> None:
+    def test_controls_in_a_text_box_and_a_footnote(self) -> None:
         build_document(self.source, cy=3 * 914400)
         with zipfile.ZipFile(self.source) as package:
             items = {name: package.read(name) for name in package.namelist()}
@@ -195,7 +179,7 @@ class InlineControlTests(unittest.TestCase):
             box.encode(), (box + _control(f"<w:p>{_run(TITLE)}</w:p>", BINDING)).encode()
         )
         items["word/footnotes.xml"] = items["word/footnotes.xml"].replace(
-            '<w:r><w:t xml:space="preserve"> 脚注正文</w:t></w:r>'.encode(), _link_field(LINKED).encode()
+            '<w:r><w:t xml:space="preserve"> 脚注正文</w:t></w:r>'.encode(), _control(_run(NOTE)).encode()
         )
         with zipfile.ZipFile(self.source, "w") as package:
             for name, blob in items.items():
@@ -205,10 +189,26 @@ class InlineControlTests(unittest.TestCase):
             self.assertIn(self._en(TITLE), _text(output.element.body))
             self.assertIsNone(next(output.element.body.iter(qn("w:dataBinding")), None))
             notes = next(p for p in output.part.package.iter_parts() if str(p.partname) == "/word/footnotes.xml")
-            self.assertIn(self._en(LINKED), _text(parse_xml(notes.blob)))
-            self.assertEqual(LINKED in _text(parse_xml(notes.blob)), not only)
-            if not only:
-                self.assertEqual([rel.target_ref for rel in notes.rels.values()], ["https://example.com/a"])
+            self.assertIn(self._en(NOTE), _text(parse_xml(notes.blob)))
+            self.assertEqual([_text(c) for c in parse_xml(notes.blob).iter(qn("w:sdt"))], [] if only else [NOTE])
+            self.assertFalse(lacks_control_text(self.output))
+        self.assertTrue(lacks_control_text(self.source))
+
+    def test_translating_revisions_leaves_hints_and_readings_alone(self) -> None:
+        hint = _control(_run(HINT), "<w:showingPlcHdr/>")
+        inserted = f'<w:ins w:id="1" w:author="a">{_run("新增的说明")}</w:ins>'
+        path = _one_paragraph(self.source, _run("前面的字") + hint + RUBY + _control(_run("控件内容")) + inserted)
+        sources = [s.source for s in extract_word_segments(path, target_lang="en", revision_mode="translate")]
+        self.assertEqual(sources, ["前面的字控件内容", "前面的字控件内容新增的说明"])
+        for only in (False, True):
+            output = write_bilingual_docx(
+                source_path=path, output_dir=self.root, translations={text: f"EN {len(text)}" for text in sources},
+                target_lang="en", output_translation_only=only, revision_mode="translate",
+            )
+            body = Document(str(output)).element.body
+            self.assertEqual(_text(body.find(f".//{qn('w:showingPlcHdr')}").getparent().getparent()), HINT)
+            self.assertEqual([_text(ruby) for ruby in body.iter(qn("w:ruby"))], ["zhu注音"])
+            self.assertEqual("前面的字" in _text(body), not only)
 
     def test_whole_paragraph_controls_left_as_they_are_are_reported(self) -> None:
         doc = Document()
@@ -218,14 +218,27 @@ class InlineControlTests(unittest.TestCase):
         doc.save(str(self.source))
         self.assertEqual(detect_hidden_word_content(self.source).total, 2)
 
-    def test_unusual_fields_are_left_alone(self) -> None:
-        nested = _link_field("外面").replace("HYPERLINK", 'HYPERLINK </w:instrText></w:r><w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText>', 1)
-        for inner in (nested, _link_field("字", "HYPERLINK"), _link_field("字", 'REF "a"'), _link_field("字").rsplit("<w:r>", 1)[0]):
-            doc = Document()
-            doc.element.body.insert(0, parse_xml(f"<w:p {W}>{inner}</w:p>"))
-            before = etree.tostring(doc.element)
-            unwrap_wrapper_tags(doc)
-            self.assertEqual(etree.tostring(doc.element), before)
+
+class ContinueTaskTests(ReviewEditHarness):
+    def test_only_an_older_output_is_translated_again(self) -> None:
+        """旧版本的成品译文缺控件里的字：不拿来当底稿。新版本的成品里控件也在，照常接着用。"""
+        for name, parents, expected in (
+            ("old", frozenset(), "本次将完整翻译"), ("new", _INLINE_PARENTS, "在上次翻译结果的基础上补译"),
+        ):
+            path = self.root / name / "a.docx"
+            path.parent.mkdir()
+            _one_paragraph(path, _run("详见") + _control(_run("项目网站")) + _run("说明"))
+            with patch("core.markup_wrappers._INLINE_PARENTS", parents):
+                first = self._run("word", path)
+            clear_all_parse_caches()
+            body = {"surface": "word", "source_path": str(path), "target_lang": "fr", "source_lang": "zh"}
+            body |= {"untranslated_only": True, "resume_output_dir": first["result"]["output_dir"]}
+            task_id = self.client.post("/api/tasks", json=body).json()["task_id"]
+            deadline = time.monotonic() + 60
+            while not (status := self.client.get(f"/api/tasks/{task_id}").json()).get("terminal"):
+                self.assertLess(time.monotonic(), deadline)
+                time.sleep(0.05)
+            self.assertIn(expected, "".join(line["message"] for line in status["logs"]))
 
 
 if __name__ == "__main__":
