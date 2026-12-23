@@ -1,0 +1,906 @@
+{"at": 1798015685.0, "kind": "reserve", "id": 1, "usd": 0.0043142}
+{"at": 1798015685.2, "kind": "reserve", "id": 2, "usd": 0.0043142}
+{"at": 1798015685.9, "kind": "reserve", "id": 3, "usd": 0.0043142}
+{"at": 1798015685.9, "kind": "reserve", "id": 4, "usd": 0.0043142}
+{"at": 1798015687.0, "kind": "settle", "id": 2, "usd": 0.00021219999999999998, "tag": "probe-old", "status": 200, "tries": 1, "stop": "end_turn", "in": 972, "write": 0, "read": 0, "out": 230}
+{"at": 1798015687.0, "kind": "reserve", "id": 5, "usd": 0.004395875}
+{"at": 1798015687.0, "kind": "reserve", "id": 6, "usd": 0.0044213}
+{"at": 1798015687.0, "kind": "reserve", "id": 7, "usd": 0.004426024999999999}
+{"at": 1798015687.0, "kind": "reserve", "id": 8, "usd": 0.00442235}
+{"at": 1798015687.1, "kind": "reserve", "id": 9, "usd": 0.004428649999999999}
+{"at": 1798015687.1, "kind": "reserve", "id": 10, "usd": 0.004423625}
+{"at": 1798015687.6, "kind": "settle", "id": 5, "usd": 0.00020830000000000002, "tag": "probe-old", "status": 200, "tries": 1, "stop": "end_turn", "in": 43, "write": 1288, "read": 0, "out": 86}
+{"at": 1798015688.1, "kind": "settle", "id": 6, "usd": 0.00026985, "tag": "probe-old", "status": 200, "tries": 1, "stop": "end_turn", "in": 131, "write": 1350, "read": 0, "out": 176}
+{"at": 1798015688.1, "kind": "settle", "id": 3, "usd": 0.00022219999999999998, "tag": "probe-new", "status": 200, "tries": 1, "stop": "end_turn", "in": 972, "write": 0, "read": 0, "out": 250}
+{"at": 1798015688.1, "kind": "reserve", "id": 11, "usd": 0.004481075}
+{"at": 1798015688.1, "kind": "reserve", "id": 12, "usd": 0.0045704}
+{"at": 1798015688.1, "kind": "reserve", "id": 13, "usd": 0.004558325}
+{"at": 1798015688.1, "kind": "reserve", "id": 14, "usd": 0.004573925}
+{"at": 1798015688.1, "kind": "reserve", "id": 15, "usd": 0.004531175}
+{"at": 1798015688.1, "kind": "reserve", "id": 16, "usd": 0.0045711499999999995}
+{"at": 1798015688.2, "kind": "settle", "id": 10, "usd": 0.00027315, "tag": "probe-old", "status": 200, "tries": 1, "stop": "end_turn", "in": 139, "write": 1350, "read": 0, "out": 181}
+{"at": 1798015688.2, "kind": "reserve", "id": 17, "usd": 0.0045254}
+{"at": 1798015688.3, "kind": "settle", "id": 7, "usd": 0.00027735000000000005, "tag": "probe-old", "status": 200, "tries": 1, "stop": "end_turn", "in": 156, "write": 1350, "read": 0, "out": 186}
+{"at": 1798015688.3, "kind": "reserve", "id": 18, "usd": 0.004547825}
+{"at": 1798015688.4, "kind": "settle", "id": 8, "usd": 0.00026264999999999996, "tag": "probe-old", "status": 200, "tries": 1, "stop": "end_turn", "in": 124, "write": 1350, "read": 0, "out": 163}
+{"at": 1798015688.4, "kind": "settle", "id": 9, "usd": 0.00029475, "tag": "probe-old", "status": 200, "tries": 1, "stop": "end_turn", "in": 165, "write": 1350, "read": 0, "out": 219}
+{"at": 1798015688.4, "kind": "reserve", "id": 19, "usd": 0.004280375}
+{"at": 1798015688.8, "kind": "settle", "id": 17, "usd": 0.0002564, "tag": "probe-new", "status": 200, "tries": 1, "stop": "end_turn", "in": 134, "write": 1824, "read": 0, "out": 30}
+{"at": 1798015688.9, "kind": "settle", "id": 11, "usd": 0.000240425, "tag": "probe-new", "status": 200, "tries": 1, "stop": "end_turn", "in": 43, "write": 1681, "read": 0, "out": 52}
+{"at": 1798015688.9, "kind": "settle", "id": 13, "usd": 0.00031039999999999996, "tag": "probe-new", "status": 200, "tries": 1, "stop": "end_turn", "in": 304, "write": 1824, "read": 0, "out": 104}
+{"at": 1798015688.9, "kind": "settle", "id": 15, "usd": 0.0002624, "tag": "probe-new", "status": 200, "tries": 1, "stop": "end_turn", "in": 159, "write": 1824, "read": 0, "out": 37}
+{"at": 1798015689.2, "kind": "settle", "id": 18, "usd": 0.00028419999999999997, "tag": "probe-new", "status": 200, "tries": 1, "stop": "end_turn", "in": 247, "write": 1824, "read": 0, "out": 63}
+{"at": 1798015689.6, "kind": "settle", "id": 14, "usd": 0.00039339999999999997, "tag": "probe-new", "status": 200, "tries": 1, "stop": "end_turn", "in": 404, "write": 1824, "read": 0, "out": 250}
+{"at": 1798015689.7, "kind": "settle", "id": 12, "usd": 0.00041089999999999996, "tag": "probe-new", "status": 200, "tries": 1, "stop": "end_turn", "in": 359, "write": 1824, "read": 0, "out": 294}
+{"at": 1798015689.8, "kind": "settle", "id": 16, "usd": 0.0004014, "tag": "probe-new", "status": 200, "tries": 1, "stop": "end_turn", "in": 394, "write": 1824, "read": 0, "out": 268}
+{"at": 1798015689.8, "kind": "reserve", "id": 20, "usd": 0.004283675}
+{"at": 1798015690.7, "kind": "settle", "id": 19, "usd": 0.0002875, "tag": "probe-old", "status": 200, "tries": 1, "stop": "end_turn", "in": 795, "write": 0, "read": 0, "out": 416}
+{"at": 1798015690.7, "kind": "reserve", "id": 21, "usd": 0.004211825}
+{"at": 1798015691.3, "kind": "settle", "id": 1, "usd": 0.0006122, "tag": "probe-old", "status": 200, "tries": 1, "stop": "end_turn", "in": 972, "write": 0, "read": 0, "out": 1030}
+{"at": 1798015691.3, "kind": "reserve", "id": 22, "usd": 0.004417025}
+{"at": 1798015691.3, "kind": "reserve", "id": 23, "usd": 0.004427075}
+{"at": 1798015691.3, "kind": "reserve", "id": 24, "usd": 0.004387925}
+{"at": 1798015691.3, "kind": "reserve", "id": 25, "usd": 0.00441845}
+{"at": 1798015691.3, "kind": "reserve", "id": 26, "usd": 0.004406149999999999}
+{"at": 1798015691.3, "kind": "reserve", "id": 27, "usd": 0.0044135}
+{"at": 1798015692.1, "kind": "settle", "id": 24, "usd": 0.00021417500000000002, "tag": "probe-old", "status": 200, "tries": 1, "stop": "end_turn", "in": 43, "write": 1251, "read": 0, "out": 107}
+{"at": 1798015692.3, "kind": "settle", "id": 26, "usd": 0.000233625, "tag": "probe-old", "status": 200, "tries": 1, "stop": "end_turn", "in": 85, "write": 1313, "read": 0, "out": 122}
+{"at": 1798015692.7, "kind": "settle", "id": 27, "usd": 0.000286125, "tag": "probe-old", "status": 200, "tries": 1, "stop": "end_turn", "in": 125, "write": 1313, "read": 0, "out": 219}
+{"at": 1798015693.0, "kind": "settle", "id": 22, "usd": 0.00029772500000000004, "tag": "probe-old", "status": 200, "tries": 1, "stop": "end_turn", "in": 141, "write": 1313, "read": 0, "out": 239}
+{"at": 1798015693.1, "kind": "settle", "id": 25, "usd": 0.000317625, "tag": "probe-old", "status": 200, "tries": 1, "stop": "end_turn", "in": 160, "write": 1313, "read": 0, "out": 275}
+{"at": 1798015693.1, "kind": "reserve", "id": 28, "usd": 0.00443525}
+{"at": 1798015693.3, "kind": "settle", "id": 4, "usd": 0.0007732, "tag": "probe-new", "status": 200, "tries": 1, "stop": "end_turn", "in": 972, "write": 0, "read": 0, "out": 1352}
+{"at": 1798015693.3, "kind": "reserve", "id": 29, "usd": 0.0044661499999999995}
+{"at": 1798015693.3, "kind": "reserve", "id": 30, "usd": 0.004555475000000001}
+{"at": 1798015693.4, "kind": "reserve", "id": 31, "usd": 0.00451625}
+{"at": 1798015693.4, "kind": "reserve", "id": 32, "usd": 0.0045562250000000006}
+{"at": 1798015693.4, "kind": "reserve", "id": 33, "usd": 0.004532899999999999}
+{"at": 1798015693.4, "kind": "reserve", "id": 34, "usd": 0.004559}
+{"at": 1798015693.4, "kind": "reserve", "id": 35, "usd": 0.0045433999999999995}
+{"at": 1798015693.4, "kind": "reserve", "id": 36, "usd": 0.004510475000000001}
+{"at": 1798015693.5, "kind": "settle", "id": 23, "usd": 0.00037252499999999996, "tag": "probe-old", "status": 200, "tries": 1, "stop": "end_turn", "in": 204, "write": 1313, "read": 0, "out": 376}
+{"at": 1798015693.5, "kind": "reserve", "id": 37, "usd": 0.0043983500000000005}
+{"at": 1798015693.6, "kind": "settle", "id": 21, "usd": 0.0003016, "tag": "probe-old", "status": 200, "tries": 1, "stop": "end_turn", "in": 431, "write": 0, "read": 0, "out": 517}
+{"at": 1798015693.8, "kind": "settle", "id": 20, "usd": 0.0004353, "tag": "probe-new", "status": 200, "tries": 1, "stop": "end_turn", "in": 803, "write": 0, "read": 0, "out": 710}
+{"at": 1798015693.8, "kind": "reserve", "id": 38, "usd": 0.0043388}
+{"at": 1798015693.8, "kind": "reserve", "id": 39, "usd": 0.004348775}
+{"at": 1798015693.8, "kind": "settle", "id": 36, "usd": 0.0002499, "tag": "probe-new", "status": 200, "tries": 1, "stop": "end_turn", "in": 134, "write": 1752, "read": 0, "out": 35}
+{"at": 1798015693.8, "kind": "reserve", "id": 40, "usd": 0.004348925}
+{"at": 1798015694.0, "kind": "settle", "id": 29, "usd": 0.000232425, "tag": "probe-new", "status": 200, "tries": 1, "stop": "end_turn", "in": 43, "write": 1609, "read": 0, "out": 54}
+{"at": 1798015694.0, "kind": "reserve", "id": 41, "usd": 0.004340375}
+{"at": 1798015694.1, "kind": "settle", "id": 31, "usd": 0.00025689999999999996, "tag": "probe-new", "status": 200, "tries": 1, "stop": "end_turn", "in": 159, "write": 1752, "read": 0, "out": 44}
+{"at": 1798015694.1, "kind": "reserve", "id": 42, "usd": 0.0043391}
+{"at": 1798015694.1, "kind": "settle", "id": 35, "usd": 0.0002959, "tag": "probe-new", "status": 200, "tries": 1, "stop": "end_turn", "in": 304, "write": 1752, "read": 0, "out": 93}
+{"at": 1798015694.1, "kind": "reserve", "id": 43, "usd": 0.004336850000000001}
+{"at": 1798015694.2, "kind": "settle", "id": 37, "usd": 0.000203225, "tag": "probe-old", "status": 200, "tries": 1, "stop": "end_turn", "in": 41, "write": 1325, "read": 0, "out": 67}
+{"at": 1798015694.2, "kind": "reserve", "id": 44, "usd": 0.004348925}
+{"at": 1798015694.4, "kind": "settle", "id": 33, "usd": 0.0002937, "tag": "probe-new", "status": 200, "tries": 1, "stop": "end_turn", "in": 247, "write": 1752, "read": 0, "out": 100}
+{"at": 1798015694.4, "kind": "reserve", "id": 45, "usd": 0.00434075}
+{"at": 1798015694.4, "kind": "settle", "id": 28, "usd": 0.0001449, "tag": "probe-old", "status": 200, "tries": 1, "stop": "end_turn", "in": 313, "write": 0, "read": 1260, "out": 202}
+{"at": 1798015694.4, "kind": "reserve", "id": 46, "usd": 0.00433925}
+{"at": 1798015695.0, "kind": "settle", "id": 41, "usd": 0.00020380000000000002, "tag": "probe-new", "status": 200, "tries": 1, "stop": "end_turn", "in": 203, "write": 884, "read": 0, "out": 146}
+{"at": 1798015695.0, "kind": "reserve", "id": 47, "usd": 0.0043376000000000005}
+{"at": 1798015695.1, "kind": "settle", "id": 34, "usd": 0.00042689999999999997, "tag": "probe-new", "status": 200, "tries": 1, "stop": "end_turn", "in": 404, "write": 1752, "read": 0, "out": 335}
+{"at": 1798015695.1, "kind": "reserve", "id": 48, "usd": 0.004339175}
+{"at": 1798015695.3, "kind": "settle", "id": 32, "usd": 0.0004409, "tag": "probe-new", "status": 200, "tries": 1, "stop": "end_turn", "in": 394, "write": 1752, "read": 0, "out": 365}
+{"at": 1798015695.3, "kind": "reserve", "id": 49, "usd": 0.004347875}
+{"at": 1798015695.4, "kind": "settle", "id": 38, "usd": 0.0002262, "tag": "probe-new", "status": 200, "tries": 1, "stop": "end_turn", "in": 202, "write": 884, "read": 0, "out": 191}
+{"at": 1798015695.4, "kind": "reserve", "id": 50, "usd": 0.00443555}
+{"at": 1798015695.5, "kind": "settle", "id": 30, "usd": 0.0004719, "tag": "probe-new", "status": 200, "tries": 1, "stop": "end_turn", "in": 359, "write": 1752, "read": 0, "out": 434}
+{"at": 1798015695.5, "kind": "reserve", "id": 51, "usd": 0.00443465}
+{"at": 1798015695.5, "kind": "settle", "id": 45, "usd": 0.00013554, "tag": "probe-new", "status": 200, "tries": 1, "stop": "end_turn", "in": 197, "write": 0, "read": 884, "out": 214}
+{"at": 1798015695.5, "kind": "reserve", "id": 52, "usd": 0.0044326999999999995}
+{"at": 1798015695.6, "kind": "settle", "id": 47, "usd": 3.344e-05, "tag": "probe-new", "status": 200, "tries": 1, "stop": "end_turn", "in": 196, "write": 0, "read": 884, "out": 10}
+{"at": 1798015695.6, "kind": "reserve", "id": 53, "usd": 0.004494649999999999}
+{"at": 1798015695.7, "kind": "settle", "id": 48, "usd": 3.4040000000000006e-05, "tag": "probe-new", "status": 200, "tries": 1, "stop": "end_turn", "in": 202, "write": 0, "read": 884, "out": 10}
+{"at": 1798015695.7, "kind": "reserve", "id": 54, "usd": 0.0045159499999999995}
+{"at": 1798015695.7, "kind": "settle", "id": 39, "usd": 0.00029110000000000003, "tag": "probe-new", "status": 200, "tries": 1, "stop": "end_turn", "in": 211, "write": 884, "read": 0, "out": 319}
+{"at": 1798015695.8, "kind": "settle", "id": 42, "usd": 0.0002661, "tag": "probe-new", "status": 200, "tries": 1, "stop": "end_turn", "in": 196, "write": 884, "read": 0, "out": 272}
+{"at": 1798015695.9, "kind": "settle", "id": 40, "usd": 0.0003339, "tag": "probe-new", "status": 200, "tries": 1, "stop": "end_turn", "in": 204, "write": 884, "read": 0, "out": 406}
+{"at": 1798015695.9, "kind": "settle", "id": 43, "usd": 0.00016624, "tag": "probe-new", "status": 200, "tries": 1, "stop": "end_turn", "in": 184, "write": 0, "read": 884, "out": 278}
+{"at": 1798015696.3, "kind": "settle", "id": 46, "usd": 0.00016884000000000002, "tag": "probe-new", "status": 200, "tries": 1, "stop": "end_turn", "in": 180, "write": 0, "read": 884, "out": 284}
+{"at": 1798015696.4, "kind": "settle", "id": 53, "usd": 0.00026355000000000004, "tag": "probe-new", "status": 200, "tries": 1, "stop": "end_turn", "in": 53, "write": 1766, "read": 0, "out": 75}
+{"at": 1798015696.8, "kind": "settle", "id": 54, "usd": 0.000291325, "tag": "probe-new", "status": 200, "tries": 1, "stop": "end_turn", "in": 52, "write": 1861, "read": 0, "out": 107}
+{"at": 1798015696.8, "kind": "settle", "id": 49, "usd": 0.00016324000000000002, "tag": "probe-new", "status": 200, "tries": 1, "stop": "end_turn", "in": 234, "write": 0, "read": 884, "out": 262}
+{"at": 1798015696.9, "kind": "settle", "id": 51, "usd": 0.0001492, "tag": "probe-new", "status": 200, "tries": 1, "stop": "end_turn", "in": 311, "write": 0, "read": 1260, "out": 211}
+{"at": 1798015697.0, "kind": "settle", "id": 50, "usd": 0.0001853, "tag": "probe-old", "status": 200, "tries": 1, "stop": "end_turn", "in": 317, "write": 0, "read": 1260, "out": 282}
+{"at": 1798015697.0, "kind": "reserve", "id": 55, "usd": 0.004273775}
+{"at": 1798015697.7, "kind": "settle", "id": 44, "usd": 0.00032774000000000003, "tag": "probe-new", "status": 200, "tries": 1, "stop": "end_turn", "in": 249, "write": 0, "read": 884, "out": 588}
+{"at": 1798015697.7, "kind": "reserve", "id": 56, "usd": 0.004538225000000001}
+{"at": 1798015697.7, "kind": "reserve", "id": 57, "usd": 0.004548125}
+{"at": 1798015697.7, "kind": "reserve", "id": 58, "usd": 0.004561325}
+{"at": 1798015698.5, "kind": "settle", "id": 55, "usd": 0.00018690000000000002, "tag": "probe-old", "status": 200, "tries": 1, "stop": "end_turn", "in": 749, "write": 0, "read": 0, "out": 224}
+{"at": 1798015698.5, "kind": "reserve", "id": 59, "usd": 0.004203350000000001}
+{"at": 1798015698.9, "kind": "settle", "id": 52, "usd": 0.00035810000000000003, "tag": "probe-new", "status": 200, "tries": 1, "stop": "end_turn", "in": 270, "write": 0, "read": 1260, "out": 637}
+{"at": 1798015698.9, "kind": "reserve", "id": 60, "usd": 0.004270175}
+{"at": 1798015700.3, "kind": "settle", "id": 56, "usd": 0.00038164, "tag": "probe-new", "status": 200, "tries": 1, "stop": "end_turn", "in": 1133, "write": 0, "read": 884, "out": 519}
+{"at": 1798015700.9, "kind": "settle", "id": 57, "usd": 0.00043784000000000005, "tag": "probe-new", "status": 200, "tries": 1, "stop": "end_turn", "in": 1165, "write": 0, "read": 884, "out": 625}
+{"at": 1798015701.2, "kind": "settle", "id": 59, "usd": 0.0002863, "tag": "probe-old", "status": 200, "tries": 1, "stop": "end_turn", "in": 393, "write": 0, "read": 0, "out": 494}
+{"at": 1798015702.3, "kind": "settle", "id": 60, "usd": 0.0003698, "tag": "probe-new", "status": 200, "tries": 1, "stop": "end_turn", "in": 733, "write": 0, "read": 0, "out": 593}
+{"at": 1798015702.4, "kind": "reserve", "id": 61, "usd": 0.004348925}
+{"at": 1798015702.4, "kind": "reserve", "id": 62, "usd": 0.004348775}
+{"at": 1798015702.4, "kind": "reserve", "id": 63, "usd": 0.0043388}
+{"at": 1798015702.4, "kind": "reserve", "id": 64, "usd": 0.004348925}
+{"at": 1798015702.4, "kind": "reserve", "id": 65, "usd": 0.004347875}
+{"at": 1798015702.4, "kind": "reserve", "id": 66, "usd": 0.00434075}
+{"at": 1798015702.4, "kind": "reserve", "id": 67, "usd": 0.004339175}
+{"at": 1798015702.4, "kind": "reserve", "id": 68, "usd": 0.004336850000000001}
+{"at": 1798015702.4, "kind": "reserve", "id": 69, "usd": 0.0043391}
+{"at": 1798015702.4, "kind": "reserve", "id": 70, "usd": 0.00433925}
+{"at": 1798015702.4, "kind": "reserve", "id": 71, "usd": 0.004340375}
+{"at": 1798015702.7, "kind": "settle", "id": 58, "usd": 0.00071704, "tag": "probe-new", "status": 200, "tries": 1, "stop": "end_turn", "in": 1172, "write": 0, "read": 884, "out": 1182}
+{"at": 1798015702.7, "kind": "reserve", "id": 72, "usd": 0.0043376000000000005}
+{"at": 1798015702.9, "kind": "settle", "id": 67, "usd": 3.4040000000000006e-05, "tag": "probe-new", "status": 200, "tries": 1, "stop": "end_turn", "in": 202, "write": 0, "read": 884, "out": 10}
+{"at": 1798015703.0, "kind": "reserve", "id": 73, "usd": 0.0042155}
+{"at": 1798015703.5, "kind": "settle", "id": 71, "usd": 0.00010614, "tag": "probe-new", "status": 200, "tries": 1, "stop": "end_turn", "in": 203, "write": 0, "read": 884, "out": 154}
+{"at": 1798015703.6, "kind": "settle", "id": 63, "usd": 0.00013004, "tag": "probe-new", "status": 200, "tries": 1, "stop": "end_turn", "in": 202, "write": 0, "read": 884, "out": 202}
+{"at": 1798015703.6, "kind": "settle", "id": 72, "usd": 7.044e-05, "tag": "probe-new", "status": 200, "tries": 1, "stop": "end_turn", "in": 196, "write": 0, "read": 884, "out": 84}
+{"at": 1798015703.6, "kind": "settle", "id": 69, "usd": 0.00010444, "tag": "probe-new", "status": 200, "tries": 1, "stop": "end_turn", "in": 196, "write": 0, "read": 884, "out": 152}
+{"at": 1798015703.7, "kind": "settle", "id": 65, "usd": 0.00016174, "tag": "probe-new", "status": 200, "tries": 1, "stop": "end_turn", "in": 234, "write": 0, "read": 884, "out": 259}
+{"at": 1798015703.7, "kind": "settle", "id": 66, "usd": 0.00012904, "tag": "probe-new", "status": 200, "tries": 1, "stop": "end_turn", "in": 197, "write": 0, "read": 884, "out": 201}
+{"at": 1798015703.9, "kind": "settle", "id": 62, "usd": 0.00018044, "tag": "probe-new", "status": 200, "tries": 1, "stop": "end_turn", "in": 211, "write": 0, "read": 884, "out": 301}
+{"at": 1798015704.0, "kind": "settle", "id": 61, "usd": 0.00018024000000000002, "tag": "probe-new", "status": 200, "tries": 1, "stop": "end_turn", "in": 204, "write": 0, "read": 884, "out": 302}
+{"at": 1798015704.3, "kind": "settle", "id": 70, "usd": 0.00019884000000000001, "tag": "probe-new", "status": 200, "tries": 1, "stop": "end_turn", "in": 180, "write": 0, "read": 884, "out": 344}
+{"at": 1798015704.6, "kind": "settle", "id": 68, "usd": 0.00021474000000000002, "tag": "probe-new", "status": 200, "tries": 1, "stop": "end_turn", "in": 184, "write": 0, "read": 884, "out": 375}
+{"at": 1798015705.9, "kind": "settle", "id": 64, "usd": 0.00037624, "tag": "probe-new", "status": 200, "tries": 1, "stop": "end_turn", "in": 249, "write": 0, "read": 884, "out": 685}
+{"at": 1798015705.9, "kind": "reserve", "id": 74, "usd": 0.004548875}
+{"at": 1798015705.9, "kind": "reserve", "id": 75, "usd": 0.0045658999999999995}
+{"at": 1798015705.9, "kind": "reserve", "id": 76, "usd": 0.0045353}
+{"at": 1798015707.3, "kind": "settle", "id": 73, "usd": 0.0004209, "tag": "probe-new", "status": 200, "tries": 1, "stop": "end_turn", "in": 449, "write": 0, "read": 0, "out": 752}
+{"at": 1798015708.3, "kind": "settle", "id": 76, "usd": 0.00038244, "tag": "probe-new", "status": 200, "tries": 1, "stop": "end_turn", "in": 1156, "write": 0, "read": 884, "out": 516}
+{"at": 1798015708.9, "kind": "settle", "id": 74, "usd": 0.00042624, "tag": "probe-new", "status": 200, "tries": 1, "stop": "end_turn", "in": 1204, "write": 0, "read": 884, "out": 594}
+{"at": 1798015710.7, "kind": "settle", "id": 75, "usd": 0.00064534, "tag": "probe-new", "status": 200, "tries": 1, "stop": "end_turn", "in": 1270, "write": 0, "read": 884, "out": 1019}
+{"at": 1798015710.7, "kind": "reserve", "id": 77, "usd": 0.0042005}
+{"at": 1798015712.7, "kind": "settle", "id": 77, "usd": 0.0001971, "tag": "probe-new", "status": 200, "tries": 1, "stop": "end_turn", "in": 376, "write": 0, "read": 0, "out": 319}
+{"at": 1798015717.2, "kind": "reserve", "id": 78, "usd": 0.0043142}
+{"at": 1798015717.3, "kind": "reserve", "id": 79, "usd": 0.0043142}
+{"at": 1798015717.6, "kind": "reserve", "id": 80, "usd": 0.004220675}
+{"at": 1798015718.4, "kind": "reserve", "id": 81, "usd": 0.004220675}
+{"at": 1798015718.7, "kind": "reserve", "id": 82, "usd": 0.0043142}
+{"at": 1798015718.8, "kind": "reserve", "id": 83, "usd": 0.0043142}
+{"at": 1798015719.2, "kind": "settle", "id": 78, "usd": 0.00022319999999999998, "tag": "v10.5.5-1", "status": 200, "tries": 1, "stop": "end_turn", "in": 972, "write": 0, "read": 0, "out": 252}
+{"at": 1798015719.2, "kind": "reserve", "id": 84, "usd": 0.004400225000000001}
+{"at": 1798015719.2, "kind": "reserve", "id": 85, "usd": 0.004421075}
+{"at": 1798015719.2, "kind": "reserve", "id": 86, "usd": 0.0044318000000000005}
+{"at": 1798015719.2, "kind": "reserve", "id": 87, "usd": 0.004427525}
+{"at": 1798015719.2, "kind": "reserve", "id": 88, "usd": 0.004428125}
+{"at": 1798015719.2, "kind": "reserve", "id": 89, "usd": 0.004435175}
+{"at": 1798015719.8, "kind": "settle", "id": 84, "usd": 0.00019405, "tag": "v10.5.5-1", "status": 200, "tries": 1, "stop": "end_turn", "in": 43, "write": 1310, "read": 0, "out": 52}
+{"at": 1798015719.9, "kind": "settle", "id": 80, "usd": 0.0001749, "tag": "v10.5.5-1", "status": 200, "tries": 1, "stop": "end_turn", "in": 574, "write": 0, "read": 0, "out": 235}
+{"at": 1798015720.0, "kind": "settle", "id": 81, "usd": 0.0001374, "tag": "new-aa31d0f6-1", "status": 200, "tries": 1, "stop": "end_turn", "in": 574, "write": 0, "read": 0, "out": 160}
+{"at": 1798015720.2, "kind": "settle", "id": 85, "usd": 0.0002466, "tag": "v10.5.5-1", "status": 200, "tries": 1, "stop": "end_turn", "in": 106, "write": 1372, "read": 0, "out": 129}
+{"at": 1798015720.3, "kind": "reserve", "id": 90, "usd": 0.0042028249999999994}
+{"at": 1798015720.3, "kind": "settle", "id": 88, "usd": 0.0002877, "tag": "v10.5.5-1", "status": 200, "tries": 1, "stop": "end_turn", "in": 142, "write": 1372, "read": 0, "out": 204}
+{"at": 1798015720.4, "kind": "settle", "id": 89, "usd": 0.0002938, "tag": "v10.5.5-1", "status": 200, "tries": 1, "stop": "end_turn", "in": 178, "write": 1372, "read": 0, "out": 209}
+{"at": 1798015720.5, "kind": "settle", "id": 87, "usd": 0.0002692, "tag": "v10.5.5-1", "status": 200, "tries": 1, "stop": "end_turn", "in": 137, "write": 1372, "read": 0, "out": 168}
+{"at": 1798015720.5, "kind": "reserve", "id": 91, "usd": 0.0042028249999999994}
+{"at": 1798015720.6, "kind": "settle", "id": 86, "usd": 0.00029769999999999997, "tag": "v10.5.5-1", "status": 200, "tries": 1, "stop": "end_turn", "in": 152, "write": 1372, "read": 0, "out": 222}
+{"at": 1798015720.7, "kind": "reserve", "id": 92, "usd": 0.0042854}
+{"at": 1798015720.8, "kind": "settle", "id": 82, "usd": 0.0002362, "tag": "new-aa31d0f6-1", "status": 200, "tries": 1, "stop": "end_turn", "in": 972, "write": 0, "read": 0, "out": 278}
+{"at": 1798015720.8, "kind": "reserve", "id": 93, "usd": 0.004565075}
+{"at": 1798015720.9, "kind": "reserve", "id": 94, "usd": 0.004487825}
+{"at": 1798015720.9, "kind": "reserve", "id": 95, "usd": 0.0045771499999999994}
+{"at": 1798015720.9, "kind": "reserve", "id": 96, "usd": 0.004554575}
+{"at": 1798015720.9, "kind": "reserve", "id": 97, "usd": 0.004580675}
+{"at": 1798015720.9, "kind": "reserve", "id": 98, "usd": 0.004537925}
+{"at": 1798015720.9, "kind": "reserve", "id": 99, "usd": 0.0045321499999999995}
+{"at": 1798015721.5, "kind": "settle", "id": 98, "usd": 0.00026589999999999996, "tag": "new-aa31d0f6-1", "status": 200, "tries": 1, "stop": "end_turn", "in": 159, "write": 1852, "read": 0, "out": 37}
+{"at": 1798015721.5, "kind": "reserve", "id": 100, "usd": 0.004577899999999999}
+{"at": 1798015721.5, "kind": "settle", "id": 94, "usd": 0.000243925, "tag": "new-aa31d0f6-1", "status": 200, "tries": 1, "stop": "end_turn", "in": 43, "write": 1709, "read": 0, "out": 52}
+{"at": 1798015721.6, "kind": "settle", "id": 96, "usd": 0.0002882, "tag": "new-aa31d0f6-1", "status": 200, "tries": 1, "stop": "end_turn", "in": 247, "write": 1852, "read": 0, "out": 64}
+{"at": 1798015721.7, "kind": "settle", "id": 93, "usd": 0.0003069, "tag": "new-aa31d0f6-1", "status": 200, "tries": 1, "stop": "end_turn", "in": 304, "write": 1852, "read": 0, "out": 90}
+{"at": 1798015721.7, "kind": "settle", "id": 99, "usd": 0.0002599, "tag": "new-aa31d0f6-1", "status": 200, "tries": 1, "stop": "end_turn", "in": 134, "write": 1852, "read": 0, "out": 30}
+{"at": 1798015722.3, "kind": "settle", "id": 97, "usd": 0.00039939999999999995, "tag": "new-aa31d0f6-1", "status": 200, "tries": 1, "stop": "end_turn", "in": 404, "write": 1852, "read": 0, "out": 255}
+{"at": 1798015722.5, "kind": "settle", "id": 95, "usd": 0.00041589999999999997, "tag": "new-aa31d0f6-1", "status": 200, "tries": 1, "stop": "end_turn", "in": 359, "write": 1852, "read": 0, "out": 297}
+{"at": 1798015722.9, "kind": "settle", "id": 92, "usd": 0.00025269999999999996, "tag": "v10.5.5-1", "status": 200, "tries": 1, "stop": "end_turn", "in": 822, "write": 0, "read": 0, "out": 341}
+{"at": 1798015722.9, "kind": "reserve", "id": 101, "usd": 0.0042159499999999996}
+{"at": 1798015723.1, "kind": "settle", "id": 100, "usd": 0.00018992000000000002, "tag": "new-aa31d0f6-1", "status": 200, "tries": 1, "stop": "end_turn", "in": 394, "write": 0, "read": 1852, "out": 264}
+{"at": 1798015723.1, "kind": "reserve", "id": 102, "usd": 0.004289075}
+{"at": 1798015724.1, "kind": "settle", "id": 79, "usd": 0.0006757, "tag": "v10.5.5-1", "status": 200, "tries": 1, "stop": "end_turn", "in": 972, "write": 0, "read": 0, "out": 1157}
+{"at": 1798015724.1, "kind": "reserve", "id": 103, "usd": 0.0044189}
+{"at": 1798015724.1, "kind": "reserve", "id": 104, "usd": 0.004382225}
+{"at": 1798015724.1, "kind": "reserve", "id": 105, "usd": 0.00441005}
+{"at": 1798015724.1, "kind": "reserve", "id": 106, "usd": 0.00440645}
+{"at": 1798015724.1, "kind": "reserve", "id": 107, "usd": 0.0044027}
+{"at": 1798015724.1, "kind": "reserve", "id": 108, "usd": 0.0044156}
+{"at": 1798015724.8, "kind": "settle", "id": 104, "usd": 0.00018505, "tag": "v10.5.5-1", "status": 200, "tries": 1, "stop": "end_turn", "in": 43, "write": 1230, "read": 0, "out": 54}
+{"at": 1798015725.3, "kind": "settle", "id": 106, "usd": 0.00026230000000000003, "tag": "v10.5.5-1", "status": 200, "tries": 1, "stop": "end_turn", "in": 113, "write": 1292, "read": 0, "out": 179}
+{"at": 1798015725.4, "kind": "settle", "id": 107, "usd": 0.0002557, "tag": "v10.5.5-1", "status": 200, "tries": 1, "stop": "end_turn", "in": 97, "write": 1292, "read": 0, "out": 169}
+{"at": 1798015725.7, "kind": "settle", "id": 105, "usd": 0.0002968, "tag": "v10.5.5-1", "status": 200, "tries": 1, "stop": "end_turn", "in": 138, "write": 1292, "read": 0, "out": 243}
+{"at": 1798015726.0, "kind": "settle", "id": 102, "usd": 0.00038710000000000003, "tag": "new-aa31d0f6-1", "status": 200, "tries": 1, "stop": "end_turn", "in": 826, "write": 0, "read": 0, "out": 609}
+{"at": 1798015726.1, "kind": "reserve", "id": 109, "usd": 0.004348925}
+{"at": 1798015726.1, "kind": "settle", "id": 108, "usd": 0.0003393, "tag": "v10.5.5-1", "status": 200, "tries": 1, "stop": "end_turn", "in": 168, "write": 1292, "read": 0, "out": 322}
+{"at": 1798015726.1, "kind": "reserve", "id": 110, "usd": 0.004348775}
+{"at": 1798015726.1, "kind": "reserve", "id": 111, "usd": 0.0043388}
+{"at": 1798015726.1, "kind": "reserve", "id": 112, "usd": 0.004348925}
+{"at": 1798015726.1, "kind": "reserve", "id": 113, "usd": 0.004336850000000001}
+{"at": 1798015726.1, "kind": "reserve", "id": 114, "usd": 0.00433925}
+{"at": 1798015726.1, "kind": "reserve", "id": 115, "usd": 0.004347875}
+{"at": 1798015726.3, "kind": "settle", "id": 83, "usd": 0.0007417000000000001, "tag": "new-aa31d0f6-1", "status": 200, "tries": 1, "stop": "end_turn", "in": 972, "write": 0, "read": 0, "out": 1289}
+{"at": 1798015726.3, "kind": "reserve", "id": 116, "usd": 0.00434075}
+{"at": 1798015726.3, "kind": "settle", "id": 103, "usd": 0.00035739999999999996, "tag": "v10.5.5-1", "status": 200, "tries": 1, "stop": "end_turn", "in": 199, "write": 1292, "read": 0, "out": 352}
+{"at": 1798015726.3, "kind": "reserve", "id": 117, "usd": 0.004340375}
+{"at": 1798015726.4, "kind": "settle", "id": 101, "usd": 0.00038960000000000004, "tag": "v10.5.5-1", "status": 200, "tries": 1, "stop": "end_turn", "in": 451, "write": 0, "read": 0, "out": 689}
+{"at": 1798015726.4, "kind": "reserve", "id": 118, "usd": 0.004339175}
+{"at": 1798015726.9, "kind": "settle", "id": 90, "usd": 0.0006499, "tag": "v10.5.5-1", "status": 200, "tries": 1, "stop": "end_turn", "in": 424, "write": 0, "read": 0, "out": 1215}
+{"at": 1798015726.9, "kind": "reserve", "id": 119, "usd": 0.0043391}
+{"at": 1798015727.1, "kind": "settle", "id": 118, "usd": 5.804000000000001e-05, "tag": "new-aa31d0f6-1", "status": 200, "tries": 1, "stop": "end_turn", "in": 202, "write": 0, "read": 884, "out": 58}
+{"at": 1798015727.1, "kind": "reserve", "id": 120, "usd": 0.0043376000000000005}
+{"at": 1798015727.5, "kind": "settle", "id": 112, "usd": 0.00011874, "tag": "new-aa31d0f6-1", "status": 200, "tries": 1, "stop": "end_turn", "in": 249, "write": 0, "read": 884, "out": 170}
+{"at": 1798015727.5, "kind": "reserve", "id": 121, "usd": 0.00446855}
+{"at": 1798015727.5, "kind": "settle", "id": 116, "usd": 0.00013304, "tag": "new-aa31d0f6-1", "status": 200, "tries": 1, "stop": "end_turn", "in": 197, "write": 0, "read": 884, "out": 209}
+{"at": 1798015727.5, "kind": "reserve", "id": 122, "usd": 0.0045458}
+{"at": 1798015727.5, "kind": "settle", "id": 115, "usd": 0.00015724, "tag": "new-aa31d0f6-1", "status": 200, "tries": 1, "stop": "end_turn", "in": 234, "write": 0, "read": 884, "out": 250}
+{"at": 1798015727.5, "kind": "reserve", "id": 123, "usd": 0.004557875}
+{"at": 1798015727.6, "kind": "settle", "id": 111, "usd": 0.00012704, "tag": "new-aa31d0f6-1", "status": 200, "tries": 1, "stop": "end_turn", "in": 202, "write": 0, "read": 884, "out": 196}
+{"at": 1798015727.6, "kind": "reserve", "id": 124, "usd": 0.00451865}
+{"at": 1798015727.7, "kind": "settle", "id": 114, "usd": 0.00015734, "tag": "new-aa31d0f6-1", "status": 200, "tries": 1, "stop": "end_turn", "in": 180, "write": 0, "read": 884, "out": 261}
+{"at": 1798015727.7, "kind": "reserve", "id": 125, "usd": 0.0045353}
+{"at": 1798015727.7, "kind": "settle", "id": 109, "usd": 0.00020524, "tag": "new-aa31d0f6-1", "status": 200, "tries": 1, "stop": "end_turn", "in": 204, "write": 0, "read": 884, "out": 352}
+{"at": 1798015727.7, "kind": "reserve", "id": 126, "usd": 0.004558625}
+{"at": 1798015727.8, "kind": "settle", "id": 117, "usd": 0.00011664, "tag": "new-aa31d0f6-1", "status": 200, "tries": 1, "stop": "end_turn", "in": 203, "write": 0, "read": 884, "out": 175}
+{"at": 1798015727.8, "kind": "reserve", "id": 127, "usd": 0.004512875}
+{"at": 1798015727.8, "kind": "settle", "id": 120, "usd": 3.344e-05, "tag": "new-aa31d0f6-1", "status": 200, "tries": 1, "stop": "end_turn", "in": 196, "write": 0, "read": 884, "out": 10}
+{"at": 1798015727.8, "kind": "reserve", "id": 128, "usd": 0.004561399999999999}
+{"at": 1798015727.9, "kind": "settle", "id": 91, "usd": 0.0007224, "tag": "new-aa31d0f6-1", "status": 200, "tries": 1, "stop": "end_turn", "in": 424, "write": 0, "read": 0, "out": 1360}
+{"at": 1798015727.9, "kind": "reserve", "id": 129, "usd": 0.00443465}
+{"at": 1798015728.1, "kind": "settle", "id": 110, "usd": 0.00020944, "tag": "new-aa31d0f6-1", "status": 200, "tries": 1, "stop": "end_turn", "in": 211, "write": 0, "read": 884, "out": 359}
+{"at": 1798015728.1, "kind": "reserve", "id": 130, "usd": 0.00439265}
+{"at": 1798015728.2, "kind": "settle", "id": 119, "usd": 0.00011444, "tag": "new-aa31d0f6-1", "status": 200, "tries": 1, "stop": "end_turn", "in": 196, "write": 0, "read": 884, "out": 172}
+{"at": 1798015728.2, "kind": "reserve", "id": 131, "usd": 0.00437045}
+{"at": 1798015728.2, "kind": "settle", "id": 113, "usd": 0.00020074, "tag": "new-aa31d0f6-1", "status": 200, "tries": 1, "stop": "end_turn", "in": 184, "write": 0, "read": 884, "out": 347}
+{"at": 1798015728.2, "kind": "reserve", "id": 132, "usd": 0.004509425}
+{"at": 1798015728.2, "kind": "settle", "id": 124, "usd": 0.00025902499999999997, "tag": "new-aa31d0f6-1", "status": 200, "tries": 1, "stop": "end_turn", "in": 159, "write": 1765, "read": 0, "out": 45}
+{"at": 1798015728.2, "kind": "reserve", "id": 133, "usd": 0.0045443}
+{"at": 1798015728.3, "kind": "settle", "id": 121, "usd": 0.00023405000000000002, "tag": "new-aa31d0f6-1", "status": 200, "tries": 1, "stop": "end_turn", "in": 43, "write": 1622, "read": 0, "out": 54}
+{"at": 1798015728.3, "kind": "reserve", "id": 134, "usd": 0.004552475}
+{"at": 1798015728.3, "kind": "settle", "id": 122, "usd": 0.00029902499999999996, "tag": "new-aa31d0f6-1", "status": 200, "tries": 1, "stop": "end_turn", "in": 304, "write": 1765, "read": 0, "out": 96}
+{"at": 1798015728.3, "kind": "reserve", "id": 135, "usd": 0.00456725}
+{"at": 1798015728.4, "kind": "settle", "id": 127, "usd": 0.00025052500000000003, "tag": "new-aa31d0f6-1", "status": 200, "tries": 1, "stop": "end_turn", "in": 134, "write": 1765, "read": 0, "out": 33}
+{"at": 1798015728.8, "kind": "settle", "id": 125, "usd": 0.000295325, "tag": "new-aa31d0f6-1", "status": 200, "tries": 1, "stop": "end_turn", "in": 247, "write": 1765, "read": 0, "out": 100}
+{"at": 1798015728.9, "kind": "settle", "id": 131, "usd": 0.0001837, "tag": "v10.5.5-1", "status": 200, "tries": 1, "stop": "end_turn", "in": 97, "write": 1132, "read": 0, "out": 65}
+{"at": 1798015729.0, "kind": "settle", "id": 130, "usd": 0.0002021, "tag": "v10.5.5-1", "status": 200, "tries": 1, "stop": "end_turn", "in": 41, "write": 1304, "read": 0, "out": 70}
+{"at": 1798015729.3, "kind": "settle", "id": 129, "usd": 0.0001427, "tag": "v10.5.5-1", "status": 200, "tries": 1, "stop": "end_turn", "in": 311, "write": 0, "read": 1260, "out": 198}
+{"at": 1798015729.3, "kind": "reserve", "id": 136, "usd": 0.004268525}
+{"at": 1798015729.4, "kind": "settle", "id": 132, "usd": 0.00028552499999999996, "tag": "new-aa31d0f6-1", "status": 200, "tries": 1, "stop": "end_turn", "in": 229, "write": 1717, "read": 0, "out": 96}
+{"at": 1798015729.5, "kind": "settle", "id": 128, "usd": 0.00042152499999999996, "tag": "new-aa31d0f6-1", "status": 200, "tries": 1, "stop": "end_turn", "in": 404, "write": 1765, "read": 0, "out": 321}
+{"at": 1798015729.5, "kind": "reserve", "id": 137, "usd": 0.0044345}
+{"at": 1798015729.7, "kind": "settle", "id": 126, "usd": 0.00044152499999999996, "tag": "new-aa31d0f6-1", "status": 200, "tries": 1, "stop": "end_turn", "in": 394, "write": 1765, "read": 0, "out": 363}
+{"at": 1798015729.7, "kind": "settle", "id": 123, "usd": 0.00046802499999999995, "tag": "new-aa31d0f6-1", "status": 200, "tries": 1, "stop": "end_turn", "in": 359, "write": 1765, "read": 0, "out": 423}
+{"at": 1798015729.7, "kind": "reserve", "id": 138, "usd": 0.00451835}
+{"at": 1798015729.7, "kind": "reserve", "id": 139, "usd": 0.004432775}
+{"at": 1798015729.8, "kind": "reserve", "id": 140, "usd": 0.00449705}
+{"at": 1798015730.1, "kind": "settle", "id": 133, "usd": 0.00031754, "tag": "new-aa31d0f6-1", "status": 200, "tries": 1, "stop": "end_turn", "in": 1157, "write": 0, "read": 884, "out": 386}
+{"at": 1798015730.2, "kind": "settle", "id": 134, "usd": 0.00032454, "tag": "new-aa31d0f6-1", "status": 200, "tries": 1, "stop": "end_turn", "in": 1182, "write": 0, "read": 884, "out": 395}
+{"at": 1798015730.7, "kind": "settle", "id": 140, "usd": 0.00026267500000000003, "tag": "new-aa31d0f6-1", "status": 200, "tries": 1, "stop": "end_turn", "in": 53, "write": 1779, "read": 0, "out": 70}
+{"at": 1798015730.8, "kind": "reserve", "id": 141, "usd": 0.0044353249999999995}
+{"at": 1798015730.9, "kind": "settle", "id": 138, "usd": 0.00029495, "tag": "new-aa31d0f6-1", "status": 200, "tries": 1, "stop": "end_turn", "in": 52, "write": 1874, "read": 0, "out": 111}
+{"at": 1798015731.1, "kind": "reserve", "id": 142, "usd": 0.00420185}
+{"at": 1798015731.3, "kind": "settle", "id": 137, "usd": 0.00020109999999999998, "tag": "new-aa31d0f6-1", "status": 200, "tries": 1, "stop": "end_turn", "in": 310, "write": 0, "read": 1260, "out": 315}
+{"at": 1798015731.5, "kind": "reserve", "id": 143, "usd": 0.00420185}
+{"at": 1798015731.9, "kind": "settle", "id": 136, "usd": 0.00030930000000000004, "tag": "v10.5.5-1", "status": 200, "tries": 1, "stop": "end_turn", "in": 733, "write": 0, "read": 0, "out": 472}
+{"at": 1798015732.0, "kind": "reserve", "id": 144, "usd": 0.004197574999999999}
+{"at": 1798015732.3, "kind": "settle", "id": 141, "usd": 0.0001547, "tag": "new-aa31d0f6-1", "status": 200, "tries": 1, "stop": "end_turn", "in": 316, "write": 0, "read": 1260, "out": 221}
+{"at": 1798015733.4, "kind": "settle", "id": 139, "usd": 0.00037830000000000003, "tag": "new-aa31d0f6-1", "status": 200, "tries": 1, "stop": "end_turn", "in": 272, "write": 0, "read": 1260, "out": 677}
+{"at": 1798015733.4, "kind": "reserve", "id": 145, "usd": 0.004275350000000001}
+{"at": 1798015733.5, "kind": "settle", "id": 135, "usd": 0.0006914400000000001, "tag": "new-aa31d0f6-1", "status": 200, "tries": 1, "stop": "end_turn", "in": 1196, "write": 0, "read": 884, "out": 1126}
+{"at": 1798015733.5, "kind": "reserve", "id": 146, "usd": 0.004222775}
+{"at": 1798015734.5, "kind": "settle", "id": 145, "usd": 0.0001366, "tag": "new-aa31d0f6-1", "status": 200, "tries": 1, "stop": "end_turn", "in": 761, "write": 0, "read": 0, "out": 121}
+{"at": 1798015734.5, "kind": "reserve", "id": 147, "usd": 0.004348925}
+{"at": 1798015734.5, "kind": "reserve", "id": 148, "usd": 0.004348775}
+{"at": 1798015734.5, "kind": "reserve", "id": 149, "usd": 0.00434075}
+{"at": 1798015734.5, "kind": "reserve", "id": 150, "usd": 0.0043388}
+{"at": 1798015734.5, "kind": "reserve", "id": 151, "usd": 0.004336850000000001}
+{"at": 1798015734.5, "kind": "reserve", "id": 152, "usd": 0.004348925}
+{"at": 1798015734.5, "kind": "reserve", "id": 153, "usd": 0.004340375}
+{"at": 1798015734.5, "kind": "reserve", "id": 154, "usd": 0.004347875}
+{"at": 1798015735.8, "kind": "settle", "id": 150, "usd": 0.00013053999999999998, "tag": "new-aa31d0f6-1", "status": 200, "tries": 1, "stop": "end_turn", "in": 202, "write": 0, "read": 884, "out": 203}
+{"at": 1798015735.8, "kind": "reserve", "id": 155, "usd": 0.004339175}
+{"at": 1798015735.8, "kind": "settle", "id": 149, "usd": 0.00012604, "tag": "new-aa31d0f6-1", "status": 200, "tries": 1, "stop": "end_turn", "in": 197, "write": 0, "read": 884, "out": 195}
+{"at": 1798015735.8, "kind": "reserve", "id": 156, "usd": 0.00433925}
+{"at": 1798015735.9, "kind": "settle", "id": 144, "usd": 0.0004041, "tag": "v10.5.5-1", "status": 200, "tries": 1, "stop": "end_turn", "in": 371, "write": 0, "read": 0, "out": 734}
+{"at": 1798015735.9, "kind": "reserve", "id": 157, "usd": 0.0043376000000000005}
+{"at": 1798015735.9, "kind": "settle", "id": 153, "usd": 0.00013914, "tag": "new-aa31d0f6-1", "status": 200, "tries": 1, "stop": "end_turn", "in": 203, "write": 0, "read": 884, "out": 220}
+{"at": 1798015735.9, "kind": "reserve", "id": 158, "usd": 0.0043391}
+{"at": 1798015736.0, "kind": "settle", "id": 142, "usd": 0.0004863, "tag": "v10.5.5-1", "status": 200, "tries": 1, "stop": "end_turn", "in": 433, "write": 0, "read": 0, "out": 886}
+{"at": 1798015736.1, "kind": "reserve", "id": 159, "usd": 0.004378175}
+{"at": 1798015736.1, "kind": "settle", "id": 154, "usd": 0.00015724, "tag": "new-aa31d0f6-1", "status": 200, "tries": 1, "stop": "end_turn", "in": 234, "write": 0, "read": 884, "out": 250}
+{"at": 1798015736.3, "kind": "settle", "id": 147, "usd": 0.00016974, "tag": "new-aa31d0f6-1", "status": 200, "tries": 1, "stop": "end_turn", "in": 204, "write": 0, "read": 884, "out": 281}
+{"at": 1798015736.3, "kind": "settle", "id": 151, "usd": 0.00017624, "tag": "new-aa31d0f6-1", "status": 200, "tries": 1, "stop": "end_turn", "in": 184, "write": 0, "read": 884, "out": 298}
+{"at": 1798015736.6, "kind": "settle", "id": 148, "usd": 0.00023494, "tag": "new-aa31d0f6-1", "status": 200, "tries": 1, "stop": "end_turn", "in": 211, "write": 0, "read": 884, "out": 410}
+{"at": 1798015736.6, "kind": "settle", "id": 157, "usd": 6.894e-05, "tag": "new-aa31d0f6-1", "status": 200, "tries": 1, "stop": "end_turn", "in": 196, "write": 0, "read": 884, "out": 81}
+{"at": 1798015736.7, "kind": "settle", "id": 143, "usd": 0.0005098, "tag": "new-aa31d0f6-1", "status": 200, "tries": 1, "stop": "end_turn", "in": 433, "write": 0, "read": 0, "out": 933}
+{"at": 1798015736.7, "kind": "reserve", "id": 160, "usd": 0.004530125}
+{"at": 1798015736.8, "kind": "settle", "id": 155, "usd": 8.204000000000001e-05, "tag": "new-aa31d0f6-1", "status": 200, "tries": 1, "stop": "end_turn", "in": 202, "write": 0, "read": 884, "out": 106}
+{"at": 1798015736.8, "kind": "settle", "id": 159, "usd": 0.000219425, "tag": "v10.5.5-1", "status": 200, "tries": 1, "stop": "end_turn", "in": 143, "write": 1153, "read": 0, "out": 122}
+{"at": 1798015736.8, "kind": "reserve", "id": 161, "usd": 0.004362875}
+{"at": 1798015737.2, "kind": "settle", "id": 158, "usd": 0.00010944, "tag": "new-aa31d0f6-1", "status": 200, "tries": 1, "stop": "end_turn", "in": 196, "write": 0, "read": 884, "out": 162}
+{"at": 1798015737.4, "kind": "settle", "id": 161, "usd": 3.833e-05, "tag": "v10.5.5-1", "status": 200, "tries": 1, "stop": "end_turn", "in": 48, "write": 0, "read": 1153, "out": 44}
+{"at": 1798015737.5, "kind": "reserve", "id": 162, "usd": 0.004419725}
+{"at": 1798015737.5, "kind": "settle", "id": 152, "usd": 0.00032974, "tag": "new-aa31d0f6-1", "status": 200, "tries": 1, "stop": "end_turn", "in": 249, "write": 0, "read": 884, "out": 592}
+{"at": 1798015737.8, "kind": "settle", "id": 160, "usd": 0.000339425, "tag": "new-aa31d0f6-1", "status": 200, "tries": 1, "stop": "end_turn", "in": 323, "write": 1801, "read": 0, "out": 164}
+{"at": 1798015737.8, "kind": "reserve", "id": 163, "usd": 0.004492100000000001}
+{"at": 1798015738.3, "kind": "settle", "id": 156, "usd": 0.00025334, "tag": "new-aa31d0f6-1", "status": 200, "tries": 1, "stop": "end_turn", "in": 180, "write": 0, "read": 884, "out": 453}
+{"at": 1798015738.3, "kind": "reserve", "id": 164, "usd": 0.00453695}
+{"at": 1798015738.3, "kind": "reserve", "id": 165, "usd": 0.004567025}
+{"at": 1798015738.3, "kind": "reserve", "id": 166, "usd": 0.004552625}
+{"at": 1798015738.6, "kind": "settle", "id": 163, "usd": 5.6109999999999996e-05, "tag": "new-aa31d0f6-1", "status": 200, "tries": 1, "stop": "end_turn", "in": 96, "write": 0, "read": 1801, "out": 57}
+{"at": 1798015738.6, "kind": "reserve", "id": 167, "usd": 0.004441850000000001}
+{"at": 1798015738.9, "kind": "settle", "id": 162, "usd": 0.0001626, "tag": "v10.5.5-1", "status": 200, "tries": 1, "stop": "end_turn", "in": 240, "write": 0, "read": 1260, "out": 252}
+{"at": 1798015740.6, "kind": "settle", "id": 146, "usd": 0.0008332000000000001, "tag": "new-aa31d0f6-1", "status": 200, "tries": 1, "stop": "end_turn", "in": 477, "write": 0, "read": 0, "out": 1571}
+{"at": 1798015741.0, "kind": "settle", "id": 167, "usd": 0.0002808, "tag": "new-aa31d0f6-1", "status": 200, "tries": 1, "stop": "end_turn", "in": 362, "write": 0, "read": 1260, "out": 464}
+{"at": 1798015741.1, "kind": "settle", "id": 166, "usd": 0.00043144, "tag": "new-aa31d0f6-1", "status": 200, "tries": 1, "stop": "end_turn", "in": 1231, "write": 0, "read": 884, "out": 599}
+{"at": 1798015742.0, "kind": "settle", "id": 164, "usd": 0.0005174400000000001, "tag": "new-aa31d0f6-1", "status": 200, "tries": 1, "stop": "end_turn", "in": 1161, "write": 0, "read": 884, "out": 785}
+{"at": 1798015743.8, "kind": "settle", "id": 165, "usd": 0.00071884, "tag": "new-aa31d0f6-1", "status": 200, "tries": 1, "stop": "end_turn", "in": 1290, "write": 0, "read": 884, "out": 1162}
+{"at": 1798015743.8, "kind": "reserve", "id": 168, "usd": 0.004202975}
+{"at": 1798015745.6, "kind": "settle", "id": 168, "usd": 0.0001559, "tag": "new-aa31d0f6-1", "status": 200, "tries": 1, "stop": "end_turn", "in": 389, "write": 0, "read": 0, "out": 234}
+{"at": 1798015750.5, "kind": "reserve", "id": 169, "usd": 0.0043142}
+{"at": 1798015750.6, "kind": "reserve", "id": 170, "usd": 0.004220675}
+{"at": 1798015750.7, "kind": "reserve", "id": 171, "usd": 0.0043142}
+{"at": 1798015751.6, "kind": "reserve", "id": 172, "usd": 0.004220675}
+{"at": 1798015751.6, "kind": "reserve", "id": 173, "usd": 0.0043142}
+{"at": 1798015751.6, "kind": "reserve", "id": 174, "usd": 0.0043142}
+{"at": 1798015752.3, "kind": "settle", "id": 169, "usd": 0.0002072, "tag": "v10.5.5-2", "status": 200, "tries": 1, "stop": "end_turn", "in": 972, "write": 0, "read": 0, "out": 220}
+{"at": 1798015752.3, "kind": "reserve", "id": 175, "usd": 0.004427899999999999}
+{"at": 1798015752.3, "kind": "reserve", "id": 176, "usd": 0.004394}
+{"at": 1798015752.3, "kind": "reserve", "id": 177, "usd": 0.004421525}
+{"at": 1798015752.3, "kind": "reserve", "id": 178, "usd": 0.0044240749999999995}
+{"at": 1798015752.3, "kind": "reserve", "id": 179, "usd": 0.0044228}
+{"at": 1798015752.3, "kind": "reserve", "id": 180, "usd": 0.004416275}
+{"at": 1798015752.9, "kind": "settle", "id": 176, "usd": 0.00019005, "tag": "v10.5.5-2", "status": 200, "tries": 1, "stop": "end_turn", "in": 43, "write": 1278, "read": 0, "out": 52}
+{"at": 1798015753.0, "kind": "settle", "id": 170, "usd": 0.0002064, "tag": "v10.5.5-2", "status": 200, "tries": 1, "stop": "end_turn", "in": 574, "write": 0, "read": 0, "out": 298}
+{"at": 1798015753.3, "kind": "settle", "id": 180, "usd": 0.0002491, "tag": "v10.5.5-2", "status": 200, "tries": 1, "stop": "end_turn", "in": 111, "write": 1340, "read": 0, "out": 141}
+{"at": 1798015753.4, "kind": "settle", "id": 177, "usd": 0.0002638, "tag": "v10.5.5-2", "status": 200, "tries": 1, "stop": "end_turn", "in": 133, "write": 1340, "read": 0, "out": 166}
+{"at": 1798015753.4, "kind": "reserve", "id": 181, "usd": 0.0042028249999999994}
+{"at": 1798015753.5, "kind": "settle", "id": 179, "usd": 0.0002681, "tag": "v10.5.5-2", "status": 200, "tries": 1, "stop": "end_turn", "in": 141, "write": 1340, "read": 0, "out": 173}
+{"at": 1798015753.6, "kind": "settle", "id": 178, "usd": 0.00028789999999999995, "tag": "v10.5.5-2", "status": 200, "tries": 1, "stop": "end_turn", "in": 159, "write": 1340, "read": 0, "out": 209}
+{"at": 1798015753.7, "kind": "settle", "id": 174, "usd": 0.00023769999999999998, "tag": "new-aa31d0f6-2", "status": 200, "tries": 1, "stop": "end_turn", "in": 972, "write": 0, "read": 0, "out": 281}
+{"at": 1798015753.7, "kind": "settle", "id": 172, "usd": 0.0001744, "tag": "new-aa31d0f6-2", "status": 200, "tries": 1, "stop": "end_turn", "in": 574, "write": 0, "read": 0, "out": 234}
+{"at": 1798015753.8, "kind": "reserve", "id": 182, "usd": 0.0045647}
+{"at": 1798015753.8, "kind": "reserve", "id": 183, "usd": 0.004531775}
+{"at": 1798015753.8, "kind": "reserve", "id": 184, "usd": 0.00448745}
+{"at": 1798015753.8, "kind": "reserve", "id": 185, "usd": 0.004576775}
+{"at": 1798015753.8, "kind": "reserve", "id": 186, "usd": 0.004577525}
+{"at": 1798015753.8, "kind": "reserve", "id": 187, "usd": 0.0045375500000000004}
+{"at": 1798015753.8, "kind": "reserve", "id": 188, "usd": 0.0045542}
+{"at": 1798015753.8, "kind": "reserve", "id": 189, "usd": 0.0045803}
+{"at": 1798015753.9, "kind": "settle", "id": 175, "usd": 0.00029560000000000003, "tag": "v10.5.5-2", "status": 200, "tries": 1, "stop": "end_turn", "in": 171, "write": 1340, "read": 0, "out": 222}
+{"at": 1798015753.9, "kind": "reserve", "id": 190, "usd": 0.00427805}
+{"at": 1798015754.4, "kind": "settle", "id": 183, "usd": 0.00026177499999999995, "tag": "new-aa31d0f6-2", "status": 200, "tries": 1, "stop": "end_turn", "in": 134, "write": 1855, "read": 0, "out": 33}
+{"at": 1798015754.4, "kind": "reserve", "id": 191, "usd": 0.0042028249999999994}
+{"at": 1798015754.4, "kind": "settle", "id": 187, "usd": 0.00026627499999999995, "tag": "new-aa31d0f6-2", "status": 200, "tries": 1, "stop": "end_turn", "in": 159, "write": 1855, "read": 0, "out": 37}
+{"at": 1798015754.4, "kind": "settle", "id": 188, "usd": 0.00028907499999999997, "tag": "new-aa31d0f6-2", "status": 200, "tries": 1, "stop": "end_turn", "in": 247, "write": 1855, "read": 0, "out": 65}
+{"at": 1798015754.6, "kind": "settle", "id": 182, "usd": 0.00031127499999999996, "tag": "new-aa31d0f6-2", "status": 200, "tries": 1, "stop": "end_turn", "in": 304, "write": 1855, "read": 0, "out": 98}
+{"at": 1798015754.6, "kind": "settle", "id": 184, "usd": 0.00024430000000000003, "tag": "new-aa31d0f6-2", "status": 200, "tries": 1, "stop": "end_turn", "in": 43, "write": 1712, "read": 0, "out": 52}
+{"at": 1798015755.2, "kind": "settle", "id": 189, "usd": 0.000403275, "tag": "new-aa31d0f6-2", "status": 200, "tries": 1, "stop": "end_turn", "in": 404, "write": 1855, "read": 0, "out": 262}
+{"at": 1798015755.3, "kind": "settle", "id": 185, "usd": 0.00042077499999999997, "tag": "new-aa31d0f6-2", "status": 200, "tries": 1, "stop": "end_turn", "in": 359, "write": 1855, "read": 0, "out": 306}
+{"at": 1798015755.3, "kind": "settle", "id": 186, "usd": 0.000404275, "tag": "new-aa31d0f6-2", "status": 200, "tries": 1, "stop": "end_turn", "in": 394, "write": 1855, "read": 0, "out": 266}
+{"at": 1798015755.4, "kind": "reserve", "id": 192, "usd": 0.00429095}
+{"at": 1798015756.0, "kind": "settle", "id": 171, "usd": 0.0006212, "tag": "v10.5.5-2", "status": 200, "tries": 1, "stop": "end_turn", "in": 972, "write": 0, "read": 0, "out": 1048}
+{"at": 1798015756.0, "kind": "reserve", "id": 193, "usd": 0.004383275}
+{"at": 1798015756.0, "kind": "reserve", "id": 194, "usd": 0.004409524999999999}
+{"at": 1798015756.0, "kind": "reserve", "id": 195, "usd": 0.0043993999999999995}
+{"at": 1798015756.0, "kind": "reserve", "id": 196, "usd": 0.004409675}
+{"at": 1798015756.0, "kind": "reserve", "id": 197, "usd": 0.004418375}
+{"at": 1798015756.0, "kind": "reserve", "id": 198, "usd": 0.004421975000000001}
+{"at": 1798015757.0, "kind": "settle", "id": 193, "usd": 0.00021030000000000002, "tag": "v10.5.5-2", "status": 200, "tries": 1, "stop": "end_turn", "in": 43, "write": 1240, "read": 0, "out": 102}
+{"at": 1798015757.1, "kind": "settle", "id": 195, "usd": 0.00023475, "tag": "v10.5.5-2", "status": 200, "tries": 1, "stop": "end_turn", "in": 75, "write": 1302, "read": 0, "out": 129}
+{"at": 1798015757.2, "kind": "settle", "id": 190, "usd": 0.0003874, "tag": "v10.5.5-2", "status": 200, "tries": 1, "stop": "end_turn", "in": 779, "write": 0, "read": 0, "out": 619}
+{"at": 1798015757.2, "kind": "reserve", "id": 199, "usd": 0.004209725}
+{"at": 1798015757.4, "kind": "settle", "id": 192, "usd": 0.0002535, "tag": "new-aa31d0f6-2", "status": 200, "tries": 1, "stop": "end_turn", "in": 840, "write": 0, "read": 0, "out": 339}
+{"at": 1798015757.4, "kind": "reserve", "id": 200, "usd": 0.004348925}
+{"at": 1798015757.4, "kind": "reserve", "id": 201, "usd": 0.004348775}
+{"at": 1798015757.4, "kind": "reserve", "id": 202, "usd": 0.004348925}
+{"at": 1798015757.4, "kind": "reserve", "id": 203, "usd": 0.004336850000000001}
+{"at": 1798015757.5, "kind": "settle", "id": 194, "usd": 0.00029885, "tag": "v10.5.5-2", "status": 200, "tries": 1, "stop": "end_turn", "in": 131, "write": 1302, "read": 0, "out": 246}
+{"at": 1798015757.5, "kind": "reserve", "id": 204, "usd": 0.0043388}
+{"at": 1798015757.8, "kind": "settle", "id": 197, "usd": 0.00032764999999999997, "tag": "v10.5.5-2", "status": 200, "tries": 1, "stop": "end_turn", "in": 189, "write": 1302, "read": 0, "out": 292}
+{"at": 1798015757.8, "kind": "reserve", "id": 205, "usd": 0.004347875}
+{"at": 1798015757.9, "kind": "settle", "id": 196, "usd": 0.00031225, "tag": "v10.5.5-2", "status": 200, "tries": 1, "stop": "end_turn", "in": 125, "write": 1302, "read": 0, "out": 274}
+{"at": 1798015757.9, "kind": "reserve", "id": 206, "usd": 0.00433925}
+{"at": 1798015758.2, "kind": "settle", "id": 198, "usd": 0.00035075, "tag": "v10.5.5-2", "status": 200, "tries": 1, "stop": "end_turn", "in": 195, "write": 1302, "read": 0, "out": 337}
+{"at": 1798015758.2, "kind": "reserve", "id": 207, "usd": 0.004340375}
+{"at": 1798015758.6, "kind": "settle", "id": 204, "usd": 0.00012754000000000002, "tag": "new-aa31d0f6-2", "status": 200, "tries": 1, "stop": "end_turn", "in": 202, "write": 0, "read": 884, "out": 197}
+{"at": 1798015758.6, "kind": "reserve", "id": 208, "usd": 0.0043391}
+{"at": 1798015758.8, "kind": "settle", "id": 173, "usd": 0.0007532000000000001, "tag": "new-aa31d0f6-2", "status": 200, "tries": 1, "stop": "end_turn", "in": 972, "write": 0, "read": 0, "out": 1312}
+{"at": 1798015758.8, "kind": "reserve", "id": 209, "usd": 0.00434075}
+{"at": 1798015758.8, "kind": "settle", "id": 202, "usd": 0.00014874000000000002, "tag": "new-aa31d0f6-2", "status": 200, "tries": 1, "stop": "end_turn", "in": 249, "write": 0, "read": 884, "out": 230}
+{"at": 1798015758.8, "kind": "reserve", "id": 210, "usd": 0.0043376000000000005}
+{"at": 1798015759.2, "kind": "settle", "id": 205, "usd": 0.00015924, "tag": "new-aa31d0f6-2", "status": 200, "tries": 1, "stop": "end_turn", "in": 234, "write": 0, "read": 884, "out": 254}
+{"at": 1798015759.2, "kind": "reserve", "id": 211, "usd": 0.004339175}
+{"at": 1798015759.2, "kind": "settle", "id": 200, "usd": 0.00019474, "tag": "new-aa31d0f6-2", "status": 200, "tries": 1, "stop": "end_turn", "in": 204, "write": 0, "read": 884, "out": 331}
+{"at": 1798015759.2, "kind": "reserve", "id": 212, "usd": 0.004435175}
+{"at": 1798015759.3, "kind": "settle", "id": 201, "usd": 0.00019993999999999999, "tag": "new-aa31d0f6-2", "status": 200, "tries": 1, "stop": "end_turn", "in": 211, "write": 0, "read": 884, "out": 340}
+{"at": 1798015759.3, "kind": "reserve", "id": 213, "usd": 0.0043936999999999995}
+{"at": 1798015759.4, "kind": "settle", "id": 206, "usd": 0.00015134, "tag": "new-aa31d0f6-2", "status": 200, "tries": 1, "stop": "end_turn", "in": 180, "write": 0, "read": 884, "out": 249}
+{"at": 1798015759.4, "kind": "reserve", "id": 214, "usd": 0.0044656999999999995}
+{"at": 1798015759.4, "kind": "settle", "id": 207, "usd": 0.00010364, "tag": "new-aa31d0f6-2", "status": 200, "tries": 1, "stop": "end_turn", "in": 203, "write": 0, "read": 884, "out": 149}
+{"at": 1798015759.4, "kind": "reserve", "id": 215, "usd": 0.004555025}
+{"at": 1798015759.4, "kind": "settle", "id": 210, "usd": 3.344e-05, "tag": "new-aa31d0f6-2", "status": 200, "tries": 1, "stop": "end_turn", "in": 196, "write": 0, "read": 884, "out": 10}
+{"at": 1798015759.4, "kind": "reserve", "id": 216, "usd": 0.00454295}
+{"at": 1798015759.6, "kind": "settle", "id": 203, "usd": 0.00019974, "tag": "new-aa31d0f6-2", "status": 200, "tries": 1, "stop": "end_turn", "in": 184, "write": 0, "read": 884, "out": 345}
+{"at": 1798015759.6, "kind": "reserve", "id": 217, "usd": 0.0045324499999999995}
+{"at": 1798015759.8, "kind": "settle", "id": 181, "usd": 0.0006284, "tag": "v10.5.5-2", "status": 200, "tries": 1, "stop": "end_turn", "in": 424, "write": 0, "read": 0, "out": 1172}
+{"at": 1798015759.8, "kind": "reserve", "id": 218, "usd": 0.0045158}
+{"at": 1798015759.8, "kind": "settle", "id": 208, "usd": 0.00011294, "tag": "new-aa31d0f6-2", "status": 200, "tries": 1, "stop": "end_turn", "in": 196, "write": 0, "read": 884, "out": 169}
+{"at": 1798015759.8, "kind": "reserve", "id": 219, "usd": 0.004510025}
+{"at": 1798015759.9, "kind": "settle", "id": 211, "usd": 3.4040000000000006e-05, "tag": "new-aa31d0f6-2", "status": 200, "tries": 1, "stop": "end_turn", "in": 202, "write": 0, "read": 884, "out": 10}
+{"at": 1798015759.9, "kind": "reserve", "id": 220, "usd": 0.00455855}
+{"at": 1798015760.1, "kind": "settle", "id": 213, "usd": 0.00020135, "tag": "v10.5.5-2", "status": 200, "tries": 1, "stop": "end_turn", "in": 41, "write": 1314, "read": 0, "out": 66}
+{"at": 1798015760.1, "kind": "reserve", "id": 221, "usd": 0.004555775}
+{"at": 1798015760.1, "kind": "settle", "id": 209, "usd": 0.00012554, "tag": "new-aa31d0f6-2", "status": 200, "tries": 1, "stop": "end_turn", "in": 197, "write": 0, "read": 884, "out": 194}
+{"at": 1798015760.1, "kind": "reserve", "id": 222, "usd": 0.0043748}
+{"at": 1798015760.2, "kind": "settle", "id": 216, "usd": 0.00029814999999999996, "tag": "new-aa31d0f6-2", "status": 200, "tries": 1, "stop": "end_turn", "in": 304, "write": 1754, "read": 0, "out": 97}
+{"at": 1798015760.2, "kind": "reserve", "id": 223, "usd": 0.0044353249999999995}
+{"at": 1798015760.2, "kind": "settle", "id": 214, "usd": 0.000234675, "tag": "new-aa31d0f6-2", "status": 200, "tries": 1, "stop": "end_turn", "in": 43, "write": 1611, "read": 0, "out": 58}
+{"at": 1798015760.2, "kind": "reserve", "id": 224, "usd": 0.0045493999999999995}
+{"at": 1798015760.4, "kind": "settle", "id": 219, "usd": 4.744e-05, "tag": "new-aa31d0f6-2", "status": 200, "tries": 1, "stop": "end_turn", "in": 134, "write": 0, "read": 1754, "out": 33}
+{"at": 1798015760.4, "kind": "reserve", "id": 225, "usd": 0.0045551}
+{"at": 1798015760.4, "kind": "settle", "id": 218, "usd": 5.6439999999999995e-05, "tag": "new-aa31d0f6-2", "status": 200, "tries": 1, "stop": "end_turn", "in": 159, "write": 0, "read": 1754, "out": 46}
+{"at": 1798015760.4, "kind": "reserve", "id": 226, "usd": 0.00456995}
+{"at": 1798015760.6, "kind": "settle", "id": 217, "usd": 0.00029394999999999996, "tag": "new-aa31d0f6-2", "status": 200, "tries": 1, "stop": "end_turn", "in": 247, "write": 1754, "read": 0, "out": 100}
+{"at": 1798015760.8, "kind": "settle", "id": 222, "usd": 0.00018544999999999998, "tag": "v10.5.5-2", "status": 200, "tries": 1, "stop": "end_turn", "in": 97, "write": 1150, "read": 0, "out": 64}
+{"at": 1798015760.9, "kind": "settle", "id": 212, "usd": 0.0001707, "tag": "v10.5.5-2", "status": 200, "tries": 1, "stop": "end_turn", "in": 316, "write": 0, "read": 1260, "out": 253}
+{"at": 1798015761.2, "kind": "settle", "id": 191, "usd": 0.0006539, "tag": "new-aa31d0f6-2", "status": 200, "tries": 1, "stop": "end_turn", "in": 424, "write": 0, "read": 0, "out": 1223}
+{"at": 1798015761.3, "kind": "reserve", "id": 227, "usd": 0.0045093500000000005}
+{"at": 1798015761.5, "kind": "settle", "id": 215, "usd": 0.00046415, "tag": "new-aa31d0f6-2", "status": 200, "tries": 1, "stop": "end_turn", "in": 359, "write": 1754, "read": 0, "out": 418}
+{"at": 1798015761.5, "kind": "settle", "id": 220, "usd": 0.00022694, "tag": "new-aa31d0f6-2", "status": 200, "tries": 1, "stop": "end_turn", "in": 404, "write": 0, "read": 1754, "out": 338}
+{"at": 1798015761.5, "kind": "reserve", "id": 228, "usd": 0.00443555}
+{"at": 1798015761.7, "kind": "settle", "id": 223, "usd": 0.0001662, "tag": "v10.5.5-2", "status": 200, "tries": 1, "stop": "end_turn", "in": 316, "write": 0, "read": 1260, "out": 244}
+{"at": 1798015761.7, "kind": "reserve", "id": 229, "usd": 0.0042713000000000004}
+{"at": 1798015762.1, "kind": "settle", "id": 221, "usd": 0.00023694, "tag": "new-aa31d0f6-2", "status": 200, "tries": 1, "stop": "end_turn", "in": 394, "write": 0, "read": 1754, "out": 360}
+{"at": 1798015762.2, "kind": "reserve", "id": 230, "usd": 0.004494199999999999}
+{"at": 1798015762.3, "kind": "settle", "id": 227, "usd": 0.0002849, "tag": "new-aa31d0f6-2", "status": 200, "tries": 1, "stop": "end_turn", "in": 229, "write": 1716, "read": 0, "out": 95}
+{"at": 1798015762.4, "kind": "settle", "id": 224, "usd": 0.00037104, "tag": "new-aa31d0f6-2", "status": 200, "tries": 1, "stop": "end_turn", "in": 1182, "write": 0, "read": 884, "out": 488}
+{"at": 1798015762.6, "kind": "settle", "id": 229, "usd": 0.0001125, "tag": "v10.5.5-2", "status": 200, "tries": 1, "stop": "end_turn", "in": 750, "write": 0, "read": 0, "out": 75}
+{"at": 1798015762.6, "kind": "reserve", "id": 231, "usd": 0.004199525}
+{"at": 1798015762.8, "kind": "settle", "id": 228, "usd": 0.0001464, "tag": "new-aa31d0f6-2", "status": 200, "tries": 1, "stop": "end_turn", "in": 318, "write": 0, "read": 1260, "out": 204}
+{"at": 1798015762.9, "kind": "settle", "id": 199, "usd": 0.0005828, "tag": "v10.5.5-2", "status": 200, "tries": 1, "stop": "end_turn", "in": 418, "write": 0, "read": 0, "out": 1082}
+{"at": 1798015762.9, "kind": "reserve", "id": 232, "usd": 0.00420185}
+{"at": 1798015763.1, "kind": "settle", "id": 230, "usd": 0.0002628, "tag": "new-aa31d0f6-2", "status": 200, "tries": 1, "stop": "end_turn", "in": 53, "write": 1768, "read": 0, "out": 73}
+{"at": 1798015763.1, "kind": "reserve", "id": 233, "usd": 0.0042698}
+{"at": 1798015763.3, "kind": "settle", "id": 225, "usd": 0.00046204, "tag": "new-aa31d0f6-2", "status": 200, "tries": 1, "stop": "end_turn", "in": 1197, "write": 0, "read": 884, "out": 667}
+{"at": 1798015764.4, "kind": "reserve", "id": 234, "usd": 0.00420185}
+{"at": 1798015764.8, "kind": "settle", "id": 233, "usd": 0.0002099, "tag": "new-aa31d0f6-2", "status": 200, "tries": 1, "stop": "end_turn", "in": 734, "write": 0, "read": 0, "out": 273}
+{"at": 1798015764.9, "kind": "reserve", "id": 235, "usd": 0.004348925}
+{"at": 1798015764.9, "kind": "reserve", "id": 236, "usd": 0.004348775}
+{"at": 1798015764.9, "kind": "reserve", "id": 237, "usd": 0.004336850000000001}
+{"at": 1798015764.9, "kind": "reserve", "id": 238, "usd": 0.0043388}
+{"at": 1798015764.9, "kind": "reserve", "id": 239, "usd": 0.004348925}
+{"at": 1798015764.9, "kind": "reserve", "id": 240, "usd": 0.0043376000000000005}
+{"at": 1798015764.9, "kind": "reserve", "id": 241, "usd": 0.00433925}
+{"at": 1798015764.9, "kind": "reserve", "id": 242, "usd": 0.00434075}
+{"at": 1798015765.5, "kind": "settle", "id": 240, "usd": 3.344e-05, "tag": "new-aa31d0f6-2", "status": 200, "tries": 1, "stop": "end_turn", "in": 196, "write": 0, "read": 884, "out": 10}
+{"at": 1798015765.5, "kind": "reserve", "id": 243, "usd": 0.004340375}
+{"at": 1798015765.8, "kind": "settle", "id": 231, "usd": 0.0002987, "tag": "v10.5.5-2", "status": 200, "tries": 1, "stop": "end_turn", "in": 387, "write": 0, "read": 0, "out": 520}
+{"at": 1798015765.8, "kind": "reserve", "id": 244, "usd": 0.0043391}
+{"at": 1798015765.9, "kind": "settle", "id": 226, "usd": 0.00072134, "tag": "new-aa31d0f6-2", "status": 200, "tries": 1, "stop": "end_turn", "in": 1220, "write": 0, "read": 884, "out": 1181}
+{"at": 1798015765.9, "kind": "reserve", "id": 245, "usd": 0.004347875}
+{"at": 1798015766.0, "kind": "settle", "id": 238, "usd": 0.00012354, "tag": "new-aa31d0f6-2", "status": 200, "tries": 1, "stop": "end_turn", "in": 202, "write": 0, "read": 884, "out": 189}
+{"at": 1798015766.0, "kind": "reserve", "id": 246, "usd": 0.004339175}
+{"at": 1798015766.1, "kind": "settle", "id": 242, "usd": 0.00013204, "tag": "new-aa31d0f6-2", "status": 200, "tries": 1, "stop": "end_turn", "in": 197, "write": 0, "read": 884, "out": 207}
+{"at": 1798015766.1, "kind": "reserve", "id": 247, "usd": 0.004222475000000001}
+{"at": 1798015766.3, "kind": "settle", "id": 239, "usd": 0.00014074, "tag": "new-aa31d0f6-2", "status": 200, "tries": 1, "stop": "end_turn", "in": 249, "write": 0, "read": 884, "out": 214}
+{"at": 1798015766.4, "kind": "settle", "id": 236, "usd": 0.00018594, "tag": "new-aa31d0f6-2", "status": 200, "tries": 1, "stop": "end_turn", "in": 211, "write": 0, "read": 884, "out": 312}
+{"at": 1798015766.5, "kind": "settle", "id": 241, "usd": 0.00016034, "tag": "new-aa31d0f6-2", "status": 200, "tries": 1, "stop": "end_turn", "in": 180, "write": 0, "read": 884, "out": 267}
+{"at": 1798015766.6, "kind": "settle", "id": 243, "usd": 0.00012064, "tag": "new-aa31d0f6-2", "status": 200, "tries": 1, "stop": "end_turn", "in": 203, "write": 0, "read": 884, "out": 183}
+{"at": 1798015766.7, "kind": "settle", "id": 235, "usd": 0.00017574000000000002, "tag": "new-aa31d0f6-2", "status": 200, "tries": 1, "stop": "end_turn", "in": 204, "write": 0, "read": 884, "out": 293}
+{"at": 1798015766.9, "kind": "settle", "id": 246, "usd": 8.204000000000001e-05, "tag": "new-aa31d0f6-2", "status": 200, "tries": 1, "stop": "end_turn", "in": 202, "write": 0, "read": 884, "out": 106}
+{"at": 1798015767.0, "kind": "settle", "id": 237, "usd": 0.00019724, "tag": "new-aa31d0f6-2", "status": 200, "tries": 1, "stop": "end_turn", "in": 184, "write": 0, "read": 884, "out": 340}
+{"at": 1798015767.5, "kind": "settle", "id": 245, "usd": 0.00017224000000000002, "tag": "new-aa31d0f6-2", "status": 200, "tries": 1, "stop": "end_turn", "in": 234, "write": 0, "read": 884, "out": 280}
+{"at": 1798015767.7, "kind": "settle", "id": 232, "usd": 0.00045430000000000004, "tag": "v10.5.5-2", "status": 200, "tries": 1, "stop": "end_turn", "in": 433, "write": 0, "read": 0, "out": 822}
+{"at": 1798015767.7, "kind": "reserve", "id": 248, "usd": 0.0043787}
+{"at": 1798015767.8, "kind": "settle", "id": 244, "usd": 0.00017844, "tag": "new-aa31d0f6-2", "status": 200, "tries": 1, "stop": "end_turn", "in": 196, "write": 0, "read": 884, "out": 300}
+{"at": 1798015767.8, "kind": "reserve", "id": 249, "usd": 0.00453485}
+{"at": 1798015767.8, "kind": "reserve", "id": 250, "usd": 0.00455945}
+{"at": 1798015767.8, "kind": "reserve", "id": 251, "usd": 0.004546850000000001}
+{"at": 1798015768.5, "kind": "settle", "id": 248, "usd": 0.000216925, "tag": "v10.5.5-2", "status": 200, "tries": 1, "stop": "end_turn", "in": 143, "write": 1153, "read": 0, "out": 117}
+{"at": 1798015768.5, "kind": "reserve", "id": 252, "usd": 0.0043634}
+{"at": 1798015769.1, "kind": "settle", "id": 252, "usd": 3.833e-05, "tag": "v10.5.5-2", "status": 200, "tries": 1, "stop": "end_turn", "in": 48, "write": 0, "read": 1153, "out": 44}
+{"at": 1798015769.1, "kind": "reserve", "id": 253, "usd": 0.004419725}
+{"at": 1798015769.2, "kind": "settle", "id": 247, "usd": 0.000336, "tag": "new-aa31d0f6-2", "status": 200, "tries": 1, "stop": "end_turn", "in": 480, "write": 0, "read": 0, "out": 576}
+{"at": 1798015769.4, "kind": "settle", "id": 234, "usd": 0.0005003, "tag": "new-aa31d0f6-2", "status": 200, "tries": 1, "stop": "end_turn", "in": 433, "write": 0, "read": 0, "out": 914}
+{"at": 1798015769.4, "kind": "reserve", "id": 254, "usd": 0.004532}
+{"at": 1798015770.4, "kind": "settle", "id": 253, "usd": 0.0001651, "tag": "v10.5.5-2", "status": 200, "tries": 1, "stop": "end_turn", "in": 240, "write": 0, "read": 1260, "out": 257}
+{"at": 1798015770.7, "kind": "settle", "id": 254, "usd": 0.00034192500000000003, "tag": "new-aa31d0f6-2", "status": 200, "tries": 1, "stop": "end_turn", "in": 323, "write": 1813, "read": 0, "out": 166}
+{"at": 1798015770.7, "kind": "reserve", "id": 255, "usd": 0.004493975000000001}
+{"at": 1798015770.9, "kind": "settle", "id": 251, "usd": 0.00047164, "tag": "new-aa31d0f6-2", "status": 200, "tries": 1, "stop": "end_turn", "in": 1203, "write": 0, "read": 884, "out": 685}
+{"at": 1798015771.5, "kind": "settle", "id": 255, "usd": 5.623e-05, "tag": "new-aa31d0f6-2", "status": 200, "tries": 1, "stop": "end_turn", "in": 96, "write": 0, "read": 1813, "out": 57}
+{"at": 1798015771.5, "kind": "reserve", "id": 256, "usd": 0.004441850000000001}
+{"at": 1798015773.0, "kind": "settle", "id": 249, "usd": 0.0006760399999999999, "tag": "new-aa31d0f6-2", "status": 200, "tries": 1, "stop": "end_turn", "in": 1152, "write": 0, "read": 884, "out": 1104}
+{"at": 1798015773.5, "kind": "settle", "id": 250, "usd": 0.00071234, "tag": "new-aa31d0f6-2", "status": 200, "tries": 1, "stop": "end_turn", "in": 1240, "write": 0, "read": 884, "out": 1159}
+{"at": 1798015773.5, "kind": "reserve", "id": 257, "usd": 0.00420005}
+{"at": 1798015773.8, "kind": "settle", "id": 256, "usd": 0.00025130000000000004, "tag": "new-aa31d0f6-2", "status": 200, "tries": 1, "stop": "end_turn", "in": 362, "write": 0, "read": 1260, "out": 405}
+{"at": 1798015780.4, "kind": "settle", "id": 257, "usd": 0.0007027, "tag": "new-aa31d0f6-2", "status": 200, "tries": 1, "stop": "end_turn", "in": 377, "write": 0, "read": 0, "out": 1330}
+{"at": 1798015785.0, "kind": "reserve", "id": 258, "usd": 0.0043142}
+{"at": 1798015785.3, "kind": "reserve", "id": 259, "usd": 0.004220675}
+{"at": 1798015785.3, "kind": "reserve", "id": 260, "usd": 0.0043142}
+{"at": 1798015786.1, "kind": "reserve", "id": 261, "usd": 0.0043142}
+{"at": 1798015786.4, "kind": "reserve", "id": 262, "usd": 0.004220675}
+{"at": 1798015786.5, "kind": "reserve", "id": 263, "usd": 0.0043142}
+{"at": 1798015786.7, "kind": "settle", "id": 258, "usd": 0.0002107, "tag": "v10.5.5-3", "status": 200, "tries": 1, "stop": "end_turn", "in": 972, "write": 0, "read": 0, "out": 227}
+{"at": 1798015786.7, "kind": "reserve", "id": 264, "usd": 0.004425125}
+{"at": 1798015786.7, "kind": "reserve", "id": 265, "usd": 0.0044282}
+{"at": 1798015786.7, "kind": "reserve", "id": 266, "usd": 0.00439865}
+{"at": 1798015786.7, "kind": "reserve", "id": 267, "usd": 0.004433149999999999}
+{"at": 1798015786.7, "kind": "reserve", "id": 268, "usd": 0.004427899999999999}
+{"at": 1798015786.7, "kind": "reserve", "id": 269, "usd": 0.0044214499999999995}
+{"at": 1798015787.6, "kind": "settle", "id": 266, "usd": 0.000209425, "tag": "v10.5.5-3", "status": 200, "tries": 1, "stop": "end_turn", "in": 43, "write": 1285, "read": 0, "out": 89}
+{"at": 1798015787.7, "kind": "settle", "id": 259, "usd": 0.0002064, "tag": "v10.5.5-3", "status": 200, "tries": 1, "stop": "end_turn", "in": 574, "write": 0, "read": 0, "out": 298}
+{"at": 1798015787.7, "kind": "settle", "id": 265, "usd": 0.000281475, "tag": "v10.5.5-3", "status": 200, "tries": 1, "stop": "end_turn", "in": 141, "write": 1347, "read": 0, "out": 198}
+{"at": 1798015787.7, "kind": "settle", "id": 269, "usd": 0.000248075, "tag": "v10.5.5-3", "status": 200, "tries": 1, "stop": "end_turn", "in": 122, "write": 1347, "read": 0, "out": 135}
+{"at": 1798015787.7, "kind": "settle", "id": 264, "usd": 0.00026797500000000005, "tag": "v10.5.5-3", "status": 200, "tries": 1, "stop": "end_turn", "in": 131, "write": 1347, "read": 0, "out": 173}
+{"at": 1798015788.1, "kind": "settle", "id": 268, "usd": 0.00028007499999999996, "tag": "v10.5.5-3", "status": 200, "tries": 1, "stop": "end_turn", "in": 142, "write": 1347, "read": 0, "out": 195}
+{"at": 1798015788.1, "kind": "settle", "id": 267, "usd": 0.000303275, "tag": "v10.5.5-3", "status": 200, "tries": 1, "stop": "end_turn", "in": 179, "write": 1347, "read": 0, "out": 234}
+{"at": 1798015788.1, "kind": "reserve", "id": 270, "usd": 0.0042028249999999994}
+{"at": 1798015788.1, "kind": "reserve", "id": 271, "usd": 0.004280375}
+{"at": 1798015788.2, "kind": "settle", "id": 260, "usd": 0.0002657, "tag": "v10.5.5-3", "status": 200, "tries": 1, "stop": "end_turn", "in": 972, "write": 0, "read": 0, "out": 337}
+{"at": 1798015788.2, "kind": "reserve", "id": 272, "usd": 0.00444575}
+{"at": 1798015788.2, "kind": "reserve", "id": 273, "usd": 0.0044452250000000006}
+{"at": 1798015788.2, "kind": "reserve", "id": 274, "usd": 0.00441515}
+{"at": 1798015788.2, "kind": "reserve", "id": 275, "usd": 0.0044456}
+{"at": 1798015788.2, "kind": "reserve", "id": 276, "usd": 0.004443725}
+{"at": 1798015788.2, "kind": "reserve", "id": 277, "usd": 0.004438025}
+{"at": 1798015788.2, "kind": "settle", "id": 261, "usd": 0.0002247, "tag": "new-aa31d0f6-3", "status": 200, "tries": 1, "stop": "end_turn", "in": 972, "write": 0, "read": 0, "out": 255}
+{"at": 1798015788.3, "kind": "reserve", "id": 278, "usd": 0.004532675}
+{"at": 1798015788.3, "kind": "reserve", "id": 279, "usd": 0.004571899999999999}
+{"at": 1798015788.4, "kind": "settle", "id": 262, "usd": 0.0001504, "tag": "new-aa31d0f6-3", "status": 200, "tries": 1, "stop": "end_turn", "in": 574, "write": 0, "read": 0, "out": 186}
+{"at": 1798015788.4, "kind": "reserve", "id": 280, "usd": 0.004575425}
+{"at": 1798015789.0, "kind": "settle", "id": 278, "usd": 0.000266525, "tag": "new-aa31d0f6-3", "status": 200, "tries": 1, "stop": "end_turn", "in": 159, "write": 1829, "read": 0, "out": 44}
+{"at": 1798015789.0, "kind": "reserve", "id": 281, "usd": 0.004559825}
+{"at": 1798015789.1, "kind": "settle", "id": 274, "usd": 0.00022217500000000002, "tag": "v10.5.5-3", "status": 200, "tries": 1, "stop": "end_turn", "in": 43, "write": 1395, "read": 0, "out": 87}
+{"at": 1798015789.1, "kind": "reserve", "id": 282, "usd": 0.004549325}
+{"at": 1798015789.7, "kind": "settle", "id": 277, "usd": 0.00028782499999999996, "tag": "v10.5.5-3", "status": 200, "tries": 1, "stop": "end_turn", "in": 122, "write": 1457, "read": 0, "out": 187}
+{"at": 1798015789.7, "kind": "reserve", "id": 283, "usd": 0.0045268999999999995}
+{"at": 1798015789.8, "kind": "settle", "id": 275, "usd": 0.00033322500000000004, "tag": "v10.5.5-3", "status": 200, "tries": 1, "stop": "end_turn", "in": 141, "write": 1457, "read": 0, "out": 274}
+{"at": 1798015789.8, "kind": "reserve", "id": 284, "usd": 0.004482575}
+{"at": 1798015789.8, "kind": "settle", "id": 281, "usd": 9.319e-05, "tag": "new-aa31d0f6-3", "status": 200, "tries": 1, "stop": "end_turn", "in": 304, "write": 0, "read": 1829, "out": 89}
+{"at": 1798015789.8, "kind": "reserve", "id": 285, "usd": 0.004572649999999999}
+{"at": 1798015789.8, "kind": "settle", "id": 273, "usd": 0.000324625, "tag": "v10.5.5-3", "status": 200, "tries": 1, "stop": "end_turn", "in": 155, "write": 1457, "read": 0, "out": 254}
+{"at": 1798015789.8, "kind": "reserve", "id": 286, "usd": 0.0042028249999999994}
+{"at": 1798015789.9, "kind": "settle", "id": 276, "usd": 0.000329625, "tag": "v10.5.5-3", "status": 200, "tries": 1, "stop": "end_turn", "in": 140, "write": 1457, "read": 0, "out": 267}
+{"at": 1798015789.9, "kind": "settle", "id": 271, "usd": 0.00023160000000000002, "tag": "v10.5.5-3", "status": 200, "tries": 1, "stop": "end_turn", "in": 771, "write": 0, "read": 0, "out": 309}
+{"at": 1798015789.9, "kind": "settle", "id": 272, "usd": 0.000331325, "tag": "v10.5.5-3", "status": 200, "tries": 1, "stop": "end_turn", "in": 157, "write": 1457, "read": 0, "out": 267}
+{"at": 1798015790.0, "kind": "reserve", "id": 287, "usd": 0.0042149}
+{"at": 1798015790.0, "kind": "reserve", "id": 288, "usd": 0.0043037}
+{"at": 1798015790.0, "kind": "settle", "id": 282, "usd": 9.299e-05, "tag": "new-aa31d0f6-3", "status": 200, "tries": 1, "stop": "end_turn", "in": 247, "write": 0, "read": 1829, "out": 100}
+{"at": 1798015790.1, "kind": "settle", "id": 280, "usd": 0.000433525, "tag": "new-aa31d0f6-3", "status": 200, "tries": 1, "stop": "end_turn", "in": 404, "write": 1829, "read": 0, "out": 329}
+{"at": 1798015790.3, "kind": "settle", "id": 283, "usd": 4.819e-05, "tag": "new-aa31d0f6-3", "status": 200, "tries": 1, "stop": "end_turn", "in": 134, "write": 0, "read": 1829, "out": 33}
+{"at": 1798015790.7, "kind": "settle", "id": 284, "usd": 0.00024305, "tag": "new-aa31d0f6-3", "status": 200, "tries": 1, "stop": "end_turn", "in": 43, "write": 1686, "read": 0, "out": 56}
+{"at": 1798015790.7, "kind": "reserve", "id": 289, "usd": 0.00443465}
+{"at": 1798015790.7, "kind": "settle", "id": 279, "usd": 0.000495025, "tag": "new-aa31d0f6-3", "status": 200, "tries": 1, "stop": "end_turn", "in": 359, "write": 1829, "read": 0, "out": 461}
+{"at": 1798015791.8, "kind": "settle", "id": 288, "usd": 0.00020260000000000002, "tag": "v10.5.5-3", "status": 200, "tries": 1, "stop": "end_turn", "in": 921, "write": 0, "read": 0, "out": 221}
+{"at": 1798015791.8, "kind": "reserve", "id": 290, "usd": 0.0042305749999999994}
+{"at": 1798015791.8, "kind": "settle", "id": 285, "usd": 0.00024169, "tag": "new-aa31d0f6-3", "status": 200, "tries": 1, "stop": "end_turn", "in": 394, "write": 0, "read": 1829, "out": 368}
+{"at": 1798015791.8, "kind": "reserve", "id": 291, "usd": 0.004511075}
+{"at": 1798015792.0, "kind": "settle", "id": 289, "usd": 0.00014769999999999999, "tag": "new-aa31d0f6-3", "status": 200, "tries": 1, "stop": "end_turn", "in": 311, "write": 0, "read": 1260, "out": 208}
+{"at": 1798015792.7, "kind": "settle", "id": 291, "usd": 0.000270675, "tag": "new-aa31d0f6-3", "status": 200, "tries": 1, "stop": "end_turn", "in": 53, "write": 1843, "read": 0, "out": 70}
+{"at": 1798015792.8, "kind": "settle", "id": 287, "usd": 0.0002811, "tag": "v10.5.5-3", "status": 200, "tries": 1, "stop": "end_turn", "in": 426, "write": 0, "read": 0, "out": 477}
+{"at": 1798015792.8, "kind": "reserve", "id": 292, "usd": 0.00428615}
+{"at": 1798015793.6, "kind": "settle", "id": 263, "usd": 0.0007457000000000001, "tag": "new-aa31d0f6-3", "status": 200, "tries": 1, "stop": "end_turn", "in": 972, "write": 0, "read": 0, "out": 1297}
+{"at": 1798015793.6, "kind": "reserve", "id": 293, "usd": 0.004466075}
+{"at": 1798015793.6, "kind": "reserve", "id": 294, "usd": 0.004516175}
+{"at": 1798015793.6, "kind": "reserve", "id": 295, "usd": 0.004555399999999999}
+{"at": 1798015793.6, "kind": "reserve", "id": 296, "usd": 0.0045103999999999995}
+{"at": 1798015793.6, "kind": "reserve", "id": 297, "usd": 0.004556149999999999}
+{"at": 1798015793.6, "kind": "reserve", "id": 298, "usd": 0.004558925}
+{"at": 1798015793.6, "kind": "reserve", "id": 299, "usd": 0.004543325}
+{"at": 1798015793.6, "kind": "reserve", "id": 300, "usd": 0.004532825}
+{"at": 1798015794.2, "kind": "settle", "id": 293, "usd": 0.00023342500000000002, "tag": "new-aa31d0f6-3", "status": 200, "tries": 1, "stop": "end_turn", "in": 43, "write": 1609, "read": 0, "out": 56}
+{"at": 1798015794.2, "kind": "settle", "id": 296, "usd": 0.0002484, "tag": "new-aa31d0f6-3", "status": 200, "tries": 1, "stop": "end_turn", "in": 134, "write": 1752, "read": 0, "out": 32}
+{"at": 1798015794.3, "kind": "settle", "id": 294, "usd": 0.0002549, "tag": "new-aa31d0f6-3", "status": 200, "tries": 1, "stop": "end_turn", "in": 159, "write": 1752, "read": 0, "out": 40}
+{"at": 1798015794.3, "kind": "settle", "id": 299, "usd": 0.0002944, "tag": "new-aa31d0f6-3", "status": 200, "tries": 1, "stop": "end_turn", "in": 304, "write": 1752, "read": 0, "out": 90}
+{"at": 1798015794.5, "kind": "settle", "id": 300, "usd": 0.0002782, "tag": "new-aa31d0f6-3", "status": 200, "tries": 1, "stop": "end_turn", "in": 247, "write": 1752, "read": 0, "out": 69}
+{"at": 1798015794.6, "kind": "settle", "id": 290, "usd": 0.0002987, "tag": "v10.5.5-3", "status": 200, "tries": 1, "stop": "end_turn", "in": 537, "write": 0, "read": 0, "out": 490}
+{"at": 1798015794.6, "kind": "settle", "id": 292, "usd": 0.0002414, "tag": "new-aa31d0f6-3", "status": 200, "tries": 1, "stop": "end_turn", "in": 814, "write": 0, "read": 0, "out": 320}
+{"at": 1798015794.7, "kind": "reserve", "id": 301, "usd": 0.004348925}
+{"at": 1798015794.7, "kind": "reserve", "id": 302, "usd": 0.004348925}
+{"at": 1798015794.7, "kind": "reserve", "id": 303, "usd": 0.004348775}
+{"at": 1798015794.7, "kind": "reserve", "id": 304, "usd": 0.00433925}
+{"at": 1798015794.7, "kind": "reserve", "id": 305, "usd": 0.004336850000000001}
+{"at": 1798015794.7, "kind": "reserve", "id": 306, "usd": 0.004340375}
+{"at": 1798015794.7, "kind": "reserve", "id": 307, "usd": 0.0043388}
+{"at": 1798015795.0, "kind": "settle", "id": 298, "usd": 0.00038839999999999995, "tag": "new-aa31d0f6-3", "status": 200, "tries": 1, "stop": "end_turn", "in": 404, "write": 1752, "read": 0, "out": 258}
+{"at": 1798015795.0, "kind": "reserve", "id": 308, "usd": 0.00434075}
+{"at": 1798015795.2, "kind": "settle", "id": 297, "usd": 0.0003919, "tag": "new-aa31d0f6-3", "status": 200, "tries": 1, "stop": "end_turn", "in": 394, "write": 1752, "read": 0, "out": 267}
+{"at": 1798015795.2, "kind": "reserve", "id": 309, "usd": 0.004339175}
+{"at": 1798015795.3, "kind": "settle", "id": 295, "usd": 0.00040689999999999997, "tag": "new-aa31d0f6-3", "status": 200, "tries": 1, "stop": "end_turn", "in": 359, "write": 1752, "read": 0, "out": 304}
+{"at": 1798015795.3, "kind": "reserve", "id": 310, "usd": 0.004347875}
+{"at": 1798015795.8, "kind": "settle", "id": 309, "usd": 3.4040000000000006e-05, "tag": "new-aa31d0f6-3", "status": 200, "tries": 1, "stop": "end_turn", "in": 202, "write": 0, "read": 884, "out": 10}
+{"at": 1798015795.8, "kind": "reserve", "id": 311, "usd": 0.0043391}
+{"at": 1798015795.9, "kind": "settle", "id": 270, "usd": 0.0007023999999999999, "tag": "v10.5.5-3", "status": 200, "tries": 1, "stop": "end_turn", "in": 424, "write": 0, "read": 0, "out": 1320}
+{"at": 1798015795.9, "kind": "reserve", "id": 312, "usd": 0.0043376000000000005}
+{"at": 1798015795.9, "kind": "settle", "id": 307, "usd": 0.00011904000000000001, "tag": "new-aa31d0f6-3", "status": 200, "tries": 1, "stop": "end_turn", "in": 202, "write": 0, "read": 884, "out": 180}
+{"at": 1798015795.9, "kind": "reserve", "id": 313, "usd": 0.004266949999999999}
+{"at": 1798015796.1, "kind": "settle", "id": 306, "usd": 0.00011314, "tag": "new-aa31d0f6-3", "status": 200, "tries": 1, "stop": "end_turn", "in": 203, "write": 0, "read": 884, "out": 168}
+{"at": 1798015796.1, "kind": "reserve", "id": 314, "usd": 0.00437285}
+{"at": 1798015796.1, "kind": "settle", "id": 304, "usd": 0.00015434000000000002, "tag": "new-aa31d0f6-3", "status": 200, "tries": 1, "stop": "end_turn", "in": 180, "write": 0, "read": 884, "out": 255}
+{"at": 1798015796.1, "kind": "settle", "id": 308, "usd": 0.00012554, "tag": "new-aa31d0f6-3", "status": 200, "tries": 1, "stop": "end_turn", "in": 197, "write": 0, "read": 884, "out": 194}
+{"at": 1798015796.3, "kind": "settle", "id": 302, "usd": 0.00017474, "tag": "new-aa31d0f6-3", "status": 200, "tries": 1, "stop": "end_turn", "in": 204, "write": 0, "read": 884, "out": 291}
+{"at": 1798015796.4, "kind": "settle", "id": 312, "usd": 3.344e-05, "tag": "new-aa31d0f6-3", "status": 200, "tries": 1, "stop": "end_turn", "in": 196, "write": 0, "read": 884, "out": 10}
+{"at": 1798015796.6, "kind": "settle", "id": 301, "usd": 0.00019324, "tag": "new-aa31d0f6-3", "status": 200, "tries": 1, "stop": "end_turn", "in": 249, "write": 0, "read": 884, "out": 319}
+{"at": 1798015796.7, "kind": "settle", "id": 286, "usd": 0.0006519, "tag": "new-aa31d0f6-3", "status": 200, "tries": 1, "stop": "end_turn", "in": 424, "write": 0, "read": 0, "out": 1219}
+{"at": 1798015796.7, "kind": "reserve", "id": 315, "usd": 0.00451475}
+{"at": 1798015796.7, "kind": "settle", "id": 303, "usd": 0.00021194, "tag": "new-aa31d0f6-3", "status": 200, "tries": 1, "stop": "end_turn", "in": 211, "write": 0, "read": 884, "out": 364}
+{"at": 1798015796.8, "kind": "settle", "id": 314, "usd": 0.00018544999999999998, "tag": "v10.5.5-3", "status": 200, "tries": 1, "stop": "end_turn", "in": 97, "write": 1142, "read": 0, "out": 66}
+{"at": 1798015797.0, "kind": "settle", "id": 311, "usd": 0.00011144, "tag": "new-aa31d0f6-3", "status": 200, "tries": 1, "stop": "end_turn", "in": 196, "write": 0, "read": 884, "out": 166}
+{"at": 1798015797.0, "kind": "settle", "id": 310, "usd": 0.00017674000000000002, "tag": "new-aa31d0f6-3", "status": 200, "tries": 1, "stop": "end_turn", "in": 234, "write": 0, "read": 884, "out": 289}
+{"at": 1798015797.3, "kind": "settle", "id": 305, "usd": 0.00026974000000000003, "tag": "new-aa31d0f6-3", "status": 200, "tries": 1, "stop": "end_turn", "in": 184, "write": 0, "read": 884, "out": 485}
+{"at": 1798015797.3, "kind": "reserve", "id": 316, "usd": 0.00454925}
+{"at": 1798015797.3, "kind": "reserve", "id": 317, "usd": 0.004566199999999999}
+{"at": 1798015797.3, "kind": "reserve", "id": 318, "usd": 0.004581425}
+{"at": 1798015797.7, "kind": "settle", "id": 315, "usd": 0.00028964999999999997, "tag": "new-aa31d0f6-3", "status": 200, "tries": 1, "stop": "end_turn", "in": 229, "write": 1746, "read": 0, "out": 97}
+{"at": 1798015797.7, "kind": "settle", "id": 313, "usd": 0.0002419, "tag": "new-aa31d0f6-3", "status": 200, "tries": 1, "stop": "end_turn", "in": 719, "write": 0, "read": 0, "out": 340}
+{"at": 1798015797.8, "kind": "reserve", "id": 319, "usd": 0.004348775}
+{"at": 1798015797.8, "kind": "reserve", "id": 320, "usd": 0.0043388}
+{"at": 1798015797.8, "kind": "reserve", "id": 321, "usd": 0.004348925}
+{"at": 1798015797.8, "kind": "reserve", "id": 322, "usd": 0.004336850000000001}
+{"at": 1798015797.8, "kind": "reserve", "id": 323, "usd": 0.004348925}
+{"at": 1798015797.8, "kind": "reserve", "id": 324, "usd": 0.0043376000000000005}
+{"at": 1798015797.8, "kind": "reserve", "id": 325, "usd": 0.00434075}
+{"at": 1798015797.8, "kind": "reserve", "id": 326, "usd": 0.004347875}
+{"at": 1798015797.8, "kind": "reserve", "id": 327, "usd": 0.004339175}
+{"at": 1798015798.2, "kind": "settle", "id": 324, "usd": 3.344e-05, "tag": "new-aa31d0f6-3", "status": 200, "tries": 1, "stop": "end_turn", "in": 196, "write": 0, "read": 884, "out": 10}
+{"at": 1798015798.2, "kind": "reserve", "id": 328, "usd": 0.0043391}
+{"at": 1798015798.3, "kind": "settle", "id": 327, "usd": 3.4040000000000006e-05, "tag": "new-aa31d0f6-3", "status": 200, "tries": 1, "stop": "end_turn", "in": 202, "write": 0, "read": 884, "out": 10}
+{"at": 1798015798.3, "kind": "reserve", "id": 329, "usd": 0.00433925}
+{"at": 1798015799.0, "kind": "settle", "id": 320, "usd": 0.00012654000000000002, "tag": "new-aa31d0f6-3", "status": 200, "tries": 1, "stop": "end_turn", "in": 202, "write": 0, "read": 884, "out": 195}
+{"at": 1798015799.0, "kind": "reserve", "id": 330, "usd": 0.004340375}
+{"at": 1798015799.1, "kind": "settle", "id": 325, "usd": 0.00012853999999999999, "tag": "new-aa31d0f6-3", "status": 200, "tries": 1, "stop": "end_turn", "in": 197, "write": 0, "read": 884, "out": 200}
+{"at": 1798015799.1, "kind": "reserve", "id": 331, "usd": 0.00420185}
+{"at": 1798015799.1, "kind": "settle", "id": 328, "usd": 8.544e-05, "tag": "new-aa31d0f6-3", "status": 200, "tries": 1, "stop": "end_turn", "in": 196, "write": 0, "read": 884, "out": 114}
+{"at": 1798015799.2, "kind": "settle", "id": 321, "usd": 0.00013024, "tag": "new-aa31d0f6-3", "status": 200, "tries": 1, "stop": "end_turn", "in": 249, "write": 0, "read": 884, "out": 193}
+{"at": 1798015799.4, "kind": "settle", "id": 326, "usd": 0.00018074, "tag": "new-aa31d0f6-3", "status": 200, "tries": 1, "stop": "end_turn", "in": 234, "write": 0, "read": 884, "out": 297}
+{"at": 1798015799.5, "kind": "settle", "id": 316, "usd": 0.00036953999999999996, "tag": "new-aa31d0f6-3", "status": 200, "tries": 1, "stop": "end_turn", "in": 1217, "write": 0, "read": 884, "out": 478}
+{"at": 1798015799.5, "kind": "settle", "id": 317, "usd": 0.00036544, "tag": "new-aa31d0f6-3", "status": 200, "tries": 1, "stop": "end_turn", "in": 1286, "write": 0, "read": 884, "out": 456}
+{"at": 1798015799.7, "kind": "settle", "id": 323, "usd": 0.00019724, "tag": "new-aa31d0f6-3", "status": 200, "tries": 1, "stop": "end_turn", "in": 204, "write": 0, "read": 884, "out": 336}
+{"at": 1798015799.7, "kind": "settle", "id": 319, "usd": 0.00017744, "tag": "new-aa31d0f6-3", "status": 200, "tries": 1, "stop": "end_turn", "in": 211, "write": 0, "read": 884, "out": 295}
+{"at": 1798015799.9, "kind": "reserve", "id": 332, "usd": 0.00420185}
+{"at": 1798015800.2, "kind": "settle", "id": 330, "usd": 0.00011664, "tag": "new-aa31d0f6-3", "status": 200, "tries": 1, "stop": "end_turn", "in": 203, "write": 0, "read": 884, "out": 175}
+{"at": 1798015800.2, "kind": "settle", "id": 322, "usd": 0.00024224, "tag": "new-aa31d0f6-3", "status": 200, "tries": 1, "stop": "end_turn", "in": 184, "write": 0, "read": 884, "out": 430}
+{"at": 1798015800.6, "kind": "settle", "id": 329, "usd": 0.00024834, "tag": "new-aa31d0f6-3", "status": 200, "tries": 1, "stop": "end_turn", "in": 180, "write": 0, "read": 884, "out": 443}
+{"at": 1798015800.6, "kind": "reserve", "id": 333, "usd": 0.004530725}
+{"at": 1798015800.6, "kind": "reserve", "id": 334, "usd": 0.0045455}
+{"at": 1798015800.6, "kind": "reserve", "id": 335, "usd": 0.004523525}
+{"at": 1798015802.6, "kind": "settle", "id": 335, "usd": 0.00035674000000000003, "tag": "new-aa31d0f6-3", "status": 200, "tries": 1, "stop": "end_turn", "in": 1054, "write": 0, "read": 884, "out": 485}
+{"at": 1798015802.9, "kind": "settle", "id": 318, "usd": 0.00073594, "tag": "new-aa31d0f6-3", "status": 200, "tries": 1, "stop": "end_turn", "in": 1356, "write": 0, "read": 884, "out": 1183}
+{"at": 1798015802.9, "kind": "reserve", "id": 336, "usd": 0.004216925}
+{"at": 1798015802.9, "kind": "settle", "id": 333, "usd": 0.00037234000000000003, "tag": "new-aa31d0f6-3", "status": 200, "tries": 1, "stop": "end_turn", "in": 1080, "write": 0, "read": 884, "out": 511}
+{"at": 1798015804.5, "kind": "settle", "id": 332, "usd": 0.0004793, "tag": "new-aa31d0f6-3", "status": 200, "tries": 1, "stop": "end_turn", "in": 433, "write": 0, "read": 0, "out": 872}
+{"at": 1798015804.5, "kind": "reserve", "id": 337, "usd": 0.0045275}
+{"at": 1798015805.1, "kind": "settle", "id": 331, "usd": 0.0006288, "tag": "v10.5.5-3", "status": 200, "tries": 1, "stop": "end_turn", "in": 433, "write": 0, "read": 0, "out": 1171}
+{"at": 1798015805.2, "kind": "reserve", "id": 338, "usd": 0.004382675}
+{"at": 1798015805.3, "kind": "settle", "id": 336, "usd": 0.00026419999999999997, "tag": "new-aa31d0f6-3", "status": 200, "tries": 1, "stop": "end_turn", "in": 452, "write": 0, "read": 0, "out": 438}
+{"at": 1798015805.7, "kind": "settle", "id": 337, "usd": 0.0003363, "tag": "new-aa31d0f6-3", "status": 200, "tries": 1, "stop": "end_turn", "in": 323, "write": 1780, "read": 0, "out": 163}
+{"at": 1798015805.7, "kind": "reserve", "id": 339, "usd": 0.004489475000000001}
+{"at": 1798015805.8, "kind": "settle", "id": 334, "usd": 0.00072214, "tag": "new-aa31d0f6-3", "status": 200, "tries": 1, "stop": "end_turn", "in": 1098, "write": 0, "read": 884, "out": 1207}
+{"at": 1798015805.9, "kind": "reserve", "id": 340, "usd": 0.0042005}
+{"at": 1798015805.9, "kind": "settle", "id": 338, "usd": 0.00021992500000000002, "tag": "v10.5.5-3", "status": 200, "tries": 1, "stop": "end_turn", "in": 143, "write": 1169, "read": 0, "out": 119}
+{"at": 1798015806.0, "kind": "reserve", "id": 341, "usd": 0.004367375}
+{"at": 1798015806.5, "kind": "settle", "id": 339, "usd": 5.5900000000000004e-05, "tag": "new-aa31d0f6-3", "status": 200, "tries": 1, "stop": "end_turn", "in": 96, "write": 0, "read": 1780, "out": 57}
+{"at": 1798015806.5, "kind": "reserve", "id": 342, "usd": 0.004441850000000001}
+{"at": 1798015806.5, "kind": "settle", "id": 341, "usd": 3.849e-05, "tag": "v10.5.5-3", "status": 200, "tries": 1, "stop": "end_turn", "in": 48, "write": 0, "read": 1169, "out": 44}
+{"at": 1798015806.5, "kind": "reserve", "id": 343, "usd": 0.004419725}
+{"at": 1798015808.0, "kind": "settle", "id": 343, "usd": 0.0001701, "tag": "v10.5.5-3", "status": 200, "tries": 1, "stop": "end_turn", "in": 240, "write": 0, "read": 1260, "out": 267}
+{"at": 1798015808.7, "kind": "settle", "id": 342, "usd": 0.0002753, "tag": "new-aa31d0f6-3", "status": 200, "tries": 1, "stop": "end_turn", "in": 362, "write": 0, "read": 1260, "out": 453}
+{"at": 1798015809.4, "kind": "settle", "id": 340, "usd": 0.0003612, "tag": "new-aa31d0f6-3", "status": 200, "tries": 1, "stop": "end_turn", "in": 377, "write": 0, "read": 0, "out": 647}
+{"at": 1798015812.1, "kind": "reserve", "id": 344, "usd": 0.008334225}
+{"at": 1798015812.1, "kind": "reserve", "id": 345, "usd": 0.008355825}
+{"at": 1798015812.1, "kind": "reserve", "id": 346, "usd": 0.0083067}
+{"at": 1798015812.1, "kind": "reserve", "id": 347, "usd": 0.008350425}
+{"at": 1798015812.1, "kind": "reserve", "id": 348, "usd": 0.00836625}
+{"at": 1798015812.1, "kind": "reserve", "id": 349, "usd": 0.0083367}
+{"at": 1798015812.1, "kind": "reserve", "id": 350, "usd": 0.008175975}
+{"at": 1798015815.6, "kind": "settle", "id": 350, "usd": 0.0002789, "tag": "judge", "status": 200, "tries": 1, "stop": "end_turn", "in": 539, "write": 0, "read": 0, "out": 450}
+{"at": 1798015815.6, "kind": "reserve", "id": 351, "usd": 0.008175975}
+{"at": 1798015817.5, "kind": "settle", "id": 344, "usd": 0.0006929, "tag": "judge", "status": 200, "tries": 1, "stop": "end_turn", "in": 1304, "write": 0, "read": 0, "out": 1125}
+{"at": 1798015817.5, "kind": "reserve", "id": 352, "usd": 0.008334225}
+{"at": 1798015817.6, "kind": "settle", "id": 345, "usd": 0.0007079, "tag": "judge", "status": 200, "tries": 1, "stop": "end_turn", "in": 1324, "write": 0, "read": 0, "out": 1151}
+{"at": 1798015817.6, "kind": "reserve", "id": 353, "usd": 0.008355825}
+{"at": 1798015818.0, "kind": "settle", "id": 351, "usd": 0.0002629, "tag": "judge", "status": 200, "tries": 1, "stop": "end_turn", "in": 539, "write": 0, "read": 0, "out": 418}
+{"at": 1798015818.8, "kind": "settle", "id": 347, "usd": 0.0008374, "tag": "judge", "status": 200, "tries": 1, "stop": "end_turn", "in": 1379, "write": 0, "read": 0, "out": 1399}
+{"at": 1798015818.8, "kind": "reserve", "id": 354, "usd": 0.008350425}
+{"at": 1798015818.9, "kind": "settle", "id": 346, "usd": 0.0008149, "tag": "judge", "status": 200, "tries": 1, "stop": "end_turn", "in": 1184, "write": 0, "read": 0, "out": 1393}
+{"at": 1798015818.9, "kind": "reserve", "id": 355, "usd": 0.0083067}
+{"at": 1798015818.9, "kind": "settle", "id": 349, "usd": 0.0008393, "tag": "judge", "status": 200, "tries": 1, "stop": "end_turn", "in": 1323, "write": 0, "read": 0, "out": 1414}
+{"at": 1798015818.9, "kind": "reserve", "id": 356, "usd": 0.0083367}
+{"at": 1798015819.0, "kind": "settle", "id": 348, "usd": 0.0009192, "tag": "judge", "status": 200, "tries": 1, "stop": "end_turn", "in": 1522, "write": 0, "read": 0, "out": 1534}
+{"at": 1798015819.0, "kind": "reserve", "id": 357, "usd": 0.00836625}
+{"at": 1798015823.0, "kind": "settle", "id": 352, "usd": 0.0006679, "tag": "judge", "status": 200, "tries": 1, "stop": "end_turn", "in": 1304, "write": 0, "read": 0, "out": 1075}
+{"at": 1798015823.4, "kind": "settle", "id": 353, "usd": 0.0007534, "tag": "judge", "status": 200, "tries": 1, "stop": "end_turn", "in": 1324, "write": 0, "read": 0, "out": 1242}
+{"at": 1798015824.2, "kind": "settle", "id": 356, "usd": 0.0007482999999999999, "tag": "judge", "status": 200, "tries": 1, "stop": "end_turn", "in": 1323, "write": 0, "read": 0, "out": 1232}
+{"at": 1798015825.1, "kind": "settle", "id": 354, "usd": 0.0007859, "tag": "judge", "status": 200, "tries": 1, "stop": "end_turn", "in": 1379, "write": 0, "read": 0, "out": 1296}
+{"at": 1798015825.7, "kind": "settle", "id": 355, "usd": 0.0008064, "tag": "judge", "status": 200, "tries": 1, "stop": "end_turn", "in": 1184, "write": 0, "read": 0, "out": 1376}
+{"at": 1798015825.7, "kind": "settle", "id": 357, "usd": 0.0008692000000000001, "tag": "judge", "status": 200, "tries": 1, "stop": "end_turn", "in": 1522, "write": 0, "read": 0, "out": 1434}
+{"at": 1798015825.9, "kind": "reserve", "id": 358, "usd": 0.008349375}
+{"at": 1798015825.9, "kind": "reserve", "id": 359, "usd": 0.0083487}
+{"at": 1798015825.9, "kind": "reserve", "id": 360, "usd": 0.0083463}
+{"at": 1798015825.9, "kind": "reserve", "id": 361, "usd": 0.00834285}
+{"at": 1798015825.9, "kind": "reserve", "id": 362, "usd": 0.008171775}
+{"at": 1798015825.9, "kind": "reserve", "id": 363, "usd": 0.008343375}
+{"at": 1798015828.7, "kind": "settle", "id": 362, "usd": 0.0002843, "tag": "judge", "status": 200, "tries": 1, "stop": "end_turn", "in": 513, "write": 0, "read": 0, "out": 466}
+{"at": 1798015828.7, "kind": "reserve", "id": 364, "usd": 0.008171775}
+{"at": 1798015831.3, "kind": "settle", "id": 358, "usd": 0.0006861, "tag": "judge", "status": 200, "tries": 1, "stop": "end_turn", "in": 1296, "write": 0, "read": 0, "out": 1113}
+{"at": 1798015831.3, "kind": "reserve", "id": 365, "usd": 0.008349375}
+{"at": 1798015831.5, "kind": "settle", "id": 361, "usd": 0.0007485, "tag": "judge", "status": 200, "tries": 1, "stop": "end_turn", "in": 1405, "write": 0, "read": 0, "out": 1216}
+{"at": 1798015831.5, "kind": "reserve", "id": 366, "usd": 0.00834285}
+{"at": 1798015831.5, "kind": "settle", "id": 359, "usd": 0.000776, "tag": "judge", "status": 200, "tries": 1, "stop": "end_turn", "in": 1400, "write": 0, "read": 0, "out": 1272}
+{"at": 1798015831.5, "kind": "reserve", "id": 367, "usd": 0.0083487}
+{"at": 1798015831.7, "kind": "settle", "id": 363, "usd": 0.0007283, "tag": "judge", "status": 200, "tries": 1, "stop": "end_turn", "in": 1323, "write": 0, "read": 0, "out": 1192}
+{"at": 1798015831.7, "kind": "reserve", "id": 368, "usd": 0.008343375}
+{"at": 1798015832.5, "kind": "settle", "id": 364, "usd": 0.0003948, "tag": "judge", "status": 200, "tries": 1, "stop": "end_turn", "in": 513, "write": 0, "read": 0, "out": 687}
+{"at": 1798015832.6, "kind": "settle", "id": 360, "usd": 0.0008408, "tag": "judge", "status": 200, "tries": 1, "stop": "end_turn", "in": 1353, "write": 0, "read": 0, "out": 1411}
+{"at": 1798015832.6, "kind": "reserve", "id": 369, "usd": 0.0083463}
+{"at": 1798015836.1, "kind": "settle", "id": 368, "usd": 0.0005978, "tag": "judge", "status": 200, "tries": 1, "stop": "end_turn", "in": 1323, "write": 0, "read": 0, "out": 931}
+{"at": 1798015837.1, "kind": "settle", "id": 367, "usd": 0.000705, "tag": "judge", "status": 200, "tries": 1, "stop": "end_turn", "in": 1400, "write": 0, "read": 0, "out": 1130}
+{"at": 1798015837.1, "kind": "settle", "id": 365, "usd": 0.0007496, "tag": "judge", "status": 200, "tries": 1, "stop": "end_turn", "in": 1296, "write": 0, "read": 0, "out": 1240}
+{"at": 1798015838.5, "kind": "settle", "id": 366, "usd": 0.000906, "tag": "judge", "status": 200, "tries": 1, "stop": "end_turn", "in": 1405, "write": 0, "read": 0, "out": 1531}
+{"at": 1798015840.5, "kind": "settle", "id": 369, "usd": 0.0010048, "tag": "judge", "status": 200, "tries": 1, "stop": "end_turn", "in": 1353, "write": 0, "read": 0, "out": 1739}
+{"at": 1798015840.6, "kind": "reserve", "id": 370, "usd": 0.008345175}
+{"at": 1798015840.6, "kind": "reserve", "id": 371, "usd": 0.00835755}
+{"at": 1798015840.6, "kind": "reserve", "id": 372, "usd": 0.008354025}
+{"at": 1798015840.6, "kind": "reserve", "id": 373, "usd": 0.008237925}
+{"at": 1798015840.6, "kind": "reserve", "id": 374, "usd": 0.00835275}
+{"at": 1798015840.6, "kind": "reserve", "id": 375, "usd": 0.0083535}
+{"at": 1798015845.2, "kind": "settle", "id": 375, "usd": 0.0006265, "tag": "judge", "status": 200, "tries": 1, "stop": "end_turn", "in": 1455, "write": 0, "read": 0, "out": 962}
+{"at": 1798015845.2, "kind": "reserve", "id": 376, "usd": 0.0083535}
+{"at": 1798015846.3, "kind": "settle", "id": 371, "usd": 0.0007109, "tag": "judge", "status": 200, "tries": 1, "stop": "end_turn", "in": 1439, "write": 0, "read": 0, "out": 1134}
+{"at": 1798015846.3, "kind": "reserve", "id": 377, "usd": 0.00835755}
+{"at": 1798015846.6, "kind": "settle", "id": 373, "usd": 0.0006882, "tag": "judge", "status": 200, "tries": 1, "stop": "end_turn", "in": 882, "write": 0, "read": 0, "out": 1200}
+{"at": 1798015846.6, "kind": "reserve", "id": 378, "usd": 0.008237925}
+{"at": 1798015847.5, "kind": "settle", "id": 374, "usd": 0.0008567000000000001, "tag": "judge", "status": 200, "tries": 1, "stop": "end_turn", "in": 1382, "write": 0, "read": 0, "out": 1437}
+{"at": 1798015847.5, "kind": "reserve", "id": 379, "usd": 0.00835275}
+{"at": 1798015847.7, "kind": "settle", "id": 372, "usd": 0.0009222999999999999, "tag": "judge", "status": 200, "tries": 1, "stop": "end_turn", "in": 1418, "write": 0, "read": 0, "out": 1561}
+{"at": 1798015847.7, "kind": "reserve", "id": 380, "usd": 0.008354025}
+{"at": 1798015848.1, "kind": "settle", "id": 370, "usd": 0.0009245, "tag": "judge", "status": 200, "tries": 1, "stop": "end_turn", "in": 1265, "write": 0, "read": 0, "out": 1596}
+{"at": 1798015848.1, "kind": "reserve", "id": 381, "usd": 0.008345175}
+{"at": 1798015850.8, "kind": "settle", "id": 377, "usd": 0.0006099, "tag": "judge", "status": 200, "tries": 1, "stop": "end_turn", "in": 1439, "write": 0, "read": 0, "out": 932}
+{"at": 1798015851.0, "kind": "settle", "id": 376, "usd": 0.0007375, "tag": "judge", "status": 200, "tries": 1, "stop": "end_turn", "in": 1455, "write": 0, "read": 0, "out": 1184}
+{"at": 1798015852.5, "kind": "settle", "id": 378, "usd": 0.0006372000000000001, "tag": "judge", "status": 200, "tries": 1, "stop": "end_turn", "in": 882, "write": 0, "read": 0, "out": 1098}
+{"at": 1798015854.2, "kind": "settle", "id": 379, "usd": 0.0008767, "tag": "judge", "status": 200, "tries": 1, "stop": "end_turn", "in": 1382, "write": 0, "read": 0, "out": 1477}
+{"at": 1798015854.8, "kind": "settle", "id": 381, "usd": 0.000811, "tag": "judge", "status": 200, "tries": 1, "stop": "end_turn", "in": 1265, "write": 0, "read": 0, "out": 1369}
+{"at": 1798015855.5, "kind": "settle", "id": 380, "usd": 0.0010213, "tag": "judge", "status": 200, "tries": 1, "stop": "end_turn", "in": 1418, "write": 0, "read": 0, "out": 1759}
+{"at": 1798015855.8, "kind": "reserve", "id": 382, "usd": 0.008331825000000001}
+{"at": 1798015855.8, "kind": "reserve", "id": 383, "usd": 0.0083394}
+{"at": 1798015855.8, "kind": "reserve", "id": 384, "usd": 0.008358525}
+{"at": 1798015855.8, "kind": "reserve", "id": 385, "usd": 0.008357325}
+{"at": 1798015855.8, "kind": "reserve", "id": 386, "usd": 0.0081522}
+{"at": 1798015859.1, "kind": "settle", "id": 386, "usd": 0.0003295, "tag": "judge", "status": 200, "tries": 1, "stop": "end_turn", "in": 405, "write": 0, "read": 0, "out": 578}
+{"at": 1798015859.1, "kind": "reserve", "id": 387, "usd": 0.0081522}
+{"at": 1798015859.6, "kind": "settle", "id": 384, "usd": 0.0005288, "tag": "judge", "status": 200, "tries": 1, "stop": "end_turn", "in": 1413, "write": 0, "read": 0, "out": 775}
+{"at": 1798015859.6, "kind": "reserve", "id": 388, "usd": 0.008358525}
+{"at": 1798015861.7, "kind": "settle", "id": 382, "usd": 0.0007444, "tag": "judge", "status": 200, "tries": 1, "stop": "end_turn", "in": 1244, "write": 0, "read": 0, "out": 1240}
+{"at": 1798015861.7, "kind": "reserve", "id": 389, "usd": 0.008331825000000001}
+{"at": 1798015862.2, "kind": "settle", "id": 383, "usd": 0.0007919, "tag": "judge", "status": 200, "tries": 1, "stop": "end_turn", "in": 1369, "write": 0, "read": 0, "out": 1310}
+{"at": 1798015862.2, "kind": "reserve", "id": 390, "usd": 0.0083394}
+{"at": 1798015863.1, "kind": "settle", "id": 387, "usd": 0.000424, "tag": "judge", "status": 200, "tries": 1, "stop": "end_turn", "in": 405, "write": 0, "read": 0, "out": 767}
+{"at": 1798015863.8, "kind": "settle", "id": 385, "usd": 0.0010072, "tag": "judge", "status": 200, "tries": 1, "stop": "end_turn", "in": 1417, "write": 0, "read": 0, "out": 1731}
+{"at": 1798015863.8, "kind": "reserve", "id": 391, "usd": 0.008357325}
+{"at": 1798015864.2, "kind": "settle", "id": 388, "usd": 0.0005983, "tag": "judge", "status": 200, "tries": 1, "stop": "end_turn", "in": 1413, "write": 0, "read": 0, "out": 914}
+{"at": 1798015866.9, "kind": "settle", "id": 389, "usd": 0.0006753999999999999, "tag": "judge", "status": 200, "tries": 1, "stop": "end_turn", "in": 1244, "write": 0, "read": 0, "out": 1102}
+{"at": 1798015869.6, "kind": "settle", "id": 390, "usd": 0.0009039, "tag": "judge", "status": 200, "tries": 1, "stop": "end_turn", "in": 1369, "write": 0, "read": 0, "out": 1534}
+{"at": 1798015873.4, "kind": "settle", "id": 391, "usd": 0.0011952, "tag": "judge", "status": 200, "tries": 1, "stop": "end_turn", "in": 1417, "write": 0, "read": 0, "out": 2107}
+{"at": 1798015873.5, "kind": "reserve", "id": 392, "usd": 0.008359725}
+{"at": 1798015873.5, "kind": "reserve", "id": 393, "usd": 0.008367}
+{"at": 1798015873.5, "kind": "reserve", "id": 394, "usd": 0.008350799999999999}
+{"at": 1798015873.5, "kind": "reserve", "id": 395, "usd": 0.008342625}
+{"at": 1798015873.5, "kind": "reserve", "id": 396, "usd": 0.008288475}
+{"at": 1798015877.7, "kind": "settle", "id": 392, "usd": 0.000587, "tag": "judge", "status": 200, "tries": 1, "stop": "end_turn", "in": 1430, "write": 0, "read": 0, "out": 888}
+{"at": 1798015877.7, "kind": "reserve", "id": 397, "usd": 0.008359725}
+{"at": 1798015878.8, "kind": "settle", "id": 393, "usd": 0.000665, "tag": "judge", "status": 200, "tries": 1, "stop": "end_turn", "in": 1520, "write": 0, "read": 0, "out": 1026}
+{"at": 1798015878.8, "kind": "reserve", "id": 398, "usd": 0.008367}
+{"at": 1798015878.9, "kind": "settle", "id": 395, "usd": 0.0007267, "tag": "judge", "status": 200, "tries": 1, "stop": "end_turn", "in": 1282, "write": 0, "read": 0, "out": 1197}
+{"at": 1798015878.9, "kind": "reserve", "id": 399, "usd": 0.008342625}
+{"at": 1798015879.6, "kind": "settle", "id": 394, "usd": 0.0007987999999999999, "tag": "judge", "status": 200, "tries": 1, "stop": "end_turn", "in": 1363, "write": 0, "read": 0, "out": 1325}
+{"at": 1798015879.6, "kind": "reserve", "id": 400, "usd": 0.008350799999999999}
+{"at": 1798015880.5, "kind": "settle", "id": 396, "usd": 0.0008297000000000001, "tag": "judge", "status": 200, "tries": 1, "stop": "end_turn", "in": 1127, "write": 0, "read": 0, "out": 1434}
+{"at": 1798015880.5, "kind": "reserve", "id": 401, "usd": 0.008288475}
+{"at": 1798015882.6, "kind": "settle", "id": 397, "usd": 0.000645, "tag": "judge", "status": 200, "tries": 1, "stop": "end_turn", "in": 1430, "write": 0, "read": 0, "out": 1004}
+{"at": 1798015884.3, "kind": "settle", "id": 398, "usd": 0.00075, "tag": "judge", "status": 200, "tries": 1, "stop": "end_turn", "in": 1520, "write": 0, "read": 0, "out": 1196}
+{"at": 1798015886.1, "kind": "settle", "id": 399, "usd": 0.0009087, "tag": "judge", "status": 200, "tries": 1, "stop": "end_turn", "in": 1282, "write": 0, "read": 0, "out": 1561}
+{"at": 1798015886.2, "kind": "settle", "id": 400, "usd": 0.0008188, "tag": "judge", "status": 200, "tries": 1, "stop": "end_turn", "in": 1363, "write": 0, "read": 0, "out": 1365}
+{"at": 1798015890.1, "kind": "settle", "id": 401, "usd": 0.0011557, "tag": "judge", "status": 200, "tries": 1, "stop": "end_turn", "in": 1127, "write": 0, "read": 0, "out": 2086}
+{"at": 1798015890.2, "kind": "reserve", "id": 402, "usd": 0.008364825000000001}
+{"at": 1798015890.2, "kind": "reserve", "id": 403, "usd": 0.008350725}
+{"at": 1798015890.2, "kind": "reserve", "id": 404, "usd": 0.0083595}
+{"at": 1798015890.2, "kind": "reserve", "id": 405, "usd": 0.00815895}
+{"at": 1798015890.2, "kind": "reserve", "id": 406, "usd": 0.00824955}
+{"at": 1798015890.2, "kind": "reserve", "id": 407, "usd": 0.0083424}
+{"at": 1798015892.1, "kind": "settle", "id": 405, "usd": 0.00018380000000000002, "tag": "judge", "status": 200, "tries": 1, "stop": "end_turn", "in": 448, "write": 0, "read": 0, "out": 278}
+{"at": 1798015892.1, "kind": "reserve", "id": 408, "usd": 0.00815895}
+{"at": 1798015894.3, "kind": "settle", "id": 408, "usd": 0.00021930000000000002, "tag": "judge", "status": 200, "tries": 1, "stop": "end_turn", "in": 448, "write": 0, "read": 0, "out": 349}
+{"at": 1798015895.6, "kind": "settle", "id": 402, "usd": 0.0007311, "tag": "judge", "status": 200, "tries": 1, "stop": "end_turn", "in": 1531, "write": 0, "read": 0, "out": 1156}
+{"at": 1798015895.6, "kind": "reserve", "id": 409, "usd": 0.008364825000000001}
+{"at": 1798015895.6, "kind": "settle", "id": 403, "usd": 0.00074, "tag": "judge", "status": 200, "tries": 1, "stop": "end_turn", "in": 1330, "write": 0, "read": 0, "out": 1214}
+{"at": 1798015895.6, "kind": "reserve", "id": 410, "usd": 0.008350725}
+{"at": 1798015896.2, "kind": "settle", "id": 404, "usd": 0.0007767000000000001, "tag": "judge", "status": 200, "tries": 1, "stop": "end_turn", "in": 1437, "write": 0, "read": 0, "out": 1266}
+{"at": 1798015896.2, "kind": "reserve", "id": 411, "usd": 0.0083595}
+{"at": 1798015897.9, "kind": "settle", "id": 406, "usd": 0.0007597000000000001, "tag": "judge", "status": 200, "tries": 1, "stop": "end_turn", "in": 907, "write": 0, "read": 0, "out": 1338}
+{"at": 1798015897.9, "kind": "reserve", "id": 412, "usd": 0.00824955}
+{"at": 1798015899.1, "kind": "settle", "id": 407, "usd": 0.0010505, "tag": "judge", "status": 200, "tries": 1, "stop": "end_turn", "in": 1280, "write": 0, "read": 0, "out": 1845}
+{"at": 1798015899.1, "kind": "reserve", "id": 413, "usd": 0.0083424}
+{"at": 1798015899.5, "kind": "settle", "id": 410, "usd": 0.0005525, "tag": "judge", "status": 200, "tries": 1, "stop": "end_turn", "in": 1330, "write": 0, "read": 0, "out": 839}
+{"at": 1798015900.6, "kind": "settle", "id": 409, "usd": 0.0007026000000000001, "tag": "judge", "status": 200, "tries": 1, "stop": "end_turn", "in": 1531, "write": 0, "read": 0, "out": 1099}
+{"at": 1798015902.0, "kind": "settle", "id": 411, "usd": 0.0007722, "tag": "judge", "status": 200, "tries": 1, "stop": "end_turn", "in": 1437, "write": 0, "read": 0, "out": 1257}
+{"at": 1798015905.1, "kind": "settle", "id": 412, "usd": 0.0007432000000000001, "tag": "judge", "status": 200, "tries": 1, "stop": "end_turn", "in": 907, "write": 0, "read": 0, "out": 1305}
+{"at": 1798015905.3, "kind": "settle", "id": 413, "usd": 0.000815, "tag": "judge", "status": 200, "tries": 1, "stop": "end_turn", "in": 1280, "write": 0, "read": 0, "out": 1374}
+{"at": 1798015905.5, "kind": "reserve", "id": 414, "usd": 0.008348175}
+{"at": 1798015905.5, "kind": "reserve", "id": 415, "usd": 0.00833715}
+{"at": 1798015905.5, "kind": "reserve", "id": 416, "usd": 0.008357625}
+{"at": 1798015905.5, "kind": "reserve", "id": 417, "usd": 0.008342174999999999}
+{"at": 1798015905.5, "kind": "reserve", "id": 418, "usd": 0.008172525}
+{"at": 1798015905.5, "kind": "reserve", "id": 419, "usd": 0.008293875}
+{"at": 1798015910.4, "kind": "settle", "id": 415, "usd": 0.0006648, "tag": "judge", "status": 200, "tries": 1, "stop": "end_turn", "in": 1263, "write": 0, "read": 0, "out": 1077}
+{"at": 1798015910.4, "kind": "reserve", "id": 420, "usd": 0.00833715}
+{"at": 1798015911.0, "kind": "settle", "id": 418, "usd": 0.000556, "tag": "judge", "status": 200, "tries": 1, "stop": "end_turn", "in": 520, "write": 0, "read": 0, "out": 1008}
+{"at": 1798015911.0, "kind": "reserve", "id": 421, "usd": 0.008172525}
+{"at": 1798015911.7, "kind": "settle", "id": 419, "usd": 0.0007798999999999999, "tag": "judge", "status": 200, "tries": 1, "stop": "end_turn", "in": 1119, "write": 0, "read": 0, "out": 1336}
+{"at": 1798015911.7, "kind": "reserve", "id": 422, "usd": 0.008293875}
+{"at": 1798015912.2, "kind": "settle", "id": 414, "usd": 0.0009007, "tag": "judge", "status": 200, "tries": 1, "stop": "end_turn", "in": 1407, "write": 0, "read": 0, "out": 1520}
+{"at": 1798015912.2, "kind": "reserve", "id": 423, "usd": 0.008348175}
+{"at": 1798015912.2, "kind": "settle", "id": 417, "usd": 0.0007931, "tag": "judge", "status": 200, "tries": 1, "stop": "end_turn", "in": 1366, "write": 0, "read": 0, "out": 1313}
+{"at": 1798015912.2, "kind": "reserve", "id": 424, "usd": 0.008342174999999999}
+{"at": 1798015913.6, "kind": "settle", "id": 416, "usd": 0.0010315, "tag": "judge", "status": 200, "tries": 1, "stop": "end_turn", "in": 1395, "write": 0, "read": 0, "out": 1784}
+{"at": 1798015913.6, "kind": "reserve", "id": 425, "usd": 0.008357625}
+{"at": 1798015916.7, "kind": "settle", "id": 421, "usd": 0.000568, "tag": "judge", "status": 200, "tries": 1, "stop": "end_turn", "in": 520, "write": 0, "read": 0, "out": 1032}
+{"at": 1798015917.0, "kind": "settle", "id": 420, "usd": 0.0008673, "tag": "judge", "status": 200, "tries": 1, "stop": "end_turn", "in": 1263, "write": 0, "read": 0, "out": 1482}
+{"at": 1798015918.2, "kind": "settle", "id": 424, "usd": 0.0007511, "tag": "judge", "status": 200, "tries": 1, "stop": "end_turn", "in": 1366, "write": 0, "read": 0, "out": 1229}
+{"at": 1798015918.5, "kind": "settle", "id": 423, "usd": 0.0008452, "tag": "judge", "status": 200, "tries": 1, "stop": "end_turn", "in": 1407, "write": 0, "read": 0, "out": 1409}
+{"at": 1798015919.3, "kind": "settle", "id": 422, "usd": 0.0009268999999999999, "tag": "judge", "status": 200, "tries": 1, "stop": "end_turn", "in": 1119, "write": 0, "read": 0, "out": 1630}
+{"at": 1798015921.7, "kind": "settle", "id": 425, "usd": 0.001023, "tag": "judge", "status": 200, "tries": 1, "stop": "end_turn", "in": 1395, "write": 0, "read": 0, "out": 1767}
+{"at": 1798015922.4, "kind": "reserve", "id": 426, "usd": 0.00835965}
+{"at": 1798015922.4, "kind": "reserve", "id": 427, "usd": 0.008367825}
+{"at": 1798015922.4, "kind": "reserve", "id": 428, "usd": 0.00833595}
+{"at": 1798015922.4, "kind": "reserve", "id": 429, "usd": 0.00835515}
+{"at": 1798015922.4, "kind": "reserve", "id": 430, "usd": 0.008352375}
+{"at": 1798015922.4, "kind": "reserve", "id": 431, "usd": 0.008272274999999999}
+{"at": 1798015922.4, "kind": "reserve", "id": 432, "usd": 0.0081588}
+{"at": 1798015924.3, "kind": "settle", "id": 432, "usd": 0.0001833, "tag": "judge", "status": 200, "tries": 1, "stop": "end_turn", "in": 448, "write": 0, "read": 0, "out": 277}
+{"at": 1798015924.3, "kind": "reserve", "id": 433, "usd": 0.0081588}
+{"at": 1798015926.3, "kind": "settle", "id": 433, "usd": 0.0002253, "tag": "judge", "status": 200, "tries": 1, "stop": "end_turn", "in": 448, "write": 0, "read": 0, "out": 361}
+{"at": 1798015926.4, "kind": "settle", "id": 426, "usd": 0.0005666, "tag": "judge", "status": 200, "tries": 1, "stop": "end_turn", "in": 1446, "write": 0, "read": 0, "out": 844}
+{"at": 1798015926.4, "kind": "reserve", "id": 434, "usd": 0.00835965}
+{"at": 1798015928.1, "kind": "settle", "id": 430, "usd": 0.0007859, "tag": "judge", "status": 200, "tries": 1, "stop": "end_turn", "in": 1379, "write": 0, "read": 0, "out": 1296}
+{"at": 1798015928.1, "kind": "reserve", "id": 435, "usd": 0.008352375}
+{"at": 1798015928.3, "kind": "settle", "id": 427, "usd": 0.000768, "tag": "judge", "status": 200, "tries": 1, "stop": "end_turn", "in": 1545, "write": 0, "read": 0, "out": 1227}
+{"at": 1798015928.3, "kind": "reserve", "id": 436, "usd": 0.008367825}
+{"at": 1798015928.4, "kind": "settle", "id": 429, "usd": 0.0007941000000000001, "tag": "judge", "status": 200, "tries": 1, "stop": "end_turn", "in": 1306, "write": 0, "read": 0, "out": 1327}
+{"at": 1798015928.4, "kind": "reserve", "id": 437, "usd": 0.00835515}
+{"at": 1798015929.9, "kind": "settle", "id": 428, "usd": 0.0009296, "tag": "judge", "status": 200, "tries": 1, "stop": "end_turn", "in": 1311, "write": 0, "read": 0, "out": 1597}
+{"at": 1798015929.9, "kind": "reserve", "id": 438, "usd": 0.00833595}
+{"at": 1798015931.0, "kind": "settle", "id": 431, "usd": 0.0009802, "tag": "judge", "status": 200, "tries": 1, "stop": "end_turn", "in": 1027, "write": 0, "read": 0, "out": 1755}
+{"at": 1798015931.0, "kind": "reserve", "id": 439, "usd": 0.008272274999999999}
+{"at": 1798015931.8, "kind": "settle", "id": 434, "usd": 0.0007016, "tag": "judge", "status": 200, "tries": 1, "stop": "end_turn", "in": 1446, "write": 0, "read": 0, "out": 1114}
+{"at": 1798015935.6, "kind": "settle", "id": 437, "usd": 0.0009106, "tag": "judge", "status": 200, "tries": 1, "stop": "end_turn", "in": 1306, "write": 0, "read": 0, "out": 1560}
+{"at": 1798015935.6, "kind": "settle", "id": 436, "usd": 0.000925, "tag": "judge", "status": 200, "tries": 1, "stop": "end_turn", "in": 1545, "write": 0, "read": 0, "out": 1541}
+{"at": 1798015935.9, "kind": "settle", "id": 435, "usd": 0.0009789, "tag": "judge", "status": 200, "tries": 1, "stop": "end_turn", "in": 1379, "write": 0, "read": 0, "out": 1682}
+{"at": 1798015937.0, "kind": "settle", "id": 438, "usd": 0.0008776, "tag": "judge", "status": 200, "tries": 1, "stop": "end_turn", "in": 1311, "write": 0, "read": 0, "out": 1493}
+{"at": 1798015937.9, "kind": "settle", "id": 439, "usd": 0.0008267000000000001, "tag": "judge", "status": 200, "tries": 1, "stop": "end_turn", "in": 1027, "write": 0, "read": 0, "out": 1448}
+{"at": 1798015938.6, "kind": "reserve", "id": 440, "usd": 0.008336025}
+{"at": 1798015938.6, "kind": "reserve", "id": 441, "usd": 0.008355}
+{"at": 1798015938.6, "kind": "reserve", "id": 442, "usd": 0.0083511}
+{"at": 1798015938.6, "kind": "reserve", "id": 443, "usd": 0.00834375}
+{"at": 1798015938.6, "kind": "reserve", "id": 444, "usd": 0.008324100000000001}
+{"at": 1798015938.6, "kind": "reserve", "id": 445, "usd": 0.008365875}
+{"at": 1798015938.6, "kind": "reserve", "id": 446, "usd": 0.008216175}
+{"at": 1798015943.1, "kind": "settle", "id": 443, "usd": 0.0005585, "tag": "judge", "status": 200, "tries": 1, "stop": "end_turn", "in": 1340, "write": 0, "read": 0, "out": 849}
+{"at": 1798015943.1, "kind": "reserve", "id": 447, "usd": 0.00834375}
+{"at": 1798015943.5, "kind": "settle", "id": 445, "usd": 0.0006524, "tag": "judge", "status": 200, "tries": 1, "stop": "end_turn", "in": 1524, "write": 0, "read": 0, "out": 1000}
+{"at": 1798015943.5, "kind": "reserve", "id": 448, "usd": 0.008365875}
+{"at": 1798015943.6, "kind": "settle", "id": 442, "usd": 0.00067, "tag": "judge", "status": 200, "tries": 1, "stop": "end_turn", "in": 1390, "write": 0, "read": 0, "out": 1062}
+{"at": 1798015943.6, "kind": "reserve", "id": 449, "usd": 0.0083511}
+{"at": 1798015943.8, "kind": "settle", "id": 446, "usd": 0.0005772, "tag": "judge", "status": 200, "tries": 1, "stop": "end_turn", "in": 767, "write": 0, "read": 0, "out": 1001}
+{"at": 1798015943.8, "kind": "reserve", "id": 450, "usd": 0.008216175}
+{"at": 1798015945.1, "kind": "settle", "id": 440, "usd": 0.0008265, "tag": "judge", "status": 200, "tries": 1, "stop": "end_turn", "in": 1285, "write": 0, "read": 0, "out": 1396}
+{"at": 1798015945.1, "kind": "reserve", "id": 451, "usd": 0.008336025}
+{"at": 1798015945.5, "kind": "settle", "id": 441, "usd": 0.0009105, "tag": "judge", "status": 200, "tries": 1, "stop": "end_turn", "in": 1330, "write": 0, "read": 0, "out": 1555}
+{"at": 1798015945.5, "kind": "reserve", "id": 452, "usd": 0.008355}
+{"at": 1798015946.5, "kind": "settle", "id": 444, "usd": 0.0009448999999999999, "tag": "judge", "status": 200, "tries": 1, "stop": "end_turn", "in": 1274, "write": 0, "read": 0, "out": 1635}
+{"at": 1798015946.5, "kind": "reserve", "id": 453, "usd": 0.008324100000000001}
+{"at": 1798015947.7, "kind": "settle", "id": 447, "usd": 0.0006375, "tag": "judge", "status": 200, "tries": 1, "stop": "end_turn", "in": 1340, "write": 0, "read": 0, "out": 1007}
+{"at": 1798015948.5, "kind": "settle", "id": 448, "usd": 0.0006508999999999999, "tag": "judge", "status": 200, "tries": 1, "stop": "end_turn", "in": 1524, "write": 0, "read": 0, "out": 997}
+{"at": 1798015950.3, "kind": "settle", "id": 450, "usd": 0.0007047, "tag": "judge", "status": 200, "tries": 1, "stop": "end_turn", "in": 767, "write": 0, "read": 0, "out": 1256}
+{"at": 1798015950.4, "kind": "settle", "id": 449, "usd": 0.000864, "tag": "judge", "status": 200, "tries": 1, "stop": "end_turn", "in": 1390, "write": 0, "read": 0, "out": 1450}
+{"at": 1798015950.9, "kind": "settle", "id": 451, "usd": 0.0007685, "tag": "judge", "status": 200, "tries": 1, "stop": "end_turn", "in": 1285, "write": 0, "read": 0, "out": 1280}
+{"at": 1798015954.0, "kind": "settle", "id": 453, "usd": 0.0008889, "tag": "judge", "status": 200, "tries": 1, "stop": "end_turn", "in": 1274, "write": 0, "read": 0, "out": 1523}
+{"at": 1798015954.9, "kind": "settle", "id": 452, "usd": 0.0010825, "tag": "judge", "status": 200, "tries": 1, "stop": "end_turn", "in": 1330, "write": 0, "read": 0, "out": 1899}

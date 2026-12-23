@@ -1,0 +1,856 @@
+{
+ "cache": {
+  "fr-d1-pdf/s0!B3@zh#bdae240b62a0372c": {
+   "answers": [
+    "old",
+    "old"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "译文2漏译了 trottoir（人行道），译文1完整",
+    "译文1漏译 trottoir（人行道），译文2完整。"
+   ],
+   "winner": "old"
+  },
+  "fr-d1-pdf/s1!A2@zh#adb3ca17695a9f8d": {
+   "answers": [
+    "old",
+    "old"
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "reasons": [
+    "列名为 Essai，应指平板载荷试验，承载板指设备而非试验",
+    "Essai 列下的 Plaque 指平板载荷试验，译文2符合语境，译文1仅为字面的承载板。"
+   ],
+   "winner": "old"
+  },
+  "fr-d1-pdf/s1!A3@zh#e209f7c5de13e427": {
+   "answers": [
+    "new",
+    "old"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "译文1加入上下文“Essai”中的“试验”，原文没有该词，译文2更忠实。",
+    "表头为“Essai”，译为“注水试验”更贴合试验项目语境，表达也更自然。"
+   ],
+   "winner": "tie"
+  },
+  "fr-d1-pdf/s1!A4@zh#89e1df5e24eee9b6": {
+   "answers": [
+    "new",
+    "old"
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "reasons": [
+    "Écrasement指压碎破坏，译文1改成“抗压强度”，偏离原意，译文2更忠实。",
+    "“Écrasement”指混凝土抗压试验，“抗压强度”是工程领域的规范说法；“抗压破坏”偏直译。"
+   ],
+   "winner": "tie"
+  },
+  "zh-a2/p12@en#4663f3076749fb27": {
+   "answers": [
+    "new",
+    "old"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "译文1把整定也归于供电部门，属于添加；译文2顺序准确，未增加主体",
+    "译文2体现先核定后整定，主语明确，更贴合原文顺序"
+   ],
+   "winner": "tie"
+  },
+  "zh-a2/p12@fr#6cd178adb80e37eb": {
+   "answers": [
+    "old",
+    "old"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "译文1保留了『整定』的含义，译文2漏掉整定动作",
+    "译出了核定和整定两层含义，译文1漏了整定"
+   ],
+   "winner": "old"
+  },
+  "zh-a2/p14@en#3b506a54811c8ef1": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "“挂标志牌”指挂线缆标识牌，译文2 marker tags 更贴切；译文1 warning signs 偏离原意",
+    "译文1“marker tags”贴合“标志牌”；译文2擅自加入“warning”"
+   ],
+   "winner": "new"
+  },
+  "zh-a2/p14@fr#06ccc3095077c899": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "jonctions 与 plaques d'identification 更贴合电缆接头和标志牌的说法",
+    "plaques d'identification 更贴合标志牌，译文2 signalés par des panneaux 欠准"
+   ],
+   "winner": "new"
+  },
+  "zh-a2/p18@en#d0538745716643dc": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "“不宜”是建议性用语，译文2 should not 准确，译文1 shall not 变成强制",
+    "“不宜”语气较弱，译文1 should 对应准确，译文2 shall 过于强硬"
+   ],
+   "winner": "new"
+  },
+  "zh-a2/p18@fr#d6f731a133be7713": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "『不宜』是建议性用语，译文2用 de préférence 准确保留，译文1语气过强",
+    "保留了不宜的弱化语气，译文2 误成强制性要求"
+   ],
+   "winner": "new"
+  },
+  "zh-a2/p21@en#9d349e42a6a40fee": {
+   "answers": [
+    "tie",
+    "tie"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "两译文数字、切缝深度均准确，句式差异不影响质量",
+    "两译均准确通顺，仅句式略有不同"
+   ],
+   "winner": "tie"
+  },
+  "zh-a2/p21@fr#43e5a8a98941ba8f": {
+   "answers": [
+    "tie",
+    "old"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "两译均准确完整，各有用词优劣，无明显高下",
+    "couche de roulement 是道路面层的规范术语，两译文意思均准确"
+   ],
+   "winner": "tie"
+  },
+  "zh-a2/p23@en#e2ddd1ea321c63bf": {
+   "answers": [
+    "tie",
+    "new"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "两译文都准确表达一年养护期和起算点，仅情态动词略有差异",
+    "合同条款多用 shall 表规定，译文1更符合合同文体"
+   ],
+   "winner": "tie"
+  },
+  "zh-a2/p25@en#5ac355fd6f5f815a": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "译文2明确指代成活率要求，表达更清楚，'make replanting'搭配生硬。",
+    "译文2的 make replanting 搭配生硬，译文1表达更自然准确"
+   ],
+   "winner": "new"
+  },
+  "zh-a2/p25@fr#86cc08e4ba18bc5c": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "regarnissage 是园林种植补植的专业术语，表达更地道",
+    "regarnissage 是补植的专业术语，En cas de 对应「未达到的」更贴切。"
+   ],
+   "winner": "new"
+  },
+  "zh-a2/p26@fr#4419e9a9fc161ddb": {
+   "answers": [
+    "tie",
+    "tie"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "两种译法都是法语中常见的技术规格书说法，无实质差异",
+    "cahier des spécifications / prescriptions techniques 均为常见说法，无实质差别。"
+   ],
+   "winner": "tie"
+  },
+  "zh-a2/p27@en#1b6a1ce2d9056f6a": {
+   "answers": [
+    "old",
+    "old"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "'未尽事宜'译为'not covered herein'更准确；'friendly'属常见合同习语，影响不大。",
+    "译文2准确对应「未尽事宜」，译文1 unresolved 误解原意；但增加了 friendly"
+   ],
+   "winner": "old"
+  },
+  "zh-a2/p27@fr#407382bda1f7bd45": {
+   "answers": [
+    "old",
+    "tie"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "non prévue 更贴合合同中“未尽事宜”的表述",
+    "两种译法都忠实，non traitées 与 non prévue 各有侧重，难分高下。"
+   ],
+   "winner": "tie"
+  },
+  "zh-a2/p2@fr#4a555af19ee6dcca": {
+   "answers": [
+    "old",
+    "old"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "'7 jours calendaires'明确为日历日，符合合同文本精确性要求。",
+    "calendaires 明确了天数的日历日含义，符合合同术语习惯"
+   ],
+   "winner": "old"
+  },
+  "zh-a2/p6@en#28801c98b08c08f2": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "译文1擅自把“期限”译成 warranty period，原文没有“保修”，译文2忠实。",
+    "译文2擅自加入 warranty，原文仅为「该期限」，译文1更忠实"
+   ],
+   "winner": "new"
+  },
+  "zh-a2/p6@fr#9d8dd29dca1028c5": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "'竣工验收'应译为'réception des travaux'，译文1误用'réception définitive'，指代错误。",
+    "竣工验收应译为 réception des travaux；译文2 的 réception définitive 指最终验收，概念错误"
+   ],
+   "winner": "new"
+  },
+  "zh-a2/p8@en#fb726bf109893f5e": {
+   "answers": [
+    "tie",
+    "old"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "两译都准确通顺，consent 与 approval 均可接受。",
+    "「同意」对应 consent，译文2比 approval 更贴近原文"
+   ],
+   "winner": "tie"
+  },
+  "zh-a2/p8@fr#35bcc7002a6d61c7": {
+   "answers": [
+    "tie",
+    "old"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "两译均通顺，指代与语义基本一致，仅单复数与措辞略有差异。",
+    "prévues 比 visée 更贴合「规定的指示」，复数形式也更符合原文泛指"
+   ],
+   "winner": "tie"
+  },
+  "zh-a2/p9@en#39bf73fc30b6f4d8": {
+   "answers": [
+    "tie",
+    "tie"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "两译都准确，charged separately 与 separately priced 均可。",
+    "两种译法均准确，priced 与 charged 各有合理性"
+   ],
+   "winner": "tie"
+  },
+  "zh-a2/t0r1c2@en#6c2b43f1036749f5": {
+   "answers": [
+    "tie",
+    "new"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "两译意思相同，都符合表格用语习惯。",
+    "based on 比 by 更地道，且与表格其他条目大小写一致"
+   ],
+   "winner": "tie"
+  },
+  "zh-a2/t0r1c2@fr#1f6a1b997af56e55": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "Métré 是清单计量的规范术语，译文2更符合工程习惯",
+    "Métré au réel 是法语合同中的惯用术语，更地道"
+   ],
+   "winner": "new"
+  },
+  "zh-a2/t0r2c1@en#62f79375cbad55a9": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "“同左”应为 same as left，译文1的 above 方向错误。",
+    "同左应译 same as left，译文2 same as above 方向错误"
+   ],
+   "winner": "new"
+  }
+ },
+ "errors": 0,
+ "judge": "claude-haiku-5-5",
+ "new": "new-aa31d0f6-1",
+ "old": "v10.5.5-1",
+ "verdicts": {
+  "fr-d1-pdf/s0!B3@zh": {
+   "answers": [
+    "old",
+    "old"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "译文2漏译了 trottoir（人行道），译文1完整",
+    "译文1漏译 trottoir（人行道），译文2完整。"
+   ],
+   "winner": "old"
+  },
+  "fr-d1-pdf/s0!C2@zh": {
+   "answers": [
+    "same"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "fr-d1-pdf/s0!C3@zh": {
+   "answers": [
+    "same"
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "fr-d1-pdf/s0!C6@zh": {
+   "answers": [
+    "same"
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "fr-d1-pdf/s0!F2@zh": {
+   "answers": [
+    "same"
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "fr-d1-pdf/s0!F3@zh": {
+   "answers": [
+    "same"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "fr-d1-pdf/s0!F4@zh": {
+   "answers": [
+    "same"
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "fr-d1-pdf/s0!F5@zh": {
+   "answers": [
+    "same"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "fr-d1-pdf/s0!F6@zh": {
+   "answers": [
+    "same"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "fr-d1-pdf/s1!A2@zh": {
+   "answers": [
+    "old",
+    "old"
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "reasons": [
+    "列名为 Essai，应指平板载荷试验，承载板指设备而非试验",
+    "Essai 列下的 Plaque 指平板载荷试验，译文2符合语境，译文1仅为字面的承载板。"
+   ],
+   "winner": "old"
+  },
+  "fr-d1-pdf/s1!A3@zh": {
+   "answers": [
+    "new",
+    "old"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "译文1加入上下文“Essai”中的“试验”，原文没有该词，译文2更忠实。",
+    "表头为“Essai”，译为“注水试验”更贴合试验项目语境，表达也更自然。"
+   ],
+   "winner": "tie"
+  },
+  "fr-d1-pdf/s1!A4@zh": {
+   "answers": [
+    "new",
+    "old"
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "reasons": [
+    "Écrasement指压碎破坏，译文1改成“抗压强度”，偏离原意，译文2更忠实。",
+    "“Écrasement”指混凝土抗压试验，“抗压强度”是工程领域的规范说法；“抗压破坏”偏直译。"
+   ],
+   "winner": "tie"
+  },
+  "fr-d1-pdf/s1!D4@zh": {
+   "answers": [
+    "same"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "zh-a2/p12@en": {
+   "answers": [
+    "new",
+    "old"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "译文1把整定也归于供电部门，属于添加；译文2顺序准确，未增加主体",
+    "译文2体现先核定后整定，主语明确，更贴合原文顺序"
+   ],
+   "winner": "tie"
+  },
+  "zh-a2/p12@fr": {
+   "answers": [
+    "old",
+    "old"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "译文1保留了『整定』的含义，译文2漏掉整定动作",
+    "译出了核定和整定两层含义，译文1漏了整定"
+   ],
+   "winner": "old"
+  },
+  "zh-a2/p14@en": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "“挂标志牌”指挂线缆标识牌，译文2 marker tags 更贴切；译文1 warning signs 偏离原意",
+    "译文1“marker tags”贴合“标志牌”；译文2擅自加入“warning”"
+   ],
+   "winner": "new"
+  },
+  "zh-a2/p14@fr": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "jonctions 与 plaques d'identification 更贴合电缆接头和标志牌的说法",
+    "plaques d'identification 更贴合标志牌，译文2 signalés par des panneaux 欠准"
+   ],
+   "winner": "new"
+  },
+  "zh-a2/p16@en": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "zh-a2/p16@fr": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "zh-a2/p18@en": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "“不宜”是建议性用语，译文2 should not 准确，译文1 shall not 变成强制",
+    "“不宜”语气较弱，译文1 should 对应准确，译文2 shall 过于强硬"
+   ],
+   "winner": "new"
+  },
+  "zh-a2/p18@fr": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "『不宜』是建议性用语，译文2用 de préférence 准确保留，译文1语气过强",
+    "保留了不宜的弱化语气，译文2 误成强制性要求"
+   ],
+   "winner": "new"
+  },
+  "zh-a2/p21@en": {
+   "answers": [
+    "tie",
+    "tie"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "两译文数字、切缝深度均准确，句式差异不影响质量",
+    "两译均准确通顺，仅句式略有不同"
+   ],
+   "winner": "tie"
+  },
+  "zh-a2/p21@fr": {
+   "answers": [
+    "tie",
+    "old"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "两译均准确完整，各有用词优劣，无明显高下",
+    "couche de roulement 是道路面层的规范术语，两译文意思均准确"
+   ],
+   "winner": "tie"
+  },
+  "zh-a2/p23@en": {
+   "answers": [
+    "tie",
+    "new"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "两译文都准确表达一年养护期和起算点，仅情态动词略有差异",
+    "合同条款多用 shall 表规定，译文1更符合合同文体"
+   ],
+   "winner": "tie"
+  },
+  "zh-a2/p23@fr": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "zh-a2/p25@en": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "译文2明确指代成活率要求，表达更清楚，'make replanting'搭配生硬。",
+    "译文2的 make replanting 搭配生硬，译文1表达更自然准确"
+   ],
+   "winner": "new"
+  },
+  "zh-a2/p25@fr": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "regarnissage 是园林种植补植的专业术语，表达更地道",
+    "regarnissage 是补植的专业术语，En cas de 对应「未达到的」更贴切。"
+   ],
+   "winner": "new"
+  },
+  "zh-a2/p26@en": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "zh-a2/p26@fr": {
+   "answers": [
+    "tie",
+    "tie"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "两种译法都是法语中常见的技术规格书说法，无实质差异",
+    "cahier des spécifications / prescriptions techniques 均为常见说法，无实质差别。"
+   ],
+   "winner": "tie"
+  },
+  "zh-a2/p27@en": {
+   "answers": [
+    "old",
+    "old"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "'未尽事宜'译为'not covered herein'更准确；'friendly'属常见合同习语，影响不大。",
+    "译文2准确对应「未尽事宜」，译文1 unresolved 误解原意；但增加了 friendly"
+   ],
+   "winner": "old"
+  },
+  "zh-a2/p27@fr": {
+   "answers": [
+    "old",
+    "tie"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "non prévue 更贴合合同中“未尽事宜”的表述",
+    "两种译法都忠实，non traitées 与 non prévue 各有侧重，难分高下。"
+   ],
+   "winner": "tie"
+  },
+  "zh-a2/p2@en": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "zh-a2/p2@fr": {
+   "answers": [
+    "old",
+    "old"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "'7 jours calendaires'明确为日历日，符合合同文本精确性要求。",
+    "calendaires 明确了天数的日历日含义，符合合同术语习惯"
+   ],
+   "winner": "old"
+  },
+  "zh-a2/p4@en": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "zh-a2/p4@fr": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "zh-a2/p6@en": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "译文1擅自把“期限”译成 warranty period，原文没有“保修”，译文2忠实。",
+    "译文2擅自加入 warranty，原文仅为「该期限」，译文1更忠实"
+   ],
+   "winner": "new"
+  },
+  "zh-a2/p6@fr": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "'竣工验收'应译为'réception des travaux'，译文1误用'réception définitive'，指代错误。",
+    "竣工验收应译为 réception des travaux；译文2 的 réception définitive 指最终验收，概念错误"
+   ],
+   "winner": "new"
+  },
+  "zh-a2/p8@en": {
+   "answers": [
+    "tie",
+    "old"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "两译都准确通顺，consent 与 approval 均可接受。",
+    "「同意」对应 consent，译文2比 approval 更贴近原文"
+   ],
+   "winner": "tie"
+  },
+  "zh-a2/p8@fr": {
+   "answers": [
+    "tie",
+    "old"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "两译均通顺，指代与语义基本一致，仅单复数与措辞略有差异。",
+    "prévues 比 visée 更贴合「规定的指示」，复数形式也更符合原文泛指"
+   ],
+   "winner": "tie"
+  },
+  "zh-a2/p9@en": {
+   "answers": [
+    "tie",
+    "tie"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "两译都准确，charged separately 与 separately priced 均可。",
+    "两种译法均准确，priced 与 charged 各有合理性"
+   ],
+   "winner": "tie"
+  },
+  "zh-a2/p9@fr": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "zh-a2/t0r1c2@en": {
+   "answers": [
+    "tie",
+    "new"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "两译意思相同，都符合表格用语习惯。",
+    "based on 比 by 更地道，且与表格其他条目大小写一致"
+   ],
+   "winner": "tie"
+  },
+  "zh-a2/t0r1c2@fr": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "Métré 是清单计量的规范术语，译文2更符合工程习惯",
+    "Métré au réel 是法语合同中的惯用术语，更地道"
+   ],
+   "winner": "new"
+  },
+  "zh-a2/t0r2c1@en": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "“同左”应为 same as left，译文1的 above 方向错误。",
+    "同左应译 same as left，译文2 same as above 方向错误"
+   ],
+   "winner": "new"
+  },
+  "zh-a2/t0r2c1@fr": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "winner": "tie"
+  }
+ }
+}
