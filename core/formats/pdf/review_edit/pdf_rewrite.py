@@ -37,7 +37,7 @@ from core.output_metadata import build_translation_metadata
 from core.review_edit import history as review_history
 from core.review_edit import memory as review_memory
 from core.formats.pdf import pdf_reopen
-from core.formats.pdf.review_edit import pdf_ledger
+from core.formats.pdf.review_edit import output_slots, pdf_ledger
 from core.review_edit import store
 from core.review_edit.number_choices import Changes, settle_changes
 from core.output_guard import Content, DeliveredOutputs, content_digest, replace_output
@@ -244,22 +244,50 @@ def _plan_pdf_edits(
     return plans
 
 
-def _pdf_page_count(path: Path) -> int:
+def _pdf_page_texts(path: Path) -> list[str]:
     from core.formats.pdf.pdf_vector.common import fitz
 
     try:
         with fitz.open(path) as doc:
-            return len(doc)
+            return [page.get_text("text") for page in doc]
     except Exception as exc:
         raise RewriteError(f"无法读取输出 PDF「{path.name}」，可能已损坏或正被占用，无法写回。") from exc
+
+
+def _misplaced(path: Path, digest: str, rfile: Mapping[str, Any], plan: _PlannedFile, compared: set[Path]) -> str:
+    """为什么不能相信记录里的页序；空串表示可以。内容还是记录时的那份就直接相信，否则按页核对文字，并记进 ``compared``。"""
+    if rfile.get(digest) and content_digest(path) == rfile[digest]:
+        return ""
+    compared.add(path)
+    texts, expected = _pdf_page_texts(path), int(rfile.get("output_page_count") or 0)
+    if len(texts) != expected:
+        return f"现在有 {len(texts)} 页，记录是 {expected} 页"
+    moved = output_slots.misplaced_page(texts, rfile, plan.rows_by_key, plan.pending, plan.dirty_pages)
+    return "" if moved is None else f"第 {moved} 页的译文不在记录的位置，或者分不清是哪一页"
+
+
+def _misplaced_advice(task_id: str, output_path: Path, rfile: Mapping[str, Any], *, can_regenerate: bool) -> str:
+    """原因和办法。旧版软件做的任务没有摘要和写入记录，看不出是谁改的，不说是用户改的。"""
+    written = store.delivered_path(task_id)
+    if "output_digest" in rfile and written.is_file() and not DeliveredOutputs(written).digest(output_path):
+        advice = "文件可能在翻译后手动改过。改过的话请把原来的文件放回原处再试。仍不行，请重新翻译这个文件。"
+    else:
+        advice = "可能是上次重新生成没写完就中断了，或者用旧版软件重新生成过。" + (
+            "可以先把任意一页重新生成一次再试。仍不行，请重新翻译这个文件。" if can_regenerate else "请重新翻译这个文件。")
+    return advice + "没写回的修改不会带到新任务，可以先用「导出 Excel」存下来。"
 
 
 def _validate_dirty_files(
     task_id: str,
     plans: list[_PlannedFile],
     replay: Mapping[str, Any],
-) -> None:
-    """写回前置校验：源文件摘要、输出文件存在与页数、文件占用锁、以及脏页 manifest 完整性。"""
+    live_runner: Any | None,
+) -> tuple[set[str], set[Path]]:
+    """写回前置校验：源文件摘要、输出文件存在与页序、文件占用锁、以及脏页 manifest 完整性。
+
+    返回压缩版不能写的文件（它打不开，或者和高清版不是同一次生成的，页序可能不同），以及凭文字核对放行的成品。"""
+    outdated: set[str] = set()
+    compared: set[Path] = set()
     replay_files = replay.get("files") or {}
     for plan in plans:
         if not plan.dirty_pages:
@@ -290,28 +318,26 @@ def _validate_dirty_files(
         if source_type != ROUTE_SCREENSHOT:
             if expected_pages <= 0:
                 raise RewriteError(f"「{name}」的输出页数记录缺失，无法写回。请重新翻译。")
-            actual_pages = _pdf_page_count(output_path)
-            if actual_pages != expected_pages:
+            if problem := _misplaced(output_path, "output_digest", rfile, plan, compared):
+                advice = _misplaced_advice(
+                    task_id, output_path, rfile,
+                    can_regenerate=live_runner is not None and live_runner.can_regenerate(source_path))
                 raise RewriteError(
-                    f"输出 PDF「{output_path.name}」页数与翻译记录不一致"
-                    f"（当前 {actual_pages} 页，记录 {expected_pages} 页），无法安全写回。请重新翻译。"
-                )
+                    f"「{output_path.name}」和翻译记录对不上：{problem}。{advice}为避免写到别的页上，这次没有写回，输出文件没有改动。")
             comp_text = str(
                 rfile.get("compressed_output_path") or plan.ledger_file.get("compressed_output_path") or ""
             )
-            if comp_text:
-                comp_path = Path(comp_text)
-                if comp_path.is_file():
-                    if _locked(comp_path):
-                        raise RewriteError(
-                            f"「{comp_path.name}」正被 PDF 阅读器或其他程序打开，请先关掉它再写回。"
-                        )
-                    comp_pages = _pdf_page_count(comp_path)
-                    if comp_pages != expected_pages:
-                        raise RewriteError(
-                            f"压缩版 PDF「{comp_path.name}」页数与翻译记录不一致"
-                            f"（当前 {comp_pages} 页，记录 {expected_pages} 页），无法安全写回。请重新翻译。"
-                        )
+            comp_path = Path(comp_text) if comp_text else None
+            if comp_path is not None and comp_path.is_file():
+                try:
+                    skip = rfile.get("compressed_digest", "") is None or bool(
+                        _misplaced(comp_path, "compressed_digest", rfile, plan, compared))
+                except RewriteError:  # unreadable: leave it alone, unless closing another program is all it takes
+                    skip = not _locked(comp_path)
+                if skip:
+                    outdated.add(fkey)
+                elif _locked(comp_path):
+                    raise RewriteError(f"「{comp_path.name}」正被 PDF 阅读器或其他程序打开，请先关掉它再写回。")
 
         replay_pages = rfile.get("pages") or {}
         babeldoc_dirty_pages: list[int] = []
@@ -354,6 +380,7 @@ def _validate_dirty_files(
                 file_name=name,
                 is_mixed_task=is_mixed_task,
             )
+    return outdated, compared
 
 
 # ── 单页无模型重渲染（inplace / screenshot，预留 babeldoc 扩展）───────
@@ -1737,6 +1764,11 @@ def _rewrite_locked(
     live_runner: Any | None,
     stop_requested: Callable[[], bool] | None,
 ) -> PdfRewriteOutcome:
+    try:
+        # An unfinished undo of a number redraw would later overwrite the files written here, and undoes the records read next.
+        settle_changes(task_id)
+    except (OSError, ValueError) as exc:
+        raise RewriteError("上次没写完的文件还没恢复，可能正被其他程序打开。请关闭输出的 PDF 和 Word 后再试。") from exc
     ledger = store.load_ledger(task_id)
     replay = load_pdf_replay(task_id)
     if (
@@ -1755,12 +1787,7 @@ def _rewrite_locked(
     if not any(plan.pending for plan in plans):
         raise RewriteError("还没有改过译文。")
 
-    try:
-        # An unfinished undo of a number redraw would later overwrite the files written here.
-        settle_changes(task_id)
-    except (OSError, ValueError) as exc:
-        raise RewriteError("上次没写完的文件还没恢复，可能正被其他程序打开。请关闭输出的 PDF 和 Word 后再试。") from exc
-    _validate_dirty_files(task_id, plans, replay)
+    outdated, compared = _validate_dirty_files(task_id, plans, replay, live_runner)
     _check_stop(stop_requested)
 
     replay_files = replay.get("files") or {}
@@ -1863,7 +1890,7 @@ def _rewrite_locked(
                 comp_path = Path(comp_text) if comp_text else None
                 staged_comp: Path | None = None
                 compressed_base: Content | None = None
-                if comp_path is not None and comp_path.is_file():
+                if comp_path is not None and fkey not in outdated and comp_path.is_file():
                     staged_comp = file_work / "staged_compressed.pdf"
                     compressed_base = _assemble_partial_pdf(
                         comp_path,
@@ -1906,6 +1933,9 @@ def _rewrite_locked(
                     outputs.keep(Path(path))
                 written_names = _commit_staged_outputs(task_id, staged_commits, replay, outputs)
                 progress.written = written_names
+                output_slots.rewritten(task_id, outputs, {
+                    item.file_key: (item.output_path, item.compressed_path) for item in staged_commits
+                    if item.output_path.suffix.lower() == ".pdf"}, compared)
             except BaseException as exc:
                 if isinstance(exc, OSError):
                     raise RewriteError("输出文件可能在交付后改动过，但没能先留一份。请检查磁盘空间和文件夹权限，输出文件未改动。") from exc
@@ -2069,6 +2099,9 @@ def _rewrite_locked(
             log_lines.append(f"· 另有 {len(changed) - 50} 条")
         for path in kept:
             log_lines.append(f"输出文件可能在交付后改动过，已原样留了一份：{path.name}")
+        log_lines.extend(
+            f"压缩版打不开，或者和高清版对不上，所以没有更新，里面还是旧译文，请用高清版：{plan.ledger_file.get('name')}"
+            for plan in plans if plan.file_key in outdated)
         log_lines.extend(bilingual_notes)
         if remembered:
             log_lines.append(

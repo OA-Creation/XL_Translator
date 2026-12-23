@@ -96,7 +96,7 @@
 | `core/formats/pdf/babeldoc_*.py`、`core/formats/pdf/ocr_*.py`、`core/formats/cad/oda_component_install.py`、`core/formats/pdf/ppocr_*.py`、`core/install_failures.py` | 可选外部组件（BabelDOC、Tesseract OCR、PP-OCR、ODA）的清单、一键安装、运行时调用与失败诊断记录 |
 | `core/staged_output.py` | 在目标所在卷独占创建暂存文件，退出时清理未发布的副本。是否允许替换由各格式决定。 |
 | `core/busy_files.py` | Windows 上替换、删除文件被短暂占用时有限次重试（共约 1.5 秒）。设置、密钥和解析缓存用它。 |
-| `core/file_scanner.py`、`core/source_stats.py`、`core/source_layout.py`、`core/phase_progress.py`、`core/task_history.py`、`core/task_history_archive.py`、`core/task_logger.py`、`core/process_artifacts.py`、`core/resume_detection.py`、`core/output_metadata.py`、`core/output_name_translation.py`、`core/safe_filename.py`、`core/path_utils.py` | 任务通用设施：扫描与统计、输出相对布局与命名、阶段进度、历史与日志、过程产物目录、续译检测、元信息与跨平台安全路径。任务历史不限条数：最近 200 条在 JSON 文件里（每次保存整份重写），更早的转进旁边的归档库 |
+| `core/file_scanner.py`、`core/source_stats.py`、`core/source_layout.py`、`core/phase_progress.py`、`core/task_history.py`、`core/task_history_archive.py`、`core/task_logger.py`、`core/process_artifacts.py`、`core/process_cleanup.py`（完整重置清任务过程文件夹）、`core/resume_detection.py`、`core/output_metadata.py`、`core/output_name_translation.py`、`core/safe_filename.py`、`core/path_utils.py` | 任务通用设施：扫描与统计、输出相对布局与命名、阶段进度、历史与日志、过程产物目录、续译检测、元信息与跨平台安全路径。任务历史不限条数：最近 200 条在 JSON 文件里（每次保存整份重写），更早的转进旁边的归档库 |
 | `core/document_config.py`、`core/config_file_detect.py`、`core/config_crypto.py`、`core/_embedded_key.py`、`core/diagnostics.py`、`core/feedback.py`、`core/raw_error_digest.py`、`core/user_facing_errors.py`、`core/startup_imports.py`、`core/startup_timing.py`、`core/repo_stars.py` | 配置包导入导出与加密、诊断包与反馈、错误脱敏与用户文案、懒加载与启动耗时记录、GitHub Star 计数 |
 | `core/model_*.py`、`core/engine_dispatcher.py`、`core/failover_engine.py`、`core/api_scheduler.py`、`core/api_config_check.py`、`core/connectivity_check.py`、`core/connection_switch_report.py` | 模型配置、角色、吞吐量、连通性/配置检查、失败切换、运行中切换汇报与全局并发调度 |
 | `core/http_pool.py`、`core/text_transport.py`、`core/concurrent_calls.py`、`core/system_proxy.py`、`core/prompt_cache.py`、`core/sampling.py`、`core/thinking_capabilities.py`、`core/call_ledger.py`、`core/request_log.py`、`core/request_progress.py` | 模型请求传输与观测：常驻 HTTP 连接池、OpenAI 协议协商、并发调用、系统代理、提示词缓存、采样温度、思考档位映射、调用账本与请求进度日志 |
@@ -472,7 +472,7 @@ status | stop`（源码里 `./.venv/bin/python3 -m cli …`）。`scripts/launch
 - **记忆库**（`core/review_edit/memory.py`）：短的（≤ 记忆库「短词」长度）存成手动维护、始终采用；长句只整段复用；保留原文的不存。CAD 对照表也按这条存。
 - CAD 仍走 `api/cad_review_service.py` 的对照表和重新写图，只是接到同一套接口上。
 - **和删除记录互斥**（`core/review_edit/cleanup.py` 的 `DATA_LOCK`）：正在按修改更新译文时不能删这条记录；记录删掉以后，晚到的保存一律拒绝。
-- **删记录时清掉复核数据**（同一个文件）：先放标记 `.delete-requested`，再删历史，最后删 `review-edits/<任务>/` 里认得出名字的文件；没删完的下次启动凭标记接着删，没有标记的目录不碰。不认识的文件、符号链接、证明不了是软件写出的 `previous/` 都留下。数字重画恢复不了时整个不删。新增落盘文件要把名字加进 `_NAMES`。完整重置用同一套删法，但不管历史里有没有这个任务；跨任务的 `history.jsonl` 整份删，没删掉时 `review-edits/` 自己留着标记，删掉以前不记新的。维护页的「清空复核数据」也是同一套，只是任务记录还在，所以标记另用 `.clear-requested`：有它的任务不能再打开复核，下次启动接着删。
+- **删记录时清掉复核数据**（同一个文件）：先放标记 `.delete-requested`，再删历史，最后删 `review-edits/<任务>/` 里认得出名字的文件；没删完的下次启动凭标记接着删，没有标记的目录不碰。不认识的文件、符号链接、证明不了是软件写出的 `previous/` 都留下。数字重画恢复不了时整个不删。新增落盘文件要把名字加进 `_NAMES`。完整重置用同一套删法，但不管历史里有没有这个任务；跨任务的 `history.jsonl` 整份删，没删掉时 `review-edits/` 自己留着标记，删掉以前不记新的。任务过程文件夹 `logs/process/` 由 `core/process_cleanup.py` 按同样的规矩清（只删软件建的文件夹，没删完的带标记，下次启动接着删，不能续译；另一个引擎正在翻译时拒绝重置，靠过程文件夹里记的进程认）；别的文件删不掉时跳过、其余照删，接口用 `left_count` 报还剩几个。数据目录里新加写入位置，要进 `core/maintenance.py` 的 `_reset_paths` 或 `KEPT_AFTER_RESET`。维护页的「清空复核数据」也是同一套，只是任务记录还在，所以标记另用 `.clear-requested`：有它的任务不能再打开复核，下次启动接着删。
 
 ## 模型接入方式（云端 API / 国内套餐预设 / OAuth 订阅账号）
 

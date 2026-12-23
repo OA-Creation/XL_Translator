@@ -891,6 +891,11 @@ export class ApiClient {
     return this.request<TaskList>("/api/tasks");
   }
 
+  /** 最近 200 条以外的旧任务，一次一页；字段只够列表用，整条记录用 getTask() 取。 */
+  async listArchivedTasks(before: number | null): Promise<{ tasks: TaskStatus[]; next_before: number | null }> {
+    return this.request(`/api/tasks/archived${before === null ? "" : `?before=${before}`}`);
+  }
+
   async fetchSurfaces(): Promise<SurfaceDescriptor[]> {
     const payload = await this.request<{ surfaces?: SurfaceDescriptor[] }>("/api/surfaces");
     return Array.isArray(payload.surfaces) ? payload.surfaces : [];

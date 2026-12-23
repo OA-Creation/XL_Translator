@@ -97,7 +97,7 @@ class RunningModelsSummaryTests(unittest.TestCase):
 
 
 class UnreadableSettingsTests(unittest.TestCase):
-    """⑤ 设置文件被占用时，界面不拿默认值画表单，也不会把没人改过的内容存回去。"""
+    """⑥ 设置文件被占用时，界面不拿默认值画表单，也不会把没人改过的内容存回去。"""
 
     def test_nothing_is_saved_back(self) -> None:
         _run_scenario("unreadable_settings_are_never_saved_back")
@@ -110,6 +110,16 @@ class UnreadableSettingsTests(unittest.TestCase):
 
     def test_files_being_counted_stay_in_the_list(self) -> None:
         _run_scenario("busy_settings_keep_files_in_the_list")
+
+
+class ArchivedTasksTests(unittest.TestCase):
+    """⑤ 任务中心能看到最近 200 条以外的旧任务，点开时取整条记录。"""
+
+    def test_older_tasks_are_listed_and_opened(self) -> None:
+        _run_scenario("task_center_shows_archived_tasks")
+
+    def test_unreadable_archive_is_reported_and_clearing_forgets_everything(self) -> None:
+        _run_scenario("archived_tasks_retry_and_clear")
 
 
 if __name__ == "__main__":

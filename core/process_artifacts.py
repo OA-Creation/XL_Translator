@@ -35,6 +35,8 @@ NORMAL_RETENTION = PROCESS_RETENTION_SUCCEEDED_RUNS_DEFAULT
 ERROR_RETENTION = PROCESS_RETENTION_FAILED_RUNS_DEFAULT
 RETENTION_BYTES = PROCESS_RETENTION_MB_DEFAULT * 1024 * 1024
 METADATA_FILENAME = ".process-run.json"
+#: 完整重置要删、还没删完的（core/process_cleanup.py）：不能再续译。
+DELETE_MARKER = ".delete-requested"
 _OWNER = "xl-translator-process-artifacts"
 _SCHEMA_VERSION = 1
 _THREAD_LOCK = threading.RLock()
@@ -101,6 +103,8 @@ def _read_metadata(directory: Path) -> dict | None:
     marker = directory / METADATA_FILENAME
     try:
         if directory.is_symlink() or not directory.is_dir() or marker.is_symlink():
+            return None
+        if (directory / DELETE_MARKER).exists():
             return None
         data = json.loads(marker.read_text(encoding="utf-8"))
         if (
@@ -434,6 +438,7 @@ class ProcessArtifacts:
                 "status": "active",
                 "category": "active",
                 "resumable": False,
+                "pid": os.getpid(),
             })
         # 这个任务的账本（core.call_ledger）写进这个目录的 ledger.jsonl。
         call_ledger.attach_current(directory)
