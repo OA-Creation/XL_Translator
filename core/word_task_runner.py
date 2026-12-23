@@ -219,7 +219,7 @@ from core.phase_progress import PhaseProgress
 from core.prompt_cache import carry_meter
 from core.request_log import BatchRequestLog
 from engines.base_engine import engine_supports_chat, strip_markdown_json
-from core.markup_wrappers import has_wrapper_tags, unwrap_wrapper_tags
+from core.markup_wrappers import output_may_miss_text, unwrap_wrapper_tags
 from core.word_positions import attach_word_positions
 from settings import AppSettings
 # 以下名字已拆到 core.word_quality_report，这里原样再导出，保持旧的导入路径可用。
@@ -2807,12 +2807,21 @@ class WordTaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
                         ),
                     )
                     resumed_path = None
+            if resumed_path is not None and output_may_miss_text(resumed_path):
+                # 外壳里的字以前没翻到，从成品上又看不出来，不能拿来当底稿。
+                self._log(
+                    "WARNING",
+                    f"继续上次翻译：{file_item.name} 上次的结果是旧版本翻译的，原文里有智能标记等标签，"
+                    "标签里的字（常见的是日期、尺寸、地名）当时没有翻译，译文可能缺字。"
+                    "本次将完整翻译（已翻译的内容将尽量直接从记忆库调用）。",
+                )
+                resumed_path = None
+                resumed_coverage_plan = None
             if resumed_path is not None:
                 # 底稿资格核查：补译计划只看底稿——源文件在上次翻译后新增的
                 # 段落不在底稿里，硬换底稿会把它静默丢掉（不翻译也不进产物）。
-                # 无法核对（如尚未转换的 .doc）也要从当前源文件开始。底稿里还有智能标记等外壳的
-                # 是旧版本的成品，外壳里的字没翻到又看不出来，同样不用。
-                missing = None if has_wrapper_tags(resumed_path) else baseline_missing_source_texts(
+                # 无法核对（如尚未转换的 .doc）也要从当前源文件开始。
+                missing = baseline_missing_source_texts(
                     file_item.path,
                     resumed_path,
                     surface="word",

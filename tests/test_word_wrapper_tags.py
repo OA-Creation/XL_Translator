@@ -2,11 +2,12 @@
 （core/markup_wrappers.py）。
 
 主要的判断办法：同一份文档，一份套上智能标记和自定义 XML、一份不套，抽出来的原文和写出来的成品
-必须逐字节一样；书写方向的外壳则和直接写了方向控制字符的文档一样。
+必须逐字节一样；书写方向的外壳则在成品的原文里换成方向控制字符，送翻的文字里没有。
 """
 
 from __future__ import annotations
 
+import re
 import time
 import unittest
 import zipfile
@@ -17,14 +18,15 @@ from unittest.mock import patch
 from docx import Document
 from docx.oxml import parse_xml
 from docx.oxml.ns import nsdecls, qn
+from docx.text.paragraph import Paragraph
 from lxml import etree
 
 from core.parse_cache import clear_all_parse_caches
 from core.review_edit import store
 from core.word_coverage import build_word_coverage_plan, write_untranslated_docx
-from core.word_document import extract_word_segments, write_bilingual_docx
+from core.word_document import _prepend_paragraph_text, extract_word_segments, write_bilingual_docx
 from core.word_inline_marks import paragraph_marks
-from core.markup_wrappers import has_wrapper_tags, unwrap_root, unwrap_wrapper_tags
+from core.markup_wrappers import drop_direction_marks, fill_direction_marks, output_may_miss_text, unwrap_root, unwrap_wrapper_tags
 from tests.test_review_edit import CALLS, ReviewEditHarness, _parts
 from tests.test_word_embedded_text import build_document
 from tests.test_word_inline_marks import _add_hyperlink
@@ -32,6 +34,8 @@ from tests.test_word_inline_marks import _add_hyperlink
 DATED = "本工程自2008年5月1日起开工，混凝土厚度为150毫米。"
 DATED_EN = "Works start on 1 May 2008; the concrete is 150 mm thick."
 WHOLE = "北京市朝阳区建国路"
+CONTROLS = "\u202a\u202b\u202c\u202d\u202e"
+RUN = "<w:r><w:t>{}</w:t></w:r>".format
 
 
 def _plain_document(path: Path) -> None:
@@ -40,9 +44,8 @@ def _plain_document(path: Path) -> None:
     doc = Document(str(path))
     paragraph = doc.add_paragraph("本工程自")
     paragraph.add_run("2008年5月1日").bold = True
-    paragraph.add_run("起开工，混凝土厚度为")
-    paragraph.add_run("150毫米")
-    paragraph.add_run("。")
+    for text in ("起开工，混凝土厚度为", "150毫米", "。"):
+        paragraph.add_run(text)
     doc.add_paragraph(WHOLE)
     linked = doc.add_paragraph("详见")
     _add_hyperlink(linked, "项目网站说明", "https://example.com")
@@ -66,20 +69,32 @@ def _wrap(element, tag: str) -> None:
         element = shell
 
 
-def _wrapped_copy(source: Path, target: Path) -> None:
-    """每个 run 都套上智能标记，正文里的段落和表格再套上自定义 XML。"""
+def _changed_copy(source: Path, target: Path, change) -> None:
+    """另存一份，每个有文字的部件先交给 change(部件名, 根节点) 改。"""
     with zipfile.ZipFile(source) as old, zipfile.ZipFile(target, "w") as new:
         for name in old.namelist():
             blob = old.read(name)
             if name.startswith("word/") and name.endswith(".xml") and b"<w:r>" in blob:
                 root = parse_xml(blob)
-                for run in list(root.iter(qn("w:r"))):
-                    _wrap(run, "smartTag")
-                if name == "word/document.xml":
-                    for block in list(root[0])[:-1]:
-                        _wrap(block, "customXml")
+                change(name, root)
                 blob = etree.tostring(root, xml_declaration=True, encoding="UTF-8", standalone=True)
             new.writestr(name, blob)
+
+
+def _wrap_everything(name: str, root) -> None:
+    """每个 run 都套上智能标记，正文里的段落和表格再套上自定义 XML。"""
+    for run in list(root.iter(qn("w:r"))):
+        _wrap(run, "smartTag")
+    if name == "word/document.xml":
+        for block in list(root[0])[:-1]:
+            _wrap(block, "customXml")
+
+
+def _bdo_everything(_name: str, root) -> None:
+    for run in [run for run in root.iter(qn("w:r")) if run.find(qn("w:t")) is not None]:
+        shell = parse_xml(f'<w:bdo {nsdecls("w")} w:val="rtl"/>')
+        run.addprevious(shell)
+        shell.append(run)
 
 
 def _translations(path: Path) -> dict[str, str]:
@@ -97,35 +112,32 @@ class WrapperTagTests(unittest.TestCase):
         self.plain = self.root / "plain" / "a.docx"
         self.wrapped = self.root / "wrapped" / "a.docx"
         _plain_document(self.plain)
-        _wrapped_copy(self.plain, self.wrapped)
+        _changed_copy(self.plain, self.wrapped, _wrap_everything)
+
+    def _assert_same_segments(self) -> None:
+        kwargs = {"target_lang": "en", "include_headers_footers": True}
+        self.assertEqual(extract_word_segments(self.wrapped, **kwargs), extract_word_segments(self.plain, **kwargs))
+
+    def _marked_translation(self) -> dict:
+        doc = unwrap_wrapper_tags(Document(str(self.wrapped)))
+        marks = paragraph_marks(next(p for p in doc.paragraphs if p.text == DATED))
+        assert marks is not None
+        self.assertEqual(marks.marked_text, "本工程自<g1>2008年5月1日</g1>起开工，混凝土厚度为150毫米。")
+        return {DATED: (marks.marked_text, "Works start on <g1>1 May 2008</g1>; the concrete is 150 mm thick.")}
 
     def test_extracts_the_same_sources_in_the_same_places(self) -> None:
-        kwargs = {"target_lang": "en", "include_headers_footers": True}
-        segments = extract_word_segments(self.wrapped, **kwargs)
-        self.assertEqual(segments, extract_word_segments(self.plain, **kwargs))
-        sources = {segment.source for segment in segments}
-        self.assertLessEqual(
-            {DATED, WHOLE, "详见项目网站说明", "施工日期安排", "负极材料项目", "施工组织设计", "图例说明", "脚注正文"}, sources
-        )
+        self._assert_same_segments()
+        sources = set(_translations(self.wrapped))
+        self.assertLessEqual({DATED, WHOLE, "详见项目网站说明", "施工日期安排", "负极材料项目", "图例说明", "脚注正文"}, sources)
 
     def test_written_files_match_the_document_without_wrappers(self) -> None:
         translations = _translations(self.plain)
-        doc = unwrap_wrapper_tags(Document(str(self.wrapped)))
-        dated = next(p for p in doc.paragraphs if p.text == DATED)
-        marks = paragraph_marks(dated)
-        assert marks is not None
-        self.assertEqual(marks.marked_text, "本工程自<g1>2008年5月1日</g1>起开工，混凝土厚度为150毫米。")
-        marked = {DATED: (marks.marked_text, "Works start on <g1>1 May 2008</g1>; the concrete is 150 mm thick.")}
+        marked = self._marked_translation()
         for only in (False, True):
             outputs = [
                 write_bilingual_docx(
-                    source_path=source,
-                    output_dir=source.parent / f"out{only}",
-                    translations=dict(translations),
-                    target_lang="en",
-                    translate_headers_footers=True,
-                    output_translation_only=only,
-                    marked_translations=marked,
+                    source_path=source, output_dir=source.parent / f"out{only}", translations=dict(translations),
+                    target_lang="en", translate_headers_footers=True, output_translation_only=only, marked_translations=marked,
                 )
                 for source in (self.plain, self.wrapped)
             ]
@@ -141,117 +153,145 @@ class WrapperTagTests(unittest.TestCase):
         for source in (self.plain, self.wrapped):
             plan = build_word_coverage_plan(source, target_lang="en", source_lang="zh")
             self.assertIn(DATED, {unit.source_text for unit in plan.units})
-            outputs.append(
-                write_untranslated_docx(
-                    source_path=source,
-                    output_dir=source.parent / "filled",
-                    plan=plan,
-                    translations=dict(translations),
-                    target_lang="en",
-                    source_lang="zh",
-                )
-            )
+            filled = {"output_dir": source.parent / "filled", "plan": plan, "translations": dict(translations)}
+            outputs.append(write_untranslated_docx(source_path=source, target_lang="en", source_lang="zh", **filled))
         self.assertEqual(_parts(outputs[1]), _parts(outputs[0]))
 
-    def test_direction_wrappers_become_the_equivalent_control_characters(self) -> None:
-        """书写方向决定显示顺序：拆外壳时换成标准规定的等效字符，原文、双语、仅译文都不丢字也不乱序。"""
-
-        def run(text: str) -> str:
-            return f"<w:r><w:t>{text}</w:t></w:r>"
-
-        nested = f'<w:bdo w:val="rtl">{run("12")}{run("34")}</w:bdo>'
-        shells = f'<w:dir w:val="rtl">{nested}{run("号门")}</w:dir>'
-        chars = "".join(run(text) for text in ("\u202b", "\u202e", "12", "34", "\u202c", "号门", "\u202c"))
-        for name, inner in (("wrapped", shells), ("plain", chars)):
-            doc = Document()
-            doc.element.body.insert(0, parse_xml(f'<w:p {nsdecls("w")}>{run("安装在")}{inner}{run("旁边。")}</w:p>'))
-            doc.save(str(self.root / name / "d.docx"))
-        source = "安装在\u202b\u202e1234\u202c号门\u202c旁边。"
+    def test_direction_stays_with_the_source_and_out_of_the_translation(self) -> None:
+        """书写方向决定显示顺序：成品里的原文换成标准规定的等效控制字符；送翻的原文和译文里都没有。"""
+        nested = f'<w:bdo w:val="rtl">{RUN("12")}{RUN("34")}</w:bdo>'
+        shells = f'<w:dir w:val="rtl">{nested}{RUN("号门")}</w:dir>'
+        doc = Document()
+        for inner in (shells + RUN("旁边。"), f'<w:ins w:id="7" w:author="a">{shells}</w:ins>'):
+            doc.element.body.insert(0, parse_xml(f'<w:p {nsdecls("w")}>{RUN("安装在")}{inner}</w:p>'))
+        doc.add_table(rows=1, cols=1).cell(0, 0).paragraphs[0]._p.append(
+            parse_xml(f'<w:dir {nsdecls("w")} w:val="rtl">{RUN("栏杆高度要求")}</w:dir>')
+        )
+        path = self.root / "d.docx"
+        doc.save(str(path))
+        source = "安装在1234号门旁边。"
+        shown = "安装在\u202b\u202e1234\u202c号门\u202c旁边。"
+        sources = [item.source for item in extract_word_segments(path, target_lang="en")]
+        self.assertIn(source, sources)
+        self.assertFalse([text for text in sources if set(text) & set(CONTROLS)])
         for only in (False, True):
-            outputs = []
-            for name in ("wrapped", "plain"):
-                path = self.root / name / "d.docx"
-                self.assertEqual([item.source for item in extract_word_segments(path, target_lang="en")], [source])
-                outputs.append(
-                    write_bilingual_docx(
-                        source_path=path,
-                        output_dir=self.root / name / f"out{only}",
-                        translations={source: "Next to the gate."},
-                        target_lang="en",
-                        output_translation_only=only,
-                    )
-                )
-            self.assertEqual(_parts(outputs[0]), _parts(outputs[1]))
-            texts = [paragraph.text for paragraph in Document(str(outputs[0])).paragraphs]
-            self.assertEqual([text for text in texts if text], ["Next to the gate."] if only else [source, "Next to the gate."])
+            output = write_bilingual_docx(
+                source_path=path, output_dir=self.root / f"out{only}", target_lang="en", output_translation_only=only,
+                translations={source: "Next to the gate.", "栏杆高度要求": "Handrail height"},
+            )
+            root = Document(str(output)).element.body
+            texts = ["".join(node.text or "" for node in p.iter(qn("w:t"))) for p in root.iter(qn("w:p"))]
+            self.assertEqual(texts.count("Next to the gate."), 1)
+            self.assertIn("Handrail height", texts)
+            self.assertEqual(shown in texts, not only)
+            self.assertEqual("\u202b栏杆高度要求\u202c" in texts, not only)
+            again = [item.source for item in extract_word_segments(output, target_lang="en")]
+            self.assertFalse([text for text in again if set(text) & set(CONTROLS)])
+            self.assertFalse(output_may_miss_text(output))
+
+    def test_direction_with_local_format_note_header_and_number(self) -> None:
+        """段内格式标记、脚注、页眉同一行、自动编号转文字：控制字符都只包住原文那一截。"""
+        _changed_copy(self.plain, self.wrapped, _bdo_everything)
+        self._assert_same_segments()
+        marked = self._marked_translation()
+        translations = _translations(self.plain)
+        for only in (False, True):
+            output = write_bilingual_docx(
+                source_path=self.wrapped, output_dir=self.root / f"out{only}", translations=dict(translations),
+                target_lang="en", translate_headers_footers=True, output_translation_only=only, marked_translations=marked,
+            )
+            with zipfile.ZipFile(output) as package:
+                for name in ("word/document.xml", "word/header1.xml", "word/footnotes.xml"):
+                    text = "".join(node.text or "" for node in parse_xml(package.read(name)).iter(qn("w:t")))
+                    self.assertEqual("\u202e" in text, not only, name)
+                    inside = re.findall("\u202e([^\u202c]*)\u202c", text)
+                    self.assertFalse([part for part in inside if re.search("Text|Works", part)], name)
+                    self.assertEqual(text.count("\u202e"), text.count("\u202c"))
+        paragraph = parse_xml(f'<w:p {nsdecls("w")}><w:bdo w:val="rtl">{RUN("甲乙")}</w:bdo></w:p>')
+        unwrap_root(paragraph)
+        self.assertTrue(_prepend_paragraph_text(Paragraph(paragraph, None), "1."))
+        fill_direction_marks(paragraph)
+        self.assertEqual([node.text for node in paragraph.iter(qn("w:t"))], ["1. ", "\u202e", "甲乙", "\u202c"])
 
     def test_direction_characters_stay_outside_fields_textboxes_and_revisions(self) -> None:
         """控制字符写在外壳原来的首尾，不写进域的结果、文本框、修订里的字；半截的域不动。"""
-        run = "<w:r><w:t>{}</w:t></w:r>".format
         mark = '<w:r><w:fldChar w:fldCharType="{}"/></w:r>'.format
-        begin = mark("begin") + "<w:r><w:instrText>PAGE</w:instrText></w:r>" + mark("separate") + run("3")
-        box = f'<w:r><w:pict><w:txbxContent><w:p>{run("框")}</w:p></w:txbxContent></w:pict></w:r>'
-        cases = {
-            "field": begin + mark("end"),
-            "textbox": run("甲") + box,
-            "revision": f'<w:ins w:id="1" w:author="a">{run("甲")}</w:ins>{run("乙")}',
-        }
-        for name, inner in cases.items():
-            with self.subTest(name):
-                shell = f'<w:p {nsdecls("w")}>{{}}</w:p>'.format
-                wrapped = parse_xml(shell(f'<w:dir w:val="rtl">{inner}</w:dir>{run("后文")}'))
+        begin = mark("begin") + "<w:r><w:instrText>PAGE</w:instrText></w:r>" + mark("separate") + RUN("3")
+        field = begin + mark("end")
+        outer = mark("begin") + "<w:r><w:instrText>IF</w:instrText></w:r>" + field + mark("separate") + RUN("甲") + mark("end")
+        box = f'<w:r><w:pict><w:txbxContent><w:p>{RUN("框")}</w:p></w:txbxContent></w:pict></w:r>'
+        revision = f'<w:ins w:id="1" w:author="a">{RUN("甲")}</w:ins>{RUN("乙")}'
+        paragraph = f'<w:p {nsdecls("w")}>{{}}</w:p>'.format
+        for inner in (field, outer, RUN("甲") + box, revision):
+            with self.subTest(inner):
+                wrapped = parse_xml(paragraph(f'<w:dir w:val="rtl">{inner}</w:dir>{RUN("后文")}'))
                 self.assertTrue(unwrap_root(wrapped))
-                expected = parse_xml(shell(run("\u202b") + inner + run("\u202c") + run("后文")))
-                self.assertEqual(etree.tostring(wrapped), etree.tostring(expected))
-        for inner in (begin, mark("end") + run("中") + begin):
-            half = parse_xml(f'<w:p {nsdecls("w")}><w:dir w:val="rtl">{inner}</w:dir>{mark("end")}</w:p>')
+                fill_direction_marks(wrapped)
+                marks = wrapped.findall(qn("w:smartTag"))
+                self.assertEqual([node.text for m in marks for node in m.iter(qn("w:t"))], ["\u202b", "\u202c"])
+                self.assertEqual(marks, [wrapped[0], wrapped[-2]])
+                drop_direction_marks(wrapped)
+                self.assertEqual(etree.tostring(wrapped), etree.tostring(parse_xml(paragraph(inner + RUN("后文")))))
+        # 域跨段落时，每一段里的外壳都只有半截
+        for inner in (begin, mark("end") + RUN("中") + begin, field + mark("separate") + RUN("中") + mark("end")):
+            half = parse_xml(paragraph(f'<w:dir w:val="rtl">{inner}</w:dir>'))
             before = etree.tostring(half)
             unwrap_root(half)
             self.assertEqual(etree.tostring(half), before)
+        empty = parse_xml(paragraph('<w:dir w:val="rtl"/><w:smartTag w:element="x"/>'))
+        unwrap_root(empty)
+        self.assertEqual(len(empty), 0)
 
-    def test_recognises_wrappers_in_any_part_of_an_older_output(self) -> None:
-        self.assertFalse(has_wrapper_tags(self.plain))
+    def test_only_outputs_that_may_miss_text_are_translated_again(self) -> None:
+        def inline(root) -> None:
+            _wrap(next(node for node in root.iter(qn("w:t")) if node.text.strip()).getparent(), "smartTag")
+        def empty(root) -> None:
+            next(root.iter(qn("w:p"))).append(parse_xml(f'<w:smartTag {nsdecls("w")} w:element="x"/>'))
+        def block(root) -> None:  # 旧版本整段没翻，原文还在，补译会补上
+            _wrap(next(root.iter(qn("w:p"))), "customXml")
+
+        target = self.root / "one.docx"
         for part in ("word/document.xml", "word/footnotes.xml", "word/header1.xml"):
-            with self.subTest(part):
-                target = self.root / "one.docx"
-                with zipfile.ZipFile(self.plain) as old, zipfile.ZipFile(target, "w") as new:
-                    for name in old.namelist():
-                        blob = old.read(name)
-                        if name == part:
-                            root = parse_xml(blob)
-                            _wrap(next(root.iter(qn("w:r"))), "smartTag")
-                            blob = etree.tostring(root)
-                        new.writestr(name, blob)
-                self.assertTrue(has_wrapper_tags(target))
+            for change, expected in ((inline, True), (empty, False), (block, False), (len, False)):
+                with self.subTest(part=part, change=change.__name__):
+                    _changed_copy(self.plain, target, lambda name, root: change(root) if name == part else None)
+                    with zipfile.ZipFile(target, "a") as package:  # 不翻译的部件里有外壳不算
+                        shell = f'<w:smartTag w:element="x">{RUN("甲")}</w:smartTag>'
+                        package.writestr("word/glossary/document.xml", f'<w:p {nsdecls("w")}>{shell}</w:p>')
+                    self.assertEqual(output_may_miss_text(target), expected)
 
     def test_document_without_wrappers_is_not_touched(self) -> None:
         doc = Document(str(self.plain))
         before = etree.tostring(doc.element)
-        with patch("core.markup_wrappers.etree.strip_tags") as strip:
-            self.assertIs(unwrap_wrapper_tags(doc), doc)
-        strip.assert_not_called()
+        self.assertIs(unwrap_wrapper_tags(doc), doc)
         self.assertEqual(etree.tostring(doc.element), before)
 
 
 class WrapperTagTaskTests(ReviewEditHarness):
+    def _run_as_older_version(self, path: Path) -> dict:
+        with patch("core.markup_wrappers._ANNOTATIONS", ("{none}none",)):
+            status = self._run("word", path)
+        clear_all_parse_caches()  # 换了版本，以前读文件的结果不再用
+        return status
+
+    def _output(self, task_id: str) -> Path:
+        return Path((store.load_ledger(task_id) or {})["files"][0]["output_path"])
+
     def test_whole_task_and_review_rewrite_match_the_plain_document(self) -> None:
         """整条任务（含编号预处理、按标记送翻）跑一遍，再从「复核译文」改一条写回。"""
         outputs = []
         for name in ("plain", "wrapped"):
-            folder = self.root / name
-            folder.mkdir()
-            path = folder / "a.docx"
+            path = self.root / name / "a.docx"
+            path.parent.mkdir()
             _plain_document(path)
             if name == "wrapped":
-                _wrapped_copy(self.root / "plain" / "a.docx", path)
+                _changed_copy(self.root / "plain" / "a.docx", path, _wrap_everything)
             task_id = self._run("word", path)["task_id"]
             file_key, row = self._row(self._page(task_id), DATED)
             self._edit(task_id, file_key, row["key"], value=DATED_EN)
             state = self._rewrite(task_id)
             self.assertTrue(state.get("ok"), state)
-            ledger = store.load_ledger(task_id)
-            assert ledger is not None
-            output = Path(ledger["files"][0]["output_path"])
+            output = self._output(task_id)
             self.assertIn(DATED_EN, [p.text for p in Document(str(output)).paragraphs])
             outputs.append(_parts(output))
             self._clear_memory()
@@ -264,9 +304,7 @@ class WrapperTagTaskTests(ReviewEditHarness):
         doc = Document(str(path))
         _wrap(next(p for p in doc.paragraphs if p.text == DATED).runs[1]._r, "smartTag")
         doc.save(str(path))
-        with patch("core.markup_wrappers._ANNOTATIONS", ("{none}none",)):
-            first = self._run("word", path)
-        clear_all_parse_caches()
+        first = self._run_as_older_version(path)
         self._clear_memory()
         CALLS.clear()
         body = {"surface": "word", "source_path": str(path), "target_lang": "fr", "source_lang": "zh"}
@@ -276,15 +314,13 @@ class WrapperTagTaskTests(ReviewEditHarness):
         while not (status := self.client.get(f"/api/tasks/{task_id}").json()).get("terminal"):
             self.assertLess(time.monotonic(), deadline)
             time.sleep(0.05)
-        self.assertTrue(any("本次将完整翻译" in line["message"] for line in status["logs"]), status["logs"])
+        self.assertTrue(any("译文可能缺字。本次将完整翻译" in line["message"] for line in status["logs"]), status["logs"])
         self.assertTrue(any("2008年5月1日" in text for text in CALLS), CALLS)
 
     def test_task_from_an_older_version_is_refused_and_the_output_is_kept(self) -> None:
         """旧版读不到智能标记里的字，记录里是缺字的原文：写回要拒绝，不能把那一段退回原文。"""
-        # 第二种：缺了字以后正好和别处的一段相同，光看「旧原文还读不读得到」查不出来。
-        for name, plain, source in (("a", None, "本工程自起开工，混凝土厚度为。"), ("b", "施工日期安排", "施工日期安排")):
-            with self.subTest(name):
-                self._check_older_task(self.root / f"{name}.docx", plain, source)
+        self._check_older_task(self.root / "a.docx", None, "本工程自起开工，混凝土厚度为。")
+        self._check_older_task(self.root / "b.docx", "施工日期安排", "施工日期安排")  # 缺字后正好和别处相同
 
     def _check_older_task(self, path: Path, plain: str | None, source: str) -> None:
         _plain_document(path)
@@ -298,12 +334,8 @@ class WrapperTagTaskTests(ReviewEditHarness):
         for run in dated.runs[1::2]:
             _wrap(run._r, "smartTag")
         body.save(str(path))
-        with patch("core.markup_wrappers._ANNOTATIONS", ("{none}none",)):
-            task_id = self._run("word", path)["task_id"]
-        clear_all_parse_caches()  # 换了版本，以前读文件的结果不再用
-        ledger = store.load_ledger(task_id)
-        assert ledger is not None
-        output = Path(ledger["files"][0]["output_path"])
+        task_id = self._run_as_older_version(path)["task_id"]
+        output = self._output(task_id)
         before = output.read_bytes()
         file_key, row = self._row(self._page(task_id), source)
         self._edit(task_id, file_key, row["key"], value=DATED_EN)
@@ -312,7 +344,3 @@ class WrapperTagTaskTests(ReviewEditHarness):
         self.assertEqual(output.read_bytes(), before)
         self.assertIn("原文和翻译时的记录对不上", state["message"])
         self.assertEqual(self._page(task_id)["totals"]["pending"], 1)
-
-
-if __name__ == "__main__":
-    unittest.main()

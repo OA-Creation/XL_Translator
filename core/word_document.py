@@ -58,7 +58,7 @@ from core.word_inline_marks import (
 )
 from core.word_layout_fixes import apply_east_asian_language, loosen_row_height
 from core.output_metadata import is_translation_output
-from core.markup_wrappers import unwrap_wrapper_tags
+from core.markup_wrappers import drop_direction_marks, leading_direction_mark, save_document, unwrap_wrapper_tags
 from core import office_parse_cache, word_charts, word_embedded_text, word_revisions
 from core.word_revisions import (
     EMPTY_REVISION_LAYOUT,
@@ -2298,7 +2298,7 @@ def write_bilingual_docx(
     apply_east_asian_language(doc, target_lang)
     _trim_trailing_empty_body_paragraphs(doc)
     renumber_duplicate_revision_ids(doc)
-    doc.save(str(out_path))
+    save_document(doc, out_path)
     from core.word_charts import write_charts_after_save
 
     write_charts_after_save(
@@ -2495,7 +2495,7 @@ def normalize_docx_automatic_numbering(
         from core.word_numbering import kept_list_paragraph_count
 
         stats = replace(stats, numbering_kept=kept_list_paragraph_count(doc, all_paragraphs, only_ids))
-    doc.save(str(target_path))
+    save_document(doc, target_path)
     return WordNumberingNormalizationResult(path=target_path, stats=stats)
 
 
@@ -4076,6 +4076,12 @@ def _prepend_paragraph_text(paragraph: Paragraph, label: str, *, separator: str 
         paragraph.add_run(prefix + source)
         return True
     first_run = runs[0]
+    direction = leading_direction_mark(first_run._r)
+    if direction is not None:  # 编号不属于原文那截书写方向，写在记号前面
+        label_run = deepcopy(first_run._r)
+        direction.addprevious(label_run)
+        Run(label_run, paragraph).text = prefix
+        return True
     if first_run._r.getparent() is paragraph._p:
         first_run.text = prefix + first_run.text.lstrip()
         return True
@@ -4348,6 +4354,7 @@ def _replace_paragraph_text(
         _set_latin_run_font(run, target_lang=target_lang)
         return
 
+    drop_direction_marks(paragraph._p)
     keep_tags = _layout_tags_to_keep(text)
     anchor = _paragraph_text_anchor_run(paragraph, runs)
     _adopt_dominant_run_shape(anchor, runs)
@@ -4486,6 +4493,7 @@ def _replace_paragraph_text_around_fields(
         first_index = next(index for index, runs in enumerate(run_groups) if runs)
         chunks[first_index] = replacement
 
+    drop_direction_marks(paragraph._p)
     keep_tags = _layout_tags_to_keep(replacement)
     # 局部字符格式按整段作者文字的合计字数判定：域把段落切成几截，段首那个上标脚注号
     # 仍是全段里的一小截（审计中-23），只拿自己那一截当分母会把它当成「这一截本来就

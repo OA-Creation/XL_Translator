@@ -22,7 +22,7 @@ from docx.document import Document as DocumentObject
 from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
 
-from core.markup_wrappers import unwrap_wrapper_tags
+from core.markup_wrappers import save_document, unwrap_wrapper_tags
 
 # 句末标点：前一行以这些结尾，换行就是有意的分行
 _SENTENCE_END = tuple(".!?:;。！？：；…")
@@ -112,7 +112,7 @@ def join_wrapped_line_breaks_in_file(path) -> int:
     doc = unwrap_wrapper_tags(Document(str(path)))
     joined = join_wrapped_line_breaks(doc)
     if joined:
-        doc.save(str(path))
+        save_document(doc, path)
     return joined
 
 

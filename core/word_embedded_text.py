@@ -36,7 +36,7 @@ from lxml import etree
 
 from core.text_box_fit import MIN_SCALE, ParagraphMetrics, fitting_scale, paragraphs_height
 from core.translation_coverage import looks_like_source_text, looks_like_target_text
-from core.markup_wrappers import unwrap_root
+from core.markup_wrappers import fill_direction_marks, unwrap_root
 
 KIND_TEXTBOX = "textbox"
 KIND_FOOTNOTE = "footnote"
@@ -132,6 +132,7 @@ class WordStories:
         _sync_fallback_copies(changed_textboxes)
         for note_part in self._note_parts:
             if not note_part.live:
+                fill_direction_marks(note_part.root)
                 note_part.part._blob = etree.tostring(
                     note_part.root, xml_declaration=True, encoding="UTF-8", standalone=True
                 )
