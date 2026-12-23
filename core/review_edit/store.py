@@ -82,13 +82,25 @@ def replace_file(staged: Path, path: Path) -> None:
             time.sleep(0.05 * (attempt + 1))
 
 
+def _read_bytes(path: Path) -> bytes:
+    # 反过来也一样：正好碰上换名，Windows 会拒绝读，换完就好。不重试的话，界面会误报没有译文记录。
+    for attempt in range(_REPLACE_ATTEMPTS):
+        try:
+            return path.read_bytes()
+        except PermissionError:
+            if attempt == _REPLACE_ATTEMPTS - 1:
+                raise
+            time.sleep(0.05 * (attempt + 1))
+    raise AssertionError("unreachable")
+
+
 def write_json(path: Path, value: Any) -> None:
     _atomic_write_bytes(path, json.dumps(value, ensure_ascii=False, indent=1).encode("utf-8"))
 
 
 def read_json(path: Path) -> dict[str, Any] | None:
     try:
-        value = json.loads(path.read_text(encoding="utf-8"))
+        value = json.loads(_read_bytes(path).decode("utf-8"))
     except FileNotFoundError:
         return None
     except (OSError, ValueError) as exc:
@@ -128,7 +140,7 @@ def load_replay(task_id: str) -> dict[str, Any] | None:
     path = task_dir(task_id) / REPLAY_NAME
     try:
         # 这份文件是本软件自己在本机应用数据里写的（和 settings.json、tm.db 同一处）。
-        value = pickle.loads(path.read_bytes())
+        value = pickle.loads(_read_bytes(path))
     except FileNotFoundError:
         return None
     except Exception as exc:  # noqa: BLE001 - 旧版本留下、类已改名等：当作不能写回
