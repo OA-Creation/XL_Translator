@@ -68,84 +68,84 @@ def _page_png(size=A4) -> bytes:
 
 
 class DigitPreservationTests(unittest.TestCase):
-    def test_7027185045_vs_702718504_caught_in_row_and_page(self) -> None:
-        issue = check_translation_row("الرقم الوطني الموحد: 7027185045", "统一国家编号：702718504")
+    def test_3916482057_vs_391648205_caught_in_row_and_page(self) -> None:
+        issue = check_translation_row("الرقم الوطني الموحد: 3916482057", "统一国家编号：391648205")
         self.assertIsNotNone(issue)
         assert issue is not None
         self.assertEqual(issue.reason, "numeric_mismatch")
-        self.assertIn("7027185045", issue.detail)
-        self.assertIn("702718504", issue.detail)
+        self.assertIn("3916482057", issue.detail)
+        self.assertIn("391648205", issue.detail)
 
         verdict = verify_redrawn_page(
-            source_texts=["7027185045"],
-            approved_targets=["7027185045"],
-            output_texts=["702718504"],
+            source_texts=["3916482057"],
+            approved_targets=["3916482057"],
+            output_texts=["391648205"],
         )
         self.assertTrue(verdict.has_issues)
         self.assertIn(PDF_QC_NUMBER_MISMATCH, verdict.flags)
-        self.assertEqual(verdict.missing_numbers, ["7027185045"])
-        self.assertEqual(verdict.extra_numbers, ["702718504"])
+        self.assertEqual(verdict.missing_numbers, ["3916482057"])
+        self.assertEqual(verdict.extra_numbers, ["391648205"])
         self.assertIn("请核对数字", verdict.message)
-        self.assertIn("7027185045", verdict.retry_feedback)
+        self.assertIn("3916482057", verdict.retry_feedback)
 
-    def test_22735_vs_22738_caught_in_row_and_page(self) -> None:
-        issue = check_translation_row("Weight: 22735 KG", "重量：22738 KG")
+    def test_36415_vs_36418_caught_in_row_and_page(self) -> None:
+        issue = check_translation_row("Weight: 36415 KG", "重量：36418 KG")
         self.assertIsNotNone(issue)
         assert issue is not None
         self.assertEqual(issue.reason, "numeric_mismatch")
 
         verdict = verify_redrawn_page(
-            source_texts=["22735 KG"],
-            approved_targets=["22735 KG"],
-            output_texts=["22738 KG"],
+            source_texts=["36415 KG"],
+            approved_targets=["36415 KG"],
+            output_texts=["36418 KG"],
         )
         self.assertTrue(verdict.has_issues)
         self.assertIn(PDF_QC_NUMBER_MISMATCH, verdict.flags)
-        self.assertEqual(verdict.missing_numbers, ["22735"])
-        self.assertEqual(verdict.extra_numbers, ["22738"])
+        self.assertEqual(verdict.missing_numbers, ["36415"])
+        self.assertEqual(verdict.extra_numbers, ["36418"])
         self.assertIn("请核对数字", verdict.message)
 
-    def test_invented_invoice_number_2616100006_caught(self) -> None:
-        issue = check_translation_row("HS code: 450200100006", "发票编号：2616100006")
+    def test_invented_invoice_number_9042700385_caught(self) -> None:
+        issue = check_translation_row("HS code: 760300700385", "发票编号：9042700385")
         self.assertIsNotNone(issue)
         assert issue is not None
         self.assertEqual(issue.reason, "numeric_mismatch")
 
-        # 即使原文被水印遮挡成无数字前缀，译文凭空编出 2616100006 也会被拦下
-        issue_no_src_num = check_translation_row("HS code", "发票编号：2616100006")
+        # 即使原文被水印遮挡成无数字前缀，译文凭空编出 9042700385 也会被拦下
+        issue_no_src_num = check_translation_row("HS code", "发票编号：9042700385")
         self.assertIsNotNone(issue_no_src_num)
         assert issue_no_src_num is not None
         self.assertEqual(issue_no_src_num.reason, "numeric_mismatch")
 
         verdict = verify_redrawn_page(
-            source_texts=["فاتورة رقم: 26161008573", "HS code: ...0100006"],
-            approved_targets=["发票编号：26161008573"],
-            output_texts=["发票编号：26161008573", "发票编号：2616100006"],
+            source_texts=["فاتورة رقم: 90427003158", "HS code: ...0700385"],
+            approved_targets=["发票编号：90427003158"],
+            output_texts=["发票编号：90427003158", "发票编号：9042700385"],
         )
         self.assertIn(PDF_QC_NUMBER_MISMATCH, verdict.flags)
-        self.assertIn("2616100006", verdict.extra_numbers)
+        self.assertIn("9042700385", verdict.extra_numbers)
 
     def test_garbled_vertical_native_strip_numbers_caught(self) -> None:
         src = [
-            "رقم الفاتورة : 260148503 رقم التسجيل : 473 رقم المرجع : 307/26/11",
-            "التاريخ : 14:04:44 10/12/2026",
-            "رقم الفاتورة : 26161008573",
+            "رقم الفاتورة : 583902741 رقم التسجيل : 586 رقم المرجع : 518/34/09",
+            "التاريخ : 09:17:52 11/10/2026",
+            "رقم الفاتورة : 90427003158",
         ]
         out = [
-            "编号：2661-8853 · 发票：2661486573",
-            "307/28/23111 130449 10/6H0/722/2006",
+            "编号：5839-2706 · 发票：5839127406",
+            "518/36/45999 152873 40/8H0/533/2004",
         ]
         verdict = verify_redrawn_page(source_texts=src, approved_targets=src, output_texts=out)
         self.assertIn(PDF_QC_NUMBER_MISMATCH, verdict.flags)
-        self.assertIn("260148503", verdict.missing_numbers)
-        self.assertIn("473", verdict.missing_numbers)
-        self.assertIn("2661486573", verdict.extra_numbers)
+        self.assertIn("583902741", verdict.missing_numbers)
+        self.assertIn("586", verdict.missing_numbers)
+        self.assertIn("5839127406", verdict.extra_numbers)
 
     def test_repeated_source_number_on_page_is_not_flagged_as_extra(self) -> None:
-        # 原页 OCR 漏扫了其中一处重复总价/数量，重绘页把真实数字画全了，不应误判为多出/编造数字
+        # 原页 OCR 漏扫了其中一处重复总价/数量，重绘页把数字画全了，不应误判为多出/编造数字
         missing, extra = compare_numbers(
-            "1,955.810 KD\n27 كيس",
-            "1,955.810 KD\n1955.810 KD\n27 袋\n总数量：27 袋",
+            "1,468.390 AED\n38 كيس",
+            "1,468.390 AED\n1468.390 AED\n38 袋\n总数量：38 袋",
             page_level=True,
         )
         self.assertEqual((missing, extra), ([], []))
@@ -156,17 +156,17 @@ class DigitPreservationTests(unittest.TestCase):
             {"source_text": "3", "display_box": [341.0, 242.0, 362.0, 260.0], "display_rotation": 0},
             {"source_text": ".1", "display_box": [347.0, 242.0, 372.0, 260.0], "display_rotation": 0},
             # 远距离右侧列不应并成同一行
-            {"source_text": "1,955.810 KD", "display_box": [900.0, 242.0, 1080.0, 260.0], "display_rotation": 0},
+            {"source_text": "1,468.390 AED", "display_box": [900.0, 242.0, 1080.0, 260.0], "display_rotation": 0},
         ]
         lines = merge_ocr_rows_to_lines(rows)
-        self.assertEqual(lines, ["Theorem 3.1", "1,955.810 KD"])
+        self.assertEqual(lines, ["Theorem 3.1", "1,468.390 AED"])
 
     def test_arabic_rtl_ocr_missing_digits_recovered_by_vision_is_not_conflict(self) -> None:
-        # 反馈 #43 第 1 页：本地阿文 OCR 漏掉了 22.735（ocr_score=0.85），看图模型清晰补出（unsure=False）
+        # 本地阿文 OCR 漏掉了 36.415（ocr_score=0.85），看图模型清晰补出（unsure=False）
         self.assertFalse(
             has_ocr_vision_digit_conflict(
                 "الوزن الإجمالي",
-                "الوزن الإجمالي: 22.735 طن.",
+                "الوزن الإجمالي: 36.415 طن.",
                 ocr_score=0.85,
                 unsure=False,
             )
@@ -174,7 +174,7 @@ class DigitPreservationTests(unittest.TestCase):
         self.assertFalse(
             has_ocr_vision_digit_conflict(
                 "فاتورة رقم",
-                "فاتورة رقم: 26161008573",
+                "فاتورة رقم: 90427003158",
                 ocr_score=0.97,
                 unsure=False,
             )
@@ -182,8 +182,8 @@ class DigitPreservationTests(unittest.TestCase):
         # 但本地高置信度 OCR 明确读出长数字串且看图模型改错/丢位时仍必须拦截
         self.assertTrue(
             has_ocr_vision_digit_conflict(
-                "7027185045",
-                "702718504",
+                "3916482057",
+                "391648205",
                 ocr_score=0.98,
                 unsure=False,
             )
@@ -192,21 +192,21 @@ class DigitPreservationTests(unittest.TestCase):
         self.assertTrue(
             has_ocr_vision_digit_conflict(
                 "HS code",
-                "HS code: 2616100006",
+                "HS code: 9042700385",
                 ocr_score=0.70,
                 unsure=True,
             )
         )
 
     def test_incomplete_scan_ocr_does_not_tell_retry_to_delete_unboxed_valid_numbers(self) -> None:
-        src = [f"Line {i}" for i in range(10)] + ["260148503", "26161008573"]
-        # 重绘页认出 25 行（原页 OCR 漏检了许多被水印遮挡的框，含 22.735、22735、27）
+        src = [f"Line {i}" for i in range(10)] + ["583902741", "90427003158"]
+        # 重绘页认出 25 行（原页 OCR 漏检了许多被水印遮挡的框，含 36.415、36415、38）
         out = [f"行 {i}" for i in range(20)] + [
-            "26161008573",
-            "22.735 吨",
-            "22735 KG",
-            "27 袋",
-            "26014850",  # 260148503 被截断成 26014850（疑似改位）
+            "90427003158",
+            "36.415 吨",
+            "36415 KG",
+            "38 袋",
+            "58390274",  # 583902741 被截断成 58390274（疑似改位）
         ]
         verdict = verify_redrawn_page(
             source_texts=src,
@@ -216,12 +216,12 @@ class DigitPreservationTests(unittest.TestCase):
         )
         self.assertIn(PDF_QC_NUMBER_MISMATCH, verdict.flags)
         self.assertIn("请核对数字", verdict.message)
-        self.assertIn("260148503", verdict.retry_feedback)
-        self.assertIn("26014850", verdict.retry_feedback)
-        # 绝不能让重试指令删掉原页漏框的合法数字 22.735 / 22735 / 27
-        self.assertNotIn("22.735", verdict.retry_feedback)
-        self.assertNotIn("22735", verdict.retry_feedback)
-        self.assertNotIn("27", verdict.retry_feedback)
+        self.assertIn("583902741", verdict.retry_feedback)
+        self.assertIn("58390274", verdict.retry_feedback)
+        # 绝不能让重试指令删掉原页漏框的合法数字 36.415 / 36415 / 38
+        self.assertNotIn("36.415", verdict.retry_feedback)
+        self.assertNotIn("36415", verdict.retry_feedback)
+        self.assertNotIn("38", verdict.retry_feedback)
 
     def test_math_set_comma_spacing_is_not_flagged_as_decimal(self) -> None:
         # math.pdf 第 1/3/5 页：原文 `{1, 2}`，重绘页 `{1,2}`（逗号后无空格）绝不能误判为小数 1.2
@@ -267,14 +267,14 @@ class DigitPreservationTests(unittest.TestCase):
 
     def test_clean_formatting_variants_have_zero_false_alarms(self) -> None:
         clean_pairs = [
-            ("Total: 1,955.810 KD", "总计：1955.810 KD"),
-            ("التاريخ : 14:04:44 10/12/2026", "日期：2026年12月10日 14:04:44"),
-            ("2026 / 12 / 10", "2026年12月10日"),
-            ("الوزن الإجمالي: ٢٢٫٧٣٥ طن", "毛重：22.735 吨"),
-            ("+966 565659839", "+966565659839"),
+            ("Total: 1,468.390 AED", "总计：1468.390 AED"),
+            ("التاريخ : 09:17:52 11/10/2026", "日期：2026年10月11日 09:17:52"),
+            ("2026 / 10 / 11", "2026年10月11日"),
+            ("الوزن الإجمالي: ٣٦٫٤١٥ طن", "毛重：36.415 吨"),
+            ("+986 512340987", "+986512340987"),
             (
-                "One Thousand Nine Hundred Fifty-Five Kuwaiti Dinars and 810/1000 Fils only.",
-                "壹仟玖佰伍拾伍科威特第纳尔810/1000菲尔斯整。",
+                "One Thousand Four Hundred Sixty-Eight Emirati Dirhams and 390/1000 Fils only.",
+                "壹仟肆佰陆拾捌阿联酋迪拉姆390/1000菲尔斯整。",
             ),
         ]
         for src, dst in clean_pairs:
@@ -285,20 +285,20 @@ class DigitPreservationTests(unittest.TestCase):
 
     def test_chinese_character_date_reconciles_exact_and_flags_wrong_day(self) -> None:
         self.assertEqual(
-            compare_numbers("签发日期：二〇二五年七月十六日", "Issue Date: July 16, 2025", page_level=True),
+            compare_numbers("签发日期：二〇二四年三月十四日", "Issue Date: March 14, 2024", page_level=True),
             ([], []),
         )
         self.assertEqual(
-            compare_numbers("签发日期：二〇二五年七月十六日", "Issue Date: July 16, 2025", page_level=False),
+            compare_numbers("签发日期：二〇二四年三月十四日", "Issue Date: March 14, 2024", page_level=False),
             ([], []),
         )
         missing, extra = compare_numbers(
-            "签发日期：二〇二五年七月十六日",
-            "Issue Date: July 11, 2025",
+            "签发日期：二〇二四年三月十四日",
+            "Issue Date: March 28, 2024",
             page_level=True,
         )
-        self.assertIn("16", missing)
-        self.assertIn("11", extra)
+        self.assertIn("14", missing)
+        self.assertIn("28", extra)
 
     def test_space_split_number_reconciliation_requires_same_line_adjacent_order(self) -> None:
         # 紧邻同行同序空格拆分对账通过（含小数与 3–4 位整数，及拆出项已出现在别处导致 extra 为空的场景）
@@ -374,11 +374,11 @@ class DigitPreservationTests(unittest.TestCase):
 class UnitPreservationTests(unittest.TestCase):
     def test_ton_to_kg_caught_in_row(self) -> None:
         for src, dst in (
-            ("22.735 طن", "22.735 公斤"),
-            ("27 كيس / 22.735 طن", "27 袋 / 22.735 公斤"),
-            ("Quantity: 22.735 ton", "数量：22.735 kg"),
+            ("36.415 طن", "36.415 公斤"),
+            ("38 كيس / 36.415 طن", "38 袋 / 36.415 公斤"),
+            ("Quantity: 36.415 ton", "数量：36.415 kg"),
             ("طن", "公斤"),
-            ("22735 KG", "22735 吨"),
+            ("36415 KG", "36415 吨"),
         ):
             with self.subTest(src=src, dst=dst):
                 self.assertTrue(check_row_unit_swap(src, dst))
@@ -388,21 +388,21 @@ class UnitPreservationTests(unittest.TestCase):
                 self.assertEqual(issue.reason, "unit_mismatch")
 
     def test_ton_to_kg_caught_on_page_that_also_has_kg_column(self) -> None:
-        source_texts = ["27 كيس / 22.735 طن", "22735 KG"]
-        bad_output = ["27 袋 / 22.735 公斤", "22735 KG"]
+        source_texts = ["38 كيس / 36.415 طن", "36415 KG"]
+        bad_output = ["38 袋 / 36.415 公斤", "36415 KG"]
         issues = check_page_units(source_texts, bad_output)
         self.assertTrue(issues)
-        self.assertTrue(any("22.735" in item and "吨" in item for item in issues), issues)
+        self.assertTrue(any("36.415" in item and "吨" in item for item in issues), issues)
 
         verdict = verify_redrawn_page(
             source_texts=source_texts,
-            approved_targets=["27 袋 / 22.735 吨", "22735 KG"],
+            approved_targets=["38 袋 / 36.415 吨", "36415 KG"],
             output_texts=bad_output,
         )
         self.assertIn(PDF_QC_UNIT_MISMATCH, verdict.flags)
         self.assertIn("请核对数字", verdict.message)
 
-        good_output = ["27 袋 / 22.735 吨", "22735 KG"]
+        good_output = ["38 袋 / 36.415 吨", "36415 KG"]
         self.assertEqual(check_page_units(source_texts, good_output), [])
         clean = verify_redrawn_page(
             source_texts=source_texts,
@@ -414,53 +414,53 @@ class UnitPreservationTests(unittest.TestCase):
     def test_french_mt_medium_voltage_with_kg_is_not_false_alarm(self) -> None:
         self.assertEqual(check_row_unit_swap("Cellule MT 50 kg", "中压开关柜 50 公斤"), "")
 
-    def test_22735_kg_and_22_735_gongjin_caught_even_when_source_ton_occluded(self) -> None:
-        # 场景 A：#43 第 2 页源页 طن 被水印遮挡（src_pairs 为空），译图既有竖排 22735/KG 又有「数量: 22.735 公斤」
+    def test_36415_kg_and_36_415_gongjin_caught_even_when_source_ton_occluded(self) -> None:
+        # 场景 A：源页 طن 被水印遮挡（src_pairs 为空），译图既有竖排 36415/KG 又有「数量: 36.415 公斤」
         issues_a = check_page_units(
-            ["فاتورة رقم: 26161008573", "22.735"],
-            ["22735", "KG", "总数量: 27 袋", "数量: 22.735 公斤"],
+            ["فاتورة رقم: 90427003158", "36.415"],
+            ["36415", "KG", "总数量: 38 袋", "数量: 36.415 公斤"],
         )
         self.assertTrue(issues_a, "1000x ton->kg contradiction must be caught even when src_pairs is empty")
-        self.assertTrue(any("22.735" in item and "公斤" in item for item in issues_a), issues_a)
+        self.assertTrue(any("36.415" in item and "公斤" in item for item in issues_a), issues_a)
         verdict_a = verify_redrawn_page(
-            source_texts=["فاتورة رقم: 26161008573", "22.735"],
-            approved_targets=["发票编号：26161008573"],
-            output_texts=["22735", "KG", "总数量: 27 袋", "数量: 22.735 公斤"],
+            source_texts=["فاتورة رقم: 90427003158", "36.415"],
+            approved_targets=["发票编号：90427003158"],
+            output_texts=["36415", "KG", "总数量: 38 袋", "数量: 36.415 公斤"],
         )
         self.assertIn(PDF_QC_UNIT_MISMATCH, verdict_a.flags)
 
-        # 场景 B：源页仅读出 22735 KG，译图把 22735 错写成 22738 KG 且把 22.735 吨误译为 22.735 公斤
-        issues_b = check_page_units(["22735 KG"], ["22738 KG", "数量: 22.735 公斤"])
-        self.assertTrue(any("22.735" in item for item in issues_b), issues_b)
+        # 场景 B：源页仅读出 36415 KG，译图把 36415 错写成 36418 KG 且把 36.415 吨误译为 36.415 公斤
+        issues_b = check_page_units(["36415 KG"], ["36418 KG", "数量: 36.415 公斤"])
+        self.assertTrue(any("36.415" in item for item in issues_b), issues_b)
 
-        # 场景 C：源页窄表格把 22.735 与 طن 拆成相邻两行
-        issues_c = check_page_units(["22.735", "طن"], ["22735 KG", "数量: 22.735 公斤"])
-        self.assertTrue(any("22.735" in item and "吨" in item for item in issues_c), issues_c)
+        # 场景 C：源页窄表格把 36.415 与 طن 拆成相邻两行
+        issues_c = check_page_units(["36.415", "طن"], ["36415 KG", "数量: 36.415 公斤"])
+        self.assertTrue(any("36.415" in item and "吨" in item for item in issues_c), issues_c)
 
-        # 场景 D：src_pairs 为空，但译图自身同页既有 22.735 吨又有 22.735 公斤（不再被空 src_pairs 提前 return 放过）
-        issues_d = check_page_units(["22.735"], ["22.735 吨", "数量: 22.735 公斤"])
-        self.assertTrue(any("22.735" in item for item in issues_d), issues_d)
+        # 场景 D：src_pairs 为空，但译图自身同页既有 36.415 吨又有 36.415 公斤（不再被空 src_pairs 提前 return 放过）
+        issues_d = check_page_units(["36.415"], ["36.415 吨", "数量: 36.415 公斤"])
+        self.assertTrue(any("36.415" in item for item in issues_d), issues_d)
 
-        # 场景 E：源页只有无歧义吨词 طن（未和数字同行），译图丢掉全部吨单位却把 22.735 写成公斤
-        issues_e = check_page_units(["الوزن الإجمالي", "طن"], ["数量: 22.735 公斤"])
-        self.assertTrue(any("22.735" in item for item in issues_e), issues_e)
+        # 场景 E：源页只有无歧义吨词 طن（未和数字同行），译图丢掉全部吨单位却把 36.415 写成公斤
+        issues_e = check_page_units(["الوزن الإجمالي", "طن"], ["数量: 36.415 公斤"])
+        self.assertTrue(any("36.415" in item for item in issues_e), issues_e)
 
-        # 干净页零误报：正常 22.735 吨 + 22735 KG、常规 0.5 kg + 500 kg 清单、法语物主代词 ton + 2.5 kg
-        self.assertEqual(check_page_units(["22.735"], ["22.735 吨", "22735 KG"]), [])
+        # 干净页零误报：正常 36.415 吨 + 36415 KG、常规 0.5 kg + 500 kg 清单、法语物主代词 ton + 2.5 kg
+        self.assertEqual(check_page_units(["36.415"], ["36.415 吨", "36415 KG"]), [])
         self.assertEqual(check_page_units(["Item A", "Item B"], ["0.5 kg", "500 kg"]), [])
         self.assertEqual(check_page_units(["Vérifie ton compte"], ["核对你的账户", "2.5 kg"]), [])
 
 
 class InventedSentenceTests(unittest.TestCase):
     def test_invented_customs_note_caught_in_row_and_page(self) -> None:
-        self.assertTrue(check_row_invented_note("وتفضلوا بقبول فائق الإحترام،،،", "（注：此发票仅用于海关目的）"))
-        issue = check_translation_row("وتفضلوا بقبول فائق الإحترام،،،", "（注：此发票仅用于海关目的）")
+        self.assertTrue(check_row_invented_note("مع خالص التحية والتقدير.", "（注：此发票仅用于海关目的）"))
+        issue = check_translation_row("مع خالص التحية والتقدير.", "（注：此发票仅用于海关目的）")
         self.assertIsNotNone(issue)
         assert issue is not None
         self.assertEqual(issue.reason, "invented_text")
 
         verdict = verify_redrawn_page(
-            source_texts=["فاتورة تصدير", "وتفضلوا بقبول فائق الإحترام،،،"],
+            source_texts=["فاتورة تصدير", "مع خالص التحية والتقدير."],
             approved_targets=["出口发票", "此致敬礼。"],
             output_texts=["出口发票", "（注：此发票仅用于海关目的）", "此致敬礼。"],
         )
@@ -477,10 +477,10 @@ class InventedSentenceTests(unittest.TestCase):
         self.assertFalse(verdict.has_issues)
 
     def test_duplicated_origin_certification_sentence_caught(self) -> None:
-        cert_src = "تشهد بأن البضاعة المدونة في هذه الفاتورة هي من منشأ الكويت"
-        cert_zh = "兹证明本发票所列货物原产于科威特。"
+        cert_src = "نشهد أن المنتجات المذكورة في هذه الوثيقة ذات منشأ إماراتي"
+        cert_zh = "兹证明本单据所列产品原产于阿联酋。"
         verdict = verify_redrawn_page(
-            source_texts=["وتفضلوا بقبول فائق الإحترام،،،", cert_src],
+            source_texts=["مع خالص التحية والتقدير.", cert_src],
             approved_targets=["此致敬礼。", cert_zh],
             output_texts=[cert_zh, cert_zh],
         )
@@ -489,41 +489,41 @@ class InventedSentenceTests(unittest.TestCase):
 
         # 原页只出现一次、译图也只出现一次时零误报
         clean = verify_redrawn_page(
-            source_texts=["وتفضلوا بقبول فائق الإحترام،،،", cert_src],
+            source_texts=["مع خالص التحية والتقدير.", cert_src],
             approved_targets=["此致敬礼。", cert_zh],
             output_texts=["此致敬礼。", cert_zh],
         )
         self.assertFalse(clean.has_issues)
 
     def test_paraphrased_extra_origin_attestation_caught(self) -> None:
-        cert_src = "تشهد بأن البضاعة المدونة في هذه الفاتورة هي من منشأ الكويت"
-        cert_zh = "兹证明本发票所载货物原产于科威特"
+        cert_src = "نشهد أن المنتجات المذكورة في هذه الوثيقة ذات منشأ إماراتي"
+        cert_zh = "兹证明本单据所载产品原产于阿联酋"
         verdict = verify_redrawn_page(
-            source_texts=["وتفضلوا بقبول فائق الإحترام،،،", cert_src],
+            source_texts=["مع خالص التحية والتقدير.", cert_src],
             approved_targets=["顺致崇高敬意", cert_zh],
             output_texts=[
-                "特此证明：上述货物在科威特境内生产。",
+                "特此证明：上述产品在阿联酋境内生产。",
                 cert_zh,
             ],
             unlisted_prose_count=2,
         )
         self.assertIn(PDF_QC_INVENTED_TEXT, verdict.flags)
         self.assertTrue(
-            any("上述货物在科威特境内生产" in s for s in verdict.invented_sentences),
+            any("上述产品在阿联酋境内生产" in s for s in verdict.invented_sentences),
             verdict.invented_sentences,
         )
         self.assertNotIn(cert_zh, verdict.invented_sentences)
 
     def test_document_context_bleed_through_caught(self) -> None:
         verdict = verify_redrawn_page(
-            source_texts=["Export Invoice", "Weight: 22735 KG"],
-            approved_targets=["出口发票", "重量：22735 KG"],
+            source_texts=["Export Invoice", "Weight: 36415 KG"],
+            approved_targets=["出口发票", "重量：36415 KG"],
             output_texts=[
                 "出口发票",
-                "货物：通用型聚苯乙烯模板 - 生产国 - 科威特",
-                "重量：22735 KG",
+                "货物：通用型聚碳酸酯托盘 - 生产国 - 阿联酋",
+                "重量：36415 KG",
             ],
-            document_context="本文件为科威特出口发票，货物：通用型聚苯乙烯模板，生产国：科威特。",
+            document_context="本文件为阿联酋出口发票，货物：通用型聚碳酸酯托盘，生产国：阿联酋。",
         )
         self.assertIn(PDF_QC_INVENTED_TEXT, verdict.flags)
 
@@ -573,26 +573,26 @@ class InventedSentenceTests(unittest.TestCase):
 class PreReadAndPromptTests(unittest.TestCase):
     def test_translate_rows_blocks_mutated_digits_unit_swap_invented_note_and_unsure_digits(self) -> None:
         rows = [
-            {"source_text": "7027185045", "origin": "model_read", "display_rotation": 0, "model_read_unsure": True, "unsure_numeric": True},
-            {"source_text": "الرقم الوطني: 7027185045", "origin": "model_read", "display_rotation": 0},
-            {"source_text": "22.735 طن", "origin": "model_read", "display_rotation": 0},
-            {"source_text": "وتفضلوا بقبول فائق الإحترام،،،", "origin": "model_read", "display_rotation": 0},
-            {"source_text": "الوزن: 22735 KG", "origin": "model_read", "display_rotation": 0},
-            {"source_text": "المصدر: شركة الأشغال", "origin": "model_read", "display_rotation": 0},
+            {"source_text": "3916482057", "origin": "model_read", "display_rotation": 0, "model_read_unsure": True, "unsure_numeric": True},
+            {"source_text": "الرقم الوطني: 3916482057", "origin": "model_read", "display_rotation": 0},
+            {"source_text": "36.415 طن", "origin": "model_read", "display_rotation": 0},
+            {"source_text": "مع خالص التحية والتقدير.", "origin": "model_read", "display_rotation": 0},
+            {"source_text": "الوزن: 36415 KG", "origin": "model_read", "display_rotation": 0},
+            {"source_text": "المصدر: شركة المثال", "origin": "model_read", "display_rotation": 0},
         ]
 
         def fake_translate(texts, prompt, **_extra):
             mapping = {
-                "الرقم الوطني: 7027185045": "统一编号：702718504",
-                "22.735 طن": "22.735 公斤",
-                "وتفضلوا بقبول فائق الإحترام،،،": "（注：此发票仅用于海关目的）",
-                "الوزن: 22735 KG": "重量：22738 KG",
-                "المصدر: شركة الأشغال": "发件人：工程公司",
+                "الرقم الوطني: 3916482057": "统一编号：391648205",
+                "36.415 طن": "36.415 公斤",
+                "مع خالص التحية والتقدير.": "（注：此发票仅用于海关目的）",
+                "الوزن: 36415 KG": "重量：36418 KG",
+                "المصدر: شركة المثال": "发件人：示例公司",
             }
             return {t: mapping[t] for t in texts if t in mapping}
 
         pairs = ptl.translate_rows(rows, translate=fake_translate, profile=None, source_lang="ar", target_lang="zh")
-        self.assertEqual(pairs, [("المصدر: شركة الأشغال", "发件人：工程公司")])
+        self.assertEqual(pairs, [("المصدر: شركة المثال", "发件人：示例公司")])
         self.assertEqual(rows[0]["decision_reason"], "unsure_numeric")
         self.assertEqual(rows[1]["decision_reason"], "numeric_mismatch")
         self.assertEqual(rows[2]["decision_reason"], "unit_mismatch")
@@ -612,7 +612,7 @@ class PreReadAndPromptTests(unittest.TestCase):
 
             rows = [
                 {
-                    "source_text": "7027185045",
+                    "source_text": "3916482057",
                     "origin": "ocr",
                     "engine": "ppocr",
                     "ocr_score": 0.96,
@@ -622,7 +622,7 @@ class PreReadAndPromptTests(unittest.TestCase):
             ]
 
             def ask(_instructions, _user, _images):
-                return json.dumps({"boxes": [{"id": 1, "text": "702718504", "unsure": False}]})
+                return json.dumps({"boxes": [{"id": 1, "text": "391648205", "unsure": False}]})
 
             ptl.read_boxes_with_model(rows, page_pdf, root / "read", ask)
             self.assertTrue(rows[0].get("ocr_vision_digit_conflict"))
@@ -636,8 +636,8 @@ class PreReadAndPromptTests(unittest.TestCase):
         prompt = build_pdf_image_translation_prompt(
             "简体中文",
             target_lang_code="zh",
-            page_translations=[("22.735 طن", "22.735 吨")],
-            document_context="科威特出口发票，货物为聚苯乙烯。",
+            page_translations=[("36.415 طن", "36.415 吨")],
+            document_context="阿联酋出口发票，货物为聚碳酸酯。",
         )
         self.assertIn("never draw, print, or add any wording from this context", prompt)
         self.assertIn("Never convert or swap measurement units", prompt)
@@ -708,7 +708,7 @@ class RunnerPostRedrawIntegrationTests(unittest.TestCase):
 
         # 预填预读基线与缓存清单，直接测重绘后把关与一次重试/兜底流程
         key = (str(source_pdf), 2)
-        runner._page_text_cache[key] = [("22.735 طن", "22.735 吨"), ("22735 KG", "22735 KG")]
+        runner._page_text_cache[key] = [("36.415 طن", "36.415 吨"), ("36415 KG", "36415 KG")]
         runner._page_text_contexts[key] = check_ctx
 
         record = PdfPageRecord(
@@ -740,34 +740,34 @@ class RunnerPostRedrawIntegrationTests(unittest.TestCase):
 
     def test_bad_digits_retry_once_and_clean_retry_ships_without_flags(self) -> None:
         ctx = PageTextCheckContext(
-            source_texts=["7027185045", "22.735 طن", "22735 KG"],
-            approved_targets=["7027185045", "22.735 吨", "22735 KG"],
+            source_texts=["3916482057", "36.415 طن", "36415 KG"],
+            approved_targets=["3916482057", "36.415 吨", "36415 KG"],
         )
         img1 = _page_png()
         img2 = _page_png()
         page, client, _runner = self._run_page(
             image_results=[img1, img2],
             ocr_outputs=[
-                ["702718504", "22.735 公斤", "22738 KG", "（注：此发票仅用于海关目的）"],
-                ["7027185045", "22.735 吨", "22735 KG"],
+                ["391648205", "36.415 公斤", "36418 KG", "（注：此发票仅用于海关目的）"],
+                ["3916482057", "36.415 吨", "36415 KG"],
             ],
             check_ctx=ctx,
             max_attempts=3,
         )
         self.assertEqual(len(client.calls), 2)
-        self.assertIn("7027185045", client.calls[1]["review_feedback"])
-        self.assertIn("22735", client.calls[1]["review_feedback"])
-        self.assertIn("22738", client.calls[1]["review_feedback"])
+        self.assertIn("3916482057", client.calls[1]["review_feedback"])
+        self.assertIn("36415", client.calls[1]["review_feedback"])
+        self.assertIn("36418", client.calls[1]["review_feedback"])
         self.assertEqual(page.status, "success")
         self.assertFalse(page.placeholder)
         self.assertEqual(page.quality_flags, [])
 
     def test_persistent_mismatch_stops_after_one_retry_keeps_page_and_flags_review(self) -> None:
         ctx = PageTextCheckContext(
-            source_texts=["7027185045", "22.735 طن", "22735 KG"],
-            approved_targets=["7027185045", "22.735 吨", "22735 KG"],
+            source_texts=["3916482057", "36.415 طن", "36415 KG"],
+            approved_targets=["3916482057", "36.415 吨", "36415 KG"],
         )
-        bad_ocr = ["702718504", "22.735 公斤", "22738 KG", "发票编号：2616100006"]
+        bad_ocr = ["391648205", "36.415 公斤", "36418 KG", "发票编号：9042700385"]
         page, client, runner = self._run_page(
             image_results=[_page_png(), _page_png(), _page_png()],
             ocr_outputs=[bad_ocr, bad_ocr],
@@ -825,12 +825,12 @@ class RunnerPostRedrawIntegrationTests(unittest.TestCase):
 
     def test_retry_error_falls_back_to_first_image_with_notice(self) -> None:
         ctx = PageTextCheckContext(
-            source_texts=["22735 KG"],
-            approved_targets=["22735 KG"],
+            source_texts=["36415 KG"],
+            approved_targets=["36415 KG"],
         )
         page, client, _runner = self._run_page(
             image_results=[_page_png(), RuntimeError("upstream 502")],
-            ocr_outputs=[["22738 KG"]],
+            ocr_outputs=[["36418 KG"]],
             check_ctx=ctx,
             max_attempts=2,
         )
@@ -842,12 +842,12 @@ class RunnerPostRedrawIntegrationTests(unittest.TestCase):
 
     def test_clean_page_gets_no_flag_and_no_retry(self) -> None:
         ctx = PageTextCheckContext(
-            source_texts=["7027185045", "22.735 طن", "22735 KG", "1,955.810 KD"],
-            approved_targets=["7027185045", "22.735 吨", "22735 KG", "1,955.810 KD"],
+            source_texts=["3916482057", "36.415 طن", "36415 KG", "1,468.390 AED"],
+            approved_targets=["3916482057", "36.415 吨", "36415 KG", "1,468.390 AED"],
         )
         page, client, runner = self._run_page(
             image_results=[_page_png()],
-            ocr_outputs=[["7027185045", "22.735 吨", "22735 KG", "1955.810 KD"]],
+            ocr_outputs=[["3916482057", "36.415 吨", "36415 KG", "1468.390 AED"]],
             check_ctx=ctx,
             max_attempts=3,
         )
@@ -870,8 +870,8 @@ class RunnerPostRedrawIntegrationTests(unittest.TestCase):
 
     def test_pre_read_unsure_digits_surface_notice_without_wasting_retry_when_no_ocr(self) -> None:
         ctx = PageTextCheckContext(
-            source_texts=["فاتورة رقم: 26161008573"],
-            approved_targets=["发票编号：26161008573"],
+            source_texts=["فاتورة رقم: 90427003158"],
+            approved_targets=["发票编号：90427003158"],
             pre_read_issues=["有 2 处水印遮挡或识别存疑的数字"],
         )
         page, client, _runner = self._run_page(
@@ -907,8 +907,8 @@ class WatermarkPromptAndScanOverlayFallbackTests(unittest.TestCase):
         first_rows = [
             {
                 "origin": "model_read",
-                "ocr_text": "702718504",
-                "source_text": "7027185045",
+                "ocr_text": "391648205",
+                "source_text": "3916482057",
                 "display_box": [100.0, 200.0, 260.0, 224.0],
                 "model_read_unsure": True,
                 "unsure_numeric": True,
@@ -926,7 +926,7 @@ class WatermarkPromptAndScanOverlayFallbackTests(unittest.TestCase):
         fresh_rows = [
             {
                 "origin": "ocr",
-                "source_text": "702718504",
+                "source_text": "391648205",
                 "display_box": [101.0, 200.0, 260.0, 224.0],
             },
             {
@@ -938,7 +938,7 @@ class WatermarkPromptAndScanOverlayFallbackTests(unittest.TestCase):
         applied = runner._apply_cached_reread("/tmp/invoice.pdf", 2, fresh_rows)
         self.assertTrue(applied)
         self.assertEqual(fresh_rows[0]["origin"], "model_read")
-        self.assertEqual(fresh_rows[0]["source_text"], "7027185045")
+        self.assertEqual(fresh_rows[0]["source_text"], "3916482057")
         self.assertTrue(fresh_rows[0].get("unsure_numeric"))
         self.assertTrue(fresh_rows[0].get("ocr_vision_digit_conflict"))
         self.assertEqual(fresh_rows[1]["origin"], "model_read")
@@ -959,9 +959,9 @@ class WatermarkPromptAndScanOverlayFallbackTests(unittest.TestCase):
             font = ImageFont.load_default(30)
             lines = [
                 ("Export Invoice", 80, 70),
-                ("22735 KG", 80, 200),
-                ("7027185045", 80, 330),
-                ("Quantity 22.735 ton", 80, 460),
+                ("36415 KG", 80, 200),
+                ("3916482057", 80, 330),
+                ("Quantity 36.415 ton", 80, 460),
             ]
             boxes: dict[str, tuple[float, float, float, float]] = {}
             for text, x, y in lines:
@@ -989,7 +989,7 @@ class WatermarkPromptAndScanOverlayFallbackTests(unittest.TestCase):
 
             def fake_reread(rows, _page_pdf, _work_dir):
                 for row in rows:
-                    if row["source_text"] == "7027185045":
+                    if row["source_text"] == "3916482057":
                         row["origin"] = "model_read"
                         row["unsure_numeric"] = True
                         row["model_read_unsure"] = True
@@ -1002,9 +1002,9 @@ class WatermarkPromptAndScanOverlayFallbackTests(unittest.TestCase):
                 for t in texts:
                     if "Export Invoice" in t:
                         out[t] = expected_title
-                    elif "22.735" in t:
+                    elif "36.415" in t:
                         # 故意返回错误单位 公斤，验证 scan_page 把关会拦下并保留原文像素
-                        out[t] = "数量 22.735 公斤" if target_lang == "zh" else "Quantity 22.735 kg"
+                        out[t] = "数量 36.415 公斤" if target_lang == "zh" else "Quantity 36.415 kg"
                     else:
                         out[t] = t
                 return out
@@ -1026,11 +1026,11 @@ class WatermarkPromptAndScanOverlayFallbackTests(unittest.TestCase):
                 text = doc[0].get_text()
                 self.assertIn(expected_title, text)
                 self.assertNotIn("公斤", text)
-                self.assertNotIn("22.735 kg", text)
+                self.assertNotIn("36.415 kg", text)
                 pix = doc[0].get_pixmap(matrix=fitz.Matrix(1100.0 / doc[0].rect.width, 800.0 / doc[0].rect.height), alpha=False)
             rendered = Image.frombytes("RGB", (pix.width, pix.height), pix.samples).resize(im.size)
-            # 纯数字 22735 KG、存疑数字 7027185045、单位错换被拦下的 22.735 ton 均保持原图底像素
-            for kept_key in ("22735 KG", "7027185045", "Quantity 22.735 ton"):
+            # 纯数字 36415 KG、存疑数字 3916482057、单位错换被拦下的 36.415 ton 均保持原图底像素
+            for kept_key in ("36415 KG", "3916482057", "Quantity 36.415 ton"):
                 bx = boxes[kept_key]
                 diff = ImageChops.difference(im.crop(bx), rendered.crop(bx))
                 max_diff = max(
@@ -1063,7 +1063,7 @@ class WatermarkPromptAndScanOverlayFallbackTests(unittest.TestCase):
             import pymupdf as fitz
 
             with fitz.open(overlay_pdf) as d:
-                d[0].insert_text((60, 60), "OVERLAY_KEPT_22735_KG", fontsize=14)
+                d[0].insert_text((60, 60), "OVERLAY_KEPT_36415_KG", fontsize=14)
                 d.save(overlay_pdf.with_name("overlay_marked.pdf"))
             overlay_marked = overlay_pdf.with_name("overlay_marked.pdf")
 
@@ -1094,7 +1094,7 @@ class WatermarkPromptAndScanOverlayFallbackTests(unittest.TestCase):
                 status="success",
                 attempts=2,
                 quality_flags=[PDF_QC_NUMBER_MISMATCH],
-                quality_message="译图数字与原文不一致（缺失 22735；多出或改动 22738），请核对数字",
+                quality_message="译图数字与原文不一致（缺失 36415；多出或改动 36418），请核对数字",
                 source_width_px=A4[0],
                 source_height_px=A4[1],
                 page_width_pt=595,
@@ -1140,11 +1140,11 @@ class WatermarkPromptAndScanOverlayFallbackTests(unittest.TestCase):
             self.assertIn("原图覆盖", page.quality_message)
             self.assertTrue(runner._scan_overlay_done(record, page))
 
-            # 装配出来的最终 PDF 必须导入原图覆盖单页（包含 OVERLAY_KEPT_22735_KG），而非错误重绘图
+            # 装配出来的最终 PDF 必须导入原图覆盖单页（包含 OVERLAY_KEPT_36415_KG），而非错误重绘图
             runner._assemble_translated_pdf(record, prepared.translated_pdf_path)
             with fitz.open(prepared.translated_pdf_path) as out_doc:
                 self.assertEqual(len(out_doc), 1)
-                self.assertIn("OVERLAY_KEPT_22735_KG", out_doc[0].get_text())
+                self.assertIn("OVERLAY_KEPT_36415_KG", out_doc[0].get_text())
 
             runner._refresh_file_record_counts(record)
             self.assertEqual(record.quality_flagged_page_count, 1)
@@ -1222,7 +1222,7 @@ class WatermarkPromptAndScanOverlayFallbackTests(unittest.TestCase):
                 status="success",
                 attempts=2,
                 quality_flags=[PDF_QC_NUMBER_MISMATCH],
-                quality_message="译图数字与原文不一致（缺失 22735），请核对数字",
+                quality_message="译图数字与原文不一致（缺失 36415），请核对数字",
             )
             record = PdfFileRecord(
                 name="invoice.pdf",
@@ -1279,11 +1279,11 @@ class WatermarkPromptAndScanOverlayFallbackTests(unittest.TestCase):
                 b = draw.textbbox((x, y), text, font=font)
                 boxes[key] = (int(b[0]), int(b[1]), int(b[2]), int(b[3]))
 
-            # 模拟阿拉伯文 OCR 漏读了数字 26161008573 与 27（但框覆盖了原图数字像素）
+            # 模拟阿拉伯文 OCR 漏读了数字 90427003158 与 38（但框覆盖了原图数字像素）
             put("title", "Commercial Invoice", 80, 70)
-            put("rtl_inv", "26161008573 Invoice", 80, 210)
-            put("rtl_qty", "Total 27 Bags", 80, 340)
-            put("rtl_confirmed", "Total 27 Confirmed", 80, 470)
+            put("rtl_inv", "90427003158 Invoice", 80, 210)
+            put("rtl_qty", "Total 38 Bags", 80, 340)
+            put("rtl_confirmed", "Total 38 Confirmed", 80, 470)
 
             img_path = root / "scan_rtl.jpg"
             im.save(img_path, quality=92)
@@ -1344,10 +1344,10 @@ class WatermarkPromptAndScanOverlayFallbackTests(unittest.TestCase):
             fake_reader.packs = frozenset({"arabic"})  # type: ignore[attr-defined]
 
             def fake_reread(rows, _page_pdf, _work_dir):
-                # 模拟仅第 4 行获得看图模型逐框确认（读出 27），第 2/3 行未确认（仍为 ocr）
+                # 模拟仅第 4 行获得看图模型逐框确认（读出 38），第 2/3 行未确认（仍为 ocr）
                 for r in rows:
                     if r["source_text"] == "إجمالي الكميةكيس مؤكد":
-                        r["source_text"] = "إجمالي الكمية: 27 كيس."
+                        r["source_text"] = "إجمالي الكمية: 38 كيس."
                         r["origin"] = "model_read"
 
             target_lang = "zh" if find_cjk_font() else "en"
@@ -1356,14 +1356,14 @@ class WatermarkPromptAndScanOverlayFallbackTests(unittest.TestCase):
                     "Commercial Invoice": "商业发票",
                     "فاتورة رقم": "发票编号",
                     "إجمالي الكميةكيس": "总数量 袋",
-                    "إجمالي الكمية: 27 كيس.": "总数量：27 袋。",
+                    "إجمالي الكمية: 38 كيس.": "总数量：38 袋。",
                 }
                 if target_lang == "zh"
                 else {
                     "Commercial Invoice": "Export Invoice",
                     "فاتورة رقم": "Invoice Number",
                     "إجمالي الكميةكيس": "Total Qty Bags",
-                    "إجمالي الكمية: 27 كيس.": "Total: 27 Bags.",
+                    "إجمالي الكمية: 38 كيس.": "Total: 38 Bags.",
                 }
             )
 
@@ -1385,7 +1385,7 @@ class WatermarkPromptAndScanOverlayFallbackTests(unittest.TestCase):
             with fitz.open(result.output_pdf) as doc:
                 text = doc[0].get_text()
                 self.assertIn(mapping["Commercial Invoice"], text)
-                self.assertIn(mapping["إجمالي الكمية: 27 كيس."], text)
+                self.assertIn(mapping["إجمالي الكمية: 38 كيس."], text)
                 self.assertNotIn(mapping["فاتورة رقم"], text)
                 self.assertNotIn(mapping["إجمالي الكميةكيس"], text)
                 pix = doc[0].get_pixmap(
@@ -1415,7 +1415,7 @@ class WatermarkPromptAndScanOverlayFallbackTests(unittest.TestCase):
             draw = ImageDraw.Draw(im)
             font = ImageFont.load_default(30)
             boxes: dict[str, tuple[int, int, int, int]] = {}
-            for key, text, y in (("clean", "Description", 80), ("packed", "Invoice number 26161008573", 240)):
+            for key, text, y in (("clean", "Description", 80), ("packed", "Invoice number 90427003158", 240)):
                 draw.text((80, y), text, font=font, fill=(30, 30, 30))
                 b = draw.textbbox((80, y), text, font=font)
                 boxes[key] = (int(b[0]), int(b[1]), int(b[2]), int(b[3]))
@@ -1434,7 +1434,7 @@ class WatermarkPromptAndScanOverlayFallbackTests(unittest.TestCase):
                 if progress:
                     progress(1, 1)
                 if packs:
-                    # 模拟带语言包整页 OCR 漏掉了第 2 行的数字 26161008573
+                    # 模拟带语言包整页 OCR 漏掉了第 2 行的数字 90427003158
                     k = gray.size[0] / 1100.0
                     return [
                         {
@@ -1460,9 +1460,9 @@ class WatermarkPromptAndScanOverlayFallbackTests(unittest.TestCase):
                             "engine": "ppocr",
                         },
                     ]
-                # 默认西文/数字 OCR 复检单行裁剪框时：宽框（Invoice number 26161008573）检出未读出数字
+                # 默认西文/数字 OCR 复检单行裁剪框时：宽框（Invoice number 90427003158）检出未读出数字
                 threshold = ((clean_w + packed_w) / 2.0) * k200 + 64
-                return [{"source_text": "26161008573"}] if gray.size[0] > threshold else [{"source_text": "Description"}]
+                return [{"source_text": "90427003158"}] if gray.size[0] > threshold else [{"source_text": "Description"}]
 
             fake_reader.packs = frozenset({"arabic"})  # type: ignore[attr-defined]
 
@@ -1590,20 +1590,20 @@ class UnitFrequencyAndDateFieldGuardTests(unittest.TestCase):
 
         src_items = [
             self._mk_item("到样日期", (700.0, 600.0, 840.0, 630.0)),
-            self._mk_item("2025-06-04", (900.0, 600.0, 1060.0, 630.0)),
+            self._mk_item("2024-01-27", (900.0, 600.0, 1060.0, 630.0)),
             self._mk_item("检验结束日期", (700.0, 680.0, 860.0, 710.0)),
-            self._mk_item("2025-07-11", (900.0, 680.0, 1060.0, 710.0)),
-            self._mk_item("签发日期：二〇二五年七月十六日", (720.0, 1280.0, 1080.0, 1315.0), origin="model_read"),
+            self._mk_item("2024-02-28", (900.0, 680.0, 1060.0, 710.0)),
+            self._mk_item("签发日期：二〇二四年三月十四日", (720.0, 1280.0, 1080.0, 1315.0), origin="model_read"),
         ]
-        # 模拟公章横穿导致译图签发日期拆成 3 个相邻框，且丢失日号 16 印成 "2025 Year July Day"
+        # 模拟公章横穿导致译图签发日期拆成 3 个相邻框，且丢失日号 14 印成 "2024 Year March Day"
         dst_items = [
             self._mk_item("Sample Receipt Date", (700.0, 600.0, 860.0, 630.0)),
-            self._mk_item("2025-06-04", (900.0, 600.0, 1060.0, 630.0)),
+            self._mk_item("2024-01-27", (900.0, 600.0, 1060.0, 630.0)),
             self._mk_item("Inspection End Date", (700.0, 680.0, 860.0, 710.0)),
-            self._mk_item("2025-07-11", (900.0, 680.0, 1060.0, 710.0)),
+            self._mk_item("2024-02-28", (900.0, 680.0, 1060.0, 710.0)),
             self._mk_item("Issue Date:", (720.0, 1280.0, 835.0, 1310.0)),
-            self._mk_item("2025 Year", (842.0, 1282.0, 948.0, 1308.0)),
-            self._mk_item("July Day", (972.0, 1282.0, 1075.0, 1312.0), is_watermark=True),
+            self._mk_item("2024 Year", (842.0, 1282.0, 948.0, 1308.0)),
+            self._mk_item("March Day", (972.0, 1282.0, 1075.0, 1312.0), is_watermark=True),
         ]
         spots = find_unverified_printed_numbers(
             source_texts=[it.text for it in src_items],
@@ -1614,13 +1614,13 @@ class UnitFrequencyAndDateFieldGuardTests(unittest.TestCase):
         )
         date_spots = [sp for sp in spots if sp.kind == "date_mismatch"]
         self.assertEqual(len(date_spots), 1)
-        self.assertEqual(date_spots[0].source_value, "2025-07-16")
-        self.assertIn("July Day", date_spots[0].printed_value)
+        self.assertEqual(date_spots[0].source_value, "2024-03-14")
+        self.assertIn("March Day", date_spots[0].printed_value)
 
-        # 即使源页公章遮挡导致本地 OCR 没读出 16，译图 "2025 Year July Day" 残缺占位仍须标出
+        # 即使源页公章遮挡导致本地 OCR 没读出 14，译图 "2024 Year March Day" 残缺占位仍须标出
         occ_src_items = [
             *src_items[:-1],
-            self._mk_item("签发日期：二〇二五年七月  日", (720.0, 1280.0, 1080.0, 1315.0)),
+            self._mk_item("签发日期：二〇二四年三月  日", (720.0, 1280.0, 1080.0, 1315.0)),
         ]
         occ_spots = find_unverified_printed_numbers(
             source_texts=[it.text for it in occ_src_items],
@@ -1636,13 +1636,13 @@ class UnitFrequencyAndDateFieldGuardTests(unittest.TestCase):
 
         src_items = [
             self._mk_item("到样日期", (700.0, 600.0, 840.0, 630.0)),
-            self._mk_item("2025-06-04", (900.0, 600.0, 1060.0, 630.0)),
-            self._mk_item("签发日期：二〇二五年七月十六日", (720.0, 1280.0, 1080.0, 1315.0), origin="model_read"),
+            self._mk_item("2024-01-27", (900.0, 600.0, 1060.0, 630.0)),
+            self._mk_item("签发日期：二〇二四年三月十四日", (720.0, 1280.0, 1080.0, 1315.0), origin="model_read"),
         ]
-        for valid_dst in ("Issue Date: July 16, 2025", "Date of Issue: 16 July 2025"):
+        for valid_dst in ("Issue Date: March 14, 2024", "Date of Issue: 14 March 2024"):
             dst_items = [
                 self._mk_item("Sample Receipt Date", (700.0, 600.0, 860.0, 630.0)),
-                self._mk_item("2025-06-04", (900.0, 600.0, 1060.0, 630.0)),
+                self._mk_item("2024-01-27", (900.0, 600.0, 1060.0, 630.0)),
                 self._mk_item(valid_dst, (720.0, 1280.0, 1080.0, 1315.0)),
             ]
             spots = find_unverified_printed_numbers(
@@ -1658,14 +1658,14 @@ class UnitFrequencyAndDateFieldGuardTests(unittest.TestCase):
         from core.formats.pdf.pdf_image_ocr_patch import find_unverified_printed_numbers
 
         src_items = [
-            self._mk_item("到样日期 2025-06-04", (700.0, 600.0, 1060.0, 630.0)),
-            self._mk_item("检验结束日期 2025-07-11", (700.0, 680.0, 1060.0, 710.0)),
-            self._mk_item("签发日期：二〇二五年七月十六日", (720.0, 1280.0, 1080.0, 1315.0), origin="model_read"),
+            self._mk_item("到样日期 2024-01-27", (700.0, 600.0, 1060.0, 630.0)),
+            self._mk_item("检验结束日期 2024-02-28", (700.0, 680.0, 1060.0, 710.0)),
+            self._mk_item("签发日期：二〇二四年三月十四日", (720.0, 1280.0, 1080.0, 1315.0), origin="model_read"),
         ]
-        for bad_date in ("Issue Date: July 11, 2025", "Issue Date: June 16, 2025", "Issue Date: July 16, 2024"):
+        for bad_date in ("Issue Date: March 28, 2024", "Issue Date: January 14, 2024", "Issue Date: March 14, 2023"):
             dst_items = [
-                self._mk_item("Sample Receipt Date 2025-06-04", (700.0, 600.0, 1060.0, 630.0)),
-                self._mk_item("Inspection End Date 2025-07-11", (700.0, 680.0, 1060.0, 710.0)),
+                self._mk_item("Sample Receipt Date 2024-01-27", (700.0, 600.0, 1060.0, 630.0)),
+                self._mk_item("Inspection End Date 2024-02-28", (700.0, 680.0, 1060.0, 710.0)),
                 self._mk_item(bad_date, (720.0, 1280.0, 1080.0, 1315.0)),
             ]
             spots = find_unverified_printed_numbers(
@@ -1685,19 +1685,19 @@ class UnitFrequencyAndDateFieldGuardTests(unittest.TestCase):
         # 在印章区域画红墨（公章环字）
         draw.ellipse((780, 1180, 1040, 1380), outline=(210, 30, 30), width=6)
         ring_item = self._mk_item("某某检测认证检验检测专用章", (800.0, 1190.0, 1020.0, 1230.0))
-        ok_date_item = self._mk_item("Date of Issue: July 16, 2025", (740.0, 1280.0, 1060.0, 1315.0))
+        ok_date_item = self._mk_item("Date of Issue: March 14, 2024", (740.0, 1280.0, 1060.0, 1315.0))
         # 印章环字在残留原文与日期核对中均保持豁免
         residual = detect_residual_source_blocks(
             [ring_item, ok_date_item],
             img_size=(1200, 1600),
             target_lang="en",
-            source_texts=["签发日期：二〇二五年七月十六日"],
+            source_texts=["签发日期：二〇二四年三月十四日"],
             redrawn_image=im,
         )
         self.assertEqual(residual, [])
         spots = find_unverified_printed_numbers(
-            source_texts=["签发日期：二〇二五年七月十六日"],
-            source_items=[self._mk_item("签发日期：二〇二五年七月十六日", (740.0, 1280.0, 1060.0, 1315.0))],
+            source_texts=["签发日期：二〇二四年三月十四日"],
+            source_items=[self._mk_item("签发日期：二〇二四年三月十四日", (740.0, 1280.0, 1060.0, 1315.0))],
             redrawn_items=[ring_item, ok_date_item],
             img_size=(1200, 1600),
             source_size=(1200, 1600),
@@ -1709,11 +1709,11 @@ class UnitFrequencyAndDateFieldGuardTests(unittest.TestCase):
 
         src_items = [
             self._mk_item("共5页第2页", (960.0, 180.0, 1120.0, 210.0)),
-            self._mk_item("型号 SBS 4.010mm", (600.0, 420.0, 900.0, 455.0), origin="ocr"),
+            self._mk_item("型号 KTX 4.010mm", (600.0, 420.0, 900.0, 455.0), origin="ocr"),
         ]
         dst_items = [
             self._mk_item("Page 2 of 5", (960.0, 175.0, 1120.0, 205.0)),
-            self._mk_item("Model SBS 4.0 10 mm", (600.0, 420.0, 900.0, 455.0)),
+            self._mk_item("Model KTX 4.0 10 mm", (600.0, 420.0, 900.0, 455.0)),
         ]
         spots = find_unverified_printed_numbers(
             source_texts=[it.text for it in src_items],

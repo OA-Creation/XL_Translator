@@ -42,7 +42,7 @@ SRC = [
     {"source_text": "NORDIC CREST CO.", "display_box": [380, 1226, 640, 1254]},
     {"source_text": "اسم العضو:", "display_box": [1100, 1520, 1250, 1548]},
     {"source_text": "شركة نورديك كريست ذ م م", "display_box": [900, 1554, 1250, 1584]},
-    {"source_text": "P.O.Box 415 Northport - Tel: (+965) 24814815", "display_box": [150, 1640, 1250, 1668]},
+    {"source_text": "P.O.Box 415 Northport - Tel: (+985) 23570948", "display_box": [150, 1640, 1250, 1668]},
 ]
 
 # 完整正确的译图（同位置中文）
@@ -78,7 +78,7 @@ GOOD = {
     "stamp2": {"source_text": "NORDIC CREST CO.", "display_box": [380, 1226, 640, 1254]},
     "member_lbl": {"source_text": "会员名称：", "display_box": [100, 1560, 230, 1588]},
     "member_val": {"source_text": "北欧峰贸易有限责任公司", "display_box": [100, 1594, 480, 1622]},
-    "footer": {"source_text": "邮政信箱 415 北港 - 电话：(+965) 24814815", "display_box": [150, 1640, 1250, 1668]},
+    "footer": {"source_text": "邮政信箱 415 北港 - 电话：(+985) 23570948", "display_box": [150, 1640, 1250, 1668]},
 }
 
 

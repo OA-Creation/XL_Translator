@@ -87,7 +87,7 @@ def _build_fictional_ar_en_invoice_fixture() -> tuple[
         {"source_text": "Total Quantity: 32 bags", "display_box": [620, 770, 960, 798]},
         {"source_text": "Gross Weight: 48.520 ton", "display_box": [620, 815, 960, 843]},
         {"source_text": "P.O.Box 612 Gulf City Industrial Area", "display_box": [120, 1410, 620, 1438]},
-        {"source_text": "Tel: 31804215 - Fax: 31809563", "display_box": [120, 1455, 580, 1483]},
+        {"source_text": "Tel: 40672385 - Fax: 40683174", "display_box": [120, 1455, 580, 1483]},
     ]
 
     clean_zh_rows = [
@@ -117,16 +117,16 @@ def _build_fictional_ar_en_invoice_fixture() -> tuple[
         {"source_text": "总数量：32 袋", "display_box": [620, 770, 880, 798]},
         {"source_text": "毛重：48.520 吨", "display_box": [620, 815, 900, 843]},
         {"source_text": "信箱 612 海湾城工业区", "display_box": [120, 1410, 520, 1438]},
-        {"source_text": "电话：31804215 - 传真：31809563", "display_box": [120, 1455, 580, 1483]},
+        {"source_text": "电话：40672385 - 传真：40683174", "display_box": [120, 1455, 580, 1483]},
     ]
 
-    # 已译成中文但存在结构残缺（缺收件人段 + 缺页脚 + 少重量列），还原反馈 #43 第 1/3 次候选
+    # 已译成中文但存在结构残缺（缺收件人段 + 缺页脚 + 少重量列）（合成）
     truncated_zh_rows = [
         r
         for r in clean_zh_rows
         if not any(
             kw in r["source_text"]
-            for kw in ("收件人", "民事登记号", "501234567", "重量", "信箱", "31804215")
+            for kw in ("收件人", "民事登记号", "501234567", "重量", "信箱", "40672385")
         )
     ]
 
@@ -269,7 +269,7 @@ class UntranslatedRedrawGuardTests(unittest.TestCase):
         )
         approved = ["出口发票", "发票编号：88421009312", "商业登记号：58529", "A级聚丙烯树脂", "毛重：48.520 吨"]
 
-        # 子场景 a1：复现反馈 #43 第 1 轮第 2 页 —— 候选 1 译成中文但缺列/缺收件人/缺页脚，
+        # 子场景 a1： 候选 1 译成中文但缺列/缺收件人/缺页脚，
         # 候选 2 直接原样返回未翻译原页（0 结构缺陷且数字几乎全对）-> 候选 2 绝不能胜出！
         with self.subTest(case="untranslated_copy_never_beats_translated_even_with_layout_defects"):
             calls, page, _reviews, _logs, chosen_tag = self._run_page_attempts(
@@ -387,12 +387,12 @@ class UntranslatedRedrawGuardTests(unittest.TestCase):
         numeric_rows = [
             {"source_text": "88421009312", "display_box": [120, 200, 380, 230]},
             {"source_text": "58529", "display_box": [120, 260, 260, 290]},
-            {"source_text": "10/12/2026", "display_box": [620, 200, 820, 230]},
+            {"source_text": "11/10/2026", "display_box": [620, 200, 820, 230]},
             {"source_text": "32 / 48.520", "display_box": [120, 420, 340, 450]},
             {"source_text": "48520 KG", "display_box": [420, 420, 600, 450]},
             {"source_text": "2,460.640 USD", "display_box": [680, 420, 920, 450]},
             {"source_text": "+971 501234567", "display_box": [120, 620, 400, 650]},
-            {"source_text": "31804215 - 31809563", "display_box": [120, 1380, 480, 1410]},
+            {"source_text": "40672385 - 40683174", "display_box": [120, 1380, 480, 1410]},
         ]
         src_bytes = _draw_fictional_page_png(size, (250, 250, 250), numeric_rows, tag_pixel=(250, 250, 250))
 
@@ -573,7 +573,7 @@ class UntranslatedDetectorAndRankScoreUnitTests(unittest.TestCase):
         ar_src = [
             "شركة النور لتجارة المواد التجارية",
             "فاتورة تصدير رقم 88421009312",
-            "قوالب بوليسترين للاستخدام العام",
+            "ألواح بولي كربونات للاستخدام العام",
             "الوزن الإجمالي 48.520 طن",
         ]
         issue_ar = detect_untranslated_page(

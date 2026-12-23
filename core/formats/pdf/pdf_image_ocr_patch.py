@@ -3,8 +3,8 @@
 设计原则（maple 定稿）：
 1. 只在重绘并重试一次后仍有数字/单位不一致的页上运行；干净页完全不进本模块（零开销、零误标）。
 2. 同时对源页图与重绘译图做本地 OCR，按「内容」而不是坐标配对：
-   - 近似数字（差 1–2 位或截断，如 22735 ↔ 22738、7027185045 ↔ 702718504）；
-   - 单位错换（同数值不同单位，如 22.735 طن ↔ 22.735 公斤）；
+   - 近似数字（差 1–2 位或截断，如 36415 ↔ 36418、3916482057 ↔ 391648205）；
+   - 单位错换（同数值不同单位，如 36.415 طن ↔ 36.415 公斤）；
    - 同标签字段值（多语标准标签或本页预翻标签对照，如发票编号、注册号、单价等）；
    - 缺失数字/编号（在译图找到对应标签后，按周围字高贴到标签右侧或下方）；
    - 译图里被重绘成乱码的水印区域（用源图水印切片替换，重叠深色正文时保留深色译文像素）。
@@ -563,7 +563,7 @@ def _edit_distance(a: str, b: str) -> int:
 def number_pair_distance(src_tok: str, red_tok: str) -> int | None:
     """判断两个数字/编号串是否属于「差 1–2 位或截断」的近似配对；不匹配返回 None。
 
-    整数与小数（如 22735 与 22.733）绝不互相配对。"""
+    整数与小数（如 36415 与 36.413）绝不互相配对。"""
     if ("." in normalize_for_numbers(src_tok)) != ("." in normalize_for_numbers(red_tok)):
         return None
     sd = _digits_only(src_tok)
@@ -778,7 +778,7 @@ def _compute_value_box(
                 has_tok = bool(_extract_number_tokens(ptxt))
             if has_tok:
                 matched_boxes.append(pbox)
-                # 紧跟在数字后面的纯单位/货币碎块（如 "KG" / "طن" / "KD" / "公斤"）一并纳入
+                # 紧跟在数字后面的纯单位/货币碎块（如 "KG" / "طن" / "AED" / "公斤"）一并纳入
                 if idx + 1 < len(parts):
                     ntxt, nbox = parts[idx + 1]
                     if _detect_unit_kind(ntxt) or re.fullmatch(
@@ -976,7 +976,7 @@ def augment_watermark_ocr_rows(
 
 
 def build_redrawn_verify_lines(rows: Sequence[dict[str, Any]], img_size: tuple[int, int]) -> list[str]:
-    """在原有行合并结果上补充竖排单位归并（如 22.731 公斤）；不混入逻辑拼接行，避免自重复误报。"""
+    """在原有行合并结果上补充竖排单位归并（如 36.411 公斤）；不混入逻辑拼接行，避免自重复误报。"""
     lines = merge_ocr_rows_to_lines(rows)
     items = _build_items_from_ocr_rows(rows, img_size)
     for it in items:
@@ -1019,8 +1019,8 @@ def extract_ocr_items(
     ]
 
     # 源页带非拉丁语言包时，再补一次默认西文/数字 OCR，把阿拉伯文包可能漏掉的纯数字补齐；
-    # 若源页是高分辨率扫描图（长边 > 2300px，300 DPI 下切片接缝容易漏检小数字如 22735 与页脚号码），
-    # 再在 2000px 尺度补读一次纯数字/西文，同时剔除落入已有长行内且只是截断前缀的噪点框（如 24961 / 22.73 / 47）
+    # 若源页是高分辨率扫描图（长边 > 2300px，300 DPI 下切片接缝容易漏检小数字如 36415 与页脚号码），
+    # 再在 2000px 尺度补读一次纯数字/西文，同时剔除落入已有长行内且只是截断前缀的噪点框（如 29384 / 36.41 / 58）
     # 以及纯零水印杂点（如 000）。
     if also_default_digits and packs:
         digit_passes: list[list[dict[str, Any]]] = [_run_ocr_on_image(image, ocr_reader, packs=(), own="")]
@@ -1170,7 +1170,7 @@ def extract_ocr_items(
                             "ocr_vision_digit_conflict": digit_conflict,
                         }
                     )
-            # 若高尺度补读框落在原生文字层/视觉确认框内且只是其数字截断前缀（如 22.73 ⊂ 22.735、24961 ⊂ 24961600），剔除该噪点框
+            # 若高尺度补读框落在原生文字层/视觉确认框内且只是其数字截断前缀（如 36.41 ⊂ 36.415、29384 ⊂ 29384750），剔除该噪点框
             if e_nums:
                 raw_rows = [
                     rr for rr in raw_rows
@@ -1321,7 +1321,7 @@ def _collapse_group(group: list[dict[str, Any]]) -> dict[str, Any]:
 
 
 def _attach_neighbor_labels(items: list[OcrItem]) -> None:
-    """为纯数值框（含单元格内的单个数字如「1」）挂接同行紧邻或正上方表头标签（例如「数量」下方「1」、「单价」下方「64 KD」）。"""
+    """为纯数值框（含单元格内的单个数字如「1」）挂接同行紧邻或正上方表头标签（例如「数量」下方「1」、「单价」下方「13 AED」）。"""
     label_candidates = [
         it
         for it in items
@@ -1372,7 +1372,7 @@ def _attach_neighbor_labels(items: list[OcrItem]) -> None:
 
 
 def _attach_vertical_units(items: list[OcrItem]) -> None:
-    """将多列表格中竖排拆成上下两行的独立重量单位（如 22.731 上 + 公斤 下、22735 上 + KG 下）按几何同列归并。"""
+    """将多列表格中竖排拆成上下两行的独立重量单位（如 36.411 上 + 公斤 下、36415 上 + KG 下）按几何同列归并。"""
     for u_it in items:
         if u_it.is_watermark or u_it.rotation % 180 != 0 or u_it.numbers:
             continue
@@ -1607,7 +1607,7 @@ def _item_has_token(item: OcrItem, token: str) -> bool:
         if not target_is_dec and "." not in tk and target_digits and _digits_only(tok) == target_digits:
             return True
     if target_digits and not target_is_dec:
-        # 兼容斜杠/冒号复合串（如 307/26/11、10/12/2026、14:04:44）拆出的子数字段
+        # 兼容斜杠/冒号复合串（如 518/34/09、11/10/2026、09:17:52）拆出的子数字段
         raw_parts = DIGITS_ONLY_RE.findall(normalize_for_numbers(item.text))
         if target_digits in raw_parts:
             return True
@@ -1626,7 +1626,7 @@ def _is_pure_zero_token(token: str) -> bool:
 
 
 def _is_truncated_token_of(short_tok: str, full_tok: str) -> bool:
-    """判断 short_tok 是否是同类型（同为小数或同为整数）更长数字 full_tok 的截断子串（如 22.73 ⊂ 22.735、24961 ⊂ 24961600）。"""
+    """判断 short_tok 是否是同类型（同为小数或同为整数）更长数字 full_tok 的截断子串（如 36.41 ⊂ 36.415、29384 ⊂ 29384750）。"""
     sk = strict_num_key(short_tok)
     fk = strict_num_key(full_tok)
     if not sk or not fk or sk == fk:
@@ -1643,7 +1643,7 @@ def _is_truncated_token_of(short_tok: str, full_tok: str) -> bool:
 def _parse_unit_issue_target(issue_text: str) -> tuple[list[str], str]:
     """从 check_page_units 的中文原因中解析出涉事数值列表与译图上的错误单位（"kg" / "ton" / ""）。"""
     txt = str(issue_text or "")
-    # 括号内常附带对照数值（如「（同页存在 22735 公斤/kg，疑似将吨误译为公斤）」），涉事数值位于括号前
+    # 括号内常附带对照数值（如「（同页存在 36415 公斤/kg，疑似将吨误译为公斤）」），涉事数值位于括号前
     head = txt.split("（", 1)[0].split("(", 1)[0]
     nums = list(_extract_number_tokens(head))
     wrong_unit = ""
@@ -2040,7 +2040,7 @@ def plan_ocr_replacements(
     resolved_missing: set[str] = set()
     resolved_extra: set[str] = set()
 
-    # ── 2a. 单位错换（同数值不同重量单位，如 22.735 طن ↔ 22.735 公斤） ────────
+    # ── 2a. 单位错换（同数值不同重量单位，如 36.415 طن ↔ 36.415 公斤） ────────
     if verdict.unit_issues:
         issue_num_keys: set[str] = set()
         issue_wrong_units: set[str] = set()
@@ -2071,7 +2071,7 @@ def plan_ocr_replacements(
                 for si, s_item in enumerate(source_items):
                     if si in used_src or s_item.is_watermark or s_item.unit_kind != opp:
                         continue
-                    # 按标签兜底配对时，双方若都带数字则数字必须一致或近似（绝不拿 22.735 طن 覆盖 22735 KG）
+                    # 按标签兜底配对时，双方若都带数字则数字必须一致或近似（绝不拿 36.415 طن 覆盖 36415 KG）
                     if r_item.numbers and s_item.numbers and not any(
                         strict_num_key(rt) == strict_num_key(st) or number_pair_distance(st, rt) == 1
                         for rt in r_item.numbers
@@ -2144,7 +2144,7 @@ def plan_ocr_replacements(
                 for tok in _item_raw_number_tokens(r_item):
                     resolved_extra.add(strict_num_key(tok))
 
-    # ── 2b. 近似数字配对（差 1–2 位或截断，如 22735 ↔ 22738、7027185045 ↔ 702718504）
+    # ── 2b. 近似数字配对（差 1–2 位或截断，如 36415 ↔ 36418、3916482057 ↔ 391648205）
     # 硬护栏：标签/单位互斥拦截；多源平局/歧义拒贴；禁止源项复用；源裁剪框含未识别超宽标签或 OCR 截断短串拒贴。
     redrawn_num_keys = {strict_num_key(t) for r in redrawn_items if not r.is_watermark for t in _item_raw_number_tokens(r)}
     source_num_keys = {strict_num_key(t) for s in source_items if not s.is_watermark for t in _item_raw_number_tokens(s)}
@@ -2218,7 +2218,7 @@ def plan_ocr_replacements(
             resolved_extra.add(strict_num_key(rt))
     used_src.update(used_src_by_near)
 
-    # ── 2c. 同标签字段配对（如「发票编号：2616100006」↔「26161008573 : فاتورة رقم」）
+    # ── 2c. 同标签字段配对（如「发票编号：9042700385」↔「90427003158 : فاتورة رقم」）
     # 要求配对双方均为单个明确字段值（至少 3 位数字），不把整行页脚传真/多号栏拿去和 2 位杂数配对。
     for ri, r_item in enumerate(redrawn_items):
         if ri in used_red or r_item.is_watermark or not r_item.numbers or len(r_item.numbers) > 2:
@@ -2272,7 +2272,7 @@ def plan_ocr_replacements(
                 resolved_missing.add(strict_num_key(matched_st))
                 resolved_extra.add(strict_num_key(rt))
 
-    # ── 2d. 缺失值补回（如 7027185045）：在译图找到同标签并贴在右侧或下方；找不到则标「待复核」
+    # ── 2d. 缺失值补回（如 3916482057）：在译图找到同标签并贴在右侧或下方；找不到则标「待复核」
     red_gray = redrawn_image.convert("L")
     for tok in missing_tokens:
         tkey = strict_num_key(tok)
@@ -2280,7 +2280,7 @@ def plan_ocr_replacements(
             continue
         if _is_pure_zero_token(tok):
             continue
-        # 若 tok 只是译图已完整存在数字的截断前缀（如 22.73 ⊂ 22.735、24961 ⊂ 24961600），绝不误贴源图切片
+        # 若 tok 只是译图已完整存在数字的截断前缀（如 36.41 ⊂ 36.415、29384 ⊂ 29384750），绝不误贴源图切片
         if any(_is_truncated_token_of(tok, rk) for rk in redrawn_num_keys):
             continue
         src_idx = next(
@@ -2814,11 +2814,11 @@ def _locate_unit_mismatch_items(
     u_issue: str,
     recheck_items: Sequence[OcrItem],
 ) -> list[OcrItem]:
-    """根据单位错换原因精准定位译图上出错的那一行/几行（绝不误框同页合法的 22735 KG）。"""
+    """根据单位错换原因精准定位译图上出错的那一行/几行（绝不误框同页合法的 36415 KG）。"""
     u_nums, wrong_unit = _parse_unit_issue_target(u_issue)
     non_wm = [it for it in recheck_items if not it.is_watermark]
 
-    # 1. 最精准：同时命中涉事数值（如 22.735）与错误单位（如 kg/公斤）
+    # 1. 最精准：同时命中涉事数值（如 36.415）与错误单位（如 kg/公斤）
     if u_nums and wrong_unit:
         exact = [
             it for it in non_wm
@@ -2856,7 +2856,7 @@ def _classify_spot_severity(
     """区分真实错误（``"error"``）与识别/排版轻度提示（``"cosmetic"``）。
 
     硬底线：绝不把真实错数、漏数、错单位、错编号或自造句降级为 cosmetic；
-    只有在译图实际内容已被确认正确（仅因 OCR 截断、字形误读如 96S↔965、或纯零水印杂点产生）时才标 cosmetic。
+    只有在译图实际内容已被确认正确（仅因 OCR 截断、字形误读如 98S↔985、或纯零水印杂点产生）时才标 cosmetic。
     """
     if spot.kind in {"unit_mismatch", "invented_sentence", "unverified_number", "missing_unit_value", "date_mismatch", RESIDUAL_SOURCE_SPOT_KIND}:
         return "error"
@@ -2867,7 +2867,7 @@ def _classify_spot_severity(
             return "cosmetic"
         if any(_is_truncated_token_of(tok, rk) for rk in recheck_num_keys):
             return "cosmetic"
-        # 译图对应行存在 OCR 易混字母（如 (+96S) 实为 (+965)），还原后正好命中缺失数字
+        # 译图对应行存在 OCR 易混字母（如 (+98S) 实为 (+985)），还原后正好命中缺失数字
         tok_key = strict_num_key(tok)
         if tok_key and "." not in tok_key:
             for it in recheck_items:
@@ -2884,13 +2884,13 @@ def _classify_spot_severity(
         if _is_pure_zero_token(tok):
             return "cosmetic"
         td = _digits_only(tok)
-        # 完整原文数字已在译图完好存在时，多出的只是它的截断子串（绝不误降级缺失的 702718504）
+        # 完整原文数字已在译图完好存在时，多出的只是它的截断子串（绝不误降级缺失的 391648205）
         if len(td) >= 4 and any(
             _is_truncated_token_of(tok, rk) and rk in source_num_keys
             for rk in recheck_num_keys
         ):
             return "cosmetic"
-        # 2–3 位短数字紧邻 OCR 易混字母（如页脚 (+96S) 实为 (+965)），还原后命中原文合法数字
+        # 2–3 位短数字紧邻 OCR 易混字母（如页脚 (+98S) 实为 (+985)），还原后命中原文合法数字
         if 2 <= len(td) <= 3 and spot.box_px is not None:
             for it in recheck_items:
                 if it.is_watermark or _box_overlap_ratio(it.box, spot.box_px) < 0.30:
@@ -2901,7 +2901,7 @@ def _classify_spot_severity(
                         repaired = chunk.translate(_OCR_CONFUSABLE_TRANS)
                         if strict_num_key(repaired) in source_num_keys:
                             return "cosmetic"
-        # 未落框的空格拆分/重复识别噪点（如 "810 810"、"27 127"）
+        # 未落框的空格拆分/重复识别噪点（如 "390 390"、"38 164"）
         if spot.box_px is None and " " in tok.strip():
             parts = [p for p in tok.strip().split() if _digits_only(p)]
             if len(parts) >= 2 and all(
@@ -3111,12 +3111,12 @@ def _collect_source_number_baseline(
         for p in raw_parts:
             if len(p) >= 2:
                 multi_keys.add(strict_num_key(p))
-        # 相邻由空格或连字符隔开的整数拼接（如 +966 565659839 → 966565659839）
+        # 相邻由空格或连字符隔开的整数拼接（如 +986 512340987 → 986512340987）
         for m in re.finditer(r"(?<!\d)(\d+)(?:[\s\-–—]+(\d+)){1,3}(?!\d)", norm):
             joined = "".join(DIGITS_ONLY_RE.findall(m.group(0)))
             if len(joined) >= 5:
                 multi_keys.add(strict_num_key(joined))
-        # 日期组件（兼容 10/12/2026 ↔ 2026年12月10日、05/03/2026 ↔ 5月3日、二〇二五年七月十六日 ↔ July 16, 2025）
+        # 日期组件（兼容 11/10/2026 ↔ 2026年10月11日、05/03/2026 ↔ 5月3日、二〇二四年三月十四日 ↔ March 14, 2024）
         for dm in _DATE_PARTS_RE.finditer(norm):
             for grp in dm.groups():
                 if grp:
@@ -3129,7 +3129,7 @@ def _collect_source_number_baseline(
         for cn_val in chinese_numeral_values(norm):
             if 10 <= cn_val <= 999_999_999:
                 multi_keys.add(str(cn_val))
-        # 独立单数字（含斜杠/集合里的孤立单数字如 24814815/6、{1, 2}、1/2，但不拆 26161008573）
+        # 独立单数字（含斜杠/集合里的孤立单数字如 23570948/9、{1, 2}、1/2，但不拆 90427003158）
         for m in _SINGLE_DIGIT_TOKEN_RE.finditer(norm):
             d = m.group(1)
             counter[d] += 1
@@ -3232,7 +3232,7 @@ def _is_single_digit_ocr_split(
     all_items: Sequence[OcrItem],
     source_multi_keys: set[str],
 ) -> bool:
-    """判断孤立单数字是否是同行紧邻数字的 OCR 拆块（如 1 + 955.810 → 1955.810、24814815 + 6 → 24814815/6）。"""
+    """判断孤立单数字是否是同行紧邻数字的 OCR 拆块（如 1 + 468.390 → 1468.390、23570948 + 9 → 23570948/9）。"""
     x0, y0, x1, y1 = item.box
     h = max(8.0, y1 - y0)
     yc = (y0 + y1) * 0.5
@@ -3317,7 +3317,7 @@ def _count_horizontal_row_siblings(item: OcrItem, all_items: Sequence[OcrItem]) 
 
 
 def _extract_inline_value_single_digit(item: OcrItem) -> str:
-    """提取独立单数字单元格（如「1」「1 KD」「1 袋」）或带数据标签冒号的单数字值（如「数量：1」）。"""
+    """提取独立单数字单元格（如「1」「1 AED」「1 袋」）或带数据标签冒号的单数字值（如「数量：1」）。"""
     norm = normalize_for_numbers(item.text).strip()
     m = _STANDALONE_SINGLE_VALUE_RE.match(norm)
     if m:
@@ -3423,7 +3423,7 @@ def find_unverified_printed_numbers(
                 for pm in _ADJACENT_NUM_PAIR_RE.finditer(norm)
             ):
                 continue
-            # 复合串（如日期 10/12/2026、电话 24814815/6）的各段均在原文中出现则放行
+            # 复合串（如日期 11/10/2026、电话 23570948/9）的各段均在原文中出现则放行
             sub_parts = DIGITS_ONLY_RE.findall(tok)
             if len(sub_parts) >= 2 and all(
                 (strict_num_key(p) in source_multi_keys if len(p) >= 2 else source_single_counts.get(p, 0) > 0)
@@ -3440,7 +3440,7 @@ def find_unverified_printed_numbers(
                 for rk, rbox in redrawn_multi_boxes
             ):
                 continue
-            # 2–3 位紧邻 OCR 易混字母（如 (+96S) 实为 (+965)）属于 OCR 字形噪声，不判为凭空数字
+            # 2–3 位紧邻 OCR 易混字母（如 (+98S) 实为 (+985)）属于 OCR 字形噪声，不判为凭空数字
             if 2 <= len(td) <= 3 and any(
                 td in m.group(0)
                 and any(ch.isalpha() for ch in m.group(0))
@@ -4215,7 +4215,7 @@ def _has_non_summary_label(item: OcrItem) -> bool:
 
 
 def _has_foreign_inline_label(text: str) -> bool:
-    """金额前带非合计/金额类的行内标签（如「仅限：1,955.810 KD」「电话：+810」），说明该金额已不是原表底合计行。"""
+    """金额前带非合计/金额类的行内标签（如「仅限：1,468.390 AED」「电话：+390」），说明该金额已不是原表底合计行。"""
     if ":" not in text and "：" not in text:
         return False
     lbl, val = _split_inline_label_and_value(text)
@@ -4288,7 +4288,7 @@ def _num_tok_match(a: str, b: str) -> bool:
     ka, kb = strict_num_key(a), strict_num_key(b)
     if ka == kb or _is_truncated_token_of(ka, kb) or _is_truncated_token_of(kb, ka) or number_pair_distance(a, b) is not None:
         return True
-    # 阿拉伯文从右往左排的分数（1000/810）在译文里按从左往右写成 810/1000
+    # 阿拉伯文从右往左排的分数（1000/390）在译文里按从左往右写成 390/1000
     return "/" in ka and "/" in kb and sorted(ka.split("/")) == sorted(kb.split("/"))
 
 
@@ -4335,7 +4335,7 @@ def _find_missing_under_table_rows(
         if toks and not any(strict_num_key(t) in flagged for t in toks) and all(deficit[t] > 0 for t in toks):
             for t in toks:
                 deficit[t] -= 1
-            # 显示该行最有辨识度的写法：原文同页出现最少的那个，识别截断（22.73）时换成同页更完整的写法（22.735）
+            # 显示该行最有辨识度的写法：原文同页出现最少的那个，识别截断（36.41）时换成同页更完整的写法（36.415）
             key = min(toks, key=lambda t: sum(_num_tok_match(t, s) for s in src_pool))
             missing.insert(0, (row, [max((s for s in src_pool if _num_tok_match(key, s)), key=len, default=key)]))
     if not missing:
@@ -4371,7 +4371,7 @@ def _find_missing_side_and_block_defects(
     first_table_top = min((ty0 for ty0, _ in src_table_y_ranges), default=0.50)
     out: list[LayoutIssue] = []
 
-    # A. 表上双栏区域左栏整块缺失（如收件人左栏「总部 + 统一国家号码 7027185045」整块留空，右栏仍在）
+    # A. 表上双栏区域左栏整块缺失（如收件人左栏「总部 + 统一国家号码 3916482057」整块留空，右栏仍在）
     above_src = [it for it in src_norm if 0.14 <= (it.box[1] + it.box[3]) * 0.5 / src_h < first_table_top - 0.01]
     side_checked_ys: list[float] = []
     for it in sorted(above_src, key=lambda x: ((x.box[1] + x.box[3]) * 0.5, x.box[0])):
@@ -5535,8 +5535,8 @@ def replace_mismatched_regions_by_ocr(
 
     source_texts = list(check_ctx.source_texts) if (check_ctx is not None and check_ctx.source_texts) else []
     # 把直接从源图 OCR 新检出的更完整数字/单位补入核对基线；若源图默认数字 OCR 读出了更长完整串
-    # （如 7027185045），同时替换掉预读里被语言包截断的短串（如 702718504），避免截断串被当成合法原值；
-    # 同时绝不把纯零水印杂点（000）或已有小数的截断前缀（如 22.73 ⊂ 22.735）混入核对基线。
+    # （如 3916482057），同时替换掉预读里被语言包截断的短串（如 391648205），避免截断串被当成合法原值；
+    # 同时绝不把纯零水印杂点（000）或已有小数的截断前缀（如 36.41 ⊂ 36.415）混入核对基线。
     existing_src_keys = {
         strict_num_key(t) for stxt in source_texts for t in _extract_number_tokens(stxt)
     }
@@ -5788,7 +5788,7 @@ def replace_mismatched_regions_by_ocr(
             )
         )
 
-    # 二次复检仍存在的单位错换（精准匹配涉事数值与错误单位，绝不误框同页合法 22735 KG）
+    # 二次复检仍存在的单位错换（精准匹配涉事数值与错误单位，绝不误框同页合法 36415 KG）
     for u_issue in recheck_verdict.unit_issues:
         matched_u_items = _locate_unit_mismatch_items(u_issue, recheck_items)
         if not matched_u_items:

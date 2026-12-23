@@ -493,15 +493,15 @@ def test_report_ocr_patch_review_wording_follows_image_review_pages_setting(tmp_
             ocr_patch_review_items=[
                 {
                     "index": 1,
-                    "source_value": "22735",
-                    "printed_value": "22738",
+                    "source_value": "36415",
+                    "printed_value": "36418",
                     "reason": "二次 OCR 复检数字与原文仍不一致",
                     "severity": "error",
                 },
                 {
                     "index": 2,
-                    "source_value": "965",
-                    "printed_value": "96S",
+                    "source_value": "985",
+                    "printed_value": "98S",
                     "reason": "OCR 轻度字形疑点",
                     "severity": "cosmetic",
                 },

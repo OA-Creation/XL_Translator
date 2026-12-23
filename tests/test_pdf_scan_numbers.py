@@ -190,8 +190,8 @@ def test_earlier_winner_keeps_its_own_ocr(enabled, request):
     helper = retries.RunnerGenerationRetryIntegrationTests()
     request.addfinalizer(helper.doCleanups)
     size = (1000, 1400)
-    better = [_ocr_row("发票编号：26161008573", (100, 200, 480, 230)),
-              _ocr_row("重量：22735 KG", (100, 320, 380, 350)),
+    better = [_ocr_row("发票编号：90427003158", (100, 200, 480, 230)),
+              _ocr_row("重量：36415 KG", (100, 320, 380, 350)),
               _ocr_row("999999", (600, 800, 700, 830))]
     worse = [_ocr_row("发票编号：88888888", (100, 200, 460, 230)), _ocr_row("重量：99999 KG", (100, 320, 360, 350))]
     winner = retries._solid_page_png(size, (238, 242, 238))
@@ -204,7 +204,7 @@ def test_earlier_winner_keeps_its_own_ocr(enabled, request):
     record = PdfFileRecord("invoice", str(source), source.name)
     runner._scan_numbers = {key: build_numbers(worse, size)}
     result = number_page(runner, record, page)
-    assert [i["current"] for i in result["items"]] == ["26161008573", "22735"]
+    assert [i["current"] for i in result["items"]] == ["90427003158", "36415"]
     # Replacement with unknown pixels cannot inherit even the previous winner's reading.
     Image.new("RGB", size, "red").save(page.translated_image_path)
     assert all("translated_box" not in i for i in number_page(runner, record, page)["items"])
@@ -323,7 +323,7 @@ def test_finished_rerun_and_restore_refresh_snapshot(enabled, tmp_path):
 
 def test_recheck_after_patch_is_bound_to_patched_pixels(enabled, tmp_path):
     size = (1200, 1600)
-    good, bad = "Weight: 22735 KG", "Weight: 22738 KG"
+    good, bad = "Weight: 36415 KG", "Weight: 36418 KG"
     paths = [tmp_path / name for name in ("src.png", "redrawn.png", "delivered.png")]
     boxes = []
     for path, text in zip(paths, (good, bad)):
@@ -346,4 +346,4 @@ def test_recheck_after_patch_is_bound_to_patched_pixels(enabled, tmp_path):
                              _page_text_contexts={key: context})
     page = PdfPageRecord(2, str(paths[0]), translated_image_path=str(paths[2]))
     item, = number_page(runner, PdfFileRecord("a", "a.pdf", "a.pdf"), page)["items"]
-    assert item["current"] == "22735"
+    assert item["current"] == "36415"
