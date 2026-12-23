@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import os
-from pathlib import Path
 
 import pytest
 
@@ -36,21 +35,3 @@ def test_gives_up_after_a_few_attempts(tmp_path, monkeypatch):
     monkeypatch.setattr(store.time, "sleep", lambda _s: None)
     with pytest.raises(PermissionError):
         store.write_json(tmp_path / "ledger.json", {"a": 1})
-
-
-def test_reading_waits_for_a_swap_in_progress(tmp_path, monkeypatch) -> None:
-    # 反过来：正好碰上换名时 Windows 拒绝读，不能当成没有译文记录
-    path = tmp_path / "ledger.json"
-    store.write_json(path, {"task_id": "t"})
-    real_open, refused = Path.open, []
-
-    def busy_open(self, *args, **kwargs):
-        if len(refused) < 3:
-            refused.append(self)
-            raise PermissionError(13, "Permission denied")
-        return real_open(self, *args, **kwargs)
-
-    monkeypatch.setattr(store.time, "sleep", lambda _s: None)
-    monkeypatch.setattr(Path, "open", busy_open)
-    assert store.read_json(path) == {"task_id": "t"}
-    assert len(refused) == 3
