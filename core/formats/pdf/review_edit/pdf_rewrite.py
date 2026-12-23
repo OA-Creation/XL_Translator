@@ -40,6 +40,8 @@ from core.formats.pdf import pdf_reopen
 from core.formats.pdf.review_edit import output_slots, pdf_ledger
 from core.review_edit import store
 from core.review_edit.number_choices import Changes, settle_changes
+from core.formats.pdf.pdf_models import SCREENSHOT_INPLACE_NOTE
+from core.formats.pdf.pdf_shared_objects import merge_identical_objects
 from core.output_guard import Content, DeliveredOutputs, content_digest, replace_output
 from core.review_edit.ledger import file_key as make_file_key
 from core.formats.pdf.review_edit.pdf_ledger import (
@@ -463,8 +465,6 @@ def _format_inplace_page_message(
     is_screenshot: bool,
 ) -> str:
     if is_screenshot:
-        from core.formats.pdf.pdf_models import SCREENSHOT_INPLACE_NOTE
-
         note = f"{SCREENSHOT_INPLACE_NOTE} {written} 处"
         if review:
             note += f"，{review} 处认不准保留原文"
@@ -960,7 +960,6 @@ def _assemble_partial_pdf(
     """基于现存输出 PDF 按槽位仅替换脏页，其余页 100% 原样保留，再合并重复字体对象。
 
     返回读进来的那份内容（先复制到临时目录，摘要和装订用的是同一份）：用户在其余页上的批注会跟着进来，结果不能当成全是本软件写的。"""
-    from core.formats.pdf.pdf_shared_objects import merge_identical_objects
     from core.formats.pdf.pdf_vector.common import fitz
 
     staged_pdf.parent.mkdir(parents=True, exist_ok=True)
