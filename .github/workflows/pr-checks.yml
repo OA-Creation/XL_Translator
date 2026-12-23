@@ -125,7 +125,7 @@ jobs:
       - name: Interface rules (no new literal values or page-level popups)
         run: python scripts/check_ui_rules.py
       # 没有中文字体时，PDF 原位替换和复核写回的测试会整批跳过，检查照样变绿。
-      # 字体按版本缓存（改版本时连同 key 一起改）；最后一行确认程序真的找得到它。
+      # 字体按版本缓存（改版本时连同 key 一起改）；最后一行确认程序找得到、打得开它。
       - name: Cache Chinese font
         id: cjk-font
         uses: actions/cache@v5
@@ -141,7 +141,7 @@ jobs:
             cp /usr/share/fonts/truetype/wqy/wqy-zenhei.ttc ~/.cache/cjk-font/
           fi
           sudo install -D -m 644 ~/.cache/cjk-font/wqy-zenhei.ttc /usr/share/fonts/truetype/wqy/wqy-zenhei.ttc
-          python -c "from core.formats.pdf.pdf_vector import find_cjk_font; assert find_cjk_font(), 'no Chinese font'"
+          python -c "import pymupdf; from core.formats.pdf.pdf_vector import find_cjk_font; assert pymupdf.Font(fontfile=str(find_cjk_font())).has_glyph(ord('屋'))"
       - name: Pytest
         env:
           TRANSLATOR_TEMPLATE_REPO: .runtime/extension-template
