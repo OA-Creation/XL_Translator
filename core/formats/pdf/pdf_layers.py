@@ -28,6 +28,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
+import pypdfium2 as pdfium
 from loguru import logger
 
 from core.formats.pdf.pdf_component import PdfComponentMissing, require_fitz
@@ -266,8 +267,6 @@ def has_layers(path: Path) -> bool:
 
 def _plain_bytes(path: Path) -> bytes:
     """pdfium 重新存一遍的内容：对象都不压缩，可以直接找字节。"""
-    import pypdfium2 as pdfium
-
     source = pdfium.PdfDocument(str(path))
     try:
         plain = io.BytesIO()
@@ -401,8 +400,6 @@ def marked_source(path: Path, add_picture: AddPicture = _no_picture) -> Iterator
 
 def picture_closed_pages(path: Path, add_picture: AddPicture) -> set[int]:
     """没装组件时：拷出来和原来显示得不一样的页（有关着的图层），在 ``path`` 里换成它显示出来的样子。"""
-    import pypdfium2 as pdfium
-
     source = pdfium.PdfDocument(str(path))
     result = pdfium.PdfDocument.new()
     changed: set[int] = set()
