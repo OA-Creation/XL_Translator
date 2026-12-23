@@ -255,6 +255,26 @@ def test_word_segment_does_not_open_the_layer(tmp_path):
     assert _ink(tmp_path / "part.pdf") == 0
 
 
+def _set_layer(path: Path, name: str, on: bool) -> None:
+    """用户在阅读器里改默认开关再存盘。"""
+    with fitz.open(path) as doc:
+        layers = doc.get_ocgs()
+        shown = [x for x, info in layers.items() if (on if info["name"] == name else doc.xref_get_key(
+            x, "XLTLayerState")[1] != "/OFF")]
+        doc.set_layer(-1, on=shown, off=[x for x in layers if x not in shown])
+        doc.saveIncr()
+
+
+def _old_version(path: Path, target: Path) -> Path:
+    """以前的版本拼出来的文件：图层还在，目录和记号都没有。"""
+    source, copy = pdfium.PdfDocument(str(path)), pdfium.PdfDocument.new()
+    copy.import_pages(source)
+    copy.save(str(target))
+    copy.close()
+    source.close()
+    return target
+
+
 @pytest.mark.parametrize("layered", [True, False])
 def test_failed_layer_check_stops_only_files_that_have_layers(tmp_path, layered):
     source = tmp_path / "plan.pdf"
@@ -301,6 +321,201 @@ def test_resume_compares_the_size_before_marking(tmp_path):
     entry = {"source_pdf_size_bytes": source.stat().st_size, "source_pdf_sha256": record.source_pdf_sha256}
     assert pdf_resume_source_matches(entry, tmp_path, copy, current_digest=record.source_pdf_sha256,
                                      current_size=record.source_pdf_size_bytes)
+
+
+@pytest.mark.parametrize("on", [True, False])
+def test_our_own_output_follows_the_switches_as_they_are_now(tmp_path, on):
+    # 译文里留着记号，用户又改了默认开关再翻
+    path = _layered(tmp_path / "plan.pdf")
+    pdf_layers.prepare_source(path, _append_page_picture)
+    _set_layer(path, "secret" if on else "visible", on)
+    assert pdf_layers.prepare_source(path, _append_page_picture) == (set() if on else {1})
+    with fitz.open(path) as doc, fitz.open() as copy:
+        pdf_layers.copy_page(doc, 0, copy)
+        text = copy[0].get_text()
+    assert (SECRET in text) is on and ("Calque ouvert" in text) is on
+
+
+def test_our_own_output_without_the_component(tmp_path):
+    source = tmp_path / "plan.pdf"
+    doc = fitz.open()
+    shut, shown = doc.add_ocg("secret", on=False), doc.add_ocg("visible", on=True)
+    _page(doc, A2).insert_text((60, 500), SECRET, oc=shut)
+    _page(doc, A2).insert_text((60, 500), "Calque ouvert", oc=shown)
+    doc.save(source)
+    pdf_layers.prepare_source(source, _append_page_picture)
+    with patch.object(pdf_layers, "require_fitz", side_effect=pdf_component.PdfComponentMissing("none")), \
+            patch.object(pdf_component, "is_available", return_value=False):
+        record, _sent, _logs = _translate(source, route="image")
+    output = Path(record.translated_pdf_path)
+    assert SECRET not in _all_text(output) and _ink(output) == 0 and _ink(output, 1) > 0
+
+
+def test_updating_a_page_keeps_a_layer_the_user_closed_since(tmp_path):
+    from core.formats.pdf.review_edit.pdf_rewrite import _assemble_partial_pdf
+
+    source = _layered(tmp_path / "plan.pdf", sizes=(A4, A4))
+    pdf_layers.prepare_source(source, _append_page_picture)
+    existing = tmp_path / "out.pdf"
+    existing.write_bytes(source.read_bytes())
+    _set_layer(existing, "visible", False)
+    replacement = tmp_path / "page.pdf"
+    with fitz.open(source) as doc, fitz.open() as one:
+        pdf_layers.copy_page(doc, 0, one)
+        one.save(replacement)
+    warnings: list[dict] = []
+    staged = tmp_path / "staged.pdf"
+    _assemble_partial_pdf(existing, {0: replacement}, expected_page_count=2, staged_pdf=staged, source_pdf=source,
+                          warnings=warnings)
+    for index in range(2):
+        assert _ink(staged, index, (50, 480, 400, 700)) == 0
+    with fitz.open(staged) as doc:  # 合并过相同对象，每个图层只列一次
+        assert sorted(info["name"] for info in doc.get_ocgs().values()) == ["secret", "visible"]
+    assert not warnings
+
+
+def test_updating_a_page_of_an_old_output_closes_the_other_pages(tmp_path):
+    from core.formats.pdf.review_edit.pdf_rewrite import _assemble_partial_pdf
+
+    source = _layered(tmp_path / "plan.pdf", sizes=(A4, A4, A4))
+    existing = _old_version(source, tmp_path / "out.pdf")
+    assert _ink(existing) > 0
+    replacement = tmp_path / "page.pdf"
+    with fitz.open(source) as doc, fitz.open() as one:
+        pdf_layers.copy_page(doc, 1, one)
+        one.save(replacement)
+    warnings: list[dict] = []
+    staged = tmp_path / "staged.pdf"
+    _assemble_partial_pdf(existing, {1: replacement}, expected_page_count=3, staged_pdf=staged, source_pdf=source,
+                          warnings=warnings)
+    assert [_ink(staged, index) for index in range(3)] == [0, 0, 0]
+    assert _all_text(staged).count(SECRET) == 3
+    assert [item["kind"] for item in warnings] == ["old_layers"]
+
+
+def _same_name(path: Path) -> Path:
+    """两页，每页两个都叫 CALQUE 的图层：一个关着（SECRET），一个开着（Calque ouvert）。"""
+    doc = fitz.open()
+    shut, shown = doc.add_ocg("CALQUE", on=False), doc.add_ocg("CALQUE", on=True)
+    for _index in range(2):
+        page = _page(doc)
+        page.insert_text((60, 500), SECRET, fontsize=14, oc=shut)
+        page.insert_text((60, 650), "Calque ouvert", fontsize=14, oc=shown)
+    doc.save(path)
+    return path
+
+
+def _switch(path: Path, turn) -> None:
+    """用户在阅读器里改开关：``turn`` 按现在开不开决定改成什么。"""
+    with fitz.open(path) as doc:
+        off = {x for x in doc.get_ocgs() if doc.xref_get_key(x, "XLTLayerState")[1] == "/OFF"}
+        now = {x: turn(x not in off) for x in doc.get_ocgs()}
+        doc.set_layer(-1, on=[x for x in now if now[x]], off=[x for x in now if not now[x]])
+        doc.saveIncr()
+
+
+def _update_page(existing: Path, source: Path, index: int, staged: Path) -> list[dict]:
+    from core.formats.pdf.review_edit.pdf_rewrite import _assemble_partial_pdf
+
+    replacement = staged.with_name(f"page-{staged.name}")
+    with fitz.open(source) as doc, fitz.open() as one:
+        pdf_layers.copy_page(doc, index, one)
+        one.save(replacement)
+    warnings: list[dict] = []
+    _assemble_partial_pdf(existing, {index: replacement}, expected_page_count=2, staged_pdf=staged,
+                          source_pdf=source, warnings=warnings)
+    return warnings
+
+
+def _shown(path: Path) -> list[tuple[bool, bool]]:
+    """每页上（SECRET 看得见，Calque ouvert 看得见）。"""
+    return [(_ink(path, index) > 0, _ink(path, index, (50, 630, 400, 660)) > 0) for index in range(2)]
+
+
+@pytest.mark.parametrize(("turn", "expected"), [
+    (None, (False, True)),
+    (lambda on: False, (False, False)),
+    (lambda on: True, (True, True)),
+    (lambda on: not on, (True, False)),  # 两个对调：只看名字和原文的开关会把刚关上的露出来
+])
+def test_updating_pages_tells_layers_with_the_same_name_apart(tmp_path, turn, expected):
+    source = _same_name(tmp_path / "plan.pdf")
+    existing = tmp_path / "out.pdf"
+    existing.write_bytes(source.read_bytes())
+    pdf_layers.prepare_source(existing, _append_page_picture)
+    if turn:
+        _switch(existing, turn)
+    assert _shown(existing) == [expected] * 2
+    for index in range(2):  # 接连更新两次，第二次拿的是第一次的成品
+        staged = tmp_path / f"staged{index}.pdf"
+        assert _update_page(existing, source, index, staged) == []
+        assert _shown(staged) == [expected] * 2
+        existing = staged
+
+
+def test_same_name_layers_that_cannot_be_told_apart_are_closed_with_a_warning(tmp_path):
+    # 旧版本的成品没有编号：没更新的页上两个都关上，并且说出来；更新的那页是新拷的，分得清
+    source = _same_name(tmp_path / "plan.pdf")
+    existing = _old_version(source, tmp_path / "out.pdf")
+    warnings = _update_page(existing, source, 0, tmp_path / "staged.pdf")
+    assert _shown(tmp_path / "staged.pdf") == [(False, True), (False, False)]
+    assert [item["kind"] for item in warnings] == ["old_layers", "same_name_layers"]
+    assert "CALQUE" in warnings[1]["message"]
+
+
+def test_same_name_layers_without_numbers_warn_when_the_new_page_loses_content(tmp_path):
+    # 别的软件另存时去掉了编号，开关还在：新换的页对不上，按关着处理也要说
+    source = _same_name(tmp_path / "plan.pdf")
+    existing = tmp_path / "out.pdf"
+    existing.write_bytes(source.read_bytes())
+    assert [item["kind"] for item in _update_page(existing, source, 0, tmp_path / "staged.pdf")] == ["same_name_layers"]
+    assert _shown(tmp_path / "staged.pdf")[0] == (False, False)
+
+
+def test_same_name_layer_stays_closed_when_only_the_open_one_is_left(tmp_path):
+    # 别的软件去掉了编号，又删掉了关着的图层：只剩同名开着的那个，新换的页上关着的不能跟着打开
+    source = _same_name(tmp_path / "plan.pdf")
+    existing = tmp_path / "out.pdf"
+    doc = fitz.open()
+    shown = doc.add_ocg("CALQUE", on=True)
+    for _index in range(2):
+        _page(doc).insert_text((60, 650), "Calque ouvert", fontsize=14, oc=shown)
+    doc.save(existing)
+    warnings = _update_page(existing, source, 0, tmp_path / "staged.pdf")
+    assert _shown(tmp_path / "staged.pdf") == [(False, True), (False, True)]
+    assert [item["kind"] for item in warnings] == ["same_name_layers"]
+
+
+def test_bilingual_copy_is_rebuilt_from_an_unmarked_original(tmp_path):
+    from types import SimpleNamespace
+
+    from core.formats.pdf.review_edit.pdf_rewrite import _refresh_bilingual_outputs
+
+    source = _layered(tmp_path / "plan.pdf")
+    before = source.read_bytes()
+    output, bilingual = tmp_path / "out.pdf", tmp_path / "both.pdf"
+    output.write_bytes(before)
+    pdf_layers.prepare_source(output, _append_page_picture)
+    bilingual.write_bytes(before)
+    item = SimpleNamespace(file_key="f", source_path=source, output_path=output)
+    _refresh_bilingual_outputs("task", [item], {"f": {  # type: ignore[list-item]
+        "bilingual_output_path": str(bilingual), "bilingual_page_pairs": [[0, 0]]}})
+    with fitz.open(bilingual) as doc:
+        assert doc[0].rect.width > A4[0] * 1.5
+    assert _ink(bilingual, 0, (0, 480, 1300, 600)) == 0 and SECRET in _all_text(bilingual)
+    assert source.read_bytes() == before
+
+
+def test_old_task_is_assembled_with_the_layers_closed(tmp_path):
+    # 旧版本翻的任务单页重画后重新装配：原文副本没有记号
+    source = _layered(tmp_path / "plan.pdf", sizes=(A2,))
+    with patch("core.formats.pdf.pdf_image_translation.prepare_source", return_value=set()):
+        record, _sent, logs = _translate(source, route="image", generate_bilingual_pdf=True)
+    assert not pdf_layers.is_marked(Path(record.source_copy_path))
+    output, bilingual = Path(record.translated_pdf_path), Path(record.bilingual_pdf_path)
+    assert _ink(output) == 0 and SECRET in _all_text(output)
+    assert _ink(bilingual, 0, (0, 480, 2400, 600)) == 0
+    assert any("整份文件重新翻译" in message for message in logs)
 
 
 def test_condition_written_straight_into_the_page(tmp_path):

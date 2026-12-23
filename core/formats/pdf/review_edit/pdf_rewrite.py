@@ -37,7 +37,16 @@ from core.output_metadata import build_translation_metadata
 from core.review_edit import history as review_history
 from core.review_edit import memory as review_memory
 from core.formats.pdf import pdf_reopen
-from core.formats.pdf.pdf_layers import copy_page, restore_layers, restore_then
+from core.formats.pdf.pdf_layers import (
+    OLD_LAYERS_WARNING,
+    apply_states,
+    copy_page,
+    layer_states,
+    marked_source,
+    restore_file,
+    restore_then,
+    same_name_warning,
+)
 from core.formats.pdf.review_edit import output_slots, pdf_ledger
 from core.review_edit import store
 from core.review_edit.number_choices import Changes, settle_changes
@@ -939,10 +948,14 @@ def _assemble_partial_pdf(
     *,
     expected_page_count: int,
     staged_pdf: Path,
+    source_pdf: Path | None = None,
+    warnings: list[dict[str, Any]] | None = None,
 ) -> Content:
     """基于现存输出 PDF 按槽位仅替换脏页，其余页 100% 原样保留，再合并重复字体对象。
 
-    返回读进来的那份内容（先复制到临时目录，摘要和装订用的是同一份）：用户在其余页上的批注会跟着进来，结果不能当成全是本软件写的。"""
+    返回读进来的那份内容（先复制到临时目录，摘要和装订用的是同一份）：用户在其余页上的批注会跟着进来，结果不能当成全是本软件写的。
+
+    图层开关以这份输出现在的目录为准（用户可能在阅读器里改过），新换的页也照它，同名的图层按编号对；旧版本的输出没有目录，从原文 ``source_pdf`` 取。"""
     from core.formats.pdf.pdf_vector.common import fitz
 
     staged_pdf.parent.mkdir(parents=True, exist_ok=True)
@@ -956,6 +969,8 @@ def _assemble_partial_pdf(
                 f"输出 PDF「{existing_pdf.name}」页数发生变化（当前 {len(base_doc)} 页，"
                 f"记录 {expected_page_count} 页），已取消更新。"
             )
+        states = layer_states(base_doc)
+        unsure: set[str] = set()
         out_doc = fitz.open()
         try:
             for slot in range(expected_page_count):
@@ -964,14 +979,23 @@ def _assemble_partial_pdf(
                     with fitz.open(replacement) as rep_doc:
                         if len(rep_doc) != 1:
                             raise RewriteError(f"第 {slot + 1} 槽位重渲染结果页数异常（{len(rep_doc)} 页）。")
+                        unsure |= apply_states(rep_doc, states)[1]
                         out_doc.insert_pdf(rep_doc, from_page=0, to_page=0)
                 else:
                     out_doc.insert_pdf(base_doc, from_page=slot, to_page=slot)
-            restore_layers(out_doc)
             out_doc.save(staged_pdf)
         finally:
             out_doc.close()
     merge_identical_objects(staged_pdf)
+    from_source = not states and source_pdf is not None
+    if from_source:
+        states = layer_states(source_pdf)
+    adopted, more = restore_file(staged_pdf, states)
+    unsure |= more
+    if adopted and from_source and warnings is not None:
+        warnings.append({"kind": "old_layers", "message": f"{existing_pdf.name}：{OLD_LAYERS_WARNING}"})
+    if unsure and warnings is not None:
+        warnings.append({"kind": "same_name_layers", "message": f"{existing_pdf.name}：{same_name_warning(unsure)}"})
     try:
         private.unlink()
     except OSError as exc:  # the task's temporary folder is removed as a whole later
@@ -1139,8 +1163,9 @@ def _refresh_bilingual_outputs(
                 for pair in pairs_raw
             ]
             metadata = None if replay is None else _output_metadata(replay, item)
-            build_side_by_side_pdf(source_path, item.output_path, pairs, bilingual_path,
-                                   replace=restore_then(partial(replace_output, outputs, metadata=metadata)))
+            with marked_source(source_path) as (marked, _closed):
+                build_side_by_side_pdf(marked, item.output_path, pairs, bilingual_path,
+                                       replace=restore_then(partial(replace_output, outputs, metadata=metadata)))
             store.rebuilt(task_id, bilingual_path)
             if owed:
                 notes.append(f"双语对照版已重新生成：{bilingual_path.name}")
@@ -1869,6 +1894,8 @@ def _rewrite_locked(
                     replacements,
                     expected_page_count=expected_pages,
                     staged_pdf=staged_hd,
+                    source_pdf=source_path,
+                    warnings=warnings,
                 )
 
                 comp_text = str(
@@ -1886,6 +1913,7 @@ def _rewrite_locked(
                         replacements,
                         expected_page_count=expected_pages,
                         staged_pdf=staged_comp,
+                        source_pdf=source_path,
                     )
                 else:
                     comp_path = None
@@ -2096,6 +2124,8 @@ def _rewrite_locked(
         log_lines.extend(
             f"压缩版打不开，或者和高清版对不上，所以没有更新，里面还是旧译文，请用高清版：{plan.ledger_file.get('name')}"
             for plan in plans if plan.file_key in outdated)
+        log_lines.extend(str(item["message"]) for item in warnings
+                         if item.get("kind") in ("old_layers", "same_name_layers"))
         log_lines.extend(bilingual_notes)
         if remembered:
             log_lines.append(
