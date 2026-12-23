@@ -10,6 +10,7 @@ from unittest.mock import patch
 
 import pytest
 
+from core.file_progress import file_progress_id
 from core.review_edit import skipped, store
 from core.review_edit.rewrite import RewriteError, _check_guesses
 from core.translation_core import pipeline
@@ -132,12 +133,13 @@ class SkippedFileTests(ReviewEditHarness):
         # 根目录里外各有一个 a，外面的叫「o/a」；有一份没翻出来时，复核清单不能认错，也不能多出条目
         for surface in ("ext:text", "ext:subtitle", "ext:pptx", "excel"):
             for lost in ("inside", "outside"):
-                with self.subTest(surface=surface, lost=lost):
-                    self._check_outside(surface, lost)
+                for folder in ("r", "r/x"):  # 里面的在子文件夹时，外面的就叫「a」
+                    with self.subTest(surface=surface, lost=lost, folder=folder):
+                        self._check_outside(surface, lost, folder)
 
-    def _check_outside(self, surface: str, lost: str) -> None:
-        base = self.root / f"outside-{lost}{SUFFIXES[surface]}"
-        files = {"inside": base / "r" / f"a{SUFFIXES[surface]}", "outside": base / "o" / f"a{SUFFIXES[surface]}"}
+    def _check_outside(self, surface: str, lost: str, folder: str) -> None:
+        base = self.root / f"outside-{lost}-{Path(folder).name}{SUFFIXES[surface]}"
+        files = {"inside": base / folder / f"a{SUFFIXES[surface]}", "outside": base / "o" / f"a{SUFFIXES[surface]}"}
         for name, path in files.items():
             _make(path, f"{name} 没翻出来的说明")
         OVERRIDE.update({f"{name} 没翻出来的说明": f"{name} 没翻出来的说明" for name in files})  # 列进复核清单
@@ -161,6 +163,10 @@ class SkippedFileTests(ReviewEditHarness):
         def named(result: dict) -> list[str]:
             return sorted(item["file"] for item in result["review"]["items"])
 
+        def listed(result: dict) -> list[tuple]:
+            keys = ("file_id", "name", "output_path", "output", "error")
+            return [tuple(item.get(key) for key in keys) for name in ("files", "file_results") for item in result[name]]
+
         before = self._result(task_id)
         self.assertTrue(named(before))
         for value in ("Railing one", "Railing two"):
@@ -169,6 +175,7 @@ class SkippedFileTests(ReviewEditHarness):
             self.assertTrue(state.get("ok"), state)
             self.assertIn(value, str(_parts(Path(kept[0]["output_path"]))))
             self.assertEqual(named(self._result(task_id)), named(before))
+            self.assertEqual(listed(self._result(task_id)), listed(before))
 
 
 def _replay(flow: str, *paths: str) -> dict:
@@ -177,8 +184,9 @@ def _replay(flow: str, *paths: str) -> dict:
 
 def test_a_record_already_marked_as_written_is_corrected() -> None:
     # v11.4.2 更新过一次的任务：翻译失败的那份被写成已生成，指向不存在的文件
-    old = {"files": [{"name": "a.txt"}, {"name": "b.txt", "output_path": "/x/b_英文.txt", "success": True, "status": "needs_review"}]}
-    fixed = skipped.restore({"files": [{"name": "a.txt"}]}, old, _replay("file", "/x/a.txt", "/x/b.txt"), [Path("/x/b.txt")])
+    lost = file_progress_id("/x/b.txt")
+    old = {"files": [{"name": "a.txt"}, {"name": "b.txt", "file_id": lost, "output_path": "/x/b_英文.txt", "success": True, "status": "needs_review"}]}
+    fixed = skipped.restore({"files": [{"name": "a.txt", "source_path": "/x/a.txt"}]}, old, _replay("file", "/x/a.txt", "/x/b.txt"), [Path("/x/b.txt")])
     assert [(item["name"], item.get("status"), item.get("output_path")) for item in fixed["files"]] == [
         ("a.txt", None, None), ("b.txt", "failed", ""),
     ]
@@ -189,14 +197,15 @@ def test_review_items_of_a_skipped_file_go_back_to_the_original() -> None:
     def item(file: str, text: str) -> dict:
         return {"file": file, "problem": text, "severity": "warning"}
 
+    ids = [file_progress_id(f"/x/{name}/a.docx") for name in ("s1", "s2")]
     new = {
-        "files": [{"source_relative_path": "s1/a.docx", "status": "succeeded"}, {"source_relative_path": "s2/a.docx", "status": "succeeded"}],
+        "files": [{"source_path": "/x/s1/a.docx", "status": "succeeded"}, {"source_path": "/x/s2/a.docx", "status": "succeeded"}],
         "issues": [item("s1/a.docx", "new"), item("s2/a.docx", "new")],
         "review": {"items": [item("s1/a.docx", "new"), item("s2/a.docx", "new")], "total_count": 2, "counts": {"warning": 2}},
         "kpi": {"succeeded_file_count": 2, "failed_file_count": 0, "review_text_count": 2},
     }
     old = {
-        "files": [{"source_relative_path": "s1/a.docx", "status": "succeeded"}, {"source_relative_path": "s2/a.docx", "status": "failed", "error": "磁盘满"}],
+        "files": [{"file_id": ids[0], "status": "succeeded"}, {"file_id": ids[1], "status": "failed", "error": "磁盘满"}],
         "issues": [item("s1/a.docx", "old"), item("s2/a.docx", "old")], "review": {"items": []},
     }
     out = skipped.restore(new, old, _replay("task", "/x/s1/a.docx", "/x/s2/a.docx"), [Path("/x/s2/a.docx")])

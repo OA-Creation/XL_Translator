@@ -10,7 +10,7 @@ from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
 
-from core.file_progress import file_progress_id
+from core.file_progress import file_ids
 from core.source_layout import SourceLayout
 
 _FILE_LISTS = ("files", "file_results")
@@ -37,54 +37,44 @@ def files_to_replay(replay: Mapping[str, Any], skipped: list[Path]) -> list[Any]
 def restore(
     result: dict[str, Any], original: Mapping[str, Any] | None, replay: Mapping[str, Any], skipped: list[Path]
 ) -> dict[str, Any]:
-    """跳过的文件在文件列表和复核清单里换回任务里原来的那几条，文件数跟着改。"""
+    """跳过的文件在文件列表和复核清单里换回任务里原来的那几条，文件数跟着改。
+
+    只按唯一的东西认文件，认不出的条目原样留着，不按文件名猜：文件列表用原文件完整路径或 ``file_id``；复核条目
+    只有 ``file`` 一项，是翻译时 ``SourceLayout`` 给的名字（同一批里不会重复）或完整路径。
+    """
     if not skipped:
         return result
-    root = Path(str((replay.get("request") or {}).get("source_root") or ""))
     paths = [Path(item.path) for item in replay.get("files") or []]
-    names = [path.name for path in paths]
+    ids = file_ids(paths)
     shown = layout(replay)
+    labels = {label for path in skipped for label in (str(path), str(shown.relative(path)))}
     out, before = dict(result), original or {}
-
-    def labels(path: Path) -> set[str]:
-        """结果里会用来称呼这个文件的几种写法；同名文件不能只按名字认。"""
-        found = {str(path), str(shown.relative(path))}
-        if path.is_relative_to(root):
-            found.add(str(path.relative_to(root)))
-        return found | ({path.name} if names.count(path.name) == 1 else set())
-
-    known = {path: (file_progress_id(path), labels(path)) for path in skipped}
-
-    def about(item: Any, path: Path) -> bool:
-        if not isinstance(item, Mapping):
-            return False
-        file_id, found = known[path]
-        if item.get("file_id") == file_id:
-            return True
-        label = next((str(item[key]) for key in ("source_path", "source_relative_path", "file", "name") if item.get(key)), "")
-        return label in found
-
-    def swap(new: Any, old: Any) -> list[Any]:
-        """``new`` 里去掉跳过的文件的条目，接上 ``old`` 里它们原来的。"""
-        return [item for item in new or [] if not any(about(item, path) for path in skipped)] + [
-            item for item in old or [] if any(about(item, path) for path in skipped)
-        ]
 
     for key in _FILE_LISTS:
         if key not in out:
             continue
-        entries = [item for item in out[key] or [] if not any(about(item, path) for path in skipped)]
+        entries = []
+        for item in out[key] or []:  # 重放的条目都带完整路径；编号按翻译时的完整清单算，剩下的文件不丢编号
+            file_id = ids.get(str(item.get("source_path") or "")) or item.get("file_id")
+            entries.append({**item, "file_id": file_id} if file_id else item)
         for path in skipped:
-            entry = next((item for item in before.get(key) or [] if about(item, path)), None)
+            file_id = ids[str(path)]
+            entries = [item for item in entries if item.get("file_id") != file_id]
+            entry = next((item for item in before.get(key) or [] if item.get("file_id") == file_id), None)
             if entry is None or entry.get("output_path") or entry.get("output"):
                 # 以前的版本更新过一次，已经把它写成生成了，指向一个不存在的文件。
                 entry = {
-                    **(entry or {"name": path.name}),
+                    **(entry or {"name": path.name, "file_id": file_id}),
                     "output_path": "", "success": False, "status": "failed", "error": "翻译时没有生成译文文件。",
                 }
                 entry.pop("output", None)
             entries.insert(paths.index(path), entry)
         out[key] = entries
+
+    def swap(new: Any, old: Any) -> list[Any]:
+        """``new`` 里去掉跳过的文件的条目，接上 ``old`` 里它们原来的。"""
+        return [item for item in new or [] if not _about(item, labels)] + [item for item in old or [] if _about(item, labels)]
+
     if replay.get("flow") == "task":
         _restore_review(out, before, swap)
     kpi = dict(out.get("kpi") or {})
@@ -94,6 +84,10 @@ def restore(
     if kpi:
         out["kpi"] = kpi
     return out
+
+
+def _about(item: Any, labels: set[str]) -> bool:
+    return isinstance(item, Mapping) and str(item.get("file") or "") in labels
 
 
 def _restore_review(out: dict[str, Any], before: Mapping[str, Any], swap: Callable[[Any, Any], list[Any]]) -> None:
