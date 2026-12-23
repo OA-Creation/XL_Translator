@@ -369,3 +369,15 @@ def test_pytest_autouse_guard_blocks_test_body_when_config_points_to_real_folder
     assert "config.SETTINGS_PATH=" in combined
     assert not sentinel.exists()
     assert not fake_real.exists()
+
+
+def test_each_parallel_worker_gets_its_own_app_data_folder(tmp_path: Path) -> None:
+    seen = []
+    for worker in ("gw0", "gw1"):
+        done = subprocess.run(
+            [sys.executable, "-c", "import tests.conftest, config; print(config.APP_DATA_DIR)"],
+            cwd=Path(__file__).parents[1], capture_output=True, text=True, encoding="utf-8", timeout=60, check=True,
+            env={**os.environ, "TRANSLATOR_APP_DATA_DIR": str(tmp_path), "PYTEST_XDIST_WORKER": worker, "PYTHONUTF8": "1"},
+        )
+        seen.append(Path(done.stdout.strip()))
+    assert seen == [tmp_path / "gw0", tmp_path / "gw1"]
