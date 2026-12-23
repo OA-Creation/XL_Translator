@@ -3156,6 +3156,7 @@ class CadTranslationPipeline:
         term_memory: Any = None,
         trust_translations: bool = False,
         reviewed_sources: Collection[str] = (),
+        note_edits: Callable[[V3NoteBlockContext], None] | None = None,
         quality_steps: Any = None,
     ) -> None:
         self.converter = converter
@@ -3169,6 +3170,8 @@ class CadTranslationPipeline:
         self.trust_translations = trust_translations
         # 对照表里列着的原文（重新写回时）：照对照表写，是尺寸公式也不跳过。
         self.reviewed_sources = frozenset(reviewed_sources)
+        # 重新写回时：说明块里改了一行的，和整句的译文对一下（cad_note_edits）。
+        self.note_edits = note_edits
         # 扫描时转换过的 DWG 留在这里，翻译时直接复用，不再转第二遍。
         self.dxf_cache = dxf_cache
         self.memory_lookup = memory_lookup
@@ -3913,6 +3916,8 @@ class CadTranslationPipeline:
                     if _has_translatable_content(merged_text) and merged_text not in filtered_texts:
                         filtered_texts.append(merged_text)
                 texts = filtered_texts
+                if self.note_edits is not None:
+                    self.note_edits(v3_note_ctx)
             # 拿不准语种的整条文字里，各段格式文字自己也拿不准的，翻译时让模型确认语种。
             uncertain_texts = {
                 text
@@ -4217,7 +4222,17 @@ class CadTranslationPipeline:
             ]
             unit_reports: list[dict[str, str]] = []
             sent_texts = set(texts)
-            for unit in [*candidates, *merged_units]:
+            # 说明块里几行合成的整句单独送翻，不属于哪一个实体：各实体之后补上，对照表里才看得到、改得了，
+            # 重新写回才有它的译文。
+            in_units = {
+                folded_from.get(text, text)
+                for unit in [*candidates, *merged_units] for text in ([run.text for run in unit.runs] or [unit.plain_text])
+            }
+            note_units = [
+                replace(units[0], unit_id=f"note:{number}", plain_text=text, runs=())
+                for number, text in enumerate((text for text in texts if text not in in_units), 1)
+            ]
+            for unit in [*candidates, *merged_units, *note_units]:
                 for run in unit.runs or (CadTextRun(0, len(unit.plain_text), unit.plain_text),):
                     source_text = folded_from.get(run.text, run.text)
                     # 一段多行文字里的纯数字、符号小段（「3.0」「Φ4@50」）不翻译、原样保留，
