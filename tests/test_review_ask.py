@@ -216,6 +216,9 @@ class ReviewAskEndToEndTests(IsolatedAppDataTestCase):
         engine = AskEngine()
         stack = ExitStack()
         self.addCleanup(stack.close)
+        # 规则库用自己的目录：用例会存下「CIVISAFE 别翻」，留在公用目录里会影响后面别的用例怎么翻。
+        rules_dir = stack.enter_context(tempfile.TemporaryDirectory())
+        stack.enter_context(patch("core.user_rules.store.get_app_data_dir", return_value=Path(rules_dir)))
         for target, value in (
             ("api.surfaces.base.check_translation_api_config", ok),
             ("core.word_task_runner.check_translation_api_config", ok),
