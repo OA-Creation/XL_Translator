@@ -5,6 +5,7 @@ import errno
 import json
 import os
 import threading
+from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from unittest.mock import patch
 
@@ -14,7 +15,14 @@ import settings as settings_module
 from api.app import create_app
 from core import maintenance
 from core.model_config import build_model_config_export_payload
-from core.model_roles import ROLE_CLEANER, ROLE_IMAGE, ROLE_PDF_REVIEW, ROLE_TRANSLATION, resolve_effective_model_config
+from core.model_roles import (
+    ROLE_CLEANER,
+    ROLE_IMAGE,
+    ROLE_PDF_REVIEW,
+    ROLE_TRANSLATION,
+    resolve_effective_model_config,
+    update_role_connection,
+)
 from settings import connection_key_scope, load_keys, load_settings, save_connection_key, save_key
 from tests.app_data_isolation import IsolatedAppDataTestCase
 
@@ -153,6 +161,61 @@ class ProviderSwitchKeyTests(IsolatedAppDataTestCase):
                 self.assertEqual(self._key(role=role), "")
                 self._put(custom, connection, pool)
                 self.assertEqual(self._key(role=role), f"sk-{role}")
+
+    def test_an_emptied_address_does_not_free_the_old_key(self) -> None:
+        custom = {**A, "provider": "custom_openai"}
+        for empty in (lambda: self._put({**custom, "base_url": ""}), maintenance.reset_settings):
+            self._put(custom, api_key="sk-custom")
+            empty()
+            self.assertEqual(self._key(), "sk-custom")
+            self._put(B)
+            self.assertEqual(self._key(), "")
+            self._put(custom)
+            self.assertEqual(self._key(), "sk-custom")
+
+    def test_a_key_is_saved_for_the_provider_its_window_was_showing(self) -> None:
+        """两个窗口都先读了 DeepSeek；一个换成 OpenAI，另一个随后给 DeepSeek 重填密钥。"""
+        for origin in ("local", "imported"):
+            with self.subTest(origin):
+                self._put(A, api_key="sk-a")
+                switching, typing = load_settings(), load_settings()
+                update_role_connection(switching, ROLE_TRANSLATION, FIRST, **B)
+                settings_module.save_settings(switching)
+                scope = connection_key_scope(FIRST)
+                settings_module.save_settings(typing, key_updates={scope: "sk-a-new"}, key_origin=origin)
+                self.assertEqual(self._key(), "")
+                self._put(A)
+                self.assertEqual(self._key(), "sk-a-new")
+                self.assertEqual(settings_module.is_imported_connection_key(FIRST, "deepseek"), origin == "imported")
+
+    def test_two_requests_at_once_never_mix_providers(self) -> None:
+        for _ in range(10):
+            self._put(A, api_key="sk-a")
+            with ThreadPoolExecutor(2) as pool:
+                list(pool.map(
+                    lambda body: self.client.put(f"{POOL}/{FIRST}", json=body), (B, {**A, "api_key": "sk-a-new"})
+                ))
+            provider = load_settings().engine.cloud_provider
+            self.assertIn((provider, self._key()), {("openai", ""), ("deepseek", "sk-a-new")})
+            self._put(A)
+            self.assertEqual(self._key(), "sk-a-new")
+
+    def test_provider_and_address_are_merged_as_one(self) -> None:
+        other = self.client.post(POOL, json={**A, "api_key": "sk-a"}).json()["connections"][-1]["id"]
+        for connection in (FIRST, other):
+            with self.subTest(connection):
+                self._put(A, connection)
+                switching, moving = load_settings(), load_settings()
+                update_role_connection(switching, ROLE_TRANSLATION, connection, **B)
+                update_role_connection(moving, ROLE_TRANSLATION, connection, base_url="https://a2.example/v1")
+                settings_module.save_settings(switching, key_updates={connection_key_scope(connection): "sk-b"})
+                settings_module.save_settings(moving)
+                config = resolve_effective_model_config(
+                    load_settings(), ROLE_TRANSLATION, connection_id=connection, check_capability=False
+                )
+                self.assertEqual(
+                    (config.provider, config.base_url, config.api_key), ("deepseek", "https://a2.example/v1", "sk-a")
+                )
 
     def test_a_blocked_file_changes_nothing(self) -> None:
         real = os.replace

@@ -3219,6 +3219,10 @@ def _settings_delta(baseline: dict, updated: dict) -> dict:
     for key in baseline:
         if key not in updated:
             delta[key] = (_SETTINGS_FIELD_DELETED, None)
+    # 服务商和地址是一组：只合并其中一个，会让一家的密钥发到另一家的地址。
+    for pair in (("provider", "base_url"), ("cloud_provider", "cloud_base_url")):
+        if any(key in delta for key in pair) and all(key in baseline and key in updated for key in pair):
+            delta.update({key: (_SETTINGS_FIELD_SET, updated[key]) for key in pair})
     return delta
 
 
@@ -3498,6 +3502,7 @@ def save_settings(
                     _backup_settings_file(f"settings_v{stored_version}_before_upgrade")
         if state in {"current", "adopted"} and not replace_incompatible:
             stored = AppSettings.model_validate(_payload)
+        seen = _own_endpoints(settings)
         # An explicit reset deliberately discards whatever is on disk, so it
         # must never be merged with it.
         merged = None if replace_incompatible else _merged_settings_payload(settings, stored)
@@ -3512,6 +3517,7 @@ def save_settings(
             stored = AppSettings.model_validate(_payload)
         _keep_keys_of_changed_providers(stored, settings)
         if key_updates:
+            key_updates = _keys_for_the_provider_seen(key_updates, seen, _own_endpoints(settings))
             _save_settings_and_keys_unlocked(content, key_updates, key_origin)
         else:
             _write_text_atomic(SETTINGS_PATH, content)
@@ -3785,6 +3791,18 @@ def _own_endpoints(source: AppSettings) -> dict[str, tuple[str, str]]:
     return found
 
 
+def _keys_for_the_provider_seen(
+    updates: dict[str, str], seen: dict[str, tuple[str, str]], saved: dict[str, tuple[str, str]],
+) -> dict[str, str]:
+    """填密钥时看到的服务商，保存时已被别的窗口换掉：密钥存到看到的那家名下。"""
+    moved = {
+        connection_key_scope(connection_id): _kept_key_scope(connection_id, provider)
+        for connection_id, (provider, _base_url) in seen.items()
+        if provider and connection_id in saved and provider != saved[connection_id][0]
+    }
+    return {(moved.get(scope) or scope) if value else scope: value for scope, value in updates.items()}
+
+
 def _keep_keys_of_changed_providers(stored: AppSettings, updated: AppSettings) -> None:
     """换了服务商的连接，先把密钥移到原服务商名下，再写设置。调用方已持有设置的锁。
 
@@ -3795,9 +3813,12 @@ def _keep_keys_of_changed_providers(stored: AppSettings, updated: AppSettings) -
     moves = {
         connection_key_scope(connection_id): _kept_key_scope(connection_id, provider)
         for connection_id, (provider, base_url) in _own_endpoints(stored).items()
-        if provider and connection_id in after and provider != after[connection_id][0]
-        # 先填密钥、还没选服务商：这把密钥不属于任何服务商，跟着连接走。
-        and (provider != "custom_openai" or base_url)
+        if provider and connection_id in after and (
+            # 地址清空后也算：否则下一步再选别的服务商，会被当成还没选过服务商。
+            (base_url and not after[connection_id][1])
+            # 先填密钥、还没选服务商：这把密钥不属于任何服务商，跟着连接走。
+            or (provider != after[connection_id][0] and (provider != "custom_openai" or base_url))
+        )
     }
     if not moves:
         return

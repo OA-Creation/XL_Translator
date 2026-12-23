@@ -329,6 +329,7 @@ class ModelAutoUpgradeTests(IsolatedAppDataTestCase):
             provider="deepseek", model="deepseek-v4-flash",
         )
         save_settings(settings)
+        save_connection_key(self.connection_id, "isolated-fake-key")  # 换了服务商，密钥要重新填。
         deepseek_catalog = {"deepseek": {"models": {
             "deepseek-v4-flash": _metadata(
                 "deepseek-v4-flash", "deepseek-flash", "2026-09-10", 1,
