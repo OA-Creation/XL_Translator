@@ -137,14 +137,16 @@ def test_hollow_letters_are_seen(tmp_path, mode, fill, stroke):
     assert ("Danger zone interdite" in _pdf_text_lines(path)) == seen
 
 
+@pytest.mark.parametrize("unit", ["1", "2"])
 @pytest.mark.parametrize("rotation", [0, 90, 180, 270])
-def test_turned_and_cropped_page_with_a_scan_on_it(tmp_path, rotation):
+def test_turned_and_cropped_page_with_a_scan_on_it(tmp_path, rotation, unit):
     doc = fitz.open()
     page = _page(doc)
     _scan(page, (50, 400, 545, 700))
     page.insert_text((60, 780), SECRET, render_mode=3)
     page.set_cropbox(fitz.Rect(20, 30, 590, 830))
     page.set_rotation(rotation)
+    doc.xref_set_key(page.xref, "UserUnit", unit)
     path = _saved(doc, tmp_path / "turned.pdf")
     for texts in (_texts(path, tmp_path / "work"), _pdf_text_lines(path)):
         assert all(any(line in text for text in texts) for line in TABLE)

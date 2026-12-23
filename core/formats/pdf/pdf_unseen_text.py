@@ -80,7 +80,9 @@ class SeenText:
             zoom = min(_DPI / 72.0, math.sqrt(_MAX_PIXELS / max(1.0, abs(page.rect))))
             pixmap = page.get_pixmap(matrix=fitz.Matrix(zoom, zoom), colorspace=fitz.csRGB, alpha=False)
             self._picture = Image.frombytes("RGB", (pixmap.width, pixmap.height), pixmap.samples)
-            self._to_pixels = page.rotation_matrix * fitz.Matrix(zoom, zoom)
+            turn = page.rotation_matrix  # 带 UserUnit 的页，它的平移没有跟着放大，按转后的页框自己算
+            turn = fitz.Matrix(turn.a, turn.b, turn.c, turn.d, turn.e and page.rect.width, turn.f and page.rect.height)
+            self._to_pixels = turn * fitz.Matrix(zoom, zoom)
         x0, y0, x1, y1 = require_fitz().Rect(bbox) * self._to_pixels
         trim = _TRIM * min(x1 - x0, y1 - y0)
         width, height = self._picture.size
