@@ -760,6 +760,7 @@ class ReviewEditService:
         matched = False
         # 先读「需复核」再读「全部译文」（老版本导出的只有一张表也能读）；同一句以先读到的修改为准。
         for sheet in sorted(workbook.worksheets, key=lambda item: item.title != _SHEET_REVIEW):
+            sheet.reset_dimensions()  # 登记的数据范围写错时照实际格子读
             rows = sheet.iter_rows(values_only=True)
             header = [str(value or "").strip() for value in next(rows, ())]
             try:

@@ -180,10 +180,15 @@ def _read_xlsx(data: bytes) -> ParsedTable:
         sheets: list[tuple[str, list[list[str]]]] = []
         for sheet in workbook.worksheets:
             rows: list[list[str]] = []
+            sheet.reset_dimensions()  # 登记的数据范围写错时照实际格子读
             for row in sheet.iter_rows(values_only=True):
                 rows.append([_cell_text(value) for value in row])
                 if len(rows) > MAX_IMPORT_ROWS:
                     break
+            # 只读模式下每行只到该行最后一个单元格，这里补成等宽的表。
+            width = max(map(len, rows), default=0)
+            for row in rows:
+                row.extend([""] * (width - len(row)))
             sheets.append((sheet.title, rows))
     finally:
         workbook.close()
