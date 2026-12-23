@@ -13,11 +13,11 @@ from core.tm_terms import TermEntry
 from tests.test_key_info_check import _session
 from tests.test_page_core_pdf import FakeModel, _row
 
-ID = "passeport n° ED2914389"
-DATE = "Date de naissance 07/09/1992"
-NAME = "Monsieur YU YUNCHONG reconnaît avoir reçu les clés."
+ID = "passeport n° XY4070256"
+DATE = "Date de naissance 04/08/1987"
+NAME = "Monsieur XU WENSHENG reconnaît avoir reçu les clés."
 GOOD = "Sortie de secours"
-ANSWERS = {ID: "护照编号 EB2914389", DATE: "1992年7月9日出生", NAME: "于云冲（YU YUNCHONG）先生确认已收到钥匙。", GOOD: "安全出口"}
+ANSWERS = {ID: "护照编号 XB4070256", DATE: "1987年4月8日出生", NAME: "徐文胜（XU WENSHENG）先生确认已收到钥匙。", GOOD: "安全出口"}
 
 
 def run(rows, **kwargs):
@@ -52,7 +52,7 @@ def test_uncertain_reading_is_not_flagged(monkeypatch, extra):
 def test_fixed_name_exempt_and_bad_id_not_learned_or_finalized(monkeypatch):
     monkeypatch.setenv(env_name(PAGE_KEY_INFO), "1")
     memory, writer = Mock(target_lang="zh"), Mock()
-    fixed = TermEntry(id=1, source="YU YUNCHONG", target="于云冲（YU YUNCHONG）", lang_pair="fr-zh", usage="always", origin="auto")
+    fixed = TermEntry(id=1, source="XU WENSHENG", target="徐文胜（XU WENSHENG）", lang_pair="fr-zh", usage="always", origin="auto")
     session = _session(entries=[fixed])
     memory.open.return_value = session
     rows = [_row(i, text) for i, text in enumerate([ID, NAME, GOOD], 1)]
@@ -65,10 +65,10 @@ def test_fixed_name_exempt_and_bad_id_not_learned_or_finalized(monkeypatch):
 
 def test_distinct_high_confidence_ocr_ids_sharing_one_request_flag_only_bad_box(monkeypatch):
     monkeypatch.setenv(env_name(PAGE_KEY_INFO), "1")
-    good = "passeport n° ED2914389"
-    bad = "passeport n° EB2914389"
+    good = "passeport n° XY4070256"
+    bad = "passeport n° XB4070256"
     rows = [_row(1, good, origin="ocr", ocr_score=.98), _row(2, bad, origin="ocr", ocr_score=.96)]
-    answers = {good: "护照编号 ED2914389", bad: "护照编号 ED2914389"}
+    answers = {good: "护照编号 XY4070256", bad: "护照编号 XY4070256"}
     writer = Mock()
     model = FakeModel(answers)
     from core.formats.pdf.pdf_vector.classify import classify_and_translate
@@ -81,18 +81,18 @@ def test_distinct_high_confidence_ocr_ids_sharing_one_request_flag_only_bad_box(
 
 def test_ocr_dedup_prefers_trusted_read_over_uncertain_near_duplicate(monkeypatch):
     monkeypatch.setenv(env_name(PAGE_KEY_INFO), "1")
-    good = "passeport n° EB2914389"
+    good = "passeport n° XB4070256"
     uncertain = ID
     rows = [_row(1, good, origin="ocr", ocr_score=.98),
             _row(2, uncertain, origin="ocr", ocr_score=.89),
             _row(3, uncertain, origin="ocr", ocr_score=.89)]
     writer = Mock()
     # The canonical merge request is answered with the changed ID, as a real model can do.
-    model = FakeModel({uncertain: "护照编号 ED2914389"})
+    model = FakeModel({uncertain: "护照编号 XY4070256"})
     classify_and_translate(rows, translate=model, source_lang="fr", target_lang="zh", resume_writer=writer,
                            memory_file="ocr-dedup.pdf")
     assert any(uncertain in call[0] for call in model.calls)
-    assert rows[0]["decision"] == "write" and rows[0]["translation"] == "护照编号 ED2914389"
+    assert rows[0]["decision"] == "write" and rows[0]["translation"] == "护照编号 XY4070256"
     assert rows[0].get("key_info_review")
     writer.finals.assert_not_called()
     assert rows[0]["ocr_text_original"] == good
@@ -125,7 +125,7 @@ def test_editor_tracks_written_box_until_user_edits(monkeypatch):
     assert row["review"] and not row["kept"] and row["issue"]["kind"] == "key_info"
     assert row["issue"]["position"]["box_px"] == box
     assert ledger([])["issue"]["kind"] == "skipped"
-    _apply_edits_to_manifest_rows(rows, page_number=1, effective_edits={"p1:1": "护照编号 ED2914389"})
+    _apply_edits_to_manifest_rows(rows, page_number=1, effective_edits={"p1:1": "护照编号 XY4070256"})
     assert not ledger([{"id": 1}])["review"]
 
 
@@ -151,7 +151,7 @@ def test_report_and_image_list_keep_the_translation_and_box(monkeypatch, tmp_pat
     record = PdfFileRecord(source.name, str(source), source.name, pages=[page])
     assert any("关键信息" in reason for reason in record_review_reasons(record))
     issue, = [i for i in _summary_issues([record]) if i.get("kind") == "key_info"]
-    assert issue["box_px"] == box and "EB2914389" in issue["detail"]
+    assert issue["box_px"] == box and "XB4070256" in issue["detail"]
     assert not page.inplace_review and not page.inplace_term_review
 
 
@@ -179,7 +179,7 @@ def test_pdfium_multiline_boxes_follow_rendered_glyphs(tmp_path, monkeypatch, ro
         page = doc[0]
         page.set_rotation(rotation)
         doc.save(source)
-        expected = (page.search_for("passeport")[0] | page.search_for("ED2914389")[0]) * page.rotation_matrix
+        expected = (page.search_for("passeport")[0] | page.search_for("XY4070256")[0]) * page.rotation_matrix
     monkeypatch.setenv(env_name(PAGE_KEY_INFO), "1")
     row, = [r for r in text_layer_rows(source, 0) if r["source_text"] == ID]
     assert row["display_box"] == pytest.approx([v * 200 / 72 for v in expected], abs=13)
@@ -378,10 +378,10 @@ def test_compound_warning_survives_other_edit_then_confirmation(monkeypatch):
 
     monkeypatch.setenv(env_name(PAGE_KEY_INFO), "1")
     box = [1, 2, 30, 40]
-    trusted = "passeport n° EB2914389"
+    trusted = "passeport n° XB4070256"
     rows = [_row(1, trusted, origin="ocr", ocr_score=.98, display_box=box),
             _row(2, ID, origin="ocr", ocr_score=.89), _row(3, ID, origin="ocr", ocr_score=.89)]
-    classify_and_translate(rows, translate=FakeModel({ID: "护照编号 ED2914389"}), source_lang="fr", target_lang="zh")
+    classify_and_translate(rows, translate=FakeModel({ID: "护照编号 XY4070256"}), source_lang="fr", target_lang="zh")
     rows[0]["term_review"] = "未用指定译法"
     rep = {"written": [{"id": 1, "fit": "overflow"}, {"id": 2}, {"id": 3}]}
     ledger = _build_manifest_rows({"rows": rows}, rep, page_number=1, route="inplace", location="1", position={"page": 1})

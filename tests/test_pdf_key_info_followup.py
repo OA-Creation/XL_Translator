@@ -15,11 +15,11 @@ from core.review_edit.ledger import file_key
 from tests.test_page_core_pdf import FakeModel
 from tests.test_pdf_page_text_list import _pdf_with_text, _runner
 
-PASSPORT = "passeport n° ED2914389"
+PASSPORT = "passeport n° XY4070256"
 
 
 def test_fallback_review_does_not_change_short_label_requests(tmp_path, monkeypatch):
-    answers = {"Plan": "平面图", "Etage": "楼层", "Sortie": "出口", PASSPORT: "护照编号 EB2914389"}
+    answers = {"Plan": "平面图", "Etage": "楼层", "Sortie": "出口", PASSPORT: "护照编号 XB4070256"}
     source = tmp_path / "short.pdf"
     source.write_bytes(_pdf_with_text(list(answers)))
 

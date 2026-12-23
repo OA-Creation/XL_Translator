@@ -5,7 +5,7 @@
 用法（在仓库根目录）：
     ./.venv/bin/python3 scripts/keyfield_shadow/keyfield_shadow_run.py \
         --db "$HOME/Library/Application Support/Translator/tm.db" \
-        [--find 'FARESSI|FARISSI|YUNCHONG'] [--docx 原文.docx 译文.docx]
+        [--find 'BAREDI|BARIDI|WENSHENG'] [--docx 原文.docx 译文.docx]
 
 samples/ 里是两份编造的租赁合同样张（法文、中文），可以先翻一遍再拿来跑。
 

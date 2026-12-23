@@ -267,14 +267,14 @@ class _TermMemory:
 
 def test_cad_key_info_mismatch_is_flagged(tmp_path) -> None:
     source = tmp_path / "a.dxf"
-    source.write_text(_dxf("passeport n° ED2914389"), encoding="utf-8")
+    source.write_text(_dxf("passeport n° XY4070256"), encoding="utf-8")
     options = CadPipelineOptions(source_lang="fr", target_lang="zh")
     result = CadTranslationPipeline(
-        converter=None, translator=lambda texts, glossary: {"passeport n° ED2914389": "护照编号 EB2914389"}
+        converter=None, translator=lambda texts, glossary: {"passeport n° XY4070256": "护照编号 XB4070256"}
     ).translate_file(source, tmp_path / "a_zh.dxf", options=options)
     [entry] = result.quality_review
     assert entry["kind"] == "key_info"
-    assert "ED2914389" in entry["reason"]
+    assert "XY4070256" in entry["reason"]
     manifest = json.loads(result.manifest.read_text(encoding="utf-8"))
     assert [unit["status"] for unit in manifest["units"]] == ["review"]
 

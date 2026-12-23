@@ -193,7 +193,7 @@ def test_unicode_escapes_and_engineering_symbols_preserve_verbatim_and_skip_fren
 
     # 法文序号 n° / N° 不误冻为角度符号
     assert freeze_cad_controls("n° de planche").tokens == ()
-    assert freeze_cad_controls("passeport n° ED2914389").tokens == ()
+    assert freeze_cad_controls("passeport n° XY4070256").tokens == ()
 
 
 # ── 类别 5：CAD 动态字段表达式（含嵌套 %<...>%） ────────────────────────────
@@ -411,13 +411,13 @@ def test_qa_rules_strip_controls_for_numbers_key_info_residual_and_typography(tm
         started_at=0.0,
         translations={
             "Armature %%13316A": "配筋 %%133 16A",
-            "N° ED2914389 %%P0.00": "编号 EB2914389 %%P0.00",
+            "N° XY4070256 %%P0.00": "编号 XB4070256 %%P0.00",
         },
-        checked_texts=["Armature %%13316A", "N° ED2914389 %%P0.00"],
+        checked_texts=["Armature %%13316A", "N° XY4070256 %%P0.00"],
     )
     drawing_key_info(job_ki)
     assert "Armature %%13316A" not in job_ki.quality_review
-    assert "N° ED2914389 %%P0.00" in job_ki.quality_review
+    assert "N° XY4070256 %%P0.00" in job_ki.quality_review
 
     # 4. 写回后纯 CAD 标注（%%Ua=35%%C / %%Ub=max(H0;15%%C)）不触发残留外文计数
     dxf = tmp_path / "pure_residual.dxf"

@@ -16,7 +16,7 @@ def test_fixed_names_are_only_read_once_on_pages_with_names():
                   usage="always", origin="manual")
         for i in range(2000)
     ]
-    entries.append(TermEntry(id=2001, source="yu-yunchong", target="于云冲", lang_pair="fr-zh",
+    entries.append(TermEntry(id=2001, source="xu-wensheng", target="徐文胜", lang_pair="fr-zh",
                              usage="always", origin="manual"))
     session = _session(entries=entries)
     memory = SimpleNamespace(target_lang="zh", open=lambda *a, **kw: session, close=Mock())
