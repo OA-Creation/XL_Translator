@@ -190,6 +190,16 @@ def _reason_text(reason: str) -> str:
     return reason_text(reason)
 
 
+def listed_fields(items: list[dict[str, Any]]) -> dict[str, Any]:
+    """台账行上的两个字段：``listed`` 是这一行现在列着的提示，每次写回后更新；``kept_hint`` 是原文没动时的
+    那一条（未获得译文、压在印章上），一直留着，用户填的译文没写进去时用它。"""
+    fields: dict[str, Any] = {"listed": items}
+    hint = next((item for item in items if item.get("kind") in {"untranslated", "busy_background"}), None)
+    if hint:
+        fields["kept_hint"] = hint
+    return fields
+
+
 def _append_review_flag(
     reasons: list[str],
     kinds: list[str],
@@ -235,6 +245,8 @@ def _build_manifest_rows(
     for item in writeback_data.get("skipped") or []:
         if isinstance(item, Mapping) and item.get("id") is not None:
             skipped_by_id[str(item["id"])] = str(item.get("reason") or "")
+
+    from core.formats.pdf.pdf_vector.runner import row_review_items
 
     has_writeback = bool(writeback_data)
     ledger_rows: list[dict[str, Any]] = []
@@ -370,6 +382,11 @@ def _build_manifest_rows(
             if details:
                 issue["detail"] = "；".join(details)
 
+        # 没有写回结果时不知道写成没有，不存；读的时候照旧从 issue 认
+        listed = row_review_items(
+            dict(item), fit=str(written_entry.get("fit") or "") if written_entry is not None else None,
+            skip_reason=skip_reason) if has_writeback else []
+
         ledger_rows.append({
             "key": f"p{page_number}:{row_id}",
             "page": int(page_number),
@@ -386,6 +403,7 @@ def _build_manifest_rows(
             "writable": writable,
             "issue": issue,
             **({"form_field": True} if form_field else {}),
+            **(listed_fields(listed) if listed else {}),
         })
 
     return ledger_rows
