@@ -240,6 +240,10 @@ def register(app: FastAPI) -> None:
     def list_tasks() -> dict[str, Any]:
         return app.state.task_manager.list_tasks()
 
+    @app.get("/api/tasks/archived")
+    def list_archived_tasks(before: int | None = None) -> dict[str, Any]:
+        return app.state.task_manager.archived_tasks(before=before)
+
     # Static task-center routes must be registered before the parameterized
     # task-id routes below; Starlette matches routes in declaration order.
     @app.get("/api/tasks/locks/current")
