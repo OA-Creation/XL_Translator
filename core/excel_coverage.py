@@ -10,6 +10,7 @@ from pathlib import Path
 from core import bilingual_writer, xlsx_patcher
 from core.language_registry import get_target_lang_display
 from core.translation_coverage import (
+    ALREADY_WRITTEN,
     COVERAGE_AMBIGUOUS,
     COVERAGE_COVERED,
     COVERAGE_IGNORED,
@@ -210,11 +211,14 @@ def write_untranslated_excel_file(
         if not translation:
             continue
         allowed_positions.setdefault(sheet_name, set()).add(coordinate)
-        scoped_translations[source_key] = translation
+        already_written = bool(unit.data.get(ALREADY_WRITTEN))
+        if not already_written:
+            scoped_translations[source_key] = translation
         # 复核改判过来的格子：格里是「原文＋可疑译文」，写入器核对的是这一整串。
         cell_key = str(unit.data.get("cell_text") or "").strip()
         if cell_key and cell_key != source_key:
-            scoped_translations[cell_key] = translation
+            # 空串：格子的文字不动，有复核标记的照样上底色。
+            scoped_translations[cell_key] = "" if already_written else translation
             mark = scoped_marks.get(source_key)
             if mark:
                 scoped_marks[cell_key] = mark

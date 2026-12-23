@@ -283,6 +283,10 @@
     "en": "No verdict was obtained, so to be safe it was treated as untranslated and a translation was added; the existing content was left unchanged.",
     "fr": "Aucun verdict n'a été obtenu ; par précaution, le paragraphe a été traité comme non traduit et une traduction a été ajoutée. Le contenu existant n'a pas été modifié."
   },
+  "重新翻译的结果与原有译文完全相同，未重复写入。请对照源文件人工核对。": {
+    "en": "Retranslating gave exactly the existing translation, so it was not written again. Check it against the source file.",
+    "fr": "La nouvelle traduction est identique à la traduction existante ; elle n'a pas été écrite une seconde fois. Vérifiez-la par rapport au fichier source."
+  },
   "此行已有部分译文，无法在不改动已有内容的前提下补全，已原样保留，请人工补译。": {
     "en": "This line already has a partial translation, and it cannot be completed without changing the existing content. It was left as is; complete it manually.",
     "fr": "Cette ligne a déjà une traduction partielle qui ne peut pas être complétée sans modifier le contenu existant. Elle a été laissée telle quelle ; complétez-la manuellement."

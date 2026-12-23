@@ -4255,6 +4255,13 @@ def _is_numbering_boundary(char: str) -> bool:
     }
 
 
+def existing_translation_labels(paragraphs: list[Paragraph]) -> list[list[str]]:
+    """见 core/word_numbering.py 的同名函数。"""
+    from core import word_numbering
+
+    return word_numbering.existing_translation_labels(paragraphs)
+
+
 def _insert_translation_paragraph_after(
     paragraph: Paragraph,
     text: str,

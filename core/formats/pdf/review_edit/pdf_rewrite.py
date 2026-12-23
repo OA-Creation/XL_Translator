@@ -37,6 +37,7 @@ from core.output_metadata import build_translation_metadata
 from core.review_edit import history as review_history
 from core.review_edit import memory as review_memory
 from core.formats.pdf import pdf_reopen
+from core.formats.pdf.pdf_layers import copy_page, restore_layers, restore_then
 from core.formats.pdf.review_edit import output_slots, pdf_ledger
 from core.review_edit import store
 from core.review_edit.number_choices import Changes, settle_changes
@@ -802,7 +803,7 @@ def _render_vector_route_pages(ctx: PageRenderContext, *, route: str) -> dict[in
                     raise RewriteError(f"原文件找不到第 {page_number} 页，无法写回。")
                 one = fitz.open()
                 try:
-                    one.insert_pdf(src_doc, from_page=source_page_index, to_page=source_page_index)
+                    copy_page(src_doc, source_page_index, one)
                     one.save(page_pdf)
                 finally:
                     one.close()
@@ -969,6 +970,7 @@ def _assemble_partial_pdf(
                         out_doc.insert_pdf(rep_doc, from_page=0, to_page=0)
                 else:
                     out_doc.insert_pdf(base_doc, from_page=slot, to_page=slot)
+            restore_layers(out_doc)
             out_doc.save(staged_pdf)
         finally:
             out_doc.close()
@@ -1141,7 +1143,7 @@ def _refresh_bilingual_outputs(
             ]
             metadata = None if replay is None else _output_metadata(replay, item)
             build_side_by_side_pdf(source_path, item.output_path, pairs, bilingual_path,
-                                   replace=partial(replace_output, outputs, metadata=metadata))
+                                   replace=restore_then(partial(replace_output, outputs, metadata=metadata)))
             store.rebuilt(task_id, bilingual_path)
             if owed:
                 notes.append(f"双语对照版已重新生成：{bilingual_path.name}")

@@ -13,7 +13,7 @@
    不能省：整整一段中文后面跟着一个孤零零的 II 或 PV，那是排版残留，不是它的译文，
    正是本模块要抓的漏网之鱼。
 2. 记忆库里已有这段原文的译名，且与文档里这一段完全一致 → 直接信任。译名是特定的，
-   比对字符串就够了，不需要模型再判一次。
+   比对字符串就够了，不需要模型再判一次。接着上次翻译时，上次续译记录里的定稿同样算数。
 3. 剩下的全部送模型仲裁。不等义、拿不准，一律打回重新翻译——见开头那条不对称。
 
 曾经还有第三条免费规则「译文/原文长度比正常就直接信任」，9.3.3 删掉了：它挡的是
@@ -24,14 +24,19 @@
 
 from __future__ import annotations
 
+import unicodedata
 from collections.abc import Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
-from typing import Callable, Iterable
+from itertools import accumulate
+from typing import Any, Callable, Iterable
 
+from core.line_labels import with_line_labels
 from core.translation_coverage import (
+    ALREADY_WRITTEN,
     COVERAGE_COVERED,
     COVERAGE_SOURCE_ONLY,
+    TRANSLATION_LABELS,
     CoverageUnit,
     clean_coverage_text,
     looks_like_short_target_token,
@@ -51,6 +56,9 @@ RETRANSLATE_UNCERTAIN = "model_uncertain"
 # 原文当成「原文＋译文」配成对，而模型被问「这两句意思一样吗」会如实答一样——
 # 这种格子必须在送模型之前就打回去补译，否则永远补不上。
 RETRANSLATE_IDENTICAL = "identical_lines"
+
+# unit.data 里的键（只在接着上次翻译时有）：这一处在报告里的条目。
+ARBITRATION_ISSUE = "arbitration_issue"
 
 VERDICT_EQUIVALENT = "equivalent"
 VERDICT_NOT_EQUIVALENT = "not_equivalent"
@@ -131,6 +139,7 @@ def review_coverage_pairs(
     units: Iterable[CoverageUnit],
     *,
     known_translations: dict[str, str] | None = None,
+    previous_finals: Iterable[tuple[str, str]] = (),
     arbitrate: Callable[[Sequence[ArbitrationPair]], Mapping[str, str]] | None = None,
     max_workers: int = 4,
     max_model_checks: int = _MAX_MODEL_CHECKS_PER_FILE,
@@ -144,6 +153,8 @@ def review_coverage_pairs(
     值、不属于这批的 id，一律按 uncertain 处理——宁可多翻一条，不能让某一对悄悄消失。
     传 None 表示模型不可用（本地引擎、没配 key），此时只跑两条免费规则、其余保持原判。
 
+    ``previous_finals``：接着上次翻译时，上次记下的（原文, 定稿译文）。同一句可能有几种定稿，对上一种就算。
+
     ``notify_model_checks(pair_count, batch_count)`` 在开打之前调一次。
     """
     candidates = collect_arbitration_candidates(units)
@@ -154,6 +165,9 @@ def review_coverage_pairs(
         clean_coverage_text(source): clean_coverage_text(translation)
         for source, translation in (known_translations or {}).items()
     }
+    finals: dict[str, list[str]] = {}
+    for source, translation in previous_finals:
+        finals.setdefault(clean_coverage_text(source), []).append(translation)
 
     reviews: list[PairReview] = []
     needs_model: list[CoverageUnit] = []
@@ -162,6 +176,10 @@ def review_coverage_pairs(
             reviews.append(PairReview(unit=unit, trusted=False, reason=RETRANSLATE_IDENTICAL))
             continue
         reason = _cheap_verdict(unit, known)
+        if reason is None and any(
+            _is_already_there(unit, translation) for translation in finals.get(clean_coverage_text(unit.source_text), ())
+        ):
+            reason = TRUST_KNOWN_TRANSLATION
         if reason is not None:
             reviews.append(PairReview(unit=unit, trusted=True, reason=reason))
         else:
@@ -253,6 +271,35 @@ def apply_arbitration(outcome: ArbitrationOutcome) -> list[CoverageUnit]:
     return flipped
 
 
+def settle_rewritten_units(
+    units: Iterable[CoverageUnit], translations: Mapping[str, str], quality_issues: list[dict[str, Any]]
+) -> int:
+    """接着上次翻译时，被打回重译、译出来和已有的某一条一样的位置：记上 ``ALREADY_WRITTEN``，写入器不再写一遍。
+
+    只看登记过报告条目（``ARBITRATION_ISSUE``）的位置，执行器只在续译底稿上登记。逐个位置和它自己旁边那条比，
+    同一句在别处没有译文的照常写。译文不同的不动。
+
+    返回不再写的位置数。没问出结果的，重译结果已经证明原来那条是译文，条目从
+    ``quality_issues`` 撤掉；模型明说「不是译文」的仍要人看，条目和底色留着，只改说明。
+    """
+    obsolete: set[int] = set()
+    count = 0
+    for unit in units:
+        issue = unit.data.get(ARBITRATION_ISSUE)
+        if issue is None or unit.data.get("arbitration") == RETRANSLATE_IDENTICAL:
+            continue
+        if not _is_already_there(unit, translations.get(unit.source_text.strip()) or ""):
+            continue
+        unit.data[ALREADY_WRITTEN] = True
+        count += 1
+        if unit.data.get("arbitration") == RETRANSLATE_MODEL:
+            issue["status"] = "重新翻译的结果与原有译文完全相同，未重复写入。请对照源文件人工核对。"
+        else:
+            obsolete.add(id(issue))
+    quality_issues[:] = [issue for issue in quality_issues if id(issue) not in obsolete]
+    return count
+
+
 def _split_batches(
     pairs: list[ArbitrationPair], batch_size: int
 ) -> list[list[ArbitrationPair]]:
@@ -284,6 +331,29 @@ def _cheap_verdict(unit: CoverageUnit, known: dict[str, str]) -> str | None:
         return TRUST_KNOWN_TRANSLATION
 
     return None
+
+
+def _is_already_there(unit: CoverageUnit, translation: str) -> bool:
+    """``translation`` 是不是已经写在这一处：和整段已有译文、或其中连着的几行一样（上次并列写过两条时，
+    一格里不止一条）。写入时可能在前面加上写成文字的编号，加了和没加都算。认错会漏写新译文，所以别的都要一样。"""
+    lines = [line for line in map(_plain_text, unit.target_text.splitlines()) if line]
+    text = " ".join(lines)
+    starts = set(accumulate((len(line) + 1 for line in lines), initial=0))
+    ways = [translation, *(with_line_labels(translation, labels) for labels in unit.data.get(TRANSLATION_LABELS) or ())]
+    for wanted in {_plain_text(way) for way in ways} - {""}:
+        start = text.find(wanted)
+        while start >= 0:
+            if start in starts and start + len(wanted) + 1 in starts:
+                return True
+            start = text.find(wanted, start + 1)
+    return False
+
+
+def _plain_text(text: str) -> str:
+    """写进文件会变的不比：换行、Tab、连着的空白都算一个空格，去掉控制符和零宽字符。
+    有没有空格仍要比（「1 200」和「12 00」不同）。"""
+    kept = (char for char in text if char.isspace() or unicodedata.category(char) not in ("Cc", "Cf"))
+    return " ".join("".join(kept).split())
 
 
 def _is_untranslated_copy(unit: CoverageUnit) -> bool:

@@ -33,6 +33,7 @@ from pathlib import Path
 from PIL import Image
 
 from core.drawing import DEFAULT_FIT_SETTINGS_ZH, FitSettings, scale_parts
+from core.formats.pdf.pdf_layers import restore_layers
 from core.formats.pdf.pdf_text_operators import keep_text_when_redacting
 
 from .common import (
@@ -1541,6 +1542,8 @@ def run(source: Path, manifest: Path, output: Path, preview: Path, report: Path,
     set_to_unicode(doc, page, written)
     doc.subset_fonts()
     output.parent.mkdir(parents=True, exist_ok=True)
+    if doc.xref_get_key(doc.pdf_catalog(), "OCProperties")[0] != "null":
+        restore_layers(doc)  # 贴公式时又拷进来的图层
     doc.save(output, garbage=3, deflate=True)
     if formulas is not None:
         formulas.close()
