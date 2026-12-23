@@ -7,6 +7,7 @@
 
 from __future__ import annotations
 
+import functools
 import threading
 from pathlib import Path
 from typing import Any
@@ -31,7 +32,7 @@ from core.formats.cad.cad_review import (
 from core.formats.cad.cad_translation import SubprocessCadConverter
 from core.review_edit import memory as review_memory
 from core.review_edit.cleanup import DATA_LOCK
-from core.review_edit.store import RecordBusyError
+from core.review_edit.store import RecordBusyError, keep_last_translated
 
 # 语言对判断和长短句规则和「复核译文」共用一份（core.review_edit.memory）。
 memory_pair = review_memory.memory_pair
@@ -177,7 +178,10 @@ class CadReviewService:
 
         results: list[dict[str, Any]] = []
         try:
-            results = rewrite_files(manifest, keys, converter=converter, dxf_cache=default_cad_cache(), progress=progress)
+            results = rewrite_files(
+                manifest, keys, converter=converter, dxf_cache=default_cad_cache(), progress=progress,
+                keep_previous=functools.partial(keep_last_translated, task_id),
+            )
             try:
                 clear_applied_edits(manifest, results)
             except (CadReviewError, OSError) as exc:

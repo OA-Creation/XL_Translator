@@ -45,7 +45,8 @@ from core.api_concurrency_control import ApiCredentialRejectedError, ApiKeyTempo
 from core.nothing_translated import raise_if_nothing_translated
 from core.api_scheduler import API_REQUEST_CATEGORY_NORMAL, WeightedApiScheduler
 from core.api_config_check import check_translation_api_config
-from core.coverage_arbitration import RETRANSLATE_IDENTICAL, RETRANSLATE_MODEL
+from core.coverage_arbitration import ARBITRATION_ISSUE, RETRANSLATE_IDENTICAL, RETRANSLATE_MODEL
+from core.coverage_arbitration import settle_rewritten_units  # noqa: F401 - text_runner_shared 从这里取
 from core.coverage_review import arbitrate_coverage_units
 from core.excel_coverage import (
     build_excel_coverage_plan,
@@ -1167,6 +1168,7 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
             ))
             self._queue.put(StatusMsg(phase_desc=self._generating_status(phase_total)))
 
+            self._settle_rewritten_units(coverage_plans, global_translations, quality_issues)
             reserved_output_paths: set[Path] = set()
             for fi, file_item in enumerate(self._files):
                 # 阶段 3 进了门就不再半路丢文件：这一步只把已经算好的译文落盘，
@@ -2420,6 +2422,7 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
                     file_name=file_item.name,
                     quality_issues=quality_issues,
                     review_marks=excel_review_marks,
+                    resumed=resume_used and not excel_output.output_translation_only,
                 )
                 coverage_plans.append(coverage_plan)
                 texts = coverage_plan.source_texts
@@ -3646,11 +3649,14 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
         file_name: str,
         quality_issues: list[dict],
         review_marks: dict[str, str],
+        resumed: bool = False,
     ) -> None:
         """复核「这一格里的译文真的是这一格原文的译文吗」，判错的打回去重新翻译。
 
         判定与模型接线在 :mod:`core.coverage_review`，和 Word 是同一份——同一份内容
         换个格式跑，不该有两种复核尺度。这里只负责把结论翻成 Excel 的报告条目和底色。
+
+        ``resumed``：用的是上次的双语底稿、这次也写双语；只有这时才认上次的定稿、不重复写一样的译文。
         """
         outcome = arbitrate_coverage_units(
             coverage_plan.units,
@@ -3664,6 +3670,7 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
             log=self._log,
             stop_event=self._stop_event,
             scheduler_label="Excel 补译复核",
+            previous_finals=(lambda: self._previous_finals("excel", target_lang)) if resumed else None,
         )
         if outcome is None:
             return
@@ -3710,6 +3717,8 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
                     "severity": "needs_review" if judged else "resolved",
                 }
             )
+            if resumed:
+                unit.data[ARBITRATION_ISSUE] = quality_issues[-1]
 
     def _log_excel_coverage_plan(
         self, file_name: str, plan, *, resume_baseline: bool = False
@@ -3950,6 +3959,11 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
                     file_name=file_item.name,
                     quality_issues=quality_issues if quality_issues is not None else [],
                     review_marks=review_marks if review_marks is not None else {},
+                    resumed=(
+                        fi < len(resume_baseline_used)
+                        and resume_baseline_used[fi]
+                        and not self._settings.excel_output.output_translation_only
+                    ),
                 )
             coverage_plans[fi] = coverage_plan
             text_set = set(coverage_plan.source_texts)

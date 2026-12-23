@@ -28,6 +28,20 @@ class TextRunnerSharedMixin:
     def _runner_module(self) -> ModuleType:
         return sys.modules[self._RUNNER_MODULE]
 
+    def _previous_finals(self, kind: str, target_lang: str) -> list[tuple[str, str]]:
+        """上次没做完的任务记下的（原文, 定稿译文）：核对底稿里已有的译文时直接认。每个任务只读一次。"""
+        if not hasattr(self, "_previous_finals_read"):
+            self._previous_finals_read = self._runner_module().resume_ledger.previous_finals(
+                self._resume_output_dir, kind=kind, target_lang=target_lang  # type: ignore[attr-defined]
+            )
+        return self._previous_finals_read
+
+    def _settle_rewritten_units(self, coverage_plans, translations, quality_issues: list[dict]) -> None:
+        """写文件前：重译结果和底稿里已有译文一样的位置不再写一遍，报告里对应的条目一并撤掉。"""
+        units = [unit for plan in coverage_plans if plan is not None for unit in plan.source_units]
+        if total := self._runner_module().settle_rewritten_units(units, translations, quality_issues):
+            self._log("INFO", f"  → {total} 处重新翻译的结果与已有译文完全相同，未重复写入。")  # type: ignore[attr-defined]
+
     def _start_document_profile(self, engine, texts, target_lang):
         """「自动识别场景」：在后台请模型通读全部文字、写文档说明，返回 Future。"""
         m = self._runner_module()

@@ -49,7 +49,8 @@ from core.output_metadata import (
     metadata_parameters,
     write_translation_metadata,
 )
-from core.coverage_arbitration import RETRANSLATE_IDENTICAL, RETRANSLATE_MODEL
+from core.coverage_arbitration import ARBITRATION_ISSUE, RETRANSLATE_IDENTICAL, RETRANSLATE_MODEL
+from core.coverage_arbitration import settle_rewritten_units  # noqa: F401 - text_runner_shared 从这里取
 from core.coverage_review import arbitrate_coverage_units
 from core.translation_coverage import format_ignored_coverage_report  # noqa: F401
 from core.word_coverage import (
@@ -219,6 +220,7 @@ from core.phase_progress import PhaseProgress
 from core.prompt_cache import carry_meter
 from core.request_log import BatchRequestLog
 from engines.base_engine import engine_supports_chat, strip_markdown_json
+from core.markup_wrappers import output_may_miss_text, unwrap_wrapper_tags
 from core.word_positions import attach_word_positions
 from settings import AppSettings
 # 以下名字已拆到 core.word_quality_report，这里原样再导出，保持旧的导入路径可用。
@@ -582,11 +584,14 @@ class WordTaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
         file_identity: str,
         quality_issues: list[dict],
         review_marks: dict[str, str],
+        resumed: bool = False,
     ) -> None:
         """复核「这一段中文的下一段真的是它的译文吗」，判错的打回去重新翻译。
 
         判定与模型接线都在 :mod:`core.coverage_review`，Excel 走同一份；这里只负责
         把结论翻译成 Word 报告里的条目和底色。
+
+        ``resumed``：用的是上次的双语底稿、这次也写双语；只有这时才认上次的定稿、不重复写一样的译文。
         """
         # 归修订那一路的位置（「修订一起翻译」）不复核：判错了常规补译也不会去补它。
         outcome = arbitrate_coverage_units(
@@ -601,6 +606,7 @@ class WordTaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
             log=self._log,
             stop_event=self._stop_event,
             scheduler_label="Word 补译复核",
+            previous_finals=(lambda: self._previous_finals("word", target_lang)) if resumed else None,
         )
         if outcome is None:
             return
@@ -650,6 +656,8 @@ class WordTaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
                     "severity": "needs_review" if judged else "resolved",
                 }
             )
+            if resumed:
+                unit.data[ARBITRATION_ISSUE] = quality_issues[-1]
 
     def _split_header_channel_lines(
         self,
@@ -1322,6 +1330,7 @@ class WordTaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
 
             t_phase3 = datetime.now()
             source_root = self._source_root if self._source_root else self._files[0].path.parent
+            self._settle_rewritten_units(coverage_plans, global_translations, quality_issues)
             reserved_output_paths: set[Path] = set()
             for index, file_item in enumerate(self._files):
                 # 阶段 3 进了门就不再半路丢文件：这一步不发 API、只是把已经算好的
@@ -2806,6 +2815,16 @@ class WordTaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
                         ),
                     )
                     resumed_path = None
+            if resumed_path is not None and output_may_miss_text(resumed_path):
+                # 外壳里的字以前没翻到，从成品上又看不出来，不能拿来当底稿。
+                self._log(
+                    "WARNING",
+                    f"继续上次翻译：{file_item.name} 上次的结果是旧版本翻译的，原文里有智能标记等标签，"
+                    "标签里的字（常见的是日期、尺寸、地名）当时没有翻译，译文可能缺字。"
+                    "本次将完整翻译（已翻译的内容将尽量直接从记忆库调用）。",
+                )
+                resumed_path = None
+                resumed_coverage_plan = None
             if resumed_path is not None:
                 # 底稿资格核查：补译计划只看底稿——源文件在上次翻译后新增的
                 # 段落不在底稿里，硬换底稿会把它静默丢掉（不翻译也不进产物）。
@@ -2900,7 +2919,7 @@ class WordTaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
             else:
                 shared_doc = word_session.open_shared_doc(
                     process_path,
-                    open_doc=lambda p=process_path: Document(str(p)),
+                    open_doc=lambda p=process_path: unwrap_wrapper_tags(Document(str(p))),
                     read_templates=collect_numbering_templates,
                 )
                 hidden_content = (
@@ -3023,6 +3042,10 @@ class WordTaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
                     ),
                     quality_issues=quality_issues,
                     review_marks=review_marks,
+                    resumed=(
+                        resumed_path is not None
+                        and not self._settings.word_output.output_translation_only
+                    ),
                 )
                 coverage_plans.append(coverage_plan)
                 _remember_coverage_unit_locations(
@@ -3599,7 +3622,7 @@ class WordTaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
 
         def _read_direct() -> list[str]:
             try:
-                return list(collect_numbering_templates(Document(str(source_path))))
+                return list(collect_numbering_templates(unwrap_wrapper_tags(Document(str(source_path)))))
             except Exception as exc:  # noqa: BLE001 - 读不出编号格式就照原样写，不挡成品。
                 logger.debug(f"Word 编号格式读取失败 {file_name}：{exc!r}")
                 return []

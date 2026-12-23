@@ -56,11 +56,16 @@ class FakeEngine:
         return "测试文档"
 
 
-class OfficeResumeTests(IsolatedAppDataTestCase):
+class OfficeTaskCase(IsolatedAppDataTestCase):
+    """起一个接假模型的软件，跑 Excel、Word 任务（tests/test_resume_existing_translations.py 也用）。"""
+
+    engine_class: type = FakeEngine
+
     def setUp(self) -> None:
         super().setUp()
         SENT.clear()
         QUOTA["out"] = False
+        self.engine = self.engine_class()
         stack = ExitStack()
         self.addCleanup(stack.close)
         stack.enter_context(
@@ -72,7 +77,7 @@ class OfficeResumeTests(IsolatedAppDataTestCase):
             "core.task_runner.build_engine",
             "core.word_task_runner.build_engine",
         ):
-            stack.enter_context(patch(target, return_value=FakeEngine()))
+            stack.enter_context(patch(target, return_value=self.engine))
         from api.app import create_app
 
         # 这组看的是「单独的翻译文件夹」布局（两次输出在不同文件夹里逐字节比较）。
@@ -88,8 +93,8 @@ class OfficeResumeTests(IsolatedAppDataTestCase):
         self.addCleanup(temporary.cleanup)
         self.tmp = Path(temporary.name)
 
-    def _run(self, surface: str, source: Path, *, resume_dir: str | None = None) -> dict:
-        body: dict = {"surface": surface, "source_path": str(source), "target_lang": "en", "source_lang": "zh"}
+    def _run(self, surface: str, source: Path, *, resume_dir: str | None = None, **options) -> dict:
+        body: dict = {"surface": surface, "source_path": str(source), "target_lang": "en", "source_lang": "zh", **options}
         if resume_dir:
             body["resume_output_dir"] = resume_dir
             body["untranslated_only"] = True
@@ -108,8 +113,8 @@ class OfficeResumeTests(IsolatedAppDataTestCase):
     def _output_dir(status: dict) -> str:
         return str((status.get("result") or {}).get("output_dir") or "")
 
-    def _crash(self, output_dir: str, kind: str) -> None:
-        """把那次任务改成「软件中途退出」：状态停在 active，输出文件夹清空（来不及写出）。"""
+    def _crash(self, output_dir: str, kind: str, *, keep_files: bool = False) -> Path:
+        """把那次任务改成「软件中途退出」：状态停在 active，输出文件夹清空（来不及写出）。返回过程目录。"""
         from core import process_artifacts
 
         runs = [d for d in process_artifacts.find_process_dirs(Path(output_dir), kind)]
@@ -118,10 +123,13 @@ class OfficeResumeTests(IsolatedAppDataTestCase):
         data = json.loads(marker.read_text(encoding="utf-8"))
         data.update(status="active", category="active", resumable=False)
         marker.write_text(json.dumps(data), encoding="utf-8")
-        for path in Path(output_dir).rglob("*"):
+        for path in [] if keep_files else Path(output_dir).rglob("*"):
             if path.is_file():
                 path.unlink()
+        return runs[0]
 
+
+class OfficeResumeTests(OfficeTaskCase):
     def _check(self, surface: str, kind: str, source: Path, reader, *, answers_only: bool = False) -> None:
         first = self._run(surface, source)
         self.assertTrue(all(text in SENT for text in TEXTS), SENT)

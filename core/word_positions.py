@@ -24,6 +24,8 @@ from docx.oxml.ns import qn
 from docx.text.paragraph import Paragraph
 from loguru import logger
 
+from core.markup_wrappers import unwrap_wrapper_tags
+
 # 标题开头的章节号：「3.2 Revêtements」「1.1 概述」「3．2」。号后面必须不是数字
 # （「2026 年」不算），也不能紧跟单位符号之类——只取纯数字和点。
 _SECTION_NUMBER_RE = re.compile(r"^\s*(\d{1,3}(?:[.．]\d{1,3})*)(?:[.．])?(?=[\s　、)）]|$)")
@@ -216,7 +218,7 @@ class WordPositionFinder:
     """一份 docx 的位置查询：只解析一次，按内部位置串逐条查。"""
 
     def __init__(self, path: str | Path, *, bilingual_output: bool = False):
-        self._doc = Document(str(path))
+        self._doc = unwrap_wrapper_tags(Document(str(path)))
         self._layout = _build_layout(self._doc, bilingual_output=bilingual_output)
         # doc.paragraphs / doc.tables 每读一次都重新包一遍全文，几百条复核项时只取一次。
         self._paragraphs = list(self._doc.paragraphs)
