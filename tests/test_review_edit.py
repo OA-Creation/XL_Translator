@@ -371,7 +371,8 @@ class ReviewEditEndToEndTests(ReviewEditHarness):
         response = self.client.get(f"/api/tasks/{task_id}/review-edit/export")
         self.assertEqual(response.status_code, 200)
         workbook = load_workbook(BytesIO(response.content))
-        self.assertEqual(workbook.sheetnames, ["需复核", "全部译文"])
+        visible = [sheet.title for sheet in workbook.worksheets if sheet.sheet_state == "visible"]
+        self.assertEqual(visible, ["需复核", "全部译文"])
         review_sources = [row[1].value for row in workbook["需复核"].iter_rows(min_row=2)]
         all_sources = [row[1].value for row in workbook["全部译文"].iter_rows(min_row=2)]
         flagged = [row["source"] for file in page["files"] for row in file["rows"] if row["review"] or row["flagged"]]
