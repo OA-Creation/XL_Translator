@@ -508,6 +508,19 @@ def _is_lock_error(exc: BaseException) -> bool:
     return "locked" in text or "busy" in text
 
 
+def _is_access_error(exc: sqlite3.Error) -> bool:
+    """The OS refused or failed the access; nothing was learned about the content."""
+    code = getattr(exc, "sqlite_errorcode", None)
+    return code is not None and (code & 0xFF) in {
+        sqlite3.SQLITE_CANTOPEN,
+        sqlite3.SQLITE_IOERR,
+        sqlite3.SQLITE_PERM,
+        sqlite3.SQLITE_READONLY,
+        sqlite3.SQLITE_PROTOCOL,  # WAL locks that could not be taken
+        sqlite3.SQLITE_FULL,
+    }
+
+
 def _inspect_db(db_path=None) -> tuple[str, int | None]:
     """Classify the TM database without modifying it.
 
@@ -573,8 +586,16 @@ def _inspect_db(db_path=None) -> tuple[str, int | None]:
         if _is_lock_error(exc):
             logger.info(f"TM 数据库正被占用，本次不做版本判定：{exc}")
             return "busy", None
+        if _is_access_error(exc):
+            # A damaged file reports CORRUPT / NOTADB instead, so this one is
+            # very likely intact: keep it, exactly like a failed open above.
+            logger.warning(f"TM 数据库暂时读不到（不会覆盖，原文件保留）：{exc}")
+            return "unreadable", None
         logger.warning(f"TM 数据库无法读取，将备份后重建：{exc}")
         return "unusable", None
+    except MemoryError as exc:  # how Python reports SQLITE_NOMEM
+        logger.warning(f"TM 数据库暂时读不到（不会覆盖，原文件保留）：{exc!r}")
+        return "unreadable", None
     except Exception as exc:
         logger.warning(f"TM 数据库无法读取，将备份后重建：{exc}")
         return "unusable", None

@@ -118,5 +118,9 @@
   "译文不符合规则「{0}」": {
     "en": "Translation does not meet rule “{0}”",
     "fr": "La traduction ne respecte pas la règle « {0} »"
+  },
+  "规则文件正被其他程序占用，暂时读写不了。原有的规则都还在，请稍后再试。": {
+    "en": "The rules file is in use by another program and cannot be read or saved right now. Your existing rules are safe. Try again later.",
+    "fr": "Le fichier des règles est utilisé par un autre programme et ne peut être ni lu ni enregistré pour le moment. Vos règles existantes sont conservées. Réessayez plus tard."
   }
 }

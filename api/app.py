@@ -20,9 +20,11 @@ from api.task_manager import (
     TaskNotFoundError,
     TranslationTaskManager,
 )
-from core import maintenance, startup_imports, subscription_proxy, tm_manager
+from core import maintenance, process_cleanup, startup_imports, subscription_proxy, tm_manager
 from core.task_history import TaskHistoryError
 from core.review_edit.number_choices import recover_interrupted
+from core.review_edit.store import RecordBusyError
+from core.user_rules.store import RulesBusyError
 from core.model_auto_upgrade import auto_upgrade_models_on_startup
 from core import startup_timing
 from settings import (
@@ -149,6 +151,10 @@ def _finish_interrupted_work(manager: TranslationTaskManager) -> None:
         manager.resume_review_cleanup()
     except Exception as exc:  # noqa: BLE001 - tried again at the next start
         logger.warning(f"上次没删完的复核数据这次也没删成：{exc!r}")
+    try:
+        process_cleanup.finish()
+    except Exception as exc:  # noqa: BLE001 - tried again at the next start
+        logger.warning(f"上次没删完的任务过程文件这次也没删成：{exc!r}")
 
 
 def create_app(
@@ -264,6 +270,14 @@ def create_app(
             reason=getattr(exc, "reason", "invalid_input"),
             accept=getattr(exc, "accept", None),
         )
+
+    @app.exception_handler(RecordBusyError)
+    async def review_record_busy(_request, exc):
+        return _json_error(409, str(exc), reason="review_record_busy")
+
+    @app.exception_handler(RulesBusyError)
+    async def user_rules_busy(_request, exc):
+        return _json_error(409, str(exc), reason="user_rules_busy")
 
     @app.exception_handler(SettingsSchemaError)
     async def settings_schema_error(_request, exc):

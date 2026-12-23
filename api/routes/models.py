@@ -60,11 +60,12 @@ from config import (
 from settings import (
     AppSettings,
     ModelConnection,
-    delete_connection_key,
+    connection_key_scope,
     get_key,
     load_settings,
-    save_connection_key,
+    refuse_unread_settings,
     save_settings,
+    settings_as_saved,
 )
 from api.schemas import (
     ModelFetchRequest,
@@ -132,6 +133,7 @@ def register(app: FastAPI) -> None:
     @app.get("/api/models/roles")
     def get_model_roles() -> dict[str, Any]:
         settings = load_settings()
+        refuse_unread_settings(settings)
         return {
             "roles": {
                 role: _model_role_payload(settings, role)
@@ -143,6 +145,7 @@ def register(app: FastAPI) -> None:
     @app.put("/api/models/roles/{role}")
     def update_model_role(role: str, payload: ModelRoleUpdatePayload) -> dict[str, Any]:
         settings = load_settings()
+        refuse_unread_settings(settings)
         if role not in MODEL_ROLES:
             raise HTTPException(404, "未找到该模型用途，请刷新页面后重试。")
         before_signatures = _effective_role_signatures(settings)
@@ -198,7 +201,7 @@ def register(app: FastAPI) -> None:
         save_settings(settings)
         # Re-read: the pool is only re-synced when settings are constructed, so
         # the in-memory object still carries the pre-edit connection list.
-        return _model_role_payload(load_settings(), role)
+        return _model_role_payload(settings_as_saved(settings), role)
 
     def _role_or_404(role: str) -> str:
         if role not in MODEL_ROLES:
@@ -233,6 +236,12 @@ def register(app: FastAPI) -> None:
             raise HTTPException(422, "独立连接不能同时指定跟随来源。")
         return mode
 
+    def _key_updates(connection: ModelConnection, api_key: str | None) -> dict[str, str]:
+        """新密钥和连接一起存。没填就不动已存的，订阅连接不存密钥。"""
+        if not api_key or connection.connection_mode == "subscription":
+            return {}
+        return {connection_key_scope(connection.id): api_key}
+
     @app.post("/api/models/roles/{role}/connections")
     def create_role_connection(
         role: str,
@@ -240,6 +249,7 @@ def register(app: FastAPI) -> None:
     ) -> dict[str, Any]:
         _role_or_404(role)
         settings = load_settings()
+        refuse_unread_settings(settings)
         requested_mode = _requested_connection_mode(payload) or "cloud"
         try:
             connection = add_role_connection(
@@ -265,10 +275,8 @@ def register(app: FastAPI) -> None:
         except ModelRoleConfigError as exc:
             raise HTTPException(422, str(exc)) from exc
         _validate_connection_choice(settings, role, connection)
-        save_settings(settings)
-        if payload.api_key and connection.connection_mode != "subscription":
-            save_connection_key(connection.id, payload.api_key)
-        return _model_role_payload(load_settings(), role)
+        save_settings(settings, key_updates=_key_updates(connection, payload.api_key))
+        return _model_role_payload(settings_as_saved(settings), role)
 
     @app.put("/api/models/roles/{role}/connections/{connection_id}")
     def edit_role_connection(
@@ -278,6 +286,7 @@ def register(app: FastAPI) -> None:
     ) -> dict[str, Any]:
         _role_or_404(role)
         settings = load_settings()
+        refuse_unread_settings(settings)
         requested_mode = _requested_connection_mode(payload)
         before_throughput_keys = throughput_profile_keys(settings)
         try:
@@ -311,15 +320,14 @@ def register(app: FastAPI) -> None:
                 message="API 密钥已变化，请重新测试这条连接。",
             )
         carry_over_throughput_profiles(settings, before_throughput_keys)
-        save_settings(settings)
-        if payload.api_key and connection.connection_mode != "subscription":
-            save_connection_key(connection_id, payload.api_key)
-        return _model_role_payload(load_settings(), role)
+        save_settings(settings, key_updates=_key_updates(connection, payload.api_key))
+        return _model_role_payload(settings_as_saved(settings), role)
 
     @app.delete("/api/models/roles/{role}/connections/{connection_id}")
     def drop_role_connection(role: str, connection_id: str) -> dict[str, Any]:
         _role_or_404(role)
         settings = load_settings()
+        refuse_unread_settings(settings)
         before_throughput_keys = throughput_profile_keys(settings)
         try:
             remove_role_connection(settings, role, connection_id)
@@ -331,9 +339,8 @@ def register(app: FastAPI) -> None:
         # A follower of this role's primary now resolves to the next entry's
         # endpoint; keep its tuning instead of dropping it to the recommendation.
         carry_over_throughput_profiles(settings, before_throughput_keys)
-        save_settings(settings)
-        delete_connection_key(connection_id)
-        return _model_role_payload(load_settings(), role)
+        save_settings(settings, key_updates={connection_key_scope(connection_id): ""})
+        return _model_role_payload(settings_as_saved(settings), role)
 
     @app.post("/api/models/roles/{role}/connections/reorder")
     def sort_role_connections(
@@ -342,6 +349,7 @@ def register(app: FastAPI) -> None:
     ) -> dict[str, Any]:
         _role_or_404(role)
         settings = load_settings()
+        refuse_unread_settings(settings)
         before_throughput_keys = throughput_profile_keys(settings)
         try:
             reorder_role_connections(settings, role, list(payload.ordered_ids))
@@ -354,7 +362,7 @@ def register(app: FastAPI) -> None:
             raise HTTPException(422, str(exc)) from exc
         carry_over_throughput_profiles(settings, before_throughput_keys)
         save_settings(settings)
-        return _model_role_payload(load_settings(), role)
+        return _model_role_payload(settings_as_saved(settings), role)
 
     # ``text`` / ``image`` / ``pdf-review`` used to be three literal routes
     # declared ahead of ``/connectivity/{role}``.  Declaration order made them
@@ -377,6 +385,7 @@ def register(app: FastAPI) -> None:
         pressing 测试连接 reported on a configuration nobody was looking at.
         """
         settings = load_settings()
+        refuse_unread_settings(settings)
         connection_id = str(getattr(payload, "connection_id", "") or "").strip()
         role = {
             "text": ROLE_TRANSLATION,
@@ -441,6 +450,7 @@ def register(app: FastAPI) -> None:
         counts as an ability test.
         """
         settings = load_settings()
+        refuse_unread_settings(settings)
         config = _model_config_or_422(
             settings,
             role,
@@ -502,6 +512,7 @@ def register(app: FastAPI) -> None:
     @app.get("/api/models/throughput/{role}")
     def get_throughput(role: str, connection_id: str = "") -> dict[str, Any]:
         settings = load_settings()
+        refuse_unread_settings(settings)
         config = _model_config_or_422(settings, role, connection_id, check_capability=False)
         throughput = get_model_throughput(settings, config)
         return {
@@ -517,6 +528,7 @@ def register(app: FastAPI) -> None:
         if not is_valid_concurrency_unlock_code(payload.code.strip()):
             raise HTTPException(422, "解锁口令不正确。")
         settings = load_settings()
+        refuse_unread_settings(settings)
         settings.engine.concurrency_unlocked = True
         settings.engine.concurrency_unlock_code = payload.code.strip()
         save_settings(settings)
@@ -525,6 +537,7 @@ def register(app: FastAPI) -> None:
     @app.put("/api/models/throughput/{role}")
     def put_throughput(role: str, payload: ThroughputPayload, connection_id: str = "") -> dict[str, Any]:
         settings = load_settings()
+        refuse_unread_settings(settings)
         config = _model_config_or_422(settings, role, connection_id, check_capability=False)
         try:
             throughput = set_model_throughput(settings, config, batch_size=payload.batch_size, concurrency=payload.concurrency)
@@ -543,6 +556,7 @@ def register(app: FastAPI) -> None:
     def reset_throughput(role: str, connection_id: str = "") -> dict[str, Any]:
         """Restore one role/model's recommended throughput profile."""
         settings = load_settings()
+        refuse_unread_settings(settings)
         config = _model_config_or_422(settings, role, connection_id, check_capability=False)
         throughput = reset_model_throughput(settings, config)
         save_settings(settings)

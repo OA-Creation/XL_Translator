@@ -13,6 +13,7 @@ from core.review_edit import cleanup as review_cleanup
 from settings import (
     AppSettings,
     load_settings,
+    refuse_unread_settings,
     save_settings,
 )
 from api.schemas import (
@@ -25,6 +26,7 @@ from api.routes._shared import (
     _no_active_tasks_during,
     _json_error,
     _json_safe,
+    _refuse_when_another_engine_works,
 )
 
 
@@ -39,6 +41,7 @@ def register(app: FastAPI) -> None:
     @app.get("/api/updates/state")
     def update_state() -> dict[str, Any]:
         settings = load_settings()
+        refuse_unread_settings(settings)  # 否则老用户会被当成第一次打开，弹出快速开始
         return _update_state_payload(settings)
 
     @app.get("/api/updates/check")
@@ -84,7 +87,7 @@ def register(app: FastAPI) -> None:
         from core.repo_stars import REPO_PAGE_URL, cached_star_count
 
         settings = load_settings()
-        stars = None if settings.update.notifications_paused else cached_star_count()
+        stars = None if settings._settings_unread or settings.update.notifications_paused else cached_star_count()
         return {"stars": stars, "repo_url": REPO_PAGE_URL}
 
     @app.put("/api/updates/preferences")
@@ -139,6 +142,8 @@ def register(app: FastAPI) -> None:
             raise HTTPException(422, "此操作需要明确确认。")
         if category in {"task_history", "review_data", "logs", "diagnostics", "keys", "tm", "parse_cache"}:
             with _no_active_tasks_during(app, category=category):
+                if category in {"task_history", "review_data"}:
+                    _refuse_when_another_engine_works(category)
                 return _clear_category(category, payload)
         return _clear_category(category, payload)
 
@@ -182,6 +187,7 @@ def register(app: FastAPI) -> None:
         if not payload.confirmation or payload.phrase != "RESET":
             raise HTTPException(422, "完整重置需要勾选确认并输入 RESET。")
         with _no_active_tasks_during(app, category="reset_full"):
+            _refuse_when_another_engine_works("reset_full")
             review_data_removed = app.state.task_manager.reset_review_data()
             return {**maintenance.reset_all_local_data().as_dict(), "review_data_pending": not review_data_removed}
 

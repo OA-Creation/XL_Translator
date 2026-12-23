@@ -124,6 +124,17 @@ class DeliveredOutputs:
             self._written.update(content for content in written if content.digest)
             self._save()
 
+    def digest(self, path: Path) -> str:
+        """Of the file as it is now, if this content was written here. Empty for anything else."""
+        with self._lock:
+            self._load()
+            try:
+                content = Content.of(path)
+            except OSError as exc:
+                logger.debug(f"[PDF] 读不出成品，按用户改过处理：{path.name}：{exc!r}")
+                return ""
+            return content.digest if content in self._written else ""
+
     def carry_over(self, staged: Content, base: Content, target: Path) -> None:
         """``staged`` was made from ``base``, read from the delivered file ``target``, and still holds what the user added
         there. It is only as safe as the copy of ``base``; without one it stays unknown."""

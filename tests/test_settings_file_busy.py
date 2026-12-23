@@ -96,7 +96,7 @@ class BusyFileTests(IsolatedAppDataTestCase):
         settings = load_settings()
         settings.custom_prompt = "imported"
         with self._busy("keys.json"), self.assertRaises(DataFileBusyError):
-            save_settings(settings, imported_key_updates={"deepseek": SECRET})
+            save_settings(settings, key_updates={"deepseek": SECRET}, key_origin="imported")
         self.assertEqual(settings_module.SETTINGS_PATH.read_bytes(), before)
         self.assertEqual(load_keys(), {"deepseek": "sk-old"})
         self._assert_no_leftovers()
@@ -213,10 +213,11 @@ class BusyFileTests(IsolatedAppDataTestCase):
     def test_a_page_that_reads_a_blocked_file_many_times_waits_once(self) -> None:
         client = TestClient(create_app(), raise_server_exceptions=False)
         full_wait = sum(busy_files._RETRY_DELAYS)
-        for name in ("keys.json", "settings.json"):
+        # 设置读不了时页面拿到的是 409，不再是默认值；只等一轮这一点不变。
+        for name, status in (("keys.json", 200), ("settings.json", 409)):
             with self.subTest(name), self._unreadable(name):
                 self.waits.clear()
-                self.assertEqual(client.get("/api/models/roles").status_code, 200)
+                self.assertEqual(client.get("/api/models/roles").status_code, status)
                 self.assertAlmostEqual(sum(self.waits), full_wait)
         with self._unreadable("keys.json"):
             self.waits.clear()
@@ -253,7 +254,7 @@ class BusyFileTests(IsolatedAppDataTestCase):
                 (self.app_data_dir / missing).unlink(missing_ok=True)
                 settings = settings_module.AppSettings(custom_prompt="imported")
                 with self._busy("keys.json"), self._refuse_unlink(missing, 1), self.assertRaises(DataFileBusyError):
-                    save_settings(settings, imported_key_updates={"deepseek": SECRET})
+                    save_settings(settings, key_updates={"deepseek": SECRET}, key_origin="imported")
                 self.assertFalse((self.app_data_dir / missing).exists())
                 self.assertEqual(settings_module.load_imported_key_scopes(), set())
                 self._assert_no_leftovers()
@@ -272,12 +273,12 @@ class BusyFileTests(IsolatedAppDataTestCase):
 
         before = settings_module.SETTINGS_PATH.read_bytes()
         with patch("core.busy_files.os.replace", side_effect=replace), self.assertRaises(DataFileBusyError) as caught:
-            save_settings(settings, imported_key_updates={"deepseek": SECRET})
+            save_settings(settings, key_updates={"deepseek": SECRET}, key_origin="imported")
         self.assertIn("没能完全撤回", str(caught.exception))
         self.assertEqual([p.read_bytes() for p in self.app_data_dir.glob("*.rollback")], [before])
         with self._busy("keys.json"), self._refuse_unlink("key_origins.json", 99):
             with self.assertRaises(DataFileBusyError) as caught:
-                save_settings(load_settings(), imported_key_updates={"deepseek": SECRET})
+                save_settings(load_settings(), key_updates={"deepseek": SECRET}, key_origin="imported")
         self.assertIn("没能完全撤回", str(caught.exception))
 
     def test_the_page_gets_a_sentence_instead_of_a_500(self) -> None:

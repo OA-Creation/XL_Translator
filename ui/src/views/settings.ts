@@ -34,7 +34,7 @@ import {
   type ModalHandle,
 } from "../components";
 import { icon, type IconName } from "../icons";
-import { ApiClient, ApiError } from "../api-client";
+import { ApiClient, ApiError, apiErrorReason, SETTINGS_UNREADABLE } from "../api-client";
 import { saveJsonFile } from "../save-file";
 import { motionAllowed, riseIn, withColorFade } from "../motion";
 import { applyModelPillFromRoles, setModelPillSettingsRole } from "../model-pill";
@@ -837,17 +837,19 @@ async function bootstrap(token: number): Promise<void> {
       await prefetchPromise;
       usedPrefetch = sharedDataLoaded();
     }
-    if (!sharedDataLoaded()) await loadSharedData();
     if (token !== mountToken) return;
     await loadAndRenderPage(token, { revalidateShared: usedPrefetch });
-  } catch (error) {
-    if (token !== mountToken) return;
-    if (!bodyHost) return;
-    clearElement(bodyHost);
-    bodyHost.append(createEmptyState({ title: t("无法连接本地翻译引擎"), description: errorMessage(error), icon: "warn" }));
   } finally {
     window.clearTimeout(loadingTimer);
   }
+}
+
+function renderLoadError(error: unknown): void {
+  if (!bodyHost) return;
+  const title = apiErrorReason(error) === SETTINGS_UNREADABLE ? t("有数据暂时无法读取") : t("无法连接本地翻译引擎");
+  renderedPage = null;
+  clearElement(bodyHost);
+  bodyHost.append(createEmptyState({ title, description: errorMessage(error), icon: "warn" }));
 }
 
 // GET /api/data/health / DELETE /api/data/health/notice：另一路改动的接口契约，字段
@@ -986,7 +988,7 @@ async function refreshPageData(page: SettingsPage): Promise<void> {
     // 三份互不依赖，一起读。
     await Promise.all([
       maintenanceLoaded ? undefined : refreshMaintenance(),
-      tmPairCatalogLoaded ? undefined : refreshTmPairCatalog(),
+      tmPairCatalogLoaded || !settings ? undefined : refreshTmPairCatalog(), // 语言表也在设置里
       refreshActiveTaskCount(),
     ]);
   }
@@ -1003,6 +1005,30 @@ async function refreshPageData(page: SettingsPage): Promise<void> {
  */
 async function loadAndRenderPage(token: number, opts: { revalidateShared?: boolean } = {}): Promise<void> {
   const page = currentPage;
+  if (!sharedDataLoaded()) {
+    const loading = loadSharedData();
+    try {
+      // 「数据与维护」不用设置就能画，重置按钮在那里：读不了设置时也要能进。读到以后再补画。
+      if (page === "data") {
+        loading.then(() => {
+          if (token === mountToken && currentPage === "data") void loadAndRenderPage(token);
+        }, () => undefined);
+      } else {
+        // 从「数据与维护」点过来：等的这几秒不能还显示原来那一页。
+        if (bodyHost && renderedPage) {
+          renderedPage = null;
+          clearElement(bodyHost);
+          bodyHost.append(createEmptyState({ title: t("正在加载设置…"), icon: "gear" }));
+        }
+        await loading;
+      }
+    } catch (error) {
+      // 没读到设置就不画表单：按默认值画出来的表单一保存，会盖掉用户的设置。
+      if (token === mountToken && page === currentPage) renderLoadError(error);
+      return;
+    }
+    if (token !== mountToken || page !== currentPage) return;
+  }
   const cached = pageDataLoaded(page);
   if (!cached) {
     try {
@@ -1240,6 +1266,9 @@ export function snapshotModelFormDraft(): ModelFormDraft | null {
   return { scope, values };
 }
 
+/** 填回草稿时派发的 change 带着它，自动保存据此跳过。 */
+export const DRAFT_RESTORE = "draft-restore";
+
 export function restoreModelFormDraft(draft: ModelFormDraft): void {
   if (modelFormScope() !== draft.scope) return;
   for (const [id, value] of Object.entries(draft.values)) {
@@ -1249,7 +1278,7 @@ export function restoreModelFormDraft(draft: ModelFormDraft): void {
       // Shared dropdowns keep a hidden select as the compatibility value
       // bridge. Dispatching change repaints its visible trigger when a draft
       // is restored by assigning the DOM value directly.
-      if (el instanceof HTMLSelectElement) el.dispatchEvent(new Event("change"));
+      if (el instanceof HTMLSelectElement) el.dispatchEvent(new CustomEvent("change", { detail: DRAFT_RESTORE }));
     }
   }
   // 服务商是草稿的一部分，Base URL 的禁用态和占位符却是重画时按服务端值算的，
@@ -3308,8 +3337,8 @@ function requestMaintenanceClear(category: MaintenanceClearCategory, langPair?: 
       title: t("完整本地重置"),
       body: [
         memoryCount !== undefined
-          ? t("将永久删除所有设置、API 密钥、记忆库（{0} 条）与任务历史，应用回到首次启动状态。此操作无法恢复。", fmtNum(memoryCount))
-          : t("将永久删除所有设置、API 密钥、记忆库与任务历史，应用回到首次启动状态。此操作无法恢复。"),
+          ? t("将永久删除所有设置、API 密钥、记忆库（{0} 条）与任务历史，应用回到首次启动状态。「我的规则」会保留，可在规则页删除。此操作无法恢复。", fmtNum(memoryCount))
+          : t("将永久删除所有设置、API 密钥、记忆库与任务历史，应用回到首次启动状态。「我的规则」会保留，可在规则页删除。此操作无法恢复。"),
       ],
       confirmInput: { placeholder: "RESET", matchValue: "RESET" },
       actions: [
@@ -3326,7 +3355,9 @@ function requestMaintenanceClear(category: MaintenanceClearCategory, langPair?: 
               openModal({
                 tone: "warn", icon: "check",
                 title: t("本地数据已重置"),
-                body: outcome.review_data_pending
+                body: num(outcome.left_count, 0) > 0
+                  ? [t("本地数据已删除，但有 {0} 个文件没有删掉，可能正被占用。请关闭并重新打开 Translator，再重置一次。", num(outcome.left_count, 0))]
+                  : outcome.review_data_pending
                   ? [t("本地数据已删除，但复核数据还没清完。请关闭并重新打开 Translator，再到「数据与维护」清空复核数据。")]
                   : [t("本地数据已删除。请关闭并重新打开 Translator。")],
                 actions: [{ label: t("知道了"), variant: "primary" }],

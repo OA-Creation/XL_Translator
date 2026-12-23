@@ -102,5 +102,16 @@
   "擦掉原文会连带擦掉旁边的图形，这一条仍保留原文": {
     "en": "Erasing the source text would damage nearby graphics; this item keeps the source text",
     "fr": "Effacer le texte source endommagerait les graphiques voisins ; cet élément conserve le texte source"
-  }
+  },
+  "「{0}」和翻译记录对不上：现在有 {1} 页，记录是 {2} 页。": {"en": "“{0}” does not match the translation record: it now has {1} {1|page|pages}, the record says {2}.", "fr": "« {0} » ne correspond pas à l’enregistrement de la traduction : le fichier a maintenant {1} {1|page|pages}, l’enregistrement en indique {2}."},
+  "「{0}」和翻译记录对不上：第 {1} 页的译文不在记录的位置，或者分不清是哪一页。": {"en": "“{0}” does not match the translation record: the translation of page {1} is not where the record places it, or the page cannot be told apart from another.", "fr": "« {0} » ne correspond pas à l’enregistrement de la traduction : la traduction de la page {1} n’est pas à l’endroit enregistré, ou la page ne se distingue pas d’une autre."},
+  "可能是上次重新生成没写完就中断了，或者用旧版软件重新生成过。": {"en": "The last regeneration may have been interrupted, or a page may have been regenerated with an older version of the app.", "fr": "La dernière régénération a peut-être été interrompue, ou une page a été régénérée avec une ancienne version de l’application."},
+  "文件可能在翻译后手动改过。": {"en": "The file may have been changed by hand after translation.", "fr": "Le fichier a peut-être été modifié à la main après la traduction."},
+  "可以先把任意一页重新生成一次再试。": {"en": "Regenerate any one page, then try again.", "fr": "Régénérez une page quelconque, puis réessayez."},
+  "改过的话请把原来的文件放回原处再试。": {"en": "If so, put the original file back in place and try again.", "fr": "Si c’est le cas, remettez le fichier d’origine à sa place et réessayez."},
+  "仍不行，请重新翻译这个文件。": {"en": "If it still fails, translate this file again.", "fr": "Si le problème persiste, retraduisez ce fichier."},
+  "请重新翻译这个文件。": {"en": "Translate this file again.", "fr": "Retraduisez ce fichier."},
+  "没写回的修改不会带到新任务，可以先用「导出 Excel」存下来。": {"en": "Edits not yet applied do not carry over to the new task; save them first with “Export Excel”.", "fr": "Les modifications non encore appliquées ne sont pas reprises dans la nouvelle tâche ; enregistrez-les d’abord avec « Exporter Excel »."},
+  "为避免写到别的页上，这次没有写回，输出文件没有改动。": {"en": "To avoid writing on another page, nothing was applied and the output file is unchanged.", "fr": "Pour ne pas écrire sur une autre page, rien n’a été appliqué et le fichier de sortie reste inchangé."},
+  "压缩版打不开，或者和高清版对不上，所以没有更新，里面还是旧译文，请用高清版：{0}": {"en": "The compressed copy cannot be opened or does not match the high-resolution version, so it was not updated and still holds the old translation. Use the high-resolution version: {0}", "fr": "La version compressée est illisible ou ne correspond pas à la version haute définition ; elle n’a pas été mise à jour et contient encore l’ancienne traduction. Utilisez la version haute définition : {0}"}
 }

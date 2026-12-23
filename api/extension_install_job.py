@@ -26,7 +26,7 @@ from api.component_install_job import InstallJob
 from api.surfaces import all_surfaces, register_surface, unregister_surface
 from api.surfaces.adapter import AdapterSurface
 from core import adapter_install, adapter_registry
-from core.adapter_install import AdapterInstallError
+from core.adapter_install import AdapterInstallError, RegistryBusyError
 from core.adapter_registry import RegistryError
 from core.adapter_subprocess_host import SubprocessAdapterHost
 from core.format_adapter import AdapterHost, AdapterManifest
@@ -68,11 +68,14 @@ def activate(directory: Path, manifest: AdapterManifest) -> AdapterSurface:
     return surface
 
 
-def deactivate(adapter_id: str) -> None:
+def deactivate(adapter_id: str) -> AdapterSurface | None:
+    """注销装进来的翻译类型；返回它，事情没办成时可以原样放回去。"""
     key = f"ext:{adapter_id}"
     surface = _registered().get(key)
     if isinstance(surface, AdapterSurface) and surface.origin == INSTALLED_ORIGIN:
         unregister_surface(key)
+        return surface
+    return None
 
 
 def register_installed_adapters() -> list[str]:
@@ -82,7 +85,12 @@ def register_installed_adapters() -> list[str]:
     不影响启动。
     """
     added: list[str] = []
-    for item in adapter_install.installed_adapters():
+    try:
+        installed = adapter_install.installed_adapters()
+    except RegistryBusyError as exc:
+        logger.warning(f"[扩展] 这次启动没能加载已装的扩展：{exc}")
+        return added
+    for item in installed:
         if item.manifest is None:
             logger.warning(f"[扩展] 跳过已安装的扩展 {item.id}：{item.problem}")
             continue
@@ -102,9 +110,15 @@ def register_installed_adapters() -> list[str]:
     return added
 
 
-def _reactivate(adapter_id: str) -> None:
-    """更新失败时把仍登记着的那一份重新注册回来（旧目录没删时它还能用）。"""
-    for item in adapter_install.installed_adapters():
+def _reactivate(adapter_id: str, previous: AdapterSurface | None) -> None:
+    """更新失败时把仍登记着的那一份重新注册回来（旧目录没删时它还能用）；登记读不了就放回 ``previous``。"""
+    try:
+        installed = adapter_install.installed_adapters()
+    except RegistryBusyError:
+        if previous is not None:
+            register_surface(previous)
+        return
+    for item in installed:
         if item.id == adapter_id and item.manifest is not None:
             try:
                 activate(item.directory, item.manifest)
@@ -128,17 +142,19 @@ def _show_in_sidebar(key: str) -> None:
         logger.warning(f"[扩展] 无法把 {key} 设为显示在侧栏：{exc}")
 
 
-def _busy_check(active_surfaces: Callable[[], frozenset[str]]) -> Callable[[AdapterManifest], None]:
-    """换上新目录之前：先注销旧的（不再接新任务），再看还有没有任务在用它。"""
+def _busy_check(
+    active_surfaces: Callable[[], frozenset[str]],
+) -> Callable[[AdapterManifest], AdapterSurface | None]:
+    """换上新目录之前：先注销旧的（不再接新任务），再看还有没有任务在用它。返回注销掉的那一份。"""
 
-    def check(manifest: AdapterManifest) -> None:
-        was_registered = manifest.key in _registered()
-        deactivate(manifest.id)
+    def check(manifest: AdapterManifest) -> AdapterSurface | None:
+        previous = deactivate(manifest.id)
         if manifest.key in active_surfaces():
-            if was_registered:
-                _reactivate(manifest.id)
+            if previous is not None:
+                register_surface(previous)
             label = manifest.label.get("zh") or manifest.id
             raise AdapterInstallError(f"「{label}」还有任务在进行或已暂停，请等任务结束后再更新")
+        return previous
 
     return check
 
@@ -157,12 +173,13 @@ def install_and_activate(
     if progress:
         progress("install", 0, 1)
     adapter_id = ""
+    previous: AdapterSurface | None = None
     previously_installed = set(adapter_install.read_registry())
 
     def before_replace(manifest: AdapterManifest) -> None:
-        nonlocal adapter_id
+        nonlocal adapter_id, previous
         adapter_id = manifest.id
-        _busy_check(active_surfaces)(manifest)
+        previous = _busy_check(active_surfaces)(manifest)
 
     try:
         record = adapter_install.install(
@@ -177,14 +194,13 @@ def install_and_activate(
         )
     except BaseException:
         if adapter_id and f"ext:{adapter_id}" not in _registered():
-            _reactivate(adapter_id)
+            _reactivate(adapter_id, previous)
         raise
-    for item in adapter_install.installed_adapters():
-        if item.id == record["id"]:
-            if item.manifest is None:
-                raise AdapterInstallError(item.problem or "扩展已复制，但无法读取")
-            activate(item.directory, item.manifest)
-            break
+    # 用刚写好的登记项，不再读登记文件：已经装好了，不能因为读不了又报成失败。
+    item = adapter_install.installed_adapter(record["id"], record)
+    if item.manifest is None:
+        raise AdapterInstallError(item.problem or "扩展已复制，但无法读取")
+    activate(item.directory, item.manifest)
     if record["id"] not in previously_installed:
         _show_in_sidebar(f"ext:{record['id']}")
     if progress:
@@ -246,14 +262,18 @@ def uninstall_and_deactivate(adapter_id: str, *, active_surfaces: Callable[[], f
     if record is None:
         raise AdapterInstallError("没有找到这个扩展，可能已被卸载")
     key = f"ext:{adapter_id}"
-    was_registered = key in _registered()
-    deactivate(adapter_id)
+    previous = deactivate(adapter_id)
     if key in active_surfaces():
-        if was_registered:
-            _reactivate(adapter_id)
+        if previous is not None:
+            register_surface(previous)
         label = (record.get("label") or {}).get("zh") or adapter_id
         raise AdapterInstallError(f"「{label}」还有任务在进行或已暂停，请等任务结束后再卸载")
-    adapter_install.uninstall(adapter_id)
+    try:
+        adapter_install.uninstall(adapter_id)
+    except AdapterInstallError:
+        if previous is not None:
+            register_surface(previous)
+        raise
     return record
 
 

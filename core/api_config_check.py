@@ -104,7 +104,7 @@ def _primary_connection_key(settings: AppSettings) -> str:
     connections = list(getattr(settings.engine, "connections", None) or [])
     if not connections:
         return ""
-    return str(get_connection_scoped_key(connections[0].id) or "").strip()
+    return str(get_connection_scoped_key(connections[0].id, connections[0].provider) or "").strip()
 
 
 def _provider_label(provider: str) -> str:

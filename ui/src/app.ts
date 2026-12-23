@@ -118,14 +118,13 @@ async function syncAppearanceFromBackend(): Promise<void> {
 async function mountTranslationTypes(): Promise<void> {
   const client = new ApiClient();
   await client.connect();
-  const [items, settings] = await Promise.all([
-    loadSurfaceDescriptors().catch((): SurfaceDescriptor[] => []),
-    client.request<Record<string, unknown>>("/api/settings"),
-  ]);
+  const settingsRequest = client.request<Record<string, unknown>>("/api/settings");
+  settingsRequest.catch(() => undefined); // 读不到设置也要先把扩展的页面注册上
+  const items = await loadSurfaceDescriptors().catch((): SurfaceDescriptor[] => []);
   for (const item of items) {
     if (!item.builtin && isExtSurface(item.key)) registerView(item.key, extensionView(item.key));
   }
-  refreshTranslateSideItems(settings);
+  refreshTranslateSideItems(await settingsRequest);
 }
 
 /**

@@ -40,9 +40,11 @@ from core.model_roles import (
 )
 from settings import (
     api_key_scope,
+    KEY_ORIGIN_IMPORTED,
     carry_settings_baseline,
     connection_key_scope,
     load_settings,
+    refuse_unread_settings,
     save_settings,
 )
 
@@ -68,6 +70,7 @@ def register(app: FastAPI) -> None:
         # 没变（导入侧不受影响）；``api_key_report`` 只给界面看，绝不能混进文件里，
         # 否则收到文件的人还附送一份本机连接清单。
         current_settings = load_settings()
+        refuse_unread_settings(current_settings)
         report_rows: list[dict[str, str]] = []
         document = build_model_config_export_payload(
             current_settings,
@@ -193,6 +196,7 @@ def register(app: FastAPI) -> None:
                 key_updates[scope] = ""
 
         before_settings = load_settings()
+        refuse_unread_settings(before_settings)
         unsealed = _unseal_or_422(payload)
         try:
             imported = parse_model_config_import(unsealed.document)
@@ -208,7 +212,7 @@ def register(app: FastAPI) -> None:
         # ``apply_model_config_import`` returns a rebuilt model; keep the
         # load-time snapshot so the save stays a merge, not an overwrite.
         carry_settings_baseline(before_settings, settings)
-        save_settings(settings, imported_key_updates=key_updates)
+        save_settings(settings, key_updates=key_updates, key_origin=KEY_ORIGIN_IMPORTED)
         return {
             "settings": settings.model_dump(mode="json"),
             "imported_key_count": len(imported.api_keys) + len(imported.scoped_api_keys),
@@ -226,7 +230,9 @@ def register(app: FastAPI) -> None:
         carries no secrets, and splitting it per page is exactly the friction
         the two-bundle design removes.
         """
-        return build_document_config_export_payload(load_settings())
+        settings = load_settings()
+        refuse_unread_settings(settings)
+        return build_document_config_export_payload(settings)
 
     @app.post("/api/document-config/import/preview")
     def preview_document_config_import(payload: dict[str, Any]) -> dict[str, Any]:
@@ -243,6 +249,7 @@ def register(app: FastAPI) -> None:
     @app.post("/api/document-config/import")
     def import_document_config(payload: dict[str, Any]) -> dict[str, Any]:
         before_settings = load_settings()
+        refuse_unread_settings(before_settings)
         try:
             imported = parse_document_config_import(payload)
             settings = apply_document_config_import(before_settings, imported)

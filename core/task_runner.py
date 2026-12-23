@@ -1140,7 +1140,11 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
                         )
                     ))
                     translated.update(
-                        translate_names(engine, batch, target_lang, source_lang, kind=kind)
+                        review_replay.recall(
+                            "names",
+                            [kind, batch, target_lang],
+                            lambda batch=batch: translate_names(engine, batch, target_lang, source_lang, kind=kind),
+                        )
                     )
                 return translated
 
