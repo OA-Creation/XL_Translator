@@ -20,6 +20,7 @@ from uuid import uuid4
 from typing import NamedTuple, TYPE_CHECKING
 
 from core import call_ledger
+from core.formats.pdf.pdf_layers import copy_page
 from core.formats.pdf.pdf_models import INTERRUPTED, PAGES_BEHIND
 from core.formats.pdf.pdf_scan_numbers import number_page, verify_readings
 from core.formats.pdf.pdf_vector.common import fitz
@@ -152,7 +153,7 @@ def _copy_page(source: Path, index: int, count: int, target: Path) -> None:
     with fitz.open(source) as document, fitz.open() as single:
         if len(document) != count:
             raise ValueError(f"输出文件现在有 {len(document)} 页，原来是 {count} 页")
-        single.insert_pdf(document, from_page=index, to_page=index)
+        copy_page(document, index, single)
         single.save(target)
 
 

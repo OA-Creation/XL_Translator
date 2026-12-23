@@ -26,6 +26,7 @@ from loguru import logger
 
 from core.key_info_check import REVIEW_PROBLEM
 from core.drawing import FitSettings, default_fit_settings
+from core.formats.pdf.pdf_layers import copy_page
 from core.formats.pdf.pdf_parse_cache import get_or_build_pdf_page_extract
 from core.formats.pdf.ppocr_component_install import PACK_FOR_LANG
 from core.text_language import NON_LATIN_LANGS
@@ -346,7 +347,7 @@ def prepare_page_write(
     page_pdf = work_dir / "page.pdf"
     with fitz.open(source_pdf) as src:
         one = fitz.open()
-        one.insert_pdf(src, from_page=page_index, to_page=page_index)
+        copy_page(src, page_index, one)
         if scan_page:
             _drop_text_layer(one[0])
         one.save(page_pdf)

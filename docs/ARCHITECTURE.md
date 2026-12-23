@@ -74,6 +74,7 @@
 | `core/formats/pdf/pdf_vector/user_unit.py` | 页面单位放大（/UserUnit）的页：原位替换和「更新译文」处理前拿掉、写完放回，读和写用同一套坐标 |
 | `core/formats/pdf/pdf_scan_scene.py` | 扫描件开始时写不出整份文档说明：读出前几页的字后写一份，整份共用（翻译和图像模型） |
 | `core/formats/pdf/pdf_reflow_core.py` | PDF 段落重排（BabelDOC）的页接统一核心：先取段、按文件走核心、再拿定稿排版；调用在 `core/formats/pdf/pdf_babeldoc_pages.py` |
+| `core/formats/pdf/pdf_layers.py` | PDF 默认关着的图层：在图层对象上记下开关，逐页拷贝、装配后补回目录；有这种图层的文字页走原位替换 |
 | `core/formats/pdf/pdf_leftover_words.py` | PDF 逐页检查（`core/formats/pdf/pdf_babeldoc_check.py`）用：译成中日韩文时译文同一行里夹着没翻的原文虚词 |
 | `core/formats/pdf/pdf_image_metric_check.py` | PDF 图像重绘同行指标值核对（默认关，开关 `pdf_image_metric_line_check`）：按行配对核对带比较符/公差符或指标/结果列内的数值与符号，接入 `core/formats/pdf/pdf_image_ocr_patch.py` |
 | `core/formats/pdf/pdf_word_*.py` | PDF「转成 Word 再翻译」的路由、分段与排版后处理（公式、分栏、网格、底色、上下标、字号收缩、折行修正等），仅 PDF 执行器内部使用 |
