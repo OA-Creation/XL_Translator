@@ -4,7 +4,7 @@
 
 - ``ledger.json``：给界面看的那份——每个文件、每段原文和模型译文、复核原因、出现几次、能不能写回；
 - ``replay.pickle``：写回时重走写文件流程要用的东西（任务设置、核心定稿的状态、核心以外的模型回答）；
-- ``edits.json``：用户改过的译文，改一条存一次，关掉软件也不丢；
+- ``edits.json``：用户改过的译文，改一条存一次，关掉软件也不丢；内容损坏时先留一份 ``edits.json.broken-…`` 再重建；
 - ``asks.json``：「按要求重译」在等的、回来还没确定的结果；
 - ``delivered-outputs.json``：写出过的成品的大小、修改时间和内容摘要，替换前用来认出用户改过的文件；
 - ``previous/``：每次写回前的上一版输出文件（只留最近一版），写错了能退回。
@@ -29,6 +29,8 @@ from typing import Any, TypeVar
 
 from loguru import logger
 
+from core.busy_files import keep_broken
+
 SCHEMA_VERSION = 1
 LEDGER_NAME = "ledger.json"
 REPLAY_NAME = "replay.pickle"
@@ -42,8 +44,13 @@ KEEP_SOURCE = "\u0000keep-source"
 CONFIRMED = "\u0000confirmed"
 
 _BUSY_ATTEMPTS = 8
+_IMPORTS_KEPT = 5
 _T = TypeVar("_T")
 _TASK_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,80}$")
+
+
+#: 修改记录坏了，又没能先留一份：这时不能当成空的。
+EDITS_BROKEN = "修改记录已损坏，也没能先留一份备份，所以没有改动它。请检查磁盘空间和文件夹权限后再试。"
 
 
 class RecordBusyError(OSError):
@@ -177,13 +184,22 @@ def save_replay(task_id: str, replay: Mapping[str, Any]) -> None:
 
 
 def load_edits(task_id: str) -> dict[str, dict[str, str]]:
-    """``{文件键: {原文键: 改后的译文}}``。"""
+    """``{文件键: {原文键: 改后的译文}}``。内容损坏时先留一份再当成空的：接着存就会盖掉它。"""
     try:
-        value = read_json(task_dir(task_id) / EDITS_NAME, raise_busy=True)
-    except ValueError:
+        path = task_dir(task_id) / EDITS_NAME
+        raw = _read_bytes(path)
+    except (FileNotFoundError, ValueError):
         return {}
-    files = (value or {}).get("files")
-    if not isinstance(files, dict):
+    try:
+        files = json.loads(raw.decode("utf-8"))["files"]
+        if not isinstance(files, dict):
+            raise ValueError("files 不是对象")
+    except (ValueError, KeyError, TypeError) as exc:
+        logger.warning(f"[复核译文] 读不出 {path.name}：{exc!r}")
+        try:
+            keep_broken(path, raw)
+        except OSError as failed:
+            raise RecordBusyError(EDITS_BROKEN) from failed
         return {}
     return {
         str(key): {str(source): str(target) for source, target in edits.items()}
@@ -204,6 +220,24 @@ def load_edit_order(task_id: str) -> list[tuple[str, str]]:
     return [(str(item[0]), str(item[1])) for item in order if isinstance(item, list) and len(item) == 2]
 
 
+def load_imported(task_id: str) -> dict[str, dict[str, str]]:
+    """导入过的表格里用户改过的格子：``{那次导出的编号: {格子: 改成的值}}``（``workbook_changes.py``）。"""
+    value = read_json(task_dir(task_id) / EDITS_NAME, raise_busy=True)
+    imported = (value or {}).get("imported")
+    if not isinstance(imported, dict):
+        return {}
+    return {str(key): {str(k): str(v) for k, v in cells.items()} for key, cells in imported.items() if isinstance(cells, dict)}
+
+
+def save_imported(task_id: str, export_id: str, cells: Mapping[str, str]) -> None:
+    """记在 ``edits.json`` 里，待写回的修改清空后仍留着；只留最近几次导出的。"""
+    imported = load_imported(task_id)
+    imported[export_id] = {**imported.pop(export_id, {}), **cells}
+    path = task_dir(task_id) / EDITS_NAME
+    value = read_json(path, raise_busy=True) or {"schema_version": SCHEMA_VERSION, "files": {}}
+    write_json(path, {**value, "imported": dict(list(imported.items())[-_IMPORTS_KEPT:])})
+
+
 def save_edits(
     task_id: str, edits: Mapping[str, Mapping[str, str]], *, latest: tuple[str, str] | None = None
 ) -> None:
@@ -215,6 +249,8 @@ def save_edits(
     if latest is not None:
         order = [item for item in load_edit_order(task_id) if item != latest] + [latest]
         payload["order"] = [[file, key] for file, key in order if key in (edits.get(file) or {})]
+    if imported := load_imported(task_id):
+        payload["imported"] = imported
     write_json(task_dir(task_id) / EDITS_NAME, payload)
 
 

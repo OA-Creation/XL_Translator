@@ -160,6 +160,38 @@ class SettleTests(ask_base.ReviewAskEndToEndTests):
         self.assertEqual(_names(), ["我的规则"])
         self.assertIsNone(tm_manager.find_entry("栏杆", "zh-fr"))
 
+    def test_a_failed_save_keeps_the_earlier_undo_and_leaves_no_second_copy(self) -> None:
+        task_id = self._task()
+        self._page(task_id)
+        asks = self.client.app.state.review_edit.asks
+        earlier = tm_manager.insert_manual_entry_detailed("上一条", "avant", "zh-fr")
+        assert earlier.changed
+        entry = tm_manager.find_entry("上一条", "zh-fr")
+        asks._saved[task_id] = [{"type": "tm_new", "id": entry["id"]}]
+        file_key, row = self._row(self._page(task_id), ask_base.SOURCE)
+        body = {"file": file_key, "key": row["key"], "request": "栏杆都译成 guardrail，CIVISAFE 别翻"}
+        self.client.post(f"/api/tasks/{task_id}/review-edit/ask", json=body)
+        row = self._wait(task_id, ask_base.SOURCE, lambda item: (item.get("ask") or {}).get("state") == "ready")
+        picks = [{"id": item["id"], "scope": "项目"} for item in row["ask"]["suggestions"]]
+        held = review_store.load_asks(task_id)
+        locked = ExitStack()
+
+        def save_asks(*_args):  # 规则已经存好，删这条时失败，自动撤回时规则又正好被占用
+            locked.enter_context(busy(store.FILE_NAME))
+            raise PermissionError(13, "Permission denied")
+
+        with locked, patch.object(review_store, "save_asks", save_asks), self.assertRaises(store.RulesBusyError):
+            asks.settle(task_id, file_key, row["key"], accept=True, picks=picks)
+        self.assertEqual(asks.undo_saved(task_id), {"undone": 1})
+        self.assertIsNone(tm_manager.find_entry("上一条", "zh-fr"))
+        asks.settle(task_id, file_key, row["key"], accept=True, picks=picks)
+        self.assertEqual(sum(len(pack.rules) for pack in store.load().packs), 1)
+        # 没撤完就关了软件：重开后不记得要先撤，重试也不能多出一条。
+        review_store.save_asks(task_id, held)
+        asks._saved.clear()
+        self.assertEqual(asks.settle(task_id, file_key, row["key"], accept=True, picks=picks)["saved"]["rules"], 1)
+        self.assertEqual(sum(len(pack.rules) for pack in store.load().packs), 1)
+
     def _assert_nothing_saved(self, task_id: str) -> None:
         self.assertEqual(len(review_store.load_asks(task_id)), 1)
         self.assertEqual(_names(), ["我的规则"])
