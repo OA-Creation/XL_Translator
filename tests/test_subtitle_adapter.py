@@ -521,16 +521,78 @@ def test_numbers_and_labels_before_a_timing_line_are_not_text(tmp_path: Path, be
     assert text == body.replace("甲", "T1").replace("乙", "T2")
 
 
-@pytest.mark.parametrize("timing", ["00:00:05 --> 00:00:09", "00:00:05:000 --> 00:00:09:000", "00:00:5,000 -> 00:00:9,000"])
-def test_a_timing_line_that_cannot_be_read_is_not_text(tmp_path: Path, timing: str) -> None:
+BAD_TIMINGS = [
+    # parts missing or separated differently
+    "00:00:05 --> 00:00:09",
+    "00:05 --> 00:09",
+    "5.000 --> 9.000",
+    "00:00:05:000 --> 00:00:09:000",
+    "00.00.05,000 --> 00.00.09,000",
+    "00;00;05,000 --> 00;00;09,000",
+    "00-00-05,000 --> 00-00-09,000",
+    "00: 00: 05, 000 --> 00: 00: 09, 000",
+    "00 00 05 000 --> 00 00 09 000",
+    "00h00m05s --> 00h00m09s",
+    "00：00：05,000 --> 00：00：09,000",
+    "００：００：０５，０００ －－＞ ００：００：０９，０００",
+    "00∶00∶05。000 --> 00∶00∶09。000",
+    # other arrows, or none
+    "00:00:5,000 -> 00:00:9,000",
+    "00:00:05,000 → 00:00:09,000",
+    "00:00:05,000 —> 00:00:09,000",
+    "00:00:05,000 –> 00:00:09,000",
+    "00:00:05,000 -- > 00:00:09,000",
+    "00:00:05,000 ==> 00:00:09,000",
+    "00:00:05,000 --&gt; 00:00:09,000",
+    "00:00:05,000 - 00:00:09,000",
+    "00:00:05,000-00:00:09,000",
+    "00:00:05,000 ~ 00:00:09,000",
+    "00:00:05,000 至 00:00:09,000",
+    "00:00:05,000 to 00:00:09,000",
+    "00:00:05,000 00:00:09,000",
+    "00:00:05,000,00:00:09,000",
+    # something in front, letters for digits, one time missing, two lines
+    "-00:00:01,000 --> 00:00:09,000",
+    "[00:00:05,000] --> [00:00:09,000]",
+    "时间 00:00:05,000 --> 00:00:09,000",
+    "OO:OO:O5,OOO --> OO:OO:O9,OOO",
+    "00:00:05,000 -->",
+    "--> 00:00:09,000",
+    "-->",
+    "00:00:05,000",
+    "00:00:05,000\n00:00:09,000",
+]
+
+
+@pytest.mark.parametrize("before", ["\n2\n", "\n7\n", "\n2\n\n", "\n2.\n", "2\n", "\n"])
+@pytest.mark.parametrize("timing", BAD_TIMINGS)
+def test_a_timing_line_that_cannot_be_read_is_not_text(tmp_path: Path, timing: str, before: str) -> None:
     body = (
-        f"1\n00:00:01,000 --> 00:00:04,000\n甲。\n\n2\n{timing}\n乙。\n\n"
+        f"1\n00:00:01,000 --> 00:00:04,000\n甲。\n\n甲二。\n{before}{timing}\n乙。\n\n乙二。\n\n"
         "3\n00:00:10,000 --> 00:00:12,000\n丙。\n"
     )
     source = _file(tmp_path, "a.srt", body)
-    assert [unit.text for unit in _units(source)] == ["甲。", "丙。"]
+    assert [unit.text for unit in _units(source)] == ["甲。", "甲二。", "丙。"]
     text, _review = _write(source, _keep_marks)
-    assert text == body.replace("甲。", "T c1").replace("丙。", "T c2")
+    assert text == body.replace("甲。", "T c1.1").replace("甲二。", "T c1.2").replace("丙。", "T c2")
+
+
+@pytest.mark.parametrize("first", ["1\n", ""], ids=["numbered", "no-number"])
+@pytest.mark.parametrize(
+    "block", ["2\n乙。", "7\n乙。", "1\n乙。", "7\n5s - 9s\n乙。", "7\nscene-b\n00:00:05,000 --> 00:00:09,000\n丁。"]
+)
+def test_a_number_where_a_subtitle_starts_is_not_text(tmp_path: Path, block: str, first: str) -> None:
+    body = first + "00:00:01,000 --> 00:00:04,000\n甲。\n\n" + block + "\n\n3\n00:00:10,000 --> 00:00:12,000\n丙。\n"
+    source = _file(tmp_path, "a.srt", body)
+    assert [unit.text for unit in _units(source) if unit.text != "丁。"] == ["甲。", "丙。"]
+    text, _review = _write(source, lambda unit: unit.text.replace("。", "."))
+    assert text == body.replace("甲。", "甲.").replace("丙。", "丙.").replace("丁。", "丁.")
+
+
+@pytest.mark.parametrize("line", ["会议 8:30 开始。", "8:00-12:00 开放。", "宽 3.5 米，高 4.2 米。", "2026.12.23 完成。", "<i>共 5 人</i>"])
+def test_text_with_numbers_after_an_empty_line_is_still_translated(tmp_path: Path, line: str) -> None:
+    body = f"1\n00:00:01,000 --> 00:00:04,000\n甲。\n\n{line}\n\n2\n00:00:10,000 --> 00:00:12,000\n丙。\n"
+    assert len(_units(_file(tmp_path, "a.srt", body))) == 3
 
 
 def test_a_number_right_after_the_text_and_a_blank_line_before_the_timing(tmp_path: Path) -> None:

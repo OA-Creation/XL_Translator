@@ -62,8 +62,13 @@ _CJK_TARGETS = ("zh", "ja", "ko")
 _NEWLINE = re.compile(r"\r\n|\r|\n")
 _TIME = r"(?:\d+:)?\d{1,2}:\d{2}[,.]\d{1,3}"
 _TIMING = re.compile(rf"^\s*({_TIME})\s*-->\s*({_TIME})")
-#: Also a timing line written wrongly (no milliseconds, other separators): never text.
-_TIMING_LIKE = re.compile(r"^\s*\d+\s*:.*->")
+#: Pieces of a timing line written wrongly, looked for after NFKC (full-width signs become plain ones):
+#: ``00:05``, ``00.00.05,000``, ``00h00m05s`` and an arrow (``->``, ``-- >``, ``=>``, ``→`` …).
+_TIME_LIKE = re.compile(
+    r"\d+(?:\s*[:.,;'’`·。、∶/_-]\s*\d+){2,3}|\d+\s*[:;∶]\s*\d+|\d+(?:[hms时時分秒]\s*\d+)+", re.IGNORECASE
+)
+_ARROW_LIKE = re.compile(r"[-‐-―−─=~]\s*(?:>|&gt;)|[←-⇿➔-➾⟰-⟿⤀-⥿]")
+_NUMBER_LINE = re.compile(r"^\W*\d+\W*$")
 _ASS_SECTION = re.compile(r"^\s*\[([^\]]+)\]\s*$")
 _ASS_BREAK = re.compile(r"\\[Nn]")
 _ASS_DRAWING = re.compile(r"\{[^{}]*\\p[1-9][^{}]*\}")
@@ -222,17 +227,44 @@ def _kind(path: str | Path) -> str:
     return {".ass": "ass", ".ssa": "ass", ".vtt": "vtt"}.get(suffix, "srt")
 
 
+def _may_be_timing(body: str, *, numbered: bool) -> bool:
+    """Whether a line may be a timing line, however it is written.  ``numbered``: a number stands before it.
+
+    In doubt the answer is yes: what follows is then left as it is instead of being translated as text.
+    """
+    text = unicodedata.normalize("NFKC", body)
+    digits = len(re.findall(r"\d+", text))
+    times = len(_TIME_LIKE.findall(text))
+    bare = numbered or not _has_letters(text)
+    if _ARROW_LIKE.search(text):
+        return bare or digits > 0
+    return times >= 2 or (bare and (times == 1 or digits >= 4))
+
+
+def _starts_next_cue(lines: list[_Line], index: int) -> bool:
+    """Whether ``lines[index]`` is the number or the timing line of another subtitle, or may be."""
+    body = lines[index].body
+    if _may_be_timing(body, numbered=False):
+        return True
+    if not _NUMBER_LINE.match(body):
+        return False
+    if index + 1 < len(lines) and lines[index + 1].body.strip() and not lines[index - 1].body.strip():
+        return True  # it stands where a number does, whatever became of its timing line
+    following = next((line.body for line in lines[index + 1 :] if line.body.strip()), "")
+    return _may_be_timing(following, numbered=True)
+
+
 def _text_after_blank(lines: list[_Line], last: int) -> int:
     """Where the text of an .srt subtitle ends when it goes on after the blank line ``last``.
 
-    It goes on up to the next timing line, even one that cannot be read, less that subtitle's
-    number (or other label) and blank lines.  A number standing alone has nothing to translate
-    and is left out as well.
+    It goes on up to the next subtitle, even one whose timing line cannot be read, less that
+    subtitle's number (or other label) and blank lines.  A number standing alone has nothing to
+    translate and is left out as well.
     """
     end = last
-    while end < len(lines) and not _TIMING_LIKE.match(lines[end].body):
+    while end < len(lines) and not _starts_next_cue(lines, end):
         end += 1
-    if end < len(lines):
+    if end < len(lines) and not _NUMBER_LINE.match(lines[end].body):
         label = end - 1
         while label > last and not lines[label].body.strip():
             label -= 1
