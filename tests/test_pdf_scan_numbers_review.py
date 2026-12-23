@@ -92,3 +92,54 @@ def test_failed_review_commit_does_not_block_next_page(completed):
     assert not task.runner.page_rerun_state()["error"]
     assert len(images.calls) == 4
     check_review(task, record, red=False)
+
+
+def rerun(completed, *, tracked):
+    """One new image of page 2, through the number card or the plain button."""
+    api, task, images, _ = completed
+    if tracked:
+        generate(completed)
+        return
+    images.finish.set()
+    assert api.post(URL + "/rerun", json=PAGE).status_code == 200
+    wait(task)
+
+
+def clean(runner, record):
+    """Nothing the next image could be told off for."""
+    runner._page_text_contexts.pop((str(record.source_path), 2), None)
+
+
+def no_review(task, record):
+    assert not task.runner.get_record_page_reviews(record.source_path) and not record.page_reviews
+    with require_fitz().open(record.translated_pdf_path) as doc:
+        assert len(doc) == 2
+
+
+@pytest.mark.parametrize("tracked", [False, True])
+def test_the_old_comparison_page_leaves_and_returns_with_its_image(completed, tracked):
+    api, task, images, record = completed
+    original_review(task, record)
+    clean(task.runner, record)
+    rerun(completed, tracked=tracked)
+    assert len(images.calls) == 3
+    no_review(task, record)
+    assert api.post(URL + "/restore-previous", json=PAGE).status_code == 200
+    check_review(task, record, red=False)
+    with patch.object(task.runner, "_finalize_file_record", side_effect=OSError("disk full")):
+        with pytest.raises(ValueError):
+            api.post(URL + "/restore-previous", json=PAGE)
+    check_review(task, record, red=False)
+    assert api.post(URL + "/restore-previous", json=PAGE).status_code == 200
+    no_review(task, record)
+
+
+@pytest.mark.parametrize("tracked", [False, True])
+def test_a_failed_rerun_keeps_the_old_comparison_page(completed, tracked):
+    _, task, images, record = completed
+    original_review(task, record)
+    clean(task.runner, record)
+    with patch.object(task.runner, "_finalize_file_record", side_effect=OSError("disk full")):
+        rerun(completed, tracked=tracked)
+    assert len(images.calls) == 3 and task.runner.page_rerun_state()["error"]
+    check_review(task, record, red=False)
