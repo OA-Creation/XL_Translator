@@ -1376,8 +1376,12 @@ def _looks_like_metadata(entity_type: str, text: str, codes: Sequence[int]) -> b
     stripped = text.lstrip()
     if stripped.startswith("(setq"):
         return True
-    # 「((3)+(4))合计」这样带汉字的是图上的字，不是程序代码。
-    return stripped.startswith("((") and not _NON_LATIN_SCRIPT_RE.search(stripped)
+    # 「((3)+(4))合计」这样带汉字的（存成了西文乱码的也算）是图上的字，不是程序代码。
+    return (
+        stripped.startswith("((")
+        and not _NON_LATIN_SCRIPT_RE.search(stripped)
+        and _legacy_chinese(stripped) is None
+    )
 
 
 # 用户写锁定名单时常用的分隔符。图块名、图层名本身不能含这些字符（AutoCAD 的命名规则
@@ -2675,9 +2679,14 @@ def _float_value(value: str | None) -> float:
         return 0.0
 
 
-def _newly_hidden(source: Sequence[str], output: Sequence[str]) -> int:
-    """译图里比原图多出来几段「不当成文字单位」的（译文以 ``((`` 开头等）：字在图上，没有少。"""
-    return sum((Counter(output) - Counter(source)).values())
+def _written_hidden(source: Sequence[str], written: Sequence[str]) -> list[str]:
+    """这次写进图里的「不当成文字单位」的字（译文以 ``((`` 开头等），原图自带的不算，空的不算。"""
+    return [text for text in (Counter(written) - Counter(source)).elements() if text]
+
+
+def _hidden_still_there(ours: Sequence[str], source: Sequence[str], output: Sequence[str]) -> int:
+    """``ours`` 里读回来还在图上的段数：核对条数时要补上，不算少了。"""
+    return min(len(ours), max(0, sum(map(bool, output)) - sum(map(bool, source))))
 
 
 def _read_output_units(
@@ -3899,15 +3908,19 @@ class CadTranslationPipeline:
                 shutil.copy2(translated_dxf, persisted_work_dxf)
             staged_output = temp_root / f"{source.stem}_staged{output.suffix.lower()}"
             # 写进去的每段文字（和读回时同一个取法）：写完读回来逐段核对，少了字的列进报告。
+            written_report = CadLockReport()
             written_texts = [
                 unit.plain_text
                 for unit in extract_cad_text_units(
                     records,
+                    lock_report=written_report,
                     include_block_text=options.include_block_text,
                     locked_blocks=options.locked_blocks,
                     locked_layers=options.locked_layers,
                 )
             ] if options.verify_roundtrip else []
+            hidden_written = _written_hidden(lock_report.hidden_texts, written_report.hidden_texts)
+            written_texts += hidden_written
             if is_dwg:
                 if self.converter is None:
                     raise CadPipelineError("翻译 DWG 需要先连接图纸转换工具。")
@@ -3933,7 +3946,10 @@ class CadTranslationPipeline:
                 records.clear()
                 output_report = CadLockReport()
                 output_records, output_units = _read_output_units(verification_dxf, options, output_report)
-                content_lost = lost_texts(written_texts, [unit.plain_text for unit in output_units])
+                content_lost = lost_texts(
+                    written_texts,
+                    [unit.plain_text for unit in output_units] + (output_report.hidden_texts if hidden_written else []),
+                )
                 if content_lost and is_dwg and output_version is not None:
                     # 转换工具从 DXF 往 2018 以前的格式（2007、2010、2013 都试过）存分栏的多行文字时，
                     # 会截掉一大段；2018 格式一字不少。存老格式丢了字，就改存 2018 再核对一遍。
@@ -3954,7 +3970,10 @@ class CadTranslationPipeline:
                     self._read_back_dwg(staged_output, verification_dxf)
                     output_report = CadLockReport()
                     output_records, output_units = _read_output_units(verification_dxf, options, output_report)
-                    content_lost = lost_texts(written_texts, [unit.plain_text for unit in output_units])
+                    content_lost = lost_texts(
+                    written_texts,
+                    [unit.plain_text for unit in output_units] + (output_report.hidden_texts if hidden_written else []),
+                )
                 stats.content_lost = len(content_lost)
                 if content_lost:
                     self._emit(
@@ -3966,7 +3985,7 @@ class CadTranslationPipeline:
                     len(units) - v3_replaced_source_units + stats.bilingual_added
                     + stats.layout_wrapped + stats.column_pieces_added - stats.merged_removed
                 )
-                hidden = _newly_hidden(lock_report.hidden_texts, output_report.hidden_texts)
+                hidden = _hidden_still_there(hidden_written, lock_report.hidden_texts, output_report.hidden_texts)
                 if layered:
                     # 分图层：三版里不一样的文字各一份，加的条数随排版走；核对「一处也没少」即可。
                     if options.check_entity_counts and len(output_units) + hidden < len(units) - v3_replaced_source_units:

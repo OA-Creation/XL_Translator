@@ -73,3 +73,43 @@ def test_chinese_text_starting_with_two_parentheses_is_translated(tmp_path):
 
 def test_program_code_is_not_a_text_unit():
     assert extract_cad_text_units(_parse_dxf(drawing(*text_entity('((0 . "LINE"))'), *text_entity("(setq 甲 1)", "41")))) == []
+
+
+@pytest.mark.parametrize("mode", ["translation", "source_first"])
+def test_garbled_chinese_starting_with_two_parentheses(tmp_path, mode):
+    # 老编码中文存成了西文乱码：写回时会改写成中文，前后都要当成文字。
+    garbled = "((3)+(4))合计说明".encode("gbk").decode("latin-1")
+    _result, _records, sent = run_translation(
+        tmp_path, drawing(*text_entity(garbled), *text_entity("设备基坑", "41")),
+        {"((3)+(4))合计说明": "((3)+(4)) total", "设备基坑": "((a) pit"}, display_mode=mode,
+    )
+    assert sent == ["((3)+(4))合计说明", "设备基坑"]
+
+
+def _change_on_save(monkeypatch, old, new):
+    """存盘时把一段字换掉，当成转换工具丢了字。"""
+    real = cad_translation._write_dxf_records
+
+    def write(path, records, encoding="utf-8"):
+        real(path, [cad_translation._record_copy(r, value=new) if r.value == old else r for r in records], encoding)
+
+    monkeypatch.setattr(cad_translation, "_write_dxf_records", write)
+
+
+def test_truncated_translation_is_reported(tmp_path, monkeypatch):
+    long = "((a) + (b)) total of the equipment rooms on every floor"
+    _change_on_save(monkeypatch, long, "((a) + (b)) total")
+    result, _records, _sent = run_translation(tmp_path, drawing(*text_entity("设备基坑")), {"设备基坑": long})
+    assert [item["source"] for item in result.content_lost] == [long]
+
+
+@pytest.mark.parametrize(("old", "new"), [("Meeting room", "{}"), ("((code) 1)", "((code) 2)")])
+def test_emptied_text_or_changed_code_does_not_hide_a_loss(tmp_path, monkeypatch, old, new):
+    _change_on_save(monkeypatch, old, new)
+    content = drawing(*text_entity("((code) 1)", "42"), *text_entity("会议室", "41"))
+    if old == "Meeting room":
+        with pytest.raises(cad_translation.CadPipelineError, match="文字数量与原图不一致"):
+            run_translation(tmp_path, content)
+    else:
+        assert cad_translation._hidden_still_there([], ["((code) 1)"], ["((code) 2)"]) == 0
+        run_translation(tmp_path, content)
