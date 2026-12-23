@@ -96,6 +96,7 @@ gh api -X POST $R -f ref=main -f inputs[command]=e0 -f inputs[label]=batch-<n>-o
 
 - PDF 段落重排（BabelDOC）相关开关，Linux e0 量不到，另加：
   - `command=pdf-routes`，`label=batch-<n>-reflow-off/on`，`switches` 同上（Linux 装段落重排组件，公开样本 49 页，看各路线页数）；
+    2026-12-23 起它和 PDF 样本（`docs` 带 `pdf`）的中文字体从文泉驿正黑换成 Noto Sans CJK，**之后的结果不能和以前的直接比**，off / on 都要用换字体后的重跑；
   - `command=readme`，`docs=paper.pdf`，`switches=TRANSLATOR_SWITCH_<开关大写>=0/1`（Linux，论文样本，看成品 PDF 和结果分支 readme 目录里的任务报告）。
     2026-12-22 前它跑在云端 Mac 上。两边都没有 Word，转 Word 这条路都不走；原位替换的中文字体不同（Mac 用系统字体，Linux 用 Noto Sans CJK），
     字宽、缩字和换行会有差别。所以 off / on 都要在 Linux 上重跑，不和以前 Mac 上的结果比。
