@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import json
-import re
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -94,30 +93,6 @@ def test_edits_are_saved_and_rewritten_without_calling_the_model(tmp_path, monke
     # 写回之后，新的译文就是对照表里的「原译文」，修改记录清空。
     assert file["edited"] == 0
     assert {row["source"]: row["translation"] for row in file["rows"]}["天花图"] == "Plan du faux plafond"
-
-
-def test_rewriting_a_task_from_before_braces_were_literal_keeps_its_translations(tmp_path, monkeypatch):
-    """旧版本的记录里，单行文字的「{}」「\\P」已被当格式代码去掉：重新写回照样要对得上。"""
-    drawing = _drawing(*_text("20", "设备{A}基坑"), *_text("21", "见D:\\Pump目录", y=10), *_text("22", "天花图", y=20))
-    replies = {"设备": "Fosse A", "见D": "Voir D", "天花图": "Plan de plafond"}
-    batch = _run_task(tmp_path, monkeypatch, drawing=drawing, translator=lambda texts, glossary, **_: {
-        text: next(v for k, v in replies.items() if text.startswith(k)) + "".join(re.findall("⟦\\d+⟧", text)) for text in texts})
-    [file] = load_review(batch)["files"]
-    manifest = json.loads(Path(file["key"]).read_text(encoding="utf-8"))
-    old = {"设备": "设备A基坑", "见D": "见D:\nump目录", "天花图": "天花图"}
-    for unit in manifest["units"]:
-        head = next(k for k in old if unit["source"].startswith(k))
-        unit.update(source=old[head], translation=replies[head], status="review" if head == "见D" else "translated", reason="x")
-    Path(file["key"]).write_text(json.dumps(manifest, ensure_ascii=False), encoding="utf-8")
-
-    save_edits(batch, file["key"], {"设备A基坑": "Fosse {B}"})
-    [result] = rewrite_files(batch, [file["key"]], converter=None)
-    assert result["ok"] and result["applied"] == ["设备A基坑"] and not result["untranslated"], result
-    assert _texts(tmp_path / "results" / file["output_name"]) == ["Fosse {B}", "Voir D", "Plan de plafond"]
-    clear_applied_edits(batch, [result])
-    [file] = load_review(batch)["files"]
-    assert file["edited"] == 0
-    assert [row["status"] for row in file["rows"]] == ["translated", "review", "translated"]
 
 
 def test_clearing_an_edit_restores_the_first_translation(tmp_path, monkeypatch):

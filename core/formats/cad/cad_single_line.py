@@ -3,10 +3,32 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Container, Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import replace
 from typing import Any
 
 _LITERAL_PART_RE = re.compile(r"\\U\+[0-9A-Fa-f]{4}|\\M\+[1-5][0-9A-Fa-f]{4}|[\\{}]")
+# 旧版本把单行文字里的「\\P」「{}」当格式代码去掉。它翻过的图重新写回时还按旧办法取字和写回，对照表才对得上。
+_LITERAL: ContextVar[bool] = ContextVar("cad_single_line_literal", default=True)
+# 单行文字「设备{A}」转义后和多行文字「设备\\{A\\}」一模一样：接上这个字（不会出现在图里），写回时两种才分得开。
+_SINGLE_LINE_MARK = "\ufdd0"
+
+
+@contextmanager
+def single_line_literal(on: bool) -> Iterator[None]:
+    """这一段按不按字面处理单行文字；``False`` 是旧版本的办法。"""
+    token = _LITERAL.set(on)
+    try:
+        yield
+    finally:
+        _LITERAL.reset(token)
+
+
+def is_literal(entity_type: str = "TEXT") -> bool:
+    """这种实体的字照字面显示，没有格式代码。"""
+    return entity_type == "TEXT" and _LITERAL.get()
 
 
 def escape_single_line(value: str) -> str:
@@ -16,7 +38,7 @@ def escape_single_line(value: str) -> str:
     按多行文字的规矩走时，「D:\\Pump」不会变成换行，「{A}」不会丢括号；写回单行文字时用
     :func:`unescape_single_line` 还原。字段和 ``\\U+XXXX`` 单行文字也认，原样留着。
     """
-    if "\\" not in value and "{" not in value and "}" not in value:
+    if not _LITERAL.get() or ("\\" not in value and "{" not in value and "}" not in value):
         return value
     out: list[str] = []
     pos = 0
@@ -44,7 +66,16 @@ def unescape_single_line(text: str, source: str) -> str:
             end = pos + 1
         out.append(text[pos:end])
         pos = end
-    return "".join(out)
+    return without_mark("".join(out))
+
+
+def without_mark(text: str) -> str:
+    return text.replace(_SINGLE_LINE_MARK, "")
+
+
+def report_source(entity: Any) -> str:
+    """排版报告里的原文：单行文字里有转义的做上记号，免得认成一样写法的多行文字。"""
+    return entity.text + _SINGLE_LINE_MARK if is_literal(entity.entity_type) and "\\" in entity.text else entity.text
 
 
 def literal(text: str) -> str:
@@ -52,12 +83,17 @@ def literal(text: str) -> str:
     return unescape_single_line(text, "\\")
 
 
-def for_writing(unit: Any) -> Any:
-    """送翻、记录里用图上看到的写法；排版写回这一段按多行文字的规矩走，单行文字的键换成转义过的。"""
-    if unit.entity_type != "TEXT" or escape_single_line(unit.plain_text) == unit.plain_text:
+def writing_key(text: str, taken: Container[str]) -> str:
+    """单行文字写回时的键：转义过的写法；``taken``（多行文字、块属性自己的写法）里已有的，做上记号分开。"""
+    key = escape_single_line(text)
+    return key + _SINGLE_LINE_MARK if key != text and key in taken else key
+
+
+def for_writing(unit: Any, taken: Container[str]) -> Any:
+    """送翻、记录里用图上看到的写法；排版写回这一段按多行文字的规矩走，单行文字的键换成 :func:`writing_key`。"""
+    if unit.entity_type != "TEXT" or (key := writing_key(unit.plain_text, taken)) == unit.plain_text:
         return unit
-    runs = tuple(replace(run, text=escape_single_line(run.text)) for run in unit.runs)
-    return replace(unit, plain_text=escape_single_line(unit.plain_text), runs=runs)
+    return replace(unit, plain_text=key, runs=tuple(replace(run, text=writing_key(run.text, taken)) for run in unit.runs))
 
 
 def scan_field_end(text: str, start: int) -> int | None:

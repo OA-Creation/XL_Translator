@@ -1,12 +1,18 @@
 """单行文字（TEXT）里的「\\P」「{}」照字面显示，不是格式代码：取字、写回、双语排版都不能丢。"""
 
+import json
 import re
+from pathlib import Path
 
 import pytest
 
+import core.process_artifacts as process_artifacts
 from core.formats.cad import cad_translation
-from core.formats.cad.cad_single_line import escape_single_line, unescape_single_line
+from core.formats.cad.cad_review import clear_applied_edits, load_edits, load_review, rewrite_files, save_edits
+from core.formats.cad.cad_single_line import escape_single_line, single_line_literal, unescape_single_line
+from core.formats.cad.cad_translation import CadPipelineOptions, CadTranslationPipeline, _parse_dxf
 from tests._cad_small_drawing import drawing, run_translation, text_entity
+from tests.test_cad_review import _run_task
 
 SINGLE = [("translation", False), ("source_first", False), ("translation_first", False)]
 MODES = [*SINGLE, ("source_first", True), ("translation_first", True), ("layered", True)]
@@ -119,3 +125,86 @@ def test_start_point_of_right_aligned_text_uses_the_text_as_shown(tmp_path):
         at = next(i for i, record in enumerate(records) if record.value == target)
         starts.append(float(next(record.value for record in reversed(records[:at]) if record.code == 10)))
     assert starts[0] == pytest.approx(starts[1], abs=1.0)
+
+
+def _at(y, entity):
+    return [(20, y) if pair[0] == 20 else pair for pair in entity]
+
+
+def _mtext(value, handle):
+    return [(0, "MTEXT") if pair == (0, "TEXT") else pair for pair in text_entity(value, handle)]
+
+
+def _translate_and_edit(tmp_path, monkeypatch, content, edits, *, literal=True, **options):
+    """翻一遍（``literal=False``：旧版本翻的，清单里没有 single_line_literal）、改几句、重新写回。"""
+    def old_way(self, *args, _run=CadTranslationPipeline.translate_file, **kwargs):
+        with single_line_literal(literal):
+            return _run(self, *args, **kwargs)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(CadTranslationPipeline, "translate_file", old_way)
+        batch = _run_task(tmp_path, patch, drawing=content, translator=lambda texts, glossary, **_: {
+            text: "Room " + "".join(re.findall("⟦\\d+⟧|[A-Z]", text)) for text in texts},
+            options=CadPipelineOptions(source_lang="zh", target_lang="en", **options))
+    monkeypatch.setattr(process_artifacts, "APP_DATA_DIR", tmp_path / "app-data")
+    [file] = load_review(batch)["files"]
+    manifest = json.loads(Path(file["key"]).read_text(encoding="utf-8"))
+    assert manifest["single_line_literal"] is literal
+    if not literal:
+        del manifest["single_line_literal"]
+        Path(file["key"]).write_text(json.dumps(manifest, ensure_ascii=False), encoding="utf-8")
+    first = {row["source"]: row["translation"] for row in file["rows"]}
+    save_edits(batch, file["key"], edits)
+    [result] = rewrite_files(batch, [file["key"]], converter=None)
+    assert result["ok"], result
+    clear_applied_edits(batch, [result])
+    [file] = load_review(batch)["files"]
+    return first, {row["source"]: row["translation"] for row in file["rows"]}, result, batch, file
+
+
+REWRITE_MODES = [("translation", False), ("source_first", False), ("source_first", True), ("layered", True)]
+
+
+@pytest.mark.parametrize(("mode", "v3"), REWRITE_MODES)
+def test_old_records_are_rewritten_the_old_way(tmp_path, monkeypatch, mode, v3):
+    """旧版本去掉了单行文字的「{}」：两行各有各的译文，重新写回不能合成一句新原文，译文和修改都要在。"""
+    content = drawing(*text_entity("本工程水泵{A}的安装资料放在泵房", "40"), *_at(-4, text_entity("目录里施工前应当核对清楚。", "41")))
+    old = {"本工程水泵A的安装资料放在泵房", "目录里施工前应当核对清楚。"}
+    first, after, result, batch, file = _translate_and_edit(
+        tmp_path, monkeypatch, content, {"目录里施工前应当核对清楚。": "MY EDIT"}, literal=False, display_mode=mode, bilingual_v3=v3)
+    assert set(first) == old and after == {**first, "目录里施工前应当核对清楚。": "MY EDIT"} and not result["untranslated"]
+    # 重写以后还是旧记录，再写一遍结果一样。
+    [again] = rewrite_files(batch, [file["key"]], converter=None)
+    assert again["ok"] and not again["untranslated"]
+    assert not json.loads(Path(file["key"]).read_text(encoding="utf-8"))["single_line_literal"]
+
+
+def test_an_unwritten_edit_of_an_old_record_stays(tmp_path, monkeypatch):
+    content = drawing(*text_entity("设备{A}", "40"), *_at(-60, text_entity("设备A", "41")))
+    _first, after, result, batch, file = _translate_and_edit(
+        tmp_path, monkeypatch, content, {"设备A": "\\Hall"}, literal=False, display_mode="source_first", bilingual_v3=True)
+    assert after == {"设备A": "\\Hall"} and result["applied"] == []
+    assert load_edits(batch)[file["key"]] == {"设备A": "\\Hall"}
+
+
+@pytest.mark.parametrize(("mode", "v3"), REWRITE_MODES)
+@pytest.mark.parametrize("edited", ["设备{A}", "设备\\{A\\}"])
+def test_editing_one_of_two_texts_that_look_the_same(tmp_path, monkeypatch, edited, mode, v3):
+    """单行「设备{A}」转义后和多行「设备\\{A\\}」一样：只改一句，另一句不能跟着变。"""
+    content = drawing(*text_entity("设备{A}", "40"), *_at(-60, _mtext("设备\\{A\\}", "41")))
+    first, after, result, _batch, file = _translate_and_edit(
+        tmp_path, monkeypatch, content, {edited: "MY EDIT"}, display_mode=mode, bilingual_v3=v3)
+    assert result["applied"] == [edited] and after == {**first, edited: "MY EDIT"}
+    shown = "|".join(_shown(_parse_dxf((tmp_path / "results" / file["output_name"]).read_text(encoding="utf-8"))))
+    assert "MY EDIT" in shown and "Room{A}" in shown.replace(" ", "")
+    assert "\ufdd0" not in Path(file["key"]).read_text(encoding="utf-8") + shown
+
+
+@pytest.mark.parametrize(("mode", "v3"), REWRITE_MODES)
+def test_only_the_sentence_that_would_lose_text_goes_back(tmp_path, monkeypatch, mode, v3):
+    content = drawing(*text_entity("设备{A}", "40"), *_at(-60, _mtext("设备\\{A\\}", "41")))
+    _first, after, result, _batch, file = _translate_and_edit(
+        tmp_path, monkeypatch, content, {"设备\\{A\\}": "\\Hall", "设备{A}": "Room {B}"}, display_mode=mode, bilingual_v3=v3)
+    assert result["applied"] == ["设备{A}"] and after == {"设备{A}": "Room {B}", "设备\\{A\\}": "\\Hall"}
+    assert file["edited"] == 1
+    assert "Room" in "|".join(_shown(_parse_dxf((tmp_path / "results" / file["output_name"]).read_text(encoding="utf-8"))))

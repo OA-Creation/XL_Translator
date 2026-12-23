@@ -39,6 +39,7 @@ from loguru import logger
 
 from core import parse_cache
 from core.formats.cad.cad_layout import Segments
+from core.formats.cad.cad_single_line import is_literal
 from core.formats.cad.cad_types import CadProxyProbeResult, CadTextRun, CadTextUnit
 from core.internal_switches import (
     CAD_DIMENSION_TEXT,
@@ -129,6 +130,7 @@ def cad_parse_switches_snapshot() -> dict[str, bool]:
         "other_layouts": bool(is_enabled(CAD_OTHER_LAYOUTS)),
         "dimension_text": bool(is_enabled(CAD_DIMENSION_TEXT)),
         "mleader_text": bool(is_enabled(CAD_MLEADER_TEXT)),
+        "single_line": is_literal(),
     }
 
 
@@ -152,6 +154,7 @@ def cad_parse_version() -> str:
         f"ol={int(snap['other_layouts'])}",
         f"dt={int(snap['dimension_text'])}",
         f"ml={int(snap['mleader_text'])}",
+        f"sl={int(snap['single_line'])}",
     )
 
 
