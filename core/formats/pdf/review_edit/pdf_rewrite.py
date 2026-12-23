@@ -1919,7 +1919,8 @@ def _rewrite_locked(
         if live_runner is not None:
             live_runner._number_changes = Changes(task_id)  # a redraw first undoes whatever this leaves unfinished
             live_runner._bilingual_written = partial(store.rebuilt, task_id)
-        run_state = pdf_reopen.load(task_id)
+        # With the task still loaded, its runner stores the state itself.
+        run_state = pdf_reopen.load(task_id) if live_runner is None else None
         touched = [path for item in staged_commits for path in (
             item.output_path, item.compressed_path,
             (replay_files.get(item.file_key) or {}).get("bilingual_output_path")) if path]
