@@ -41,6 +41,8 @@ _STATUS_LABELS = {"translated": "已翻译", "kept": "保留原文", "unresolved
 
 
 _REPLACE_ATTEMPTS = 6
+_BUSY = "复核记录正被其他程序占用，暂时读不了。已有的修改都还在，请稍后再试。"
+_DAMAGED = "这次任务的译文记录已被清理或损坏，无法查看。请重新翻译这批图纸。"
 
 
 class CadReviewError(Exception):
@@ -72,21 +74,28 @@ def _write_json(path: Path, payload: Mapping[str, Any]) -> None:
     _atomic_replace(path, lambda staged: staged.write_text(text, encoding="utf-8"))
 
 
-def _read_json(path: Path) -> dict[str, Any]:
+def _read_text(path: Path) -> str:
+    """文件不存在抛 ``FileNotFoundError``；在但一直读不了（Windows 上正被替换或扫描）报占用，绝不当成没有。"""
     for attempt in range(_REPLACE_ATTEMPTS):
         try:
-            value = json.loads(path.read_text(encoding="utf-8"))
-        except PermissionError as exc:
-            if attempt == _REPLACE_ATTEMPTS - 1:
-                raise CadReviewError("这次任务的译文记录已被清理或损坏，无法查看。请重新翻译这批图纸。") from exc
-            time.sleep(0.02 * (attempt + 1))
-            continue
-        except (OSError, ValueError) as exc:
-            raise CadReviewError("这次任务的译文记录已被清理或损坏，无法查看。请重新翻译这批图纸。") from exc
-        if not isinstance(value, dict):
-            raise CadReviewError("这次任务的译文记录已被清理或损坏，无法查看。请重新翻译这批图纸。")
-        return value
-    raise CadReviewError("这次任务的译文记录已被清理或损坏，无法查看。请重新翻译这批图纸。")
+            return path.read_text(encoding="utf-8")
+        except FileNotFoundError:
+            raise
+        except OSError as exc:
+            if not isinstance(exc, PermissionError) or attempt == _REPLACE_ATTEMPTS - 1:
+                raise CadReviewError(_BUSY) from exc
+            time.sleep(0.05 * (attempt + 1))
+    raise CadReviewError(_BUSY)
+
+
+def _read_json(path: Path) -> dict[str, Any]:
+    try:
+        value = json.loads(_read_text(path))
+    except (OSError, ValueError) as exc:
+        raise CadReviewError(_DAMAGED) from exc
+    if not isinstance(value, dict):
+        raise CadReviewError(_DAMAGED)
+    return value
 
 
 def _edits_path(batch_manifest: Path) -> Path:
@@ -94,12 +103,10 @@ def _edits_path(batch_manifest: Path) -> Path:
 
 
 def load_edits(batch_manifest: Path) -> dict[str, dict[str, str]]:
-    path = _edits_path(batch_manifest)
-    if not path.is_file():
-        return {}
+    """还没写回的修改。没有或内容损坏是空的；读不了抛 ``CadReviewError``：当成空的，再存一次就会盖掉用户的修改。"""
     try:
-        value = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+        value = json.loads(_read_text(_edits_path(batch_manifest)))
+    except (FileNotFoundError, ValueError):
         return {}
     files = value.get("files") if isinstance(value, dict) else None
     if not isinstance(files, dict):

@@ -186,7 +186,12 @@ class CadReviewService:
         results: list[dict[str, Any]] = []
         try:
             results = rewrite_files(manifest, keys, converter=converter, dxf_cache=default_cad_cache(), progress=progress)
-            clear_applied_edits(manifest, results)
+            try:
+                clear_applied_edits(manifest, results)
+            except (CadReviewError, OSError) as exc:
+                if any(item.get("ok") for item in results):
+                    raise CadReviewError("图纸已更新，但修改记录没能更新。请稍后再更新一次。") from exc
+                raise
         except Exception as exc:
             logger.opt(exception=exc).warning(f"[CAD 对照表] 重新写回失败：{exc!r}")
             message = str(exc) if isinstance(exc, CadReviewError) else "重新写回时出错，请导出诊断信息反馈。"
