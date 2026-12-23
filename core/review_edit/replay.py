@@ -138,6 +138,10 @@ def _changed(edits: Mapping[str, str]) -> dict[str, str]:
     return {key: value for key, value in edits.items() if value != CONFIRMED}
 
 
+def _request_surface(replay: Mapping[str, Any]) -> str:
+    return str((replay.get("request") or {}).get("surface") or "")
+
+
 class Plan:
     """一次写回：记录 + 用户的修改。``edits`` 按核心的原文键：整个任务去重时是原文，按文件时是
     ``{文件路径: {送去翻译的文字: 改后}}``。"""
@@ -213,10 +217,13 @@ class Plan:
         shell = job.shell
         runner = shell_runner(shell)
         recorded = (core.get("all_job") or {}).get("texts")
-        if recorded is not None and set(pickle.loads(recorded)) - set(job.texts):
-            # 当时翻过的原文这次读不到了（新版本读文件的办法变了，例如 Word 智能标记里的字以前读
-            # 不到）：它的译文没有地方写，那几段会退回原文，不能覆盖成品。
-            self.miss("source_text")
+        if recorded is not None:
+            then, now = set(pickle.loads(recorded)), set(job.texts)
+            # 新版本读文件的办法变了（例如 Word 智能标记里的字以前读不到），记录里的原文就和这次读到的
+            # 对不上：对不上的那几段会退回原文，不能覆盖成品。Word 多读出来的也算：以前可能缺了字、
+            # 正好和别处的一段相同。
+            if then - now or (_request_surface(self.replay) == "word" and now - then):
+                self.miss("source_text")
         core_state.restore(job, core.get("job") or {})
         core_state.restore(shell, core.get("shell") or {})
         if runner is not None:

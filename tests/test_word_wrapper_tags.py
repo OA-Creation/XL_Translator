@@ -1,4 +1,4 @@
-"""智能标记（w:smartTag）、自定义 XML（w:customXml）里的字照常翻译（core/markup_wrappers.py）。
+"""智能标记（w:smartTag）、自定义 XML（w:customXml）、书写方向（w:dir）里的字照常翻译（core/markup_wrappers.py）。
 
 主要的判断办法：同一份文档，一份套上这些外壳、一份不套，抽出来的原文和写出来的成品必须
 逐字节一样。
@@ -58,6 +58,8 @@ def _wrap(element, tag: str) -> None:
         shell = parse_xml(
             f'<w:{tag} {nsdecls("w")} w:uri="urn:schemas-microsoft-com:office:smarttags" w:element="{depth}">'
             f'<w:{tag}Pr><w:attr w:name="Year" w:val="2008"/></w:{tag}Pr></w:{tag}>'
+            if tag != "dir"
+            else f'<w:dir {nsdecls("w")} w:val="ltr"/>'
         )
         element.addprevious(shell)
         shell.append(element)
@@ -73,6 +75,7 @@ def _wrapped_copy(source: Path, target: Path) -> None:
                 root = parse_xml(blob)
                 for run in list(root.iter(qn("w:r"))):
                     _wrap(run, "smartTag")
+                    _wrap(run, "dir")
                 if name == "word/document.xml":
                     for block in list(root[0])[:-1]:
                         _wrap(block, "customXml")
@@ -186,10 +189,20 @@ class WrapperTagTaskTests(ReviewEditHarness):
 
     def test_task_from_an_older_version_is_refused_and_the_output_is_kept(self) -> None:
         """旧版读不到智能标记里的字，记录里是缺字的原文：写回要拒绝，不能把那一段退回原文。"""
-        path = self.root / "a.docx"
+        # 第二种：缺了字以后正好和别处的一段相同，光看「旧原文还读不读得到」查不出来。
+        for name, plain, source in (("a", None, "本工程自起开工，混凝土厚度为。"), ("b", "施工日期安排", "施工日期安排")):
+            with self.subTest(name):
+                self._check_older_task(self.root / f"{name}.docx", plain, source)
+
+    def _check_older_task(self, path: Path, plain: str | None, source: str) -> None:
         _plain_document(path)
         body = Document(str(path))
         dated = next(p for p in body.paragraphs if p.text == DATED)
+        if plain is not None:
+            for run in dated.runs[1:]:
+                run.text = ""
+            dated.runs[0].text = plain
+            dated.runs[1].text = "2008年5月1日"
         for run in dated.runs[1::2]:
             _wrap(run._r, "smartTag")
         body.save(str(path))
@@ -200,7 +213,7 @@ class WrapperTagTaskTests(ReviewEditHarness):
         assert ledger is not None
         output = Path(ledger["files"][0]["output_path"])
         before = output.read_bytes()
-        file_key, row = self._row(self._page(task_id), "本工程自起开工，混凝土厚度为。")
+        file_key, row = self._row(self._page(task_id), source)
         self._edit(task_id, file_key, row["key"], value=DATED_EN)
         state = self._rewrite(task_id)
         self.assertFalse(state.get("ok"), state)
