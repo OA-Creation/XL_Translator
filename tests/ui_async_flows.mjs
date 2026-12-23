@@ -1185,6 +1185,8 @@ async function review_typed_text_is_never_dropped() {
   let fail = false;
   let release = null;
   let hold = false;
+  let holdList = false; // 存上了，列表还没刷新完
+  let releaseList = null;
   let saveBeforeAnswer = false; // 引擎已经存上，回音还没到
   const rows = ["1", "2", "3"].map((key) => ({
     key, source: `原文${key}`, model: `译${key}`, current: `译${key}`, kept: false, pending: false, applied: false,
@@ -1204,6 +1206,7 @@ async function review_typed_text_is_never_dropped() {
       if (path.endsWith("/settle")) return okResponse({ saved: { memory: 0, rules: 0 } });
       return okResponse({ pending: 1 });
     }
+    if (holdList && path.endsWith("/review-edit")) await new Promise((resolve) => (releaseList = resolve));
     return okResponse({
       available: true, kind: "word", rewritable: true, reason: "", max_len: 25, target_lang: "",
       totals: { rows: 3, review: 3, pending: 0, applied: 0 }, rewrite: { active: false },
@@ -1232,7 +1235,9 @@ async function review_typed_text_is_never_dropped() {
   const find = (predicate) => findAll(documentStub.body, predicate)[0];
   const input = () => find((node) => node.tagName === "TEXTAREA" && String(node.className).startsWith("rve-input"));
   const source = () => textOf(find((node) => String(node.className).startsWith("rve-source")));
+  // 和真浏览器一样：锁着的框打不进字。
   const type = (value) => {
+    if (input().readOnly || input().disabled) return;
     input().value = value;
     for (const handler of input()._handlers.input) handler();
   };
@@ -1282,38 +1287,69 @@ async function review_typed_text_is_never_dropped() {
   assert.equal(input().value, "别处改过");
   assert.equal(store.size, 0);
 
-  // 存的途中接着打：后打的字没存，留在这条，不被刷新盖掉。
-  hold = true;
+  // 没存上：马上放开，还是原来那个框（光标不动），字还在，接着能打。
+  hold = fail = true;
   type("先打的");
+  const box = input();
+  await click("确定，下一条");
+  assert.equal(box.readOnly, true, "存的途中锁住");
+  release();
+  await sleep(10);
+  assert.equal(input(), box);
+  assert.equal(box.readOnly, false, "没存上就放开");
+  stays("先打的", "没存上");
+  hold = fail = false;
+
+  // 从开始存到列表刷新完都锁着：没有新字，点导出也不会写到下一条。
+  hold = holdList = true;
+  sent = [];
   await click("确定，下一条");
   type("先打的，又接着打");
-  hold = false;
   release();
   await sleep(10);
+  type("先打的，又接着打");
+  await click("导出 Excel");
+  assert.equal(input().value, "先打的");
   assert.deepEqual(sent, ["先打的"]);
-  stays("先打的，又接着打", "接着打的字");
-  await quitAndReopen();
-  stays("先打的，又接着打", "接着打完就关软件");
-
-  await click("待复核"); // 这条存过一次，重开时停在「已处理」
-  await click("原文2");
-  assert.deepEqual(sent, ["先打的，又接着打"]);
-  assert.match(source(), /原文2/, "存上了才切走");
+  hold = holdList = false;
+  releaseList();
+  await sleep(10);
+  assert.deepEqual(sent, ["先打的"], "只存了这一条");
+  assert.match(source(), /原文2/, "刷新完换到下一条");
+  assert.equal(input().readOnly, false, "刷新完放开");
+  assert.deepEqual(rows.map((row) => row.current), ["先打的", "译2", "译3"]);
   assert.equal(store.size, 0, "存上以后不留草稿");
 
-  // 引擎存上了、回音没到就退出：后来接着打的字还在。
-  const before = rows[1].current;
-  hold = saveBeforeAnswer = true;
+  // 重译结果待确定时点「确定」，同样锁到刷新完。
+  rows[1].ask = { state: "ready", request: "短一点", translation: "重译的", note: "", saved: null };
+  await quitAndReopen();
+  await click("原文2");
+  holdList = true;
+  await click("确定，下一条");
+  type("又打的");
+  await click("导出 Excel");
+  rows[1].ask = null;
+  holdList = false;
+  releaseList();
+  await sleep(10);
+  assert.deepEqual(rows.map((row) => row.current), ["先打的", "重译的", "译3"]);
+  assert.match(source(), /原文3/);
+  assert.equal(input().readOnly, false);
+
+  // 发出去还没等到回音就退出：没存上的放回来，其实已经存上的不留草稿。
+  hold = true;
   type("甲");
   await click("确定，下一条");
-  type("甲乙");
-  assert.notEqual(rows[1].current, before);
+  await quitAndReopen();
+  assert.match(source(), /原文3/);
+  assert.equal(input().value, "甲");
+  saveBeforeAnswer = true;
+  await click("确定，下一条");
   await quitAndReopen();
   hold = saveBeforeAnswer = false;
-  release();
-  await sleep(10);
-  assert.match(source(), /原文2/);
-  assert.equal(input().value, "甲乙");
+  assert.equal(rows[2].current, "甲");
+  assert.equal(store.size, 0);
+  await click("原文2");
 
   // 没停在这条上时译文在别处改了：旧草稿不放回，不盖掉新译文。
   await quitAndReopen({ file: "", location: "", copyText: "原文3", excerpt: "" });
