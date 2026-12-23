@@ -3,11 +3,13 @@
 
 const PREFIX = "translator-review-draft:";
 
-/** shown：开始打字时框里原来的字；saved：那时存着的译文（重译结果待确定时，两者不同）。 */
+/** shown：开始打字时框里原来的字；saved：那时存着的译文（重译结果待确定时，两者不同）。
+ *  stored：这些字已经存过、没有没存的了，再打字才清掉。要直接记：清空存的是撤销，存着的译文和框里的字对不上。 */
 export interface ReviewDraft {
   shown: string;
   saved: string;
   value: string;
+  stored: boolean;
 }
 
 export class ReviewDrafts {
@@ -20,7 +22,7 @@ export class ReviewDrafts {
       const saved: unknown = JSON.parse(window.localStorage.getItem(this.#key) ?? "{}");
       for (const [id, draft] of Object.entries(saved as Record<string, Partial<ReviewDraft> | null>)) {
         if (typeof draft?.shown === "string" && typeof draft.saved === "string" && typeof draft.value === "string") {
-          this.#drafts.set(id, { shown: draft.shown, saved: draft.saved, value: draft.value });
+          this.#drafts.set(id, { shown: draft.shown, saved: draft.saved, value: draft.value, stored: draft.stored === true });
         }
       }
     } catch {
