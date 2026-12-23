@@ -4306,11 +4306,13 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
                 self._log("WARN", f"公式里的文字没有翻译，结果可能会变，已列入需复核 {doubtful} 项")
 
     def _swap_in_output(self, output: Path, swaps: FormulaSwaps, staging_dir: Path | None) -> bool:
+        def patch(staging: Path) -> None:
+            apply_formula_swaps(staging, swaps)
+            bilingual_writer.carry_translation_metadata(output, staging)
+
         try:
             if swaps.edits:  # 也可能都不用换，只是不必再列
-                bilingual_writer.patch_into_output(
-                    output, output, lambda staging: apply_formula_swaps(staging, swaps), staging_dir=staging_dir
-                )
+                bilingual_writer.patch_into_output(output, output, patch, staging_dir=staging_dir)
         except Exception as exc:  # noqa: BLE001 - 换不了就保持只列不换，不能连累写好的成品
             logger.warning(f"公式里的文字没有换成 {output.name}：{exc!r}")
             return False
