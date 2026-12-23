@@ -1168,8 +1168,7 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
             ))
             self._queue.put(StatusMsg(phase_desc=self._generating_status(phase_total)))
 
-            if not excel_output.output_translation_only:
-                self._settle_rewritten_units(coverage_plans, global_translations, quality_issues)
+            self._settle_rewritten_units(coverage_plans, global_translations, quality_issues)
             reserved_output_paths: set[Path] = set()
             for fi, file_item in enumerate(self._files):
                 # 阶段 3 进了门就不再半路丢文件：这一步只把已经算好的译文落盘，
@@ -2423,7 +2422,7 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
                     file_name=file_item.name,
                     quality_issues=quality_issues,
                     review_marks=excel_review_marks,
-                    resumed=resume_used,
+                    resumed=resume_used and not excel_output.output_translation_only,
                 )
                 coverage_plans.append(coverage_plan)
                 texts = coverage_plan.source_texts
@@ -3656,6 +3655,9 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
 
         判定与模型接线在 :mod:`core.coverage_review`，和 Word 是同一份——同一份内容
         换个格式跑，不该有两种复核尺度。这里只负责把结论翻成 Excel 的报告条目和底色。
+
+        ``resumed``：这个文件用的是上次的双语底稿，这次也写双语。只有这时才认上次的定稿、
+        不重复写一样的译文；「仅输出译文」要把整处换成译文，照旧处理。
         """
         outcome = arbitrate_coverage_units(
             coverage_plan.units,
@@ -3957,7 +3959,11 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
                     file_name=file_item.name,
                     quality_issues=quality_issues if quality_issues is not None else [],
                     review_marks=review_marks if review_marks is not None else {},
-                    resumed=fi < len(resume_baseline_used) and resume_baseline_used[fi],
+                    resumed=(
+                        fi < len(resume_baseline_used)
+                        and resume_baseline_used[fi]
+                        and not self._settings.excel_output.output_translation_only
+                    ),
                 )
             coverage_plans[fi] = coverage_plan
             text_set = set(coverage_plan.source_texts)

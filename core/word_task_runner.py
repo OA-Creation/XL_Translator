@@ -589,6 +589,9 @@ class WordTaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
 
         判定与模型接线都在 :mod:`core.coverage_review`，Excel 走同一份；这里只负责
         把结论翻译成 Word 报告里的条目和底色。
+
+        ``resumed``：这个文件用的是上次的双语底稿，这次也写双语。只有这时才认上次的定稿、
+        不重复写一样的译文；「仅输出译文」要把整处换成译文，照旧处理。
         """
         # 归修订那一路的位置（「修订一起翻译」）不复核：判错了常规补译也不会去补它。
         outcome = arbitrate_coverage_units(
@@ -1326,8 +1329,7 @@ class WordTaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
 
             t_phase3 = datetime.now()
             source_root = self._source_root if self._source_root else self._files[0].path.parent
-            if not settings.word_output.output_translation_only:
-                self._settle_rewritten_units(coverage_plans, global_translations, quality_issues)
+            self._settle_rewritten_units(coverage_plans, global_translations, quality_issues)
             reserved_output_paths: set[Path] = set()
             for index, file_item in enumerate(self._files):
                 # 阶段 3 进了门就不再半路丢文件：这一步不发 API、只是把已经算好的
@@ -3029,7 +3031,10 @@ class WordTaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
                     ),
                     quality_issues=quality_issues,
                     review_marks=review_marks,
-                    resumed=resumed_path is not None,
+                    resumed=(
+                        resumed_path is not None
+                        and not self._settings.word_output.output_translation_only
+                    ),
                 )
                 coverage_plans.append(coverage_plan)
                 _remember_coverage_unit_locations(

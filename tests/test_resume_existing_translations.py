@@ -93,6 +93,14 @@ class _ResumeCase(IsolatedAppDataTestCase):
     def read(self, path: Path) -> list[str]:
         raise NotImplementedError
 
+    def raw(self, path: Path) -> str:
+        """第一张表（正文）里的全部文字。"""
+        if self.suffix == ".xlsx":
+            return "\n".join(str(cell.value) for cell in load_workbook(path).worksheets[0]["A"])
+        document = Document(path)
+        cells = [row.cells[0].text for table in document.tables for row in table.rows]
+        return "\n".join([paragraph.text for paragraph in document.paragraphs] + cells)
+
     def marked(self, path: Path) -> int:
         """有几处带复核标记。"""
         raise NotImplementedError
@@ -122,16 +130,19 @@ class _ResumeCase(IsolatedAppDataTestCase):
 
     def _interrupted(self, sources: list[str], *, ledger: bool, left: list[str] | None = None) -> str:
         """翻完一份再改成「中途退出」，返回输出文件夹。``ledger=False`` 去掉续译记录；``left`` 换掉成品内容。"""
-        from core import process_artifacts
-        from core.translation_core.resume_ledger import LEDGER_NAME
-
         self.write(self.source / ("a" + self.suffix), sources)
         status = self._run()
         output = self._output(status)
         self.assertEqual(self.read(output), [f"{text}\n{TRANSLATIONS[text]}" for text in sources])
         if left is not None:
             self.write(output, left)
-        folder = status["result"]["output_dir"]
+        self._interrupt(status["result"]["output_dir"], ledger=ledger)
+        return status["result"]["output_dir"]
+
+    def _interrupt(self, folder: str, *, ledger: bool) -> None:
+        from core import process_artifacts
+        from core.translation_core.resume_ledger import LEDGER_NAME
+
         run = process_artifacts.find_process_dirs(Path(folder), self.surface)[0]
         marker = run / process_artifacts.METADATA_FILENAME
         data = json.loads(marker.read_text(encoding="utf-8"))
@@ -139,7 +150,6 @@ class _ResumeCase(IsolatedAppDataTestCase):
         marker.write_text(json.dumps(data), encoding="utf-8")
         if not ledger:
             (run / LEDGER_NAME).unlink()
-        return folder
 
     def _resume(self, folder: str) -> dict:
         return self._run(resume_output_dir=folder, untranslated_only=True)
@@ -185,6 +195,35 @@ class _Cases:
         self.assertEqual(drawing, f"{DRAWING}\n{TRANSLATIONS[DRAWING]}")
         self.assertCountEqual(weld.split("\n"), [WELD, TRANSLATIONS[WELD], "Every weld shall be examined."])
         self.assertEqual(len(self._review_issues(status)), 1)
+
+    def test_second_resume_does_not_repeat_the_added_translation(self) -> None:
+        """上次续译已经并列写过一条新译文，再接着翻时也认得出它。"""
+        added = "Every weld shall be examined."
+        for ledger in (True, False):
+            with self.subTest(ledger=ledger):
+                self.engine.table[WELD] = TRANSLATIONS[WELD]
+                folder = self._interrupted([WELD], ledger=False)
+                self.engine.table[WELD] = added
+                second = self._resume(folder)
+                self.assertCountEqual(self.read(self._output(second))[0].split("\n"), [WELD, TRANSLATIONS[WELD], added])
+                self._interrupt(second["result"]["output_dir"], ledger=ledger)
+                third = self._resume(second["result"]["output_dir"])
+                # Word 正文里多出来的那段旧译文对不上源文件，会照旧从头写一份，所以只查没有重复、没有丢。
+                lines = self.read(self._output(third))[0].split("\n")
+                self.assertEqual(len(lines), len(set(lines)), lines)
+                self.assertLessEqual({WELD, added}, set(lines))
+                self.assertEqual(self.engine.sent, [] if ledger else [WELD])
+
+    def test_translation_only_still_replaces_the_source(self) -> None:
+        from settings import load_settings, save_settings
+
+        folder = self._interrupted([DRAWING, WELD], ledger=True)
+        settings = load_settings()
+        getattr(settings, f"{self.surface}_output").output_translation_only = True
+        save_settings(settings)
+        text = self.raw(self._output(self._resume(folder)))
+        self.assertNotIn(WELD, text)
+        self.assertIn(TRANSLATIONS[WELD], text)
 
     def test_rejected_by_model_stays_in_the_report(self) -> None:
         folder = self._interrupted([DRAWING, WELD], ledger=False)
@@ -247,6 +286,8 @@ class WordResumeTests(_Cases, _ResumeCase):
 class WordTableResumeTests(_Cases, _ResumeCase):
     __test__ = True
     surface, suffix = "word", ".docx"
+    # 表格单元格行数对不上时写入器一律保留原文、把译文追加在末尾，不适用这一条。
+    test_translation_only_still_replaces_the_source = None
 
     def write(self, path: Path, items: list[str]) -> None:
         document = Document()
