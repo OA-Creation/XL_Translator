@@ -137,9 +137,10 @@ from core.key_info_check import KeyInfoIssue, review_summary
 from core.term_session import TaskTermSession
 from core import tm_manager
 from core import xlsx_charts
+from core.xls_converter import read_xls_texts
 from core.xlsx_embedded_text import KIND_SHAPE, EmbeddedTextOptions, collect_embedded_units
-from core.xlsx_formula_text import REVIEW_CATEGORY_FORMULA_SWAPPED, REVIEW_CATEGORY_FORMULA_TEXT
-from core.xlsx_patcher import is_generated_original_sheet_title
+from core.xlsx_formula_text import REVIEW_CATEGORY_FORMULA_SWAPPED, REVIEW_CATEGORY_FORMULA_TEXT, FormulaSwaps
+from core.xlsx_patcher import apply_formula_swaps, is_generated_original_sheet_title
 from core.xlsx_rich_text import collect_marked_sources
 from core.word_inline_marks import InlineMarkEngine, place_marks, strip_marks
 from core.translation_protocol import extract_replace_translation, is_replace_translation
@@ -1168,14 +1169,7 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
             ))
             self._queue.put(StatusMsg(phase_desc=self._generating_status(phase_total)))
 
-            # 换过公式的成品和原文件对不上，不能再接着续译：还有内容没翻完、之后要续译的任务一律不换。
-            finished = (
-                not rate_limited
-                and all(result.get("success") for result in file_results)
-                and not any(issue.get("severity") == "needs_action" for issue in quality_issues)
-                and all(text in global_translations for texts in file_texts for text in texts)
-            )
-
+            formula_swaps: dict[str, FormulaSwaps] = {}
             reserved_output_paths: set[Path] = set()
             for fi, file_item in enumerate(self._files):
                 # 阶段 3 进了门就不再半路丢文件：这一步只把已经算好的译文落盘，
@@ -1209,7 +1203,21 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
                     mixed_texts=mixed_texts,
                     file_conversion_modes=file_conversion_modes,
                     _cleanup_excel_conversion_temp=_cleanup_excel_conversion_temp,
-                    swap_formula_text=finished and not self._stop_event.is_set(),
+                    formula_swaps=formula_swaps,
+                )
+
+            if formula_swaps:
+                self._swap_formula_texts(
+                    formula_swaps,
+                    file_results,
+                    quality_issues=quality_issues,
+                    rate_limited=bool(rate_limited),
+                    need_autofit=need_autofit,
+                    target_lang=target_lang,
+                    source_lang=source_lang,
+                    file_source_langs=file_source_langs,
+                    formula_display_value_backfill=excel_output.formula_display_value_backfill,
+                    staging_dir=(process_artifacts.work_dir if process_artifacts else None),
                 )
 
             # 成品体检（R5.15，与 Word 相同）：拿到了译文的格子在写好的表格里还是原文，说明没写进去。
@@ -2681,7 +2689,7 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
         mixed_texts,
         file_conversion_modes,
         _cleanup_excel_conversion_temp,
-        swap_formula_text,
+        formula_swaps,
     ) -> None:
         """阶段 3（单个文件）：按全局译文词典写出这份文件的双语表格，结果追加进 file_results。"""
         _raise_if_stopped()
@@ -2807,7 +2815,6 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
                     output_basename=output_basename,
                     staging_dir=(process_artifacts.work_dir if process_artifacts else None),
                     resume_source_path=file_item.path if resume_used_here else None,
-                    swap_formula_text=swap_formula_text,
                 )
             else:
                 out_path = bilingual_writer.write_bilingual_file(
@@ -2842,8 +2849,9 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
                     marked_translations  = (
                         self._inline_mark_engine.marked_translations if self._inline_mark_engine else None
                     ),
-                    swap_formula_text    = swap_formula_text,
                 )
+            if isinstance(swaps := write_stats.get("formula_swaps"), FormulaSwaps):
+                formula_swaps[str(file_item.path)] = swaps
             shapes = int(write_stats.get("shape_paragraphs") or 0)
             comments = int(write_stats.get("comments") or 0)
             # 每种组合写成整句：界面按整句模板翻译日志，拼接出来的句子对不上模板。
@@ -4182,6 +4190,82 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
             "error": {"message": error_message} if error_message else {},
             "terms": self._finish_terms(),
         }
+
+    def _swap_formula_texts(
+        self,
+        formula_swaps: dict[str, FormulaSwaps],
+        file_results: list[dict],
+        *,
+        quality_issues: list[dict],
+        rate_limited: bool,
+        need_autofit: bool,
+        target_lang: str,
+        source_lang: str,
+        file_source_langs: dict[str, str],
+        formula_display_value_backfill: bool,
+        staging_dir: Path | None,
+    ) -> None:
+        """全部文件写完以后，把有把握的公式里的文字跟着译文换。
+
+        换过公式的成品和原文件对不上，不能再接着续译。所以只要还有一格续译会去补、有内容没拿到译文、
+        有文件失败或任务停止，整个任务一条都不换。数还有几格没翻的口径和 count_untranslated_in_output 相同，
+        另外认得 .xls 的分表名（分表改名后要靠它认出「_原文」副本）。
+        """
+
+        def complete(entry: dict) -> bool:
+            if not entry.get("success"):
+                return False
+            source = Path(str(entry.get("source_path") or ""))
+            try:
+                names = read_xls_texts(source) if source.suffix.lower() == ".xls" else workbook_sheet_titles(source)
+                plan = build_excel_coverage_plan(
+                    str(entry.get("output_path") or ""),
+                    target_lang=target_lang,
+                    source_lang=file_source_langs.get(str(source), source_lang),
+                    formula_display_value_backfill=formula_display_value_backfill,
+                    original_sheet_names=names,
+                )
+            except Exception as exc:  # noqa: BLE001 - 数不出来就当没翻完，不换
+                logger.warning(f"数不出还有几格没翻 {source.name}：{exc!r}")
+                return False
+            return not plan.source_units
+
+        missing = {"api_unavailable", "quality_filter_reset", "suspected_source_language_mismatch"}
+        finished = (
+            not rate_limited
+            and not any(issue.get("type") in missing for issue in quality_issues)
+            and all(complete(entry) for entry in file_results)
+            and not self._stop_event.is_set()
+        )
+        for entry in file_results:
+            source = str(entry.get("source_path") or "")
+            if (swaps := formula_swaps.get(source)) is None or not entry.get("success"):
+                continue
+            output = Path(str(entry["output_path"]))
+            if finished and self._swap_in_output(output, swaps, staging_dir):
+                kept = [item for item in entry["review_items"] if item.get("category") != REVIEW_CATEGORY_FORMULA_TEXT]
+                entry["review_items"] = [*kept, *swaps.items]
+                entry["review_count"] = sum(
+                    item.get("category") != REVIEW_CATEGORY_FORMULA_SWAPPED for item in entry["review_items"]
+                )
+                if not need_autofit:  # 写完时已经报过一次结果，换成新的清单
+                    result = {key: value for key, value in entry.items() if key not in {"source_path", "source_relative_path"}}
+                    self._file_progress.emit(source, "generated", "generate", result=result)
+            if doubtful := sum(item.get("category") == REVIEW_CATEGORY_FORMULA_TEXT for item in entry["review_items"]):
+                self._log("WARN", f"公式里的文字没有翻译，结果可能会变，已列入需复核 {doubtful} 项")
+
+    def _swap_in_output(self, output: Path, swaps: FormulaSwaps, staging_dir: Path | None) -> bool:
+        try:
+            if swaps.edits:  # 也可能都不用换，只是不必再列
+                bilingual_writer.patch_into_output(
+                    output, output, lambda staging: apply_formula_swaps(staging, swaps), staging_dir=staging_dir
+                )
+        except Exception as exc:  # noqa: BLE001 - 换不了就保持只列不换，不能连累写好的成品
+            logger.warning(f"公式里的文字没有换成 {output.name}：{exc!r}")
+            return False
+        for sheet, cell, count, old, new in swaps.log:
+            self._log("INFO", f"{sheet}!{cell} 公式里的文字已跟着译文换（同样的公式共 {count} 格）：={old} → ={new}")
+        return True
 
     def _record_unfinished_after_stop(
         self,

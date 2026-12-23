@@ -12,7 +12,7 @@ import pytest
 from cli.flow import review_count
 from core.resume_detection import baseline_missing_source_texts
 from core.review_edit.rewrite import drop_confirmed
-from core.xlsx_patcher import write_bilingual_workbook
+from core.xlsx_patcher import apply_formula_swaps, write_bilingual_workbook
 from tests.test_xlsx_formula_text import _review
 
 TRANSLATIONS = {"状态": "State", "合格": "Pass", "不合格": "Fail", "通过": "Pass", "五月五日": "May 5", '甲"乙': 'A"B', "水泵": "Pump"}
@@ -32,11 +32,16 @@ def _book(path: Path, formulas: dict[str, str], states=STATES, other=()) -> Path
     return path
 
 
-def _write(path: Path, **kwargs) -> tuple[dict[str, str], list[dict]]:
-    """写译文，返回 数据 表 D 列起的公式和复核项。"""
+def _write(path: Path, *, swap: bool = True, **kwargs) -> tuple[dict[str, str], list[dict]]:
+    """写译文，返回 数据 表 D 列起的公式和复核项。``swap``：整份翻完，把能换的公式换掉。"""
     kwargs = {"output_translation_only": True, "translations": TRANSLATIONS, **kwargs}
     positions: list[dict] = []
-    write_bilingual_workbook(path, target_lang="en", review_positions=positions, **kwargs)
+    stats: dict = {}
+    write_bilingual_workbook(path, target_lang="en", review_positions=positions, stats=stats, **kwargs)
+    if swap and (swaps := stats.get("formula_swaps")):
+        if swaps.edits:
+            apply_formula_swaps(path, swaps)
+        positions = [item for item in positions if not item["category"].startswith("formula")] + swaps.items
     sheet = openpyxl.load_workbook(path).worksheets[0]
     return {c.coordinate: c.value for row in sheet.iter_rows(min_col=4) for c in row if c.value is not None}, positions
 
@@ -181,7 +186,7 @@ def test_unfinished_output_only_lists_and_can_be_resumed(tmp_path: Path) -> None
     formulas = {"D1": '=COUNTIF(A:A,"合格")', "D2": '=COUNTIF(别的!A:A,"合格")'}
     source, output = (_book(tmp_path / name, formulas, other=["合格"]) for name in ("a.xlsx", "b.xlsx"))
     kwargs = {"keep_original_sheets": True, "output_translation_only": False}
-    kept, items = _write(output, translations={"合格": "Pass"}, swap_formula_text=False, **kwargs)
+    kept, items = _write(output, translations={"合格": "Pass"}, swap=False, **kwargs)
     assert kept == formulas and [(item["worksheet"], item["cell"], item["severity"]) for item in items] == [
         ("数据", "D1", "needs_review"), ("数据", "D2", "needs_review"),
     ]  # fmt: skip

@@ -203,6 +203,8 @@ class SwapPlanner:
             cells.append((row, col))
             if not element.text:
                 return
+            if filled is None:  # 认不出用在哪些格
+                self._blind = True
             self._masters.add(key)
         elif kind not in (None, "normal"):  # 数组公式、模拟运算表：区域里别的格没有公式
             area = area_of(sheet, element.get("ref"))

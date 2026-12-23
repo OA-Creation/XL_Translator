@@ -164,7 +164,6 @@ def write_untranslated_excel_file(
     staging_dir: Path | None = None,
     embedded_text=None,
     resume_source_path: Path | None = None,  # 续译时的原文件，只用来核对公式里写死的文字
-    swap_formula_text: bool = True,
 ) -> Path:
     """Copy an Excel file and patch translations only at plan-limited source-only positions.
 
@@ -244,7 +243,6 @@ def write_untranslated_excel_file(
             stats=stats,
             embedded_text=embedded_text,
             original_path=resume_source_path,
-            swap_formula_text=swap_formula_text,
         ),
         staging_dir=staging_dir,
     )

@@ -260,7 +260,6 @@ def write_bilingual_file(
     staging_dir: Path | None = None,
     embedded_text=None,
     marked_translations: dict[str, tuple[str, str]] | None = None,
-    swap_formula_text: bool = True,
 ) -> Path:
     """
     将翻译结果回填至 Excel 文件并保存至输出目录。
@@ -286,7 +285,6 @@ def write_bilingual_file(
     :param stats:                可选统计出参，写入 mutated_cells / anchor_frozen_count
     :param embedded_text:        文本框和批注的翻译选项（core.xlsx_embedded_text.EmbeddedTextOptions）
     :param marked_translations:  一格里有几种格式时带标记的译文（core/xlsx_rich_text.py）
-    :param swap_formula_text:    公式里写死的文字跟着译文换；任务没翻完时传 False，只列不换
     :return:                     输出文件路径
     """
     lang_display = _sanitize_filename_fragment(
@@ -330,7 +328,6 @@ def write_bilingual_file(
             embedded_text=embedded_text,
             stats=stats,
             marked_translations=marked_translations,
-            swap_formula_text=swap_formula_text,
         ),
         staging_dir=staging_dir,
     )
