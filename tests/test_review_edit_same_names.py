@@ -9,13 +9,13 @@ from __future__ import annotations
 import zipfile
 from pathlib import Path
 
-import ezdxf
 from docx import Document
 from openpyxl import Workbook
 
 from core.review_edit import store
 from core.review_edit.rewrite import RewriteError, check_files
 from settings import load_settings, save_settings
+from tests.test_cad_new_features import _drawing, _text
 from tests.test_review_edit import OVERRIDE, ReviewEditHarness, _parts
 
 # 三个子文件夹：两个完全同名，一个只差大小写
@@ -47,10 +47,7 @@ def _make(path: Path, text: str) -> None:
                     data = data.replace("工程管理部".encode(), "栏杆".encode()).replace("项目概况".encode(), text.encode())
                 package.writestr(name, data)
     elif path.suffix == ".dxf":
-        drawing = ezdxf.new()
-        for index, value in enumerate(("栏杆", text)):
-            drawing.modelspace().add_text(value, dxfattribs={"height": 3, "insert": (0, index * 40)})
-        drawing.saveas(path)
+        path.write_text(_drawing(*_text("20", "栏杆"), *_text("21", text, y=40)), encoding="utf-8")
     elif path.suffix == ".srt":
         path.write_text(
             f"1\n00:00:01,000 --> 00:00:02,000\n栏杆\n\n2\n00:00:09,000 --> 00:00:10,000\n{text}\n", encoding="utf-8"
@@ -84,7 +81,7 @@ class SameNameTests(ReviewEditHarness):
 
     def _check_own_text(self, outputs: dict[str, Path]) -> None:
         self.assertEqual(sorted(outputs), sorted(FILES))
-        for folder, (_name, _text, own) in FILES.items():
+        for folder, (_n, _t, own) in FILES.items():
             text = str(_parts(outputs[folder]))
             self.assertEqual([word for _n, _t, word in FILES.values() if word in text], [own], folder)
 
