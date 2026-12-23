@@ -28,19 +28,13 @@ class TextRunnerSharedMixin:
     def _runner_module(self) -> ModuleType:
         return sys.modules[self._RUNNER_MODULE]
 
-    def _previous_finals(self, kind: str) -> list[tuple[str, str]]:
-        """上次没做完的任务记下的（原文, 定稿译文）：核对底稿里已有的译文时直接认。"""
-        _, replay = self._runner_module().resume_ledger.open_for_task(
-            None,
-            kind=kind,
-            surface=kind,
-            target_lang="",
-            files=(),
-            resume_output_dir=self._resume_output_dir,  # type: ignore[attr-defined]
-        )
-        if replay is None:
-            return []
-        return [(source, final[0]) for group in replay.finals.values() for source, final in group.items()]
+    def _previous_finals(self, kind: str, target_lang: str) -> list[tuple[str, str]]:
+        """上次没做完的任务记下的（原文, 定稿译文）：核对底稿里已有的译文时直接认。每个任务只读一次。"""
+        if not hasattr(self, "_previous_finals_read"):
+            self._previous_finals_read = self._runner_module().resume_ledger.previous_finals(
+                self._resume_output_dir, kind=kind, target_lang=target_lang  # type: ignore[attr-defined]
+            )
+        return self._previous_finals_read
 
     def _settle_rewritten_units(self, coverage_plans, translations, quality_issues: list[dict]) -> None:
         """写文件前：重译结果和底稿里已有译文一样的位置不再写一遍，报告里对应的条目一并撤掉。"""

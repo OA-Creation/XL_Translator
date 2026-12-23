@@ -4164,20 +4164,11 @@ def _is_numbering_boundary(char: str) -> bool:
     }
 
 
-def existing_translation_labels(paragraphs: list[Paragraph], existing: str) -> list[list[str]]:
+def existing_translation_labels(paragraphs: list[Paragraph]) -> list[list[str]]:
     """见 core/word_numbering.py 的同名函数。"""
     from core import word_numbering
 
-    return word_numbering.existing_translation_labels(paragraphs, existing)
-
-
-def _number_translation(sources: list[Paragraph], translation: Paragraph, text: str) -> str:
-    """原文保留了自动编号：一段原文时译文段跟着编号（第 5 级及以下写上号），几段时在译文各行前写上号。"""
-    from core.word_numbering import apply_translation_numbering, cell_translation_with_labels
-
-    if len(sources) == 1:
-        return apply_translation_numbering(sources[0], translation, text)
-    return cell_translation_with_labels(sources, text)
+    return word_numbering.existing_translation_labels(paragraphs)
 
 
 def _insert_translation_paragraph_after(
@@ -4191,7 +4182,10 @@ def _insert_translation_paragraph_after(
     new_para = Paragraph(new_p, paragraph._parent)
     _copy_translation_paragraph_shape(paragraph, new_para, target_lang=target_lang)
     _remove_paragraph_numbering(new_para)
-    text = _number_translation([paragraph], new_para, text)
+    # 原文保留了自动编号（双语影子级别）：译文段跟着编号，第 5 级及以下写上号。
+    from core.word_numbering import apply_translation_numbering
+
+    text = apply_translation_numbering(paragraph, new_para, text)
     _align_unlabelled_translation(paragraph, new_para, text)
     run = new_para.add_run(text)
     _copy_run_shape(paragraph, run, target_lang=target_lang)
@@ -4227,7 +4221,14 @@ def _append_translation_to_cell(
     if source_para is not None:
         _copy_translation_paragraph_shape(source_para, new_para, target_lang=target_lang)
         _remove_paragraph_numbering(new_para)
-        text = _number_translation(text_paragraphs, new_para, text)
+        # 原文保留了自动编号：格子里只有一段就让译文段跟着编号；几段的话整格译文是
+        # 一段多行文字，行数对得上就在各行前写上号。
+        from core.word_numbering import apply_translation_numbering, cell_translation_with_labels
+
+        if len(text_paragraphs) == 1:
+            text = apply_translation_numbering(text_paragraphs[0], new_para, text)
+        else:
+            text = cell_translation_with_labels(text_paragraphs, text)
     run = new_para.add_run(text)
     if source_para is not None:
         _copy_run_shape(source_para, run, target_lang=target_lang)

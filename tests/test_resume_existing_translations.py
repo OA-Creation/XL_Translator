@@ -9,11 +9,15 @@ from __future__ import annotations
 import json
 import tracemalloc
 from pathlib import Path
+from unittest.mock import patch
 
 from docx import Document
+from docx.oxml import parse_xml
+from docx.oxml.ns import nsdecls, qn
 from openpyxl import Workbook, load_workbook
 
 from core.coverage_arbitration import _is_already_there
+from core.translation_core.resume_ledger import LEDGER_NAME, LedgerWriter, previous_finals
 from core.translation_coverage import TRANSLATION_LABELS, CoverageUnit
 from tests.test_resume_ledger_office import OfficeTaskCase
 from tests.test_word_numbering import _numbered_doc, _set_num
@@ -88,8 +92,6 @@ class _ResumeCase(OfficeTaskCase):
         return status["result"]["output_dir"]
 
     def _interrupt(self, folder: str, *, ledger: bool) -> None:
-        from core.translation_core.resume_ledger import LEDGER_NAME
-
         run = self._crash(folder, self.surface, keep_files=True)
         if not ledger:
             (run / LEDGER_NAME).unlink()
@@ -233,11 +235,11 @@ class WordNumberedResumeTests(_ResumeCase):
         return "\n".join([paragraph.text for paragraph in document.paragraphs] + [document.tables[0].cell(0, 0).text])
 
     def test_translations_with_written_numbers_are_recognised(self) -> None:
-        self.engine.table.update({"第%1条": "Article %1", "第%5款": "Clause %5"})
+        self.engine.table.update({"第%1条": "Article %1"})
         sources = (DRAWING, WELD, CURING, "钢筋表面应当清洁。", "模板拆除前应检查强度。")
         self.engine.table.update({sources[3]: "Rebar shall be clean.", sources[4]: "Check strength before stripping."})
         self.engine.table[f"{WELD}\n{CURING}"] = f"{TRANSLATIONS[WELD]}\n{TRANSLATIONS[CURING]}"
-        formats = ["第%1条", "%1.%2", "%1.%2.%3", "%1.%2.%3.%4", "第%5款", "", "", "", ""]
+        formats = ["第%1条", "%1.%2", "%1.%2.%3", "%1.%2.%3.%4", "(%5)", "", "", "", ""]
         document = _numbered_doc(list(enumerate(sources)), texts=formats, fmt0="chineseCounting")
         cell = document.add_table(rows=1, cols=1).cell(0, 0)
         for paragraph, text in ((cell.paragraphs[0], WELD), (cell.add_paragraph(), CURING)):
@@ -248,13 +250,41 @@ class WordNumberedResumeTests(_ResumeCase):
             with self.subTest(ledger=ledger):
                 status = self._translate()
                 before, folder = self.read(self._output(status)), status["result"]["output_dir"]
-                self.assertIn("Clause 1\tCheck strength", before)
+                self.assertIn("(1)\tCheck strength", before)
                 self.assertIn(f"Article 2\t{TRANSLATIONS[WELD]}\nArticle 3\t{TRANSLATIONS[CURING]}", before)
                 self._interrupt(folder, ledger=ledger)
                 status = self._translate(resume_dir=folder)
                 self.assertEqual(self.read(self._output(status)), before)
                 self.assertEqual(self._review_issues(status), [])
                 self.assertEqual(self.engine.reviewed == 0, ledger)
+
+    def test_guessed_number_never_hides_a_new_translation(self) -> None:
+        """第 5 级的格式里带字时译好的格式没存进成品，会再写一条（已知问题）；不能把「Not all 」当成编号 a 而漏写新译文。"""
+        sources = [DRAWING, WELD, CURING, "钢筋表面应当清洁。", "并非所有焊缝都要检查。"]
+        self.engine.table.update({sources[3]: "Rebar shall be clean.", sources[4]: "Not all welds need checks.", "第%5条": "Article %5"})
+        document = _numbered_doc(list(enumerate(sources)), texts=["%1.", "%2.", "%3.", "%4.", "第%5条", "", "", "", ""])
+        level = document.part.numbering_part.element.findall(".//" + qn("w:lvl"))[4]
+        level.find(qn("w:numFmt")).set(qn("w:val"), "lowerLetter")
+        level.find(qn("w:lvlText")).addprevious(parse_xml(f'<w:suff {nsdecls("w")} w:val="space"/>'))
+        document.add_table(rows=1, cols=1)
+        document.save(self.source / "a.docx")
+        status = self._translate()
+        output = Document(self._output(status))
+        output.paragraphs[-1].text = "Not all welds need checks."  # 手工删掉了编号「Article a 」
+        output.save(self._output(status))
+        self._interrupt(status["result"]["output_dir"], ledger=False)
+        self.engine.table[sources[4]] = "welds need checks."
+        status = self._translate(resume_dir=status["result"]["output_dir"])
+        self.assertIn("第a条 welds need checks.\nNot all welds need checks.", self.read(self._output(status)))
+
+
+def test_ledger_of_another_language_is_not_used(tmp_path) -> None:
+    writer = LedgerWriter(tmp_path / LEDGER_NAME)
+    writer.task(surface="excel", target_lang="fr", files=[])
+    writer.finals("p", {WELD: "Installation"})
+    with patch("core.process_artifacts.latest_resumable", return_value=tmp_path):
+        assert previous_finals(tmp_path, kind="excel", target_lang="en") == []
+        assert previous_finals(tmp_path, kind="excel", target_lang="fr") == [(WELD, "Installation")]
 
 
 def test_match_needs_whole_lines_and_stays_small() -> None:
@@ -264,7 +294,11 @@ def test_match_needs_whole_lines_and_stays_small() -> None:
 
     assert there("Check  the\nwelds.", "Old one.\nCheck the welds.\nAnother.")
     assert not there("Check the welds.", "Check the welds. Twice.")
+    assert not there("Fit 1 200 bolts.", "Fit 12 00 bolts.")
+    assert not there("Mark it \uf0fe.", "Mark it \uf0a8.")  # 符号字体里的勾和框
+    assert there("Check\u200b the\x07 welds.", "Check the welds.")
     assert there("Check the welds.", "1.\tCheck the welds.", ["1.\t"])
+    assert there("0 bolts.", "10 bolts.", ["1"]) and not there("0 bolts.", "1 0 bolts.", ["1"])
     assert not there("Check the welds.", "2.\tCheck the welds.", ["1.\t"])
     lines = [f"Line {number} " + "x" * 100 for number in range(300)]
     tracemalloc.start()

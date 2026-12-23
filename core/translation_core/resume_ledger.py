@@ -278,6 +278,19 @@ def open_for_task(
     return writer, replay
 
 
+def previous_finals(output_dir: Path | str | None, *, kind: str, target_lang: str) -> list[tuple[str, str]]:
+    """``output_dir`` 上次没做完的任务记下的（原文, 定稿译文），同一句可能有几条。
+
+    译成别的语言的那次不算：输出到源目录时，几种语言的成品在同一个文件夹里。"""
+    from core.process_artifacts import latest_resumable
+
+    previous = latest_resumable(Path(output_dir), kind) if output_dir else None
+    if previous is None or (read_task(previous / LEDGER_NAME) or {}).get("target") != target_lang:
+        return []
+    groups = load([previous / LEDGER_NAME]).finals.values()
+    return [(source, final[0]) for group in groups for source, final in group.items()]
+
+
 class ReplayEngine:
     """包住这个文件送模型用的引擎：记过回答的句子交回同一个回答（不发请求），其余照常发、交回后记下来。
 

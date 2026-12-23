@@ -88,17 +88,6 @@ class TranslationNumbering:
     level: NumberingLevelDefinition | None = None
     # 续译底稿：自动编号的译文级别写成文字是什么号。只用来认单元格里已有的译文，写入时不用。
     existing_label: str = ""
-    # 续译底稿第 5 级、格式里带字：各个数字可能的写法。译好的格式没存进成品，要靠它从已有译文开头认出号。
-    numbers: tuple[tuple[str, ...], ...] = ()
-
-    def first_label(self, lines: list[str]) -> str:
-        """第一次翻译时写在译文前面的号（连同分隔符），``lines`` 是已有译文的各行。"""
-        separator = self.text_label("x")[1:]
-        for line in lines if self.numbers and separator else ():
-            for end in range(1, min(len(line), 60)):
-                if line.startswith(separator, end) and any(_has_exactly(line[:end], way) for way in self.numbers):
-                    return line[:end] + separator
-        return self.text_label(self.label or self.existing_label)
 
     def text_label(self, label: str) -> str:
         """编号连同后面的分隔符；没有编号就是空串。"""
@@ -887,21 +876,8 @@ def _context_from_existing_shadow(part) -> dict:
         if automatic:
             context[paragraph._p] = TranslationNumbering(num_id, ilvl + 1, "", written, existing_label=render(written))
             continue
-        numbers: tuple[tuple[str, ...], ...] = ()
-        if template_needs_translation(definition.level_text):
-            bare = replace(definition, level_text=" ".join(m.group(0) for m in _PLACEHOLDER_RE.finditer(definition.level_text)))
-            numbers = tuple(tuple(render(way).split()) for way in (bare, replace(bare, legal_numbering=True)))
-        context[paragraph._p] = TranslationNumbering(None, 0, render(definition), definition, numbers=numbers)
+        context[paragraph._p] = TranslationNumbering(None, 0, render(definition), definition)
     return context
-
-
-def _has_exactly(label: str, numbers: tuple[str, ...]) -> bool:
-    """``label`` 里正好有这几个编号数字，没有别的数字（换了语言，顺序可能不同）。"""
-    for number in sorted(numbers, key=len, reverse=True):
-        if not number or number not in label:
-            return False
-        label = label.replace(number, " ", 1)
-    return bool(numbers) and not any(char.isdigit() for char in label)
 
 
 def apply_translation_numbering(source: Paragraph, translation: Paragraph, text: str) -> str:
@@ -927,11 +903,12 @@ def cell_translation_with_labels(paragraphs: list[Paragraph], text: str) -> str:
     return with_line_labels(text, [spec.text_label(spec.label) if spec else "" for spec in specs])
 
 
-def existing_translation_labels(paragraphs: list[Paragraph], existing: str) -> list[list[str]]:
+def existing_translation_labels(paragraphs: list[Paragraph]) -> list[list[str]]:
     """续译底稿里这几段原文的译文，写入时可能各带什么写成文字的编号（每种写法一份）；都没有就是空列表。
-    单元格里几段带编号时，第一次翻译每行都写号，续译时补写的只有第 5 级写号，两种都要认。"""
+    单元格里几段带编号时，第一次翻译每行都写号，续译时补写的只有第 5 级写号，两种都要认。
+    第 5 级的格式里带字（「第%5条」）时译好的格式没存进成品，认不出第一次写的译文，会再写一条；不猜，猜错会漏写新译文。"""
     specs = [translation_numbering_for(paragraph) for paragraph in paragraphs]
     ways = [[spec.text_label(spec.label) if spec else "" for spec in specs]]
-    if len(specs) != 1 or ways[0][0]:  # 只有一段时，自动编号的译文段不写号
-        ways.append([spec.first_label(existing.splitlines()) if spec else "" for spec in specs])
+    if len(specs) != 1:  # 只有一段时，自动编号的译文段不写号
+        ways.append([spec.text_label(spec.label or spec.existing_label) if spec else "" for spec in specs])
     return [labels for labels in ways if any(labels)]

@@ -24,6 +24,7 @@
 
 from __future__ import annotations
 
+import unicodedata
 from collections.abc import Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
@@ -334,22 +335,25 @@ def _cheap_verdict(unit: CoverageUnit, known: dict[str, str]) -> str | None:
 
 def _is_already_there(unit: CoverageUnit, translation: str) -> bool:
     """``translation`` 是不是已经写在这一处：和整段已有译文、或其中连着的几行一样（上次并列写过两条时，
-    一格里不止一条）。写入时可能在前面加上写成文字的编号，加了和没加都算；空白和不可见字符不比。"""
-    lines = [line for line in map(_visible_text, unit.target_text.splitlines()) if line]
-    text = "".join(lines)
-    edges = {0, *accumulate(map(len, lines))}
+    一格里不止一条）。写入时可能在前面加上写成文字的编号，加了和没加都算。认错会漏写新译文，所以别的都要一样。"""
+    lines = [line for line in map(_plain_text, unit.target_text.splitlines()) if line]
+    text = " ".join(lines)
+    starts = set(accumulate((len(line) + 1 for line in lines), initial=0))
     ways = [translation, *(with_line_labels(translation, labels) for labels in unit.data.get(TRANSLATION_LABELS) or ())]
-    for wanted in {_visible_text(way) for way in ways} - {""}:
+    for wanted in {_plain_text(way) for way in ways} - {""}:
         start = text.find(wanted)
         while start >= 0:
-            if start in edges and start + len(wanted) in edges:
+            if start in starts and start + len(wanted) + 1 in starts:
                 return True
             start = text.find(wanted, start + 1)
     return False
 
 
-def _visible_text(text: str) -> str:
-    return "".join(char for char in text if char.isprintable() and not char.isspace())
+def _plain_text(text: str) -> str:
+    """写进文件会变的不比：换行、Tab、连着的空白都算一个空格，去掉控制符和零宽字符。
+    有没有空格仍要比（「1 200」和「12 00」不同）。"""
+    kept = (char for char in text if char.isspace() or unicodedata.category(char) not in ("Cc", "Cf"))
+    return " ".join("".join(kept).split())
 
 
 def _is_untranslated_copy(unit: CoverageUnit) -> bool:

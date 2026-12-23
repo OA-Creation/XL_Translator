@@ -3670,7 +3670,7 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
             log=self._log,
             stop_event=self._stop_event,
             scheduler_label="Excel 补译复核",
-            previous_finals=(lambda: self._previous_finals("excel")) if resumed else None,
+            previous_finals=(lambda: self._previous_finals("excel", target_lang)) if resumed else None,
         )
         if outcome is None:
             return

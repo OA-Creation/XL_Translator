@@ -260,7 +260,7 @@ def _classify_content_control_paragraphs(
                     location=f"content_control[{control_index}].paragraph[{following[2]}]",
                     index=following[2],
                 )
-                if labels := existing_translation_labels([paragraph], next_text):
+                if labels := existing_translation_labels([paragraph]):
                     data[TRANSLATION_LABELS] = labels
                 units.append(
                     CoverageUnit(
@@ -733,7 +733,7 @@ def _classify_body_paragraphs(
                     location=f"body.paragraph[{next_index}]",
                     index=next_index,
                 )
-                if labels := existing_translation_labels([paragraph], next_text):
+                if labels := existing_translation_labels([paragraph]):
                     data[TRANSLATION_LABELS] = labels
                 units.append(
                     CoverageUnit(
@@ -842,7 +842,7 @@ def _classify_table_cells(
             if unit is not None:
                 if unit.status == COVERAGE_COVERED:
                     sources = _cell_source_paragraphs(cell, unit.source_text)
-                    if labels := existing_translation_labels(sources, unit.target_text):
+                    if labels := existing_translation_labels(sources):
                         data[TRANSLATION_LABELS] = labels
                 units.append(unit)
             cell_index += 1
