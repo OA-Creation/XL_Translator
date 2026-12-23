@@ -8,7 +8,8 @@ pdfium 的 import_pages 和 page_as_xobject）只带走页面，不带目录，�
 目录补回去。没有关着的图层的文件不加记号，一个字节都不变。
 
 译文 PDF 里留着记号，用户可以在阅读器里再改开关，所以只要文件有目录就按目录重新记，旧记号不算数。以前的版本拼出来的
-译文既没有目录也没有记号，按图层名从原文取回开关（layer_states）。
+译文既没有目录也没有记号，按图层名从原文取回开关（layer_states）。图层可以同名（几份图纸合成一份 PDF 时常见），所以记开关时
+也记下它在原文里的编号（_ID），更新一页时按编号对上是哪一个。
 
 没装「PDF 处理组件」（PyMuPDF）时补不了目录：有关着的图层的页，换成它显示出来的样子（一张图），见
 picture_closed_pages。
@@ -33,10 +34,14 @@ from core.formats.pdf.pdf_component import PdfComponentMissing, require_fitz
 
 #: 图层对象上的记号，值是 /ON 或 /OFF。
 _STATE = "XLTLayerState"
+#: 图层对象上的编号：第一次记开关时它在那份文件里的对象号，以后一直不变。
+_ID = "XLTLayerId"
 _REF = re.compile(r"(\d+) \d+ R\b")
 _NEGATIVE = re.compile(r"/P\s*/(?:AllOff|AnyOff)\b|/VE\b")
 OLD_LAYERS_WARNING = ("这份译文有几页是旧版本翻的，原文里关着的图层现在已经重新关上；但旧版本可能把里面的字也译了出来，"
                       "写在页面上。要去掉这些字，请把整份文件重新翻译一次。")
+#: （图层名，编号）→ 现在的开关；同一个图层在各页有几份、开关不一样时两种都在。没有编号的，编号是空的。
+LayerStates = dict[tuple[str, str], set[bool]]
 _COMPARE_MAX_PIXELS = 4_000_000
 #: 把 pdfium 的一页画成图，加到另一份 pdfium 文档末尾。
 AddPicture = Callable[[Any, Any], None]
@@ -91,10 +96,11 @@ def _set_state(doc: Any, xref: int, shown: bool) -> None:
         doc.xref_set_key(xref, "Usage/View/ViewState", state)
 
 
-def mark_layers(doc: Any, *, negative: bool = False) -> bool:
+def mark_layers(doc: Any, *, negative: bool = False, number: bool = True) -> bool:
     """按目录里现在的开关，在 ``doc``（PyMuPDF 文档，只改内存）的图层上重新记下开关。
 
-    没有关着的图层时去掉旧记号，返回 False。``negative``：有反过来的组合条件，图层全开着也要记。"""
+    没有关着的图层时去掉旧记号，返回 False。``negative``：有反过来的组合条件，图层全开着也要记。
+    ``number``：没有编号的图层编上号；只有原文能编，成品里的对象号和原文对不上。"""
     if not _has_catalog(doc):
         return False
     layers = doc.get_ocgs()
@@ -114,7 +120,14 @@ def mark_layers(doc: Any, *, negative: bool = False) -> bool:
         return False
     for xref in layers:
         _set_state(doc, xref, xref not in closed)
+        if number and not _key(doc, xref)[1]:
+            doc.xref_set_key(xref, _ID, str(xref))
     return True
+
+
+def _key(doc: Any, xref: int) -> tuple[str, str]:
+    kind, number = doc.xref_get_key(xref, _ID)
+    return doc.xref_get_key(xref, "Name")[1], number if kind == "int" else ""
 
 
 def _forget_marks(doc: Any, xrefs: Iterable[int]) -> bool:
@@ -165,10 +178,14 @@ def _type(doc: Any, xref: int) -> str:
     return doc.xref_get_key(xref, "Type")[1]
 
 
-def layer_states(source: Path | Any) -> dict[str, bool]:
-    """``source``（路径，或已打开的文档：会在内存里重新记号）的图层名 → 现在开不开。没有目录时是空的。
+def same_name_warning(names: Iterable[str]) -> str:
+    listed = "、".join(f"「{name}」" for name in sorted(names))
+    return (f"有几个图层同名（{listed}），开关不一样，分不清哪个该开，这次都按关着处理：有的页上原来看得见的内容"
+            "可能不再显示。内容没有删，在 PDF 阅读器里打开这个图层就能看到。")
 
-    同名的图层有一个关着就算关着：宁可少显示，不能把藏的露出来。"""
+
+def layer_states(source: Path | Any) -> LayerStates:
+    """``source``（路径，或已打开的文档：会在内存里重新记号）里每个图层现在开不开。没有目录时是空的。"""
     if isinstance(source, Path):
         try:
             fitz = require_fitz()
@@ -179,26 +196,43 @@ def layer_states(source: Path | Any) -> dict[str, bool]:
             return layer_states(doc)
     if not _has_catalog(source):
         return {}
-    mark_layers(source, negative=bool(_negative_membership(source, range(1, source.xref_length()))))
-    states: dict[str, bool] = {}
+    mark_layers(source, negative=bool(_negative_membership(source, range(1, source.xref_length()))), number=False)
+    states: LayerStates = {}
     for xref in source.get_ocgs():
-        name = source.xref_get_key(xref, "Name")[1]
-        states[name] = states.get(name, True) and source.xref_get_key(xref, _STATE)[1] != "/OFF"
+        states.setdefault(_key(source, xref), set()).add(source.xref_get_key(xref, _STATE)[1] != "/OFF")
     return states
 
 
-def apply_states(doc: Any, states: dict[str, bool], *, unmarked_only: bool = False) -> int:
-    """按图层名给 ``doc`` 里的图层记号，返回记了几个。"""
-    count = 0
+def _known_states(states: LayerStates, key: tuple[str, str]) -> tuple[set[bool], bool]:
+    """``states`` 里和 ``key`` 对得上的开关，以及是不是按编号对上的。"""
+    if states.get(key) and key[1]:
+        return states[key], True
+    # 这个图层没有编号，同名的都可能是它；有编号却没找到，只可能是没有编号的那些
+    return {shown for (name, number), found in states.items() if name == key[0] and not (key[1] and number)
+            for shown in found}, False
+
+
+def apply_states(doc: Any, states: LayerStates, *, unmarked_only: bool = False) -> tuple[int, set[str]]:
+    """按 ``states`` 给 ``doc`` 里的图层记号，返回记了几个、哪些名字的图层是分不清才关上的（要提示用户）。
+
+    分不清时宁可少显示，不能把藏的露出来。``states`` 里没有的图层不动，保留它从原文带来的记号。"""
+    count, unsure = 0, set()
     if states:
         for xref in range(1, doc.xref_length()):
-            if _type(doc, xref) != "/OCG" or unmarked_only and doc.xref_get_key(xref, _STATE)[0] != "null":
+            if _type(doc, xref) != "/OCG":
                 continue
-            shown = states.get(doc.xref_get_key(xref, "Name")[1])
-            if shown is not None:
-                _set_state(doc, xref, shown)
-                count += 1
-    return count
+            before = doc.xref_get_key(xref, _STATE)[1]
+            if unmarked_only and before != "null":
+                continue
+            key = _key(doc, xref)
+            known, exact = _known_states(states, key)
+            if not known:
+                continue
+            _set_state(doc, xref, False not in known)
+            count += 1
+            if before != "/OFF" and False in known and (len(known) > 1 or key[1] and not exact):
+                unsure.add(key[0])
+    return count, unsure
 
 
 def is_marked(path: Path) -> bool:
@@ -240,15 +274,15 @@ def _plain_bytes(path: Path) -> bytes:
         source.close()
 
 
-def restore_file(path: Path, states: dict[str, bool] | None = None) -> bool:
+def restore_file(path: Path, states: LayerStates | None = None) -> tuple[int, set[str]]:
     """拼好的 ``path`` 里有带记号的图层时，把开关补回目录。补不成就抛异常：不能交出一份露着的。
 
-    ``states``：原文的图层开关（layer_states），给以前的版本拷出来、没有记号的图层用。用上了返回 True：
-    那几页是旧版本翻的，藏着的字可能已经翻出来写在了页面上。"""
+    ``states``：原文的图层开关（layer_states），给以前的版本拷出来、没有记号的图层用。返回用上了几个、哪些名字分不清
+    （同 apply_states）。用上了，那几页就是旧版本翻的，藏着的字可能已经翻出来写在了页面上。"""
     states = states or {}
-    if not is_marked(path) and all(states.values()):
-        return False
-    adopted = 0
+    adopted: tuple[int, set[str]] = (0, set())
+    if not is_marked(path) and not any(False in found for found in states.values()):
+        return adopted
 
     def restore(doc: Any) -> bool:
         nonlocal adopted
@@ -256,7 +290,7 @@ def restore_file(path: Path, states: dict[str, bool] | None = None) -> bool:
         return restore_layers(doc)
 
     _edit(path, restore)
-    return adopted > 0
+    return adopted
 
 
 def restore_then(replace: Callable[[Path, Path], None]) -> Callable[[Path, Path], None]:
