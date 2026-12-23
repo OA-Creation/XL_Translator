@@ -73,13 +73,17 @@ def readable_ids_in(path: Path) -> set[str]:
     with path.open("rb"):
         pass  # 被占用或没权限在这里就报错；能打开的，后面读不出来的都算坏了
     # immutable：不套用旁边的 -journal，也不改动这份文件。
-    connection = sqlite3.connect(f"{path.resolve().as_uri()}?mode=ro&immutable=1", uri=True)
+    try:
+        connection = sqlite3.connect(f"{path.resolve().as_uri()}?mode=ro&immutable=1", uri=True)
+    except sqlite3.Error as exc:  # SQLite 不认网络路径转成的地址
+        logger.warning(f"损坏的任务记录文件打不开，一个编号也认不出：{exc!r}")
+        return set()
     connection.text_factory = lambda raw: raw.decode("utf-8", "replace")
-    # 只读连接写不了东西；打开它只是让 SQLite 肯读比文件头写的页数短的文件（没拷完、被截断）。
-    connection.execute("PRAGMA writable_schema = ON")
     ids: set[Any] = set()
     try:
         try:  # 编号索引和记录页可能只坏了一边，两边都读
+            # 只读连接写不了东西；打开它只是让 SQLite 肯读比文件头写的页数短的文件（没拷完、被截断）。
+            connection.execute("PRAGMA writable_schema = ON")
             for row in connection.execute("SELECT task_id FROM records"):
                 ids.add(row[0])
         except _DB_ERRORS as exc:
@@ -210,12 +214,25 @@ class TaskHistoryArchive:
                 with self._connection() as connection:
                     return work(connection)
             except _DB_ERRORS as exc:
-                damaged = _is_corrupt(exc)
+                damaged = _is_corrupt(exc) and (_code(exc) != sqlite3.SQLITE_ERROR or self._fails_check())
                 if attempt or not recover or not damaged:
                     raise (ArchiveDamagedError if damaged else OSError)(f"较早的任务记录暂时读写不了：{exc}") from exc
                 logger.warning(f"较早的任务记录文件已损坏，备份后新建：{exc!r}")
                 self._set_aside()
         return None
+
+    def _fails_check(self) -> bool:
+        """``SQLITE_ERROR`` may also be a mistake in our own SQL: only a file that fails this check is damaged."""
+        try:
+            connection = sqlite3.connect(str(self._path), timeout=5)
+            try:
+                # 表结构或格式号坏了，这一句也会报错；好文件上它一定能跑通。
+                connection.execute("SELECT task_id, summary, logs FROM records LIMIT 0")
+                return False
+            finally:
+                connection.close()
+        except _DB_ERRORS as exc:
+            return _is_corrupt(exc)
 
     @contextmanager
     def _connection(self) -> Iterator[sqlite3.Connection]:

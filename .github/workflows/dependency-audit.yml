@@ -46,7 +46,14 @@ jobs:
         continue-on-error: true
         run: |
           sed 's/;.*$//' constraints-release-py311.txt > "$RUNNER_TEMP/constraints-all.txt"
-          python -m pip_audit -r "$RUNNER_TEMP/constraints-all.txt" --no-deps --disable-pip --progress-spinner off --desc on
+          # 暂时放过的漏洞只有这一个，到期后自动重新拦下；上游出了修复版就升级并删掉这几行。
+          # CVE-2026-137940：Pillow 13.0.0（当时最新版，没有修复版）的 ImageMath 做整数除法、取余时可能崩溃。
+          # 软件、锁文件里的包和可选组件的安装包都不调用 ImageMath（2026-12-23 逐个查过）。
+          ignore=()
+          if [[ "$(date -u +%F)" < "2027-01-20" ]]; then
+            ignore=(--ignore-vuln CVE-2026-137940)
+          fi
+          python -m pip_audit -r "$RUNNER_TEMP/constraints-all.txt" --no-deps --disable-pip --progress-spinner off --desc on "${ignore[@]}"
       - name: Interface packages
         id: npm
         continue-on-error: true
