@@ -321,7 +321,7 @@ def parse_workbook(review: Mapping[str, Any], payload: bytes) -> dict[str, dict[
 
     和当前译文、第一次的译文都不一样才算改过。
     """
-    from openpyxl import load_workbook
+    from core.openpyxl_compat import load_workbook
 
     try:
         workbook = load_workbook(io.BytesIO(payload), read_only=True, data_only=True)
@@ -344,7 +344,7 @@ def parse_workbook(review: Mapping[str, Any], payload: bytes) -> dict[str, dict[
         for values in rows:
             if not values:
                 continue
-            cells = list(values) + [None] * 3
+            cells = list(values) + [None] * len(header)  # 行尾的空格子不会读出来
             name = "" if cells[name_col] is None else str(cells[name_col])
             source = "" if cells[source_col] is None else str(cells[source_col])
             target = ("" if cells[target_col] is None else str(cells[target_col])).strip()

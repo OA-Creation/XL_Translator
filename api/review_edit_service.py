@@ -715,7 +715,7 @@ class ReviewEditService:
         self._ensure_idle(task_id)
         if self._is_cad(status):
             return self._cad.import_workbook(task_id, payload)
-        from openpyxl import load_workbook
+        from core.openpyxl_compat import load_workbook
 
         try:
             workbook = load_workbook(io.BytesIO(payload), read_only=True, data_only=True)
