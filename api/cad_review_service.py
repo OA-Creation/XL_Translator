@@ -17,10 +17,12 @@ from api.cad_plugin import probe_status
 from api.task_contracts import TaskConflictError, TaskInputError
 from core.formats.cad.cad_cache import default_cad_cache
 from core.formats.cad.cad_review import (
+    RECORD_NOT_UPDATED,
     CadReviewError,
     clear_applied_edits,
     export_workbook,
     load_review,
+    memory_context,
     parse_workbook,
     rewrite_files,
     save_edits,
@@ -76,43 +78,28 @@ class CadReviewService:
         _status, manifest = self._task(task_id)
         self._ensure_idle(task_id)
         try:
+            # 先读好记忆库要用的，再存：存完才读，读不了就补不上了（再存一次时值没变，不算这次改的）。
+            context = memory_context(manifest)
             saved = save_edits(manifest, key, edits)
         except CadReviewError as exc:
             raise TaskInputError(str(exc)) from exc
-        remembered = self._remember(manifest, saved, key)
+        remembered = self._remember(context, saved, key)
         return {"saved": len(saved), "remembered": remembered}
 
-    def _remember(self, manifest: Path, saved: dict[str, str], key: str = "") -> int:
+    @staticmethod
+    def _remember(context: dict[str, Any], saved: dict[str, str], key: str = "") -> int:
         """改过的译文存进记忆库，下次翻到同样的文字直接用。存不进去不影响这次保存。"""
         if not saved:
             return 0
-        try:
-            review = load_review(manifest)
-            options = self._options_of(manifest)
-        except (CadReviewError, OSError):
-            return 0
-        target = str(options.get("target_lang") or review.get("target_lang") or "")
-        source_lang = str(options.get("source_lang") or "auto")
+        target = context["target_lang"]
         # 短的存成始终采用，长句只整段复用（maple 2026-12-05）。以前长句也存成始终采用，会被当成
         # 词条塞进别的句子的提示里。
         # 短词默认只用于这张图纸所在的文件夹（maple 12-06），不再对所有图纸生效。
-        paths = {str(file.get("key")): str(file.get("source_path") or "") for file in review.get("files") or []}
-        path = paths.get(str(key), "")
+        path = context["paths"].get(str(key), "")
         return review_memory.remember(
             ((source, target, path) for source, target in saved.items()),
-            source_lang=source_lang, target_lang=target, max_len=review_memory.current_max_len(),
+            source_lang=context["source_lang"], target_lang=target, max_len=review_memory.current_max_len(),
         )
-
-    @staticmethod
-    def _options_of(manifest: Path) -> dict[str, Any]:
-        import json
-
-        try:
-            batch = json.loads(manifest.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            return {}
-        options = batch.get("pipeline_options") if isinstance(batch, dict) else None
-        return options if isinstance(options, dict) else {}
 
     # ── Excel ────────────────────────────────────────────
 
@@ -126,6 +113,7 @@ class CadReviewService:
         review = self._load(manifest)
         try:
             changes = parse_workbook(review, payload)
+            context = memory_context(manifest)
         except CadReviewError as exc:
             raise TaskInputError(str(exc)) from exc
         rows = 0
@@ -136,7 +124,7 @@ class CadReviewService:
             except CadReviewError as exc:
                 raise TaskInputError(str(exc)) from exc
             rows += len(saved)
-            remembered += self._remember(manifest, saved)
+            remembered += self._remember(context, saved)
         return {"files": len(changes), "rows": rows, "remembered": remembered}
 
     # ── 重新写回 ─────────────────────────────────────────
@@ -190,7 +178,7 @@ class CadReviewService:
                 clear_applied_edits(manifest, results)
             except (CadReviewError, OSError) as exc:
                 if any(item.get("ok") for item in results):
-                    raise CadReviewError("图纸已更新，但修改记录没能更新。请稍后再更新一次。") from exc
+                    raise CadReviewError(RECORD_NOT_UPDATED) from exc
                 raise
         except Exception as exc:
             logger.opt(exception=exc).warning(f"[CAD 对照表] 重新写回失败：{exc!r}")

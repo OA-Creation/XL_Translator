@@ -42,6 +42,7 @@ _STATUS_LABELS = {"translated": "已翻译", "kept": "保留原文", "unresolved
 
 _REPLACE_ATTEMPTS = 6
 _BUSY = "复核记录正被其他程序占用，暂时读不了。已有的修改都还在，请稍后再试。"
+RECORD_NOT_UPDATED = "图纸已更新，但修改记录没能更新。请稍后再更新一次。"
 _DAMAGED = "这次任务的译文记录已被清理或损坏，无法查看。请重新翻译这批图纸。"
 
 
@@ -217,6 +218,18 @@ def load_review(batch_manifest: str | Path) -> dict[str, Any]:
     return {
         "target_lang": str((batch.get("pipeline_options") or {}).get("target_lang") or ""),
         "files": files,
+    }
+
+
+def memory_context(batch_manifest: str | Path) -> dict[str, Any]:
+    """修改存进记忆库要用的语言和每张图纸的原图路径。"""
+    batch = _read_json(Path(batch_manifest))
+    options = batch.get("pipeline_options")
+    options = options if isinstance(options, dict) else {}
+    return {
+        "source_lang": str(options.get("source_lang") or "auto"),
+        "target_lang": str(options.get("target_lang") or ""),
+        "paths": {str(entry["manifest_path"]): str(entry.get("source_path") or "") for entry in _file_entries(batch)},
     }
 
 
@@ -451,7 +464,7 @@ def _rewrite_one(
             trust_translations=True,
             reviewed_sources={row["source"] for row in rows},
         ).translate_file(source, staged, options=options, stop_requested=stop_requested)
-        _atomic_replace(output, lambda publish: shutil.copy2(result.output, publish), suffix=".rewrite")
+        # 要读的都在换图纸之前读好：读不了时图纸还没动，提示「被占用」才是对的。
         # 新的逐张清单换掉旧的：对照表里的「第一次译文」从此就是这次写进图纸的译文，
         # 已经写进去的修改从修改记录里拿掉。
         new_manifest = _read_json(Path(result.manifest))
@@ -476,7 +489,11 @@ def _rewrite_one(
                 if source_text in still_review and unit.get("status") == "translated":
                     unit["status"] = "review"
                     unit["reason"] = reasons.get(source_text, "")
-        _write_json(manifest_path, new_manifest)
+        _atomic_replace(output, lambda publish: shutil.copy2(result.output, publish), suffix=".rewrite")
+        try:
+            _write_json(manifest_path, new_manifest)
+        except OSError as exc:
+            raise CadReviewError(RECORD_NOT_UPDATED) from exc
         # 核对每条修改是否真的写进了图纸：没写进去的留在修改记录里，不能悄悄丢掉。
         written = {
             str(unit.get("source") or "")

@@ -8,6 +8,7 @@ from types import SimpleNamespace
 import pytest
 
 from api.cad_review_service import CadReviewService
+from api.review_edit_service import ReviewEditService
 from core.formats.cad import cad_review
 from core.formats.cad.cad_review import (
     EDITS_FILENAME,
@@ -18,6 +19,7 @@ from core.formats.cad.cad_review import (
     rewrite_files,
     save_edits,
 )
+from core.review_edit import memory as review_memory
 from tests.test_cad_review import _run_task, _texts, _Tasks
 
 EDITS = {"墙体拆除图": "Démolition", "天花图": "Faux plafond"}
@@ -88,13 +90,7 @@ def test_missing_or_damaged_edits_still_mean_no_edits(batch, content):
 def test_a_lock_after_the_drawing_is_written_is_told_and_can_be_retried(batch, tmp_path, monkeypatch):
     key, output = _key(batch), tmp_path / "results" / load_review(batch)["files"][0]["output_name"]
     service = CadReviewService(_Tasks(batch))
-    real, written = cad_review._write_json, []
-
-    def write_json(path, payload):
-        real(path, payload)
-        written.append(path)
-
-    monkeypatch.setattr(cad_review, "_write_json", write_json)
+    written = _after_first_write(monkeypatch)
     with monkeypatch.context() as patch:
         _lock(patch, when=lambda: bool(written))
         service._run_rewrite("t1", batch, [key], None)
@@ -107,3 +103,65 @@ def test_a_lock_after_the_drawing_is_written_is_told_and_can_be_retried(batch, t
     [again] = service._rewrites["t1"]["results"]
     assert again["ok"] and load_edits(batch) == {}
     assert "Démolition" in _texts(output)
+
+
+def _after_first_write(monkeypatch) -> list:
+    """记下写过的记录文件；配合 ``_lock(when=...)`` 模拟「刚写好就被占用」。"""
+    real, written = cad_review._write_json, []
+
+    def write_json(path, payload):
+        real(path, payload)
+        written.append(path)
+
+    monkeypatch.setattr(cad_review, "_write_json", write_json)
+    return written
+
+
+def test_a_lock_right_after_saving_still_reaches_the_memory(batch, monkeypatch):
+    remembered = []
+    monkeypatch.setattr(review_memory, "remember", lambda pairs, **kw: remembered.append((list(pairs), kw["target_lang"])) or 1)
+    key, tasks = _key(batch), _Tasks(batch)
+    tasks.payload["state"] = "done"
+    service = ReviewEditService(tasks, CadReviewService(tasks))
+    written = _after_first_write(monkeypatch)
+    with monkeypatch.context() as patch:
+        _lock(patch, when=lambda: bool(written))
+        assert service.save("t1", key, "天花图", EDITS["天花图"])["pending"] == 2
+    [(pairs, target)] = remembered
+    assert [pair[:2] for pair in pairs] == [("天花图", EDITS["天花图"])]
+    assert pairs[0][2] and target == cad_review.memory_context(batch)["target_lang"] != ""
+    assert load_edits(batch) == {key: EDITS}
+    assert service.save("t1", key, "天花图", "")["pending"] == 1
+    assert service.replace_term_in_task("t1", "Démolition", "Dépose")["pending"] == 1
+
+
+def test_a_locked_new_record_leaves_the_drawing_alone(batch, tmp_path, monkeypatch):
+    key, output = _key(batch), tmp_path / "results" / load_review(batch)["files"][0]["output_name"]
+    before, real = output.read_bytes(), Path.read_text
+
+    def read_text(self, *args, **kwargs):
+        if self.suffix == ".json" and "xl-cad-rewrite-" in str(self):
+            raise PermissionError(13, "Permission denied", str(self))
+        return real(self, *args, **kwargs)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(Path, "read_text", read_text)
+        [result] = rewrite_files(batch, [key], converter=None)
+    assert not result["ok"] and "占用" in result["message"]
+    assert output.read_bytes() == before
+    [again] = rewrite_files(batch, [key], converter=None)
+    assert again["ok"] and "Démolition" in _texts(output)
+
+
+def test_a_record_that_cannot_be_written_says_the_drawing_is_updated(batch, tmp_path, monkeypatch):
+    key, output = _key(batch), tmp_path / "results" / load_review(batch)["files"][0]["output_name"]
+
+    def refuse(path, payload):
+        raise PermissionError(13, "Permission denied", str(path))
+
+    with monkeypatch.context() as patch:
+        patch.setattr(cad_review, "_write_json", refuse)
+        [result] = rewrite_files(batch, [key], converter=None)
+    assert not result["ok"] and result["message"].startswith("图纸已更新")
+    assert "Démolition" in _texts(output)
+    assert load_edits(batch) == {key: {"墙体拆除图": EDITS["墙体拆除图"]}}

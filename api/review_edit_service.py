@@ -402,6 +402,7 @@ class ReviewEditService:
         if self._is_cad(status):
             review = self._cad.review(task_id)
             replaced = 0
+            changed: dict[str, dict[str, str]] = {}
             for file in review.get("files") or []:
                 fkey = str(file.get("key") or "")
                 changes: dict[str, str] = {}
@@ -415,12 +416,9 @@ class ReviewEditService:
                         changes[rkey] = updated
                 if changes:
                     self._cad.save(task_id, fkey, changes)
+                    changed[fkey] = changes
                     replaced += len(changes)
-            after_review = self._cad.review(task_id)
-            pending_count = sum(
-                1 for file in after_review.get("files") or [] for row in file.get("rows") or [] if row.get("edited")
-            )
-            return {"replaced": replaced, "pending": pending_count}
+            return {"replaced": replaced, "pending": _cad_pending(review, changed)}
         ledger = self._ledger(task_id, status)
         edits = store.load_edits(task_id)
         matches = term_diff.find_task_matches(
@@ -837,6 +835,17 @@ class ReviewEditService:
         if CONFIRMED in changes.values():
             raise TaskInputError("CAD 图纸还不能标「没问题」，请直接改译文或保留原文。")
         values = {key: ("" if value is None else (key if value == KEEP_SOURCE else value)) for key, value in changes.items()}
-        self._cad.save(task_id, file_key, values)
         review = self._cad.review(task_id)
-        return {"pending": sum(1 for file in review.get("files") or [] for row in file.get("rows") or [] if row.get("edited"))}
+        self._cad.save(task_id, file_key, values)
+        return {"pending": _cad_pending(review, {file_key: values})}
+
+
+def _cad_pending(review: Mapping[str, Any], changes: Mapping[str, Mapping[str, str]]) -> int:
+    """存好这些修改后还有几条没写回。用保存前读到的算：存好以后不再读，免得读不了时把已存好的报成失败。"""
+    count = 0
+    for file in review.get("files") or []:
+        changed = changes.get(str(file.get("key") or ""), {})
+        for row in file.get("rows") or []:
+            value = str(changed.get(row["source"], row.get("translation") if row.get("edited") else "") or "").strip()
+            count += bool(value) and value != row.get("original")
+    return count
