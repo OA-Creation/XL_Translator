@@ -96,6 +96,22 @@ jobs:
             requirements.txt
             requirements-test.txt
             constraints-release-py311.txt
+      # 仓库是公开的：新增内容里像真人、真公司资料的地方要说明是自编的（AGENTS.md「privacy and data」）。
+      # 正文现取，改完 PR 正文重跑这一项就能生效；日志只写位置和种类。
+      - name: New samples are made up
+        if: github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # 正文不放进 env:，那里的值会原样印进公开日志。取不到时脚本改读事件文件里的旧正文。
+          if PR_BODY="$(gh api "repos/${{ github.repository }}/pulls/${{ github.event.pull_request.number }}" --jq '.body // ""' 2>/dev/null)"; then
+            export PR_BODY
+            echo "PR 正文：已取到最新的。"
+          else
+            unset PR_BODY
+            echo "PR 正文：没取到最新的，改用这次运行触发时的正文；之后改的正文不算数。"
+          fi
+          python scripts/check_sample_data.py "origin/${{ github.base_ref }}"
       - name: Install dependencies
         run: |
           python -m pip install --constraint constraints-release-py311.txt --requirement requirements.txt --requirement requirements-test.txt
