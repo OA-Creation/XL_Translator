@@ -736,8 +736,10 @@ def _translation_run_shape(paragraph: Paragraph, *, target_lang: str):
 def _clear_paragraph_text(paragraph) -> None:
     """只输出译文：段落里的文字连同修订一起清掉；图片、书签、段落格式（含段落标记上的
     修订）留着，译文接在后面。"""
+    from core.markup_wrappers import drop_direction_marks
     from core.word_document import _drop_emptied_hyperlinks
 
+    drop_direction_marks(paragraph)
     # 修订里的图片、书签照原样留在原来那层修订里（接受 / 拒绝时它们照旧出现或消失），
     # 只清文字；清完空了的修订再拿掉。
     for run in _paragraph_runs(paragraph):
