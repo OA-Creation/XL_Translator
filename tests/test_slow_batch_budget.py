@@ -2,7 +2,7 @@
 
 A real local HTTP server plays the model, so the whole path runs: dispatcher,
 OpenAI engine, text transport with its protocol negotiation.  Time limits are
-shrunk to fractions of a second; the shapes of the failures are the ones the
+shrunk to a few seconds at most; the shapes of the failures are the ones the
 user's log showed with 120 s / 180 s.
 """
 from __future__ import annotations
