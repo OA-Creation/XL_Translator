@@ -51,7 +51,7 @@ def file_progress_id(path: str | Path) -> str:
     return _digest(normalized)
 
 
-def _file_ids(paths: list[Path]) -> dict[str, str]:
+def file_ids(paths: list[Path]) -> dict[str, str]:
     """每份文件的编号，按路径字符串查：Windows 上 Path 相等不分大小写，不能当键。"""
     ids: dict[str, str] = {}
     owners: dict[str, str] = {}
@@ -104,7 +104,7 @@ class FileProgressReporter:
         self._queue = queue
         layout = SourceLayout([item.path for item in files], source_root)
         # 编号在这里定下，任务里都查这张表：运行中增删只差大小写的文件，编号也不变。
-        self._ids = _file_ids([Path(item.path) for item in files])
+        self._ids = file_ids([Path(item.path) for item in files])
         self._entries = {
             self.file_id(item.path): file_progress_entry(item, source_root, layout, self.file_id(item.path))
             for item in files
