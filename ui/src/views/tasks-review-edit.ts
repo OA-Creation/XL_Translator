@@ -31,6 +31,7 @@ import {
 } from "./tasks-review-ask";
 import "./tasks-review-edit.css";
 import { NOT_LEAVING, leaveAndRemove } from "../motion";
+import { ReviewDrafts } from "../review-edit/drafts";
 import {
   formatPdfScopeNotice,
   formatProtectedTokensHint,
@@ -422,6 +423,11 @@ function listed(row: ReviewEditRow): boolean {
   return row.flagged || handled(row) || Boolean(row.ask);
 }
 
+/** 「改成」框里没动过时显示的字。 */
+function shownText(row: ReviewEditRow): string {
+  return row.ask?.state === "ready" ? row.ask.translation ?? "" : row.kept ? row.source : row.current;
+}
+
 /** 这一条的「按要求重译」在等、回来待确定。 */
 function asking(row: ReviewEditRow): boolean {
   return row.ask?.state === "running";
@@ -546,12 +552,15 @@ export function openReviewEditor(options: ReviewEditOptions): ReviewEditHandle {
   let closed = false;
   let mutated = false;
   let targetPending = options.target ?? null;
+  // 选着的这条在「改成」里打了、还没存上的字；drafts 按条目记着同一份，重画时从那里放回来。
   let dirtyValue: string | null = null;
+  const drafts = new ReviewDrafts(taskId);
   // 正在存（一直算到列表刷新完）：这时不换条、不再确认，没存上时字还在原行。
   let saving = false;
   // 上一次点「没问题」是不是存了字，只为挡双击的第二下。
   let savedTyped = false;
   let firstLoad = true;
+  let editInput: { item: string; box: HTMLTextAreaElement } | null = null;
   let activeTermHint: TermHintState | null = null;
   let liveHintTimer: number | null = null;
   let inputResizeObserver: ResizeObserver | null = null;
@@ -629,24 +638,27 @@ export function openReviewEditor(options: ReviewEditOptions): ReviewEditHandle {
     button.type = "button";
     button.className = "f";
     if (key === "images") button.hidden = true;
-    button.addEventListener("click", () => {
-      filter = key;
-      limit = PAGE_ITEMS;
-      if (key === "images") {
-        if (!selectedImageId || !pdfImageEntries.some((entry) => entry.id === selectedImageId)) {
-          selectedImageId = pdfImageEntries[0]?.id ?? null;
-        }
-      } else {
-        selectedImageId = null;
-        if (!selected || !items.some((item) => item.id === selected)) {
-          selected = visibleItems()[0]?.id ?? null;
-        }
-      }
-      renderList();
-      renderEdit();
-    });
+    button.addEventListener("click", () => void showFilter(key));
     filterButtons.set(key, button);
     filters.append(button);
+  }
+  async function showFilter(key: Filter): Promise<void> {
+    // 「图像页」会离开这一条：先把打的字存上，没存上就不走。
+    if (key === "images" && !(await flushDirty())) return;
+    filter = key;
+    limit = PAGE_ITEMS;
+    if (key === "images") {
+      if (!selectedImageId || !pdfImageEntries.some((entry) => entry.id === selectedImageId)) {
+        selectedImageId = pdfImageEntries[0]?.id ?? null;
+      }
+    } else {
+      selectedImageId = null;
+      if (!selected || !items.some((item) => item.id === selected)) {
+        selected = visibleItems()[0]?.id ?? null;
+      }
+    }
+    renderList();
+    renderEdit();
   }
   const listEl = el("div", { className: "rve-items" });
   listEl.setAttribute("role", "listbox");
@@ -739,6 +751,7 @@ export function openReviewEditor(options: ReviewEditOptions): ReviewEditHandle {
     }
     if (closed) return;
     buildItems();
+    const targeted = targetPending !== null;
     if (targetPending) {
       if (targetPending.imagePage && pdfImageEntries.length) {
         const imgHit =
@@ -764,6 +777,7 @@ export function openReviewEditor(options: ReviewEditOptions): ReviewEditHandle {
     } else if (firstLoad && !items.some((item) => inFilter(item, "todo"))) {
       filter = "done";
     }
+    if (firstLoad) restoreDrafts(targeted);
     firstLoad = false;
     if (filter !== "images" && (!selected || !items.some((item) => item.id === selected))) {
       selected = visibleItems()[0]?.id ?? null;
@@ -771,6 +785,18 @@ export function openReviewEditor(options: ReviewEditOptions): ReviewEditHandle {
     if (!opts.quiet || !opts.asks) renderAll();
     watchRewrite();
     watchAsks(Boolean(opts.asks));
+  }
+
+  /** 上次没存上就关了软件的字：译文没再变过的放回框里；没指定看哪条时直接停在那条上。 */
+  function restoreDrafts(targeted: boolean): void {
+    for (const item of items) {
+      const draft = drafts.get(item.id);
+      if (draft && (draft.base !== shownText(item.row) || !isRowWritable(item.row))) drafts.delete(item.id);
+    }
+    const left = targeted ? undefined : items.find((item) => drafts.get(item.id));
+    if (!left) return;
+    selected = left.id;
+    filter = handled(left.row) ? "done" : "todo";
   }
 
   function askSignature(row: ReviewEditRow): string {
@@ -972,7 +998,8 @@ export function openReviewEditor(options: ReviewEditOptions): ReviewEditHandle {
         }
         button.append(textEl);
         button.addEventListener("click", () => {
-          void flushDirty().then(() => {
+          void flushDirty().then((saved) => {
+            if (!saved) return;
             selectedImageId = entry.id;
             renderList();
             renderEdit();
@@ -1397,6 +1424,10 @@ export function openReviewEditor(options: ReviewEditOptions): ReviewEditHandle {
   function renderEdit(): void {
     disconnectInputObserver();
     revokeImageUrls();
+    // 重画时正在这个框里打字：画完把光标放回原处，接着能打。
+    const typing = editInput && editInput.item === selected && document.activeElement === editInput.box ? editInput.box : null;
+    const caret = typing ? ([typing.selectionStart, typing.selectionEnd] as const) : null;
+    editInput = null;
     editPane.replaceChildren();
     dirtyValue = null;
     if (selectedImageId) {
@@ -1493,12 +1524,20 @@ export function openReviewEditor(options: ReviewEditOptions): ReviewEditHandle {
 
     const input = document.createElement("textarea");
     input.className = running || !writable ? "rve-input locked" : "rve-input";
-    input.value = ready ? ask.translation ?? "" : row.kept ? row.source : row.current;
+    const draft = writable && !running ? drafts.get(item.id) : null;
+    if (draft) {
+      dirtyValue = draft.value;
+      // 开着的时候译文变过（存过一次又接着打、同一句在别处改了）：打的字是对着现在这句的。
+      if (draft.base !== shownText(row)) drafts.set(item.id, { base: shownText(row), value: draft.value });
+    }
+    input.value = dirtyValue ?? shownText(row);
+    editInput = { item: item.id, box: input };
     input.disabled = locked || running || !writable;
     input.setAttribute("aria-label", t("改成"));
     input.addEventListener("input", () => {
       if (!writable) return;
       dirtyValue = input.value;
+      drafts.set(item.id, { base: drafts.get(item.id)?.base ?? shownText(row), value: input.value });
       autosize(input);
       if (liveHintTimer !== null) window.clearTimeout(liveHintTimer);
       liveHintTimer = window.setTimeout(() => {
@@ -1612,6 +1651,10 @@ export function openReviewEditor(options: ReviewEditOptions): ReviewEditHandle {
       });
       inputResizeObserver.observe(input);
     }
+    if (caret && !input.disabled) {
+      input.focus({ preventScroll: true });
+      input.setSelectionRange(caret[0], caret[1]);
+    }
     requestAnimationFrame(() => {
       if (closed || !input.isConnected) return;
       autosize(input);
@@ -1625,7 +1668,7 @@ export function openReviewEditor(options: ReviewEditOptions): ReviewEditHandle {
 
   async function select(id: string): Promise<void> {
     if (saving || (id === selected && !selectedImageId)) return;
-    await flushDirty();
+    if (!(await flushDirty())) return;
     selectedImageId = null;
     selected = id;
     renderList();
@@ -1639,20 +1682,23 @@ export function openReviewEditor(options: ReviewEditOptions): ReviewEditHandle {
     return dirtyValue.trim() !== baseline.trim();
   }
 
-  /** 切到别的条目前，把输入框里没按「确定」的改动也存上（改的内容马上存盘）。 */
+  /** 这条打的字已经存上、或不要了。 */
+  function dropDraft(item: Item): void {
+    drafts.delete(item.id);
+    if (current()?.id === item.id) dirtyValue = null;
+  }
+
+  /** 离开这一条前，把输入框里没按「确定」的改动也存上。返回 false：还有字没存上，留在这条。 */
   async function flushDirty(): Promise<boolean> {
     const item = current();
-    if (dirtyValue === null || !item) return false;
-    if (!isRowWritable(item.row)) {
-      dirtyValue = null;
-      return false;
+    if (dirtyValue === null || !item) return true;
+    if (!hasDirtyEdit()) {
+      dropDraft(item);
+      return true;
     }
     const value = dirtyValue;
-    dirtyValue = null;
-    const baseline = item.row.kept ? item.row.source : item.row.current;
-    if (value.trim() === baseline.trim()) return false;
-    await save(item, value.trim() ? { value } : { undo: true }, false, { quietRender: true });
-    return true;
+    const saved = await save(item, value.trim() ? { value } : { undo: true }, false, { quietRender: true });
+    return saved && dirtyValue === null;
   }
 
   /** 「没问题」。「改成」里有还没存的字时，改走「确定，下一条」存下这些字，不记「没问题」。 */
@@ -1667,11 +1713,6 @@ export function openReviewEditor(options: ReviewEditOptions): ReviewEditHandle {
     else await save(item, { confirm: true }, true);
   }
 
-  /** 没存上：把打的字记回「没存」，再点一次还能存，切走时也会照旧存。 */
-  function keepUnsaved(item: Item, value: string | null): void {
-    if (current()?.id === item.id && dirtyValue === null) dirtyValue = value;
-  }
-
   async function save(
     item: Item,
     change: { value?: string; undo?: boolean; keepSource?: boolean; confirm?: boolean },
@@ -1681,6 +1722,7 @@ export function openReviewEditor(options: ReviewEditOptions): ReviewEditHandle {
     if (busy) return false;
     busy = true;
     saving = true;
+    const typed = dirtyValue;
     const beforeText = item.row.kept ? item.row.source : item.row.current;
     let response: ({ pending: number; term_hint?: BackendTermHint }) | null = null;
     try {
@@ -1698,6 +1740,9 @@ export function openReviewEditor(options: ReviewEditOptions): ReviewEditHandle {
     }
     busy = false;
     mutated = true;
+    // 等的时候又接着打了字：那些字还没存，留在这条。
+    if (dirtyValue === typed) dropDraft(item);
+    else advance = false;
     // B-01：保存手改译文后识别单处短词替换，轻浮现 1 行非阻塞提示条。
     if (change.value && !change.undo && !change.keepSource && !change.confirm) {
       const backendHint = response?.term_hint;
@@ -1763,7 +1808,7 @@ export function openReviewEditor(options: ReviewEditOptions): ReviewEditHandle {
       if (following) selected = following.id;
     }
     await load({ quiet: true });
-    if (!opts.quietRender) renderAll();
+    if (!opts.quietRender || dirtyValue !== null) renderAll();
     options.onChange();
     saving = false;
     return true;
@@ -1781,10 +1826,10 @@ export function openReviewEditor(options: ReviewEditOptions): ReviewEditHandle {
       return;
     }
     const value = dirtyValue;
-    dirtyValue = null;
     const baseline = item.row.kept ? item.row.source : item.row.current;
     if (!isRowWritable(item.row) || value === null || value.trim() === baseline.trim()) {
       // 没改：这条确认无误，直接到下一条。
+      dropDraft(item);
       const visible = visibleItems();
       const index = visible.findIndex((entry) => entry.id === item.id);
       const following = visible[index + 1];
@@ -1800,7 +1845,7 @@ export function openReviewEditor(options: ReviewEditOptions): ReviewEditHandle {
       : value.trim() === item.row.source.trim()
         ? { keepSource: true }
         : { value };
-    if (!(await save(item, change, true))) keepUnsaved(item, value);
+    await save(item, change, true);
   }
 
   // ── 按要求重译 ─────────────────────────────────────
@@ -1818,10 +1863,14 @@ export function openReviewEditor(options: ReviewEditOptions): ReviewEditHandle {
     askSending = true;
     try {
       // 接着说的那一句：「改成」里还是上一轮的结果，不存成修改；没在重译时，手改的先存上。
-      if (item.row.ask?.state === "ready") dirtyValue = null;
-      else await flushDirty();
+      const again = item.row.ask?.state === "ready";
+      if (!again && !(await flushDirty())) {
+        renderAll();
+        return;
+      }
       const client = await options.client();
       await client.askReviewEdit(taskId, item.file.key, item.row.key, request, currentLocale());
+      if (again) dropDraft(item);
       askDrafts.delete(item.id);
       askPicks.delete(item.id);
     } catch (error) {
@@ -1849,6 +1898,7 @@ export function openReviewEditor(options: ReviewEditOptions): ReviewEditHandle {
     try {
       const client = await options.client();
       await client.settleReviewAsk(taskId, item.file.key, item.row.key, false);
+      dropDraft(item);
     } catch (error) {
       showToast({ message: errorText(error, t("没有退回成，请重试。")), error: true });
     }
@@ -1863,7 +1913,6 @@ export function openReviewEditor(options: ReviewEditOptions): ReviewEditHandle {
     if (!ask || busy) return;
     const typed = dirtyValue;
     const value = (typed ?? ask.translation ?? "").trim();
-    dirtyValue = null;
     const picks = [...(askPicks.get(item.id) ?? new Map<string, PickState>()).entries()]
       .filter(([, state]) => state.checked)
       .map(([id, state]) => ({ id, scope: state.scope }));
@@ -1880,10 +1929,11 @@ export function openReviewEditor(options: ReviewEditOptions): ReviewEditHandle {
       busy = false;
       saving = false;
       renderHead();
-      keepUnsaved(item, typed);
       return;
     }
     busy = false;
+    const more = dirtyValue !== typed;
+    if (!more) dropDraft(item);
     askPicks.delete(item.id);
     if (saved.memory || saved.rules) {
       const parts = [saved.memory ? t("记忆库 {0} 条", saved.memory) : "", saved.rules ? t("我的规则 {0} 条", saved.rules) : ""]
@@ -1908,7 +1958,7 @@ export function openReviewEditor(options: ReviewEditOptions): ReviewEditHandle {
     const visible = visibleItems();
     const index = visible.findIndex((entry) => entry.id === item.id);
     const following = visible[index + 1] ?? visible[index - 1];
-    if (following) selected = following.id;
+    if (following && !more) selected = following.id;
     await load({ quiet: true });
     renderAll();
     options.onChange();
@@ -1985,6 +2035,7 @@ export function openReviewEditor(options: ReviewEditOptions): ReviewEditHandle {
             try {
               const client = await options.client();
               await client.undoAllReviewEdits(taskId);
+              drafts.clear();
             } catch (error) {
               showToast({ message: errorText(error, t("撤销失败。")), error: true });
             }
@@ -1997,7 +2048,7 @@ export function openReviewEditor(options: ReviewEditOptions): ReviewEditHandle {
   }
 
   async function startRewrite(): Promise<void> {
-    await flushDirty();
+    if (!(await flushDirty())) return;
     busy = true;
     renderHead();
     try {
@@ -2014,13 +2065,13 @@ export function openReviewEditor(options: ReviewEditOptions): ReviewEditHandle {
   }
 
   async function exportWorkbook(): Promise<void> {
-    await flushDirty();
+    if (!(await flushDirty())) return;
     await exportReviewWorkbook(options.client, taskId);
   }
 
   function importWorkbook(): void {
     pickWorkbook(async (file) => {
-      await flushDirty();
+      if (!(await flushDirty())) return;
       busy = true;
       renderHead();
       await importReviewWorkbookFile(options.client, taskId, file);
@@ -2031,7 +2082,8 @@ export function openReviewEditor(options: ReviewEditOptions): ReviewEditHandle {
   }
 
   function onKey(event: KeyboardEvent): void {
-    if (closed) return;
+    // 输入法还在组字：Enter、Esc 是给输入法的（Safari 上屏那一下只有 keyCode 229）。
+    if (closed || event.isComposing || event.keyCode === 229) return;
     // 叠在上面的弹窗（撤销全部确认 / 未写回关闭确认）自己处理按键。
     if (document.querySelector(`.overlay${NOT_LEAVING}`)) return;
     if (event.key === "Escape") {
@@ -2074,6 +2126,7 @@ export function openReviewEditor(options: ReviewEditOptions): ReviewEditHandle {
           label: t("放弃未写回改动"),
           variant: "danger",
           onClick: async () => {
+            drafts.clear();
             dirtyValue = null;
             if ((page?.totals.pending ?? 0) > 0) {
               const client = await options.client();
@@ -2088,7 +2141,7 @@ export function openReviewEditor(options: ReviewEditOptions): ReviewEditHandle {
           label: t("写回并关闭"),
           variant: "primary",
           onClick: async () => {
-            await flushDirty();
+            if (!(await flushDirty())) return;
             const client = await options.client();
             await client.rewriteReviewEdits(taskId);
             mutated = true;
