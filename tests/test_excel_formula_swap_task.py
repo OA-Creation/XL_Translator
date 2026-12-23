@@ -6,7 +6,7 @@ import re
 import zipfile
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 from xml.sax.saxutils import escape
 
 import openpyxl
@@ -18,6 +18,7 @@ from core.file_scanner import FileItem
 from core.language_preflight import LanguagePreflightResult, TranslationLanguageResult
 from core.resume_detection import baseline_missing_source_texts, count_untranslated_in_output
 from core.task_runner import TaskRunner
+from core.xls_converter import xls_sheet_names
 from tests.app_data_isolation import IsolatedAppDataTestCase
 from tests.office_chart_samples import excel_with_chart
 from tests.test_excel_resume import _pipeline_patches, _run_and_get_done, _settings
@@ -215,13 +216,24 @@ class SwapAfterTheWholeTaskTests(IsolatedAppDataTestCase):
                     source.write_bytes(b"xls")
                     listed = ["图", "数据", second][charts:]
                     sheets = [SimpleNamespace(name=name, nrows=0) for name in listed]
-                    old = SimpleNamespace(_all_sheets_count=3, sheet_names=lambda listed=listed: listed, sheets=lambda sheets=sheets: sheets)
+                    old = SimpleNamespace(_all_sheets_count=3, sheet_names=lambda listed=listed: listed, sheets=lambda sheets=sheets: sheets, release_resources=lambda: None)
                     with (
                         patch("core.xls_converter._open_xls_with_xlrd", return_value=old),
                         patch("core.xls_converter.convert_xls_cached", lambda *_args, **_kwargs: (converted, "libreoffice_conversion")),
                     ):
                         (result,) = self._run([FileItem(path=source, name="old", size_kb=1.0)], {**ENGLISH, text: answer}, sheet_names=names, keep_original_sheets=False)
                     self.assertEqual(any("Passed" in str(f) for f in self._formulas(result).values()), swapped)
+
+    def test_reading_xls_sheet_names_lets_go_of_the_file(self) -> None:
+        for total in (1, 2):  # 2：有一张 xlrd 不列出的表，抛错时也要放开
+            book = MagicMock(_all_sheets_count=total)
+            book.sheet_names.return_value = ["数据"]
+            with self.subTest(total=total), patch("core.xls_converter._open_xls_with_xlrd", return_value=book):
+                if total == 1:
+                    self.assertEqual(xls_sheet_names(self.root / "old.xls"), ["数据"])
+                else:
+                    self.assertRaises(ValueError, xls_sheet_names, self.root / "old.xls")
+                book.release_resources.assert_called_once()
 
     def _formula_in(self, result: dict) -> str:
         with zipfile.ZipFile(result["output_path"]) as package:

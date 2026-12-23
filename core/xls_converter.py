@@ -99,10 +99,13 @@ def read_xls_texts(xls_path: Path) -> dict[str, dict[tuple[int, int], str]]:
 def xls_sheet_names(xls_path: Path) -> list[str]:
     """.xls 的分表名。xlrd 不列图表页、宏表，名单和转换后的文件对不上，有这种表就抛 ValueError。"""
     book = _open_xls_with_xlrd(xls_path, structure_only=True)
-    names = book.sheet_names()
-    if getattr(book, "_all_sheets_count", None) != len(names):
-        raise ValueError("有 xlrd 不列出的分表")
-    return names
+    try:
+        names = book.sheet_names()
+        if getattr(book, "_all_sheets_count", None) != len(names):
+            raise ValueError("有 xlrd 不列出的分表")
+        return names
+    finally:
+        book.release_resources()  # 不放开的话，Windows 上用户可能一时删不掉、改不了原文件
 
 
 def check_xls_readable(xls_path: Path) -> None:
