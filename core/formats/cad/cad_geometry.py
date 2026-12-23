@@ -14,6 +14,7 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import Any
 
+from core.formats.cad.cad_single_line import escape_single_line
 from core.drawing.fit import (
     pick_scale as pick_scale,
     scale_parts as scale_parts,
@@ -234,7 +235,8 @@ def collect_entities(
                     text_parts.append(record.value)
                 continue
             fields.setdefault(record.code, record.value)
-        text = plain_text("".join(text_parts))
+        raw = "".join(text_parts)
+        text = plain_text(escape_single_line(raw) if entity_type == "TEXT" else raw)
         if not text:
             continue
         height = parse_float(fields.get(40), 0.0)

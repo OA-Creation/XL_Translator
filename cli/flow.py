@@ -672,7 +672,8 @@ _REVIEW_TEXT_KEYS = ("excerpt", "snippet", "source_excerpt", "text", "source_tex
 def review_count(result: dict[str, Any]) -> int | None:
     """Places still to check, counted the way the task center counts them
     (``reviewCount`` in ui/src/views/tasks.ts): review rows when the result
-    lists them, else the totals the runner reported."""
+    lists them (plus the marks the runner could not place in a cell), else
+    the totals the runner reported."""
     rows = _first_entries(result, _REVIEW_ROW_KEYS)
     review = result.get("review") if isinstance(result.get("review"), dict) else {}
     rows += _first_entries(review, ("items", "locations", "details", "issues"))
@@ -688,7 +689,7 @@ def review_count(result: dict[str, Any]) -> int | None:
             )
             severity = key[-1]
             merged[key] = merged.get(key, False) or severity not in {"resolved", "info"}
-        return sum(1 for pending in merged.values() if pending)
+        return sum(1 for pending in merged.values() if pending) + (_int((review or {}).get("unlocated_count")) or 0)
     counts = review.get("counts") if isinstance(review.get("counts"), dict) else {}
     if any(key in counts for key in ("needs_review", "resolved", "info")):
         return _int(counts.get("needs_review")) or 0

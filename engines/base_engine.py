@@ -18,7 +18,12 @@ from abc import ABC, abstractmethod
 from loguru import logger
 
 from core.batch_errors import ResponseParseError as ResponseParseError
-from core.language_registry import get_source_lang_display, get_target_lang_prompt_name
+from core.language_registry import (
+    decode_custom_target_lang_code,
+    get_source_lang_display,
+    get_target_lang_display,
+    get_target_lang_prompt_name,
+)
 from core.language_preflight import TranslationLanguageResult, normalize_translation_language_result
 from core.call_ledger import REASON_BAD_FORMAT, REASON_COUNT_MISMATCH, ledger_call
 from core.numbered_batch import (
@@ -27,7 +32,7 @@ from core.numbered_batch import (
     json_output_enabled,
     translate_numbered,
 )
-from core.prompt_cache import compose_system
+from core.prompt_cache import append_batch_block, compose_system
 from core.zh_hant import is_traditional_chinese, to_traditional
 
 
@@ -294,6 +299,22 @@ def get_source_lang_name(source_lang: str) -> str:
     return get_source_lang_display(source_lang)
 
 
+def translation_system(system_prompt: str, instruction: str, target_lang: str) -> str:
+    """翻译请求的 system：接上返回格式要求，再在最后（本批段末尾）写一次译文语言。
+
+    带编号返回的提示词长，目标语言只在中间说过一次，Claude Haiku 有时整批写成英语；最后再说一次就不会
+    （2026-12-23 中译法重发对照：248 批里 35 批变 0 批）。放在本批段，不动缓存的固定段。
+    """
+    name = get_target_lang_display(target_lang, include_optional=True)
+    # 译成英文，或译成自己加的语言（可能就是「美式英语」）时，不能说「不要写成英文」。
+    # 别名（English、英语、EN）由显示名认出来；en-US、en_US 没有显示名，看代码。
+    code = str(target_lang or "").strip().lower().replace("_", "-")
+    maybe_english = name == "英文" or code.split("-")[0] == "en" or decode_custom_target_lang_code(target_lang)
+    other = "别的语言" if maybe_english else "英文或别的语言"
+    line = f"译文语言：{name}。这一批的每一条译文都必须写成{name}，不要写成{other}。"
+    return compose_system(append_batch_block(system_prompt, line), instruction)
+
+
 def get_target_lang_name(target_lang: str) -> str:
     return get_target_lang_prompt_name(target_lang)
 
@@ -405,22 +426,33 @@ def _wrap_traditional_fix(method, *, with_sources: bool):
     if getattr(method, "_traditional_fix", False):
         return method
 
+    def fix_item(item):
+        translation = getattr(item, "translation", None)
+        fixed = to_traditional(translation) if isinstance(translation, str) else translation
+        if fixed != translation and dataclasses.is_dataclass(item):
+            return dataclasses.replace(item, translation=fixed)
+        return item
+
+    def fix_value(value):
+        return to_traditional(value) if isinstance(value, str) else value
+
     @functools.wraps(method)
     def wrapper(self, texts, target_lang, *args, **kwargs):
-        result = method(self, texts, target_lang, *args, **kwargs)
+        try:
+            result = method(self, texts, target_lang, *args, **kwargs)
+        except PartialBatchError as exc:
+            # 一批漏了几条时，拿到的那几条随错误交上去，分批层照样收下：同样要改成繁体。
+            if is_traditional_chinese(target_lang):
+                fix = fix_item if with_sources else fix_value
+                exc.partial = {key: fix(value) for key, value in exc.partial.items()}
+            raise
         if not is_traditional_chinese(target_lang) or not result:
             return result
         if with_sources:
-            fixed_items = []
-            for item in result:
-                translation = getattr(item, "translation", None)
-                fixed = to_traditional(translation) if isinstance(translation, str) else translation
-                if fixed != translation and dataclasses.is_dataclass(item):
-                    item = dataclasses.replace(item, translation=fixed)
-                fixed_items.append(item)
+            fixed_items = [fix_item(item) for item in result]
             return type(result)(fixed_items) if isinstance(result, list) else fixed_items
         if isinstance(result, dict):
-            return {key: to_traditional(value) if isinstance(value, str) else value for key, value in result.items()}
+            return {key: fix_value(value) for key, value in result.items()}
         return result
 
     wrapper._traditional_fix = True  # type: ignore[attr-defined]
@@ -467,13 +499,13 @@ class BatchTranslateMixin:
                 source_lang_name=source_lang_name,
                 target_lang_name=target_lang_name,
             )
-            full_system = compose_system(system_prompt, instruction)
+            full_system = translation_system(system_prompt, instruction, target_lang)
             with json_answer(json_output_enabled()):
                 found = translate_numbered(
                     lambda user: self._call_api(full_system, user), texts, label=self._response_label
                 )
             return {texts[i]: str(value) for i, value in sorted(found.items())}
-        full_system = compose_system(system_prompt, instruction)
+        full_system = translation_system(system_prompt, instruction, target_lang)
         user_msg    = json.dumps(texts, ensure_ascii=False)
 
         raw = self._call_api(full_system, user_msg)
@@ -550,8 +582,10 @@ class TranslationEngine(ABC):
             return []
         target_lang_name = get_target_lang_name(target_lang)
         if numbered_for(self):
-            full_system = compose_system(
-                system_prompt, TASK_INSTRUCTION_WITH_SOURCE_NUMBERED.format(target_lang_name=target_lang_name)
+            full_system = translation_system(
+                system_prompt,
+                TASK_INSTRUCTION_WITH_SOURCE_NUMBERED.format(target_lang_name=target_lang_name),
+                target_lang,
             )
             with json_answer(json_output_enabled()):
                 return _numbered_with_sources(
@@ -560,7 +594,7 @@ class TranslationEngine(ABC):
         instruction = TASK_INSTRUCTION_WITH_SOURCE.format(
             target_lang_name=target_lang_name,
         )
-        full_system = compose_system(system_prompt, instruction)
+        full_system = translation_system(system_prompt, instruction, target_lang)
         raw = self.chat(full_system, json.dumps(texts, ensure_ascii=False))
         return parse_response_with_sources(
             texts,

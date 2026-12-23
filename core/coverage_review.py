@@ -12,7 +12,7 @@
 from __future__ import annotations
 
 import json
-from typing import Callable
+from typing import Callable, Iterable
 
 from loguru import logger
 
@@ -68,12 +68,15 @@ def arbitrate_coverage_units(
     stop_event=None,
     context_label: str = "补译复核",
     scheduler_label: str | None = None,
+    previous_finals: Callable[[], Iterable[tuple[str, str]]] | None = None,
 ) -> ArbitrationOutcome | None:
     """复核「这一处的已有译文真的是它的译文吗」，判错的打回去重新翻译。
 
     补译模式靠启发式判断某处原文旁边那段文字是不是译文。判成"已有译文"而其实不是，
     那段原文就永远留在文档里，体检也发现不了（用的是同一套启发式）；判反了顶多多插
     一条译文，看得见。所以这里宁可多翻，不可漏翻。
+
+    ``previous_finals``：接着上次翻译时给，取上次续译记录里的（原文, 定稿译文），有候选才读。
 
     返回 ``None`` 表示这一趟没做任何事（没有候选，或者复核自己出错已按原判处理），
     调用方不必再做后续处理。改判已经写回 ``units``，写入器读的是同一批对象。
@@ -119,6 +122,7 @@ def arbitrate_coverage_units(
         outcome = review_coverage_pairs(
             units,
             known_translations=known_translations,
+            previous_finals=previous_finals() if previous_finals is not None else (),
             arbitrate=arbitrate,
             max_workers=max(1, int(concurrency or 4)),
             notify_model_checks=lambda count, batches: log(

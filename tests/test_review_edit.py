@@ -27,6 +27,7 @@ from core.review_edit import memory as review_memory
 from core.review_edit import store
 from core.review_edit.replay import remask
 from tests.app_data_isolation import IsolatedAppDataTestCase
+from translator_adapter import TextUnit
 
 LONG = "模块由镀锌钢管横杆、竖向栏杆以及顶部扶手组成，安装时按照图纸要求固定在混凝土墙上。"
 OVERRIDE: dict[str, str] = {}
@@ -220,6 +221,42 @@ class ReviewEditEndToEndTests(ReviewEditHarness):
         values = [str(cell.value or "") for row in workbook.active.iter_rows() for cell in row]
         self.assertEqual(sum("Railing" in value for value in values), 2)
 
+    def test_excel_formula_text_follows_every_rewrite(self) -> None:
+        """公式里写死的文字每次更新都从原文件重新判断：跟着改、撞车时退回原写法、再改又跟上。"""
+        from settings import load_settings, save_settings
+
+        settings = load_settings()
+        settings.excel_output.output_translation_only = True
+        save_settings(settings)
+        path = self.root / "f.xlsx"
+        book = Workbook()
+        for text in ("栏杆", "模板", "栏杆"):
+            book.active.append([text])
+        book.active["C1"] = '=COUNTIF(A:A,"栏杆")'
+        book.save(path)
+        task_id = self._run("excel", path)["task_id"]
+        ledger = store.load_ledger(task_id)
+        assert ledger is not None
+        output = ledger["files"][0]["output_path"]
+
+        def state() -> tuple[bool, list[str]]:
+            sheet = load_workbook(output).active
+            items = self.client.get(f"/api/tasks/{task_id}").json()["result"]["review"]["items"]
+            swapped = sheet["C1"].value == f'=COUNTIF(A:A,"{sheet["A1"].value}")'
+            return swapped, [item["severity"] for item in items if str(item.get("category")).startswith("formula_text")]
+
+        self.assertEqual(state(), (True, ["info"]))
+        for edits, expected in (
+            ({"栏杆": "Railing"}, (True, ["info"])),
+            ({"模板": "Railing"}, (False, ["needs_review"])),
+            ({"栏杆": "Handrail", "模板": "Formwork"}, (True, ["info"])),
+        ):
+            for source, value in edits.items():
+                file_key, row = self._row(self._page(task_id), source)
+                self._edit(task_id, file_key, row["key"], value=value)
+            self.assertTrue(self._rewrite(task_id).get("ok"))
+            self.assertEqual(state(), expected)
+
     def test_excel_chart_text_is_translated_and_replayed(self) -> None:
         """图表标题走同一条翻译流程，改了以后写回图表也跟着改。"""
         from tests.office_chart_samples import chart_part, excel_with_chart
@@ -280,6 +317,28 @@ class ReviewEditEndToEndTests(ReviewEditHarness):
         text = output.read_text(encoding="utf-8")
         self.assertIn("railing is high", text)
         self.assertIn("00:00:03,000 --> 00:00:04,000", text)
+
+    def test_a_record_cut_differently_by_an_older_version_is_refused(self) -> None:
+        """升级后字幕的分段变了：旧记录对不上现在的段，拒绝写回，已有的成品不动。"""
+        path = self.root / "old.srt"
+        path.write_text(
+            "1\n00:00:01,000 --> 00:00:02,000\n你好世界\n\n下半\n\n2\n00:00:03,000 --> 00:00:04,000\n栏杆很高。\n",
+            encoding="utf-8",
+        )
+        # 旧版：空行后的不读，前半条和下一条拼成一句。
+        with patch("core.adapter_parse_cache.parse_cache_enabled", return_value=False), patch(
+            "core.format_adapter.InProcessAdapterHost.extract",
+            return_value=[TextUnit(id="c1-2", text="你好世界栏杆很高。", context="第 1–2 条")],
+        ):
+            task_id = self._run("ext:subtitle", path)["task_id"]
+        output = Path(store.load_ledger(task_id)["files"][0]["output_path"])
+        before = output.read_bytes()
+        file_key, row = self._row(self._page(task_id), "你好世界栏杆很高。")
+        self._edit(task_id, file_key, row["key"], value="Hello world. The railing is high.")
+        state = self._rewrite(task_id)
+        self.assertFalse(state.get("ok"))
+        self.assertIn("请重新翻译", state["message"])
+        self.assertEqual(output.read_bytes(), before)
 
     def test_unchanged_rewrite_is_identical(self) -> None:
         for surface, name, make in (("word", "u.docx", _make_docx), ("excel", "u.xlsx", _make_xlsx)):

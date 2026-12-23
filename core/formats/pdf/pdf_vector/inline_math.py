@@ -17,6 +17,7 @@ import re
 import unicodedata
 from collections import Counter
 
+from core.formats.pdf.pdf_layers import copy_page
 from core.formats.pdf.pdf_text_operators import keep_text_when_redacting
 
 from .common import fitz
@@ -297,7 +298,7 @@ def formula_source(source, atoms: list[dict]):
     inks = [fitz.Rect(a.get("ink") or a["clip"]) for a in atoms]
     # 先删成只剩所有公式块的一页（原文页字多，这一步删得最多），再每块复制一页删掉别的块
     doc = fitz.open()
-    doc.insert_pdf(source, from_page=0, to_page=0)
+    copy_page(source, 0, doc)
     _keep_only(doc[0], clips, inks)
     for n, atom in enumerate(atoms):
         if n:

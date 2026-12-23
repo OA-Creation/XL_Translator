@@ -45,7 +45,8 @@ from core.api_concurrency_control import ApiCredentialRejectedError, ApiKeyTempo
 from core.nothing_translated import raise_if_nothing_translated
 from core.api_scheduler import API_REQUEST_CATEGORY_NORMAL, WeightedApiScheduler
 from core.api_config_check import check_translation_api_config
-from core.coverage_arbitration import RETRANSLATE_IDENTICAL, RETRANSLATE_MODEL
+from core.coverage_arbitration import ARBITRATION_ISSUE, RETRANSLATE_IDENTICAL, RETRANSLATE_MODEL
+from core.coverage_arbitration import settle_rewritten_units  # noqa: F401 - text_runner_shared 从这里取
 from core.coverage_review import arbitrate_coverage_units
 from core.excel_coverage import (
     build_excel_coverage_plan,
@@ -82,7 +83,7 @@ from core.mixed_language import (
     collapse_echoed_repeat,
     translate_mixed_language_texts,
 )
-from core.translation_coverage import format_ignored_coverage_report, resolve_coverage_source_lang  # noqa: F401
+from core.translation_coverage import format_ignored_coverage_report, looks_like_source_text, resolve_coverage_source_lang  # noqa: F401
 from core.translation_filter import (
     drop_file_texts_ruled_out_after_preflight,
     is_same_han_spelling_in_chinese,
@@ -137,8 +138,10 @@ from core.key_info_check import KeyInfoIssue, review_summary
 from core.term_session import TaskTermSession
 from core import tm_manager
 from core import xlsx_charts
+from core.xls_converter import xls_sheet_names
 from core.xlsx_embedded_text import KIND_SHAPE, EmbeddedTextOptions, collect_embedded_units
-from core.xlsx_patcher import is_generated_original_sheet_title
+from core.xlsx_formula_text import REVIEW_CATEGORY_FORMULA_SWAPPED, REVIEW_CATEGORY_FORMULA_TEXT, FormulaSwaps
+from core.xlsx_patcher import apply_formula_swaps, is_generated_original_sheet_title
 from core.xlsx_rich_text import collect_marked_sources
 from core.word_inline_marks import InlineMarkEngine, place_marks, strip_marks
 from core.translation_protocol import extract_replace_translation, is_replace_translation
@@ -1167,6 +1170,8 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
             ))
             self._queue.put(StatusMsg(phase_desc=self._generating_status(phase_total)))
 
+            self._settle_rewritten_units(coverage_plans, global_translations, quality_issues)
+            formula_swaps: dict[str, FormulaSwaps] = {}
             reserved_output_paths: set[Path] = set()
             for fi, file_item in enumerate(self._files):
                 # 阶段 3 进了门就不再半路丢文件：这一步只把已经算好的译文落盘，
@@ -1200,6 +1205,20 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
                     mixed_texts=mixed_texts,
                     file_conversion_modes=file_conversion_modes,
                     _cleanup_excel_conversion_temp=_cleanup_excel_conversion_temp,
+                    formula_swaps=formula_swaps,
+                )
+
+            if formula_swaps:
+                self._swap_formula_texts(
+                    formula_swaps,
+                    file_results,
+                    quality_issues=quality_issues,
+                    rate_limited=bool(rate_limited),
+                    need_autofit=need_autofit,
+                    target_lang=target_lang,
+                    source_lang=source_lang,
+                    file_source_langs=file_source_langs,
+                    staging_dir=(process_artifacts.work_dir if process_artifacts else None),
                 )
 
             # 成品体检（R5.15，与 Word 相同）：拿到了译文的格子在写好的表格里还是原文，说明没写进去。
@@ -1305,6 +1324,7 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
                 file_texts=file_texts,
                 actual_results=normal_api_language_results,
                 review_marks=excel_review_marks,
+                issues=quality_issues,
             )
             # 与续译弹窗「补 N 格」同一口径（产物里还是原文的格子数），横幅据此报
             # 「还有 N 格没翻」。数不出来时不写这个键（与 Word 一致），界面按「没数清」
@@ -1382,6 +1402,7 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
             file_texts=file_texts,
             actual_results=normal_api_language_results,
             review_marks=excel_review_marks,
+            issues=quality_issues,
         )
         process_status = (
             "needs_review"
@@ -2420,6 +2441,7 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
                     file_name=file_item.name,
                     quality_issues=quality_issues,
                     review_marks=excel_review_marks,
+                    resumed=resume_used and not excel_output.output_translation_only,
                 )
                 coverage_plans.append(coverage_plan)
                 texts = coverage_plan.source_texts
@@ -2669,6 +2691,7 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
         mixed_texts,
         file_conversion_modes,
         _cleanup_excel_conversion_temp,
+        formula_swaps,
     ) -> None:
         """阶段 3（单个文件）：按全局译文词典写出这份文件的双语表格，结果追加进 file_results。"""
         _raise_if_stopped()
@@ -2793,6 +2816,7 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
                     stats=write_stats,
                     output_basename=output_basename,
                     staging_dir=(process_artifacts.work_dir if process_artifacts else None),
+                    resume_source_path=file_item.path if resume_used_here else None,
                 )
             else:
                 out_path = bilingual_writer.write_bilingual_file(
@@ -2828,6 +2852,8 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
                         self._inline_mark_engine.marked_translations if self._inline_mark_engine else None
                     ),
                 )
+            if isinstance(swaps := write_stats.get("formula_swaps"), FormulaSwaps):
+                formula_swaps[str(file_item.path)] = swaps
             shapes = int(write_stats.get("shape_paragraphs") or 0)
             comments = int(write_stats.get("comments") or 0)
             # 每种组合写成整句：界面按整句模板翻译日志，拼接出来的句子对不上模板。
@@ -2921,7 +2947,9 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
                 "output":  str(out_path),
                 "output_path": str(out_path),
                 "status": "succeeded",
-                "review_count": len(file_review_positions),
+                "review_count": sum(
+                    item.get("category") != REVIEW_CATEGORY_FORMULA_SWAPPED for item in file_review_positions
+                ),
                 "review_items": file_review_positions,
                 "sheet_name_status": write_stats.get("sheet_name_status", "unchanged"),
                 "sheet_name_changes": dict(write_stats.get("sheet_name_changes") or {}),
@@ -3646,11 +3674,14 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
         file_name: str,
         quality_issues: list[dict],
         review_marks: dict[str, str],
+        resumed: bool = False,
     ) -> None:
         """复核「这一格里的译文真的是这一格原文的译文吗」，判错的打回去重新翻译。
 
         判定与模型接线在 :mod:`core.coverage_review`，和 Word 是同一份——同一份内容
         换个格式跑，不该有两种复核尺度。这里只负责把结论翻成 Excel 的报告条目和底色。
+
+        ``resumed``：用的是上次的双语底稿、这次也写双语；只有这时才认上次的定稿、不重复写一样的译文。
         """
         outcome = arbitrate_coverage_units(
             coverage_plan.units,
@@ -3664,6 +3695,7 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
             log=self._log,
             stop_event=self._stop_event,
             scheduler_label="Excel 补译复核",
+            previous_finals=(lambda: self._previous_finals("excel", target_lang)) if resumed else None,
         )
         if outcome is None:
             return
@@ -3710,6 +3742,8 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
                     "severity": "needs_review" if judged else "resolved",
                 }
             )
+            if resumed:
+                unit.data[ARBITRATION_ISSUE] = quality_issues[-1]
 
     def _log_excel_coverage_plan(
         self, file_name: str, plan, *, resume_baseline: bool = False
@@ -3950,6 +3984,11 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
                     file_name=file_item.name,
                     quality_issues=quality_issues if quality_issues is not None else [],
                     review_marks=review_marks if review_marks is not None else {},
+                    resumed=(
+                        fi < len(resume_baseline_used)
+                        and resume_baseline_used[fi]
+                        and not self._settings.excel_output.output_translation_only
+                    ),
                 )
             coverage_plans[fi] = coverage_plan
             text_set = set(coverage_plan.source_texts)
@@ -4037,8 +4076,9 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
         actual_results: dict,
         review_marks: dict[str, str],
         error_message: str = "",
+        issues: list[dict] | None = None,
     ) -> dict[str, object]:
-        """Build the Phase 4 result contract without exposing document text."""
+        """Build the Phase 4 result contract; the only document text is what review items quote."""
         files = [dict(item) for item in file_results]
         terminal_sources = {str(item.get("source_path") or "") for item in files}
         # 停止和整批失败（持续限流、上游不可用……）都会在写盘前收尾：此时 file_results
@@ -4104,7 +4144,7 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
                 if not isinstance(item, dict):
                     continue
                 category = str(item.get("category") or "")
-                if category:
+                if category and category != REVIEW_CATEGORY_FORMULA_SWAPPED:  # 换好的公式只列出来，不算待办
                     review_counts[category] = review_counts.get(category, 0) + 1
                 review_items.append(
                     {
@@ -4114,11 +4154,18 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
                         **({"position": item["position"]} if item.get("position") else {}),
                         "category": category,
                         "action": item.get("action", ""),
+                        **{key: item[key] for key in ("severity", "excerpt") if item.get(key)},
                     }
                 )
-        if not review_items:
+        # 公式项不是单元格标记：只有它们时，没有记下位置的标记照样要计数。
+        unlocated_count = 0
+        if all(item["category"] in (REVIEW_CATEGORY_FORMULA_TEXT, REVIEW_CATEGORY_FORMULA_SWAPPED) for item in review_items):
             for mark in review_marks.values():
                 review_counts[mark] = review_counts.get(mark, 0) + 1
+            # 任务中心和命令行有清单时按行数：不在清单里的标记另给个数，让它们加上。
+            # 有 issue 时它们本来就按 issue 数，再加会重复。
+            if review_items and not issues:
+                unlocated_count = len(review_marks)
         succeeded = sum(1 for item in files if item.get("status") == "succeeded")
         failed = sum(1 for item in files if item.get("status") == "failed")
         unstarted = sum(1 for item in files if item.get("status") == "unstarted")
@@ -4137,6 +4184,7 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
             "review": {
                 "counts": review_counts,
                 "total_count": sum(review_counts.values()),
+                **({"unlocated_count": unlocated_count} if unlocated_count else {}),
                 "items": review_items,
             },
             # 全文审校改了哪些译文（工作包 4）：单独一节，不算需复核。
@@ -4155,6 +4203,111 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
             "error": {"message": error_message} if error_message else {},
             "terms": self._finish_terms(),
         }
+
+    def _swap_formula_texts(
+        self,
+        formula_swaps: dict[str, FormulaSwaps],
+        file_results: list[dict],
+        *,
+        quality_issues: list[dict],
+        rate_limited: bool,
+        need_autofit: bool,
+        target_lang: str,
+        source_lang: str,
+        file_source_langs: dict[str, str],
+        staging_dir: Path | None,
+    ) -> None:
+        """全部文件写完以后，把有把握的公式里的文字跟着译文换。
+
+        换过公式的成品和原文件对不上，不能再接着续译。所以只要还有一格续译会去补、有内容没拿到译文、
+        有文件失败或任务停止，整个任务一条都不换。续译会不会去补，直接用续译建补译清单的那两步对成品再问一遍：
+        单元格是 build_excel_coverage_plan，文本框、批注、图表是 _collect_embedded_texts；读不出来当没翻完。
+        「翻完」只指续译不会再补：续译看不见的漏译（认不出语言的格子、译了一部分的图表）不拦。
+        分表名续译每次都重翻，没有清单：开着翻译而仍是原名、又认得出是源语言的，当没翻完。
+        """
+
+        excel_output = self._settings.excel_output
+
+        def complete(entry: dict) -> bool:
+            if not entry.get("success"):
+                return False
+            source = Path(str(entry.get("source_path") or ""))
+            output = Path(str(entry.get("output_path") or ""))
+            langs = {"target_lang": target_lang, "source_lang": file_source_langs.get(str(source), source_lang)}
+            try:
+                names = xls_sheet_names(source) if source.suffix.lower() == ".xls" else workbook_sheet_titles(source)
+                written = workbook_sheet_titles(output)
+                if not names or not written:
+                    raise ValueError("读不到分表名")
+                # 续译按名字认副本，认出来的整张不看。真的副本都加在原文件的分表后面；对不上时
+                # （原文件自带「X_原文」，或表名译完碰巧像副本）数不全，一条都不换。
+                clones = {name for name in written if is_generated_original_sheet_title(name, {*written, *names})}
+                if clones != set(written[len(names):]):
+                    return False
+                plan = build_excel_coverage_plan(
+                    output,
+                    formula_display_value_backfill=excel_output.formula_display_value_backfill,
+                    original_sheet_names=names,
+                    **langs,
+                )
+                if plan.source_units or self._collect_embedded_texts(
+                    output,
+                    source.name,
+                    excel_output=excel_output,
+                    target_lang=langs["target_lang"],
+                    source_lang=langs["source_lang"],
+                    coverage=True,
+                    checking=clones,
+                ):
+                    return False
+            except Exception as exc:  # noqa: BLE001 - 数不出来就当没翻完，不换
+                logger.warning(f"数不出还有几处没翻 {source.name}：{exc!r}")
+                return False
+            coverage_source = resolve_coverage_source_lang(langs["source_lang"])
+            return not excel_output.translate_sheet_names or not any(
+                name in written
+                and not is_generated_original_sheet_title(name, names)
+                and should_translate(name, **langs)
+                and looks_like_source_text(name, source_lang=coverage_source, target_lang=target_lang)
+                for name in names
+            )
+
+        missing = {"api_unavailable", "quality_filter_reset", "suspected_source_language_mismatch"}
+        finished = (
+            not rate_limited
+            and not any(issue.get("type") in missing for issue in quality_issues)
+            and all(complete(entry) for entry in file_results)
+            and not self._stop_event.is_set()
+        )
+        for entry in file_results:
+            source = str(entry.get("source_path") or "")
+            if (swaps := formula_swaps.get(source)) is None or not entry.get("success"):
+                continue
+            output = Path(str(entry["output_path"]))
+            if finished and self._swap_in_output(output, swaps, staging_dir):
+                kept = [item for item in entry["review_items"] if item.get("category") != REVIEW_CATEGORY_FORMULA_TEXT]
+                entry["review_items"] = [*kept, *swaps.items]
+                entry["review_count"] = sum(
+                    item.get("category") != REVIEW_CATEGORY_FORMULA_SWAPPED for item in entry["review_items"]
+                )
+                if not need_autofit:  # 写完时已经报过一次结果，换成新的清单
+                    result = {key: value for key, value in entry.items() if key not in {"source_path", "source_relative_path"}}
+                    self._file_progress.emit(source, "generated", "generate", result=result)
+            if doubtful := sum(item.get("category") == REVIEW_CATEGORY_FORMULA_TEXT for item in entry["review_items"]):
+                self._log("WARN", f"公式里的文字没有翻译，结果可能会变，已列入需复核 {doubtful} 项")
+
+    def _swap_in_output(self, output: Path, swaps: FormulaSwaps, staging_dir: Path | None) -> bool:
+        try:
+            if swaps.edits:  # 也可能都不用换，只是不必再列
+                bilingual_writer.patch_into_output(
+                    output, output, lambda staging: apply_formula_swaps(staging, swaps), staging_dir=staging_dir
+                )
+        except Exception as exc:  # noqa: BLE001 - 换不了就保持只列不换，不能连累写好的成品
+            logger.warning(f"公式里的文字没有换成 {output.name}：{exc!r}")
+            return False
+        for sheet, cell, count, old, new in swaps.log:
+            self._log("INFO", f"{sheet}!{cell} 公式里的文字已跟着译文换（同样的公式共 {count} 格）：={old} → ={new}")
+        return True
 
     def _record_unfinished_after_stop(
         self,
@@ -4271,8 +4424,13 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
         source_lang: str,
         coverage: bool,
         facts_view: ExcelFactsView | None = None,
+        checking: set[str] | None = None,
     ) -> set[str]:
-        """文本框里的字（始终）和批注（按设置开关），过一遍与单元格相同的「值不值得翻」判断。"""
+        """文本框里的字（始终）和批注（按设置开关），过一遍与单元格相同的「值不值得翻」判断。
+
+        ``checking``：只是核对写好的成品还剩什么，不写运行日志；读不出来就抛错，不当成没有。
+        传的是软件自己生成的「_原文」分表名，它们本来就留着原文，不算。
+        """
         shapes = True
         comments = bool(getattr(excel_output, "translate_comments", False))
         coverage_langs = (
@@ -4290,10 +4448,12 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
                     path, shapes=shapes, comments=comments, coverage=coverage_langs
                 )
             except Exception as exc:  # noqa: BLE001 - 读不出来就只翻单元格，不连累整个文件
+                if checking is not None:
+                    raise
                 logger.debug(f"读取文本框/批注失败 {item_name}：{exc!r}")
                 self._log("WARN", f"{item_name}：文本框和批注读取失败，本次只翻译单元格。")
                 return None
-            return [(unit.kind, unit.text) for unit in units]
+            return [(unit.kind, unit.text) for unit in units if unit.sheet not in (checking or ())]
 
         embedded = view.embedded_units(
             include_comments=comments,
@@ -4320,7 +4480,10 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
             source_lang=source_lang,
             coverage=coverage_langs,
             facts_view=view,
+            checking=checking,
         )
+        if checking is not None:
+            return texts
         if shape_count and comment_count:
             self._log("INFO", f"  → {item_name}：另有文本框 {shape_count} 段、批注 {comment_count} 条待翻译")
         elif shape_count:
@@ -4338,6 +4501,7 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
         source_lang: str,
         coverage: tuple[str, str] | None,
         facts_view: ExcelFactsView | None = None,
+        checking: set[str] | None = None,
     ) -> set[str]:
         """图表和 SmartArt 里的字（core/xlsx_charts.py），同样过「值不值得翻」。"""
         view = facts_view or excel_facts_view(
@@ -4350,10 +4514,12 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
             try:
                 units, found_new_charts = xlsx_charts.collect_chart_units(path, coverage=coverage)
             except Exception as exc:  # noqa: BLE001 - 读不出来就不翻图表，不连累整个文件
+                if checking is not None:
+                    raise
                 logger.debug(f"读取图表失败 {item_name}：{exc!r}")
                 self._log("WARN", f"{item_name}：图表读取失败，图表里的文字保持原文。")
                 return None
-            return [unit.text for unit in units], int(found_new_charts)
+            return [unit.text for unit in units if unit.sheet not in (checking or ())], int(found_new_charts)
 
         chart_result = view.chart_texts(
             use_cache=coverage is None,
@@ -4368,6 +4534,8 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
             for text in chart_texts_raw
             if should_translate(text, target_lang=target_lang, source_lang=source_lang)
         }
+        if checking is not None:
+            return texts
         if texts:
             self._log("INFO", f"  → {item_name}：另有图表文字 {len(texts)} 处待翻译")
         if new_charts:

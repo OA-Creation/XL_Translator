@@ -105,9 +105,14 @@ class DrawingCoreFlow:
 
     def translate(self, job: DrawingJob) -> None:
         shell = job.shell
-        sheet = self.sheet(job)
         writer = self.resume_writer or getattr(shell, "_resume_writer", None)
         replay = self.resume_replay or getattr(shell, "_resume_replay", None)
+        with resume_ledger.carry_if_cut(writer, replay, getattr(shell, "stop_requested", None)):
+            self._translate(job, writer, replay)
+
+    def _translate(self, job: DrawingJob, writer: Any, replay: Any) -> None:
+        shell = job.shell
+        sheet = self.sheet(job)
         shell._drawing_profile(job)  # S6
         shell._drawing_memory(job)  # S7
         shell._drawing_glossary(job)  # S8
@@ -177,7 +182,10 @@ class DrawingCoreFlow:
         reused: dict[str, str] = {}
         for text in job.remaining:
             final = replay.final(fp, text)
-            if final is not None and final[2] == resume_ledger.term_signature(terms, text):
+            if final is None or final[2] != resume_ledger.term_signature(terms, text):
+                continue
+            # 旧版本记下的定稿可能是写不进图里的（{}、看不见的字符）：不复用，重新译。
+            if job.shell._check_translation(text, final[0], check_rules=False)[0]:
                 reused[text] = final[0]
         if reused:
             job.resumed.update(reused)
@@ -219,24 +227,27 @@ class DrawingCoreFlow:
         fp = job.resume_fp or self._fingerprint(job)
         orig_translator = shell.translator
         orig_language_translator = shell.language_translator
-        set_resume_context = getattr(orig_translator, "_set_resume_context", None)
+        # api/surfaces/cad.py 的两个翻译器都走 TextTranslationService：直接把 ReplayEngine 包在底层引擎上，
+        # 每一批 API 返回当场 flush 到 translation_checkpoint.jsonl。没有这个能力的才在外面包一层。
+        setters = [getattr(item, "_set_resume_context", None) for item in (orig_translator, orig_language_translator)]
+        plain_setter, language_setter = (item if callable(item) else None for item in setters)
+        for setter in (plain_setter, language_setter):
+            if setter is not None:
+                setter(fp=fp, replay=replay, writer=writer)
 
-        if callable(set_resume_context):
-            # api/surfaces/cad.py 走 TextTranslationService：直接把 ReplayEngine 包在底层引擎上，
-            # 每一批 API 返回当场 flush 到 translation_checkpoint.jsonl。
-            set_resume_context(fp=fp, replay=replay, writer=writer)
-        elif orig_translator is not None:
+        if orig_translator is not None and plain_setter is None:
             shell.translator = self._wrap_plain_translator(orig_translator, fp=fp, replay=replay, writer=writer)
 
-        if orig_language_translator is not None:
+        if orig_language_translator is not None and language_setter is None:
             shell.language_translator = self._wrap_language_translator(
                 orig_language_translator, fp=fp, replay=replay, writer=writer
             )
         try:
             yield
         finally:
-            if callable(set_resume_context):
-                set_resume_context(fp="", replay=None, writer=None)
+            for setter in (plain_setter, language_setter):
+                if setter is not None:
+                    setter(fp="", replay=None, writer=None)
             shell.translator = orig_translator
             shell.language_translator = orig_language_translator
 

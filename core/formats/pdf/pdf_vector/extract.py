@@ -30,9 +30,11 @@ from PIL import Image
 
 from core.formats.pdf.ocr_engine import png_bytes, tesseract_options
 from core.formats.pdf.pdf_text_operators import keep_text_when_redacting
+from core.formats.pdf.pdf_unseen_text import SeenText
 from core.formats.pdf.wrapped_lines import first_word, full, hanging, wrapped_text
 
 from .common import fitz, geo, is_blank, join_words, norm_text, sha256, write_json
+from .form_fields import only_form_fields, without_form_fields
 
 Image.MAX_IMAGE_PIXELS = None
 TILE, STEP = 1800, 1560
@@ -285,7 +287,10 @@ def native_rows(page: fitz.Page, dpi: float) -> list[dict]:
 
     The row's box covers its characters, not the leading and trailing spaces: a legend
     line 「     Black    zone +」 begins with spaces over the colour dot, and a box from
-    the line's start would put the translation on the dot."""
+    the line's start would put the translation on the dot.
+
+    Text the author hid (render mode 3 or fully transparent, nothing drawn there)
+    is left out: its translation would be painted, and show it."""
     k = dpi / 72.0
     rm = page.rotation_matrix
     out = []
@@ -293,10 +298,14 @@ def native_rows(page: fitz.Page, dpi: float) -> list[dict]:
     drawings = None
     fills: list = []
     pieces: list[tuple] = []
+    seen = SeenText(page)
     for b in d["blocks"]:
         if b.get("type") != 0:
             continue
         for ln in b["lines"]:
+            kept = seen.spans(ln)
+            if len(kept) < len(ln["spans"]):
+                ln = dict(ln, spans=kept)
             if all(is_blank(c["c"]) for s in ln["spans"] for c in s["chars"]):
                 continue
             if drawings is None:
@@ -1404,18 +1413,26 @@ def read_outlines(page, dpi: float, reader: Callable[..., list[dict]],
 
 def run(source: Path, out_dir: Path, dpi: float, langs: str, rotations, workers: int,
         tesseract: str | None = "tesseract", progress: Callable[[int, int], None] | None = None,
-        reader: Callable[..., list[dict]] | None = None) -> dict:
+        reader: Callable[..., list[dict]] | None = None, ocr_dpi: float = OCR_DPI,
+        form_fields_apart: bool = False) -> dict:
     """Rows for page 1 of ``source``.  Outline lettering is read by ``reader``
     (``reader(gray, progress) -> rows``: the PP-OCR models of the text recognition
     component, Chinese, Japanese and Latin script; see core.pdf_vector.cjk_ocr) when given,
     else by ``tesseract``; with neither only the native text layer is read (outline
     lettering is then counted, not translated).  ``progress(done, total)``
-    follows the OCR tiles."""
+    follows the OCR tiles.  ``form_fields_apart``: the page is read as if it had no form,
+    and what is filled in the form follows as rows marked ``form_field``."""
     out_dir.mkdir(parents=True, exist_ok=True)
     doc = fitz.open(source)
     if len(doc) != 1:
         raise ValueError(f"single-page drawings only (got {len(doc)} pages)")
     page = doc[0]
+    form_rows: list[dict] = []
+    if form_fields_apart:
+        form = only_form_fields(source)
+        form_rows = native_rows(form[0], dpi)
+        doc = without_form_fields(source)
+        page = doc[0]
     nat = native_rows(page, dpi)
     garbled_native = False
     if nat and (reader is not None or tesseract):
@@ -1427,7 +1444,7 @@ def run(source: Path, out_dir: Path, dpi: float, langs: str, rotations, workers:
             nat = []
             garbled_native = True
     # OCR raster without the native text layer, so nothing is read twice
-    tmp = fitz.open(source)
+    tmp = without_form_fields(source) if form_fields_apart else fitz.open(source)
     tp = tmp[0]
     if nat:
         keep_text_when_redacting(tp)
@@ -1439,7 +1456,7 @@ def run(source: Path, out_dir: Path, dpi: float, langs: str, rotations, workers:
     ir = (tp.rect * fitz.Matrix(dpi / 72, dpi / 72)).irect
     size = [ir.width, ir.height]
     if reader is not None:
-        raw = read_outlines(tp, dpi, reader, progress)
+        raw = read_outlines(tp, dpi, reader, progress, ocr_dpi)
     elif tesseract:
         pix = tp.get_pixmap(matrix=fitz.Matrix(dpi / 72, dpi / 72), alpha=False)
         gray = Image.frombytes("RGB", (pix.width, pix.height), pix.samples).convert("L")
@@ -1468,6 +1485,7 @@ def run(source: Path, out_dir: Path, dpi: float, langs: str, rotations, workers:
             sum(c.isalpha() for c in w) >= 3 for w in r["source_text"].split())) and covered(r)) or partial(r))]
     ocr += extra
     rows = group_paragraphs(nat + ocr, V, Hs)
+    rows += [dict(r, form_field=True) for r in group_paragraphs(form_rows, V, Hs)]
     rows.sort(key=lambda r: (r["display_box"][1], r["display_box"][0]))
     for i, r in enumerate(rows, 1):
         r["id"] = f"R{i:04d}"

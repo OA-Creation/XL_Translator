@@ -26,6 +26,7 @@ from loguru import logger
 
 from core.key_info_check import REVIEW_PROBLEM
 from core.drawing import FitSettings, default_fit_settings
+from core.formats.pdf.pdf_layers import copy_page
 from core.formats.pdf.pdf_parse_cache import get_or_build_pdf_page_extract
 from core.formats.pdf.ppocr_component_install import PACK_FOR_LANG
 from core.text_language import NON_LATIN_LANGS
@@ -35,6 +36,8 @@ from .classify import ProfileFn, TranslateFn, classify_and_translate
 from .common import fitz, write_json
 from .fonts import SANS, FontSet
 from .hidden_text import drop_hidden_text
+from .form_fields import has_form_fields, without_form_fields
+from .user_unit import put_user_unit, take_user_unit, working_dpi
 
 LogFn = Callable[[str, str], None]
 # report(step, done, total, **info): where the page is, for the task's progress
@@ -186,6 +189,7 @@ _REASON_TEXT = {
     "font_missing_glyph": "本机字体缺少译文中的字",
     "unsupported_script": "译文需要连写排版，暂不支持原位替换",
     "busy_background": "压在图片、印章、手写或色块边上，没有盖住原文",
+    "form_field": "表单里填的内容没有翻译",
     "unsure_numeric": "水印遮挡或识别存疑，保留原文数字像素",
     "unit_mismatch": "重量单位与原文不一致，保留原文像素",
     "invented_text": "译文多出原文没有的说明句，保留原文像素",
@@ -254,6 +258,36 @@ def key_info_item(row: dict) -> dict:
 
 def reason_text(reason: str) -> str:
     return _REASON_TEXT.get(reason, reason)
+
+
+def row_review_items(row: dict, *, fit: str | None, skip_reason: str = "") -> list[dict]:
+    """写回以后这一行要列给用户复核的提示，一种一条；``fit`` 是写回结果里的放字情况，没写进去是 None。
+
+    「更新译文」重画的页、任务结束时存进台账的都用这一份：台账存原样，以后直接读，不从台账倒推。
+    内容和 write_page 列的一样，那边按种类排，这里按行。
+    """
+    base = {"text": row.get("source_text", ""), "box_px": row.get("display_box")}
+    decision, why = row.get("decision"), str(row.get("decision_reason") or "")
+    if fit is None:
+        if decision not in ("review", "write") and why != "graphics_nearby":
+            return []
+        code = skip_reason if decision == "write" else why
+        item = {**base, "reason": reason_text(code)}
+        if decision == "review" and why == "model_missing":
+            item["kind"] = "untranslated"
+        elif code in ("busy_background", "form_field"):
+            item["kind"] = code
+        if decision == "review" and row.get("review_note"):
+            item["detail"] = row["review_note"]
+        return [item]
+    items = [key_info_item(row)] if row.get("key_info_review") else []
+    if row.get("term_review"):
+        items.append({**base, "reason": reason_text("term_not_applied"), "detail": row["term_review"], "kind": "term"})
+    if why == "model_review_draft":
+        items.append({**base, "reason": reason_text(why), "detail": row.get("review_note", ""), "kind": "review_draft"})
+    if fit == "overflow":
+        items.append({**base, "reason": reason_text("overflow"), "kind": "overflow"})
+    return items
 
 
 @dataclass
@@ -345,11 +379,13 @@ def prepare_page_write(
     page_pdf = work_dir / "page.pdf"
     with fitz.open(source_pdf) as src:
         one = fitz.open()
-        one.insert_pdf(src, from_page=page_index, to_page=page_index)
+        copy_page(src, page_index, one)
         if scan_page:
             _drop_text_layer(one[0])
         one.save(page_pdf)
         one.close()
+    user_unit = take_user_unit(page_pdf)
+    dpi = working_dpi(page_pdf, user_unit, 200)
     paint_raster = paint_raster or scan_page
 
     auto_source = source_lang in ("", "auto", None)
@@ -381,12 +417,18 @@ def prepare_page_write(
     if tesseract and not native_only and latin_source and not use_reader:
         langs = ocr_languages(source_lang, tesseract_languages)
     exe = tesseract if langs else None
+    form_fields = has_form_fields(page_pdf)
+    bare_pdf = page_pdf
+    if form_fields:  # 看图模型读字、数字复检看的页：没有表单里填的内容
+        bare_pdf = work_dir / "page_bare.pdf"
+        with without_form_fields(page_pdf) as bare:
+            bare.save(bare_pdf)
     started = time.monotonic()
     info = get_or_build_pdf_page_extract(
         source_pdf,
         page_index=page_index,
         page_pdf=page_pdf,
-        dpi=200,
+        dpi=dpi,
         ocr_reader=ocr_reader if use_reader else None,
         tesseract=exe,
         ocr_packs=packs,
@@ -394,22 +436,31 @@ def prepare_page_write(
         ocr_langs=langs or "eng",
         rotations=ocr_rotations,
         scan_page=scan_page,
+        form_fields_apart=form_fields,
         builder=lambda: extract.run(
             page_pdf,
             work_dir / "extract",
-            200,
+            dpi,
             langs or "eng",
             ocr_rotations,
             max(2, (os.cpu_count() or 4) - 2),
             exe,
             progress=lambda done, total: tell("ocr", done, total),
             reader=reader,
+            ocr_dpi=extract.OCR_DPI * user_unit,
+            form_fields_apart=form_fields,
         ),
     )
+    if user_unit != 1.0:
+        info["user_unit"] = user_unit
     rows = info["rows"]
     if reread is not None and rows:
         try:
-            reread(rows, page_pdf, work_dir / "reread")
+            seen_pdf = bare_pdf
+            if user_unit != 1.0:  # 看图读字按 200 dpi 对框：给它放大到框对得上的那一页
+                seen_pdf = Path(shutil.copyfile(bare_pdf, work_dir / "page_seen.pdf"))
+                put_user_unit(seen_pdf, dpi / 200)
+            reread(rows, seen_pdf, work_dir / "reread")
         except Exception as exc:  # noqa: BLE001 - the local reading stays
             say("INFO", f"原位替换：看图模型逐框读字没成功，用本地文字识别的结果（{exc}）")
     if scan_page:
@@ -476,7 +527,7 @@ def prepare_page_write(
                 ):
                     if gray_for_digit_check is None:
                         try:
-                            gray_for_digit_check = _render_gray_page(page_pdf, float(info.get("dpi", 200)))
+                            gray_for_digit_check = _render_gray_page(bare_pdf, float(info.get("dpi", 200)))
                         except Exception as exc:  # noqa: BLE001 - fallback cleanly if render fails
                             logger.debug(f"[原位替换] 渲染灰度页用于数字复检失败：{exc!r}")
                             gray_for_digit_check = False
@@ -519,6 +570,7 @@ def write_page(job: PageWrite, *, report: ReportFn | None = None, log: LogFn | N
     write_json(manifest, {**info, "rows": rows, "summary": summary})
 
     out_pdf = work_dir / "page_inplace.pdf"
+    dpi = info.get("dpi", 200)
     report_path = work_dir / "writeback.json"
     rep = writeback.run(
         page_pdf, manifest, out_pdf, work_dir / "preview.png", report_path,
@@ -526,8 +578,8 @@ def write_page(job: PageWrite, *, report: ReportFn | None = None, log: LogFn | N
     )
     if report:
         report("write", 1, 2)
-    check = qa.run(page_pdf, out_pdf, manifest, report_path, work_dir / "qa.json", work_dir / "ledger.csv")
-    harmful = _rows_that_removed_graphics(page_pdf, rows, rep, check, float(info.get("dpi", 200)))
+    check = qa.run(page_pdf, out_pdf, manifest, report_path, work_dir / "qa.json", work_dir / "ledger.csv", dpi)
+    harmful = _rows_that_removed_graphics(page_pdf, rows, rep, check, dpi)
     if harmful:
         # 擦线条字时连带擦掉了旁边的图形（封面徽标上一圈弯着的字）：这几处保留原文、重写一遍，
         # 不为一两处让整页退回原文。
@@ -539,7 +591,8 @@ def write_page(job: PageWrite, *, report: ReportFn | None = None, log: LogFn | N
             page_pdf, manifest, out_pdf, work_dir / "preview.png", report_path,
             fonts=fonts, fit=fit, overflow_policy=overflow_policy, paint_raster=paint_raster, keep_busy=scan_page,
         )
-        check = qa.run(page_pdf, out_pdf, manifest, report_path, work_dir / "qa.json", work_dir / "ledger.csv")
+        check = qa.run(page_pdf, out_pdf, manifest, report_path, work_dir / "qa.json", work_dir / "ledger.csv", dpi)
+    put_user_unit(out_pdf, float(info.get("user_unit", 1.0)))
     if report:
         report("write", 2, 2)
 
@@ -551,6 +604,7 @@ def write_page(job: PageWrite, *, report: ReportFn | None = None, log: LogFn | N
         {"text": r["source_text"], "reason": reason_text(r["decision_reason"] if r["decision"] == "review"
                                                          else skipped.get(r["id"], "")),
          "box_px": r["display_box"], **({"kind": "untranslated"} if r["id"] in missing else {}),
+         **({"kind": "form_field"} if r["decision_reason"] == "form_field" else {}),
          **({"kind": "busy_background"} if skipped.get(r["id"]) == "busy_background" else {}),
          **({"detail": r["review_note"]} if r["decision"] == "review" and r.get("review_note") else {})}
         for r in rows

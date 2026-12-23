@@ -26,7 +26,7 @@ from typing import Any
 from loguru import logger
 
 from core.output_guard import is_locked as _locked
-from core.review_edit import core_state, store
+from core.review_edit import core_state, skipped, store
 from core.review_edit.ledger import outputs_by_source
 from core.review_edit.replay import Plan
 
@@ -60,15 +60,14 @@ class RewriteOutcome:
     #: 写回后任务结果要换掉的部分（统计、复核清单、文件列表）。
     result: dict[str, Any] = field(default_factory=dict)
     applied: dict[str, dict[str, str]] = field(default_factory=dict)
+    #: 翻译时没有生成成品的文件：没有可更新的，跳过。
+    skipped: list[str] = field(default_factory=list)
 
 
 def check_files(ledger: Mapping[str, Any]) -> None:
     """写回前的检查：原文件没改过、输出文件没被占用。"""
     entries = ledger.get("files") or []
     targets = [str(entry.get("output_path") or "") for entry in entries]
-    for entry, target in zip(entries, targets, strict=True):
-        if not target:
-            raise RewriteError(f"「{entry.get('name') or ''}」上次没有生成译文文件，不能写回。请重新翻译这个文件。")
     if len(set(targets)) < len(targets):
         # 以前的 PPT、文本、字幕任务：不同文件夹里的同名文件都记成了同一份成品，写回会互相覆盖。
         raise RewriteError("这次任务里有同名文件，译文记录分不清各自的成品，没有写回。请重新翻译这些文件。")
@@ -85,6 +84,22 @@ def check_files(ledger: Mapping[str, Any]) -> None:
             raise RewriteError(f"「{name}」的译文所在文件夹已被移动或删除，无法写回。")
         if _locked(output):
             raise RewriteError(f"「{output.name}」正在 Word / Excel 里打开着，请先关掉它再写回。")
+
+
+def _with_outputs(ledger: Mapping[str, Any], edits: Mapping[str, Mapping[str, str]]) -> dict[str, Any]:
+    """只留有成品的文件。这次的修改只在没有成品的文件里时没有地方写，拒绝。"""
+    entries = ledger.get("files") or []
+    kept = [entry for entry in entries if entry.get("output_path")]
+    # Word、Excel 的同一句在别的文件里也有就照写；PPT、文本、字幕只写进它自己。
+    shared = {row.get("key") for entry in kept for row in entry.get("rows") or []} if ledger.get("flow") == "task" else set()
+    for entry in entries:
+        changed = {key for key, value in (edits.get(str(entry.get("key"))) or {}).items() if value != store.CONFIRMED}
+        if not entry.get("output_path") and (not kept or changed - shared):
+            raise RewriteError(
+                f"「{entry.get('name') or ''}」翻译时没有生成译文文件，里面的修改没有地方写，输出文件没有改动。"
+                "请重新翻译这个文件；要更新其他文件，请先撤销它的修改。"
+            )
+    return {**ledger, "files": kept}
 
 
 def plan_edits(
@@ -233,9 +248,12 @@ def rewrite(
     replay = store.load_replay(task_id)
     if ledger is None or replay is None or not ledger.get("rewritable"):
         raise RewriteError("这次任务没有留下可以写回的译文记录，请重新翻译后再改。")
-    check_files(ledger)
     edits = store.load_edits(task_id)
     planned = plan_edits(ledger, edits, store.load_edit_order(task_id))
+    applied = plan_edits(ledger, {})
+    ledger = _with_outputs(ledger, edits)
+    check_files(ledger)
+    missing = skipped.without_output(ledger, replay)
     plan = Plan(replay, planned, task_result)
     written: list[str] = []
     try:
@@ -243,7 +261,7 @@ def rewrite(
 
             def before() -> AbstractContextManager[tuple[dict[str, Any], list[tuple[Path, Path]]]]:
                 # 读一份新的记录：上一遍可能动过里面的设置对象。
-                old = Plan(store.load_replay(task_id) or {}, plan_edits(ledger, {}), task_result)
+                old = Plan(store.load_replay(task_id) or {}, applied, task_result)
                 return _replayed(ledger, old, build_runner=build_runner, stop_requested=stop_requested)
 
             _check_guesses(ledger, plan, outputs, before)
@@ -253,7 +271,12 @@ def rewrite(
             raise  # 一份都没换：输出文件确实没动
         names = [Path(str(entry.get("output_path") or "")).name for entry in ledger.get("files") or []]
         raise written_then_failed(written, names[len(written) :]) from exc
-    return RewriteOutcome(written=written, result=result, applied=planned["by_file"])
+    return RewriteOutcome(
+        written=written,
+        result=skipped.restore(result, task_result, replay, missing),
+        applied=planned["by_file"],
+        skipped=[path.name for path in missing],
+    )
 
 
 @contextmanager
@@ -275,19 +298,23 @@ def _replayed(
             options = replace(options, batch_output_dir=str(staging), resume_output_dir=None, untranslated_only=False)
         runner = build_runner(
             surface=request.get("surface"),
-            files=list(replay.get("files") or []),
+            files=skipped.files_to_replay(replay, skipped.without_output(ledger, replay)),
             settings=request.get("settings"),
             source_root=Path(str(request.get("source_root") or "")),
             options=options,
             source_lang=str(request.get("source_lang") or ""),
         )
         runner.review_replay_plan = plan
+        if replay.get("flow") != "task":  # 跳过的文件不在重放清单里：剩下的仍用翻译时的名字，不能改叫跳过的那份
+            runner._layout = skipped.layout(replay)
         message = _run(runner, stop_requested=stop_requested)
         payload = _message_payload(message)
         if type(message).__name__ != "DoneMsg":
             raise RewriteError("写回没有完成：" + str(payload.get("message") or "出现意外问题") + "。输出文件没有改动。")
         if plan.misses:
             logger.warning(f"[复核译文] 写回时有 {len(plan.misses)} 次请求记录里没有：{sorted(set(plan.misses))}")
+            if "source_text" in plan.misses:
+                raise RewriteError("这次读到的原文和翻译时的记录对不上（多半是旧版本翻译的），没有写回，输出文件没有改动。请重新翻译。")
             raise RewriteError("这份文件写回时还需要重新问模型（多半是改过的文字牵动了文件名、页眉等），没有写回。请重新翻译。")
         outputs: list[tuple[Path, Path]] = []
         staged_by_source = outputs_by_source(payload, Path(str(request.get("source_root") or "")))
@@ -324,6 +351,13 @@ def _check_guesses(
     ]
     if not doubtful:
         return
+    for index, _check in doubtful:
+        output = outputs[index][1]
+        if not output.is_file():
+            raise RewriteError(
+                f"找不到译文文件「{output.name}」，可能已被删除、移动或改名。这是旧版本翻译的任务，要和它核对才能更新。"
+                "请把它放回原处再试，或重新翻译。"
+            )
     with before() as (_result, earlier):
         for index, check in doubtful:
             if not check(*earlier[index]):
@@ -378,12 +412,18 @@ def drop_confirmed(result: dict[str, Any], sources: set[str]) -> dict[str, Any]:
         items = [item for item in review["items"] if keep(item)]
         removed = len(review["items"]) - len(items)
         review["items"] = items
+        review.pop("unlocated_count", None)  # 下面的计数只按清单重算
+        # 换好的 Excel 公式只是列出来（core/xlsx_formula_text.py），从来不进计数。
+        counted = [item for item in items if not isinstance(item, dict) or item.get("category") != "formula_text_replaced"]
         if "total_count" in review:
-            review["total_count"] = len(items)
+            review["total_count"] = len(counted)
         if isinstance(review.get("counts"), dict):
             counts: dict[str, int] = {}
-            for item in items:
+            for item in counted:
                 severity = str(item.get("severity") or "") if isinstance(item, dict) else ""
+                # Excel 按 category 分桶；它的公式项也带 severity，照 severity 数会被界面当成 Word 的分桶。
+                if severity and item.get("category") in review["counts"]:
+                    severity = str(item["category"])
                 counts[severity] = counts.get(severity, 0) + 1
             review["counts"] = counts
         out["review"] = review

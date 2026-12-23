@@ -556,7 +556,7 @@ def _inplace_hooks(settings: AppSettings, connection_ids: tuple[str, ...], *, ap
 
     def translate(texts: list[str], prompt: str, should_stop=None, term_session=None,
                   request_callback=None, error_callback=None, resend_unchanged=None, stats=None,
-                  source_lang=None, extra_check=None, review_contexts=None) -> dict:
+                  source_lang=None, extra_check=None, review_contexts=None, wrap_engine=None) -> dict:
         # 页面自己拼提示词。接口放弃、停止时没发出去的条目不在结果里：页面再试一次，仍
         # 没有就记为「未获得译文」、列进这一页的复核清单，与 CAD 一致；原样返回的才可能是
         # 模型有意保留原文（core/translation_core/page_send.py translate_with_retry）。
@@ -564,6 +564,7 @@ def _inplace_hooks(settings: AppSettings, connection_ids: tuple[str, ...], *, ap
         # resend_unchanged：哪一批先回来就先补问那一批原样退回的词，不等其它批次。
         # stats：这一页的批次重试和降速次数，PDF 报告据此计数。
         # source_lang：这一页认出的原文语种，引擎的任务说明里写「从中文译成法文」而不是「从 auto」。
+        # wrap_engine：续译记账包在引擎上，每一批回来就记（core/translation_core/page_flow.py）。
         # failure：最近一次请求失败的原因，送去翻译的全部失败时写进文件的失败提示。
         stats = stats if stats is not None else TranslationBatchRunStats()
         prepare = prepare_page_terms.get()
@@ -574,7 +575,8 @@ def _inplace_hooks(settings: AppSettings, connection_ids: tuple[str, ...], *, ap
                                    request_callback=request_callback, error_callback=error_callback,
                                    resend_unchanged=resend_unchanged, stats=stats, source_lang=source_lang,
                                    extra_check=extra_check, review_contexts=review_contexts,
-                                   single_attempt=single_attempt.get())
+                                   single_attempt=single_attempt.get(),
+                                   engine=wrap_engine(service.engine()) if wrap_engine is not None else None)
         failure["reason"] = failed_request_reason(stats) or failure["reason"]
         return result
 

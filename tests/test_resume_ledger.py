@@ -23,6 +23,7 @@ from fastapi.testclient import TestClient
 
 from core.api_concurrency_control import ApiKeyTemporarilyUnavailableError
 from core.api_config_check import ApiConfigCheckResult
+from core.batch_errors import PartialBatchError
 from core.language_preflight import TranslationLanguageResult
 from core.translation_core import resume_ledger
 from core.translation_core.resume_ledger import LedgerWriter, ReplayEngine, fingerprint, load, term_signature
@@ -249,6 +250,180 @@ def test_replay_engine_gives_answers_back_when_the_request_fails(tmp_path: Path)
         engine.translate_batch(["a", "b"], "en", "p")
     assert not next_path.exists()
     assert replay.take("f", "a") == ("A", None, "", False)
+
+
+class GapModel:
+    """一批里总漏掉 ``missing`` 那几句；只问漏掉的那几句时按 ``on_gap`` 来（额度用完、停止……）。"""
+
+    engine_name = "resume-ledger/gap"
+
+    def __init__(self, missing, on_gap=None) -> None:
+        self.missing, self.on_gap = set(missing), on_gap
+        self.calls: list[list[str]] = []
+        self.marked_translations: dict[str, tuple[str, str]] = {}
+
+    def _answer(self, texts):
+        self.calls.append(list(texts))
+        if set(texts) <= self.missing:
+            if self.on_gap is not None:
+                self.on_gap()
+            return {text: _en(text) for text in texts}, []
+        got = {text: _en(text) for text in texts if text not in self.missing}
+        self.marked_translations.update({text: (f"<g1>{text}</g1>", f"<g1>{value}</g1>") for text, value in got.items()})
+        return got, [text for text in texts if text in self.missing]
+
+    def translate_batch(self, texts, target_lang, system_prompt, source_lang="zh"):
+        got, gone = self._answer(texts)
+        if gone:
+            raise PartialBatchError("缺", partial=got, missing=gone)
+        return got
+
+    def translate_batch_with_sources(self, texts, target_lang, system_prompt, source_lang="auto"):
+        got, gone = self._answer(texts)
+        items = {
+            text: TranslationLanguageResult(text, value, source_lang="zh", target_lang=target_lang, tm_eligible=True)
+            for text, value in got.items()
+        }
+        if gone:
+            raise PartialBatchError("缺", partial=items, missing=gone)
+        return list(items.values())
+
+
+GAP_TEXTS = [f"第{name}段施工说明文字。" for name in "甲乙丙丁戊己"]
+
+
+def _translate(engine, texts, *, auto: bool, should_stop=None) -> dict[str, str]:
+    from core.engine_dispatcher import translate_texts, translate_texts_with_sources
+
+    run = translate_texts_with_sources if auto else translate_texts
+    result = run(list(texts), engine, "en", "p", batch_size=10, concurrency=1, should_stop=should_stop)
+    return {text: getattr(value, "translation", value) for text, value in result.items()}
+
+
+def _answers(path: Path) -> list[str]:
+    lines = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
+    return [line["s"] for line in lines if line["k"] == "answer"]
+
+
+def _quota() -> None:
+    raise ApiKeyTemporarilyUnavailableError("额度用完")
+
+
+@pytest.mark.parametrize("auto", [False, True])
+def test_quota_out_while_filling_a_gap_keeps_the_paid_answers(tmp_path: Path, auto: bool) -> None:
+    gone = GAP_TEXTS[1]
+    first, second, third = (tmp_path / f"{n}.jsonl" for n in range(3))
+    model = GapModel([gone], _quota)
+    with pytest.raises(ApiKeyTemporarilyUnavailableError):
+        _translate(ReplayEngine(model, fp="f", replay=None, writer=LedgerWriter(first)), GAP_TEXTS[:4], auto=auto)
+    assert model.calls == [GAP_TEXTS[:4], [gone]]
+    assert sorted(_answers(first)) == sorted(set(GAP_TEXTS[:4]) - {gone})
+
+    # 续译又断在同一处：这一批里混着上次的回答、新的回答和又漏掉的；只问没付过钱的。
+    model = GapModel([gone], _quota)
+    engine = ReplayEngine(model, fp="f", replay=load([first]), writer=LedgerWriter(second))
+    with pytest.raises(ApiKeyTemporarilyUnavailableError):
+        _translate(engine, GAP_TEXTS, auto=auto)
+    assert model.calls == [[gone, *GAP_TEXTS[4:]], [gone]]
+    # 上次的回答也续记进这一份（下次只读最近一份），每句只记一次。
+    assert sorted(_answers(second)) == sorted(set(GAP_TEXTS) - {gone})
+    replay = load([second])
+    # 带标记的版本和模型报的语言一起记着。
+    text = GAP_TEXTS[0]
+    assert replay.answers["f"][text][0] == (
+        _en(text), (f"<g1>{text}</g1>", f"<g1>{_en(text)}</g1>"), "zh" if auto else "", auto
+    )
+
+    # 额度恢复：只付漏掉的那一句，结果和一口气翻完的一样。
+    model = GapModel([gone])
+    engine = ReplayEngine(model, fp="f", replay=replay, writer=LedgerWriter(third))
+    assert _translate(engine, GAP_TEXTS, auto=auto) == {text: _en(text) for text in GAP_TEXTS}
+    assert model.calls == [[gone]]
+    assert model.marked_translations.keys() == set(GAP_TEXTS) - {gone}
+    assert sorted(_answers(third)) == sorted(GAP_TEXTS)
+
+
+@pytest.mark.parametrize("auto", [False, True])
+def test_stopping_after_a_partial_answer_keeps_the_paid_answers(tmp_path: Path, auto: bool) -> None:
+    first, second = tmp_path / "0.jsonl", tmp_path / "1.jsonl"
+    LedgerWriter(first).answer("f", GAP_TEXTS[0], _en(GAP_TEXTS[0]), lang="zh" if auto else "", eligible=auto)
+    gone = GAP_TEXTS[1]
+    model = GapModel([gone])
+    engine = ReplayEngine(model, fp="f", replay=load([first]), writer=LedgerWriter(second))
+    _translate(engine, GAP_TEXTS, auto=auto, should_stop=lambda: bool(model.calls))
+    assert len(model.calls) == 1  # 停下以后不再补问
+    assert sorted(_answers(second)) == sorted(set(GAP_TEXTS) - {gone})
+
+    model = GapModel([gone])
+    engine = ReplayEngine(model, fp="f", replay=load([second]), writer=None)
+    assert _translate(engine, GAP_TEXTS, auto=auto) == {text: _en(text) for text in GAP_TEXTS}
+    assert model.calls == [[gone]]
+
+
+@pytest.mark.parametrize("way", ["plain", "auto", "word"])
+def test_protected_fragments_do_not_make_a_mixed_partial_batch_paid_twice(tmp_path: Path, way: str) -> None:
+    """「我的规则」遮住片段后再往里送：漏句时交上来的要换回原文，不然分批层认不出，会整批重问、重付。"""
+    from core.user_rules.model import KIND_PROTECT, MODE_REGEX, Match, Pack, Rule
+    from core.user_rules.session import RuleSession, activate, deactivate
+    from core.word_batching import translate_word_texts
+    from settings import WordBatchSettings
+
+    names = "甲乙丙丁戊己"
+    texts = [f"第{name}段由宏远公司负责施工。" for name in names]
+    words = dict(zip(names, _WORDS, strict=False))
+    expected = {text: f"Section {words[text[1]]} is built by 宏远公司." for text in texts}
+
+    class Masked(GapModel):
+        def _answer(self, sent):
+            assert all("宏远公司" not in text for text in sent)
+            got, gone = super()._answer(sent)
+            # 戊的片段第一次没有原样回来：只有它和漏掉的己要再问。
+            lost = len(self.calls) == 1
+            return {
+                text: f"Section {words[text[1]]} is built by " + ("them." if lost and "戊" in text else "⟦R1⟧.")
+                for text in got
+            }, gone
+
+    session = RuleSession.build(
+        [Pack(name="p", rules=[Rule(kind=KIND_PROTECT, match=Match(MODE_REGEX, "宏远公司"))])],
+        target_lang="en", surface="excel", preset="",
+    )
+    masked = [text.replace("宏远公司", "⟦R1⟧") for text in texts]
+    first, second = tmp_path / "0.jsonl", tmp_path / "1.jsonl"
+    for text in masked[:3]:
+        LedgerWriter(first).answer(
+            "f", text, f"Section {words[text[1]]} is built by ⟦R1⟧.", lang="zh" if way == "auto" else "", eligible=True
+        )
+    model = Masked([masked[5]])
+    engine = ReplayEngine(model, fp="f", replay=load([first]), writer=LedgerWriter(second))
+    token = activate(session)
+    try:
+        if way == "word":
+            settings = WordBatchSettings()
+            settings.max_paragraphs_per_batch, settings.max_chars_per_batch = 8, 5000
+            result = translate_word_texts(texts, engine, "en", "p", settings, concurrency=1, source_lang="zh")
+        else:
+            result = _translate(engine, texts, auto=way == "auto")
+    finally:
+        deactivate(token)
+    assert result == expected
+    assert model.calls[0] == masked[3:]
+    asked_again = {text for call in model.calls[1:] for text in call}
+    assert asked_again == {masked[4], masked[5]}  # 上次付过的三句和刚拿到的丁都不再问
+    assert {text: _answers(second).count(text) for text in masked[:4]} == dict.fromkeys(masked[:4], 1)
+
+
+def test_an_answer_that_only_echoes_the_source_is_not_recorded_from_a_partial_batch(tmp_path: Path) -> None:
+    path = tmp_path / resume_ledger.LEDGER_NAME
+
+    class Echo:
+        def translate_batch(self, texts, target_lang, system_prompt, source_lang="zh"):
+            raise PartialBatchError("缺", partial={"a": "a", "b": "B"}, missing=["c"])
+
+    with pytest.raises(PartialBatchError) as caught:
+        ReplayEngine(Echo(), fp="f", replay=None, writer=LedgerWriter(path)).translate_batch(["a", "b", "c"], "en", "p")
+    assert _answers(path) == ["b"]
+    assert caught.value.partial == {"a": "a", "b": "B"} and caught.value.missing == ["c"]
 
 
 def test_other_settings_do_not_match(tmp_path: Path) -> None:

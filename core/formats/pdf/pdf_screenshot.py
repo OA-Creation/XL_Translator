@@ -21,10 +21,13 @@ core.pdf_image_translation 模块级名字写成 ``_pit.名字``（与其它 mix
 from __future__ import annotations
 
 import threading
+from io import BytesIO
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from PIL import Image
+
+from core.formats.pdf.deep_gray import is_deep_gray, to_8bit_gray
 
 if TYPE_CHECKING:
     from core.formats.pdf.pdf_image_translation import (  # noqa: F401
@@ -61,7 +64,7 @@ def looks_like_screenshot(path: Path | str) -> bool:
         with Image.open(path) as image:
             if _camera_made(image):
                 return False
-            gray = image.convert("L")
+            gray = to_8bit_gray(image).convert("L")
     except Exception:  # noqa: BLE001 - unreadable: the image model decides
         return False
     long_side = max(gray.size)
@@ -99,13 +102,19 @@ def wrap_image_as_pdf(image_path: Path | str, pdf_path: Path) -> tuple[int, int]
     """把图包成一页 PDF：整页就是这张图，按 WRAP_DPI 读页面时一个像素对一个像素。返回图的像素尺寸。"""
     from core.formats.pdf.pdf_vector.common import fitz
 
+    picture: dict = {"filename": str(image_path)}
     with Image.open(image_path) as image:
         width, height = image.size
+        if is_deep_gray(image):
+            # 写回时传进来的是用户的原图；PDF 库只取高 8 位，只用到低位的图会发黑
+            buffer = BytesIO()
+            to_8bit_gray(image).convert("L").save(buffer, format="PNG")
+            picture = {"stream": buffer.getvalue()}
     k = 72.0 / WRAP_DPI
     doc = fitz.open()
     try:
         page = doc.new_page(width=width * k, height=height * k)
-        page.insert_image(page.rect, filename=str(image_path))
+        page.insert_image(page.rect, **picture)
         pdf_path.parent.mkdir(parents=True, exist_ok=True)
         doc.save(pdf_path)
     finally:

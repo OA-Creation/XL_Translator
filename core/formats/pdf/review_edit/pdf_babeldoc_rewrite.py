@@ -38,6 +38,7 @@ from core.formats.pdf.pdf_babeldoc_check import (
     REASON_TINY,
     REASON_UNTRANSLATED,
 )
+from core.formats.pdf.pdf_layers import copy_page
 from core.formats.pdf.pdf_reflow_core import (
     StrictAnswerLookup,
     extract_formula_tokens,
@@ -426,7 +427,7 @@ def _extract_single_page(source_pdf: Path, target_pdf: Path, page_number: int) -
             raise RewriteError(f"段落重排输出 PDF 缺少第 {page_number} 页，为保护文件安全已取消更新，原 PDF 未改动。")
         single = fitz.open()
         try:
-            single.insert_pdf(doc, from_page=page_number - 1, to_page=page_number - 1)
+            copy_page(doc, page_number - 1, single)
             target_pdf.parent.mkdir(parents=True, exist_ok=True)
             single.save(target_pdf)
         finally:

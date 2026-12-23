@@ -262,11 +262,17 @@ def _run_text(run) -> str:
 
 
 def _paragraph_runs(paragraph) -> list:
-    """段落自己的 run（含修订、超链接、行内控件里的），不进文本框和旧版备份。"""
+    """段落自己的 run（含修订、超链接里的），不进文本框和旧版备份。
+
+    注音、还没拆开的行内控件（显示着提示文字）里的也不算：别处读不到这些字，报告说保持原文，这里
+    就不能当原文送翻，也不能清掉。
+    """
     return [
         run
         for run in paragraph.iter(qn("w:r"))
-        if not _in_embedded_story(run, paragraph) and paragraph_of(run) is paragraph
+        if not _in_embedded_story(run, paragraph)
+        and paragraph_of(run) is paragraph
+        and not any(_has_ancestor_tag(run, tag, paragraph) for tag in ("w:ruby", "w:sdt"))
     ]
 
 
@@ -393,6 +399,9 @@ def revision_layout(doc, *, front_matter=None) -> RevisionLayout:
         paragraph = paragraph_of(element)
         if paragraph is None or _in_embedded_story(paragraph, body):
             continue
+        control = _owning_content_control(paragraph, body)
+        if control is not None and _is_bound_or_placeholder(control):
+            continue  # 整段绑定数据或显示着提示文字的控件，常规写回和这里都原样留着
         counts[paragraph] = counts.get(paragraph, 0) + 1
     if not counts:
         return EMPTY_REVISION_LAYOUT
@@ -736,8 +745,10 @@ def _translation_run_shape(paragraph: Paragraph, *, target_lang: str):
 def _clear_paragraph_text(paragraph) -> None:
     """只输出译文：段落里的文字连同修订一起清掉；图片、书签、段落格式（含段落标记上的
     修订）留着，译文接在后面。"""
+    from core.markup_wrappers import drop_direction_marks
     from core.word_document import _drop_emptied_hyperlinks
 
+    drop_direction_marks(paragraph)
     # 修订里的图片、书签照原样留在原来那层修订里（接受 / 拒绝时它们照旧出现或消失），
     # 只清文字；清完空了的修订再拿掉。
     for run in _paragraph_runs(paragraph):
@@ -790,6 +801,7 @@ def apply_revision_translations(
         _paragraph_has_field,
         _replace_paragraph_text,
         _resolve_translation,
+        unbind_content_controls,
     )
     from core.word_layout_fixes import loosen_row_height
 
@@ -856,6 +868,7 @@ def apply_revision_translations(
                     target.remove(run)
             _append_pieces(target, pieces, rpr=rpr, templates=templates, ids=ids)
             count += unit.revision_count
+        unbind_content_controls(paragraph)
         cell = unit.paragraph.getparent()
         if cell is not None and cell.tag == qn("w:tc"):
             loosen_row_height(_CellShim(cell))
@@ -899,6 +912,11 @@ def in_cover_page(element, body) -> bool:
     return False
 
 
+def is_bound(control) -> bool:
+    """这个控件绑定了文档属性：Word 打开时用绑定的数据盖掉里面的字。"""
+    return control.find(f"{qn('w:sdtPr')}/{qn('w:dataBinding')}") is not None
+
+
 def _is_bound_or_placeholder(control) -> bool:
     """绑定了文档属性的控件（封面标题、作者之类）和还显示着占位提示的控件。
 
@@ -916,7 +934,7 @@ def _is_bound_or_placeholder(control) -> bool:
 
 
 def content_control_paragraph_entries(
-    body, *, excluded=(), parent=None, front_matter_start=None, protect_cover=False
+    body, *, excluded=(), parent=None, front_matter_start=None, protect_cover=False, include_bound=False
 ) -> list[tuple[Paragraph, int, int]]:
     """内容控件里的段落：[(Paragraph, 控件序号, 段落在控件内的序号), ...]。
 
@@ -931,6 +949,8 @@ def content_control_paragraph_entries(
 
     每个控件都要看，不能只看最外层：重复区里的每一项、组合控件里的格子都是嵌套控件，
     只看最外层会把它们里面的段落整段漏掉。
+
+    ``include_bound``：绑定了文档属性的也要（页眉页脚用，写回时调用方负责解除绑定）。
 
     ``parent`` 传文档的 ``_Body``：段落包装对象要带上它才读得到样式（``paragraph.style``
     得经 ``part`` 找样式表），复制段内格式、判断标题都靠这一步。不传也改得了文字，
@@ -950,7 +970,9 @@ def content_control_paragraph_entries(
             continue
         if protect_cover and in_cover_page(control, body):
             continue
-        if _is_bound_or_placeholder(control):
+        if _is_bound_or_placeholder(control) and not (
+            include_bound and is_bound(control) and control.find(f"{qn('w:sdtPr')}/{qn('w:showingPlcHdr')}") is None
+        ):
             continue
         own = [
             paragraph
@@ -1074,6 +1096,7 @@ def apply_content_control_translations(
         _replace_paragraph_text,
         _replace_paragraph_text_around_fields,
         _resolve_translation,
+        unbind_content_controls,
     )
 
     entries, control_paragraphs = _control_entries(doc, front_matter=front_matter)
@@ -1109,34 +1132,31 @@ def apply_content_control_translations(
             if ids is None:
                 ids = _RevisionIds(doc)
             ids.renumber_copied_marks(added._p)
+        unbind_content_controls(paragraph)
         written += 1
     return written
 
 
-def _inline_parent_control(control, body) -> bool:
-    parent = control.getparent()
-    while parent is not None and parent is not body:
-        if parent.tag == qn("w:sdt") and next(parent.iter(qn("w:p")), None) is None:
-            return True
-        parent = parent.getparent()
-    return False
+def untranslated_control_count(root, *, include_bound: bool = False) -> int:
+    """没翻的内容控件个数：还显示着「单击此处输入文字」的；``include_bound`` 时，整段绑定了文档
+    属性、照原样留着的也算。自动目录、封面页里的不算，套在里面的不重复数。
 
-
-def inline_content_control_count(body, *, excluded=()) -> int:
-    """行内内容控件（日期、勾选框之类）的个数。
-
-    这类控件挂在 ``w:r`` 上、和正文混在同一段里，本版还没法把它们当成独立段落翻译。
     调用方据此保留「存在无法读取的内容」告警，而不是悄悄漏掉。
     """
-    total = 0
-    for control in body.iter(qn("w:sdt")):
-        if excluded and _inside(control, excluded):
-            continue
-        if next(control.iter(qn("w:p")), None) is not None:
-            continue
-        if _inline_parent_control(control, body):
-            # 行内控件套行内控件：外层那个已经数过了。
-            continue
-        if _visible_text(control, ("w:t",)):
-            total += 1
-    return total
+    counted: set = set()
+    for control in root.iter(qn("w:sdt")):
+        placeholder = control.find(f"{qn('w:sdtPr')}/{qn('w:showingPlcHdr')}") is not None
+        bound = include_bound and is_bound(control) and any(
+            _owning_content_control(paragraph, root) is control for paragraph in control.iter(qn("w:p"))
+        )
+        if (
+            (placeholder or bound)
+            and _visible_text(control, ("w:t",))
+            and not any(parent in counted for parent in control.iterancestors(qn("w:sdt")))
+            and not _has_ancestor_clark(control, _MC_FALLBACK, root)
+            and (placeholder or not _in_embedded_story(control, root))  # 文本框里绑定的照常翻译
+            and not in_cover_page(control, root)
+            and not any(_is_toc_control(item) for item in (control, *control.iterancestors(qn("w:sdt"))))
+        ):
+            counted.add(control)
+    return len(counted)

@@ -36,6 +36,7 @@ import re
 import statistics
 
 from loguru import logger
+from core.formats.pdf.pdf_layers import copy_page
 
 # ── 上下标 ───────────────────────────────────────────────────────────────
 
@@ -223,7 +224,7 @@ def graphics_ink(page) -> tuple[int, int] | None:
     fitz = require_fitz()
     copy = fitz.open()
     try:
-        copy.insert_pdf(page.parent, from_page=page.number, to_page=page.number)
+        copy_page(page.parent, page.number, copy)
         bare = copy[0]
         bare.add_redact_annot(bare.rect, fill=False)
         try:
