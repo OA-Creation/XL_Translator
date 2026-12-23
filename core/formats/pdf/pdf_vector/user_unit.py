@@ -8,10 +8,14 @@
 from __future__ import annotations
 
 import math
-import os
 from pathlib import Path
 
+from core.busy_files import replace_file
+
 from .common import fitz
+
+#: 几米大的页按 200 dpi 有几亿像素，MuPDF 不肯画。A0 按 200 dpi 约 6200 万。
+_MAX_PIXELS = 100e6
 
 
 def take_user_unit(page_pdf: Path) -> float:
@@ -36,18 +40,28 @@ def put_user_unit(page_pdf: Path, unit: float) -> None:
         _set_user_unit(page_pdf, str(unit))
 
 
+def working_dpi(page_pdf: Path, unit: float, dpi: int) -> float:
+    """拿掉单位以后用的分辨率：和按放大后的页面用 ``dpi`` 看一样清楚；页面太大画不下时降一些。"""
+    if unit == 1.0:
+        return dpi
+    with fitz.open(page_pdf) as doc:
+        rect = doc[0].rect
+    return min(dpi * unit, 72 * math.sqrt(_MAX_PIXELS / max(1.0, rect.width * rect.height)))
+
+
 def _set_user_unit(path: Path, value: str) -> None:
     staged = path.with_name(f".{path.name}.unit")
     with fitz.open(path) as doc:
         doc.xref_set_key(doc.page_xref(0), "UserUnit", value)
         doc.save(staged)
-    os.replace(staged, path)
+    replace_file(staged, path)
 
 
 def modernize_manifest(manifest: dict, unit: float) -> None:
     """旧版本翻译这种页时记下的坐标和字号是乘过单位的：改成拿掉单位后的（像素框不变，分辨率跟着变）。"""
     if unit == 1.0 or manifest.get("user_unit"):
         return
+    manifest["user_unit"] = unit
     manifest["dpi"] = float(manifest.get("dpi", 200)) * unit
     for row in manifest["rows"]:
         if row.get("font_size_pt"):

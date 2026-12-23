@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -11,18 +12,19 @@ import pytest
 fitz = pytest.importorskip("fitz")
 
 from core.formats.pdf.pdf_vector import find_cjk_font, translate_page_inplace  # noqa: E402
-from core.formats.pdf.pdf_vector.user_unit import modernize_manifest, put_user_unit, take_user_unit  # noqa: E402
+from core.formats.pdf.pdf_vector.user_unit import modernize_manifest, put_user_unit, take_user_unit, working_dpi  # noqa: E402
 from core.formats.pdf.review_edit import pdf_rewrite  # noqa: E402
 
 needs_font = pytest.mark.skipif(not find_cjk_font(), reason="no CJK font on this machine")
 ZH = {"Plan de toiture": "屋面平面图", "Mur coupe feu 1 heure": "1小时防火墙"}
 
 
-def _source(path: Path, unit: str | None, rotation: int = 0) -> Path:
+def _source(path: Path, unit: str | None, rotation: int = 0, size: float = 14,
+            paper: tuple[int, int] = (595, 842)) -> Path:
     doc = fitz.open()
-    page = doc.new_page(width=595, height=842)
-    page.insert_text((60, 100), "Plan de toiture", fontsize=14)
-    page.insert_text((60, 140), "Mur coupe feu 1 heure", fontsize=14)
+    page = doc.new_page(width=paper[0], height=paper[1])
+    page.insert_text((60, 100), "Plan de toiture", fontsize=size)
+    page.insert_text((60, 140), "Mur coupe feu 1 heure", fontsize=size)
     page.draw_rect(fitz.Rect(50, 80, 300, 160))
     page.set_rotation(rotation)
     if unit:
@@ -138,6 +140,43 @@ def test_updating_the_translation_keeps_it_in_place(tmp_path, recorded_by_old_ve
     redrawn = _rewrite(source, manifest, tmp_path / "rewrite")
     assert _spans(redrawn) == _spans(result.output_pdf)
     assert float(_unit(redrawn)) == 2
+
+
+@needs_font
+@pytest.mark.parametrize("policy", ["write_translation", "keep_source"])
+def test_small_type_on_a_much_larger_page_keeps_its_size(tmp_path, policy):
+    """单位放大 10 倍、实际 8 pt 的字，在页面单位里只有 0.8：最小字号也按页面单位算。"""
+    source = _source(tmp_path / "scaled.pdf", "10", size=0.8, paper=(200, 200))
+    result = _translate(source, tmp_path / "work", overflow_policy=policy)
+    assert (result.written, result.overflow_written) == (2, 0)
+    manifest = json.loads((tmp_path / "work" / "manifest.json").read_text(encoding="utf-8"))
+    for pdf in (result.output_pdf, _rewrite(source, manifest, tmp_path / "rewrite")):
+        assert [size for *_rest, size in _spans(pdf)] == pytest.approx([8, 8], abs=0.5)
+
+
+def test_a_page_metres_across_is_looked_at_less_sharply(tmp_path):
+    path = _source(tmp_path / "page.pdf", None)
+    assert working_dpi(path, 1.0, 200) == 200
+    assert working_dpi(path, 2.0, 200) == 400
+    dpi = working_dpi(path, 20.0, 200)
+    assert 595 * 842 * (dpi / 72) ** 2 == pytest.approx(100e6)
+
+
+def test_a_file_held_for_a_moment_does_not_cost_the_page(tmp_path):
+    """Windows 上刚存好的文件可能正被杀毒软件占着。"""
+    path = _source(tmp_path / "page.pdf", "2")
+    real, calls = os.replace, []
+
+    def busy_once(source, target):
+        calls.append(target)
+        if len(calls) == 1:
+            raise PermissionError(13, "in use")
+        real(source, target)
+
+    with patch("os.replace", busy_once), patch("core.busy_files._is_windows", return_value=True):
+        assert take_user_unit(path) == 2
+    assert len(calls) == 2
+    assert _unit(path) == "null"
 
 
 def test_records_of_ordinary_pages_are_left_alone():

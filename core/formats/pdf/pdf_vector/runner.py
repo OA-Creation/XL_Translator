@@ -35,7 +35,7 @@ from .classify import ProfileFn, TranslateFn, classify_and_translate
 from .common import fitz, write_json
 from .fonts import SANS, FontSet
 from .hidden_text import drop_hidden_text
-from .user_unit import put_user_unit, take_user_unit
+from .user_unit import put_user_unit, take_user_unit, working_dpi
 
 LogFn = Callable[[str, str], None]
 # report(step, done, total, **info): where the page is, for the task's progress
@@ -352,7 +352,7 @@ def prepare_page_write(
         one.save(page_pdf)
         one.close()
     user_unit = take_user_unit(page_pdf)
-    dpi = 200 if user_unit == 1.0 else 200 * user_unit
+    dpi = working_dpi(page_pdf, user_unit, 200)
     paint_raster = paint_raster or scan_page
 
     auto_source = source_lang in ("", "auto", None)
@@ -416,9 +416,9 @@ def prepare_page_write(
     if reread is not None and rows:
         try:
             seen_pdf = page_pdf
-            if user_unit != 1.0:  # 看图读字按 200 dpi 对框：给它单位没拿掉的那一页
+            if user_unit != 1.0:  # 看图读字按 200 dpi 对框：给它放大到框对得上的那一页
                 seen_pdf = Path(shutil.copyfile(page_pdf, work_dir / "page_seen.pdf"))
-                put_user_unit(seen_pdf, user_unit)
+                put_user_unit(seen_pdf, dpi / 200)
             reread(rows, seen_pdf, work_dir / "reread")
         except Exception as exc:  # noqa: BLE001 - the local reading stays
             say("INFO", f"原位替换：看图模型逐框读字没成功，用本地文字识别的结果（{exc}）")
