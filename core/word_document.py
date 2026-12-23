@@ -4164,16 +4164,15 @@ def _is_numbering_boundary(char: str) -> bool:
     }
 
 
-def existing_translation_labels(paragraphs: list[Paragraph]) -> list[list[str]]:
+def existing_translation_labels(paragraphs: list[Paragraph], existing: str) -> list[list[str]]:
     """见 core/word_numbering.py 的同名函数。"""
     from core import word_numbering
 
-    return word_numbering.existing_translation_labels(paragraphs)
+    return word_numbering.existing_translation_labels(paragraphs, existing)
 
 
 def _number_translation(sources: list[Paragraph], translation: Paragraph, text: str) -> str:
-    """原文保留了自动编号（双语影子级别）：只有一段原文时译文段跟着编号，第 5 级及以下写上号；格子里有
-    几段时整格译文是一段多行文字，行数对得上就在各行前写上号。"""
+    """原文保留了自动编号：一段原文时译文段跟着编号（第 5 级及以下写上号），几段时在译文各行前写上号。"""
     from core.word_numbering import apply_translation_numbering, cell_translation_with_labels
 
     if len(sources) == 1:

@@ -98,14 +98,12 @@ class OfficeTaskCase(IsolatedAppDataTestCase):
             time.sleep(0.05)
         self.fail("task did not finish")
 
-
-class OfficeResumeTests(OfficeTaskCase):
     @staticmethod
     def _output_dir(status: dict) -> str:
         return str((status.get("result") or {}).get("output_dir") or "")
 
-    def _crash(self, output_dir: str, kind: str) -> None:
-        """把那次任务改成「软件中途退出」：状态停在 active，输出文件夹清空（来不及写出）。"""
+    def _crash(self, output_dir: str, kind: str, *, keep_files: bool = False) -> Path:
+        """把那次任务改成「软件中途退出」：状态停在 active，输出文件夹清空（来不及写出）。返回过程目录。"""
         from core import process_artifacts
 
         runs = [d for d in process_artifacts.find_process_dirs(Path(output_dir), kind)]
@@ -114,10 +112,13 @@ class OfficeResumeTests(OfficeTaskCase):
         data = json.loads(marker.read_text(encoding="utf-8"))
         data.update(status="active", category="active", resumable=False)
         marker.write_text(json.dumps(data), encoding="utf-8")
-        for path in Path(output_dir).rglob("*"):
+        for path in [] if keep_files else Path(output_dir).rglob("*"):
             if path.is_file():
                 path.unlink()
+        return runs[0]
 
+
+class OfficeResumeTests(OfficeTaskCase):
     def _check(self, surface: str, kind: str, source: Path, reader, *, answers_only: bool = False) -> None:
         first = self._run(surface, source)
         self.assertTrue(all(text in SENT for text in TEXTS), SENT)

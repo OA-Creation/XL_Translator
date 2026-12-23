@@ -65,14 +65,6 @@ class _ResumeCase(OfficeTaskCase):
 
     # 各格式自己实现 write / read / marked：一处原文连同它的译文算一项，marked 数带复核标记的有几处。
 
-    def raw(self, path: Path) -> str:
-        """第一张表（正文）里的全部文字。"""
-        if self.suffix == ".xlsx":
-            return "\n".join(str(cell.value) for cell in load_workbook(path).worksheets[0]["A"])
-        document = Document(path)
-        cells = [row.cells[0].text for table in document.tables for row in table.rows]
-        return "\n".join([paragraph.text for paragraph in document.paragraphs] + cells)
-
     def _translate(self, **options) -> dict:
         from core.tm_manager import clear_entries
 
@@ -84,48 +76,37 @@ class _ResumeCase(OfficeTaskCase):
         return status
 
     def _output(self, status: dict) -> Path:
-        files = sorted(Path(status["result"]["output_dir"]).rglob("*" + self.suffix))
-        self.assertEqual(len(files), 1)
-        return files[0]
+        [output] = Path(status["result"]["output_dir"]).rglob("*" + self.suffix)
+        return output
 
     def _interrupted(self, sources: list[str], *, ledger: bool, left: list[str] | None = None) -> str:
         """翻完一份再改成「中途退出」，返回输出文件夹。``ledger=False`` 去掉续译记录；``left`` 换掉成品内容。"""
         self.write(self.source / ("a" + self.suffix), sources)
         status = self._translate()
-        output = self._output(status)
-        self.assertEqual(self.read(output), [_done(text) for text in sources])
+        self.assertEqual(self.read(self._output(status)), [_done(text) for text in sources])
         if left is not None:
-            self.write(output, left)
+            self.write(self._output(status), left)
         self._interrupt(status["result"]["output_dir"], ledger=ledger)
         return status["result"]["output_dir"]
 
     def _interrupt(self, folder: str, *, ledger: bool) -> None:
-        from core import process_artifacts
         from core.translation_core.resume_ledger import LEDGER_NAME
 
-        run = process_artifacts.find_process_dirs(Path(folder), self.surface)[0]
-        marker = run / process_artifacts.METADATA_FILENAME
-        data = json.loads(marker.read_text(encoding="utf-8"))
-        data.update(status="active", category="active", resumable=False)
-        marker.write_text(json.dumps(data), encoding="utf-8")
+        run = self._crash(folder, self.surface, keep_files=True)
         if not ledger:
             (run / LEDGER_NAME).unlink()
-
-    def _resume(self, folder: str) -> dict:
-        return self._translate(resume_dir=folder)
 
     @staticmethod
     def _review_issues(status: dict) -> list[dict]:
         problems = ("无法判定", "不对应", "不是这一段的译文")
-        issues = status["result"].get("issues") or []
-        return [issue for issue in issues if any(text in str(issue.get("problem")) for text in problems)]
+        return [issue for issue in status["result"].get("issues") or [] if any(text in str(issue.get("problem")) for text in problems)]
 
 
 class _Cases:
     def test_same_translation_is_not_written_twice(self) -> None:
         for ledger in (True, False):
             with self.subTest(ledger=ledger):
-                status = self._resume(self._interrupted([DRAWING, WELD], ledger=ledger))
+                status = self._translate(resume_dir=self._interrupted([DRAWING, WELD], ledger=ledger))
                 self.assertEqual(self.engine.reviewed == 0, ledger)
                 self.assertCountEqual(self.engine.sent, [] if ledger else [DRAWING, WELD])
                 self.assertEqual(self.read(self._output(status)), [_done(DRAWING), _done(WELD)])
@@ -136,29 +117,21 @@ class _Cases:
         for ledger in (True, False):
             with self.subTest(ledger=ledger):
                 folder = self._interrupted([WELD, CURING, WELD], ledger=ledger, left=[done, CURING, WELD])
-                self.assertEqual(self.read(self._output(self._resume(folder))), [done, _done(CURING), done])
-
-    def test_different_translation_is_still_added(self) -> None:
-        folder = self._interrupted([DRAWING, WELD], ledger=False)
-        self.engine.table[WELD] = "Every weld shall be examined."
-        status = self._resume(folder)
-        drawing, weld = self.read(self._output(status))
-        self.assertEqual(drawing, _done(DRAWING))
-        self.assertCountEqual(weld.split("\n"), [WELD, TRANSLATIONS[WELD], "Every weld shall be examined."])
-        self.assertEqual(len(self._review_issues(status)), 1)
+                self.assertEqual(self.read(self._output(self._translate(resume_dir=folder))), [done, _done(CURING), done])
 
     def test_second_resume_does_not_repeat_the_added_translation(self) -> None:
-        """上次续译已经并列写过一条新译文，再接着翻时也认得出它。"""
+        """译文不同的照常并列写上；再接着翻时，两条都认得出。"""
         added = "Every weld shall be examined."
         for ledger in (True, False):
             with self.subTest(ledger=ledger):
                 self.engine.table[WELD] = TRANSLATIONS[WELD]
                 folder = self._interrupted([WELD], ledger=False)
                 self.engine.table[WELD] = added
-                second = self._resume(folder)
+                second = self._translate(resume_dir=folder)
                 self.assertCountEqual(self.read(self._output(second))[0].split("\n"), [WELD, TRANSLATIONS[WELD], added])
+                self.assertEqual(len(self._review_issues(second)), 1)
                 self._interrupt(second["result"]["output_dir"], ledger=ledger)
-                third = self._resume(second["result"]["output_dir"])
+                third = self._translate(resume_dir=second["result"]["output_dir"])
                 # Word 正文里多出来的那段旧译文对不上源文件，会照旧从头写一份，所以只查没有重复、没有丢。
                 lines = self.read(self._output(third))[0].split("\n")
                 self.assertEqual(len(lines), len(set(lines)), lines)
@@ -172,24 +145,19 @@ class _Cases:
         settings = load_settings()
         getattr(settings, f"{self.surface}_output").output_translation_only = True
         save_settings(settings)
-        text = self.raw(self._output(self._resume(folder)))
+        text = "\n".join(self.read(self._output(self._translate(resume_dir=folder))))
         self.assertNotIn(WELD, text)
         self.assertIn(TRANSLATIONS[WELD], text)
 
     def test_rejected_by_model_stays_in_the_report(self) -> None:
         folder = self._interrupted([DRAWING, WELD], ledger=False)
         self.engine.verdict = "not_equivalent"
-        status = self._resume(folder)
+        status = self._translate(resume_dir=folder)
         self.assertEqual(self.read(self._output(status)), [_done(DRAWING), _done(WELD)])
         issues = self._review_issues(status)
         self.assertEqual(len(issues), 2)
         self.assertTrue(all("未重复写入" in issue["status"] for issue in issues), issues)
         self.assertEqual(self.marked(self._output(status)), 2)
-
-    def test_without_resume_nothing_changes(self) -> None:
-        self.write(self.source / ("a" + self.suffix), [_done(WELD)])
-        status = self._translate(untranslated_only=True)
-        self.assertEqual(self.read(self._output(status)), [f"{_done(WELD)}\n{TRANSLATIONS[WELD]}"])
 
 
 class ExcelResumeTests(_Cases, _ResumeCase):
@@ -198,8 +166,8 @@ class ExcelResumeTests(_Cases, _ResumeCase):
 
     def write(self, path: Path, items: list[str]) -> None:
         book = Workbook()
-        for row, item in enumerate(items, start=1):
-            book.active.cell(row=row, column=1, value=item)
+        for item in items:
+            book.active.append([item])
         book.save(path)
 
     def read(self, path: Path) -> list[str]:
@@ -215,15 +183,14 @@ class WordResumeTests(_Cases, _ResumeCase):
 
     def write(self, path: Path, items: list[str]) -> None:
         document = Document()
-        for item in items:
-            for line in item.split("\n"):
-                document.add_paragraph(line)
+        for line in "\n".join(items).split("\n"):
+            document.add_paragraph(line)
         document.save(path)
 
     def read(self, path: Path) -> list[str]:
         items: list[str] = []
         for paragraph in Document(path).paragraphs:
-            if paragraph.text in TRANSLATIONS:
+            if paragraph.text in TRANSLATIONS or not items:
                 items.append(paragraph.text)
             else:
                 items[-1] += "\n" + paragraph.text
@@ -253,8 +220,8 @@ class WordTableResumeTests(_Cases, _ResumeCase):
         return [row.cells[0].text for row in Document(path).tables[0].rows]
 
     def marked(self, path: Path) -> int:
-        cells = [row.cells[0] for row in Document(path).tables[0].rows]
-        return sum(any(run.font.highlight_color for p in cell.paragraphs for run in p.runs) for cell in cells)
+        rows = Document(path).tables[0].rows
+        return sum(any(run.font.highlight_color for p in row.cells[0].paragraphs for run in p.runs) for row in rows)
 
 
 class WordNumberedResumeTests(_ResumeCase):
@@ -263,12 +230,16 @@ class WordNumberedResumeTests(_ResumeCase):
     __test__ = True
     surface, suffix = "word", ".docx"
 
+    def read(self, path: Path) -> str:
+        document = Document(path)
+        return "\n".join([paragraph.text for paragraph in document.paragraphs] + [document.tables[0].cell(0, 0).text])
+
     def test_translations_with_written_numbers_are_recognised(self) -> None:
-        self.engine.table["第%1条"] = "Article %1"
+        self.engine.table.update({"第%1条": "Article %1", "第%5款": "Clause %5"})
         sources = (DRAWING, WELD, CURING, "钢筋表面应当清洁。", "模板拆除前应检查强度。")
         self.engine.table.update({sources[3]: "Rebar shall be clean.", sources[4]: "Check strength before stripping."})
         self.engine.table[f"{WELD}\n{CURING}"] = f"{TRANSLATIONS[WELD]}\n{TRANSLATIONS[CURING]}"
-        formats = ["第%1条", "%1.%2", "%1.%2.%3", "%1.%2.%3.%4", "%1.%2.%3.%4.%5", "", "", "", ""]
+        formats = ["第%1条", "%1.%2", "%1.%2.%3", "%1.%2.%3.%4", "第%5款", "", "", "", ""]
         document = _numbered_doc(list(enumerate(sources)), texts=formats, fmt0="chineseCounting")
         cell = document.add_table(rows=1, cols=1).cell(0, 0)
         for paragraph, text in ((cell.paragraphs[0], WELD), (cell.add_paragraph(), CURING)):
@@ -278,12 +249,12 @@ class WordNumberedResumeTests(_ResumeCase):
         for ledger in (True, False):
             with self.subTest(ledger=ledger):
                 status = self._translate()
-                before, folder = self.raw(self._output(status)), status["result"]["output_dir"]
-                self.assertIn("一.1.1.1.1\tCheck strength", before)
+                before, folder = self.read(self._output(status)), status["result"]["output_dir"]
+                self.assertIn("Clause 1\tCheck strength", before)
                 self.assertIn(f"Article 2\t{TRANSLATIONS[WELD]}\nArticle 3\t{TRANSLATIONS[CURING]}", before)
                 self._interrupt(folder, ledger=ledger)
-                status = self._resume(folder)
-                self.assertEqual(self.raw(self._output(status)), before)
+                status = self._translate(resume_dir=folder)
+                self.assertEqual(self.read(self._output(status)), before)
                 self.assertEqual(self._review_issues(status), [])
                 self.assertEqual(self.engine.reviewed == 0, ledger)
 

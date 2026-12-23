@@ -260,6 +260,8 @@ def _classify_content_control_paragraphs(
                     location=f"content_control[{control_index}].paragraph[{following[2]}]",
                     index=following[2],
                 )
+                if labels := existing_translation_labels([paragraph], next_text):
+                    data[TRANSLATION_LABELS] = labels
                 units.append(
                     CoverageUnit(
                         source_text=text,
@@ -446,17 +448,14 @@ def write_untranslated_docx(
             ) not in {source_text, expected}:
                 continue
             already_written = bool(unit.data.get(ALREADY_WRITTEN))
-            if already_written:
-                pass
-            elif output_translation_only:
+            if output_translation_only:
                 _replace_cell_text(cell, translation, target_lang=target_lang)
-            else:
+            elif not already_written:
                 sources = _cell_text_paragraphs(cell)
                 translation_paragraph = _append_translation_to_cell(cell, translation, target_lang=target_lang)
                 _copy_math_to_translation(sources, translation_paragraph)
-            if not already_written:
-                loosen_row_height(cell)
-                table_insertions += 1
+            loosen_row_height(cell)
+            table_insertions += not already_written
             if review_mark:
                 if _apply_cell_review_mark(
                     cell,
@@ -734,7 +733,7 @@ def _classify_body_paragraphs(
                     location=f"body.paragraph[{next_index}]",
                     index=next_index,
                 )
-                if labels := existing_translation_labels([paragraph]):
+                if labels := existing_translation_labels([paragraph], next_text):
                     data[TRANSLATION_LABELS] = labels
                 units.append(
                     CoverageUnit(
@@ -842,7 +841,8 @@ def _classify_table_cells(
                 )
             if unit is not None:
                 if unit.status == COVERAGE_COVERED:
-                    if labels := existing_translation_labels(_cell_source_paragraphs(cell, unit.source_text)):
+                    sources = _cell_source_paragraphs(cell, unit.source_text)
+                    if labels := existing_translation_labels(sources, unit.target_text):
                         data[TRANSLATION_LABELS] = labels
                 units.append(unit)
             cell_index += 1
@@ -850,14 +850,14 @@ def _classify_table_cells(
 
 
 def _cell_source_paragraphs(cell, source_text: str) -> list:
-    """「原文在前、译文在后」的单元格里，前面属于原文的那几段。"""
-    remaining = len(non_empty_lines(source_text))
+    """单元格里属于原文的那几段（译文可能都在后面，也可能和原文交替）。"""
+    remaining = non_empty_lines(source_text)
     paragraphs: list = []
     for paragraph in _cell_text_paragraphs(cell):
-        if remaining <= 0:
-            break
-        paragraphs.append(paragraph)
-        remaining -= len(non_empty_lines(paragraph.text))
+        lines = non_empty_lines(paragraph.text)
+        if remaining[: len(lines)] == lines:
+            paragraphs.append(paragraph)
+            del remaining[: len(lines)]
     return paragraphs
 
 
