@@ -412,12 +412,16 @@ def drop_confirmed(result: dict[str, Any], sources: set[str]) -> dict[str, Any]:
         items = [item for item in review["items"] if keep(item)]
         removed = len(review["items"]) - len(items)
         review["items"] = items
+        review.pop("unlocated_count", None)  # 下面的计数只按清单重算
         if "total_count" in review:
             review["total_count"] = len(items)
         if isinstance(review.get("counts"), dict):
             counts: dict[str, int] = {}
             for item in items:
                 severity = str(item.get("severity") or "") if isinstance(item, dict) else ""
+                # Excel 按 category 分桶；它的公式项也带 severity，照 severity 数会被界面当成 Word 的分桶。
+                if severity and item.get("category") in review["counts"]:
+                    severity = str(item["category"])
                 counts[severity] = counts.get(severity, 0) + 1
             review["counts"] = counts
         out["review"] = review
