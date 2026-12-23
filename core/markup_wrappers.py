@@ -12,11 +12,18 @@ Word 2003/2007 会自动给日期、尺寸、地名套上智能标记，一处�
 书写方向的外壳会改变里面文字的显示顺序，ISO/IEC 29500 规定它等同于在里面的文字前后加一对方向控制
 字符。所以拆掉的同时在原来的首尾各放一个「方向记号」（我们自己的智能标记，不碰已有的文字）：处理期间
 是空的，不会混进送翻的原文、记忆库和复核页，写盘时才填上控制字符。文字换成译文时记号一起去掉。
+
+行内内容控件（``w:sdt``：日期、下拉框、填空框）里的字也读不到，同样先拆开当普通文字读写；但控件
+本身有用（表单还要接着填），所以记下拆了哪些，存盘前（:func:`save_document`）里面的字没动过的原样
+套回去：双语版式的原文段、没翻的段落控件都在。只输出译文时整段换成了译文，那一段的控件跟着去掉。
+还显示着「单击此处输入文字」的控件不拆，里面只有提示。
 """
 from __future__ import annotations
 
 import re
 import zipfile
+from dataclasses import dataclass
+from typing import Any
 
 from loguru import logger
 from lxml import etree  # pyright: ignore[reportAttributeAccessIssue] lxml 没带类型存根
@@ -71,6 +78,71 @@ def _unwrap_direction(shell) -> None:
     _splice(shell)
 
 
+#: 行内内容控件只会直接挂在这些节点下面（或挂在另一个行内控件里）
+_INLINE_PARENTS = frozenset(f"{_W}{name}" for name in ("p", "hyperlink", "ins", "del", "moveFrom", "moveTo", "fldSimple"))
+
+
+@dataclass(frozen=True)
+class OpenedControl:
+    """拆开的一个行内控件：空壳、原来在里面的节点、当时里面的字。"""
+
+    shell: Any
+    nodes: tuple
+    text: str
+
+
+def _text_of(nodes) -> str:
+    return "".join(text.text or "" for node in nodes for text in node.iter(f"{_W}t", f"{_W}delText"))
+
+
+def _is_inline_control(control) -> bool:
+    parent = control.getparent()
+    while parent is not None and parent.tag == f"{_W}sdtContent":
+        parent = parent.getparent().getparent()
+    return parent is not None and parent.tag in _INLINE_PARENTS
+
+
+def _is_readable_control(control) -> bool:
+    """行内控件里有真的字（不是提示文字）：要拆开来读。"""
+    content = control.find(f"{_W}sdtContent")
+    return (
+        content is not None
+        and _is_inline_control(control)
+        and control.find(f"{_W}sdtPr/{_W}showingPlcHdr") is None
+        and any((node.text or "").strip() for node in content.iter(f"{_W}t", f"{_W}delText"))
+    )
+
+
+def open_inline_controls(root) -> list[OpenedControl]:
+    """拆开 root 里的行内内容控件，里面的节点留在原位。返回的清单交给 :func:`close_inline_controls`。"""
+    opened: list[OpenedControl] = []
+    for control in reversed(list(root.iter(f"{_W}sdt"))):  # 倒着来：套着的先拆里层
+        if not _is_readable_control(control):
+            continue
+        nodes = tuple(control.find(f"{_W}sdtContent"))
+        opened.append(OpenedControl(control, nodes, _text_of(nodes)))
+        for node in nodes:
+            control.addprevious(node)
+        control.getparent().remove(control)
+    return opened
+
+
+def close_inline_controls(opened: list[OpenedControl], *, source_edited: bool = False) -> None:
+    """里面的字没动过、节点还连在一起的控件套回去。``source_edited``：翻译前整理原文（合并折行），字
+    变了也还是原文，照样套回去。"""
+    while opened:
+        control = opened.pop()  # 后拆的（外层）先套回
+        first = control.nodes[0]
+        parent = first.getparent()
+        if parent is None or not (source_edited or _text_of(control.nodes) == control.text):
+            continue
+        start = parent.index(first)
+        if tuple(parent[start : start + len(control.nodes)]) != control.nodes:
+            continue
+        first.addprevious(control.shell)
+        control.shell.find(f"{_W}sdtContent").extend(control.nodes)
+
+
 def unwrap_root(root) -> bool:
     nodes = list(root.iter(*_ANNOTATIONS, *_DIRECTIONS))
     for node in nodes:
@@ -118,35 +190,90 @@ def _loses_text(shell) -> bool:
     return holder is not None and holder.tag in (f"{_W}p", f"{_W}tc")
 
 
+#: 控件在新成品里也会套回去，看有没有控件分不出新旧：写出时在文档设置里记一个文档变量，界面上看不见
+_CONTROLS_READ = "TranslatorInlineControlsRead"
+#: 文档设置里按标准必须排在文档变量后面的节点
+_AFTER_VARIABLES = ("rsids", "attachedSchema", "themeFontLang", "clrSchemeMapping", "doNotIncludeSubdocsInStats",
+                    "doNotAutoCompressPictures", "forceUpgrade", "captions", "readModeInkLockDown", "smartTagType",
+                    "shapeDefaults", "doNotEmbedSmartTags", "decimalSymbol", "listSeparator")
+
+
+def _note_controls_read(settings) -> None:
+    variables = settings.find(f"{_W}docVars")
+    if variables is None:
+        variables = etree.SubElement(settings, f"{_W}docVars")
+        later = [node for node in settings if not str(node.tag).startswith(_W) or node.tag[len(_W):] in _AFTER_VARIABLES]
+        if later:
+            later[0].addprevious(variables)
+    if not any(item.get(f"{_W}name") == _CONTROLS_READ for item in variables):
+        etree.SubElement(variables, f"{_W}docVar", {f"{_W}name": _CONTROLS_READ, f"{_W}val": "1"})
+
+
 def output_may_miss_text(path) -> bool:
-    """这份成品是不是旧版本写的、译文可能缺字：会翻译的部件里还有套着字的外壳。拆过再写出的没有。"""
+    """这份成品是不是旧版本写的、译文可能缺字：会翻译的部件里还有套着字的外壳（拆过再写出的没有），
+    或者有带字的行内控件、又没记过读过控件。"""
+    unread_control = controls_read = False
     with zipfile.ZipFile(path) as package:
         for name in package.namelist():
-            if _TRANSLATED_PART_RE.fullmatch(name):
+            if name == "word/settings.xml" or _TRANSLATED_PART_RE.fullmatch(name):
                 try:
                     root = etree.fromstring(package.read(name), etree.XMLParser(resolve_entities=False))
                 except etree.XMLSyntaxError:
                     continue  # 读不出的部件本来就不翻译
                 if any(not _is_mark(shell) and _loses_text(shell) for shell in root.iter(*_ANNOTATIONS, *_DIRECTIONS)):
                     return True
-    return False
+                if any(item.get(f"{_W}name") == _CONTROLS_READ for item in root.iter(f"{_W}docVar")):
+                    controls_read = True
+                unread_control = unread_control or any(_is_readable_control(item) for item in root.iter(f"{_W}sdt"))
+    return unread_control and not controls_read
 
 
-def _roots(doc):
+def _parts(doc):
     for part in doc.part.package.iter_parts():
         root = getattr(part, "element", None)  # 只有解析成 XML 的部件才有
         if root is not None:
-            yield root
+            yield part, root
 
 
 def unwrap_wrapper_tags(doc):
     """拆掉已解析部件里的外壳，原样返回 doc；写盘用 save_document。脚注、尾注由 word_embedded_text 自己拆。"""
-    for root in _roots(doc):
+    for part, root in _parts(doc):
         unwrap_root(root)
+        opened = open_inline_controls(root)
+        if opened:
+            part.opened_controls = opened
     return doc
 
 
-def save_document(doc, path) -> None:
-    for root in _roots(doc):
+def label_position(paragraph, run, part):
+    """段首编号要写成文字、又不能写进 run 里时，返回该插在哪个节点前面；直接写进 run 就行时返回 None。
+
+    run 是这一段第一个有字的 run。段落以行内控件开头时，编号写在最外层那个控件外面（控件里第一个节点不
+    一定是 run，也可能是拼写标记、书签、链接、修订、里层控件）；run 里挂着注音时写进去会把注音清掉。
+    """
+    holders = [run, *run.iterancestors()]
+    top = holders[holders.index(paragraph) - 1]
+    for sibling in top.itersiblings(preceding=True):
+        if sibling.tag == f"{_W}sdt":  # 没拆的控件（显示着提示文字）排在最前面
+            top = sibling
+    if top.tag == f"{_W}sdt":
+        return top
+    for control in reversed(getattr(part, "opened_controls", None) or []):  # 外层的后拆，先看
+        if any(node in holders for node in control.nodes):
+            node = control.nodes[0]
+            while node.getparent() is not paragraph:
+                node = node.getparent()
+            return node
+    return run if top is run and run.find(f"{_W}ruby") is not None else None
+
+
+def save_document(doc, path, *, source_edited: bool = False) -> None:
+    """存盘：先把拆开的行内控件套回去，再填方向记号（填了以后控件里的字就和拆开时对不上了）。"""
+    parts = [part for part in doc.part.package.iter_parts() if hasattr(part, "opened_controls")]
+    for part in parts:
+        close_inline_controls(part.opened_controls, source_edited=source_edited)
+    if parts:
+        _note_controls_read(doc.settings.element)
+    for _part, root in _parts(doc):
         fill_direction_marks(root)
     doc.save(str(path))

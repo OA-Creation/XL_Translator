@@ -36,7 +36,7 @@ from lxml import etree
 
 from core.text_box_fit import MIN_SCALE, ParagraphMetrics, fitting_scale, paragraphs_height
 from core.translation_coverage import looks_like_source_text, looks_like_target_text
-from core.markup_wrappers import fill_direction_marks, unwrap_root
+from core.markup_wrappers import close_inline_controls, fill_direction_marks, open_inline_controls, unwrap_root
 
 KIND_TEXTBOX = "textbox"
 KIND_FOOTNOTE = "footnote"
@@ -124,6 +124,9 @@ class WordStories:
                 except etree.XMLSyntaxError:
                     continue
                 unwrap_root(note_part.root)
+                opened = open_inline_controls(note_part.root)
+                if opened:
+                    setattr(part, "opened_controls", opened)
             result._note_parts.append(note_part)
             result.stories.extend(_note_stories(doc, note_part.root, *spec))
         return result
@@ -132,6 +135,7 @@ class WordStories:
         _sync_fallback_copies(changed_textboxes)
         for note_part in self._note_parts:
             if not note_part.live:
+                close_inline_controls(getattr(note_part.part, "opened_controls", []))
                 fill_direction_marks(note_part.root)
                 note_part.part._blob = etree.tostring(
                     note_part.root, xml_declaration=True, encoding="UTF-8", standalone=True
@@ -159,6 +163,12 @@ def _story_paragraphs(container, doc, own_tag: str) -> list[Paragraph]:
         for p in container.iter(qn("w:p"))
         if _nearest_ancestor(p, tag) is container and not _inside_fallback(p)
     ]
+
+
+def in_hint_control(paragraph) -> bool:
+    """段落在还显示着「单击此处输入文字」之类提示的控件里：只有提示，不翻译。"""
+    hint = f"{qn('w:sdtPr')}/{qn('w:showingPlcHdr')}"
+    return any(control.find(hint) is not None for control in paragraph._p.iterancestors(qn("w:sdt")))
 
 
 def _textbox_stories(doc) -> list[_Story]:
@@ -265,7 +275,7 @@ def iter_story_sources(
             source = _paragraph_source_text(paragraph)
             if not _is_translatable_source(source, target_lang=target_lang, source_lang=source_lang):
                 continue
-            if _is_toc_or_field_paragraph(paragraph):
+            if _is_toc_or_field_paragraph(paragraph) or in_hint_control(paragraph):
                 continue
             if untranslated_only and (
                 not looks_like_source_text(source, source_lang=source_lang, target_lang=target_lang)
@@ -297,6 +307,7 @@ def apply_story_translations(
         _replace_paragraph_text,
         _replace_paragraph_text_around_fields,
         _resolve_translation,
+        unbind_content_controls,
     )
 
     stats = StoryWriteStats()
@@ -340,6 +351,7 @@ def apply_story_translations(
                 inserted.setdefault(id(story), []).append(
                     (index, paragraph, marked_paragraph, resolved.text, review_mark)
                 )
+            unbind_content_controls(paragraph)
             written.add(id(story))
             if story.kind == KIND_TEXTBOX:
                 stats.textbox_paragraphs += 1
