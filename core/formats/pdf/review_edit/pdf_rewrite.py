@@ -23,7 +23,7 @@ import tempfile
 import time
 from collections.abc import Callable, Mapping
 from contextlib import nullcontext
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from functools import partial
 from pathlib import Path
 from typing import Any
@@ -84,6 +84,13 @@ _SKIP_FAILURE_MESSAGES: dict[str, str] = {
     "source_not_removable": "原文位于图片或不可安全擦除区域，这一条仍保留原文",
     "graphics_nearby": "擦掉原文会连带擦掉旁边的图形，这一条仍保留原文",
 }
+#: 改之前成品里就有译文的，写不进去时放回去的是那个译文，不是原文。
+_RESTORED_MESSAGES: dict[str, str] = {
+    "no_fit": "修改后的译文空间放不下，这一条仍是改之前的译文",
+    "layout_failed": "修改后的译文空间放不下，这一条仍是改之前的译文",
+    "font_missing_glyph": "本机字体缺少修改译文中的字，这一条仍是改之前的译文",
+    "unsupported_script": "修改后的译文需要连写排版，暂不支持原位替换，这一条仍是改之前的译文",
+}
 
 
 @dataclass
@@ -118,6 +125,8 @@ class PageRenderContext:
     rows_by_key: Mapping[str, Mapping[str, Any]]
     work_dir: Path
     stop_requested: Callable[[], bool] | None = None
+    #: 手改过、又标了「没问题」的行（这次的和以前的）：写进去了就不再列提示。
+    settled: frozenset[str] = frozenset()
 
 
 @dataclass
@@ -134,6 +143,8 @@ class RenderedPage:
     warnings: list[dict[str, Any]] = field(default_factory=list)
     #: ``{row_key: {"review", "reason", "kept", "issue", "failed_write", "skip_reason"}}``
     row_updates: dict[str, dict[str, Any]] = field(default_factory=dict)
+    #: 这一页真的写进了译文的行。
+    written_keys: set[str] = field(default_factory=set)
     #: 同步内存 ``PdfPageRecord`` 与 ``pdf_translation_manifest.json`` 用的页级统计。
     page_stats: dict[str, Any] = field(default_factory=dict)
     #: 过程目录中对应的单页产物路径（存在时原子覆写，防止后续图像页重生成冲回旧版）。
@@ -156,6 +167,8 @@ class _PlannedFile:
     effective_applied: dict[str, str]
     dirty_pages: list[int]
     confirmed_only_pages: list[int]
+    #: 手改过的行又标了「没问题」：译文照旧，只是列着的提示（空间不足……）不再算。
+    settled: set[str] = field(default_factory=set)
 
 
 def _clip(text: str, limit: int = 40) -> str:
@@ -207,6 +220,7 @@ def _plan_pdf_edits(
             for k, v in (pending_edits.get(fkey) or {}).items()
             if str(k) in rows_by_key
         }
+        settled = {key for key, value in pending.items() if value == CONFIRMED and key in prev_applied}
         for row_key, value in pending.items():
             if value == CONFIRMED:  # 「没问题」不动译文：写回过的修改照旧（v11.4.2 及更早会存成这样）
                 pending[row_key] = prev_applied.get(row_key, CONFIRMED)
@@ -256,6 +270,7 @@ def _plan_pdf_edits(
                 effective_applied=effective,
                 dirty_pages=sorted(dirty_set),
                 confirmed_only_pages=confirmed_only,
+                settled=settled,
             )
         )
     return plans
@@ -885,6 +900,7 @@ def _render_vector_route_pages(ctx: PageRenderContext, *, route: str) -> dict[in
             out_w, out_h = render_pdf_png(out_pdf, rendered_png, source_size)
 
         location = "图片文件" if is_screenshot else f"第 {page_number} 页"
+        written_keys = {f"p{page_number}:{item['id']}" for item in rep.get("written") or []}
         overflow_count, skipped_count, warnings, row_updates, page_stats = _collect_vector_page_feedback(
             rows=rows,
             rep=rep,
@@ -895,7 +911,8 @@ def _render_vector_route_pages(ctx: PageRenderContext, *, route: str) -> dict[in
             rows_by_key=ctx.rows_by_key,
             pending_edits=ctx.pending_edits,
             manual_write_ids=manual_write_ids,
-            dismissed_ids=dismissed_ids,
+            # 没写进去的不算：成品里不是用户看过的那个译文，提示要留着
+            dismissed_ids=dismissed_ids | {key.partition(":")[2] for key in written_keys & ctx.settled},
         )
         rendered[page_number] = RenderedPage(
             page_number=page_number,
@@ -907,6 +924,7 @@ def _render_vector_route_pages(ctx: PageRenderContext, *, route: str) -> dict[in
             skipped_count=skipped_count,
             warnings=warnings,
             row_updates=row_updates,
+            written_keys=written_keys,
             page_stats=page_stats,
             process_artifact_path=str(page_meta.get("inplace_pdf_path") or ""),
             process_artifact_field="inplace_pdf_path",
@@ -914,6 +932,47 @@ def _render_vector_route_pages(ctx: PageRenderContext, *, route: str) -> dict[in
             output_height_px=out_h,
         )
     return rendered
+
+
+def _render_and_restore(renderer: RouteRenderer, ctx: PageRenderContext, prev_applied: Mapping[str, str]
+                        ) -> dict[int, RenderedPage]:
+    """画页。改后的译文写不进去、改之前成品里有译文的，用改之前的再画一次：成品和复核页显示的一致，也不丢译文。"""
+    rendered = renderer(ctx)
+    given_up: dict[str, dict[str, Any]] = {}
+    while True:
+        failed = {
+            key: (number, update)
+            for number, page in rendered.items() for key, update in page.row_updates.items()
+            if update.get("failed_write") and key not in given_up
+            and (not ctx.rows_by_key[key].get("kept") or prev_applied.get(key, CONFIRMED) != CONFIRMED)
+        }
+        if not failed:
+            return rendered
+        _check_stop(ctx.stop_requested)
+        given_up.update({key: update for key, (_number, update) in failed.items()})
+        numbers = {number for number, _update in failed.values()}
+        old_warnings = {
+            number: [item for item in rendered[number].warnings if item.get("row_key") in given_up] for number in numbers}
+        again = renderer(replace(
+            ctx, dirty_pages=sorted(numbers), work_dir=ctx.work_dir / f"restore_{len(given_up)}",
+            pending_edits={key: value for key, value in ctx.pending_edits.items() if key not in given_up},
+            effective_edits={**{key: value for key, value in ctx.effective_edits.items() if key not in given_up},
+                             **{key: prev_applied[key] for key in given_up if key in prev_applied}},
+        ))
+        for number, page in again.items():
+            own = {str(item["row_key"]) for item in old_warnings[number]}
+            page.warnings = [item for item in page.warnings if item.get("row_key") not in own]
+            for item in old_warnings[number]:
+                key, update = str(item["row_key"]), dict(given_up[str(item["row_key"])])
+                message = _RESTORED_MESSAGES.get(str(update["skip_reason"]))
+                if message and key in page.written_keys:
+                    item = {**item, "message": str(item["message"]).replace(update["reason"], message)}
+                    update.update(kept=False, reason=message, issue={**update["issue"], "problem": message})
+                page.warnings.append(item)
+                page.row_updates[key] = update
+            page.skipped_count = sum(1 for item in page.warnings if item.get("kind") in _SKIP_FAILURE_MESSAGES)
+            page.overflow_count = sum(1 for item in page.warnings if item.get("kind") == "overflow")
+        rendered.update(again)
 
 
 def _render_inplace_pages(ctx: PageRenderContext) -> dict[int, RenderedPage]:
@@ -1226,7 +1285,7 @@ def _compute_confirmed_only_page_stats(
         else:
             written += 1
         if isinstance(row.get("listed"), list):
-            dismissed = applied is not None and (
+            dismissed = bool(row.get("settled")) or applied is not None and (
                 applied in (CONFIRMED, KEEP_SOURCE) or str(applied).strip() == str(row.get("source") or "").strip())
             row_items = [] if dismissed else [dict(item) for item in row["listed"]]
             review_items += row_items
@@ -1861,8 +1920,10 @@ def _rewrite_locked(
                     rows_by_key=plan.rows_by_key,
                     work_dir=file_work,
                     stop_requested=stop_requested,
+                    settled=frozenset(plan.settled | {
+                        key for key, row in plan.rows_by_key.items() if row.get("settled") and key not in plan.pending}),
                 )
-                rendered_chunk = renderer(ctx)
+                rendered_chunk = _render_and_restore(renderer, ctx, plan.prev_applied)
                 file_rendered.update(rendered_chunk)
 
             rendered_by_file[fkey] = file_rendered
@@ -2015,6 +2076,11 @@ def _rewrite_locked(
                 if row_key in listed_all:
                     row["listed"] = listed_all[row_key]
 
+                if row_key in plan.settled:
+                    row["settled"] = True
+                if row_key in listed_all or (row_key in plan.pending and row_key not in plan.settled):
+                    row.pop("settled", None)
+
                 if row_key in final_applied:
                     row["applied"] = final_applied[row_key]
                 else:
@@ -2029,7 +2095,7 @@ def _rewrite_locked(
                             "path": str(plan.ledger_file.get("path") or ""),
                             "source": row.get("source"),
                             "model": row.get("translation"),
-                            "edited": plan.pending[row_key],
+                            "edited": CONFIRMED if row_key in plan.settled else plan.pending[row_key],
                             "reason": row.get("reason"),
                             "source_lang": str(
                                 page_meta.get("source_lang") or replay.get("source_lang") or "auto"
@@ -2150,7 +2216,7 @@ def _rewrite_locked(
             if overflow_count:
                 warn_parts.append(f"{overflow_count} 处空间偏紧仍写入译文")
             if skipped_count:
-                warn_parts.append(f"{skipped_count} 处未能写入而保留原文")
+                warn_parts.append(f"{skipped_count} 处未能写入，仍是改之前的内容")
             log_lines.append("提示：" + "，".join(warn_parts) + "，建议打开输出文件检查。")
 
         # 刷新离线 manifest / task_history

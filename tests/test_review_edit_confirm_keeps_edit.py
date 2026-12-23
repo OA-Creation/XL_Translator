@@ -90,6 +90,7 @@ class ConfirmKeepsEditPdfTests(IsolatedAppDataTestCase):
     _register_history_task = pdf_service.PdfReviewEditServiceTests._register_history_task
     _run_mixed_pdf = pdf_service.PdfReviewEditServiceTests._run_mixed_pdf
     _wait_rewrite = pdf_service.PdfReviewEditServiceTests._wait_rewrite
+    _translate = None
 
     def setUp(self) -> None:
         super().setUp()
@@ -102,7 +103,7 @@ class ConfirmKeepsEditPdfTests(IsolatedAppDataTestCase):
         self.root = Path(temporary.name)
 
     def _start(self, task_id: str) -> None:
-        _runner, prepared, _source, _out = self._run_mixed_pdf(task_id=task_id)
+        _runner, prepared, _source, _out = self._run_mixed_pdf(task_id=task_id, translate=self._translate)
         self.task_id, self.output = task_id, Path(prepared.record.translated_pdf_path)
         self.file = self._file()["key"]
 
@@ -134,6 +135,42 @@ class ConfirmKeepsEditPdfTests(IsolatedAppDataTestCase):
         self._update("手改屋面图")
         self._edit("Plan de toiture", confirm=True)
         self.assertEqual(store.load_edits(self.task_id), {})
+
+    def test_pdf_an_edit_the_font_cannot_show_keeps_what_was_there(self) -> None:
+        """改成字体里没有的字：成品留着改之前的译文，和复核页一致。改过的、没改过的都一样。"""
+        self._start("confirm-font")
+        source, missing = "Plan de toiture", "屋面\U000323AF"
+        for before in (self._row(source)["model"], "手改屋面图"):
+            with self.subTest(before=before):
+                self._edit(source, value=before)
+                if store.load_edits(self.task_id).get(self.file):
+                    self._update(before)
+                self._edit(source, value=missing)
+                self._update(before)
+                row = self._row(source)
+                self.assertEqual((row["current"], row["kept"], row["flagged"]), (before, False, True))
+                self.assertEqual(row["reason"], "本机字体缺少修改译文中的字，这一条仍是改之前的译文")
+        self._edit(source, confirm=True)  # 看过了：能标「没问题」，译文照旧
+        self.assertTrue(self._row(source)["confirmed"])
+        self._update("手改屋面图")
+        row = self._row(source)
+        self.assertEqual((row["current"], row["confirmed"], row["pending"]), ("手改屋面图", True, False))
+        self._edit(source, value="又改")  # 再改就不算「没问题」了
+        self.assertFalse(self._row(source)["confirmed"])
+
+    def test_pdf_a_line_left_in_the_source_language_still_says_so(self) -> None:
+        """成品里本来就是原文（没拿到译文，或选了保留原文），改成写不进去的字：照旧说仍保留原文。"""
+        self._translate = lambda texts, _p: {text: "" if text == "Plan de toiture" else f"译文{len(text)}" for text in texts}
+        for before in ({"confirm": True}, {"keep_source": True}):
+            with self.subTest(before=before):
+                self._start(f"confirm-source-{len(before)}{next(iter(before))}".replace("_", "-"))
+                self._edit("Plan de toiture", **before)
+                self._update("Plandetoiture")
+                self._edit("Plan de toiture", value="屋面\U000323AF")
+                self._update("Plandetoiture")
+                row = self._row("Plan de toiture")
+                self.assertEqual(row["reason"], "本机字体缺少修改译文中的字，这一条仍保留原文")
+                self.assertTrue(row["kept"])
 
     def test_pdf_confirm_stored_by_an_older_version(self) -> None:
         # v11.4.2 及更早存下的：「没问题」盖在写回过的修改上

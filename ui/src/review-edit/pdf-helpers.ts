@@ -108,13 +108,13 @@ export function formatRewriteSuccessToast(
   const overflow = Math.max(0, Math.floor(Number(state.overflow_count ?? fallbackCounts?.overflow_count ?? 0) || 0));
   const skipped = Math.max(0, Math.floor(Number(state.skipped_count ?? fallbackCounts?.skipped_count ?? 0) || 0));
   if (overflow > 0 && skipped > 0) {
-    return t("{0} 有 {1} 处改后空间偏紧，{2} 处未能写入仍保留原文，建议打开文件检查。", base, overflow, skipped);
+    return t("{0} 有 {1} 处改后空间偏紧，{2} 处未能写入，仍是改之前的内容，建议打开文件检查。", base, overflow, skipped);
   }
   if (overflow > 0) {
     return t("{0} 有 {1} 处改后空间偏紧，建议打开文件检查。", base, overflow);
   }
   if (skipped > 0) {
-    return t("{0} 有 {1} 处未能写入仍保留原文，建议打开文件检查。", base, skipped);
+    return t("{0} 有 {1} 处未能写入，仍是改之前的内容，建议打开文件检查。", base, skipped);
   }
   const warnings = state.warnings ?? fallbackCounts?.warnings ?? [];
   const warningCount = Array.isArray(warnings) ? warnings.length : 0;

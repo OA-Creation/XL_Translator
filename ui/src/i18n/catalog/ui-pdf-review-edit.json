@@ -27,17 +27,17 @@
     "en": "{0} {0|page|pages} in this task: {1} text {1|page|pages} can be edited here; {2} {2|page is|pages are} image-translated (regenerate per page in the PDF workspace) and {3} {3|page does|pages do} not support text editing. Other pages stay unchanged when writing back.",
     "fr": "{0} {0|page|pages} dans cette tâche : {1} {1|page texte modifiable|pages texte modifiables} ici ; {2} {2|page traduite en image|pages traduites en image} (régénérez par page dans l'espace PDF) et {3} {3|page ne prend|pages ne prennent} pas en charge la modification du texte. Les autres pages restent inchangées lors de l'écriture."
   },
-  "{0} 有 {1} 处改后空间偏紧，{2} 处未能写入仍保留原文，建议打开文件检查。": {
-    "en": "{0} {1} {1|edit is|edits are} tight for space and {2} {2|item|items} could not be written and kept the source text; open the file to check.",
-    "fr": "{0} {1} {1|modification est serrée|modifications sont serrées} dans l'espace disponible et {2} {2|élément n'a pas pu être écrit et conserve|éléments n'ont pas pu être écrits et conservent} le texte source ; ouvrez le fichier pour vérifier."
+  "{0} 有 {1} 处改后空间偏紧，{2} 处未能写入，仍是改之前的内容，建议打开文件检查。": {
+    "en": "{0} {1} {1|edit is|edits are} tight for space and {2} {2|item|items} could not be written and stayed as before; open the file to check.",
+    "fr": "{0} {1} {1|modification est serrée|modifications sont serrées} dans l'espace disponible et {2} {2|élément n'a pas pu être écrit et reste|éléments n'ont pas pu être écrits et restent} comme avant ; ouvrez le fichier pour vérifier."
   },
   "{0} 有 {1} 处改后空间偏紧，建议打开文件检查。": {
     "en": "{0} {1} {1|edit is|edits are} tight for space; open the file to check.",
     "fr": "{0} {1} {1|modification est serrée|modifications sont serrées} dans l'espace disponible ; ouvrez le fichier pour vérifier."
   },
-  "{0} 有 {1} 处未能写入仍保留原文，建议打开文件检查。": {
-    "en": "{0} {1} {1|item|items} could not be written and kept the source text; open the file to check.",
-    "fr": "{0} {1} {1|élément n'a pas pu être écrit et conserve|éléments n'ont pas pu être écrits et conservent} le texte source ; ouvrez le fichier pour vérifier."
+  "{0} 有 {1} 处未能写入，仍是改之前的内容，建议打开文件检查。": {
+    "en": "{0} {1} {1|item|items} could not be written and stayed as before; open the file to check.",
+    "fr": "{0} {1} {1|élément n'a pas pu être écrit et reste|éléments n'ont pas pu être écrits et restent} comme avant ; ouvrez le fichier pour vérifier."
   },
   "{0} 有 {1} 条排版提示，建议打开文件检查。": {
     "en": "{0} {1} layout {1|note|notes}; open the file to check.",
@@ -82,6 +82,18 @@
   "擦掉原文会连带擦掉旁边的图形，无法原位改写": {
     "en": "Erasing the source text would damage nearby graphics, so it cannot be edited in place",
     "fr": "Effacer le texte source endommagerait les graphiques voisins ; il ne peut pas être modifié sur place"
+  },
+  "修改后的译文空间放不下，这一条仍是改之前的译文": {
+    "en": "The edited translation does not fit in the available space; this item keeps the translation it had before",
+    "fr": "La traduction modifiée ne tient pas dans l'espace disponible ; cet élément garde la traduction précédente"
+  },
+  "本机字体缺少修改译文中的字，这一条仍是改之前的译文": {
+    "en": "Installed fonts are missing characters used in the edited translation; this item keeps the translation it had before",
+    "fr": "Les polices installées ne contiennent pas certains caractères de la traduction modifiée ; cet élément garde la traduction précédente"
+  },
+  "修改后的译文需要连写排版，暂不支持原位替换，这一条仍是改之前的译文": {
+    "en": "The edited translation requires complex shaping not supported by in-place replacement; this item keeps the translation it had before",
+    "fr": "La traduction modifiée nécessite une mise en forme complexe non prise en charge par le remplacement sur place ; cet élément garde la traduction précédente"
   },
   "修改后的译文空间放不下，这一条仍保留原文，请缩短译文": {
     "en": "The edited translation does not fit in the available space; this item keeps the source text, please shorten the translation",
