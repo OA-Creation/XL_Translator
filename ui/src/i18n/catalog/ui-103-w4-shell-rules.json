@@ -33,7 +33,7 @@
   },
   "用一句话添加规则，例如：KX-#### 不翻译、CIVISAFE 保留原文、遇到表头要求使用名词短语…": {
     "en": "Describe a rule in one sentence, e.g. Do not translate KX-####, keep CIVISAFE…",
-    "fr": "Décrivez une règle en une phrase, ex.\u00a0: ne pas traduire KX-####, conserver CIVISAFE…"
+    "fr": "Une règle en une phrase, ex.\u00a0: ne pas traduire KX-####, conserver CIVISAFE…"
   },
   "编号格式不翻译": {
     "en": "Keep code pattern",
