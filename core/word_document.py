@@ -58,6 +58,7 @@ from core.word_inline_marks import (
 )
 from core.word_layout_fixes import apply_east_asian_language, loosen_row_height
 from core.output_metadata import is_translation_output
+from core.markup_wrappers import drop_direction_marks, leading_direction_mark, save_document, unwrap_wrapper_tags
 from core import office_parse_cache, word_charts, word_embedded_text, word_revisions
 from core.word_revisions import (
     EMPTY_REVISION_LAYOUT,
@@ -757,7 +758,7 @@ def build_word_parse_facts(
     """Build uncached language-independent ``word.parse_facts`` in a single Document open."""
     file_path = Path(path)
     norm_mode = normalize_revision_mode(revision_mode)
-    doc = Document(str(file_path))
+    doc = unwrap_wrapper_tags(Document(str(file_path)))
     return _build_word_parse_facts_from_doc(
         doc,
         file_path,
@@ -1009,7 +1010,7 @@ def _extract_word_segments_uncached(
     revision_mode: str = "skip",
     _doc: Any = None,
 ) -> list[WordSegment]:
-    doc = _doc if _doc is not None else Document(str(path))
+    doc = _doc if _doc is not None else unwrap_wrapper_tags(Document(str(path)))
     front_matter = find_word_front_matter_boundary(doc) if protect_front_matter else None
     protected_paragraphs = front_matter.protected_paragraph_indices if front_matter else frozenset()
     protected_tables = front_matter.protected_table_indices if front_matter else frozenset()
@@ -1246,7 +1247,7 @@ def extract_word_story_segments(
     未接受的修订只在 ``revision_mode="translate"`` 时有内容——``skip`` 时它们本来
     就该保持原文。
     """
-    doc = _doc if _doc is not None else Document(str(path))
+    doc = _doc if _doc is not None else unwrap_wrapper_tags(Document(str(path)))
     segments: list[WordSegment] = []
     seen: set[str] = set()
     candidates = list(
@@ -1315,7 +1316,7 @@ def extract_word_header_footer_segments(
     补译模式走的是覆盖率计划（只看正文和表格），页眉页脚要单独取一次才能补上。
     """
     def _uncached() -> list[WordSegment]:
-        doc = _doc if _doc is not None else Document(str(path))
+        doc = _doc if _doc is not None else unwrap_wrapper_tags(Document(str(path)))
         segments: list[WordSegment] = []
         seen: set[str] = set()
         for segment in _collect_header_footer_segments(
@@ -1567,7 +1568,7 @@ def detect_hidden_word_content(
 
     def _uncached() -> WordHiddenContentReport:
         try:
-            doc = Document(str(Path(source)))
+            doc = unwrap_wrapper_tags(Document(str(Path(source))))
         except Exception as exc:  # detection must never break a translatable file
             logger.warning(f"检测 Word 隐藏内容失败 {Path(source).name}：{exc}")
             return WordHiddenContentReport()
@@ -1969,7 +1970,7 @@ def write_bilingual_docx(
     shutil.copy2(source_path, out_path)
     _ensure_owner_writable(out_path)
 
-    doc = Document(str(out_path))
+    doc = unwrap_wrapper_tags(Document(str(out_path)))
     body_paragraphs = list(doc.paragraphs)
     front_matter = find_word_front_matter_boundary(doc) if protect_front_matter else None
     protected_paragraphs = front_matter.protected_paragraph_indices if front_matter else frozenset()
@@ -2297,7 +2298,7 @@ def write_bilingual_docx(
     apply_east_asian_language(doc, target_lang)
     _trim_trailing_empty_body_paragraphs(doc)
     renumber_duplicate_revision_ids(doc)
-    doc.save(str(out_path))
+    save_document(doc, out_path)
     from core.word_charts import write_charts_after_save
 
     write_charts_after_save(
@@ -2455,7 +2456,7 @@ def normalize_docx_automatic_numbering(
         target_path.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(source_path, target_path)
 
-    doc = Document(str(target_path))
+    doc = unwrap_wrapper_tags(Document(str(target_path)))
     body_paragraphs = list(doc.paragraphs)
     front_matter = find_word_front_matter_boundary(doc) if protect_front_matter else None
     protected_tables = front_matter.protected_table_indices if front_matter else frozenset()
@@ -2494,7 +2495,7 @@ def normalize_docx_automatic_numbering(
         from core.word_numbering import kept_list_paragraph_count
 
         stats = replace(stats, numbering_kept=kept_list_paragraph_count(doc, all_paragraphs, only_ids))
-    doc.save(str(target_path))
+    save_document(doc, target_path)
     return WordNumberingNormalizationResult(path=target_path, stats=stats)
 
 
@@ -2505,7 +2506,7 @@ def docx_has_possible_automatic_numbering(source_path: str | Path) -> bool:
     numbering definition. Native Word/LibreOffice can still materialize list
     forms that the conservative Python formatter cannot decode.
     """
-    doc = Document(str(source_path))
+    doc = unwrap_wrapper_tags(Document(str(source_path)))
     table_cells = [
         cell
         for table in doc.tables
@@ -2614,7 +2615,7 @@ def _word_file_counts_uncached(path: Path) -> tuple[int, int, int, int]:
         cached = _WORD_COUNT_CACHE.get(key)
     if cached is not None:
         return cached
-    doc = Document(str(path))
+    doc = unwrap_wrapper_tags(Document(str(path)))
     segments = extract_word_segments(path, target_lang="en", source_lang="zh")
     body = doc.element.body
     tracked_changes = word_revisions.count_tracked_changes(
@@ -3582,7 +3583,7 @@ def find_word_front_matter_boundary_for_path(
         path,
         variants=((True, "skip"), (True, "translate")),
         from_facts=word_front_matter_from_facts,
-        uncached=lambda: find_word_front_matter_boundary(Document(str(path))),
+        uncached=lambda: find_word_front_matter_boundary(unwrap_wrapper_tags(Document(str(path)))),
     )
 
 
@@ -4075,6 +4076,12 @@ def _prepend_paragraph_text(paragraph: Paragraph, label: str, *, separator: str 
         paragraph.add_run(prefix + source)
         return True
     first_run = runs[0]
+    direction = leading_direction_mark(first_run._r)
+    if direction is not None:  # 编号不属于原文那截书写方向，写在记号前面
+        label_run = deepcopy(first_run._r) if first_run._r.getparent() is paragraph._p else OxmlElement("w:r")
+        direction.addprevious(label_run)
+        Run(label_run, paragraph).text = prefix
+        return True
     if first_run._r.getparent() is paragraph._p:
         first_run.text = prefix + first_run.text.lstrip()
         return True
@@ -4347,6 +4354,7 @@ def _replace_paragraph_text(
         _set_latin_run_font(run, target_lang=target_lang)
         return
 
+    drop_direction_marks(paragraph._p)
     keep_tags = _layout_tags_to_keep(text)
     anchor = _paragraph_text_anchor_run(paragraph, runs)
     _adopt_dominant_run_shape(anchor, runs)
@@ -4485,6 +4493,7 @@ def _replace_paragraph_text_around_fields(
         first_index = next(index for index, runs in enumerate(run_groups) if runs)
         chunks[first_index] = replacement
 
+    drop_direction_marks(paragraph._p)
     keep_tags = _layout_tags_to_keep(replacement)
     # 局部字符格式按整段作者文字的合计字数判定：域把段落切成几截，段首那个上标脚注号
     # 仍是全段里的一小截（审计中-23），只拿自己那一截当分母会把它当成「这一截本来就

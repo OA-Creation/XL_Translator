@@ -47,6 +47,8 @@ export async function checkPluginUpdates(): Promise<void> {
     onLocaleChange(() => render());
   }
   try {
+    // 先连上引擎：不连的话接口地址是空的，请求会发到界面自己这里。
+    await client.connect();
     const status = await client.getPdfComponentsStatus();
     if (status.install?.running) return;
     items = status.outdated ?? [];

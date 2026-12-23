@@ -582,6 +582,22 @@ async function workedStates(browser, info, root, locale, size, pseudo) {
     await page.unroute("**/api/tasks**");
   });
 
+  // 上面第 22 步拦接口给假数据，查不出「界面没连上引擎」这类错，所以先走一遍真后端（每次运行查一遍就够）。
+  if (locale === LOCALES[0] && size === SIZES[0] && !pseudo) {
+    await step(run, "22_提示_组件可更新_真后端", async () => {
+      const remove = seedOutdatedOcrComponent(info.app_data);
+      try {
+        await page.goto(`${UI}/`, { waitUntil: "load" });
+        await closeOverlays(page);
+        await page.locator(".ts-plugin-update .utoast").first().waitFor({ state: "visible", timeout: 25000 });
+        await settle(page, 400);
+        await keepCardShot(page, run, "22_提示_组件可更新_真后端");
+      } finally {
+        remove();
+      }
+    });
+  }
+
   await step(run, "22_提示_组件可更新", async () => {
     // 打开软件时的「组件可更新」卡片（ui/src/plugin-update-toast.ts）：两个组件装着旧版，
     // 查「有新版本」「正在更新」「没有更新好」三张卡片放不放得下。启动后约 12 秒才查，要等它。
@@ -621,6 +637,18 @@ async function keepCardShot(page, run, name) {
   mkdirSync(dir, { recursive: true });
   const file = `${run.locale.replace("+30%", "-long")}_${run.size}_${name}.png`;
   await page.locator(".ts-plugin-update .utoast").first().screenshot({ path: path.join(dir, file) }).catch(() => undefined);
+}
+
+/** 在临时数据目录里放一个版本号过时的文字识别组件（空文件，只够状态接口认作「装着旧版」）；返回删掉它的函数。 */
+function seedOutdatedOcrComponent(appData) {
+  const dir = path.join(appData, "plugins", "ppocr-component");
+  for (const file of ["site-packages/onnxruntime/__init__.py", "models/PP-OCRv6_det_small.onnx", "models/PP-OCRv6_rec_small.onnx"]) {
+    const target = path.join(dir, "old", file);
+    mkdirSync(path.dirname(target), { recursive: true });
+    writeFileSync(target, "");
+  }
+  writeFileSync(path.join(dir, "installed.json"), JSON.stringify({ version: "0", dir: "old" }));
+  return () => rmSync(dir, { recursive: true, force: true });
 }
 
 /** 段落重排组件和文字识别组件装着旧版：状态接口报可更新，点「更新」后假装下到 40%，再报一次下载失败。 */
