@@ -41,6 +41,7 @@ import {
   onReviewRewriteComplete,
   parsePageNumberFromLocation,
 } from "../review-edit/pdf-helpers";
+import { isSummaryUnsupported, SummaryRetry } from "../review-edit/summary-retry";
 import { refreshTermsAdvancedMode, renderTermsSection, resetTermsEntryCache } from "./task-terms";
 import { createTaskFeedbackButton } from "../task-feedback";
 import { formatImageReviewHint } from "../task-panels";
@@ -1179,6 +1180,9 @@ let fastPollTimer: number | null = null;
 /** 「复核译文」：每个结束的任务问一次后端能不能打开、改了几条（标题行的按钮和计数用）。 */
 const reviewEditSummaries = new Map<string, ReviewEditSummary>();
 const reviewEditLoading = new Set<string>();
+const reviewEditRetry = new SummaryRetry();
+/** 该重读时用户在看别的任务：手上的摘要是旧的，下次显示时再读。 */
+const reviewEditStale = new Set<string>();
 const reviewRewritePolling = new Set<string>();
 let reviewEditor: ReviewEditHandle | null = null;
 
@@ -2344,13 +2348,15 @@ onReviewRewriteComplete((taskId) => {
 function reviewEditSummary(task: TaskStatus): ReviewEditSummary | null {
   if (!task.terminal || !(REVIEW_EDIT_SURFACES.has(task.surface) || isExtSurface(task.surface))) return null;
   const cached = reviewEditSummaries.get(task.task_id);
-  if (cached) return cached;
-  void refreshReviewEditSummary(task.task_id);
-  return null;
+  if ((!cached || reviewEditStale.has(task.task_id)) && !reviewEditRetry.waiting(task.task_id)) {
+    void refreshReviewEditSummary(task.task_id);
+  }
+  return cached ?? null;
 }
 
-async function refreshReviewEditSummary(taskId: string): Promise<void> {
-  if (reviewEditLoading.has(taskId)) return;
+/** 返回这次有没有读到。没读到时留着上次的摘要，不当成「打不开」记下来。 */
+async function refreshReviewEditSummary(taskId: string): Promise<boolean> {
+  if (reviewEditLoading.has(taskId)) return false;
   reviewEditLoading.add(taskId);
   let latest: ReviewEditSummary | null = null;
   try {
@@ -2358,12 +2364,23 @@ async function refreshReviewEditSummary(taskId: string): Promise<void> {
     latest = await client.getReviewEditSummary(taskId);
     reviewEditSummaries.set(taskId, latest);
   } catch (error) {
-    // 旧版本的引擎没有这个接口：当作打不开，不再反复问。
     console.debug("[review-edit] summary unavailable", error);
-    latest = { available: false };
-    reviewEditSummaries.set(taskId, latest);
+    if (isSummaryUnsupported(error)) {
+      latest = { available: false };
+      reviewEditSummaries.set(taskId, latest);
+    }
   } finally {
     reviewEditLoading.delete(taskId);
+  }
+  if (latest) {
+    reviewEditRetry.succeeded(taskId);
+    reviewEditStale.delete(taskId);
+  } else {
+    reviewEditRetry.failed(taskId, () => {
+      if (reviewRewritePolling.has(taskId)) return; // 等写完的那一路自己会问
+      if (mounted && selectedId === taskId) void refreshReviewEditSummary(taskId);
+      else reviewEditStale.add(taskId);
+    });
   }
   if (latest?.available && latest.rewrite?.active) {
     watchBackgroundRewrite(taskId);
@@ -2379,16 +2396,18 @@ async function refreshReviewEditSummary(taskId: string): Promise<void> {
       detailRootEl?.querySelector<HTMLElement>('[data-review-edit-trigger="1"]')?.focus({ preventScroll: true });
     }
   }
+  return latest !== null;
 }
 
 function watchBackgroundRewrite(taskId: string): void {
   if (reviewRewritePolling.has(taskId)) return;
   reviewRewritePolling.add(taskId);
   const poll = async (): Promise<void> => {
-    await refreshReviewEditSummary(taskId);
+    const read = await refreshReviewEditSummary(taskId);
     const summary = reviewEditSummaries.get(taskId);
-    if (summary?.available && summary.rewrite?.active) {
-      window.setTimeout(() => void poll(), 1000);
+    // 没读到就不知道写完没有，手上那份是旧的，接着问。
+    if (!read || (summary?.available && summary.rewrite?.active)) {
+      window.setTimeout(() => void poll(), read ? 1000 : reviewEditRetry.delay(taskId));
       return;
     }
     reviewRewritePolling.delete(taskId);

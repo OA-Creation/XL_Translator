@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from fastapi.testclient import TestClient
 
 from api.cad_review_service import CadReviewService
 from api.review_edit_service import ReviewEditService
@@ -165,3 +167,25 @@ def test_a_record_that_cannot_be_written_says_the_drawing_is_updated(batch, tmp_
     assert not result["ok"] and result["message"].startswith("图纸已更新")
     assert "Démolition" in _texts(output)
     assert load_edits(batch) == {key: {"墙体拆除图": EDITS["墙体拆除图"]}}
+
+
+@pytest.mark.parametrize("which", ["edits", "batch", "file"])
+def test_a_busy_drawing_record_is_not_answered_as_unavailable(batch, monkeypatch, which):
+    """答成「打不开」的话界面会记住，「复核译文」按钮就不见了。"""
+    from api.app import create_app
+
+    file_manifest = Path(json.loads(batch.read_text(encoding="utf-8"))["files"][0]["manifest_path"])
+    app = create_app()
+    tasks = _Tasks(batch)
+    app.state.review_edit = ReviewEditService(tasks, CadReviewService(tasks))
+    url = "/api/tasks/t1/review-edit/summary"
+    with TestClient(app) as client:
+        assert client.get(url).json()["available"]
+        with monkeypatch.context() as patch:
+            _lock(patch, {"edits": EDITS_FILENAME, "batch": batch.name, "file": file_manifest.name}[which])
+            answer = client.get(url)
+        assert (answer.status_code, answer.json()["reason"]) == (409, "review_record_busy")
+        assert "占用" in answer.json()["detail"]
+        file_manifest.write_text("{", encoding="utf-8")
+        damaged = client.get(url)
+    assert damaged.status_code == 200 and not damaged.json()["available"]
