@@ -289,6 +289,72 @@ class ScanOverlayPageTests(unittest.TestCase):
         self._assert_covered_except_busy_lines(target_lang="en", translate=_translate_en, written="Site report",
                                                gone="Technical inspection visa")
 
+    def test_updating_the_page_later_leaves_busy_lines_alone_and_listed(self):
+        """「更新译文」重画扫描页：没改的印章、照片、手写行照旧不盖、照旧列出；用户自己填了译文的行照写。"""
+        import json
+
+        from core.formats.pdf.pdf_task_report import inplace_count_problems
+        from core.formats.pdf.pdf_vector import writeback
+        from core.formats.pdf.review_edit import pdf_ledger, pdf_rewrite
+
+        work = self.dir / "work3"
+        self.assertTrue(self._translate_page(work, target_lang="en", translate=_translate_en).ok)
+        manifest, report = (json.loads((work / name).read_text(encoding="utf-8"))
+                            for name in ("manifest.json", "writeback.json"))
+        rows = pdf_ledger._build_manifest_rows(manifest, report, page_number=1, route="inplace", location="第 1 页", position={})
+        keys = {row["source"]: row["key"] for row in rows}
+
+        def update(edits: dict[str, str]):
+            out = Path(tempfile.mkdtemp(dir=self.dir))
+            context = pdf_rewrite.PageRenderContext(
+                task_id="t", file_key="f", ledger_file={"path": str(self.pdf)}, replay={"target_lang": "en"},
+                replay_file={"source_path": str(self.pdf),
+                             "pages": {"1": {"route": "inplace", "output_page_index": 0, "paint_raster": True}}},
+                dirty_pages=[1], effective_edits=edits, pending_edits=edits,
+                rows_by_key={row["key"]: row for row in rows}, work_dir=out)
+            with mock.patch.object(pdf_rewrite, "load_page_manifest", return_value=manifest):
+                page = pdf_rewrite._render_inplace_pages(context)[1]
+            with fitz.open(page.rendered_pdf) as doc:
+                return doc[0].get_text(), page.page_stats
+
+        def problems(stats) -> list[str]:
+            return inplace_count_problems(0, 0, stats["inplace_review_items"])
+
+        text, stats = update({keys[TITLE]: "Weekly report"})
+        self.assertIn("Weekly report", text)
+        self.assertNotIn(EN[STAMPED], text)
+        self.assertEqual(problems(stats), ["3 处压在图片、印章、手写或色块边上，保留了原文，需复核"])
+        self.assertIn("0 处认不准保留原文；3 处压在图片", stats["inplace_message"])
+
+        text, stats = update({keys[TITLE]: "Weekly report", keys[STAMPED]: "Visa checked"})
+        self.assertIn("Visa checked", text)
+        self.assertEqual(problems(stats), ["2 处压在图片、印章、手写或色块边上，保留了原文，需复核"])
+
+        # 填的译文没写进去：成品里还是原文，提示也还在；以前改成功过一次的也一样
+        def no_font(*args, **kwargs):
+            report = real(*args, **kwargs)
+            stamped = keys[STAMPED].partition(":")[2]
+            report["written"] = [item for item in report["written"] if item["id"] != stamped]
+            report["skipped"] = [{"id": stamped, "reason": "font_missing_glyph"},
+                                 *(item for item in report["skipped"] if item["id"] != stamped)]
+            return report
+
+        real = writeback.run
+        for row in rows:
+            if row["key"] == keys[STAMPED]:
+                row["listed"] = []
+        with mock.patch.object(writeback, "run", no_font):
+            _text, stats = update({keys[STAMPED]: "Visa 𓀀"})
+        self.assertEqual(problems(stats), ["3 处压在图片、印章、手写或色块边上，保留了原文，需复核"])
+        self.assertIn("0 处认不准保留原文；3 处压在图片", stats["inplace_message"])
+        for row in rows:
+            if row["key"] in stats["listed"]:
+                row["listed"] = stats["listed"][row["key"]]
+
+        # 只标「没问题」：标了的不再算，其余还在
+        stats = pdf_rewrite._compute_confirmed_only_page_stats({"rows": rows}, 1, {keys[CAPTION]: pdf_rewrite.CONFIRMED})
+        self.assertEqual(problems(stats), ["2 处压在图片、印章、手写或色块边上，保留了原文，需复核"])
+
     def test_hidden_text_layer_of_a_searchable_scan_is_dropped(self):
         with fitz.open(self.pdf) as doc:
             doc[0].insert_text((20, 20), "Rapport de chantier", render_mode=3)

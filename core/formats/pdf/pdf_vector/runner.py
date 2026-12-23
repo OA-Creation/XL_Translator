@@ -256,6 +256,36 @@ def reason_text(reason: str) -> str:
     return _REASON_TEXT.get(reason, reason)
 
 
+def row_review_items(row: dict, *, fit: str | None, skip_reason: str = "") -> list[dict]:
+    """写回以后这一行要列给用户复核的提示，一种一条；``fit`` 是写回结果里的放字情况，没写进去是 None。
+
+    「更新译文」重画的页、任务结束时存进台账的都用这一份：台账存原样，以后直接读，不从台账倒推。
+    内容和 write_page 列的一样，那边按种类排，这里按行。
+    """
+    base = {"text": row.get("source_text", ""), "box_px": row.get("display_box")}
+    decision, why = row.get("decision"), str(row.get("decision_reason") or "")
+    if fit is None:
+        if decision not in ("review", "write") and why != "graphics_nearby":
+            return []
+        code = skip_reason if decision == "write" else why
+        item = {**base, "reason": reason_text(code)}
+        if decision == "review" and why == "model_missing":
+            item["kind"] = "untranslated"
+        elif code == "busy_background":
+            item["kind"] = code
+        if decision == "review" and row.get("review_note"):
+            item["detail"] = row["review_note"]
+        return [item]
+    items = [key_info_item(row)] if row.get("key_info_review") else []
+    if row.get("term_review"):
+        items.append({**base, "reason": reason_text("term_not_applied"), "detail": row["term_review"], "kind": "term"})
+    if why == "model_review_draft":
+        items.append({**base, "reason": reason_text(why), "detail": row.get("review_note", ""), "kind": "review_draft"})
+    if fit == "overflow":
+        items.append({**base, "reason": reason_text("overflow"), "kind": "overflow"})
+    return items
+
+
 @dataclass
 class PageWrite:
     """Only page-local values cross the process boundary. No document, font or model handles."""

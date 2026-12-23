@@ -460,6 +460,7 @@ def _format_inplace_page_message(
     untranslated: int,
     term_review: int,
     review_draft: int,
+    review_items: list[dict[str, Any]],
     is_screenshot: bool,
 ) -> str:
     if is_screenshot:
@@ -469,10 +470,13 @@ def _format_inplace_page_message(
         if review:
             note += f"，{review} 处认不准保留原文"
         return note
+    busy = sum(1 for item in review_items if item.get("kind") == "busy_background")
     message = (
         f"已替换 {written} 处，数字和编号等 {kept} 处不需要翻译，"
-        f"{review} 处认不准保留原文"
+        f"{review - busy} 处认不准保留原文"
     )
+    if busy:
+        message += f"；{busy} 处压在图片、印章、手写或色块边上，没有盖住原文，需复核"
     if overflow:
         message += f"；{overflow} 处空间不足仍写入译文，需复核"
     if untranslated:
@@ -497,8 +501,8 @@ def _collect_vector_page_feedback(
     manual_write_ids: set[str],
     dismissed_ids: set[str],
 ) -> tuple[int, int, list[dict[str, Any]], dict[str, dict[str, Any]], dict[str, Any]]:
-    """解析单页 ``writeback.json``，汇总溢出/跳过警告、行级刷新状态及页级统计。"""
-    from core.formats.pdf.pdf_vector.runner import key_info_item, reason_text
+    """解析单页 ``writeback.json``，汇总溢出/跳过警告、行级刷新状态、页级统计（``listed`` 是每行列着的提示）。"""
+    from core.formats.pdf.pdf_vector.runner import reason_text, row_review_items
 
     is_screenshot = route == ROUTE_SCREENSHOT
     written_by_id: dict[str, Mapping[str, Any]] = {
@@ -676,67 +680,35 @@ def _collect_vector_page_feedback(
         and r.get("decision_reason") == "model_missing"
         and str(r["id"]) not in dismissed_ids
     }
-    review_items: list[dict[str, Any]] = []
+    # 每一行的提示原样记下来：这一页的统计用它，也随行存进台账（listed），以后只标「没问题」时直接读。
+    listed: dict[str, list[dict[str, Any]]] = {}
     for r in rows:
         rid = str(r["id"])
         if rid in dismissed_ids:
             continue
-        if r.get("decision") == "review" or (rid in decided_write and rid not in written_ids) or rid in harmful:
-            code = str(r.get("decision_reason") or "") if r.get("decision") == "review" else skipped_by_id.get(rid, "")
-            if rid in harmful and not code:
-                code = "graphics_nearby"
-            item: dict[str, Any] = {
-                "text": r.get("source_text", ""),
-                "reason": reason_text(code),
-                "box_px": r.get("display_box"),
-            }
-            if rid in missing:
-                item["kind"] = "untranslated"
-            if r.get("decision") == "review" and r.get("review_note"):
-                item["detail"] = r["review_note"]
-            review_items.append(item)
-
-    term_review_count = 0
-    review_draft_count = 0
-    overflow_written_count = 0
-    for r in rows:
-        rid = str(r["id"])
-        if rid not in written_ids or rid in dismissed_ids:
-            continue
-        if r.get("key_info_review"):
-            review_items.append(key_info_item(r))
-        if r.get("term_review"):
-            term_review_count += 1
-            review_items.append(
-                {
-                    "text": r.get("source_text", ""),
-                    "reason": reason_text("term_not_applied"),
-                    "detail": r["term_review"],
-                    "kind": "term",
-                    "box_px": r.get("display_box"),
-                }
-            )
-        if r.get("decision_reason") == "model_review_draft":
-            review_draft_count += 1
-            review_items.append(
-                {
-                    "text": r.get("source_text", ""),
-                    "reason": reason_text("model_review_draft"),
-                    "detail": r.get("review_note", ""),
-                    "kind": "review_draft",
-                    "box_px": r.get("display_box"),
-                }
-            )
-        if str(written_by_id[rid].get("fit") or "") == "overflow":
-            overflow_written_count += 1
-            review_items.append(
-                {
-                    "text": r.get("source_text", ""),
-                    "reason": reason_text("overflow"),
-                    "kind": "overflow",
-                    "box_px": r.get("display_box"),
-                }
-            )
+        row_key = f"p{page_number}:{rid}"
+        entry = written_by_id.get(rid)
+        if entry is None and r.get("decision") == "write" and rid not in decided_write:
+            items = []  # 译文和原文一样，本来就不用写
+        else:
+            items = row_review_items(r, fit=None if entry is None else str(entry.get("fit") or ""),
+                                     skip_reason=skipped_by_id.get(rid, ""))
+        kept_hint = (rows_by_key.get(row_key) or {}).get("kept_hint")
+        if kept_hint and row_updates.get(row_key, {}).get("failed_write"):
+            items = [dict(kept_hint)]  # 填的译文没写进去，成品里还是原文：照旧是原来那条提示
+            if kept_hint.get("kind") == "untranslated":
+                missing.add(rid)
+                decided_write.discard(rid)
+            else:
+                decided_write.add(rid)
+        listed[row_key] = items
+    # 先列没写进去的，再列写进去了还要看的
+    in_order = sorted(listed, key=lambda key: key.partition(":")[2] in written_ids)
+    review_items = [item for key in in_order for item in listed[key]]
+    kinds = [item.get("kind") for item in review_items]
+    term_review_count = kinds.count("term")
+    review_draft_count = kinds.count("review_draft")
+    overflow_written_count = kinds.count("overflow")
 
     review_other = sum(
         1
@@ -758,6 +730,7 @@ def _collect_vector_page_feedback(
         untranslated=inplace_untranslated,
         term_review=term_review_count,
         review_draft=review_draft_count,
+        review_items=review_items,
         is_screenshot=is_screenshot,
     )
     page_stats = {
@@ -769,6 +742,7 @@ def _collect_vector_page_feedback(
         "inplace_term_review": term_review_count,
         "inplace_review_items": review_items,
         "inplace_message": inplace_message,
+        "listed": listed,
         "is_screenshot": is_screenshot,
     }
     return overflow_count, skipped_count, warnings, row_updates, page_stats
@@ -831,6 +805,7 @@ def _render_vector_route_pages(ctx: PageRenderContext, *, route: str) -> dict[in
         qa_path = page_work / "qa.json"
         ledger_csv = page_work / "ledger.csv"
         paint_raster = bool(page_meta.get("paint_raster", is_screenshot))
+        keep_busy = paint_raster and not is_screenshot  # 扫描页：压在印章、照片上的行和任务里一样不盖
         dpi = float(manifest_data.get("dpi", 200))
 
         write_json(manifest_path, manifest_data)
@@ -844,6 +819,7 @@ def _render_vector_route_pages(ctx: PageRenderContext, *, route: str) -> dict[in
             fit=fit,
             overflow_policy=overflow_policy,
             paint_raster=paint_raster,
+            keep_busy=keep_busy,
         )
         check = qa.run(page_pdf, out_pdf, manifest_path, report_path, qa_path, ledger_csv, dpi=dpi)
         harmful = _rows_that_removed_graphics(page_pdf, rows, rep, check, dpi)
@@ -866,6 +842,7 @@ def _render_vector_route_pages(ctx: PageRenderContext, *, route: str) -> dict[in
                 fit=fit,
                 overflow_policy=overflow_policy,
                 paint_raster=paint_raster,
+                keep_busy=keep_busy,
             )
             check = qa.run(page_pdf, out_pdf, manifest_path, report_path, qa_path, ledger_csv, dpi=dpi)
 
@@ -1203,6 +1180,19 @@ def _compute_confirmed_only_page_stats(
             kept += 1
         else:
             written += 1
+        if isinstance(row.get("listed"), list):
+            dismissed = applied is not None and (
+                applied in (CONFIRMED, KEEP_SOURCE) or str(applied).strip() == str(row.get("source") or "").strip())
+            row_items = [] if dismissed else [dict(item) for item in row["listed"]]
+            review_items += row_items
+            row_kinds = [item.get("kind") for item in row_items]
+            untranslated += row_kinds.count("untranslated")
+            overflow += row_kinds.count("overflow")
+            term_review += row_kinds.count("term")
+            review_draft += row_kinds.count("review_draft")
+            review_other += sum(1 for kind in row_kinds if kind in (None, "busy_background"))
+            continue
+        # 旧任务的台账没存 listed：从 issue 认
         if not row.get("review") or applied is not None:
             continue
         issue = row.get("issue") if isinstance(row.get("issue"), Mapping) else {}
@@ -1243,6 +1233,7 @@ def _compute_confirmed_only_page_stats(
         untranslated=untranslated,
         term_review=term_review,
         review_draft=review_draft,
+        review_items=review_items,
         is_screenshot=is_screenshot,
     )
     return {
@@ -1566,6 +1557,7 @@ def _build_detached_result_patch(
         PDF_OUTPUT_STATE_NEEDS_REVIEW,
     )
     from core.formats.pdf.pdf_review_positions import page_position as bookmark_page_position
+    from core.formats.pdf.pdf_task_report import inplace_count_problems, is_inplace_count_problem
 
     files_by_key = {
         str(entry.get("key") or ""): entry
@@ -1596,7 +1588,8 @@ def _build_detached_result_patch(
             label = str(item.get("location_label") or "")
             number = str(item.get("page") or ("1" if label == "图片文件" else label.removeprefix("第 ").removesuffix(" 页")))
             if number.isdecimal() and (key, int(number)) in affected_slots and (
-                item.get("kind") == "key_info" or item.get("status") == "原位替换"
+                item.get("kind") == "key_info"
+                or (item.get("status") == "原位替换" and is_inplace_count_problem(item.get("problem")))
             ):
                 continue
             kept_issues.append(dict(item))
@@ -1633,25 +1626,12 @@ def _build_detached_result_patch(
                 if position:
                     issue["position"] = position
                 kept_issues.append(issue)
-            if untranslated > 0:
+            for problem in inplace_count_problems(untranslated, overflow, stats.get("inplace_review_items") or ()):
                 issue: dict[str, Any] = {
                     "file": fname,
                     "location_label": loc,
                     "severity": "needs_review",
-                    "problem": f"{untranslated} 处未获得译文，已保留原文，需复核",
-                    "status": "原位替换",
-                    "source_image_path": source_path,
-                    "translated_image_path": "",
-                }
-                if position:
-                    issue["position"] = position
-                kept_issues.append(issue)
-            if overflow > 0:
-                issue = {
-                    "file": fname,
-                    "location_label": loc,
-                    "severity": "needs_review",
-                    "problem": f"{overflow} 处空间不足，仍写入了译文，需复核",
+                    "problem": problem,
                     "status": "原位替换",
                     "source_image_path": source_path,
                     "translated_image_path": "",
@@ -1954,8 +1934,10 @@ def _rewrite_locked(
             rfile = replay_files.get(fkey) or {}
             replay_pages = rfile.get("pages") or {}
             row_updates_all: dict[str, dict[str, Any]] = {}
+            listed_all: dict[str, list[dict[str, Any]]] = {}
             for rp in file_rendered.values():
                 row_updates_all.update(rp.row_updates)
+                listed_all.update(rp.page_stats.get("listed") or {})
 
             final_applied = dict(plan.effective_applied)
             for row_key, upd in row_updates_all.items():
@@ -1980,6 +1962,8 @@ def _rewrite_locked(
                             row["reason"] = str(upd["reason"] or "")
                         if "issue" in upd:
                             row["issue"] = upd["issue"]
+                if row_key in listed_all:
+                    row["listed"] = listed_all[row_key]
 
                 if row_key in final_applied:
                     row["applied"] = final_applied[row_key]
