@@ -10,6 +10,8 @@
   多出来的编号丢掉；
 - 对得上编号的先收下；缺的（漏掉的、空的）连同它前后相邻的那条再问一次（同样的提示词）。
   模型把两条并成一条时，并进去的那条译文会明显比单独再问的长，换成单独再问的那一版；
+- 补问的编号不是从 1 连着的，模型有时会自己从 1 重新编。补问的回答里出现没问过的编号、或同一个
+  编号出现两次，就整份不收、不猜对应关系，改成一次只问一条；
 - 回答写到输出上限被截断：把已经完整的几条捞出来收下，剩下的再问；
 - 再问之后还缺的，抛 :class:`PartialBatchError`，带着已经拿到的。分批层（``core.engine_dispatcher``、
   ``core.word_batching``）收下拿到的，只把缺的那几条交给原来的拆批和逐条重试。不认识这个
@@ -66,6 +68,22 @@ def json_answer_requested() -> bool:
     return _JSON_ANSWER.get()
 
 
+_STOP_BETWEEN: ContextVar[Callable[[], bool] | None] = ContextVar("numbered_stop_between", default=None)
+
+
+@contextmanager
+def stop_between_items(should_stop: Callable[[], bool] | None) -> Iterator[None]:
+    """这段里一次只问一条时，每条之前看一眼要不要停。
+
+    给不掐断在途请求的 Word 分批层用；别的格式停止时，请求本身就会报「已取消」。
+    """
+    token = _STOP_BETWEEN.set(should_stop)
+    try:
+        yield
+    finally:
+        _STOP_BETWEEN.reset(token)
+
+
 # ── 请求 ────────────────────────────────────────────────────────────────────
 
 
@@ -76,11 +94,31 @@ def numbered_payload(texts: Sequence[str], ids: Sequence[str]) -> str:
 # ── 解析 ────────────────────────────────────────────────────────────────────
 
 
+class _IdMismatch(NumberedParseError):
+    """补问的回答编号对不上：出现没问过的编号，或同一个编号出现两次。整份不能用。"""
+
+
+class _Pairs(dict[str, Any]):
+    """读出来的 JSON 对象：同一个键取第一次；``repeated`` 记着有没有重复的键。"""
+
+    repeated = False
+
+
 def _first_wins(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
-    out: dict[str, Any] = {}
+    out = _Pairs()
     for key, value in pairs:
-        out.setdefault(key, value)
+        if key in out:
+            out.repeated = True
+        else:
+            out[key] = value
     return out
+
+
+def _check_ids(keys: Sequence[Any], wanted: set[str], *, repeated: bool = False) -> None:
+    """``keys`` 里有没问过的编号，或有重复时抛 :class:`_IdMismatch`。不是数字的键（说明之类）不算编号。"""
+    numbers = [key for key in (str(item).strip() for item in keys) if key.isdigit()]
+    if repeated or len(set(numbers)) < len(numbers) or not wanted.issuperset(numbers):
+        raise _IdMismatch("响应解析失败：补问的回答编号对不上", ledger_reason=REASON_COUNT_MISMATCH)
 
 
 _DECODER = json.JSONDecoder(object_pairs_hook=_first_wins)
@@ -145,10 +183,13 @@ def _from_object_list(items: list, wanted: set[str], with_sources: bool) -> dict
     return found
 
 
-def parse_numbered(raw: str, ids: Sequence[str], *, with_sources: bool = False) -> dict[str, Any]:
+def parse_numbered(
+    raw: str, ids: Sequence[str], *, with_sources: bool = False, exact_ids: bool = False
+) -> dict[str, Any]:
     """回答 → {编号: 值}。只收对得上编号、值能用的；一条都认不出来时抛 :class:`NumberedParseError`。
 
     认的顺序：编号对照 → 带编号的对象数组 → 旧的字符串数组（条数完全一致才认）。
+    ``exact_ids``（补问用）：编号有多出来的或重复的，整份不收，抛 :class:`_IdMismatch`。
     """
     wanted = set(ids)
     payload = _load(raw)
@@ -158,6 +199,10 @@ def parse_numbered(raw: str, ids: Sequence[str], *, with_sources: bool = False) 
             if isinstance(payload.get(key), (dict, list)):
                 payload = payload[key]
                 break
+    if exact_ids and isinstance(payload, dict):
+        _check_ids(list(payload), wanted, repeated=getattr(payload, "repeated", False))
+    elif exact_ids and isinstance(payload, list):
+        _check_ids([item["id"] for item in payload if isinstance(item, dict) and "id" in item], wanted)
     if isinstance(payload, dict):
         found: dict[str, Any] = {}
         for key, value in payload.items():
@@ -194,10 +239,13 @@ def _skip_ws(text: str, pos: int) -> int:
     return pos
 
 
-def salvage_numbered(partial_text: str, ids: Sequence[str], *, with_sources: bool = False) -> dict[str, Any]:
+def salvage_numbered(
+    partial_text: str, ids: Sequence[str], *, with_sources: bool = False, exact_ids: bool = False
+) -> dict[str, Any]:
     """被截断的回答：从头读，读到第一条不完整的为止，前面完整的几条收下。
 
     一条只有在它后面跟着逗号或结束括号时才算完整：值的引号刚好收住就断了的，不收。
+    ``exact_ids`` 同 :func:`parse_numbered`。
     """
     text = str(partial_text or "")
     starts = [m.start() for m in re.finditer(r"[\[{]", text)]
@@ -207,6 +255,7 @@ def salvage_numbered(partial_text: str, ids: Sequence[str], *, with_sources: boo
     pos = starts[0]
     opener = text[pos]
     found: dict[str, Any] = {}
+    seen: list[str] = []
     pos += 1
     try:
         while True:
@@ -231,6 +280,7 @@ def salvage_numbered(partial_text: str, ids: Sequence[str], *, with_sources: boo
             if pos >= len(text) or text[pos] not in ",]}":
                 break
             key = str(key).strip()
+            seen.append(key)
             usable = _value_ok(value, with_sources)
             if key in wanted and key not in found and usable is not None:
                 found[key] = usable
@@ -239,6 +289,8 @@ def salvage_numbered(partial_text: str, ids: Sequence[str], *, with_sources: boo
             pos += 1
     except ValueError:
         pass
+    if exact_ids:
+        _check_ids(seen, wanted)
     return found
 
 
@@ -287,22 +339,41 @@ def translate_numbered(
     ids = [str(i + 1) for i in range(len(texts))]
     prefix = f"{label} " if label else ""
 
-    def request(indices: list[int]) -> tuple[dict[int, Any], BaseException | None]:
-        """返回 (收下的, 回答被截断或中途断了时的那个错误)。"""
-        user = numbered_payload([texts[i] for i in indices], [ids[i] for i in indices])
-        wanted = [ids[i] for i in indices]
+    def request(
+        indices: list[int], *, exact_ids: bool = False, renumber: bool = False
+    ) -> tuple[dict[int, Any], BaseException | None]:
+        """返回 (收下的, 回答被截断或中途断了时的那个错误)。``renumber``：这次从 1 编号，不用原来的编号。"""
+        wanted = [ids[n if renumber else i] for n, i in enumerate(indices)]
+        index_of = dict(zip(wanted, indices))
+        user = numbered_payload([texts[i] for i in indices], wanted)
         try:
             raw = ask(user)
         except Exception as exc:
             partial_text = getattr(exc, "partial_text", "")
             if not ((_is_truncated(exc) or _is_interrupted(exc)) and partial_text):
                 raise
-            got = salvage_numbered(partial_text, wanted, with_sources=with_sources)
+            got = salvage_numbered(partial_text, wanted, with_sources=with_sources, exact_ids=exact_ids)
             if not got:
                 raise
-            return {int(key) - 1: value for key, value in got.items()}, exc
-        got = parse_numbered(raw, wanted, with_sources=with_sources)
-        return {int(key) - 1: value for key, value in got.items()}, None
+            return {index_of[key]: value for key, value in got.items()}, exc
+        got = parse_numbered(raw, wanted, with_sources=with_sources, exact_ids=exact_ids)
+        return {index_of[key]: value for key, value in got.items()}, None
+
+    def one_by_one(indices: list[int]) -> tuple[dict[int, Any], BaseException | None]:
+        """一次只问一条，译文不可能写到别的句子上。认不出来的跳过；请求本身出错（断网、停止、没额度）就停下。"""
+        got: dict[int, Any] = {}
+        failed: BaseException | None = None
+        should_stop = _STOP_BETWEEN.get()
+        for i in indices:
+            if should_stop is not None and should_stop():
+                break
+            try:
+                got.update(request([i], exact_ids=True, renumber=True)[0])
+            except NumberedParseError as exc:
+                failed = exc
+            except Exception as exc:  # noqa: BLE001 - keep what we have; the caller retries the rest
+                return got, exc
+        return got, failed
 
     every = list(range(len(texts)))
     try:
@@ -338,7 +409,10 @@ def translate_numbered(
     error: BaseException | None = None
     try:
         with ledger_purpose(PURPOSE_GAP_FILL):
-            again, _ = request(again_indices)
+            try:
+                again, _ = request(again_indices, exact_ids=True)
+            except _IdMismatch:
+                again, error = one_by_one(again_indices)
     except Exception as exc:  # noqa: BLE001 - what we already have is kept; the caller retries the rest
         error = exc
     for i in neighbours:
