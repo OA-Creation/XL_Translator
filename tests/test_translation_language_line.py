@@ -59,6 +59,12 @@ def test_a_target_that_may_be_english_is_never_told_to_avoid_english(target, nam
     assert line == f"译文语言：{name}。这一批的每一条译文都必须写成{name}，不要写成别的语言。"
 
 
+@pytest.mark.parametrize("target", ["EN", "English", "英语", "英文", " en ", "en-US", "en_US"])
+def test_english_aliases_are_not_told_to_avoid_english(target):
+    line = split_system(translation_system("规则", "格式", target))[1]
+    assert line.endswith("不要写成别的语言。")
+
+
 def test_traditional_chinese_uses_its_short_name():
     line = split_system(translation_system("规则", "格式", "zh-Hant"))[1]
     assert line.startswith("译文语言：繁體中文。")

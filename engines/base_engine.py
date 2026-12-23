@@ -307,7 +307,9 @@ def translation_system(system_prompt: str, instruction: str, target_lang: str) -
     """
     name = get_target_lang_display(target_lang, include_optional=True)
     # 译成英文，或译成自己加的语言（可能就是「美式英语」）时，不能说「不要写成英文」。
-    maybe_english = str(target_lang or "").lower().split("-")[0] == "en" or decode_custom_target_lang_code(target_lang)
+    # 别名（English、英语、EN）由显示名认出来；en-US、en_US 没有显示名，看代码。
+    code = str(target_lang or "").strip().lower().replace("_", "-")
+    maybe_english = name == "英文" or code.split("-")[0] == "en" or decode_custom_target_lang_code(target_lang)
     other = "别的语言" if maybe_english else "英文或别的语言"
     line = f"译文语言：{name}。这一批的每一条译文都必须写成{name}，不要写成{other}。"
     return compose_system(append_batch_block(system_prompt, line), instruction)
