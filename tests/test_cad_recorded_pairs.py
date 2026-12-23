@@ -69,14 +69,16 @@ def test_old_record_with_fewer_skips_than_places_is_unclear():
     item = ExistingTranslation("a", "檩条", "Pannes Z", False)
     twin = ExistingTranslation("b", "檩条", "Pannes Z", False)
     record = RecordedPairs(units=None, skipped=("檩条",), sent=frozenset())
-    assert record.settle({"a": item, "b": twin}, [], {}) == ({}, {"檩条"})
+    assert record.settle({"a": item, "b": twin}, [], {}) == ({}, {"a", "b"})
     assert record.settle({"a": item}, [], {}) == ({"a": item}, set())
 
 
 def test_unclear_source_is_marked_for_review(tmp_path, monkeypatch):
     batch, key, output = _run(tmp_path, monkeypatch, "rejected")
     before = output.read_bytes()
-    monkeypatch.setattr(RecordedPairs, "settle", lambda *_args: ({}, {"混凝土 C30"}))
+    monkeypatch.setattr(
+        RecordedPairs, "settle", lambda _record, _existing, _unsure, texts: ({}, {key for key, text in texts.items() if text == "混凝土 C30"}),
+    )
     [result] = rewrite_files(batch, [key], converter=None)
     assert result["ok"] and output.read_bytes() == before
     rows = {row["source"]: row for row in load_review(batch)["files"][0]["rows"]}
@@ -118,3 +120,32 @@ def test_translation_that_cannot_be_placed_stays_listed(tmp_path, monkeypatch):
     _edit_record(key, lambda manifest: manifest.update(existing_translation_units=[]))
     [result] = rewrite_files(batch, [key], converter=None)
     assert result["untranslated"] == 0 and result["applied"] == ["混凝土 C30"]
+
+
+@pytest.mark.parametrize("verdict", ["rejected", "confirmed"])
+def test_renumbered_drawing_follows_the_first_decision(tmp_path, monkeypatch, verdict):
+    """DWG 重新转换后，图上各处的编号可能和上次不一样。"""
+    batch, key, output = _run(tmp_path, monkeypatch, verdict)
+    before, rows = output.read_bytes(), load_review(batch)["files"][0]["rows"]
+    skipped = len(json.loads(Path(key).read_text(encoding="utf-8"))["existing_translation_units"])
+
+    def renumber(manifest):
+        for unit in manifest["units"] + manifest["existing_translation_units"]:
+            unit["unit_id"] = "9" + unit["unit_id"]
+
+    _edit_record(key, renumber)
+    [result] = rewrite_files(batch, [key], converter=None)
+    assert result["ok"] and result["untranslated"] == 0 and output.read_bytes() == before
+    assert load_review(batch)["files"][0]["rows"] == rows
+    assert len(json.loads(Path(key).read_text(encoding="utf-8"))["existing_translation_units"]) == skipped
+
+
+def test_renumbered_places_with_the_same_text():
+    """同一句两处、上次只跳过一处：旁边的译文认得出是哪处就照旧，认不出两处都照翻并标需复核。"""
+    record = RecordedPairs(units=(("檩条", ExistingTranslation("old", "檩条", "Pannes Z", True)),), skipped=("檩条",), sent=frozenset())
+    texts = {"a": "檩条", "b": "檩条"}
+    same = ExistingTranslation("a", "檩条", "Pannes Z", False)
+    other = ExistingTranslation("b", "檩条", "Voir détail", False)
+    assert record.settle({}, [same, other], texts) == ({"a": ExistingTranslation("a", "檩条", "Pannes Z", True)}, set())
+    twin = ExistingTranslation("b", "檩条", "Pannes Z", False)
+    assert record.settle({}, [same, twin], texts) == ({}, {"a", "b"})

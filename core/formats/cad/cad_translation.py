@@ -196,7 +196,7 @@ _UNIT_STATUS_LABELS = {"translated": "已翻译", "unresolved": "未译出", "ke
 _RESIDUAL_PROBLEM = REASON_RESIDUAL  # 与另外几种格式同一句（core.translation_core.wording）
 #: 补齐的质量工序标需复核时，报告「问题」一栏写什么。
 _QUALITY_PROBLEMS = {
-    "pair_unknown": "旧记录里看不出这一处上次翻没翻",
+    "pair_unknown": "记录里看不出这一处上次翻没翻",
     "residual": _RESIDUAL_PROBLEM, "key_info": KEY_INFO_PROBLEM,
     "wrong_language": REASON_WRONG_LANGUAGE,
     "deterministic_qa": "单位、括号或条款号与原文对不上",
@@ -3850,9 +3850,13 @@ class CadTranslationPipeline:
                 pair_check = job.pair_check_result
                 existing = apply_pair_check_result(existing, unsure_existing, pair_check)
                 if self.recorded_pairs is not None:
-                    existing, pairs_unknown = self.recorded_pairs.settle(
+                    existing, unknown_ids = self.recorded_pairs.settle(
                         existing, unsure_existing, {unit.unit_id: unit.plain_text for unit in candidates},
                     )
+                    pairs_unknown = {
+                        text for unit in candidates if unit.unit_id in unknown_ids
+                        for text in ([run.text for run in unit.runs] or [unit.plain_text])
+                    }
                 if pair_check is not None:
                     existing_model_check = pair_check.report()
                 if existing:
@@ -4032,7 +4036,7 @@ class CadTranslationPipeline:
             review_drafts = job.review_drafts
             quality_review = job.quality_review
             for text in pairs_unknown:
-                quality_review.setdefault(fold_cjk_spaces(text) if fold_cjk else text, ("pair_unknown", PAIR_UNKNOWN_REVIEW))
+                quality_review.setdefault(folded_from.get(text, text), ("pair_unknown", PAIR_UNKNOWN_REVIEW))
             term_review = job.term_review
             # 写一遍，逐句核对字都在；有哪句会丢字，就去掉它从原图重写（见 cad_write_check）。
             untouched, all_candidates, first_handles = list(records), candidates, copy.copy(handles)

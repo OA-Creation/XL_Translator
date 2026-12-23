@@ -18,7 +18,7 @@ from __future__ import annotations
 
 from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 from core.formats.cad.cad_layout_units import ExistingTranslation
@@ -91,8 +91,8 @@ def apply_model_check(
     return apply_pair_check_result(existing, unsure, result), result
 
 
-#: 旧记录只记了原文、没记是图上哪一处，分不清这一处当时翻没翻：照翻，不让译文悄悄消失。
-PAIR_UNKNOWN_REVIEW = "原图旁边已有外文，旧记录里看不出这一处上次翻没翻，已按要翻的处理，请核对"
+#: 旧记录没记是图上哪一处，或图纸重新转换后编号变了，分不清这一处当时翻没翻：照翻，不让译文悄悄消失。
+PAIR_UNKNOWN_REVIEW = "原图旁边已有外文，记录里看不出这一处上次翻没翻，已按要翻的处理，请核对"
 
 
 @dataclass(frozen=True)
@@ -129,9 +129,9 @@ class RecordedPairs:
     def settle(
         self, existing: Mapping[str, ExistingTranslation], unsure: Sequence[ExistingTranslation], texts: Mapping[str, str],
     ) -> tuple[dict[str, ExistingTranslation], set[str]]:
-        """``(不翻的, 看不出上次翻没翻的原文)``；``texts`` 是图上待翻译的各处 ``{unit_id: 原文}``。"""
+        """``(不翻的, 看不出上次翻没翻的 unit_id)``；``texts`` 是图上待翻译的各处 ``{unit_id: 原文}``。"""
         if self.units is not None:
-            return {item.unit_id: item for text, item in self.units if texts.get(item.unit_id) == text}, set()
+            return self._settle_places(self.units, {**{item.unit_id: item for item in unsure}, **existing}, texts)
         maybe: dict[str, list[ExistingTranslation]] = {}
         for item in {**{item.unit_id: item for item in unsure}, **existing}.values():
             if item.unit_id not in self.sent:
@@ -143,7 +143,37 @@ class RecordedPairs:
             if len(items) <= counts[source]:
                 kept.update((item.unit_id, item) for item in items)
             elif counts[source]:
-                unknown.add(source)
+                unknown.update(item.unit_id for item in items)
+        return kept, unknown
+
+    @staticmethod
+    def _settle_places(
+        units: Sequence[tuple[str, ExistingTranslation]], near: Mapping[str, ExistingTranslation], texts: Mapping[str, str],
+    ) -> tuple[dict[str, ExistingTranslation], set[str]]:
+        """先按编号对；DWG 重新转换后编号会变，对不上的再按图上的字、旁边的译文找回是哪几处。"""
+        kept = {item.unit_id: item for text, item in units if texts.get(item.unit_id) == text}
+        moved: dict[str, list[ExistingTranslation]] = {}
+        for text, item in units:
+            if texts.get(item.unit_id) != text:
+                moved.setdefault(text, []).append(item)
+        places: dict[str, list[str]] = {}
+        for unit_id, text in texts.items():
+            if text in moved and unit_id not in kept:
+                places.setdefault(text, []).append(unit_id)
+        unknown: set[str] = set()
+        for text, found in places.items():
+            items = moved[text]
+            if len(found) > len(items):
+                partners = {item.partner for item in items}
+                beside = [unit_id for unit_id in found if unit_id in near and near[unit_id].partner in partners]
+                if len(beside) != len(items):
+                    unknown.update(found)
+                    continue
+                found = beside
+            by_partner = {item.partner: item for item in items}
+            for unit_id, item in zip(found, items):
+                match = by_partner.get(near[unit_id].partner, item) if unit_id in near else item
+                kept[unit_id] = replace(match, unit_id=unit_id)
         return kept, unknown
 
 
