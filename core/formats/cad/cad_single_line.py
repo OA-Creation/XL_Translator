@@ -4,14 +4,14 @@ from __future__ import annotations
 
 import re
 
-_LITERAL_PART_RE = re.compile(r"\\~|\\U\+[0-9A-Fa-f]{4}|\\M\+[1-5][0-9A-Fa-f]{4}|[\\{}]")
+_LITERAL_PART_RE = re.compile(r"\\U\+[0-9A-Fa-f]{4}|\\M\+[1-5][0-9A-Fa-f]{4}|[\\{}]")
 
 
 def escape_single_line(value: str) -> str:
     """单行文字（TEXT）里的反斜杠和花括号照字面显示，不是格式代码：写成多行文字的转义（``\\\\``、``\\{``、``\\}``）。
 
     后面取字、冻结、排版都按多行文字的规矩走，「D:\\Pump」不会变成换行，「{A}」不会丢括号；写回单行文字时用
-    :func:`unescape_single_line` 还原。字段、``\\U+XXXX``、``\\~`` 本来就原样留着，照旧。
+    :func:`unescape_single_line` 还原。字段和 ``\\U+XXXX`` 单行文字也认，原样留着。
     """
     if "\\" not in value and "{" not in value and "}" not in value:
         return value
@@ -29,8 +29,19 @@ def escape_single_line(value: str) -> str:
 
 
 def unescape_single_line(text: str, source: str) -> str:
-    """译文写进单行文字前还原转义；原文里没有这类字符的，译文没转义过，照写。"""
-    return re.sub(r"\\([\\{}])", r"\1", text) if re.search(r"[\\{}]", source) else text
+    """译文写进单行文字前还原转义，字段里的不动；原文没转义过的，译文照写。"""
+    if escape_single_line(source) == source:
+        return text
+    out: list[str] = []
+    pos = 0
+    while pos < len(text):
+        end = scan_field_end(text, pos)
+        if end is None:
+            pos += text[pos] == "\\" and text[pos + 1:pos + 2] in {"\\", "{", "}"}
+            end = pos + 1
+        out.append(text[pos:end])
+        pos = end
+    return "".join(out)
 
 
 def scan_field_end(text: str, start: int) -> int | None:

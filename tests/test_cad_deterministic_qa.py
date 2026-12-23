@@ -8,6 +8,7 @@ from unittest.mock import Mock, patch
 import pytest
 
 from core import process_artifacts
+from core.formats.cad.cad_single_line import escape_single_line
 from core.formats.cad.cad_control_codes import freeze_cad_controls
 from core.formats.cad.cad_task_runner import CadTaskRunner
 from core.formats.cad.cad_translation import CadPipelineOptions, CadTranslationPipeline
@@ -25,7 +26,7 @@ def _translate(tmp_path, monkeypatch, answers, *, enabled, accepted=()):
 
     monkeypatch.setenv(env_name(CAD_DETERMINISTIC_QA), str(int(enabled)))
     model = FakeModel({
-        freeze_cad_controls(text).masked: freeze_cad_controls(value).masked
+        freeze_cad_controls(escape_single_line(text)).masked: freeze_cad_controls(escape_single_line(value)).masked
         for text, value in answers.items()
     }, accepted=accepted)
     memory, steps, writer = _TermMemory(), _Steps(), Mock()

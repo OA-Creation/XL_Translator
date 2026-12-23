@@ -21,7 +21,7 @@ def _shown(records):
         elif record.code == 1 and kind in {"TEXT", "MTEXT"}:
             text = record.value
             if kind == "MTEXT":
-                text = re.sub(r"\\([\\{}])|\\P", lambda match: match.group(1) or " ", text)
+                text = re.sub(r"\\([\\{}])|\\[P~]", lambda match: match.group(1) or " ", text)
             out.append(text)
     return out
 
@@ -62,7 +62,7 @@ def test_unfinished_code_in_a_translation_is_shown_as_it_is(tmp_path, mode):
     assert "\\Hall" in _shown(records)
 
 
-@pytest.mark.parametrize("value", ["设备", "D:\\Pump", "{\\H1x;a}", "\\\\server\\a", "a\\", "\\U+2205 5\\", "%<\\AcVar {x}>% \\P{"])
+@pytest.mark.parametrize("value", ["设备", "D:\\Pump", "{\\H1x;a}", "\\\\server\\a", "a\\", "\\U+2205 5\\", "%<\\AcVar {x}>% \\P{", 'a\\~{b} %<\\AcVar Date \\f "yyyy\\\\MM\\{">%'])
 def test_escaping_round_trip(value):
     escaped = escape_single_line(value)
     assert unescape_single_line(escaped, value) == value

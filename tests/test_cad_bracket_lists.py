@@ -5,6 +5,7 @@ from types import SimpleNamespace
 import pytest
 
 from core.formats.cad.cad_control_codes import strip_cad_controls
+from core.formats.cad.cad_single_line import escape_single_line
 from core.formats.cad.cad_translation import CadTranslationPipeline
 from core.translation_core import rules_drawing
 from core.translation_core.qa_checks import check_text
@@ -144,9 +145,10 @@ def test_reviewer_96_cases_keep_reviewed_text_out_of_all_reuse_paths(tmp_path, m
     answers = {source: translation for _, source, translation in cases}
     result = _translate(tmp_path, monkeypatch, answers, enabled=True)
     assert len(result[3]) == 96
-    for expected, source, _ in cases:
+    for expected, raw, _ in cases:
+        source = escape_single_line(raw)  # 单行文字里的「\\~」照字面取
         unit = result[3][source]
-        assert unit["status"] == ("translated" if source in _SKIPPED_ROUND else expected)
+        assert unit["status"] == ("translated" if raw in _SKIPPED_ROUND else expected)
         reviewed = unit["status"] == "review"
         assert all((source not in saved) == reviewed for saved in result[4:])
 
