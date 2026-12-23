@@ -37,11 +37,10 @@ from core.output_metadata import build_translation_metadata
 from core.review_edit import history as review_history
 from core.review_edit import memory as review_memory
 from core.formats.pdf import pdf_reopen
-from core.formats.pdf.pdf_models import form_field_count
 from core.formats.pdf.review_edit import output_slots, pdf_ledger
 from core.review_edit import store
 from core.review_edit.number_choices import Changes, settle_changes
-from core.formats.pdf.pdf_models import SCREENSHOT_INPLACE_NOTE
+from core.formats.pdf.pdf_models import SCREENSHOT_INPLACE_NOTE, form_field_count
 from core.formats.pdf.pdf_shared_objects import merge_identical_objects
 from core.output_guard import Content, DeliveredOutputs, content_digest, replace_output
 from core.review_edit.ledger import file_key as make_file_key
