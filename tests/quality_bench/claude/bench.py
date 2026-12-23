@@ -185,7 +185,7 @@ def work(args) -> int:
     PID.write_text(str(os.getpid()))
     base = area(args.fake)
     commit = args.new
-    out = base / commit[:8]
+    out = base / (commit[:8] + ("-sample" if args.docs else ""))  # 小样本另放，免得全量时被当成已经翻完
     out.mkdir(parents=True, exist_ok=True)
     docs = args.docs or DOCS
     old, new = "v10.5.5", f"new-{commit[:8]}"
@@ -242,13 +242,23 @@ def work(args) -> int:
             if any(codes):
                 raise Finished(f"{what} 没完成（退出码 {codes}），原因见上面")
 
+        def translate(what, pairs):
+            """有几份没翻成时只补那几份，最多补两次。"""
+            for left in (2, 1, 0):
+                procs = [worker(kind, "run", label) for kind, label in pairs]
+                codes = [p.wait() for p in procs]
+                if set(codes) <= {0, 4} and any(codes) and left and gateway.poll() is None:
+                    say(f"{what}：有几份没翻成，补一次")
+                    continue
+                return wait(what, *procs)
+
         if not (out / "runs" / "probe-new.json").exists() or not (out / "runs" / "probe-old.json").exists():
             say("先用一份小样本试两版（几分钱以内）")
             wait("小样本", worker("old", "run", "probe-old", picked=["zh-a2"]), worker("new", "run", "probe-new", picked=["zh-a2"]))
         for i in (1, 2, 3):
             started = time.monotonic()
             say(f"第 {i} 遍：两版同时翻")
-            wait(f"第 {i} 遍", worker("old", "run", f"{old}-{i}"), worker("new", "run", f"{new}-{i}"))
+            translate(f"第 {i} 遍", (("old", f"{old}-{i}"), ("new", f"{new}-{i}")))
             spent, tags = money(base)
             say(f"第 {i} 遍完成，用时 {(time.monotonic() - started) / 60:.0f} 分钟，累计 {spent:.2f} 美元")
             if i == 1:
