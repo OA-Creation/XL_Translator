@@ -2565,6 +2565,7 @@ function confirmUndoAllReviewEdits(taskId: string, pending: number): void {
           try {
             const client = await getClient();
             await client.undoAllReviewEdits(taskId);
+            forgetReviewDrafts(taskId);
           } catch (error) {
             showToast({ message: error instanceof Error ? tx(error.message) : t("撤销失败。"), error: true });
           }

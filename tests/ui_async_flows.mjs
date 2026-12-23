@@ -1202,14 +1202,15 @@ async function review_typed_text_is_never_dropped() {
       sent.push(path.endsWith("/edits") ? body.undo ? "撤销" : body.value : path);
       const store = () => {
         const row = rows.find((entry) => entry.key === body.key);
-        Object.assign(row, { current: body.undo ? row.model : body.value, pending: true });
+        Object.assign(row, { current: body.undo ? row.written ?? row.model : body.value, pending: true });
       };
       if (saveBeforeAnswer) store();
       if (hold) await new Promise((resolve) => (release = resolve));
       if (fail) return failedResponse(500, "磁盘满了");
+      if (init.method === "DELETE") return okResponse({ pending: 0 });
       if (path.endsWith("/edits")) store();
       if (path.endsWith("/settle")) return okResponse({ saved: { memory: 0, rules: 0 } });
-      return okResponse({ pending: 1 });
+      return okResponse({ pending: 1, current: rows.find((row) => row.key === body.key)?.current, kept: false });
     }
     if (failList && path.endsWith("/review-edit")) return failedResponse(500, "读不到");
     if (holdList && path.endsWith("/review-edit")) await new Promise((resolve) => (releaseList = resolve));
@@ -1411,18 +1412,20 @@ async function review_typed_text_is_never_dropped() {
     globalThis.FileReader = class {
       readAsDataURL() {
         rows[1].current = text; // 前面该存的已经存完，这时才读表格
+        type("导入途中打的"); // 锁着，打不进
         this.result = "";
         this.onload();
       }
     };
     change();
     await sleep(10);
+    assert.equal(input().readOnly, false, "导入完放开");
   };
   for (const [value, saves] of [["", "撤销"], ["再改一次", "再改一次"]]) {
     for (const lost of [false, true]) {
       for (const leaveFirst of [false, true]) {
         const why = JSON.stringify({ value, lost, leaveFirst });
-        Object.assign(rows[1], { current: "上次改的", pending: true });
+        Object.assign(rows[1], { current: "上次改的", pending: true, written: "上次写回的" }); // 撤销回到写回的，不是模型译文
         await quitAndReopen({ file: "", location: "", copyText: "原文2", excerpt: "" });
         assert.equal(input().value, "重译的", why);
         type(value);
@@ -1445,11 +1448,37 @@ async function review_typed_text_is_never_dropped() {
   // 导入没改到这一条：清空的还是清空，切走也不再撤销一次。
   await click("原文2");
   type("");
-  await importing("译2");
+  await importing("上次写回的");
   assert.equal(input().value, "");
   sent = [];
   await click("原文3");
   assert.deepEqual(sent, []);
+  // 清空存上、列表没刷新成，译文没在别处变：回来还是空的。
+  await click("原文2");
+  type("先写点");
+  await click("原文3");
+  await click("原文2");
+  type("");
+  failList = true;
+  await click("原文3");
+  failList = false;
+  await click("撤销这条"); // 借它刷新一遍列表
+  await click("原文2");
+  assert.equal(input().value, "");
+  // 「撤销全部」撤成了、列表没刷新成：框里没存的字不再存回去。
+  pending = 1;
+  await click("撤销这条");
+  type("不要了的");
+  await click("撤销全部");
+  failList = true;
+  const confirms = buttonsIn(documentStub.body).filter((node) => textOf(node).includes("撤销全部"));
+  for (const handler of confirms.at(-1)._handlers.click) handler({ preventDefault: noop, stopPropagation: noop });
+  await sleep(10);
+  failList = false;
+  sent = [];
+  await click("原文3");
+  assert.deepEqual(sent, []);
+  pending = 0;
   // 存过以后又打字：是新的没存的字，照样存。
   await click("原文2");
   type("清空后又写");
