@@ -1,0 +1,403 @@
+{
+ "checks": {
+  "zh-a2-01@en": {
+   "direction": "zh-en",
+   "doc": "zh-a2",
+   "group": "A",
+   "half": "dev",
+   "pass": false,
+   "unit": "p2"
+  },
+  "zh-a2-01@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-a2",
+   "group": "A",
+   "half": "dev",
+   "pass": false,
+   "unit": "p2"
+  },
+  "zh-a2-02@en": {
+   "direction": "zh-en",
+   "doc": "zh-a2",
+   "group": "A",
+   "half": "holdout",
+   "pass": false,
+   "unit": "p4"
+  },
+  "zh-a2-02@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-a2",
+   "group": "A",
+   "half": "holdout",
+   "pass": false,
+   "unit": "p4"
+  },
+  "zh-a2-03@en": {
+   "direction": "zh-en",
+   "doc": "zh-a2",
+   "group": "A",
+   "half": "dev",
+   "pass": false,
+   "unit": "p6"
+  },
+  "zh-a2-03@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-a2",
+   "group": "A",
+   "half": "dev",
+   "pass": false,
+   "unit": "p6"
+  },
+  "zh-a2-04@en": {
+   "direction": "zh-en",
+   "doc": "zh-a2",
+   "group": "A",
+   "half": "holdout",
+   "pass": false,
+   "unit": "p8"
+  },
+  "zh-a2-04@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-a2",
+   "group": "A",
+   "half": "holdout",
+   "pass": false,
+   "unit": "p8"
+  },
+  "zh-a2-05@en": {
+   "direction": "zh-en",
+   "doc": "zh-a2",
+   "group": "A",
+   "half": "dev",
+   "pass": false,
+   "unit": "t0r1c2"
+  },
+  "zh-a2-05@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-a2",
+   "group": "A",
+   "half": "dev",
+   "pass": false,
+   "unit": "t0r1c2"
+  },
+  "zh-a2-06@en": {
+   "direction": "zh-en",
+   "doc": "zh-a2",
+   "group": "A",
+   "half": "holdout",
+   "pass": false,
+   "unit": "p12"
+  },
+  "zh-a2-06@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-a2",
+   "group": "A",
+   "half": "holdout",
+   "pass": false,
+   "unit": "p12"
+  },
+  "zh-a2-07@en": {
+   "direction": "zh-en",
+   "doc": "zh-a2",
+   "group": "A",
+   "half": "dev",
+   "pass": false,
+   "unit": "p14"
+  },
+  "zh-a2-07@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-a2",
+   "group": "A",
+   "half": "dev",
+   "pass": false,
+   "unit": "p14"
+  },
+  "zh-a2-08@en": {
+   "direction": "zh-en",
+   "doc": "zh-a2",
+   "group": "A",
+   "half": "holdout",
+   "pass": false,
+   "unit": "p16"
+  },
+  "zh-a2-08@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-a2",
+   "group": "A",
+   "half": "holdout",
+   "pass": false,
+   "unit": "p16"
+  },
+  "zh-a2-09@en": {
+   "direction": "zh-en",
+   "doc": "zh-a2",
+   "group": "A",
+   "half": "dev",
+   "pass": false,
+   "unit": "p18"
+  },
+  "zh-a2-09@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-a2",
+   "group": "A",
+   "half": "dev",
+   "pass": false,
+   "unit": "p18"
+  },
+  "zh-a2-10@en": {
+   "direction": "zh-en",
+   "doc": "zh-a2",
+   "group": "A",
+   "half": "holdout",
+   "pass": false,
+   "unit": "p21"
+  },
+  "zh-a2-10@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-a2",
+   "group": "A",
+   "half": "holdout",
+   "pass": false,
+   "unit": "p21"
+  },
+  "zh-a2-11@en": {
+   "direction": "zh-en",
+   "doc": "zh-a2",
+   "group": "A",
+   "half": "dev",
+   "pass": false,
+   "unit": "p23"
+  },
+  "zh-a2-11@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-a2",
+   "group": "A",
+   "half": "dev",
+   "pass": false,
+   "unit": "p23"
+  },
+  "zh-a2-12@en": {
+   "direction": "zh-en",
+   "doc": "zh-a2",
+   "group": "A",
+   "half": "holdout",
+   "pass": false,
+   "unit": "p25"
+  },
+  "zh-a2-12@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-a2",
+   "group": "A",
+   "half": "holdout",
+   "pass": false,
+   "unit": "p25"
+  },
+  "zh-a2-b01@en": {
+   "direction": "zh-en",
+   "doc": "zh-a2",
+   "group": "B",
+   "half": "holdout",
+   "pass": false,
+   "unit": "t0r2c1"
+  },
+  "zh-a2-b01@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-a2",
+   "group": "B",
+   "half": "holdout",
+   "pass": false,
+   "unit": "t0r2c1"
+  },
+  "zh-a2-b02@en": {
+   "direction": "zh-en",
+   "doc": "zh-a2",
+   "group": "B",
+   "half": "dev",
+   "pass": false,
+   "unit": "p9"
+  },
+  "zh-a2-b02@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-a2",
+   "group": "B",
+   "half": "dev",
+   "pass": false,
+   "unit": "p9"
+  },
+  "zh-a2-b03@en": {
+   "direction": "zh-en",
+   "doc": "zh-a2",
+   "group": "B",
+   "half": "dev",
+   "pass": true,
+   "unit": "p26"
+  },
+  "zh-a2-b03@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-a2",
+   "group": "B",
+   "half": "dev",
+   "pass": true,
+   "unit": "p26"
+  },
+  "zh-a2-b04@en": {
+   "direction": "zh-en",
+   "doc": "zh-a2",
+   "group": "B",
+   "half": "holdout",
+   "pass": false,
+   "unit": "p27"
+  },
+  "zh-a2-b04@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-a2",
+   "group": "B",
+   "half": "holdout",
+   "pass": false,
+   "unit": "p27"
+  }
+ },
+ "cleaner_model": "claude-haiku-5-5",
+ "commit": "1cedf7bcb3902629f2149ff65f0f8fcafc31e562",
+ "concurrency": "app default",
+ "created_at": "2026-12-23T08:44:22Z",
+ "fake": false,
+ "jobs": {
+  "zh-a2@en": {
+   "api_call_count": 40,
+   "direction": "zh-en",
+   "doc": "zh-a2",
+   "elapsed_sec": 5.7,
+   "ledger": {},
+   "needs_review": 2,
+   "ok": true,
+   "review_items": [
+    {
+     "location": "正文段落 18",
+     "problem": "夹杂多种语言的内容未能确认",
+     "snippet": "变电所设两台 1250 kVA 干式变压器。"
+    },
+    {
+     "location": "输出正文段落 35",
+     "problem": "输出文档仍存在未译源文",
+     "snippet": "变电所设两台 1250 kVA 干式变压器。"
+    }
+   ],
+   "target": "en",
+   "term_log": [],
+   "units": {
+    "p0": "nova delta",
+    "p1": "delta lima",
+    "p10": "terra echo",
+    "p11": "delta lima",
+    "p12": "lima bravo",
+    "p13": "terra lima 22",
+    "p14": "nova echo",
+    "p15": "terra echo 1",
+    "p16": "terra nova",
+    "p17": "",
+    "p18": "delta nova 75",
+    "p19": "nova terra",
+    "p2": "orbit echo 7",
+    "p20": "alpha bravo 220",
+    "p21": "nova orbit 5 1 4",
+    "p22": "echo orbit",
+    "p23": "alpha lima",
+    "p24": "orbit bravo 95",
+    "p25": "delta terra",
+    "p26": "delta alpha 7",
+    "p27": "nova bravo",
+    "p3": "echo orbit 3",
+    "p4": "terra delta",
+    "p5": "orbit orbit 3",
+    "p6": "nova echo 24",
+    "p7": "nova bravo",
+    "p8": "lima bravo",
+    "p9": "terra bravo",
+    "t0r0c0": "alpha echo",
+    "t0r0c1": "bravo alpha",
+    "t0r0c2": "delta delta",
+    "t0r1c0": "lima echo",
+    "t0r1c1": "echo echo",
+    "t0r1c2": "nova delta",
+    "t0r2c0": "echo bravo",
+    "t0r2c1": "echo delta",
+    "t0r2c2": "lima bravo",
+    "t0r3c0": "echo lima",
+    "t0r3c1": "lima nova",
+    "t0r3c2": "terra alpha"
+   }
+  },
+  "zh-a2@fr": {
+   "api_call_count": 40,
+   "direction": "zh-fr",
+   "doc": "zh-a2",
+   "elapsed_sec": 5.7,
+   "ledger": {},
+   "needs_review": 2,
+   "ok": true,
+   "review_items": [
+    {
+     "location": "正文段落 18",
+     "problem": "夹杂多种语言的内容未能确认",
+     "snippet": "变电所设两台 1250 kVA 干式变压器。"
+    },
+    {
+     "location": "输出正文段落 35",
+     "problem": "输出文档仍存在未译源文",
+     "snippet": "变电所设两台 1250 kVA 干式变压器。"
+    }
+   ],
+   "target": "fr",
+   "term_log": [],
+   "units": {
+    "p0": "nova delta",
+    "p1": "delta lima",
+    "p10": "terra echo",
+    "p11": "delta lima",
+    "p12": "lima bravo",
+    "p13": "terra lima 22",
+    "p14": "nova echo",
+    "p15": "terra echo 1",
+    "p16": "terra nova",
+    "p17": "",
+    "p18": "delta nova 75",
+    "p19": "nova terra",
+    "p2": "orbit echo 7",
+    "p20": "alpha bravo 220",
+    "p21": "nova orbit 5 1 4",
+    "p22": "echo orbit",
+    "p23": "alpha lima",
+    "p24": "orbit bravo 95",
+    "p25": "delta terra",
+    "p26": "delta alpha 7",
+    "p27": "nova bravo",
+    "p3": "echo orbit 3",
+    "p4": "terra delta",
+    "p5": "orbit orbit 3",
+    "p6": "nova echo 24",
+    "p7": "nova bravo",
+    "p8": "lima bravo",
+    "p9": "terra bravo",
+    "t0r0c0": "alpha echo",
+    "t0r0c1": "bravo alpha",
+    "t0r0c2": "delta delta",
+    "t0r1c0": "lima echo",
+    "t0r1c1": "echo echo",
+    "t0r1c2": "nova delta",
+    "t0r2c0": "echo bravo",
+    "t0r2c1": "echo delta",
+    "t0r2c2": "lima bravo",
+    "t0r3c0": "echo lima",
+    "t0r3c1": "lima nova",
+    "t0r3c2": "terra alpha"
+   }
+  }
+ },
+ "label": "probe-old",
+ "model": "claude-haiku-5-5",
+ "schema": 1,
+ "switches": {},
+ "terms": {},
+ "void": []
+}

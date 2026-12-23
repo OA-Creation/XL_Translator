@@ -1,0 +1,563 @@
+{
+ "checks": {
+  "pdf:fr-d1-01@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-d1-pdf",
+   "group": "D",
+   "half": "dev",
+   "pass": false,
+   "unit": "s0!C2"
+  },
+  "pdf:fr-d1-02@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-d1-pdf",
+   "group": "D",
+   "half": "holdout",
+   "pass": false,
+   "unit": "s0!C3"
+  },
+  "pdf:fr-d1-03@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-d1-pdf",
+   "group": "D",
+   "half": "holdout",
+   "pass": false,
+   "unit": "s0!C6"
+  },
+  "pdf:fr-d1-04@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-d1-pdf",
+   "group": "D",
+   "half": "holdout",
+   "pass": false,
+   "unit": "s0!F2"
+  },
+  "pdf:fr-d1-05@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-d1-pdf",
+   "group": "D",
+   "half": "dev",
+   "pass": false,
+   "unit": "s0!F3"
+  },
+  "pdf:fr-d1-06@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-d1-pdf",
+   "group": "D",
+   "half": "holdout",
+   "pass": false,
+   "unit": "s0!F4"
+  },
+  "pdf:fr-d1-07@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-d1-pdf",
+   "group": "D",
+   "half": "dev",
+   "pass": false,
+   "unit": "s0!F5"
+  },
+  "pdf:fr-d1-08@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-d1-pdf",
+   "group": "D",
+   "half": "dev",
+   "pass": false,
+   "unit": "s0!F6"
+  },
+  "pdf:fr-d1-09@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-d1-pdf",
+   "group": "D",
+   "half": "dev",
+   "pass": false,
+   "unit": "s0!B3"
+  },
+  "pdf:fr-d1-10@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-d1-pdf",
+   "group": "D",
+   "half": "holdout",
+   "pass": false,
+   "unit": "s1!A2"
+  },
+  "pdf:fr-d1-11@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-d1-pdf",
+   "group": "D",
+   "half": "dev",
+   "pass": false,
+   "unit": "s1!A3"
+  },
+  "pdf:fr-d1-12@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-d1-pdf",
+   "group": "D",
+   "half": "holdout",
+   "pass": false,
+   "unit": "s1!A4"
+  },
+  "pdf:fr-d1-13@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-d1-pdf",
+   "group": "D",
+   "half": "dev",
+   "pass": false,
+   "unit": "s1!D4"
+  },
+  "zh-a2-01@en": {
+   "direction": "zh-en",
+   "doc": "zh-a2",
+   "group": "A",
+   "half": "dev",
+   "pass": false,
+   "unit": "p2"
+  },
+  "zh-a2-01@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-a2",
+   "group": "A",
+   "half": "dev",
+   "pass": false,
+   "unit": "p2"
+  },
+  "zh-a2-02@en": {
+   "direction": "zh-en",
+   "doc": "zh-a2",
+   "group": "A",
+   "half": "holdout",
+   "pass": false,
+   "unit": "p4"
+  },
+  "zh-a2-02@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-a2",
+   "group": "A",
+   "half": "holdout",
+   "pass": false,
+   "unit": "p4"
+  },
+  "zh-a2-03@en": {
+   "direction": "zh-en",
+   "doc": "zh-a2",
+   "group": "A",
+   "half": "dev",
+   "pass": false,
+   "unit": "p6"
+  },
+  "zh-a2-03@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-a2",
+   "group": "A",
+   "half": "dev",
+   "pass": false,
+   "unit": "p6"
+  },
+  "zh-a2-04@en": {
+   "direction": "zh-en",
+   "doc": "zh-a2",
+   "group": "A",
+   "half": "holdout",
+   "pass": false,
+   "unit": "p8"
+  },
+  "zh-a2-04@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-a2",
+   "group": "A",
+   "half": "holdout",
+   "pass": false,
+   "unit": "p8"
+  },
+  "zh-a2-05@en": {
+   "direction": "zh-en",
+   "doc": "zh-a2",
+   "group": "A",
+   "half": "dev",
+   "pass": false,
+   "unit": "t0r1c2"
+  },
+  "zh-a2-05@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-a2",
+   "group": "A",
+   "half": "dev",
+   "pass": false,
+   "unit": "t0r1c2"
+  },
+  "zh-a2-06@en": {
+   "direction": "zh-en",
+   "doc": "zh-a2",
+   "group": "A",
+   "half": "holdout",
+   "pass": false,
+   "unit": "p12"
+  },
+  "zh-a2-06@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-a2",
+   "group": "A",
+   "half": "holdout",
+   "pass": false,
+   "unit": "p12"
+  },
+  "zh-a2-07@en": {
+   "direction": "zh-en",
+   "doc": "zh-a2",
+   "group": "A",
+   "half": "dev",
+   "pass": false,
+   "unit": "p14"
+  },
+  "zh-a2-07@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-a2",
+   "group": "A",
+   "half": "dev",
+   "pass": false,
+   "unit": "p14"
+  },
+  "zh-a2-08@en": {
+   "direction": "zh-en",
+   "doc": "zh-a2",
+   "group": "A",
+   "half": "holdout",
+   "pass": false,
+   "unit": "p16"
+  },
+  "zh-a2-08@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-a2",
+   "group": "A",
+   "half": "holdout",
+   "pass": false,
+   "unit": "p16"
+  },
+  "zh-a2-09@en": {
+   "direction": "zh-en",
+   "doc": "zh-a2",
+   "group": "A",
+   "half": "dev",
+   "pass": false,
+   "unit": "p18"
+  },
+  "zh-a2-09@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-a2",
+   "group": "A",
+   "half": "dev",
+   "pass": false,
+   "unit": "p18"
+  },
+  "zh-a2-10@en": {
+   "direction": "zh-en",
+   "doc": "zh-a2",
+   "group": "A",
+   "half": "holdout",
+   "pass": false,
+   "unit": "p21"
+  },
+  "zh-a2-10@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-a2",
+   "group": "A",
+   "half": "holdout",
+   "pass": false,
+   "unit": "p21"
+  },
+  "zh-a2-11@en": {
+   "direction": "zh-en",
+   "doc": "zh-a2",
+   "group": "A",
+   "half": "dev",
+   "pass": false,
+   "unit": "p23"
+  },
+  "zh-a2-11@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-a2",
+   "group": "A",
+   "half": "dev",
+   "pass": false,
+   "unit": "p23"
+  },
+  "zh-a2-12@en": {
+   "direction": "zh-en",
+   "doc": "zh-a2",
+   "group": "A",
+   "half": "holdout",
+   "pass": false,
+   "unit": "p25"
+  },
+  "zh-a2-12@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-a2",
+   "group": "A",
+   "half": "holdout",
+   "pass": false,
+   "unit": "p25"
+  },
+  "zh-a2-b01@en": {
+   "direction": "zh-en",
+   "doc": "zh-a2",
+   "group": "B",
+   "half": "holdout",
+   "pass": false,
+   "unit": "t0r2c1"
+  },
+  "zh-a2-b01@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-a2",
+   "group": "B",
+   "half": "holdout",
+   "pass": false,
+   "unit": "t0r2c1"
+  },
+  "zh-a2-b02@en": {
+   "direction": "zh-en",
+   "doc": "zh-a2",
+   "group": "B",
+   "half": "dev",
+   "pass": false,
+   "unit": "p9"
+  },
+  "zh-a2-b02@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-a2",
+   "group": "B",
+   "half": "dev",
+   "pass": false,
+   "unit": "p9"
+  },
+  "zh-a2-b03@en": {
+   "direction": "zh-en",
+   "doc": "zh-a2",
+   "group": "B",
+   "half": "dev",
+   "pass": true,
+   "unit": "p26"
+  },
+  "zh-a2-b03@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-a2",
+   "group": "B",
+   "half": "dev",
+   "pass": true,
+   "unit": "p26"
+  },
+  "zh-a2-b04@en": {
+   "direction": "zh-en",
+   "doc": "zh-a2",
+   "group": "B",
+   "half": "holdout",
+   "pass": false,
+   "unit": "p27"
+  },
+  "zh-a2-b04@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-a2",
+   "group": "B",
+   "half": "holdout",
+   "pass": false,
+   "unit": "p27"
+  }
+ },
+ "cleaner_model": "claude-haiku-5-5",
+ "commit": "1cedf7bcb3902629f2149ff65f0f8fcafc31e562",
+ "concurrency": "app default",
+ "created_at": "2026-12-23T08:45:58Z",
+ "fake": false,
+ "jobs": {
+  "fr-d1-pdf@zh": {
+   "api_call_count": 0,
+   "direction": "fr-zh",
+   "doc": "fr-d1-pdf",
+   "elapsed_sec": 12.6,
+   "ledger": {},
+   "needs_review": 0,
+   "ok": true,
+   "review_items": [],
+   "target": "zh",
+   "term_log": [],
+   "units": {
+    "s0!A1": "N°",
+    "s0!A2": "1.1",
+    "s0!A3": "1.2",
+    "s0!A4": "1.3",
+    "s0!A5": "1.4",
+    "s0!A6": "1.5",
+    "s0!B1": "辛辛",
+    "s0!B2": "乙戊",
+    "s0!B3": "己己 2",
+    "s0!B4": "戊乙",
+    "s0!B5": "戊辛",
+    "s0!B6": "己丁",
+    "s0!C1": "庚丁",
+    "s0!C2": "ff",
+    "s0!C3": "ml",
+    "s0!C4": "m²",
+    "s0!C5": "u",
+    "s0!C6": "庚戊",
+    "s0!D1": "丙甲",
+    "s0!E1": "甲乙",
+    "s0!F1": "丁丙",
+    "s0!F2": "GO",
+    "s0!F3": "VRD",
+    "s0!F4": "CVC",
+    "s0!F5": "CFO",
+    "s0!F6": "CFA",
+    "s1!A1": "庚己",
+    "s1!A2": "丁甲",
+    "s1!A3": "丁辛",
+    "s1!A4": "辛甲 28",
+    "s1!B1": "庚戊",
+    "s1!B2": "EV2 ≥ 50 MPa",
+    "s1!B3": "Perte ≤ 0,5 %",
+    "s1!B4": "≥ 30 MPa",
+    "s1!C1": "乙己",
+    "s1!C2": "甲庚 62",
+    "s1!C3": "0,2 %",
+    "s1!C4": "丙戊 27",
+    "s1!D1": "乙丁",
+    "s1!D2": "丙辛",
+    "s1!D3": "丙辛",
+    "s1!D4": "乙辛"
+   }
+  },
+  "zh-a2@en": {
+   "api_call_count": 40,
+   "direction": "zh-en",
+   "doc": "zh-a2",
+   "elapsed_sec": 8.9,
+   "ledger": {},
+   "needs_review": 2,
+   "ok": true,
+   "review_items": [
+    {
+     "location": "正文段落 18",
+     "problem": "夹杂多种语言的内容未能确认",
+     "snippet": "变电所设两台 1250 kVA 干式变压器。"
+    },
+    {
+     "location": "输出正文段落 35",
+     "problem": "输出文档仍存在未译源文",
+     "snippet": "变电所设两台 1250 kVA 干式变压器。"
+    }
+   ],
+   "target": "en",
+   "term_log": [],
+   "units": {
+    "p0": "nova delta",
+    "p1": "delta lima",
+    "p10": "terra echo",
+    "p11": "delta lima",
+    "p12": "lima bravo",
+    "p13": "terra lima 22",
+    "p14": "nova echo",
+    "p15": "terra echo 1",
+    "p16": "terra nova",
+    "p17": "",
+    "p18": "delta nova 75",
+    "p19": "nova terra",
+    "p2": "orbit echo 7",
+    "p20": "alpha bravo 220",
+    "p21": "nova orbit 5 1 4",
+    "p22": "echo orbit",
+    "p23": "alpha lima",
+    "p24": "orbit bravo 95",
+    "p25": "delta terra",
+    "p26": "delta alpha 7",
+    "p27": "nova bravo",
+    "p3": "echo orbit 3",
+    "p4": "terra delta",
+    "p5": "orbit orbit 3",
+    "p6": "nova echo 24",
+    "p7": "nova bravo",
+    "p8": "lima bravo",
+    "p9": "terra bravo",
+    "t0r0c0": "alpha echo",
+    "t0r0c1": "bravo alpha",
+    "t0r0c2": "delta delta",
+    "t0r1c0": "lima echo",
+    "t0r1c1": "echo echo",
+    "t0r1c2": "nova delta",
+    "t0r2c0": "echo bravo",
+    "t0r2c1": "echo delta",
+    "t0r2c2": "lima bravo",
+    "t0r3c0": "echo lima",
+    "t0r3c1": "lima nova",
+    "t0r3c2": "terra alpha"
+   }
+  },
+  "zh-a2@fr": {
+   "api_call_count": 40,
+   "direction": "zh-fr",
+   "doc": "zh-a2",
+   "elapsed_sec": 8.8,
+   "ledger": {},
+   "needs_review": 2,
+   "ok": true,
+   "review_items": [
+    {
+     "location": "正文段落 18",
+     "problem": "夹杂多种语言的内容未能确认",
+     "snippet": "变电所设两台 1250 kVA 干式变压器。"
+    },
+    {
+     "location": "输出正文段落 35",
+     "problem": "输出文档仍存在未译源文",
+     "snippet": "变电所设两台 1250 kVA 干式变压器。"
+    }
+   ],
+   "target": "fr",
+   "term_log": [],
+   "units": {
+    "p0": "nova delta",
+    "p1": "delta lima",
+    "p10": "terra echo",
+    "p11": "delta lima",
+    "p12": "lima bravo",
+    "p13": "terra lima 22",
+    "p14": "nova echo",
+    "p15": "terra echo 1",
+    "p16": "terra nova",
+    "p17": "",
+    "p18": "delta nova 75",
+    "p19": "nova terra",
+    "p2": "orbit echo 7",
+    "p20": "alpha bravo 220",
+    "p21": "nova orbit 5 1 4",
+    "p22": "echo orbit",
+    "p23": "alpha lima",
+    "p24": "orbit bravo 95",
+    "p25": "delta terra",
+    "p26": "delta alpha 7",
+    "p27": "nova bravo",
+    "p3": "echo orbit 3",
+    "p4": "terra delta",
+    "p5": "orbit orbit 3",
+    "p6": "nova echo 24",
+    "p7": "nova bravo",
+    "p8": "lima bravo",
+    "p9": "terra bravo",
+    "t0r0c0": "alpha echo",
+    "t0r0c1": "bravo alpha",
+    "t0r0c2": "delta delta",
+    "t0r1c0": "lima echo",
+    "t0r1c1": "echo echo",
+    "t0r1c2": "nova delta",
+    "t0r2c0": "echo bravo",
+    "t0r2c1": "echo delta",
+    "t0r2c2": "lima bravo",
+    "t0r3c0": "echo lima",
+    "t0r3c1": "lima nova",
+    "t0r3c2": "terra alpha"
+   }
+  }
+ },
+ "label": "v10.5.5-3",
+ "model": "claude-haiku-5-5",
+ "schema": 1,
+ "switches": {},
+ "terms": {},
+ "void": []
+}
