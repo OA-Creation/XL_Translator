@@ -24,7 +24,7 @@ from docx.oxml.ns import qn
 from docx.text.paragraph import Paragraph
 from loguru import logger
 
-from core.word_wrapper_tags import unwrap_wrapper_tags
+from core.markup_wrappers import unwrap_wrapper_tags
 
 # 标题开头的章节号：「3.2 Revêtements」「1.1 概述」「3．2」。号后面必须不是数字
 # （「2026 年」不算），也不能紧跟单位符号之类——只取纯数字和点。

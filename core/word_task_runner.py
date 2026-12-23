@@ -219,7 +219,7 @@ from core.phase_progress import PhaseProgress
 from core.prompt_cache import carry_meter
 from core.request_log import BatchRequestLog
 from engines.base_engine import engine_supports_chat, strip_markdown_json
-from core.word_wrapper_tags import unwrap_wrapper_tags
+from core.markup_wrappers import unwrap_wrapper_tags
 from core.word_positions import attach_word_positions
 from settings import AppSettings
 # 以下名字已拆到 core.word_quality_report，这里原样再导出，保持旧的导入路径可用。

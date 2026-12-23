@@ -36,7 +36,7 @@ from lxml import etree
 
 from core.text_box_fit import MIN_SCALE, ParagraphMetrics, fitting_scale, paragraphs_height
 from core.translation_coverage import looks_like_source_text, looks_like_target_text
-from core.word_wrapper_tags import unwrap_root
+from core.markup_wrappers import unwrap_root
 
 KIND_TEXTBOX = "textbox"
 KIND_FOOTNOTE = "footnote"

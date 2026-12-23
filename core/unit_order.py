@@ -24,6 +24,7 @@ from typing import TYPE_CHECKING, Any, Generic, TypeVar
 
 from loguru import logger
 
+from core.markup_wrappers import unwrap_wrapper_tags
 from translator_adapter import labels
 
 if TYPE_CHECKING:
@@ -603,7 +604,6 @@ def word_body_layout(path: str | Path, file_index: int, *, with_context: bool = 
         _iter_body_block_items,
         _paragraph_source_text,
     )
-    from core.word_wrapper_tags import unwrap_wrapper_tags
 
     doc = unwrap_wrapper_tags(Document(str(path)))
     paragraphs = list(doc.paragraphs)

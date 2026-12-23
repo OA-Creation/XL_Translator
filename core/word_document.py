@@ -58,7 +58,7 @@ from core.word_inline_marks import (
 )
 from core.word_layout_fixes import apply_east_asian_language, loosen_row_height
 from core.output_metadata import is_translation_output
-from core.word_wrapper_tags import unwrap_wrapper_tags
+from core.markup_wrappers import unwrap_wrapper_tags
 from core import office_parse_cache, word_charts, word_embedded_text, word_revisions
 from core.word_revisions import (
     EMPTY_REVISION_LAYOUT,

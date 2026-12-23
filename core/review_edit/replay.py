@@ -212,6 +212,11 @@ class Plan:
         core = self.replay.get("task_core") or {}
         shell = job.shell
         runner = shell_runner(shell)
+        recorded = (core.get("all_job") or {}).get("texts")
+        if recorded is not None and set(pickle.loads(recorded)) - set(job.texts):
+            # 当时翻过的原文这次读不到了（新版本读文件的办法变了，例如 Word 智能标记里的字以前读
+            # 不到）：它的译文没有地方写，那几段会退回原文，不能覆盖成品。
+            self.miss("source_text")
         core_state.restore(job, core.get("job") or {})
         core_state.restore(shell, core.get("shell") or {})
         if runner is not None:

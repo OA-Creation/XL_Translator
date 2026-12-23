@@ -10,13 +10,12 @@ Word 2003/2007 会自动给日期、尺寸、地名套上智能标记，一处�
 """
 from __future__ import annotations
 
-from docx.opc.part import XmlPart
-from docx.oxml.ns import qn
 from lxml import etree  # pyright: ignore[reportAttributeAccessIssue] lxml 没带类型存根
 
-_WRAPPERS = (qn("w:smartTag"), qn("w:customXml"))
+_W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
+_WRAPPERS = (f"{_W}smartTag", f"{_W}customXml")
 #: 外壳自己的属性节点，跟外壳一起去掉
-_WRAPPER_PROPERTIES = (qn("w:smartTagPr"), qn("w:customXmlPr"))
+_WRAPPER_PROPERTIES = (f"{_W}smartTagPr", f"{_W}customXmlPr")
 
 
 def unwrap_root(root) -> bool:
@@ -35,6 +34,7 @@ def unwrap_wrapper_tags(doc):
     :func:`unwrap_root`。
     """
     for part in doc.part.package.iter_parts():
-        if isinstance(part, XmlPart):
-            unwrap_root(part.element)
+        root = getattr(part, "element", None)  # 只有解析成 XML 的部件才有
+        if root is not None:
+            unwrap_root(root)
     return doc

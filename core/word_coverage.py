@@ -74,7 +74,7 @@ from core.word_document import (
     _sanitize_filename_fragment,
     find_word_front_matter_boundary,
 )
-from core.word_wrapper_tags import unwrap_wrapper_tags
+from core.markup_wrappers import unwrap_wrapper_tags
 
 # "未请求前置内容保护"时的占位边界：found 恒为 False，因此下面的分类逻辑天然
 # 不会保护任何段落或表格——不需要另外一个 if protect_front_matter 分支。

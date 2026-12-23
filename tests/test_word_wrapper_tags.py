@@ -1,4 +1,4 @@
-"""智能标记（w:smartTag）、自定义 XML（w:customXml）里的字照常翻译（core/word_wrapper_tags.py）。
+"""智能标记（w:smartTag）、自定义 XML（w:customXml）里的字照常翻译（core/markup_wrappers.py）。
 
 主要的判断办法：同一份文档，一份套上这些外壳、一份不套，抽出来的原文和写出来的成品必须
 逐字节一样。
@@ -17,10 +17,12 @@ from docx.oxml import parse_xml
 from docx.oxml.ns import nsdecls, qn
 from lxml import etree
 
+from core.parse_cache import clear_all_parse_caches
+from core.review_edit import store
 from core.word_coverage import build_word_coverage_plan, write_untranslated_docx
 from core.word_document import extract_word_segments, write_bilingual_docx
 from core.word_inline_marks import paragraph_marks
-from core.word_wrapper_tags import unwrap_wrapper_tags
+from core.markup_wrappers import unwrap_wrapper_tags
 from tests.test_review_edit import ReviewEditHarness, _parts
 from tests.test_word_embedded_text import build_document
 from tests.test_word_inline_marks import _add_hyperlink
@@ -152,7 +154,7 @@ class WrapperTagTests(unittest.TestCase):
     def test_document_without_wrappers_is_not_touched(self) -> None:
         doc = Document(str(self.plain))
         before = etree.tostring(doc.element)
-        with patch("core.word_wrapper_tags.etree.strip_tags") as strip:
+        with patch("core.markup_wrappers.etree.strip_tags") as strip:
             self.assertIs(unwrap_wrapper_tags(doc), doc)
         strip.assert_not_called()
         self.assertEqual(etree.tostring(doc.element), before)
@@ -174,8 +176,6 @@ class WrapperTagTaskTests(ReviewEditHarness):
             self._edit(task_id, file_key, row["key"], value=DATED_EN)
             state = self._rewrite(task_id)
             self.assertTrue(state.get("ok"), state)
-            from core.review_edit import store
-
             ledger = store.load_ledger(task_id)
             assert ledger is not None
             output = Path(ledger["files"][0]["output_path"])
@@ -183,6 +183,29 @@ class WrapperTagTaskTests(ReviewEditHarness):
             outputs.append(_parts(output))
             self._clear_memory()
         self.assertEqual(outputs[1], outputs[0])
+
+    def test_task_from_an_older_version_is_refused_and_the_output_is_kept(self) -> None:
+        """旧版读不到智能标记里的字，记录里是缺字的原文：写回要拒绝，不能把那一段退回原文。"""
+        path = self.root / "a.docx"
+        _plain_document(path)
+        body = Document(str(path))
+        dated = next(p for p in body.paragraphs if p.text == DATED)
+        for run in dated.runs[1::2]:
+            _wrap(run._r, "smartTag")
+        body.save(str(path))
+        with patch("core.markup_wrappers._WRAPPERS", ("{none}none",)):
+            task_id = self._run("word", path)["task_id"]
+        clear_all_parse_caches()  # 换了版本，以前读文件的结果不再用
+        ledger = store.load_ledger(task_id)
+        assert ledger is not None
+        output = Path(ledger["files"][0]["output_path"])
+        before = output.read_bytes()
+        file_key, row = self._row(self._page(task_id), "本工程自起开工，混凝土厚度为。")
+        self._edit(task_id, file_key, row["key"], value=DATED_EN)
+        state = self._rewrite(task_id)
+        self.assertFalse(state.get("ok"), state)
+        self.assertEqual(output.read_bytes(), before)
+        self.assertEqual(self._page(task_id)["totals"]["pending"], 1)
 
 
 if __name__ == "__main__":

@@ -22,6 +22,8 @@ from docx.document import Document as DocumentObject
 from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
 
+from core.markup_wrappers import unwrap_wrapper_tags
+
 # 句末标点：前一行以这些结尾，换行就是有意的分行
 _SENTENCE_END = tuple(".!?:;。！？：；…")
 # 后一行以列表符号、编号开头：是新的一项
@@ -106,8 +108,6 @@ def join_wrapped_line_breaks(doc: DocumentObject) -> int:
 def join_wrapped_line_breaks_in_file(path) -> int:
     """翻译前的工作副本上做一次：抽取原文和写回译文读的是同一份，前后一致。"""
     from docx import Document
-
-    from core.word_wrapper_tags import unwrap_wrapper_tags
 
     doc = unwrap_wrapper_tags(Document(str(path)))
     joined = join_wrapped_line_breaks(doc)
