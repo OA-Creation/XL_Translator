@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import os
 import subprocess
 import time
 from pathlib import Path
@@ -149,11 +150,13 @@ def test_common_ways_of_writing(repo, capsys, line, kind):
     assert f"b.md 第 1 行：{kind}" in capsys.readouterr().out
 
 
-def test_file_names_that_git_quotes(repo, capsys):
-    _write('资料/a"b.txt', HITS["证件号"] + "\n")
+# git 默认给带中文或引号的文件名加引号；Windows 的文件名里不能有引号，那里只测中文名。
+@pytest.mark.parametrize("name", ["资料/甲 乙.txt"] + ([] if os.name == "nt" else ['资料/a"b.txt']))
+def test_file_names_that_git_quotes(repo, capsys, name):
+    _write(name, HITS["证件号"] + "\n")
     _commit("add")
     assert _run() == 1
-    assert '资料/a"b.txt 第 1 行' in capsys.readouterr().out
+    assert f"{name} 第 1 行" in capsys.readouterr().out
 
 
 def test_long_lines_and_many_values_stay_fast(repo):
