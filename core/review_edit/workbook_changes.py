@@ -1,7 +1,7 @@
 """「复核译文」导出的表格：导回来时分清哪些格子是用户在表里改的。
 
 导出时在一张隐藏的表里记下每一行「改成」填了什么、当时的译文是什么。导回时：
-- 和导出时填的一样：没改过，不算修改；
+- 和导出时填的一样，也没导入过别的值：没改过，不算修改；导入过别的值又改回来的，算修改；
 - 同一格以前导入过，之后用户又在软件里改了这一句：以后来改的为准，不再盖回去；
 - 导入以后又撤销了的（译文回到导出时的样子），再导入照样算。
 
@@ -48,10 +48,11 @@ class Changes:
         if exported is None:
             return edited != current
         filled, before = exported
-        if edited == filled:
-            return False
         cell = "\0".join((sheet, file_key, row_key))
+        seen = self._seen.get(cell)
+        if seen is None and edited == filled:
+            return False
         self.cells[cell] = edited
         if edited == current:
             return False
-        return not (self._seen.get(cell) == edited and current != before)
+        return not (seen == edited and current != before)

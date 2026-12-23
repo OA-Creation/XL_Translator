@@ -137,6 +137,27 @@ class HandEditTests(shared.ReviewEditHarness):
         self.assertEqual(self._import(task_id, self._fill(table, {"z": "Changed again"})), 1)
         self._update(task_id, "Changed again")
 
+    def test_changing_a_cell_back_to_what_was_exported(self) -> None:
+        for surface in shared.SUFFIXES:
+            for updated in (False, True):
+                with self.subTest(surface=surface, updated=updated):
+                    task_id = self._start(surface, f"cell-back-{updated}")
+                    self._change(task_id, "z", "Value one")
+                    self._update(task_id, "Value one")
+                    table = self._export(task_id)
+                    self.assertEqual(self._import(task_id, self._fill(table, {"z": "Value two"})), 1)
+                    if updated:
+                        self._update(task_id, "Value two", "Value one")
+                    self.assertEqual(self._import(task_id, table), 1)
+                    self.assertEqual(self._shown(task_id), ["Value one"] * 2)
+                    if updated:  # 没更新过的，成品里本来就是它，没有要写的
+                        self._update(task_id, "Value one", "Value two")
+                    # 同一张表再导入一次不算修改，之后在软件里改的也不盖回去
+                    self.assertEqual(self._import(task_id, table), 0)
+                    self._change(task_id, "a", "Later by hand")
+                    self.assertEqual(self._import(task_id, table), 0)
+                    self._update(task_id, "Later by hand", "Value one")
+
     def test_importing_again_after_undoing(self) -> None:
         task_id = self._start("word", "import-undo")
         table = self._fill(self._export(task_id), {"z": "From the table"})
