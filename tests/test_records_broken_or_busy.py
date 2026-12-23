@@ -58,7 +58,7 @@ def test_edits_that_cannot_be_kept_are_not_treated_as_empty(data, tmp_path, monk
     with pytest.raises(store.RecordBusyError, match="备份"):
         store.load_edits("t1")
     (tmp_path / cad_review.EDITS_FILENAME).write_bytes(b"{not json")
-    with pytest.raises(cad_review.CadReviewError, match="备份"):
+    with pytest.raises(cad_review.CadReviewBusy, match="备份"):
         cad_review.load_edits(tmp_path / "manifest.json")
     assert (data / store.EDITS_NAME).read_bytes() == b"{not json"
     assert [path.name for path in data.iterdir()] == [store.EDITS_NAME]

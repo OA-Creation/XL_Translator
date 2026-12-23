@@ -53,7 +53,7 @@ class CadReviewError(Exception):
 
 
 class CadReviewBusy(CadReviewError):
-    """记录在，只是现在读不了：过一会儿再试就行，不等于没有或已损坏。"""
+    """记录在，只是现在不能用（读不了，或坏了却没能先留备份）：过一会儿再试，不等于没有。"""
 
 
 def _atomic_replace(path: Path, write_staged: Callable[[Path], Any], *, suffix: str = ".tmp") -> None:
@@ -123,7 +123,7 @@ def load_edits(batch_manifest: Path) -> dict[str, dict[str, str]]:
         try:
             keep_broken(path, path.read_bytes())
         except OSError as exc:
-            raise CadReviewError(EDITS_BROKEN) from exc
+            raise CadReviewBusy(EDITS_BROKEN) from exc
         return {}
     return {
         str(key): {str(source): str(target) for source, target in edits.items()}
