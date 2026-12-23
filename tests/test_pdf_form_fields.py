@@ -220,3 +220,27 @@ def test_asking_for_one_retranslation_does_not_send_filled_text(tmp_path, monkey
     neighbours = " ".join(text for pair in [*context["before"], *context["after"]] for text in pair)
     assert "Nom du client" in neighbours and "Note du bureau" in neighbours
     assert "Entreprise" not in neighbours and "125,5" not in neighbours
+
+
+@needs_font
+def test_a_number_filled_over_a_scanned_line_does_not_stop_its_translation(tmp_path):
+    """扫描的一行和填了数字的框叠在一起：复检漏读的数字时看的也是没有表单的页。"""
+    from core.formats.pdf.pdf_vector.runner import _PACKS
+
+    rechecked = []
+
+    class Reader:
+        packs = frozenset({_PACKS["ko"]})
+
+        def __call__(self, gray, _progress=None, packs=(), own=""):
+            if packs:
+                return [{"origin": "ocr", "source_text": "Hauteur maximale autorisée", "display_box": [675, 615, 1665, 690],
+                         "display_rotation": 0, "words": None, "ocr_score": 0.99, "source_passes": ["ppocr"]}]
+            rechecked.append(min(gray.crop((45, 45, gray.width - 45, gray.height - 45)).tobytes()))
+            return [{"source_text": "125,5"}] if rechecked[-1] < 128 else []
+
+    source = _source(tmp_path / "form.pdf")
+    translate_page_inplace(source, 0, tmp_path / "work", source_lang="ko", target_lang="zh", scan_page=True,
+                           ocr_reader=Reader(), translate=lambda texts, _prompt, **_extra: dict.fromkeys(texts, "屋面面积"))
+    row = _rows(tmp_path / "work")["Hauteur maximale autorisée"]
+    assert (rechecked, row["decision"], row["translation"]) == ([255], "write", "屋面面积")

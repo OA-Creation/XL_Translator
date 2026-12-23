@@ -387,6 +387,11 @@ def prepare_page_write(
         langs = ocr_languages(source_lang, tesseract_languages)
     exe = tesseract if langs else None
     form_fields = has_form_fields(page_pdf)
+    bare_pdf = page_pdf
+    if form_fields:  # 看图模型读字、数字复检看的页：没有表单里填的内容
+        bare_pdf = work_dir / "page_bare.pdf"
+        with without_form_fields(page_pdf) as bare:
+            bare.save(bare_pdf)
     started = time.monotonic()
     info = get_or_build_pdf_page_extract(
         source_pdf,
@@ -420,13 +425,9 @@ def prepare_page_write(
     rows = info["rows"]
     if reread is not None and rows:
         try:
-            seen_pdf = page_pdf
-            if form_fields or user_unit != 1.0:
-                seen_pdf = Path(shutil.copyfile(page_pdf, work_dir / "page_seen.pdf"))
-            if form_fields:  # 表单里填的内容不给看图模型看
-                with without_form_fields(page_pdf) as bare:
-                    bare.save(seen_pdf)
+            seen_pdf = bare_pdf
             if user_unit != 1.0:  # 看图读字按 200 dpi 对框：给它放大到框对得上的那一页
+                seen_pdf = Path(shutil.copyfile(bare_pdf, work_dir / "page_seen.pdf"))
                 put_user_unit(seen_pdf, dpi / 200)
             reread(rows, seen_pdf, work_dir / "reread")
         except Exception as exc:  # noqa: BLE001 - the local reading stays
@@ -495,7 +496,7 @@ def prepare_page_write(
                 ):
                     if gray_for_digit_check is None:
                         try:
-                            gray_for_digit_check = _render_gray_page(page_pdf, float(info.get("dpi", 200)))
+                            gray_for_digit_check = _render_gray_page(bare_pdf, float(info.get("dpi", 200)))
                         except Exception as exc:  # noqa: BLE001 - fallback cleanly if render fails
                             logger.debug(f"[原位替换] 渲染灰度页用于数字复检失败：{exc!r}")
                             gray_for_digit_check = False
