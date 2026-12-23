@@ -68,6 +68,22 @@ def json_answer_requested() -> bool:
     return _JSON_ANSWER.get()
 
 
+_STOP_BETWEEN: ContextVar[Callable[[], bool] | None] = ContextVar("numbered_stop_between", default=None)
+
+
+@contextmanager
+def stop_between_items(should_stop: Callable[[], bool] | None) -> Iterator[None]:
+    """这段里一次只问一条时，每条之前看一眼要不要停。
+
+    给不掐断在途请求的 Word 分批层用；别的格式停止时，请求本身就会报「已取消」。
+    """
+    token = _STOP_BETWEEN.set(should_stop)
+    try:
+        yield
+    finally:
+        _STOP_BETWEEN.reset(token)
+
+
 # ── 请求 ────────────────────────────────────────────────────────────────────
 
 
@@ -347,7 +363,10 @@ def translate_numbered(
         """一次只问一条，译文不可能写到别的句子上。认不出来的跳过；请求本身出错（断网、停止、没额度）就停下。"""
         got: dict[int, Any] = {}
         failed: BaseException | None = None
+        should_stop = _STOP_BETWEEN.get()
         for i in indices:
+            if should_stop is not None and should_stop():
+                break
             try:
                 got.update(request([i], exact_ids=True, renumber=True)[0])
             except NumberedParseError as exc:

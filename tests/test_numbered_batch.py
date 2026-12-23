@@ -310,6 +310,23 @@ def test_asking_alone_stops_at_the_first_failed_request_and_keeps_what_came_back
     assert getattr(caught.value.__cause__, "kind", "") == "cancelled"
 
 
+def test_stopping_a_word_task_ends_the_one_by_one_requests():
+    def script(n, items):
+        if n == 1:
+            return _answer(items, skip={"3", "4"})
+        return _renumbered(items) if n == 2 else None
+
+    model = ScriptedModel(script)
+    settings = WordBatchSettings()
+    settings.max_paragraphs_per_batch = 8
+    settings.max_chars_per_batch = 2000
+    translate_word_texts(
+        TEXTS, model, "en", "S", settings, concurrency=1, source_lang="zh", stats=WordBatchRunStats(),
+        should_stop=lambda: len(model.calls) >= 3,
+    )
+    assert len(model.calls) == 3  # 第 1 条单独问完时按了停止，后面三条不再发
+
+
 def test_with_sources_rejects_a_renumbered_gap_answer():
     def script(n, items):
         values = [{"translation": tr(i["text"]), "source_lang": "fr"} for i in items]
