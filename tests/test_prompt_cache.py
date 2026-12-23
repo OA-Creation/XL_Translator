@@ -252,6 +252,10 @@ def test_openai_engine_with_terms_sends_fixed_prefix_then_batch_terms() -> None:
     transport.clear_protocol_cache()
 
 
+#: 每次成批翻译请求的最后都有这一句（engines.base_engine.translation_system）。
+FRENCH_LINE = "译文语言：法文。这一批的每一条译文都必须写成法文，不要写成英文或别的语言。"
+
+
 def test_term_engine_puts_term_block_after_task_instruction() -> None:
     captured: list[str] = []
 
@@ -267,7 +271,7 @@ def test_term_engine_puts_term_block_after_task_instruction() -> None:
     engine.translate_batch(["甲级防火门"], "fr", "内置规则")
     stable, volatile = split_system(captured[0])
     assert stable.startswith("内置规则\n\n")
-    assert volatile == "本批文字中出现的记忆库词条：甲级防火门"
+    assert volatile == f"本批文字中出现的记忆库词条：甲级防火门\n\n{FRENCH_LINE}"
 
 
 def test_claude_engine_marks_fixed_part_and_falls_back_when_rejected() -> None:
@@ -301,7 +305,7 @@ def test_claude_engine_marks_fixed_part_and_falls_back_when_rejected() -> None:
             blocks = bodies[0]["system"]
             assert blocks[0]["cache_control"] == {"type": "ephemeral"}
             assert blocks[0]["text"].startswith("规则\n\n")
-            assert blocks[1] == {"type": "text", "text": "本批词条"}
+            assert blocks[1] == {"type": "text", "text": f"本批词条\n\n{FRENCH_LINE}"}
             assert meter.totals() == UsageTotals(1, 950, 900, 1)
         else:
             assert len(bodies) == 2

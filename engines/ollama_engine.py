@@ -11,7 +11,7 @@ from loguru import logger
 
 from config import OLLAMA_BASE_URL, OLLAMA_TIMEOUT, RETRY_MAX_ATTEMPTS
 from core import system_proxy
-from core.prompt_cache import compose_system, plain_system
+from core.prompt_cache import plain_system
 from core.thinking_capabilities import (
     is_thinking_unsupported,
     mark_thinking_unsupported,
@@ -25,6 +25,7 @@ from engines.base_engine import (
     get_target_lang_name,
     is_retryable_engine_error,
     parse_response,
+    translation_system,
 )
 
 
@@ -85,7 +86,7 @@ class OllamaEngine(TranslationEngine):
             source_lang_name=source_lang_name,
             target_lang_name=target_lang_name,
         )
-        full_system = compose_system(system_prompt, instruction)
+        full_system = translation_system(system_prompt, instruction, target_lang)
 
         # 将 texts 拆成最多 concurrency 份并发请求（向上取整确保 chunk 数不超过并发上限）
         chunk_size = max(1, math.ceil(len(texts) / self._concurrency))
