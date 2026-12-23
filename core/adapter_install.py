@@ -39,6 +39,7 @@ from typing import Any
 from loguru import logger
 
 from core.app_paths import get_app_data_dir
+from core.busy_files import read_file, replace_file
 from core.format_adapter import (
     ADAPTER_MODULE_FILE,
     BUNDLED_ADAPTERS_DIR,
@@ -125,6 +126,19 @@ class AdapterInstallError(RuntimeError):
 
 class AdapterInstallCancelled(AdapterInstallError):
     pass
+
+
+class RegistryBusyError(AdapterInstallError):
+    """登记文件在，但现在读不了。绝不当成「一个都没装」：接着一写，别的扩展就都没了。"""
+
+    def __init__(self) -> None:
+        # 占用和没有读取权限分不出来，后者等多久都没用，所以写明文件在哪、怎么处理。
+        # 启动时没加载的扩展要重启才会加载。
+        super().__init__(
+            f"扩展的登记文件暂时读不了：{_registry_path()}。已装的扩展都还在。"
+            "请关掉正在占用它的程序，或恢复它的读取权限，然后重启本软件；"
+            "仍不行就把这个文件移走，再重新安装扩展。"
+        )
 
 
 # ── 读包 ──────────────────────────────────────────────────────────────────────
@@ -528,7 +542,7 @@ def _write_registry(records: dict[str, dict[str, Any]]) -> None:
     data = {"schema": REGISTRY_SCHEMA, "adapters": {key: records[key] for key in sorted(records)}}
     try:
         temporary.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
-        os.replace(temporary, path)
+        replace_file(temporary, path)
     finally:
         temporary.unlink(missing_ok=True)
 
@@ -572,18 +586,19 @@ def read_registry() -> dict[str, dict[str, Any]]:
     """已登记的扩展（id → 登记项）。
 
     登记文件损坏时不报错停住：先把它改名留作备份，再按磁盘上的目录重建一份可用的。
+    文件在但读不了（Windows 上正被占用）时抛 ``RegistryBusyError``，文件原样不动。
     """
     path = _registry_path()
     with _LOCK:
         try:
-            text = path.read_text(encoding="utf-8")
+            content = read_file(path)
         except FileNotFoundError:
             return {}
         except OSError as exc:
             logger.warning(f"[扩展] 无法读取 {path}：{exc}")
-            return {}
+            raise RegistryBusyError() from exc
         try:
-            data = json.loads(text)
+            data = json.loads(content.decode("utf-8"))
             if not isinstance(data, dict) or not isinstance(data.get("adapters"), dict):
                 raise ValueError("unexpected structure")
             records = {
@@ -653,32 +668,34 @@ class InstalledAdapter:
 
 def installed_adapters() -> list[InstalledAdapter]:
     """按 id 排序的已装扩展，每一项都核对过目录和清单；坏的也列出来（带原因），由调用方决定怎么显示。"""
+    return [installed_adapter(adapter_id, record) for adapter_id, record in sorted(read_registry().items())]
+
+
+def installed_adapter(adapter_id: str, record: dict[str, Any]) -> InstalledAdapter:
+    """按手里的登记项核对目录和清单，不读登记文件。"""
     root = install_root()
-    result: list[InstalledAdapter] = []
-    for adapter_id, record in sorted(read_registry().items()):
-        record = {**record, "id": adapter_id}
-        relative = _relative_parts(str(record.get("dir") or ""))
-        directory = root.joinpath(*relative) if relative else root / adapter_id
-        item = InstalledAdapter(record=record, directory=directory)
-        if not relative or relative[0] != adapter_id:
-            item.problem = "登记信息不完整"
-        elif not (directory / MANIFEST_FILE).is_file() or not (directory / ADAPTER_MODULE_FILE).is_file():
-            item.problem = "扩展文件已丢失，请重新安装"
+    record = {**record, "id": adapter_id}
+    relative = _relative_parts(str(record.get("dir") or ""))
+    directory = root.joinpath(*relative) if relative else root / adapter_id
+    item = InstalledAdapter(record=record, directory=directory)
+    if not relative or relative[0] != adapter_id:
+        item.problem = "登记信息不完整"
+    elif not (directory / MANIFEST_FILE).is_file() or not (directory / ADAPTER_MODULE_FILE).is_file():
+        item.problem = "扩展文件已丢失，请重新安装"
+    else:
+        try:
+            manifest = parse_manifest(
+                json.loads((directory / MANIFEST_FILE).read_text(encoding="utf-8-sig")),
+                source=f"{adapter_id}/{MANIFEST_FILE}",
+            )
+        except (OSError, ValueError) as exc:
+            item.problem = str(exc) if isinstance(exc, AdapterManifestError) else f"清单无法读取：{exc}"
         else:
-            try:
-                manifest = parse_manifest(
-                    json.loads((directory / MANIFEST_FILE).read_text(encoding="utf-8-sig")),
-                    source=f"{adapter_id}/{MANIFEST_FILE}",
-                )
-            except (OSError, ValueError) as exc:
-                item.problem = str(exc) if isinstance(exc, AdapterManifestError) else f"清单无法读取：{exc}"
+            if manifest.id != adapter_id:
+                item.problem = "登记信息与清单不一致，请重新安装"
             else:
-                if manifest.id != adapter_id:
-                    item.problem = "登记信息与清单不一致，请重新安装"
-                else:
-                    item.manifest = manifest
-        result.append(item)
-    return result
+                item.manifest = manifest
+    return item
 
 
 # ── 预览、安装、卸载 ──────────────────────────────────────────────────────────
@@ -803,6 +820,7 @@ def install(
         if cancel is not None and cancel.is_set():
             raise AdapterInstallCancelled("安装已取消。")
         with _LOCK:
+            records = read_registry()  # 先读好再动手：读不了就什么都不换
             id_dir = install_root() / manifest.id
             staging = id_dir / f".staging-{uuid.uuid4().hex[:8]}"
             try:
@@ -821,7 +839,6 @@ def install(
                 raise AdapterInstallError("无法写入应用数据目录，请检查磁盘空间和权限") from exc
             finally:
                 shutil.rmtree(staging, ignore_errors=True)
-            records = read_registry()
             records[manifest.id] = _record(
                 manifest,
                 directory=final_dir,
@@ -852,7 +869,10 @@ def uninstall(adapter_id: str) -> dict[str, Any] | None:
         if record is None and not id_dir.is_dir():
             return None
         if record is not None:
-            _write_registry(records)
+            try:
+                _write_registry(records)
+            except OSError as exc:
+                raise AdapterInstallError("无法写入应用数据目录，请检查磁盘空间和权限") from exc
         if _relative_parts(adapter_id) == (adapter_id,):
             _discard(id_dir)
     logger.info(f"[扩展] 已卸载 {adapter_id}")
@@ -870,11 +890,13 @@ __all__ = [
     "AdapterInstallError",
     "InstalledAdapter",
     "PackageReport",
+    "RegistryBusyError",
     "bundled_ids",
     "file_sha256",
     "inspect_package",
     "install",
     "install_root",
+    "installed_adapter",
     "installed_adapters",
     "preview",
     "read_registry",

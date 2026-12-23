@@ -35,5 +35,9 @@
   "- 未译出：{0} 处": {"en": "- Not translated: {0}", "fr": "- Non traduit : {0}"},
   "- 未采用记忆库设定译法：{0} 处": {"en": "- Translation set in translation memory not used: {0}", "fr": "- Traduction définie dans la mémoire de traduction non utilisée : {0}"},
   "- 缩到最小字号比例仍与相邻文字重叠或超出图框：{0} 处": {"en": "- Still overlapping nearby text or past the frame at the minimum text scale: {0}", "fr": "- Chevauche encore le texte voisin ou dépasse du cadre à l'échelle minimale du texte : {0}"},
-  "译文与原文相同": {"en": "Translation identical to the source", "fr": "Traduction identique au texte source"}
+  "译文与原文相同": {"en": "Translation identical to the source", "fr": "Traduction identique au texte source"},
+  "图纸已更新，但修改记录没能更新。请稍后再更新一次。": {
+    "en": "The drawings are updated, but the record of your edits is not. Update again later.",
+    "fr": "Les plans sont à jour, mais pas le relevé de vos modifications. Relancez la mise à jour plus tard."
+  }
 }
