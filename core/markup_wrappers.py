@@ -17,6 +17,8 @@ Word 2003/2007 会自动给日期、尺寸、地名套上智能标记，一处�
 本身有用（表单还要接着填），所以记下拆了哪些，存盘前（:func:`save_document`）里面的字没动过的原样
 套回去：双语版式的原文段、没翻的段落控件都在。只输出译文时整段换成了译文，那一段的控件跟着去掉。
 还显示着「单击此处输入文字」的控件不拆，里面只有提示。
+
+用域写的超链接也在这一步换成 ``w:hyperlink``，见 core/markup_links.py。
 """
 from __future__ import annotations
 
@@ -27,6 +29,8 @@ from typing import Any
 
 from loguru import logger
 from lxml import etree  # pyright: ignore[reportAttributeAccessIssue] lxml 没带类型存根
+
+from core.markup_links import LINK_TYPE, convert_link_fields, forget_marks, may_hide_missing_text
 
 _W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
 _DIRECTIONS = (f"{_W}dir", f"{_W}bdo")
@@ -156,6 +160,15 @@ def unwrap_root(root) -> bool:
     return bool(nodes)
 
 
+def open_root(root, part) -> None:
+    """打开一个部件：拆外壳、换掉用域写的超链接、拆行内控件（记在 part.opened_controls 上）。"""
+    unwrap_root(root)
+    convert_link_fields(root, lambda address: part.relate_to(address, LINK_TYPE, is_external=True))
+    opened = open_inline_controls(root)
+    if opened:
+        part.opened_controls = opened
+
+
 def drop_direction_marks(paragraph) -> None:
     """这一段（w:p）的文字换成译文了：原文的书写方向不再适用，去掉记号。文本框里的段落不算。"""
     for mark in [node for node in paragraph.iter(_MARK) if _is_mark(node)]:
@@ -211,7 +224,7 @@ def _note_controls_read(settings) -> None:
 
 def output_may_miss_text(path) -> bool:
     """这份成品是不是旧版本写的、译文可能缺字：会翻译的部件里还有套着字的外壳（拆过再写出的没有），
-    或者有带字的行内控件、又没记过读过控件。"""
+    或者有带字的行内控件、又没记过读过控件，或者还有该换没换的超链接域。"""
     unread_control = controls_read = False
     with zipfile.ZipFile(path) as package:
         for name in package.namelist():
@@ -221,6 +234,8 @@ def output_may_miss_text(path) -> bool:
                 except etree.XMLSyntaxError:
                     continue  # 读不出的部件本来就不翻译
                 if any(not _is_mark(shell) and _loses_text(shell) for shell in root.iter(*_ANNOTATIONS, *_DIRECTIONS)):
+                    return True
+                if any(map(may_hide_missing_text, convert_link_fields(root, lambda _address: "rId0"))):
                     return True
                 if any(item.get(f"{_W}name") == _CONTROLS_READ for item in root.iter(f"{_W}docVar")):
                     controls_read = True
@@ -238,10 +253,7 @@ def _parts(doc):
 def unwrap_wrapper_tags(doc):
     """拆掉已解析部件里的外壳，原样返回 doc；写盘用 save_document。脚注、尾注由 word_embedded_text 自己拆。"""
     for part, root in _parts(doc):
-        unwrap_root(root)
-        opened = open_inline_controls(root)
-        if opened:
-            part.opened_controls = opened
+        open_root(root, part)
     return doc
 
 
@@ -267,8 +279,10 @@ def label_position(paragraph, run, part):
     return run if top is run and run.find(f"{_W}ruby") is not None else None
 
 
-def save_document(doc, path, *, source_edited: bool = False) -> None:
-    """存盘：先把拆开的行内控件套回去，再填方向记号（填了以后控件里的字就和拆开时对不上了）。"""
+def save_document(doc, path, *, source_edited: bool = False, working_copy: bool = False) -> None:
+    """存盘：先把拆开的行内控件套回去，再填方向记号（填了以后控件里的字就和拆开时对不上了）。
+
+    ``working_copy``：存的是翻译前的工作副本，链接是不是由域换来的还要记着。"""
     parts = [part for part in doc.part.package.iter_parts() if hasattr(part, "opened_controls")]
     for part in parts:
         close_inline_controls(part.opened_controls, source_edited=source_edited)
@@ -276,4 +290,6 @@ def save_document(doc, path, *, source_edited: bool = False) -> None:
         _note_controls_read(doc.settings.element)
     for _part, root in _parts(doc):
         fill_direction_marks(root)
+        if not working_copy:
+            forget_marks(root)
     doc.save(str(path))

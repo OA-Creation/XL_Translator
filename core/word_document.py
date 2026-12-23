@@ -65,6 +65,7 @@ from core.markup_wrappers import (
     save_document,
     unwrap_wrapper_tags,
 )
+from core.markup_links import is_from_field
 from core import office_parse_cache, word_charts, word_embedded_text, word_revisions
 from core.word_revisions import (
     EMPTY_REVISION_LAYOUT,
@@ -2574,7 +2575,7 @@ def normalize_docx_automatic_numbering(
         from core.word_numbering import kept_list_paragraph_count
 
         stats = replace(stats, numbering_kept=kept_list_paragraph_count(doc, all_paragraphs, only_ids))
-    save_document(doc, target_path)
+    save_document(doc, target_path, working_copy=True)
     return WordNumberingNormalizationResult(path=target_path, stats=stats)
 
 
@@ -4446,10 +4447,27 @@ def _replace_paragraph_text(
         _set_latin_run_font(run, target_lang=target_lang)
         return
 
+    # 用域写的链接（core/markup_links.py）和域一样要留着：能在译文里找到它的字（网址、邮箱）就原地切开
+    links = [link for link in paragraph._p.iterchildren(qn("w:hyperlink")) if is_from_field(link)]
+    if links and (len(links) > 1 or _chunks_around_fields(paragraph, text) is not None):
+        if _replace_paragraph_text_around_fields(paragraph, text, target_lang=target_lang):
+            return
+
     drop_direction_marks(paragraph._p)
     keep_tags = _layout_tags_to_keep(text)
-    anchor = _paragraph_text_anchor_run(paragraph, runs)
-    _adopt_dominant_run_shape(anchor, runs)
+    if len(links) > 1:
+        # 几个链接紧挨着、没有别的字：译文写在前面，链接都留着
+        new_r = OxmlElement("w:r")
+        links[0].addprevious(new_r)
+        _set_run_text_keeping_layout(Run(new_r, paragraph), text, keep_tags)
+        _set_latin_run_font(Run(new_r, paragraph), target_lang=target_lang)
+        return
+    if links:
+        # 句子里只有一个链接、又找不到它对应译文的哪几个字：整句写进链接，链接照样能点
+        anchor = next(run for run in runs if run._r.getparent() is links[0] and run.text.strip())
+    else:
+        anchor = _paragraph_text_anchor_run(paragraph, runs)
+        _adopt_dominant_run_shape(anchor, runs)
     _set_run_text_keeping_layout(anchor, text, keep_tags)
     _set_latin_run_font(anchor, target_lang=target_lang)
     for run in runs:
@@ -4574,12 +4592,7 @@ def _replace_paragraph_text_around_fields(
     if not any(run_groups):
         return False
 
-    field_texts = [field_text for _runs, field_text in groups[:-1]]
-    chunks = _split_translation_around_fields(replacement, field_texts)
-    if chunks is not None and any(
-        chunk and not runs for chunk, runs in zip(chunks, run_groups)
-    ):
-        chunks = None
+    chunks = _chunks_around_fields(paragraph, replacement)
     if chunks is None:
         chunks = ["" for _ in run_groups]
         first_index = next(index for index, runs in enumerate(run_groups) if runs)
@@ -4612,6 +4625,17 @@ def _replace_paragraph_text_around_fields(
     return True
 
 
+def _chunks_around_fields(paragraph: Paragraph, text: str) -> list[str] | None:
+    """译文按域切成的几块，和每段作者文字一一对应；对不上返回 ``None``。"""
+    groups = _paragraph_author_run_groups(paragraph)
+    if groups is None:
+        return None
+    chunks = _split_translation_around_fields(text, [field_text for _runs, field_text in groups[:-1]])
+    if chunks is not None and any(chunk and not runs for chunk, (runs, _text) in zip(chunks, groups)):
+        return None
+    return chunks
+
+
 def _paragraph_author_run_groups(
     paragraph: Paragraph,
 ) -> list[tuple[list, str]] | None:
@@ -4636,7 +4660,7 @@ def _paragraph_author_run_groups(
     depth = 0
 
     for node in _iter_paragraph_content_nodes(paragraph):
-        if node.tag == qn("w:fldSimple"):
+        if node.tag in (qn("w:fldSimple"), qn("w:hyperlink")):
             # 自闭合域整棵子树都是域结果，作者一个字也没参与。
             text = _element_visible_text(node)
             if field_parts is not None:
@@ -4680,9 +4704,9 @@ def _paragraph_author_run_groups(
 
 
 def _iter_paragraph_content_nodes(paragraph: Paragraph):
-    """段落里承载可见内容的顶层节点：``w:r`` 与 ``w:fldSimple``，含超链接内部的。"""
+    """段落里承载可见内容的顶层节点：``w:r`` 与 ``w:fldSimple``，含超链接内部的；由域换来的超链接算一个整体。"""
     for child in paragraph._p.iterchildren():
-        if child.tag in (qn("w:r"), qn("w:fldSimple")):
+        if child.tag in (qn("w:r"), qn("w:fldSimple")) or (child.tag == qn("w:hyperlink") and is_from_field(child)):
             yield child
         elif child.tag == qn("w:hyperlink"):
             for nested in child.iterchildren():
