@@ -33,6 +33,7 @@ from typing import Any
 
 from loguru import logger
 
+from core import process_artifacts
 from core.batch_errors import PartialBatchError
 
 #: 记下的一次回答：(译文, 带标记版本或 None, 模型报的原文语言, 能不能存记忆库)。
@@ -262,11 +263,9 @@ def open_for_task(
 ) -> tuple[LedgerWriter | None, Replay | None]:
     """Excel、Word 执行器用：这次记到过程目录 ``work_dir``，并读上一次（``resume_output_dir``
     那次没做完的任务）的记录。没有过程目录时两样都是 None，什么都不记不读。"""
-    from core.process_artifacts import latest_resumable
-
     replay: Replay | None = None
     if resume_output_dir:
-        previous = latest_resumable(Path(resume_output_dir), kind)
+        previous = process_artifacts.latest_resumable(Path(resume_output_dir), kind)
         ledger = previous / LEDGER_NAME if previous is not None else None
         if ledger is not None and ledger.is_file():
             replay = load([ledger])
@@ -278,6 +277,17 @@ def open_for_task(
     writer = LedgerWriter(Path(work_dir) / LEDGER_NAME)
     writer.task(surface=surface, target_lang=target_lang, files=[str(Path(getattr(f, "path", f))) for f in files])
     return writer, replay
+
+
+def previous_finals(output_dir: Path | str | None, *, kind: str, target_lang: str) -> list[tuple[str, str]]:
+    """``output_dir`` 上次没做完的任务记下的（原文, 定稿译文），同一句可能有几条。
+
+    译成别的语言的那次不算：输出到源目录时，几种语言的成品在同一个文件夹里。"""
+    previous = process_artifacts.latest_resumable(Path(output_dir), kind) if output_dir else None
+    if previous is None or (read_task(previous / LEDGER_NAME) or {}).get("target") != target_lang:
+        return []
+    groups = load([previous / LEDGER_NAME]).finals.values()
+    return [(source, final[0]) for group in groups for source, final in group.items()]
 
 
 class ReplayEngine:

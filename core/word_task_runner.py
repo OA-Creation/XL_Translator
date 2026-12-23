@@ -49,7 +49,8 @@ from core.output_metadata import (
     metadata_parameters,
     write_translation_metadata,
 )
-from core.coverage_arbitration import RETRANSLATE_IDENTICAL, RETRANSLATE_MODEL
+from core.coverage_arbitration import ARBITRATION_ISSUE, RETRANSLATE_IDENTICAL, RETRANSLATE_MODEL
+from core.coverage_arbitration import settle_rewritten_units  # noqa: F401 - text_runner_shared 从这里取
 from core.coverage_review import arbitrate_coverage_units
 from core.translation_coverage import format_ignored_coverage_report  # noqa: F401
 from core.word_coverage import (
@@ -582,11 +583,14 @@ class WordTaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
         file_identity: str,
         quality_issues: list[dict],
         review_marks: dict[str, str],
+        resumed: bool = False,
     ) -> None:
         """复核「这一段中文的下一段真的是它的译文吗」，判错的打回去重新翻译。
 
         判定与模型接线都在 :mod:`core.coverage_review`，Excel 走同一份；这里只负责
         把结论翻译成 Word 报告里的条目和底色。
+
+        ``resumed``：用的是上次的双语底稿、这次也写双语；只有这时才认上次的定稿、不重复写一样的译文。
         """
         # 归修订那一路的位置（「修订一起翻译」）不复核：判错了常规补译也不会去补它。
         outcome = arbitrate_coverage_units(
@@ -601,6 +605,7 @@ class WordTaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
             log=self._log,
             stop_event=self._stop_event,
             scheduler_label="Word 补译复核",
+            previous_finals=(lambda: self._previous_finals("word", target_lang)) if resumed else None,
         )
         if outcome is None:
             return
@@ -650,6 +655,8 @@ class WordTaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
                     "severity": "needs_review" if judged else "resolved",
                 }
             )
+            if resumed:
+                unit.data[ARBITRATION_ISSUE] = quality_issues[-1]
 
     def _split_header_channel_lines(
         self,
@@ -1322,6 +1329,7 @@ class WordTaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
 
             t_phase3 = datetime.now()
             source_root = self._source_root if self._source_root else self._files[0].path.parent
+            self._settle_rewritten_units(coverage_plans, global_translations, quality_issues)
             reserved_output_paths: set[Path] = set()
             for index, file_item in enumerate(self._files):
                 # 阶段 3 进了门就不再半路丢文件：这一步不发 API、只是把已经算好的
@@ -3023,6 +3031,10 @@ class WordTaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
                     ),
                     quality_issues=quality_issues,
                     review_marks=review_marks,
+                    resumed=(
+                        resumed_path is not None
+                        and not self._settings.word_output.output_translation_only
+                    ),
                 )
                 coverage_plans.append(coverage_plan)
                 _remember_coverage_unit_locations(
