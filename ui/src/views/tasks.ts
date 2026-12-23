@@ -1153,6 +1153,8 @@ interface TaskEntry {
   lastEventId: number;
   streamState: StreamState;
   watcherActive: boolean;
+  /** 从归档取来的旧任务：只有列表行用得到的字段，点开时再取整条（loadFullRecord）。 */
+  partial?: boolean;
 }
 
 const tasks = new Map<string, TaskEntry>();
@@ -1320,6 +1322,95 @@ function upsert(task: TaskStatus): TaskEntry | null {
   return entry;
 }
 
+/** 最近 200 条以外的旧任务，进任务中心时在后台一页一页取，一次会话只取一遍：之后被挤进归档的
+ *  任务本来就在登记册里。取到一半失败就提示一次，过一会儿从断的地方接着取。
+ *  清空任务记录时整个换成新的一份，清空前发出的请求回来时认得出自己过期了。 */
+const newArchiveCursor = () => ({ before: null as number | null, done: false, loading: false, failed: false, told: false, retryAt: 0 });
+let archive = newArchiveCursor();
+/** 归档被别的程序占着时，后端每次要等几秒才报错，不能跟着 4 秒的巡检一直问。 */
+const ARCHIVE_RETRY_MS = 30_000;
+
+/** 任务记录清空后：登记册里已结束的任务一起拿掉。 */
+export function forgetClearedTasks(): void {
+  archive = newArchiveCursor();
+  for (const [id, entry] of tasks) if (!isTaskActive(entry.task)) tasks.delete(id);
+  order = order.filter((id) => tasks.has(id));
+  if (selectedId && !tasks.has(selectedId)) selectedId = null;
+  touch();
+}
+
+async function loadArchivedTasks(): Promise<void> {
+  const cursor = archive;
+  if (cursor.done || cursor.loading || Date.now() < cursor.retryAt) return;
+  cursor.loading = true;
+  try {
+    const client = await getClient();
+    while (mounted && !cursor.done) {
+      const page = await client.listArchivedTasks(cursor.before);
+      if (cursor !== archive) return;
+      if (cursor.failed) touch(); // 搜索空结果里的说明跟着换
+      cursor.failed = false;
+      cursor.told = false;
+      const added: string[] = [];
+      for (const task of page.tasks) {
+        if (tasks.has(task.task_id) || deletedTaskIds.has(task.task_id)) continue;
+        tasks.set(task.task_id, {
+          task, phaseName: "", stepDone: 0, stepTotal: 0, overallPercent: null, lastEventId: 0,
+          streamState: "idle", watcherActive: false, partial: true,
+        });
+        added.push(task.task_id);
+      }
+      order = [...order, ...added];
+      cursor.before = page.next_before;
+      cursor.done = page.next_before === null;
+      for (const id of added) {
+        rowFacts(tasks.get(id)!); // 趁这时算好，第一次搜索就不用现翻几千条
+        touch(id);
+      }
+    }
+  } catch (error) {
+    console.debug("[tasks] older tasks not loaded", error);
+    if (cursor !== archive) return;
+    if (!cursor.told && mounted) {
+      cursor.told = true;
+      showToast({ message: t("较早的任务记录暂时读不了，稍后会自动重试。"), error: true });
+    }
+    if (!cursor.failed) touch();
+    cursor.failed = true;
+    cursor.retryAt = Date.now() + ARCHIVE_RETRY_MS;
+  } finally {
+    cursor.loading = false;
+  }
+}
+
+const loadingFullRecords = new Set<string>();
+/** 这些旧任务的整条记录没取到或还没取到，详情先用列表里有的画。 */
+const failedFullRecords = new Set<string>();
+
+/** 点开旧任务：取到整条记录再画详情，一般几毫秒。慢了或取不到就用列表里有的先画，取不到时说一声。 */
+async function loadFullRecord(taskId: string): Promise<void> {
+  if (loadingFullRecords.has(taskId)) return;
+  loadingFullRecords.add(taskId);
+  const cursor = archive;
+  const slow = window.setTimeout(() => {
+    failedFullRecords.add(taskId);
+    if (selectedId === taskId) renderDetail();
+  }, 300);
+  try {
+    const client = await getClient();
+    const full = await client.getTask(taskId);
+    if (cursor === archive) upsert(full);
+  } catch (error) {
+    failedFullRecords.add(taskId);
+    if (mounted && selectedId === taskId) showToast({ message: t("这条任务的完整记录暂时读不了，请稍后再点一次。"), error: true });
+    console.debug("[tasks] full record not loaded", error);
+  } finally {
+    window.clearTimeout(slow);
+    loadingFullRecords.delete(taskId);
+  }
+  if (selectedId === taskId) renderDetail();
+}
+
 function activeCount(): number {
   let count = 0;
   for (const id of order) {
@@ -1364,13 +1455,13 @@ function entryBucket(entry: TaskEntry): "active" | "review" | "failed" | "other"
  *  有需复核、失败的把「全部完成」换成各自的条数；今天还没有任务时沿用原来的说明。 */
 function topbarSubtitle(): string {
   if (activeCount() > 0) return t("正在翻译，完成后结果会留在这里");
-  const today = new Date().toDateString();
+  const today = new Date().setHours(0, 0, 0, 0) / 1000;
   let total = 0;
   let review = 0;
   let failed = 0;
   for (const id of order) {
     const entry = tasks.get(id);
-    if (!entry?.task.created_at || new Date(entry.task.created_at * 1000).toDateString() !== today) continue;
+    if (!entry?.task.created_at || entry.task.created_at < today) continue;
     total += 1;
     const bucket = entryBucket(entry);
     if (bucket === "review") review += 1;
@@ -1408,6 +1499,21 @@ let touchFrame: number | null = null;
 /** 上一次整表重画时列表里的任务（按显示顺序）和当时的选中项，用来判断能不能只改一行。 */
 let renderedIds: string[] = [];
 let renderedSelectedId: string | null = null;
+/** 列表先画这么多行，滚到底部附近再接着画：几千行一次画完要好几秒。 */
+const ROWS_PER_CHUNK = 200;
+let rowLimit = ROWS_PER_CHUNK;
+
+function growRowsNearEnd(): void {
+  // 滚动的是整个左栏（.tk-list），行容器自己和内容一样高。
+  if (!rowsEl || !listRootEl?.clientHeight || rowLimit >= renderedIds.length) return;
+  if (listRootEl.scrollTop + listRootEl.clientHeight * 3 < listRootEl.scrollHeight) return;
+  // 浮现的延迟按行号算，接着画的行排在几百行之后，会空白好几秒：从这里起不再浮现。
+  staggerStartedAt = 0;
+  rowsEl.classList.remove("stag");
+  const from = rowLimit;
+  rowLimit += ROWS_PER_CHUNK;
+  rowsEl.append(...renderedIds.slice(from, rowLimit).map((id, offset) => renderCard(id, from + offset)));
+}
 
 function incrementalListEnabled(): boolean {
   try {
@@ -1459,7 +1565,7 @@ function flushTouches(): void {
   if (sameRows) {
     for (const id of ids) {
       const index = visible.indexOf(id);
-      if (index >= 0) patchRow(id, index);
+      if (index >= 0 && index < rowLimit) patchRow(id, index);
     }
   } else {
     renderList();
@@ -1610,23 +1716,21 @@ function handleEvent(taskId: string, event: SseEvent): void {
   touch(taskId);
 }
 
-/** 每条任务各自的成像，用来找出一次巡检里到底哪几条变了。 */
-function entrySignatures(): Map<string, string> {
-  return new Map(order.map((id) => [id, JSON.stringify(tasks.get(id))]));
-}
-
-/** 登记册里所有会画到页面上的状态，用来判断一次巡检有没有带来变化。 */
-function registrySignature(): string {
-  return JSON.stringify(order.map((id) => tasks.get(id)));
+/** 这次巡检带回来的任务各自的成像，用来找出到底哪几条变了。别的任务巡检不碰，不用比：
+ *  历史不限条数，每 4 秒把几千条都比一遍会卡。 */
+function entrySignatures(ids: string[]): Map<string, string | undefined> {
+  return new Map(ids.map((id) => [id, JSON.stringify(tasks.get(id))]));
 }
 
 async function refreshRegistry(): Promise<void> {
   try {
     const client = await getClient();
+    const cursor = archive;
     const payload = await client.listTasks();
+    if (cursor !== archive) return; // 途中清空过任务记录，这份是旧成像
     const combined = [...(Array.isArray(payload.active) ? payload.active : []), ...(Array.isArray(payload.recent) ? payload.recent : [])];
-    const before = registrySignature();
-    const beforeEntries = entrySignatures();
+    const ids = combined.map((task) => task.task_id);
+    const beforeEntries = entrySignatures(ids);
     const selectedBefore = selectedId;
     for (const task of combined) {
       // upsert 返回 null 表示这条记录已经被用户删掉（墓碑命中），这次快照只是在途的旧成像，
@@ -1639,18 +1743,16 @@ async function refreshRegistry(): Promise<void> {
     // 左边列表空空如也，右边详情却显示着另一条任务的内容。
     if (!selectedId) selectedId = visibleOrder()[0] ?? null;
     // 快照跟上次一模一样就不重建列表和详情：整块重建会打断悬停、选中的文字和正在播的动画。
-    if (selectedId === selectedBefore && registrySignature() === before) return;
+    const afterEntries = entrySignatures(ids);
+    const changed = ids.filter((id) => afterEntries.get(id) !== beforeEntries.get(id));
+    if (selectedId === selectedBefore && !changed.length) return;
     // 只有某几条任务变了（运行中的那条进度在走）：逐条交给 touch，列表只改这几行；
-    // 增删任务、选中项变了才整表重画（新冒出来的任务会让 flushTouches 自己改走整表）。
-    const afterEntries = entrySignatures();
-    const removed = [...beforeEntries.keys()].some((id) => !afterEntries.has(id));
-    if (selectedId !== selectedBefore || removed || !incrementalListEnabled()) {
+    // 选中项变了才整表重画（新冒出来的任务会让 flushTouches 自己改走整表）。
+    if (selectedId !== selectedBefore || !incrementalListEnabled()) {
       touch();
       return;
     }
-    for (const id of order) {
-      if (afterEntries.get(id) !== beforeEntries.get(id)) touch(id);
-    }
+    for (const id of changed) touch(id);
   } catch {
     // sidecar 尚未就绪或临时不可达；下一次巡检自然会重试，这里不打扰用户。
   }
@@ -1914,7 +2016,26 @@ function normalizeSearch(value: string): string {
 function matchesSearch(entry: TaskEntry): boolean {
   const words = normalizeSearch(searchQuery).split(" ").filter(Boolean);
   if (!words.length) return true;
-  const haystack = normalizeSearch([
+  const { haystack } = rowFacts(entry);
+  return words.every((word) => haystack.includes(word));
+}
+
+type RowFacts = { key: string; bucket: ReturnType<typeof entryBucket>; haystack: string };
+const rowFactsCache = new WeakMap<TaskStatus, RowFacts>();
+
+/** 一行落在哪个筛选里、能被哪些字搜到。算一次要翻完整份结果，已结束的任务记下来：内容变了
+ *  就是新的 task 对象，界面语言、日期（「昨天」）、扩展名称变了键就不同。 */
+function rowFacts(entry: TaskEntry): RowFacts {
+  const key = [localeTag(), new Date().toDateString(), surfaceDescriptors().length, entry.streamState].join("|");
+  const cached = isTaskActive(entry.task) ? undefined : rowFactsCache.get(entry.task);
+  if (cached?.key === key) return cached;
+  const facts = { key, bucket: entryBucket(entry), haystack: searchText(entry) };
+  rowFactsCache.set(entry.task, facts);
+  return facts;
+}
+
+function searchText(entry: TaskEntry): string {
+  return normalizeSearch([
     cardTitle(entry.task),
     tx(text(entry.task.source_label)),
     taskSurfaceLabel(entry.task.surface, entry.task.task_snapshot),
@@ -1924,7 +2045,6 @@ function matchesSearch(entry: TaskEntry): boolean {
     isTaskActive(entry.task) ? taskStateMeta(entry.task, entry.streamState).label : "",
     cardSubtitle(entry),
   ].join(" "));
-  return words.every((word) => haystack.includes(word));
 }
 
 function visibleOrder(): string[] {
@@ -1932,7 +2052,7 @@ function visibleOrder(): string[] {
     .filter((id) => {
       const entry = tasks.get(id);
       if (!entry) return false;
-      if (filter !== "all" && entryBucket(entry) !== filter) return false;
+      if (filter !== "all" && rowFacts(entry).bucket !== filter) return false;
       return matchesSearch(entry);
     })
     .sort((idA, idB) => compareTaskOrder(tasks.get(idA)!.task, tasks.get(idB)!.task));
@@ -2104,8 +2224,15 @@ function renderCard(id: string, index: number): HTMLButtonElement {
   card.dataset.taskId = id;
   card.style.setProperty("--i", String(index));
   card.addEventListener("click", () => {
+    const changed = [selectedId, id];
     selectedId = id;
-    renderList();
+    failedFullRecords.delete(id);
+    // 只改换了选中状态的两行；滚到很后面时整列重画会卡。
+    renderedSelectedId = id;
+    for (const each of changed) {
+      const at = each === null ? -1 : renderedIds.indexOf(each);
+      if (at >= 0 && at < rowLimit) patchRow(each!, at);
+    }
     renderDetail();
   });
 
@@ -2156,19 +2283,20 @@ function renderList(): void {
   // 只改变了的内容；浮现还没播完的行接着播，新冒出来的一行自己浮上来。
   if (listStagger) {
     staggerStartedAt = now;
+    rowLimit = ROWS_PER_CHUNK;
     clearElement(rowsEl);
   }
   listStagger = false;
   // 浮现总时长 = 最后一行的延迟 + 一段 --t-slow（420ms）。
   const elapsed = now - staggerStartedAt;
-  const staggering = staggerStartedAt > 0 && elapsed < ids.length * 28 + 420 && motionAllowed();
+  const staggering = staggerStartedAt > 0 && elapsed < Math.min(ids.length, rowLimit) * 28 + 420 && motionAllowed();
   rowsEl.classList.toggle("stag", staggering);
   if (!staggering) staggerStartedAt = 0;
   if (!ids.length) clearElement(rowsEl);
   if (!ids.length && normalizeSearch(searchQuery)) {
     const empty = createEmptyState({
       title: t("没有符合条件的任务"),
-      description: t("请尝试其他关键词，或清空搜索框。"),
+      description: archive.failed ? t("较早的任务记录暂时读不了，稍后会自动重试。") : t("请尝试其他关键词，或清空搜索框。"),
       icon: "search",
     });
     empty.style.flex = "1";
@@ -2189,7 +2317,8 @@ function renderList(): void {
     return;
   }
   // 行上的点击只认任务 id，旧行节点可以原地沿用（见 patchKeyedChildren）。
-  patchKeyedChildren(rowsEl, ids.map((id, index) => renderCard(id, index)), (node) => node.dataset.taskId);
+  patchKeyedChildren(rowsEl, ids.slice(0, rowLimit).map((id, index) => renderCard(id, index)), (node) => node.dataset.taskId);
+  growRowsNearEnd(); // 已经停在底部时新来的旧任务也要接着画
 }
 
 function buildActionButton(reference: { label: string; path: string; reveal: boolean }): HTMLButtonElement {
@@ -2452,6 +2581,10 @@ function renderDetail(): void {
     return;
   }
   const { task } = entry;
+  if (entry.partial && !failedFullRecords.has(task.task_id)) {
+    void loadFullRecord(task.task_id);
+    return;
+  }
 
   const header = document.createElement("div");
   header.className = "tk-top";
@@ -3083,6 +3216,7 @@ export function mount(container: HTMLElement, params: ViewParams): void {
   filtersEl.append(buildSearchBox());
   rowsEl = document.createElement("div");
   rowsEl.className = "tk-rows";
+  listRootEl.addEventListener("scroll", growRowsNearEnd, { passive: true });
   listRootEl.append(filtersEl, rowsEl);
 
   detailRootEl = document.createElement("div");
@@ -3103,13 +3237,13 @@ export function mount(container: HTMLElement, params: ViewParams): void {
   renderDetail();
 
   // 进入任务中心先立刻拉一次：否则第一份画面用的是上一次巡检的成像，最长能差 12 秒。
-  void refreshRegistry();
+  void refreshRegistry().then(loadArchivedTasks);
   void loadLanguageNames();
   // 记忆库高级模式可能在别的页面切换过，进页时重新读一次。
   resetTermsEntryCache();
   refreshTermsAdvancedMode(getClient, renderDetail);
   // 前台快速轮询：任务中心可见时更快发现新任务/刷新列表；后台巡检（12s）在任何视图下都跑。
-  fastPollTimer = window.setInterval(() => void refreshRegistry(), 4000);
+  fastPollTimer = window.setInterval(() => void refreshRegistry().then(loadArchivedTasks), 4000);
 }
 
 /** 筛选按钮右侧的搜索框。放在 filtersEl 里：renderList() 只重建 rowsEl 里的行，

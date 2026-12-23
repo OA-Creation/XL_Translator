@@ -291,7 +291,7 @@ class ReviewEditService:
         """任务详情标题行用：能不能打开「复核译文」、改了几条。不抛错，打不开时 available=False。"""
         try:
             page = self.page(task_id)
-        except (TaskInputError, TaskConflictError, LookupError) as exc:
+        except (TaskInputError, TaskConflictError, LookupError, store.RecordBusyError) as exc:
             return {"available": False, "reason": str(exc)}
         out: dict[str, Any] = {
             "available": True,
@@ -367,7 +367,11 @@ class ReviewEditService:
         store.save_edits(task_id, edits)
         out: dict[str, Any] = {"pending": sum(len(item) for item in edits.values())}
         if cleaned is not None and cleaned not in ("", KEEP_SOURCE, CONFIRMED) and previous_text and cleaned != previous_text:
-            replay = store.load_replay(task_id) or {}
+            try:
+                replay = store.load_replay(task_id) or {}
+            except store.RecordBusyError as exc:
+                logger.debug(f"[复核译文] 修改已存好，只是提示里认不出原文语言：{exc!r}")
+                replay = {}
             request = replay.get("request") if isinstance(replay, Mapping) else None
             source_lang = str((request or {}).get("source_lang") or "auto") if isinstance(request, Mapping) else "auto"
             hint = term_diff.build_term_hint(
@@ -432,14 +436,14 @@ class ReviewEditService:
             exclude_key=exclude_key,
         )
         replaced = 0
+        pending = sum(len(item) for item in edits.values())
         for match in matches:
             try:
-                self.save(task_id, str(match["file"]), str(match["key"]), str(match["after"]))
+                pending = self.save(task_id, str(match["file"]), str(match["key"]), str(match["after"]))["pending"]
                 replaced += 1
             except (TaskInputError, TaskConflictError) as exc:
                 logger.debug(f"[复核短词替换] 跳过条目 {match['file']}:{match['key']}：{exc}")
-        latest = store.load_edits(task_id)
-        return {"replaced": replaced, "pending": sum(len(item) for item in latest.values())}
+        return {"replaced": replaced, "pending": pending}
 
     def undo_all(self, task_id: str) -> dict[str, Any]:
         with DATA_LOCK:
@@ -493,6 +497,8 @@ class ReviewEditService:
             if isinstance(exc, WrittenThenFailedError):
                 logger.opt(exception=exc).warning(f"[复核译文] 写回中途出错：{exc.__cause__!r}")
             state["message"] = str(exc)
+        except store.RecordBusyError as exc:  # 只在动手之前读记录，输出文件还没碰
+            state["message"] = str(exc)
         except Exception as exc:  # noqa: BLE001 - 写回出错不能让界面一直转圈
             logger.opt(exception=exc).warning(f"[复核译文] 写回失败：{exc!r}")
             state["message"] = "写回时出错，输出文件没有改动。请导出诊断信息反馈。"
@@ -526,6 +532,8 @@ class ReviewEditService:
                 "warnings": outcome.warnings,
             }
         pending = store.load_edits(task_id)
+        # 记账要用的也在动手之前读好：成品换掉以后再读不到，就补不回来了。
+        request = (store.load_replay(task_id) or {}).get("request") or {}
         outcome = rewrite(
             task_id,
             build_runner=self._tasks.build_review_runner,
@@ -538,7 +546,7 @@ class ReviewEditService:
             # 待写回的修改还在，再更新一次会重写同样的内容并补上记录。
             raise written_then_failed(outcome.written, []) from exc
         try:
-            remembered = self._finish_rewrite(task_id, ledger, changed, manual, outcome)
+            remembered = self._finish_rewrite(task_id, ledger, request, changed, manual, outcome)
         except Exception as exc:
             # 待写回已清空，再更新一次补不了，所以不这样建议。
             raise WrittenThenFailedError(
@@ -584,12 +592,16 @@ class ReviewEditService:
         return changed, manual
 
     def _finish_rewrite(
-        self, task_id: str, ledger: Mapping[str, Any], changed: list[dict[str, Any]], manual: int, outcome: RewriteOutcome
+        self,
+        task_id: str,
+        ledger: Mapping[str, Any],
+        request: Mapping[str, Any],
+        changed: list[dict[str, Any]],
+        manual: int,
+        outcome: RewriteOutcome,
     ) -> int:
         """存记忆库和修改历史，更新任务详情；返回存进记忆库的条数。"""
         stamp = time.strftime("%H:%M")
-        replay = store.load_replay(task_id) or {}
-        request = replay.get("request") or {}
         settings = request.get("settings")
         max_len = int(getattr(getattr(settings, "tm", None), "max_len", 0) or 25)
         remembered = review_memory.remember(
