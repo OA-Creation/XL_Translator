@@ -74,6 +74,17 @@ def test_old_record_with_fewer_skips_than_places_is_unclear():
     assert record.settle({"a": item}, [], {}, {}) == ({"a": item}, set())
 
 
+@pytest.mark.parametrize(("extension", "expected"), [(".dxf", ({"a"}, set())), (".dwg", (set(), {"a", "b"}))])
+def test_old_record_trusts_reading_order_only_for_dxf(extension, expected):
+    """旧记录只有读到的次序：DWG 重新转换后，跳过的和翻过的两处编号可能正好对调，不能据此跳过。"""
+    record = RecordedPairs.from_manifest(
+        {"source_extension": extension, "existing_translation_skipped": ["檩条"], "units": [{"unit_id": "b", "source": "檩条"}]}
+    )
+    both = [ExistingTranslation(name, "檩条", "Pannes Z", False) for name in ("a", "b")]
+    kept, unknown = record.settle({}, both, {"a": "檩条", "b": "檩条"}, {})
+    assert (set(kept), unknown) == expected
+
+
 def test_unclear_source_is_marked_for_review(tmp_path, monkeypatch):
     batch, key, output = _run(tmp_path, monkeypatch, "rejected")
     before = output.read_bytes()

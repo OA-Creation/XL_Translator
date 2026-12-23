@@ -19,7 +19,6 @@ from __future__ import annotations
 from collections import Counter
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
-from itertools import islice
 from typing import Any
 
 from core.formats.cad.cad_layout_units import ExistingTranslation
@@ -121,9 +120,10 @@ class RecordedPairs:
                 for item in units
             ) if isinstance(units, list) else None,
             skipped=tuple(map(str, skipped)),
+            # 次序编号只有原图是 DXF 时才靠得住；DWG 重新转换后可能落到另一处同文上，不拿它当依据。
             sent=frozenset(
                 str(unit.get("unit_id") or "").removeprefix("merge:")
-                for unit in manifest.get("units") or [] if isinstance(unit, dict)
+                for unit in manifest.get("units") or [] if isinstance(unit, dict) and manifest.get("source_extension") == ".dxf"
             ),
         )
 
@@ -171,12 +171,11 @@ def unit_places(records: Sequence[Any], units: Sequence[Any]) -> dict[str, str]:
         while start > 0 and records[start].code != 0:
             start -= 1
         handle = ""
-        for record in islice(records, start + 1, None):
-            if record.code in {0, 100}:
-                break
-            if record.code == 5:
-                handle = record.value.strip().upper()
-                break
+        index = start + 1
+        while index < len(records) and records[index].code not in {0, 5, 100}:
+            index += 1
+        if index < len(records) and records[index].code == 5:
+            handle = records[index].value.strip().upper()
         out[unit.unit_id] = f"{handle}#{seen[handle]}" if handle else unit.unit_id
         seen[handle] += 1
     return out

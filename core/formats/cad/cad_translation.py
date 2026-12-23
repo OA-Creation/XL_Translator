@@ -3850,10 +3850,11 @@ class CadTranslationPipeline:
                 flow.select(job)
                 pair_check = job.pair_check_result
                 existing = apply_pair_check_result(existing, unsure_existing, pair_check)
+                places = unit_places(records, units) if existing or self.recorded_pairs is not None else {}
                 if self.recorded_pairs is not None:
                     existing, unknown_ids = self.recorded_pairs.settle(
                         existing, unsure_existing, {unit.unit_id: unit.plain_text for unit in candidates},
-                        unit_places(records, units),
+                        places,
                     )
                 if pair_check is not None:
                     existing_model_check = pair_check.report()
@@ -3861,7 +3862,6 @@ class CadTranslationPipeline:
                     existing_ids = set(existing)
                     existing_skipped = [item.source for item in existing.values()]
                     drawn = {unit.unit_id: unit.plain_text for unit in candidates}
-                    places = unit_places(records, units)
                     existing_units = [
                         # text 是图上原样的字（老编码中文是乱码），source 是还原后的。
                         {"place": places[item.unit_id], "text": drawn[item.unit_id], "source": item.source, "translation": item.partner, "confident": item.confident}
