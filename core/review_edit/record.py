@@ -96,6 +96,9 @@ class Recorder:
         self.task_id = task_id
         self.request = request
         self.calls: dict[str, tuple[str, bytes]] = {}
+        #: 每一步的结果（``replay.recall``）和每个文件认出的语言：写回时先用这些，不靠请求的指纹。
+        self.answers: dict[str, bytes] = {}
+        self.languages: list[dict[str, Any]] | None = None
         self.failed = ""
         self.flow = ""
         self.task_core: dict[str, Any] | None = None
@@ -134,6 +137,16 @@ class Recorder:
                 return
         with self._lock:
             self.calls.setdefault(key, (kind, data))
+
+    def note_answer(self, key: str, value: Any) -> None:
+        try:
+            self.answers[key] = pickle.dumps(value, protocol=pickle.HIGHEST_PROTOCOL)
+        except Exception as exc:  # noqa: BLE001 - 存不下就照旧按请求的指纹找
+            logger.debug(f"[复核译文] 这一步的结果存不下：{exc!r}")
+
+    def note_languages(self, results: list[Any]) -> None:
+        if all(result is not None for result in results):  # 缺一个文件就不记
+            self.languages = [result.to_dict() for result in results]
 
     def fail(self, reason: str) -> None:
         if not self.failed:

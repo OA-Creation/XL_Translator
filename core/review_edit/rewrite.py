@@ -156,8 +156,12 @@ def rewrite(
     *,
     build_runner: Callable[..., Any],
     stop_requested: Callable[[], bool] | None = None,
+    task_result: Mapping[str, Any] | None = None,
 ) -> RewriteOutcome:
-    """按「已写回过的 + 这次的」修改重新写出这个任务的全部文件。"""
+    """按「已写回过的 + 这次的」修改重新写出这个任务的全部文件。
+
+    ``task_result`` 是任务记录里的结果：以前的任务从里面取每个文件当时认出的语言。
+    """
     ledger = store.load_ledger(task_id)
     replay = store.load_replay(task_id)
     if ledger is None or replay is None or not ledger.get("rewritable"):
@@ -165,7 +169,7 @@ def rewrite(
     check_files(ledger)
     edits = store.load_edits(task_id)
     planned = plan_edits(ledger, edits)
-    plan = Plan(replay, planned)
+    plan = Plan(replay, planned, task_result)
     request = dict(replay.get("request") or {})
     written: list[str] = []
     try:

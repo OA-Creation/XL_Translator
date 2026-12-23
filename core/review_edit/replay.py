@@ -11,13 +11,15 @@ from __future__ import annotations
 import pickle
 import re
 import threading
-from collections.abc import Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from typing import Any
 
 from loguru import logger
 
+from core.api_concurrency_control import is_api_concurrency_limit_error
 from core.review_edit import core_state
+from core.review_edit import record as review_record
 from core.review_edit.record import call_key, shell_runner
 from core.review_edit.store import CONFIRMED, KEEP_SOURCE
 
@@ -36,6 +38,40 @@ def activated(plan: Plan | None) -> Iterator[None]:
         yield
     finally:
         _local.plan = previous
+
+
+def recall(step: str, about: list[Any], compute: Callable[[], Any]) -> Any:
+    """核心以外的一步（文件名、页眉、编号写法……）：翻译时记下结果，写回时直接交回。
+
+    按「哪一步、问的是什么」认，不看提示词：升级后提示词改了、设置改了、记忆库变了，都还找得到。
+    以前的任务没有这份记录，照旧走 ``compute``，按请求的指纹找当时的回答。
+    """
+    key = call_key(step, tuple(about), {})
+    plan = current()
+    if plan is not None:
+        data = (plan.replay.get("answers") or {}).get(key)
+        return compute() if data is None else pickle.loads(data)
+    result = compute()
+    recorder = review_record.current()
+    if recorder is not None and recorder.recording:
+        recorder.note_answer(key, result)
+    return result
+
+
+def note_languages(results: list[Any]) -> None:
+    """翻译时记下每个文件认出的语言（和任务的文件一一对应），写回时直接用。"""
+    recorder = review_record.current()
+    if recorder is not None:
+        recorder.note_languages(results)
+
+
+def _languages_in_result(result: Mapping[str, Any]) -> list[Any] | None:
+    """任务结果里每个文件的语言识别结果。以前的任务只有这里记着，记录里只有请求的指纹。"""
+    language = result.get("language")
+    if not isinstance(language, Mapping) or language.get("mode") != "automatic":
+        return None
+    files = language.get("files")
+    return [item.get("preflight") if isinstance(item, Mapping) else None for item in files] if isinstance(files, list) else None
 
 
 class ReplayMiss(RuntimeError):
@@ -105,8 +141,13 @@ class Plan:
     """一次写回：记录 + 用户的修改。``edits`` 按核心的原文键：整个任务去重时是原文，按文件时是
     ``{文件路径: {送去翻译的文字: 改后}}``。"""
 
-    def __init__(self, replay: Mapping[str, Any], edits: Mapping[str, Any]) -> None:
+    def __init__(
+        self, replay: Mapping[str, Any], edits: Mapping[str, Any], task_result: Mapping[str, Any] | None = None
+    ) -> None:
         self.replay = replay
+        #: 以前版本留下的记录：没有每一步的结果，只有请求的指纹。
+        self.legacy = "answers" not in replay
+        self._languages = replay.get("languages") or _languages_in_result(task_result or {})
         self.edits = edits
         self.chat_capable = bool(replay.get("chat_capable"))
         self.engine_name = str(replay.get("engine_name") or "")
@@ -116,9 +157,20 @@ class Plan:
     def engine(self) -> ReplayEngine:
         return ReplayEngine(self)
 
+    def file_languages(self, file_count: int) -> list[Mapping[str, Any]] | None:
+        """每个文件当时认出的语言，和任务的文件一一对应；没记全就是 None（照旧按请求的指纹找）。"""
+        found = self._languages
+        if not isinstance(found, list) or len(found) != file_count:
+            return None
+        if not all(isinstance(item, Mapping) and isinstance(item.get("source_langs"), list) for item in found):
+            return None
+        return found
+
     def answer(self, method: str, args: tuple, kwargs: dict) -> Any:
         key = call_key(method, args, kwargs)
         entry = (self.replay.get("calls") or {}).get(key)
+        if method == "chat" and entry is not None and entry[0] == "error" and is_api_concurrency_limit_error(pickle.loads(entry[1])):
+            entry = None  # 页眉那步限流后会再问，这里只记着第一次的报错：不知道后来答了什么，当作没有
         if entry is None:
             with self._lock:
                 self.misses.append(method)

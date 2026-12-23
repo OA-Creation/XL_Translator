@@ -150,6 +150,7 @@ from core.word_converter import (
 )
 from core.header_footer_channel import (
     HEADER_FOOTER_BATCH_SIZE,
+    HeaderFooterOutcome,
     RESOLUTION_MODEL_APPEND,
     build_header_footer_payload,
     build_header_footer_prompt,
@@ -721,6 +722,8 @@ class WordTaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
         if not lines:
             return
 
+        use_memory = True
+
         def tm_lookup(probes: list[str]) -> dict[str, str]:
             found: dict[str, str] = {}
             for probe in probes:
@@ -729,10 +732,13 @@ class WordTaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
                 if isinstance(value, str) and value.strip() and not is_replace_translation(value):
                     found[probe] = value
             missing = [probe for probe in probes if probe not in found]
-            for pair in tm_language_pairs:
+            for pair in tm_language_pairs if use_memory else ():
                 if not missing:
                     break
-                for probe, value in (tm_manager.lookup_batch(missing, pair) or {}).items():
+                looked_up = review_replay.recall(
+                    "header_memory", [missing, pair], lambda: dict(tm_manager.lookup_batch(missing, pair) or {})
+                )
+                for probe, value in looked_up.items():
                     if value is not None and str(value).strip():
                         found.setdefault(probe, str(value))
                 missing = [probe for probe in missing if probe not in found]
@@ -744,24 +750,42 @@ class WordTaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
             def ask_model(batch: list[str]) -> list[tuple[str, str]]:
                 if self._stop_event.is_set():
                     return []
-                return _run_header_footer_batch(
-                    engine,
-                    batch,
-                    source_lang=source_lang,
-                    target_lang=target_lang,
-                    api_scheduler=api_scheduler,
-                    error_callback=lambda message: self._log("WARNING", message),
-                    should_stop=self._stop_event.is_set,
+                return review_replay.recall(
+                    "header_lines",
+                    [batch, source_lang, target_lang],
+                    lambda: _run_header_footer_batch(
+                        engine,
+                        batch,
+                        source_lang=source_lang,
+                        target_lang=target_lang,
+                        api_scheduler=api_scheduler,
+                        error_callback=lambda message: self._log("WARNING", message),
+                        should_stop=self._stop_event.is_set,
+                    ),
                 )
 
-        outcome = resolve_header_footer_lines(
-            lines,
-            source_lang=source_lang,
-            target_lang=target_lang,
-            tm_lookup=tm_lookup,
-            ask_model=ask_model,
-            batch_size=HEADER_FOOTER_BATCH_SIZE,
-        )
+        def resolve() -> HeaderFooterOutcome:
+            return resolve_header_footer_lines(
+                lines,
+                source_lang=source_lang,
+                target_lang=target_lang,
+                tm_lookup=tm_lookup,
+                ask_model=ask_model,
+                batch_size=HEADER_FOOTER_BATCH_SIZE,
+            )
+
+        plan = review_replay.current()
+        if plan is not None and plan.legacy and ask_model is not None:
+            # 以前的任务没记下当时查到了什么，记忆库后来可能变了：先当没查到，按当时的请求找得到
+            # 回答就用；找不到（当时查到过）再查现在的记忆库。
+            misses, use_memory = len(plan.misses), False
+            outcome = resolve()
+            if len(plan.misses) > misses:
+                del plan.misses[misses:]
+                use_memory = True
+                outcome = resolve()
+        else:
+            outcome = resolve()
         translations = outcome.translations
         global_translations.update(translations)
         self._log(
@@ -3584,7 +3608,11 @@ class WordTaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
         )
         if not templates:
             return {}
-        translated = translate_numbering_templates(engine, templates, target_lang, source_lang or "auto")
+        translated = review_replay.recall(
+            "numbering",
+            [templates, target_lang, source_lang or "auto"],
+            lambda: translate_numbering_templates(engine, templates, target_lang, source_lang or "auto"),
+        )
         missing = [item for item in templates if item not in translated]
         if missing:
             self._log(
@@ -3665,11 +3693,10 @@ class WordTaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
             if word_output.translate_output_filename:
                 original_stem = Path(output_source_name).stem
                 try:
-                    translated_stem = translate_output_stem(
-                        engine,
-                        original_stem,
-                        target_lang,
-                        file_source_lang,
+                    translated_stem = review_replay.recall(
+                        "output_stem",
+                        [original_stem, target_lang, file_source_lang],
+                        lambda: translate_output_stem(engine, original_stem, target_lang, file_source_lang),
                     )
                 except Exception as exc:
                     logger.debug(f"Word 输出文件名翻译失败原始错误：{exc!r}")

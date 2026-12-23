@@ -17,6 +17,7 @@ from pathlib import Path
 from types import ModuleType
 from typing import Any
 from core.call_ledger import with_purpose
+from core.language_preflight import LanguagePreflightResult, stable_sample_order
 
 
 class TextRunnerSharedMixin:
@@ -30,9 +31,13 @@ class TextRunnerSharedMixin:
     def _start_document_profile(self, engine, texts, target_lang):
         """「自动识别场景」：在后台请模型通读全部文字、写文档说明，返回 Future。"""
         m = self._runner_module()
-        texts = list(texts)
+        # 集合的顺序每次启动都不同，一样长的句子取哪几条会跟着变：先排好。
+        texts = sorted(texts)
+        replaying = m.review_replay.current() is not None
 
         def run() -> str:
+            if replaying:
+                return ""  # 「复核译文」写回时核心不翻译，用不到文档说明
             try:
                 return m.request_document_profile(
                     engine.chat,
@@ -84,7 +89,7 @@ class TextRunnerSharedMixin:
             )
 
         file_payloads = {
-            str(file_item.path): texts
+            str(file_item.path): stable_sample_order(texts)
             for file_item, texts in zip(runner._files, file_texts)
         }
         file_language_preflights: dict[str, Any] = {}
@@ -103,6 +108,16 @@ class TextRunnerSharedMixin:
             runner._queue.put(m.StatusMsg(phase_desc=f"状态：正在检测语言 {done}/{detect_total}…"))
             runner._file_progress.emit(detect_paths[index], "waiting", "translate")
 
+        # 「复核译文」写回：用这个任务当时认出的语言，不再识别（core.review_edit.replay）。
+        plan = m.review_replay.current()
+        recorded = plan.file_languages(len(runner._files)) if plan is not None else None
+        if recorded is not None:
+            file_language_preflights.update(
+                (str(file_item.path), LanguagePreflightResult.from_dict(payload))
+                for file_item, payload in zip(runner._files, recorded)
+            )
+            detect_paths = []
+
         for detected_result in m.map_concurrently(
             lambda file_path: m.preflight_files(
                 {file_path: file_payloads[file_path]},
@@ -114,6 +129,7 @@ class TextRunnerSharedMixin:
             on_done=_detected,
         ):
             file_language_preflights.update(detected_result)
+        m.review_replay.note_languages([file_language_preflights.get(str(item.path)) for item in runner._files])
         detected_sources: list[str] = []
         for result in file_language_preflights.values():
             for detected in result.source_langs:

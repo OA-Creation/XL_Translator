@@ -526,7 +526,11 @@ class ReviewEditService:
                 "warnings": outcome.warnings,
             }
         pending = store.load_edits(task_id)
-        outcome = rewrite(task_id, build_runner=self._tasks.build_review_runner)
+        outcome = rewrite(
+            task_id,
+            build_runner=self._tasks.build_review_runner,
+            task_result=self._status(task_id).get("result"),
+        )
         # 从这里起成品已经是新的：后面再出错，不能说「输出文件没有改动」。
         try:
             changed, manual = self._record_rewrite(task_id, ledger, pending, outcome)

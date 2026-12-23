@@ -9,6 +9,7 @@ or sending an entire document.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 from collections.abc import Callable, Iterable, Mapping
@@ -107,6 +108,18 @@ class LanguagePreflightResult:
             payload["tm_lang_pairs"] = list(self.tm_lang_pairs(target_lang))
         return payload
 
+    @classmethod
+    def from_dict(cls, payload: Mapping[str, Any]) -> LanguagePreflightResult:
+        """``to_dict`` 的反向：「复核译文」写回时用任务当时记下的识别结果，不再识别一次。"""
+        return cls(
+            source_langs=tuple(str(code) for code in payload.get("source_langs") or ()),
+            candidates=tuple(str(text) for text in payload.get("candidates") or ()),
+            requested=bool(payload.get("requested")),
+            uncertain=bool(payload.get("uncertain")),
+            error=str(payload.get("error") or ""),
+            retried=bool(payload.get("retried")),
+        )
+
 
 @dataclass(frozen=True)
 class TranslationLanguageResult:
@@ -126,6 +139,15 @@ class TranslationLanguageResult:
             "target_lang": self.target_lang,
             "tm_eligible": self.tm_eligible,
         }
+
+
+def stable_sample_order(texts: Iterable[object]) -> list[str]:
+    """把集合里的文字排成每次启动都一样的顺序，再从中取样。
+
+    集合的顺序每次启动软件都不同，同一份文件每次问的样本也就不同。按摘要排仍是打散的，和以前一样
+    随机取样；不按字面排，否则排在前面的全是「A1」「DN50」这类代号，会把中文文件认成英文。
+    """
+    return sorted(map(str, texts), key=lambda text: hashlib.sha256(text.encode("utf-8", "surrogatepass")).digest())
 
 
 def _normalize_candidate(text: object) -> str:
