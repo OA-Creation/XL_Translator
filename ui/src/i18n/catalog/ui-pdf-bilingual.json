@@ -30,5 +30,29 @@
   "- 双语对照 PDF：{0}": {
     "en": "- Bilingual PDF: {0}",
     "fr": "- PDF bilingue : {0}"
+  },
+  "[{0}] 双语对照版第 {1} 页：表单里填的内容或批注只在左边原文上显示，右边译文上没有，请对照左边查看。": {
+    "en": "[{0}] Bilingual PDF, page(s) {1}: form entries or comments appear only on the source (left), not on the translation (right). Check them on the left.",
+    "fr": "[{0}] PDF bilingue, page(s) {1} : les champs remplis ou les commentaires n'apparaissent que sur le texte source (à gauche), pas sur la traduction (à droite). Vérifiez-les à gauche."
+  },
+  "[{0}] 双语对照版第 {1} 页：有表单内容或批注没能画出来，请查看原文件。": {
+    "en": "[{0}] Bilingual PDF, page(s) {1}: some form entries or comments could not be drawn. Check the original file.",
+    "fr": "[{0}] PDF bilingue, page(s) {1} : certains champs remplis ou commentaires n'ont pas pu être affichés. Consultez le fichier d'origine."
+  },
+  "- 双语对照版第 {0} 页：表单里填的内容或批注只在左边原文上显示，右边译文上没有，请对照左边查看。": {
+    "en": "- Bilingual PDF, page(s) {0}: form entries or comments appear only on the source (left), not on the translation (right). Check them on the left.",
+    "fr": "- PDF bilingue, page(s) {0} : les champs remplis ou les commentaires n'apparaissent que sur le texte source (à gauche), pas sur la traduction (à droite). Vérifiez-les à gauche."
+  },
+  "- 双语对照版第 {0} 页：有表单内容或批注没能画出来，请查看原文件。": {
+    "en": "- Bilingual PDF, page(s) {0}: some form entries or comments could not be drawn. Check the original file.",
+    "fr": "- PDF bilingue, page(s) {0} : certains champs remplis ou commentaires n'ont pas pu être affichés. Consultez le fichier d'origine."
+  },
+  "[{0}] 双语对照版可能缺少表单里填的内容和批注：没装「PDF 处理组件」，或任务是旧版本翻的，这些不会放进来。原文里有的话，请查看原文件，或装好组件后重新翻译。": {
+    "en": "[{0}] Bilingual PDF: form entries and comments may be missing. They are left out when the PDF processing component is not installed or the task was translated by an older version. If the source has any, check the original file, or install the component and translate again.",
+    "fr": "[{0}] PDF bilingue : des champs remplis ou des commentaires peuvent manquer. Ils ne sont pas ajoutés si le composant de traitement PDF n'est pas installé ou si la tâche a été traduite par une ancienne version. Si le fichier d'origine en contient, consultez-le, ou installez le composant puis relancez la traduction."
+  },
+  "- 双语对照版可能缺少表单里填的内容和批注：没装「PDF 处理组件」，或任务是旧版本翻的，这些不会放进来。原文里有的话，请查看原文件，或装好组件后重新翻译。": {
+    "en": "- Bilingual PDF: form entries and comments may be missing. They are left out when the PDF processing component is not installed or the task was translated by an older version. If the source has any, check the original file, or install the component and translate again.",
+    "fr": "- PDF bilingue : des champs remplis ou des commentaires peuvent manquer. Ils ne sont pas ajoutés si le composant de traitement PDF n'est pas installé ou si la tâche a été traduite par une ancienne version. Si le fichier d'origine en contient, consultez-le, ou installez le composant puis relancez la traduction."
   }
 }

@@ -37,6 +37,7 @@ from core.output_metadata import build_translation_metadata
 from core.review_edit import history as review_history
 from core.review_edit import memory as review_memory
 from core.formats.pdf import pdf_reopen
+from core.formats.pdf.pdf_annot_overlay import AnnotationGaps
 from core.formats.pdf.pdf_layers import (
     OLD_LAYERS_WARNING,
     apply_states,
@@ -1137,6 +1138,7 @@ def _refresh_bilingual_outputs(
     replay_files: Mapping[str, Any],
     outputs: DeliveredOutputs | None = None,
     replay: Mapping[str, Any] | None = None,
+    gap_notes: dict[str, list[str]] | None = None,
 ) -> list[str]:
     """写回改了译文 PDF 之后，按任务当时的页配对重拼双语对照版（最佳努力），返回要写进任务日志的话。
 
@@ -1166,12 +1168,17 @@ def _refresh_bilingual_outputs(
                 for pair in pairs_raw
             ]
             metadata = None if replay is None else _output_metadata(replay, item)
+            gaps, gap_notes = AnnotationGaps(), {} if gap_notes is None else gap_notes
+            gap_notes[item.file_key] = []   # 没拼成的，旧提示也作废
             with marked_source(source_path) as (marked, _closed):
                 build_side_by_side_pdf(marked, item.output_path, pairs, bilingual_path,
-                                       replace=restore_then(partial(replace_output, outputs, metadata=metadata)))
+                                       replace=restore_then(partial(replace_output, outputs, metadata=metadata)),
+                                       gaps=gaps, drawn_pages=rfile.get("bilingual_drawn_pages"))
             store.rebuilt(task_id, bilingual_path)
             if owed:
                 notes.append(f"双语对照版已重新生成：{bilingual_path.name}")
+            gap_notes[item.file_key] = gaps.notes()
+            notes.extend(f"{bilingual_path.name}：{note}" for note in gaps.notes())
         except Exception as exc:  # noqa: BLE001 - 双语版是附带产物，失败不回滚已写回的译文。
             logger.warning(f"[复核译文] 双语对照 PDF 未能按新译文重拼：{bilingual_path.name}：{exc!r}")
             if not bilingual_path.is_file():
@@ -1346,6 +1353,7 @@ def _sync_live_runner(
     page_stats_by_file: Mapping[str, Mapping[int, dict[str, Any]]],
     rendered_by_file: Mapping[str, Mapping[int, RenderedPage]],
     output_pages: Mapping[str, int],
+    bilingual_notes: Mapping[str, list[str]],
 ) -> dict[str, Any]:
     """原地同步驻留内存的 ``PdfImageTranslationRunner``，并刷新 manifest / report。"""
     from core.formats.pdf.pdf_models import (
@@ -1372,6 +1380,7 @@ def _sync_live_runner(
             if record is None:
                 continue
             fkey = make_file_key(str(getattr(record, "source_path", "") or getattr(record, "name", "")))
+            record.bilingual_notes = bilingual_notes.get(fkey, getattr(record, "bilingual_notes", []))
             stats_map = page_stats_by_file.get(fkey) or {}
             rendered_map = rendered_by_file.get(fkey) or {}
             if not stats_map and not rendered_map:
@@ -1946,6 +1955,7 @@ def _rewrite_locked(
             (replay_files.get(item.file_key) or {}).get("bilingual_output_path")) if path]
         kept: list[Path] = []
         bilingual_notes: list[str] = []
+        gap_notes: dict[str, list[str]] = {}
         # Also with the task still loaded: its own record is stored in the same place.
         outputs = DeliveredOutputs(store.delivered_path(task_id), on_kept=kept.append)
         if staged_commits:
@@ -1961,7 +1971,7 @@ def _rewrite_locked(
                 if isinstance(exc, OSError):
                     raise RewriteError("输出文件可能在交付后改动过，但没能先留一份。请检查磁盘空间和文件夹权限，输出文件未改动。") from exc
                 raise
-            bilingual_notes = _refresh_bilingual_outputs(task_id, staged_commits, replay_files, outputs, replay)
+            bilingual_notes = _refresh_bilingual_outputs(task_id, staged_commits, replay_files, outputs, replay, gap_notes)
 
         # ── 更新台账、记忆库、历史与 Runner（必须在临时目录清理前，因需同步单页 PDF 副本）──
         final_applied_by_file: dict[str, dict[str, str]] = {}
@@ -2043,6 +2053,7 @@ def _rewrite_locked(
             page_stats_by_file=page_stats_by_file,
             rendered_by_file=rendered_by_file,
             output_pages={key: int(rfile.get("output_page_count") or 0) for key, rfile in replay_files.items()},
+            bilingual_notes=gap_notes,
         )
         result_patch: dict[str, Any] = {}
         if live_runner is not None:
