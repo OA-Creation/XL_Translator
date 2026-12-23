@@ -18,7 +18,6 @@ from __future__ import annotations
 import re
 import zipfile
 
-from docx.oxml import parse_xml
 from loguru import logger
 from lxml import etree  # pyright: ignore[reportAttributeAccessIssue] lxml 没带类型存根
 
@@ -125,7 +124,7 @@ def output_may_miss_text(path) -> bool:
         for name in package.namelist():
             if _TRANSLATED_PART_RE.fullmatch(name):
                 try:
-                    root = parse_xml(package.read(name))
+                    root = etree.fromstring(package.read(name), etree.XMLParser(resolve_entities=False))
                 except etree.XMLSyntaxError:
                     continue  # 读不出的部件本来就不翻译
                 if any(not _is_mark(shell) and _loses_text(shell) for shell in root.iter(*_ANNOTATIONS, *_DIRECTIONS)):
