@@ -567,7 +567,10 @@ class ReviewEditService:
             raise WrittenThenFailedError(
                 f"译文已写回到：{'、'.join(outcome.written)}，修改也已记下，但记忆库或任务详情没能更新。请导出诊断信息反馈。"
             ) from exc
-        return {"ok": True, "message": "", "count": len(changed), "files": outcome.written, "remembered": remembered}
+        return {
+            "ok": True, "message": "", "count": len(changed), "files": outcome.written,
+            "remembered": remembered, "skipped_files": outcome.skipped,
+        }
 
     @staticmethod
     def _record_rewrite(
@@ -639,6 +642,8 @@ class ReviewEditService:
             lines.append(f"· {_clip(item['source'], 40)} → {after}")
         if len(changed) > 50:
             lines.append(f"· 另有 {len(changed) - 50} 条")
+        if outcome.skipped:
+            lines.append(f"翻译时没有生成译文文件，这次跳过：{'、'.join(outcome.skipped)}")
         if remembered:
             lines.append(f"已存进记忆库 {remembered} 条（短的始终采用，长句只在整句相同时复用）")
         confirmed = {

@@ -541,6 +541,8 @@ export type ReviewEditRewriteState = {
   count?: number;
   remembered?: number;
   files?: string[];
+  /** 翻译时没有生成译文、这次跳过的文件名。 */
+  skipped_files?: string[];
   /** CAD：逐张图纸的结果。 */
   results?: CadReviewRewriteResult[];
   /** PDF：写回后改后空间偏紧 / 未能写入的统计与行级警告。 */
