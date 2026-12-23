@@ -5198,13 +5198,19 @@ class CadTranslationPipeline:
         target_code = _base_lang(job.options.target_lang)
         for text in checked:
             frozen = frozen_map.get(text) or FrozenCadText(text, text, ())
-            raw_value, source_code = _language_result(checked_results.get(frozen.masked))
+            answer = checked_results.get(frozen.masked)
+            raw_value, source_code = _language_result(answer)
             if raw_value is None:
                 job.invalid_reasons[text] = "未获得译文"
                 continue
             if source_code == target_code:
                 # 模型确认原文已是目标语言：保留原文，不算翻译，也不用复核。
                 job.kept_texts.add(text)
+                continue
+            # 「我的规则」的复查结果和普通翻译那一路一样处理（_drawing_receive）。
+            rejected = getattr(answer, "rejected", None)
+            if rejected is not None:
+                job.invalid_reasons[text] = rejected or "译文未通过自动检查"
                 continue
             if frozen.has_tokens:
                 restored = restore_cad_controls(frozen, raw_value)
@@ -5214,9 +5220,16 @@ class CadTranslationPipeline:
                 value = restored
             else:
                 value = raw_value
+            # 和 _drawing_receive 不同：复查过的也照查数字，对不上的保留原文、列进未译出。
             valid, _reason = self._check_translation(text, value)
             if valid:
                 translations[text] = value
+                accepted = getattr(answer, "accepted", None)
+                draft = getattr(answer, "draft", None)
+                if accepted is not None:
+                    job.review_accepted[text] = accepted
+                elif draft is not None:
+                    job.review_drafts[text] = draft
             else:
                 job.invalid_reasons[text] = _reason
         stats.kept_target_language = len(job.kept_texts)
