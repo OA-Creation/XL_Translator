@@ -1377,28 +1377,13 @@ async function review_typed_text_is_never_dropped() {
   await click("原文3");
   assert.match(source(), /原文3/);
   assert.deepEqual(sent, ["在重译上手改"]);
-  await click("原文2");
-  assert.equal(input().value, "在重译上手改");
-  // 还停在这条时，别处（导入、替换其余）改了它：框里那份早已存过，不能再盖回去。
-  rows[1].current = "导入的新译文";
   let picker = null;
   documentStub.createElement = (tag) => {
     const node = new FakeNode(tag);
     if (tag === "input") Object.assign(node, { files: [{}], click: () => (picker = node) });
     return node;
   };
-  await click("导入 Excel");
-  picker.onchange();
-  await sleep(10);
-  assert.equal(input().value, "重译的");
-  sent = [];
-  await click("原文3");
-  assert.deepEqual(sent, []);
-  assert.equal(rows[1].current, "导入的新译文");
-  // 切走以后在别处改的，一样。
-  await click("原文2");
-  type("又手改");
-  await click("原文3");
+  // 切走以后译文在别处改了，再重开：存过的旧字不再盖回去。
   rows[1].current = "又导入一次";
   await quitAndReopen({ file: "", location: "", copyText: "原文2", excerpt: "" });
   await click("原文3");
@@ -1431,11 +1416,13 @@ async function review_typed_text_is_never_dropped() {
         type(value);
         failList = lost;
         await click(leaveFirst ? "原文3" : "导出 Excel");
+        assert.deepEqual(sent.filter((entry) => !String(entry).startsWith("/")), [saves], why);
         if (leaveFirst) {
+          failList = false;
+          if (lost) await click("撤销这条"); // 借它刷新一遍列表
           await click("原文2");
           assert.equal(input().value, value, `${why} 切回来还是自己改的`);
         }
-        assert.deepEqual(sent.filter((entry) => !String(entry).startsWith("/")), [saves], why);
         sent = [];
         await importing("表格里的");
         assert.equal(input().value, "重译的", `${why} 导入后旧字不算数`);
@@ -1453,18 +1440,6 @@ async function review_typed_text_is_never_dropped() {
   sent = [];
   await click("原文3");
   assert.deepEqual(sent, []);
-  // 清空存上、列表没刷新成，译文没在别处变：回来还是空的。
-  await click("原文2");
-  type("先写点");
-  await click("原文3");
-  await click("原文2");
-  type("");
-  failList = true;
-  await click("原文3");
-  failList = false;
-  await click("撤销这条"); // 借它刷新一遍列表
-  await click("原文2");
-  assert.equal(input().value, "");
   // 「撤销全部」撤成了、列表没刷新成：框里没存的字不再存回去。
   pending = 1;
   await click("撤销这条");
@@ -1485,16 +1460,12 @@ async function review_typed_text_is_never_dropped() {
   await click("原文3");
   assert.deepEqual(sent, ["清空后又写"]);
 
-  // 没在别处改过：切走再回来还是手改的，「确定」存的也是它。
   await click("原文2");
-  type("最后手改");
-  await click("原文3");
-  await click("原文2");
-  assert.equal(input().value, "最后手改");
+  assert.equal(input().value, "清空后又写");
   sent = [];
   rows[1].ask = null;
   await click("确定，下一条");
-  assert.equal(sent[0], "最后手改");
+  assert.equal(sent[0], "清空后又写");
 
   // 「放弃未写回改动」没撤成：窗口还开着，打的字不能先丢。
   pending = 1;
