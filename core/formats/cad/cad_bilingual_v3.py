@@ -4356,10 +4356,10 @@ def _apply_v3_bilingual_writeback(
     finals: dict[Any, list[str]] = {}
     single_line: set[Any] = set()
 
-    def check_finals(values: Mapping[Any, list[str]], *, multiline: bool = True) -> None:
+    def check_finals(values: Mapping[Any, list[str]]) -> None:
         for owner, texts in values.items():
             if check is not None and owner in expected:
-                check.intact(texts, expected[owner], multiline=multiline and owner not in single_line)
+                check.intact(texts, expected[owner], multiline=owner not in single_line)
         if check is not None:
             check.settle()
 
@@ -4510,11 +4510,14 @@ def _apply_v3_bilingual_writeback(
         active_blocks = kept_blocks
 
     # 排版很慢：先按不折行的样子核对一遍，会丢字的趁早退回去；排完再按真正写进去的核对。
-    # 这时还不知道会写成多行还是单行（表格图块里的 TEXT 照字面显示），只查拼起来少没少字。
+    # 单行文字这时还不知道会写成多行还是单行，留到排完再核对。
     check_finals({
         hid: [_encode_mtext_content(text, encode_text=encode_text, run_font=run_font)]
-        for hid, text in {**{hid: text for hid, (_unit, text) in changed_candidates.items()}, **core_note_texts}.items()
-    }, multiline=False)
+        for hid, text in {
+            **{hid: text for hid, (unit, text) in changed_candidates.items() if unit.entity_type == "MTEXT"},
+            **core_note_texts,
+        }.items()
+    })
 
     if active_blocks:
         notes_mode = normalize_notes_layout_mode(getattr(options, "notes_layout_mode", "auto"))

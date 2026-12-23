@@ -27,7 +27,7 @@ _LINE_CODE_RES = [re.compile(rf"\\{c}([^}}]*?)(?:\\{c.lower()}|(?=\}}))") for c 
 # 参数不对或没写完，一直吞到下一个分号；盘符后面的「\\Files;」是路径，不是字体。
 _SWALLOWS_RE = re.compile(r"\\[HhWwTtQqCcAap]|\\[fF](?![^;]*;)|(?<![A-Za-z])[A-Za-z]:\\[fF]")
 _PATH_RE = re.compile(r"(?:(?<![A-Za-z])[A-Za-z]:|\\\\\w+)\\[PNXLOKlok]")
-_STACK_START_RE = re.compile(r"(\\\\)|\\S")
+_SHOWN_RE = re.compile(r"(\\\\)|\\[SP]")
 _STACK_RE = re.compile(r"\\S([^;]*);")
 _ANY_CODE_RE = re.compile(r"\\[A-Za-z]")
 
@@ -73,8 +73,8 @@ class WriteCheck:
         self, plain_text: Callable[[str], str], content_key: Callable[[str], str], *, blame_all: bool = False,
     ) -> None:
         # 同一句会查几遍（排版前后、同样的字出现多次），算过的记着。
-        # 堆叠里的字照样显示：去掉「\\S」再取，里面的换行、格式代码才和外面的一样算。
-        self._shown = functools.cache(lambda text: content_key(plain_text(_STACK_START_RE.sub(r"\1", text))))
+        # 先去掉「\\S」「\\P」：堆叠里的字照样显示，排版折行可能把换行插在字段中间，都不算少字。
+        self._shown = functools.cache(lambda text: content_key(plain_text(_SHOWN_RE.sub(r"\1 ", text))))
         self._blame_all = blame_all
         self._lost: dict[str, None] = {}
         self.unsure: dict[str, None] = {}
@@ -83,8 +83,10 @@ class WriteCheck:
         """``values``（依次写进各个实体的最终值）里按顺序找得到每一段字；找不到的记下是哪句的错。
 
         ``multiline``：写进的是多行文字，译文里会吞字的格式代码也算丢（见 :func:`_code_trouble`）。
-        单行文字照字面显示，不管。
+        单行文字照字面显示，不会少字；只有读回来整个变空、文字条数会对不上的才退回。
         """
+        if not multiline and all(self._shown(value) for value in values if value.strip()):
+            return True
         shown = "".join(self._shown(value) for value in values)
         position = 0
         missing: list[int] = []
@@ -95,20 +97,26 @@ class WriteCheck:
                 missing.append(number)
             else:
                 position = found + len(wanted)
-        trouble = [_code_trouble(text, source) if source is not None else "" for source, text in parts]
-        if multiline:
-            self.unsure.update((source, None) for (source, _), found in zip(parts, trouble, strict=True) if found == "unsure")
-        swallowing = [n for n, found in enumerate(trouble) if found == "lost" and (multiline or n in missing)]
-        if not missing and not swallowing:
-            return True
+        swallowing: list[str] = []
+        for source, text in parts:
+            if source is None or not (trouble := _code_trouble(text, source)):
+                continue
+            if trouble == "lost":
+                swallowing.append(source)
+            elif multiline:
+                self.unsure[source] = None
         if swallowing:
-            self._lost.update((parts[n][0], None) for n in swallowing)
+            self._lost.update(dict.fromkeys(swallowing))
             return False
-        guilty = [source for number in missing if (source := parts[number][0]) is not None]
-        if not guilty:
-            # 译文都在、丢的是原文：怪它前面最近的那句译文，前面没有就怪后面的。
-            before = [source for source, _text in parts[:missing[0]] if source is not None]
-            guilty = before[-1:] or [source for source, _text in parts if source is not None][:1]
+        if multiline and not missing:
+            return True
+        # 译文都在、丢的是原文：怪它前面最近的那句译文，前面没有就怪后面的。
+        first = missing[0] if missing else 0
+        guilty = (
+            [source for number in missing if (source := parts[number][0]) is not None]
+            or [source for source, _text in parts[:first] if source is not None][-1:]
+            or [source for source, _text in parts if source is not None][:1]
+        )
         self._lost.update(dict.fromkeys(guilty if self._blame_all else guilty[:1]))
         return False
 
