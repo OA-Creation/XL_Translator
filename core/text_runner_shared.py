@@ -28,6 +28,35 @@ class TextRunnerSharedMixin:
     def _runner_module(self) -> ModuleType:
         return sys.modules[self._RUNNER_MODULE]
 
+    def _previous_finals(self, kind: str) -> list[tuple[str, str]]:
+        """上次没做完的任务记下的（原文, 定稿译文）：核对底稿里已有的译文时直接认。"""
+        _, replay = self._runner_module().resume_ledger.open_for_task(
+            None,
+            kind=kind,
+            surface=kind,
+            target_lang="",
+            files=(),
+            resume_output_dir=self._resume_output_dir,  # type: ignore[attr-defined]
+        )
+        if replay is None:
+            return []
+        return [(source, final[0]) for group in replay.finals.values() for source, final in group.items()]
+
+    def _settle_rewritten_units(self, coverage_plans, translations, quality_issues: list[dict]) -> None:
+        """写文件前：重译结果和底稿里已有译文一样的位置不再写一遍，报告里对应的条目一并撤掉。"""
+        obsolete: set[int] = set()
+        total = 0
+        for plan in coverage_plans:
+            if plan is None:
+                continue
+            issues, count = self._runner_module().settle_rewritten_units(plan.source_units, translations)
+            obsolete.update(id(issue) for issue in issues)
+            total += count
+        if obsolete:
+            quality_issues[:] = [issue for issue in quality_issues if id(issue) not in obsolete]
+        if total:
+            self._log("INFO", f"  → {total} 处重新翻译的结果与已有译文完全相同，未重复写入。")  # type: ignore[attr-defined]
+
     def _start_document_profile(self, engine, texts, target_lang):
         """「自动识别场景」：在后台请模型通读全部文字、写文档说明，返回 Future。"""
         m = self._runner_module()

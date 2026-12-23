@@ -16,6 +16,7 @@ from core.mixed_language import (
     MIXED_MARK_UNRESOLVED,
 )
 from core.translation_coverage import (
+    ALREADY_WRITTEN,
     COVERAGE_AMBIGUOUS,
     COVERAGE_COVERED,
     COVERAGE_IGNORED,
@@ -391,7 +392,11 @@ def write_untranslated_docx(
             if revisions.skips_paragraph(paragraph._p):
                 continue
             translation_paragraph = None
-            if output_translation_only and not _paragraph_has_field(paragraph):
+            already_written = bool(unit.data.get(ALREADY_WRITTEN))
+            if already_written:
+                # 续译底稿里紧挨着的下一段就是这条译文，不再插；复核标记照样涂在它上面。
+                translation_paragraph = body_paragraphs[index + 1]
+            elif output_translation_only and not _paragraph_has_field(paragraph):
                 _replace_paragraph_text(paragraph, translation, target_lang=target_lang)
             elif output_translation_only and _replace_paragraph_text_around_fields(
                 paragraph, translation, target_lang=target_lang
@@ -402,7 +407,7 @@ def write_untranslated_docx(
                     paragraph, translation, target_lang=target_lang
                 )
                 _copy_math_to_translation([paragraph], translation_paragraph)
-            paragraph_insertions += 1
+            paragraph_insertions += not already_written
             if review_mark:
                 # 原文段和刚插进去的译文段都涂上：用户在文档里翻到哪一边都看得见。
                 marked = _apply_paragraph_review_mark(
@@ -437,14 +442,18 @@ def write_untranslated_docx(
                 cell, source_lang=source_lang, target_lang=target_lang
             ) not in {source_text, expected}:
                 continue
-            if output_translation_only:
+            already_written = bool(unit.data.get(ALREADY_WRITTEN))
+            if already_written:
+                pass
+            elif output_translation_only:
                 _replace_cell_text(cell, translation, target_lang=target_lang)
             else:
                 sources = _cell_text_paragraphs(cell)
                 translation_paragraph = _append_translation_to_cell(cell, translation, target_lang=target_lang)
                 _copy_math_to_translation(sources, translation_paragraph)
-            loosen_row_height(cell)
-            table_insertions += 1
+            if not already_written:
+                loosen_row_height(cell)
+                table_insertions += 1
             if review_mark:
                 if _apply_cell_review_mark(
                     cell,

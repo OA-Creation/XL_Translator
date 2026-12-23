@@ -45,7 +45,8 @@ from core.api_concurrency_control import ApiCredentialRejectedError, ApiKeyTempo
 from core.nothing_translated import raise_if_nothing_translated
 from core.api_scheduler import API_REQUEST_CATEGORY_NORMAL, WeightedApiScheduler
 from core.api_config_check import check_translation_api_config
-from core.coverage_arbitration import RETRANSLATE_IDENTICAL, RETRANSLATE_MODEL
+from core.coverage_arbitration import ARBITRATION_ISSUE, RETRANSLATE_IDENTICAL, RETRANSLATE_MODEL
+from core.coverage_arbitration import settle_rewritten_units  # noqa: F401 - text_runner_shared 从这里取
 from core.coverage_review import arbitrate_coverage_units
 from core.excel_coverage import (
     build_excel_coverage_plan,
@@ -1167,6 +1168,8 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
             ))
             self._queue.put(StatusMsg(phase_desc=self._generating_status(phase_total)))
 
+            if not excel_output.output_translation_only:
+                self._settle_rewritten_units(coverage_plans, global_translations, quality_issues)
             reserved_output_paths: set[Path] = set()
             for fi, file_item in enumerate(self._files):
                 # 阶段 3 进了门就不再半路丢文件：这一步只把已经算好的译文落盘，
@@ -2420,6 +2423,7 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
                     file_name=file_item.name,
                     quality_issues=quality_issues,
                     review_marks=excel_review_marks,
+                    resumed=resume_used,
                 )
                 coverage_plans.append(coverage_plan)
                 texts = coverage_plan.source_texts
@@ -3646,6 +3650,7 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
         file_name: str,
         quality_issues: list[dict],
         review_marks: dict[str, str],
+        resumed: bool = False,
     ) -> None:
         """复核「这一格里的译文真的是这一格原文的译文吗」，判错的打回去重新翻译。
 
@@ -3664,6 +3669,7 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
             log=self._log,
             stop_event=self._stop_event,
             scheduler_label="Excel 补译复核",
+            previous_finals=(lambda: self._previous_finals("excel")) if resumed else None,
         )
         if outcome is None:
             return
@@ -3681,35 +3687,36 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
             # 没问出结果的那批不上底色：接口抖一下就是整整一批落到 uncertain，
             # 全涂上底色，用户点开发现全是好好的译文——底色一失信，真正判出问题的
             # 那几格就跟着一起被跳过了。这一类只在报告里留一行。
-            quality_issues.append(
-                {
-                    "file": file_name,
-                    "sheet": str(unit.data.get("sheet") or ""),
-                    "cell": str(unit.data.get("coordinate") or ""),
-                    "location": unit.location,
-                    "snippet": _build_excel_source_excerpt(unit.source_text),
-                    "problem": (
-                        "同一单元格中的两行完全相同，疑似未翻译"
+            issue = {
+                "file": file_name,
+                "sheet": str(unit.data.get("sheet") or ""),
+                "cell": str(unit.data.get("coordinate") or ""),
+                "location": unit.location,
+                "snippet": _build_excel_source_excerpt(unit.source_text),
+                "problem": (
+                    "同一单元格中的两行完全相同，疑似未翻译"
+                    if identical
+                    else "同一单元格中的译文与该单元格原文不对应"
+                    if judged
+                    else "无法判定同一单元格中的译文是否与该单元格原文对应"
+                ),
+                "status": (
+                    (
+                        "已按未翻译处理并补充译文；原有内容保持不变，但很可能不是该单元格的译文，"
+                        "请对照源文件人工核对并修改或删除。"
+                    )
+                    if judged
+                    else (
+                        "已按未翻译处理并补上译文，原有内容保持不变。"
                         if identical
-                        else "同一单元格中的译文与该单元格原文不对应"
-                        if judged
-                        else "无法判定同一单元格中的译文是否与该单元格原文对应"
-                    ),
-                    "status": (
-                        (
-                            "已按未翻译处理并补充译文；原有内容保持不变，但很可能不是该单元格的译文，"
-                            "请对照源文件人工核对并修改或删除。"
-                        )
-                        if judged
-                        else (
-                            "已按未翻译处理并补上译文，原有内容保持不变。"
-                            if identical
-                            else "未取得判定结果，已从严按未翻译处理并补上译文，原有内容保持不变。"
-                        )
-                    ),
-                    "severity": "needs_review" if judged else "resolved",
-                }
-            )
+                        else "未取得判定结果，已从严按未翻译处理并补上译文，原有内容保持不变。"
+                    )
+                ),
+                "severity": "needs_review" if judged else "resolved",
+            }
+            quality_issues.append(issue)
+            if resumed:
+                unit.data[ARBITRATION_ISSUE] = issue
 
     def _log_excel_coverage_plan(
         self, file_name: str, plan, *, resume_baseline: bool = False
@@ -3950,6 +3957,7 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
                     file_name=file_item.name,
                     quality_issues=quality_issues if quality_issues is not None else [],
                     review_marks=review_marks if review_marks is not None else {},
+                    resumed=fi < len(resume_baseline_used) and resume_baseline_used[fi],
                 )
             coverage_plans[fi] = coverage_plan
             text_set = set(coverage_plan.source_texts)

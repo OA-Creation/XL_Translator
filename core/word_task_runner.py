@@ -49,7 +49,8 @@ from core.output_metadata import (
     metadata_parameters,
     write_translation_metadata,
 )
-from core.coverage_arbitration import RETRANSLATE_IDENTICAL, RETRANSLATE_MODEL
+from core.coverage_arbitration import ARBITRATION_ISSUE, RETRANSLATE_IDENTICAL, RETRANSLATE_MODEL
+from core.coverage_arbitration import settle_rewritten_units  # noqa: F401 - text_runner_shared 从这里取
 from core.coverage_review import arbitrate_coverage_units
 from core.translation_coverage import format_ignored_coverage_report  # noqa: F401
 from core.word_coverage import (
@@ -582,6 +583,7 @@ class WordTaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
         file_identity: str,
         quality_issues: list[dict],
         review_marks: dict[str, str],
+        resumed: bool = False,
     ) -> None:
         """复核「这一段中文的下一段真的是它的译文吗」，判错的打回去重新翻译。
 
@@ -601,6 +603,7 @@ class WordTaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
             log=self._log,
             stop_event=self._stop_event,
             scheduler_label="Word 补译复核",
+            previous_finals=(lambda: self._previous_finals("word")) if resumed else None,
         )
         if outcome is None:
             return
@@ -618,38 +621,39 @@ class WordTaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
             # 没问出结果的那批不上底色。接口抖一下就是整整一批（25 对）落到 uncertain，
             # 给它们全涂上红底，用户点开发现全是好好的译文——底色一失信，真正判出问题
             # 的那几段就跟着一起被跳过了。这一类只在报告里留一行。
-            quality_issues.append(
-                {
-                    "file": file_identity,
-                    "kind": unit.kind,
-                    "location": unit.location,
-                    # 补译计划（core/word_coverage.py）的单元格编号是全文连着数的。
-                    "cell_numbering": "document",
-                    "location_label": _format_location_label(unit.location),
-                    "section_path": unit.section_path or "正文",
-                    "snippet": _build_source_excerpt(unit.source_text),
-                    "problem": (
-                        "紧邻段落与本段完全相同，疑似未翻译"
+            issue = {
+                "file": file_identity,
+                "kind": unit.kind,
+                "location": unit.location,
+                # 补译计划（core/word_coverage.py）的单元格编号是全文连着数的。
+                "cell_numbering": "document",
+                "location_label": _format_location_label(unit.location),
+                "section_path": unit.section_path or "正文",
+                "snippet": _build_source_excerpt(unit.source_text),
+                "problem": (
+                    "紧邻段落与本段完全相同，疑似未翻译"
+                    if identical
+                    else "紧邻段落不是这一段的译文"
+                    if judged
+                    else "无法判定紧邻段落是否为本段的译文"
+                ),
+                "status": (
+                    (
+                        "已按未翻译处理并补充译文；原有紧邻内容保持不变，但很可能不是本段的译文，"
+                        "请对照源文件人工核对并修改。"
+                    )
+                    if judged
+                    else (
+                        "已按未翻译处理并补上译文，原有内容保持不变。"
                         if identical
-                        else "紧邻段落不是这一段的译文"
-                        if judged
-                        else "无法判定紧邻段落是否为本段的译文"
-                    ),
-                    "status": (
-                        (
-                            "已按未翻译处理并补充译文；原有紧邻内容保持不变，但很可能不是本段的译文，"
-                            "请对照源文件人工核对并修改。"
-                        )
-                        if judged
-                        else (
-                            "已按未翻译处理并补上译文，原有内容保持不变。"
-                            if identical
-                            else "未取得判定结果，已从严按未翻译处理并补上译文，原有内容保持不变。"
-                        )
-                    ),
-                    "severity": "needs_review" if judged else "resolved",
-                }
-            )
+                        else "未取得判定结果，已从严按未翻译处理并补上译文，原有内容保持不变。"
+                    )
+                ),
+                "severity": "needs_review" if judged else "resolved",
+            }
+            quality_issues.append(issue)
+            if resumed:
+                unit.data[ARBITRATION_ISSUE] = issue
 
     def _split_header_channel_lines(
         self,
@@ -1322,6 +1326,8 @@ class WordTaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
 
             t_phase3 = datetime.now()
             source_root = self._source_root if self._source_root else self._files[0].path.parent
+            if not settings.word_output.output_translation_only:
+                self._settle_rewritten_units(coverage_plans, global_translations, quality_issues)
             reserved_output_paths: set[Path] = set()
             for index, file_item in enumerate(self._files):
                 # 阶段 3 进了门就不再半路丢文件：这一步不发 API、只是把已经算好的
@@ -3023,6 +3029,7 @@ class WordTaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
                     ),
                     quality_issues=quality_issues,
                     review_marks=review_marks,
+                    resumed=resumed_path is not None,
                 )
                 coverage_plans.append(coverage_plan)
                 _remember_coverage_unit_locations(

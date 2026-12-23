@@ -17,6 +17,9 @@ COVERAGE_SOURCE_ONLY = "source_only"
 COVERAGE_AMBIGUOUS = "ambiguous"
 COVERAGE_IGNORED = "ignored"
 
+# unit.data 里的键：接着上次翻译时，重译结果和旁边已有的译文一字不差，写入器不再写一遍。
+ALREADY_WRITTEN = "already_written"
+
 _CJK_RE = re.compile(r"[\u4e00-\u9fff]")
 _NON_CJK_LETTER_RUN_RE = re.compile(r"[^\W\d_]+", re.UNICODE)
 # \u8bd1\u6587\u91cc\u5939\u5e26\u7684\u4e2d\u6587\u7247\u6bb5\uff1a\u628a\u7d27\u90bb\u7684\u6570\u5b57\u4e00\u5e76\u6536\u8fdb\u6765\uff0c\u62a5\u544a\u91cc\u624d\u770b\u5f97\u51fa\u662f\u300c2026\u5e748\u67089\u65e5\u300d
