@@ -31,7 +31,7 @@ import {
 } from "./tasks-review-ask";
 import "./tasks-review-edit.css";
 import { NOT_LEAVING, leaveAndRemove } from "../motion";
-import { ReviewDrafts } from "../review-edit/drafts";
+import { draftStillFits, ReviewDrafts } from "../review-edit/drafts";
 import {
   formatPdfScopeNotice,
   formatProtectedTokensHint,
@@ -791,7 +791,9 @@ export function openReviewEditor(options: ReviewEditOptions): ReviewEditHandle {
   function restoreDrafts(targeted: boolean): void {
     for (const item of items) {
       const draft = drafts.get(item.id);
-      if (draft && (draft.base !== shownText(item.row) || !isRowWritable(item.row))) drafts.delete(item.id);
+      if (!draft) continue;
+      const shown = shownText(item.row);
+      if (!isRowWritable(item.row) || draft.value === shown || !draftStillFits(draft, shown)) drafts.delete(item.id);
     }
     const left = targeted ? undefined : items.find((item) => drafts.get(item.id));
     if (!left) return;
@@ -1427,6 +1429,8 @@ export function openReviewEditor(options: ReviewEditOptions): ReviewEditHandle {
     // 重画时正在这个框里打字：画完把光标放回原处，接着能打。
     const typing = editInput && editInput.item === selected && document.activeElement === editInput.box ? editInput.box : null;
     const caret = typing ? ([typing.selectionStart, typing.selectionEnd] as const) : null;
+    // 框里正打着的字一直留着；别的草稿要先看译文变没变。
+    const live = dirtyValue !== null && editInput?.item === selected;
     editInput = null;
     editPane.replaceChildren();
     dirtyValue = null;
@@ -1525,10 +1529,11 @@ export function openReviewEditor(options: ReviewEditOptions): ReviewEditHandle {
     const input = document.createElement("textarea");
     input.className = running || !writable ? "rve-input locked" : "rve-input";
     const draft = writable && !running ? drafts.get(item.id) : null;
-    if (draft) {
+    if (draft && (live || draftStillFits(draft, shownText(row)))) {
       dirtyValue = draft.value;
-      // 开着的时候译文变过（存过一次又接着打、同一句在别处改了）：打的字是对着现在这句的。
       if (draft.base !== shownText(row)) drafts.set(item.id, { base: shownText(row), value: draft.value });
+    } else if (draft) {
+      drafts.delete(item.id);
     }
     input.value = dirtyValue ?? shownText(row);
     editInput = { item: item.id, box: input };
@@ -1537,7 +1542,7 @@ export function openReviewEditor(options: ReviewEditOptions): ReviewEditHandle {
     input.addEventListener("input", () => {
       if (!writable) return;
       dirtyValue = input.value;
-      drafts.set(item.id, { base: drafts.get(item.id)?.base ?? shownText(row), value: input.value });
+      drafts.set(item.id, { ...(drafts.get(item.id) ?? { base: shownText(row) }), value: input.value });
       autosize(input);
       if (liveHintTimer !== null) window.clearTimeout(liveHintTimer);
       liveHintTimer = window.setTimeout(() => {
@@ -1688,17 +1693,25 @@ export function openReviewEditor(options: ReviewEditOptions): ReviewEditHandle {
     if (current()?.id === item.id) dirtyValue = null;
   }
 
+  /** 发出去存之前先记下存的是什么：没等到结果就关了软件，重开时才认得出后来接着打的字。 */
+  function noteSending(item: Item, sending: string | undefined): void {
+    const draft = drafts.get(item.id);
+    if (draft && sending !== undefined) drafts.set(item.id, { ...draft, sending });
+  }
+
   /** 离开这一条前，把输入框里没按「确定」的改动也存上。返回 false：还有字没存上，留在这条。 */
   async function flushDirty(): Promise<boolean> {
     const item = current();
     if (dirtyValue === null || !item) return true;
+    const value = dirtyValue;
+    // 重译结果还没确定时，框里默认是重译的字：手改的存上以后草稿也留着，切回来还是手改的。
+    const ready = item.row.ask?.state === "ready";
     if (!hasDirtyEdit()) {
-      dropDraft(item);
+      if (!ready || value.trim() === shownText(item.row).trim()) dropDraft(item);
       return true;
     }
-    const value = dirtyValue;
-    const saved = await save(item, value.trim() ? { value } : { undo: true }, false, { quietRender: true });
-    return saved && dirtyValue === null;
+    const saved = await save(item, value.trim() ? { value } : { undo: true }, false, { quietRender: true, keepDraft: ready });
+    return saved && (dirtyValue === null || (ready && dirtyValue === value));
   }
 
   /** 「没问题」。「改成」里有还没存的字时，改走「确定，下一条」存下这些字，不记「没问题」。 */
@@ -1706,8 +1719,7 @@ export function openReviewEditor(options: ReviewEditOptions): ReviewEditHandle {
     // 存字的那一下如果是双击，第二下会落在刚存完的这条或下一条上，不能算数。
     if (saving || (savedTyped && clicks > 1)) return;
     // 重译结果回来时框里填的是它，没动过就不算打过字。
-    const typed =
-      hasDirtyEdit() && !(item.row.ask?.state === "ready" && dirtyValue?.trim() === (item.row.ask.translation ?? "").trim());
+    const typed = dirtyValue !== null && isRowWritable(item.row) && dirtyValue.trim() !== shownText(item.row).trim();
     savedTyped = typed;
     if (typed) await confirmAndNext();
     else await save(item, { confirm: true }, true);
@@ -1717,12 +1729,13 @@ export function openReviewEditor(options: ReviewEditOptions): ReviewEditHandle {
     item: Item,
     change: { value?: string; undo?: boolean; keepSource?: boolean; confirm?: boolean },
     advance: boolean,
-    opts: { quietRender?: boolean } = {},
+    opts: { quietRender?: boolean; keepDraft?: boolean } = {},
   ): Promise<boolean> {
     if (busy) return false;
     busy = true;
     saving = true;
     const typed = dirtyValue;
+    noteSending(item, change.undo ? item.row.model : change.keepSource ? item.row.source : change.value);
     const beforeText = item.row.kept ? item.row.source : item.row.current;
     let response: ({ pending: number; term_hint?: BackendTermHint }) | null = null;
     try {
@@ -1741,8 +1754,8 @@ export function openReviewEditor(options: ReviewEditOptions): ReviewEditHandle {
     busy = false;
     mutated = true;
     // 等的时候又接着打了字：那些字还没存，留在这条。
-    if (dirtyValue === typed) dropDraft(item);
-    else advance = false;
+    if (dirtyValue !== typed) advance = false;
+    else if (!opts.keepDraft) dropDraft(item);
     // B-01：保存手改译文后识别单处短词替换，轻浮现 1 行非阻塞提示条。
     if (change.value && !change.undo && !change.keepSource && !change.confirm) {
       const backendHint = response?.term_hint;
@@ -1868,6 +1881,8 @@ export function openReviewEditor(options: ReviewEditOptions): ReviewEditHandle {
         renderAll();
         return;
       }
+      // 发出去以后这条就交给模型了：等回音时不再收字，免得打了又没处放。
+      if (editInput?.item === item.id) editInput.box.disabled = true;
       const client = await options.client();
       await client.askReviewEdit(taskId, item.file.key, item.row.key, request, currentLocale());
       if (again) dropDraft(item);
@@ -1918,6 +1933,7 @@ export function openReviewEditor(options: ReviewEditOptions): ReviewEditHandle {
       .map(([id, state]) => ({ id, scope: state.scope }));
     busy = true;
     saving = true;
+    noteSending(item, value || item.row.model);
     let saved = { memory: 0, rules: 0 };
     try {
       const client = await options.client();
