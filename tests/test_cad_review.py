@@ -406,7 +406,7 @@ def test_review_edit_page_works_for_cad(tmp_path, monkeypatch):
         sources = [row["source"] for row in page["files"][0]["rows"]]
         assert "天花图" in sources
         saved = client.put("/api/tasks/t1/review-edit/edits", json={"file": file_key, "key": "天花图", "value": "Faux plafond"})
-        assert saved.json() == {"pending": 1}, saved.text
+        assert saved.json() == {"pending": 1, "current": "Faux plafond"}, saved.text
         assert client.get("/api/tasks/t1/review-edit/summary").json()["totals"]["pending"] == 1
         assert client.delete("/api/tasks/t1/review-edit/edits").json() == {"pending": 0}
         client.put("/api/tasks/t1/review-edit/edits", json={"file": file_key, "key": "天花图", "value": "Faux plafond"})

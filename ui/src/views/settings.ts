@@ -35,6 +35,7 @@ import {
 } from "../components";
 import { icon, type IconName } from "../icons";
 import { ApiClient, ApiError, apiErrorReason, SETTINGS_UNREADABLE } from "../api-client";
+import { forgetReviewDrafts } from "../review-edit/drafts";
 import { saveJsonFile } from "../save-file";
 import { motionAllowed, riseIn, withColorFade } from "../motion";
 import { applyModelPillFromRoles, setModelPillSettingsRole } from "../model-pill";
@@ -3389,6 +3390,7 @@ function requestMaintenanceClear(category: MaintenanceClearCategory, langPair?: 
             method: "POST", body: JSON.stringify({ category, lang_pair: langPair, confirmation: true }),
           });
           if (category === "task_history") forgetClearedTasks();
+          if (category === "review_data") forgetReviewDrafts();
           if (category === "settings") await refreshSettings();
           await refreshMaintenance();
           // 维护清理可能改变数据健康状态（比如清空 Key 后旧横幅不再成立），
