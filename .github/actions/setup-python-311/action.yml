@@ -1,35 +1,15 @@
-name: Python 3.11 (GitHub runners and maple's Mac)
-description: >
-  GitHub 的机器上照旧用 actions/setup-python。maple 的 Mac（自建运行器，普通账户 macci）上
-  setup-python 装 3.11 要 `sudo installer -pkg`，装不了；改用 uv 把独立版 Python 3.11 装进
-  macci 的家目录，再建一个虚拟环境放到 PATH 上，不需要 sudo。
+name: Python 3.11 (GitHub runners)
+description: 在 GitHub 的机器上装 Python 3.11，并按依赖文件缓存 pip。
 inputs:
   cache-dependency-path:
-    description: pip 缓存的依赖文件（只在 GitHub 的机器上用）
+    description: pip 缓存的依赖文件
     required: false
     default: requirements.txt
 runs:
   using: composite
   steps:
-    - if: runner.environment == 'github-hosted'
-      uses: actions/setup-python@v6.2.0
+    - uses: actions/setup-python@v6.2.0
       with:
         python-version: "3.11"
         cache: pip
         cache-dependency-path: ${{ inputs.cache-dependency-path }}
-    - if: runner.environment != 'github-hosted'
-      name: Python 3.11 via uv (self-hosted, no sudo)
-      shell: bash
-      run: |
-        set -euo pipefail
-        export PATH="$HOME/.local/bin:$PATH"
-        if ! command -v uv >/dev/null 2>&1; then
-          curl -LsSf https://astral.sh/uv/0.8.0/install.sh | env UV_INSTALL_DIR="$HOME/.local/bin" UV_NO_MODIFY_PATH=1 sh
-        fi
-        uv python install 3.11
-        venv="$RUNNER_TEMP/python-3.11"
-        rm -rf "$venv"
-        "$(uv python find 3.11)" -m venv "$venv"
-        "$venv/bin/python" -m pip install --quiet --upgrade pip
-        echo "$venv/bin" >> "$GITHUB_PATH"
-        "$venv/bin/python" --version
