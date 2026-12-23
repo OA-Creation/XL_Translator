@@ -11,6 +11,7 @@ from loguru import logger
 
 from config import APP_DATA_DIR, KEYS_PATH, LOG_PATH, SETTINGS_PATH
 from core import diagnostics, feedback, parse_cache, process_artifacts, tm_manager
+from core.review_edit import cleanup as review_cleanup
 from core.subscription_auth_store import (
     clear_subscription_auth_dir,
     count_subscription_auth_files,
@@ -80,6 +81,11 @@ def data_overview(*, active_task_count: int = 0) -> dict[str, Any]:
         "max_file_bytes": _LOG_FILE_SIZE_LIMIT,
     }
     categories[5]["retention"] = diagnostics.diagnostic_overview()
+    review = review_cleanup.usage()
+    categories.insert(4, {
+        **_category("review_data", "复核数据", [], clearable=True),
+        "count": review.tasks, "size_bytes": review.size_bytes, "kept_versions": review.kept_versions,
+    })
     return {
         "app_data_dir": str(APP_DATA_DIR),
         "categories": categories,
@@ -95,6 +101,7 @@ def data_overview(*, active_task_count: int = 0) -> dict[str, Any]:
             "task_history",
             "logs",
             "diagnostics",
+            "review_data",
             "parse_cache",
             "reset_full",
         ],

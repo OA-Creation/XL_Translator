@@ -1370,7 +1370,29 @@ class TranslationTaskManager:
                     "仍有任务正在进行，请待其结束后再清理。", reason="active_tasks_block_reset_full",
                 )
             self._clear_records()  # 先清历史：清不掉就停在这里，一个标记都还没放
-            return review_cleanup.remove_all()
+            try:
+                return review_cleanup.remove_all()
+            except OSError as exc:  # 历史已经清了，别的照样要重置完
+                logger.warning(f"完整重置：复核目录读不了，复核数据没有清：{exc!r}")
+                return False
+
+    def clear_review_data(self) -> bool:
+        """Maintenance page: the review data of every task. Task records and outputs stay.
+
+        False: something is still in use. The next start deletes the rest.
+        """
+        with review_cleanup.DATA_LOCK, self._reopen_lock:
+            if self._active_review_rewrites():
+                raise TaskConflictError(
+                    "仍有任务正在进行，请待其结束后再清理。", reason="active_tasks_block_review_data",
+                )
+            try:
+                return review_cleanup.remove_all(review_cleanup.CLEAR_MARKER)
+            except OSError as exc:
+                logger.warning(f"复核目录读不了，复核数据没有清：{exc!r}")
+                raise TaskConflictError(
+                    "复核数据没有清空：存放的文件夹暂时读不了。请稍后再试。", reason="review_data_unreadable",
+                ) from exc
 
     def _listed_task_ids(self) -> set[str]:
         with self._lock:
@@ -1416,6 +1438,7 @@ class TranslationTaskManager:
         with review_cleanup.DATA_LOCK:
             for task_id in self._unmark_listed():
                 review_cleanup.remove(task_id)
+            review_cleanup.resume_clear()
             review_cleanup.finish_shared()
 
     def delete_task_record(self, task_id: str) -> dict[str, Any]:

@@ -114,6 +114,8 @@ class ReviewAskService:
         ident = ask_id(file_key, key)
         token = uuid.uuid4().hex
         with self._lock:
+            if page.get("kind") != "cad":
+                self._edit._ledger(task_id)  # noqa: SLF001 - 读译文到这里之间可能刚被清空，不能再写回一份
             asks = store.load_asks(task_id)
             previous = asks.get(ident) or {}
             if previous.get("state") == RUNNING:
