@@ -1383,6 +1383,10 @@
     "en": "  → {0}: {1} {1|segment|segments} initially treated as translated will be filled in after checking.",
     "fr": "  → {0} : {1} {1|segment|segments} d'abord {1|considéré|considérés} comme {1|traduit|traduits} {1|sera complété|seront complétés} après vérification."
   },
+  "  → {0} 处重新翻译的结果与已有译文完全相同，未重复写入。": {
+    "en": "  → {0} {0|segment was|segments were} retranslated to exactly the existing translation and not written again.",
+    "fr": "  → {0} {0|segment retraduit est identique à la traduction existante et n'a pas été réécrit|segments retraduits sont identiques à la traduction existante et n'ont pas été réécrits}."
+  },
   "  → {0}：核对已有译文未能完成，本文件按原判断处理：": {
     "en": "  → {0}: could not finish checking existing translations; this file is handled as originally assessed: ",
     "fr": "  → {0} : la vérification des traductions existantes n'a pas pu aboutir ; ce fichier est traité selon l'évaluation initiale : "

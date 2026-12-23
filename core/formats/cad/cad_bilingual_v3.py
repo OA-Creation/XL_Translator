@@ -107,6 +107,7 @@ from core.formats.cad.cad_spatial_index import (
 from core.formats.cad.cad_text_merge import leader_segments
 from core.formats.cad.cad_record_index import DescendingInserts, TrackedRecords, entity_spans
 from core.formats.cad.cad_segment_directions import SegmentDirections
+from core.formats.cad.cad_write_check import Part, WriteCheck
 from core.internal_switches import CAD_LAYOUT_CORE, is_enabled
 from core.formats.cad.cad_writeback import (
     APP_NAME,
@@ -3813,6 +3814,7 @@ def _apply_layout_core(
     group_tails: Collection[int],
     tick: Callable[[str, int, int], None],
     check_stop: Callable[[], None] | None,
+    finals: dict[Any, list[str]],
     text_index: Callable[[tuple[str, str]], _TextCenterIndex] | None = None,
     target_lang: str = "",
 ) -> None:
@@ -4151,8 +4153,11 @@ def _apply_layout_core(
         for placed in plan.texts:
             text = "\n".join(placed.lines)
             is_copied = placed.key in job.copied_keys
+            encoded = _encode_mtext_content(text, encode_text=encode_text, run_font=None if is_copied else run_font)
+            if not is_copied:
+                finals.setdefault(int(placed.key), []).append(encoded)
             emitted += build_bilingual_mtext_records(
-                _encode_mtext_content(text, encode_text=encode_text, run_font=None if is_copied else run_font),
+                encoded,
                 x=placed.anchor[0], y=placed.anchor[1], height=placed.height, layer=layer,
                 handle=handles.next(), owner_handle=owner_handle,
                 style=styles[placed.key], attachment_point=placed.attachment, ref_width=0.0,
@@ -4185,8 +4190,10 @@ def _apply_layout_core(
             start, end = span
             owner_handle, paperspace = _entity_owner_and_space(records[start + 1:end])
             text = "\n".join(placed.lines)
+            encoded = _encode_mtext_content(text, encode_text=encode_text, run_font=run_font)
+            finals.setdefault(int(placed.key), []).append(encoded)
             emitted = build_bilingual_mtext_records(
-                _encode_mtext_content(text, encode_text=encode_text, run_font=run_font),
+                encoded,
                 x=placed.anchor[0], y=placed.anchor[1], height=placed.height, layer=layer,
                 handle=handles.next(), owner_handle=owner_handle, style=job.styles[placed.key],
                 attachment_point=placed.attachment, ref_width=0.0,
@@ -4235,8 +4242,10 @@ def _apply_layout_core(
         start, end = span
         owner_handle, paperspace = _entity_owner_and_space(records[start + 1:end])
         text = "\n".join(placement.lines)
+        encoded = _encode_mtext_content(text, encode_text=encode_text, run_font=run_font)
+        finals.setdefault(job.hids[0], []).append(encoded)
         emitted = build_bilingual_mtext_records(
-            _encode_mtext_content(text, encode_text=encode_text, run_font=run_font),
+            encoded,
             x=placement.anchor[0],
             y=placement.anchor[1],
             height=placement.height,
@@ -4295,6 +4304,8 @@ def _apply_v3_bilingual_writeback(
     cjk_fonts: Collection[tuple[str, str] | None],
     mtext_columns_fn: Callable[[Sequence[Any]], Any],
     layout_groups: Sequence[Any] = (),
+    check: WriteCheck | None = None,
+    parts_fn: Callable[[Any], list[Part]] | None = None,
 ) -> V3WritebackStats:
     from core.formats.cad.cad_notes_layout import (
         BlockSpaceContext,
@@ -4345,6 +4356,18 @@ def _apply_v3_bilingual_writeback(
 
     candidate_by_head: dict[int, Any] = {}
     changed_candidates: dict[int, tuple[Any, str]] = {}
+    # 核对丢字用：写进图里的各段（按译文归属的实体或说明条款）→ 该有的字、写进去的最终值。
+    expected: dict[Any, list[Part]] = {}
+    finals: dict[Any, list[str]] = {}
+    single_line: set[Any] = set()
+
+    def check_finals(values: Mapping[Any, list[str]]) -> None:
+        for owner, texts in values.items():
+            if check is not None and owner in expected:
+                check.intact(texts, expected[owner], multiline=owner not in single_line)
+        if check is not None:
+            check.settle()
+
     for unit in candidates:
         if not unit.record_indices:
             continue
@@ -4356,6 +4379,8 @@ def _apply_v3_bilingual_writeback(
         has_change = any(run.text in written for run in unit.runs) or (not unit.runs and unit.plain_text in written)
         if has_change:
             changed_candidates[hid] = (unit, translated_plain_fn(unit, written))
+            if parts_fn is not None:
+                expected[hid] = parts_fn(unit)
 
     # 预先采集所有文字实体的精确几何（OBB + 容器），供三层共享。
     layout_core_on = is_enabled(CAD_LAYOUT_CORE)
@@ -4396,17 +4421,19 @@ def _apply_v3_bilingual_writeback(
         for clause in blk.clauses:
             src_key = clause.kv_key if clause.is_kv_dotted and clause.kv_key else clause.source_text
             tr_val = written.get(src_key, "")
+            keys = [src_key]
             if not tr_val and clause.entity_ids:
-                # 兜底：若测试桩或逐行译文仅按原始单行提供，按续行顺序拼接。
-                line_trs: list[str] = []
-                for eid in clause.entity_ids:
-                    hid = note_ctx.entity_no_to_head_id.get(eid)
-                    if hid is not None and hid in changed_candidates:
-                        line_trs.append(changed_candidates[hid][1])
-                if line_trs:
-                    tr_val = " ".join(line_trs)
+                # 兜底：若测试桩或逐行译文仅按原始单行提供，按续行顺序拼接。\x1f 也算空白，编号处理完再换成空格。
+                hids = [hid for eid in clause.entity_ids if (hid := note_ctx.entity_no_to_head_id.get(eid)) in changed_candidates]
+                keys = [changed_candidates[hid][0].plain_text for hid in hids]
+                tr_val = "\x1f".join(changed_candidates[hid][1] for hid in hids)
             if tr_val:
-                clause_map[clause.index] = _number_first(clause.marker, clause.clause_number, tr_val)
+                numbered = _number_first(clause.marker, clause.clause_number, tr_val)
+                clause_map[clause.index] = numbered.replace("\x1f", " ") if len(keys) > 1 else numbered
+                # 逐行拼的按行各记一段：丢了字只怪那一行。
+                expected[blk.block_id, clause.index] = list(
+                    zip(keys, numbered.split("\x1f") if len(keys) > 1 else [numbered], strict=False)
+                )
         title_tr = written.get(blk.title_text, "") if blk.title_text else ""
         if not clause_map and not title_tr:
             continue
@@ -4415,6 +4442,7 @@ def _apply_v3_bilingual_writeback(
         block_clause_tr[blk.block_id] = clause_map
         if title_tr:
             block_title_tr[blk.block_id] = title_tr
+            expected[blk.block_id, None] = [(blk.title_text, title_tr)]
 
         blk_head_ids = {
             note_ctx.entity_no_to_head_id[eid]
@@ -4448,6 +4476,7 @@ def _apply_v3_bilingual_writeback(
         )
 
     core_note_blocks: list[_CoreNoteBlock] = []
+    core_note_texts: dict[int, str] = {}
     if active_blocks and is_enabled(CAD_LAYOUT_CORE):
         # CAD 排版第 4 步：不斜的说明块交给新排版核心，原文一字不动，译文整块放右侧并排或下方。
         kept_blocks = []
@@ -4464,6 +4493,11 @@ def _apply_v3_bilingual_writeback(
             clauses = block_clause_tr.get(blk.block_id, {})
             parts = [block_title_tr[blk.block_id]] if blk.block_id in block_title_tr else []
             parts += [clauses[index] for index in sorted(clauses)]
+            # 整块写成一段多行文字，前一条能吞掉后一条：合在一起核对。
+            expected[hids[0]] = [
+                part for index in (None, *sorted(clauses)) for part in expected.get((blk.block_id, index), ())
+            ]
+            core_note_texts[hids[0]] = "\n".join(parts)
             source_parts = [blk.title_text] if blk.title_text else []
             source_parts += [clause.source_text for clause in blk.clauses]
             bl, br, bb, bt = blk.bbox
@@ -4479,6 +4513,16 @@ def _apply_v3_bilingual_writeback(
                 container=blk.container,
             ))
         active_blocks = kept_blocks
+
+    # 排版很慢：先按不折行的样子核对一遍，会丢字的趁早退回去；排完再按真正写进去的核对。
+    # 单行文字这时还不知道会写成多行还是单行，留到排完再核对。
+    check_finals({
+        hid: [_encode_mtext_content(text, encode_text=encode_text, run_font=run_font)]
+        for hid, text in {
+            **{hid: text for hid, (unit, text) in changed_candidates.items() if unit.entity_type == "MTEXT"},
+            **core_note_texts,
+        }.items()
+    })
 
     if active_blocks:
         notes_mode = normalize_notes_layout_mode(getattr(options, "notes_layout_mode", "auto"))
@@ -4548,6 +4592,8 @@ def _apply_v3_bilingual_writeback(
                         encode_text=encode_text,
                         run_font=None if is_source_item else run_font,
                     )
+                    if item.role in {"title_tr", "clause_tr"}:
+                        finals.setdefault((blk.block_id, item.clause_index), []).append(encoded)
                     item_style = (
                         blk.style
                         if is_source_item
@@ -4608,6 +4654,8 @@ def _apply_v3_bilingual_writeback(
                         encode_text=encode_text,
                         run_font=None if is_source_item else run_font,
                     )
+                    if item.role in {"title_tr", "clause_tr"}:
+                        finals.setdefault((blk.block_id, item.clause_index), []).append(encoded)
                     item_style = (
                         blk.style
                         if is_source_item
@@ -4733,6 +4781,7 @@ def _apply_v3_bilingual_writeback(
             handles=handles,
             can_mark=can_mark,
             encode_text=encode_text,
+            finals=finals,
             run_font=run_font,
             style_name=style_name,
             font=font,
@@ -4814,6 +4863,13 @@ def _apply_v3_bilingual_writeback(
             if slot.entity_action in {"update_text", "update_attrib"}:
                 if slot.role == "combined":
                     combined_enc = encode_text(slot.text, False)
+                    if hid in expected:
+                        own: list[Part] = [(None, unit.plain_text)]
+                        expected[hid] = (
+                            expected[hid] + own if options.display_mode == "translation_first" else own + expected[hid]
+                        )
+                    finals.setdefault(hid, []).append(combined_enc)
+                    single_line.add(hid)
                     slot_style = _pick_v3_text_style(
                         slot.text, geom.style, style_name=style_name, font=font, cjk_fonts=cjk_fonts
                     )
@@ -4840,6 +4896,7 @@ def _apply_v3_bilingual_writeback(
                     start, end = refreshed
             else:
                 encoded = _encode_mtext_content(slot.text, encode_text=encode_text, run_font=run_font)
+                finals.setdefault(hid, []).append(encoded)
                 slot_style = _pick_v3_text_style(
                     slot.text, geom.style, style_name=style_name, font=font, cjk_fonts=cjk_fonts
                 )
@@ -4984,6 +5041,7 @@ def _apply_v3_bilingual_writeback(
                 ensured_layers.add(key)
 
             encoded = _encode_mtext_content(placed.translated_text, encode_text=encode_text, run_font=run_font)
+            finals.setdefault(hid, []).append(encoded)
             mtext_style = _pick_v3_text_style(
                 placed.translated_text, geom.style, style_name=style_name, font=font, cjk_fonts=cjk_fonts
             )
@@ -5035,4 +5093,5 @@ def _apply_v3_bilingual_writeback(
                 records[actual_pos:actual_pos] = emitted
                 stats.handled_head_ids.add(hid)
 
+    check_finals(finals)
     return stats
