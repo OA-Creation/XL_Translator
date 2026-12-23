@@ -7,6 +7,7 @@
 
 from __future__ import annotations
 
+import time
 import unittest
 import zipfile
 from pathlib import Path
@@ -23,8 +24,8 @@ from core.review_edit import store
 from core.word_coverage import build_word_coverage_plan, write_untranslated_docx
 from core.word_document import extract_word_segments, write_bilingual_docx
 from core.word_inline_marks import paragraph_marks
-from core.markup_wrappers import unwrap_wrapper_tags
-from tests.test_review_edit import ReviewEditHarness, _parts
+from core.markup_wrappers import unwrap_root, unwrap_wrapper_tags
+from tests.test_review_edit import CALLS, ReviewEditHarness, _parts
 from tests.test_word_embedded_text import build_document
 from tests.test_word_inline_marks import _add_hyperlink
 
@@ -156,11 +157,11 @@ class WrapperTagTests(unittest.TestCase):
         """书写方向决定显示顺序：拆外壳时换成标准规定的等效字符，原文、双语、仅译文都不丢字也不乱序。"""
 
         def run(text: str) -> str:
-            return f'<w:r><w:t xml:space="preserve">{text}</w:t></w:r>'
+            return f"<w:r><w:t>{text}</w:t></w:r>"
 
         nested = f'<w:bdo w:val="rtl">{run("12")}{run("34")}</w:bdo>'
         shells = f'<w:dir w:val="rtl">{nested}{run("号门")}</w:dir>'
-        chars = run("\u202b\u202e12") + run("34\u202c") + run("号门\u202c")
+        chars = "".join(run(text) for text in ("\u202b", "\u202e", "12", "34", "\u202c", "号门", "\u202c"))
         for name, inner in (("wrapped", shells), ("plain", chars)):
             doc = Document()
             doc.element.body.insert(0, parse_xml(f'<w:p {nsdecls("w")}>{run("安装在")}{inner}{run("旁边。")}</w:p>'))
@@ -183,6 +184,29 @@ class WrapperTagTests(unittest.TestCase):
             self.assertEqual(_parts(outputs[0]), _parts(outputs[1]))
             texts = [paragraph.text for paragraph in Document(str(outputs[0])).paragraphs]
             self.assertEqual([text for text in texts if text], ["Next to the gate."] if only else [source, "Next to the gate."])
+
+    def test_direction_characters_stay_outside_fields_textboxes_and_revisions(self) -> None:
+        """控制字符写在外壳原来的首尾，不写进域的结果、文本框、修订里的字；半截的域不动。"""
+        run = "<w:r><w:t>{}</w:t></w:r>".format
+        mark = '<w:r><w:fldChar w:fldCharType="{}"/></w:r>'.format
+        begin = mark("begin") + "<w:r><w:instrText>PAGE</w:instrText></w:r>" + mark("separate") + run("3")
+        box = f'<w:r><w:pict><w:txbxContent><w:p>{run("框")}</w:p></w:txbxContent></w:pict></w:r>'
+        cases = {
+            "field": begin + mark("end"),
+            "textbox": run("甲") + box,
+            "revision": f'<w:ins w:id="1" w:author="a">{run("甲")}</w:ins>{run("乙")}',
+        }
+        for name, inner in cases.items():
+            with self.subTest(name):
+                shell = f'<w:p {nsdecls("w")}>{{}}</w:p>'.format
+                wrapped = parse_xml(shell(f'<w:dir w:val="rtl">{inner}</w:dir>{run("后文")}'))
+                self.assertTrue(unwrap_root(wrapped))
+                expected = parse_xml(shell(run("\u202b") + inner + run("\u202c") + run("后文")))
+                self.assertEqual(etree.tostring(wrapped), etree.tostring(expected))
+        half = parse_xml(f'<w:p {nsdecls("w")}><w:dir w:val="rtl">{begin}</w:dir>{mark("end")}</w:p>')
+        before = etree.tostring(half)
+        unwrap_root(half)
+        self.assertEqual(etree.tostring(half), before)
 
     def test_document_without_wrappers_is_not_touched(self) -> None:
         doc = Document(str(self.plain))
@@ -217,6 +241,28 @@ class WrapperTagTaskTests(ReviewEditHarness):
             self._clear_memory()
         self.assertEqual(outputs[1], outputs[0])
 
+    def test_continuing_an_older_output_translates_the_whole_sentence_again(self) -> None:
+        """旧版本的成品译文缺字又看不出来：继续上次翻译时不拿它当底稿，整份重新翻。"""
+        path = self.root / "a.docx"
+        _plain_document(path)
+        doc = Document(str(path))
+        _wrap(next(p for p in doc.paragraphs if p.text == DATED).runs[1]._r, "smartTag")
+        doc.save(str(path))
+        with patch("core.markup_wrappers._ANNOTATIONS", ("{none}none",)):
+            first = self._run("word", path)
+        clear_all_parse_caches()
+        self._clear_memory()
+        CALLS.clear()
+        body = {"surface": "word", "source_path": str(path), "target_lang": "fr", "source_lang": "zh"}
+        body |= {"untranslated_only": True, "resume_output_dir": first["result"]["output_dir"]}
+        task_id = self.client.post("/api/tasks", json=body).json()["task_id"]
+        deadline = time.monotonic() + 60
+        while not (status := self.client.get(f"/api/tasks/{task_id}").json()).get("terminal"):
+            self.assertLess(time.monotonic(), deadline)
+            time.sleep(0.05)
+        self.assertTrue(any("本次将完整翻译" in line["message"] for line in status["logs"]), status["logs"])
+        self.assertTrue(any("2008年5月1日" in text for text in CALLS), CALLS)
+
     def test_task_from_an_older_version_is_refused_and_the_output_is_kept(self) -> None:
         """旧版读不到智能标记里的字，记录里是缺字的原文：写回要拒绝，不能把那一段退回原文。"""
         # 第二种：缺了字以后正好和别处的一段相同，光看「旧原文还读不读得到」查不出来。
@@ -236,7 +282,7 @@ class WrapperTagTaskTests(ReviewEditHarness):
         for run in dated.runs[1::2]:
             _wrap(run._r, "smartTag")
         body.save(str(path))
-        with patch("core.markup_wrappers._WRAPPERS", ("{none}none",)):
+        with patch("core.markup_wrappers._ANNOTATIONS", ("{none}none",)):
             task_id = self._run("word", path)["task_id"]
         clear_all_parse_caches()  # 换了版本，以前读文件的结果不再用
         ledger = store.load_ledger(task_id)
@@ -248,6 +294,7 @@ class WrapperTagTaskTests(ReviewEditHarness):
         state = self._rewrite(task_id)
         self.assertFalse(state.get("ok"), state)
         self.assertEqual(output.read_bytes(), before)
+        self.assertIn("原文和翻译时的记录对不上", state["message"])
         self.assertEqual(self._page(task_id)["totals"]["pending"], 1)
 
 

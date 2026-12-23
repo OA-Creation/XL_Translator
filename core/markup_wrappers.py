@@ -10,15 +10,18 @@ Word 2003/2007 会自动给日期、尺寸、地名套上智能标记，一处�
 文档一个节点都不动。
 
 书写方向的外壳会改变里面文字的显示顺序，不能一拆了之。ISO/IEC 29500 规定它等同于在里面的
-文字前后加一对方向控制字符，所以拆之前先把这对字符写进首尾的文字里，显示顺序照旧。
+文字前后加一对方向控制字符，所以拆掉的同时在原来的首尾各放一个只有控制字符的 run：不写进已有的
+文字里，那可能是域的结果、文本框或修订里的字，更新域、拒绝修订后就不成对了。
 """
 from __future__ import annotations
+
+from copy import deepcopy
 
 from lxml import etree  # pyright: ignore[reportAttributeAccessIssue] lxml 没带类型存根
 
 _W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
 _DIRECTIONS = (f"{_W}dir", f"{_W}bdo")
-_WRAPPERS = (f"{_W}smartTag", f"{_W}customXml", *_DIRECTIONS)
+_ANNOTATIONS = (f"{_W}smartTag", f"{_W}customXml")
 #: 外壳自己的属性节点，跟外壳一起去掉
 _WRAPPER_PROPERTIES = (f"{_W}smartTagPr", f"{_W}customXmlPr")
 
@@ -32,25 +35,46 @@ _OPENING = {
 _CLOSING = "\u202c"
 
 
-def _keep_direction(root) -> None:
-    """把书写方向的外壳换成等效的控制字符。先里后外，嵌套时才能一层套一层。"""
-    for shell in reversed(list(root.iter(*_DIRECTIONS))):
-        texts = list(shell.iter(f"{_W}t"))
-        if not texts:
-            continue
+def _control_run(char: str, like):
+    run = etree.Element(f"{_W}r")
+    properties = like.find(f"{_W}rPr") if like is not None else None
+    if properties is not None:
+        run.append(deepcopy(properties))
+    etree.SubElement(run, f"{_W}t").text = char
+    return run
+
+
+def _unwrap_direction(shell) -> None:
+    """把书写方向的外壳换成首尾两个控制字符。"""
+    kinds = [mark.get(f"{_W}fldCharType") for mark in shell.iter(f"{_W}fldChar")]
+    if kinds.count("begin") != kinds.count("end"):
+        return  # 域只有半截在外壳里，首尾会落进域代码：外壳留着，不改
+    if next(shell.iter(f"{_W}t"), None) is not None:
+        runs = shell.findall(f"{_W}r")
         opening = _OPENING.get((shell.tag, shell.get(f"{_W}val"))) or _OPENING[shell.tag, "ltr"]
-        texts[0].text = opening + (texts[0].text or "")
-        texts[-1].text = (texts[-1].text or "") + _CLOSING
+        shell.insert(0, _control_run(opening, runs[0] if runs else None))
+        shell.append(_control_run(_CLOSING, runs[-1] if runs else None))
+    for child in list(shell):
+        shell.addprevious(child)
+    shell.getparent().remove(shell)
 
 
 def unwrap_root(root) -> bool:
     """拆掉 root 里的外壳，返回有没有拆过。"""
-    if next(root.iter(*_WRAPPERS), None) is None:
+    if next(root.iter(*_ANNOTATIONS, *_DIRECTIONS), None) is None:
         return False
-    _keep_direction(root)
     etree.strip_elements(root, *_WRAPPER_PROPERTIES, with_tail=False)
-    etree.strip_tags(root, *_WRAPPERS)
+    etree.strip_tags(root, *_ANNOTATIONS)
+    for shell in list(root.iter(*_DIRECTIONS)):
+        _unwrap_direction(shell)
     return True
+
+
+def has_wrapper_tags(path) -> bool:
+    """正文里有没有外壳。拆过再写出的成品没有；有就是旧版本的成品，里面的译文可能缺字。"""
+    from docx import Document
+
+    return next(Document(str(path)).element.iter(*_ANNOTATIONS, *_DIRECTIONS), None) is not None
 
 
 def unwrap_wrapper_tags(doc):
