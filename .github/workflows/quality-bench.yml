@@ -240,7 +240,7 @@ jobs:
 
   readme:
     # README「翻译效果」。PDF 处理组件和段落重排组件由 run.py 一键安装（有 Linux 版）。
-    # 不装 LibreOffice：以前在 macOS 上跑时也没有 Word，转 Word 这条路两边都不走，结果才好和以前比。
+    # 不装 LibreOffice：以前在 macOS 上跑时也没有 Word，这里保持同样的路线。
     name: README samples
     if: inputs.command == 'readme'
     runs-on: ubuntu-latest
@@ -256,9 +256,9 @@ jobs:
             constraints-release-py311.txt
       - name: Install dependencies
         run: python -m pip install --constraint constraints-release-py311.txt --requirement requirements.txt
-      # 原位替换写回中文要一款中文字体；macOS 自带，Linux 要装（同上面的 PDF 样本）。
+      # 原位替换写回中文要一款中文字体；macOS 自带，Linux 要装。用 Noto：文泉驿缺 ◦、∆，带这些字的整行会留原文。
       - name: Install a Chinese font
-        run: sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends fonts-wqy-zenhei
+        run: sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends fonts-noto-cjk
       - name: Translate the samples
         env:
           RELAY_BASE_URL: ${{ secrets.RELAY_BASE_URL }}

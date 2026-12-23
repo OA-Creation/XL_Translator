@@ -137,7 +137,7 @@ def main() -> int:
             print(json.dumps(item, ensure_ascii=False))
             summary.append(item)
     (OUT / "summary.json").write_text(json.dumps(summary, ensure_ascii=False, indent=2), encoding="utf-8")
-    return 0 if all(item.get("outputs") for item in summary) else 1
+    return 0 if summary and all(item.get("outputs") for item in summary) else 1
 
 
 if __name__ == "__main__":
