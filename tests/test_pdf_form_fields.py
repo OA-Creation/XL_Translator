@@ -79,6 +79,36 @@ def test_the_page_itself_is_read_as_if_it_had_no_form(tmp_path):
             row["display_box"], row["decision"], row["translation"])
 
 
+def test_filled_text_is_not_sent_as_context_either(tmp_path):
+    """短标签会带上旁边的字当上下文；场景说明、模型复查也看整页的字：都不能带出表单里填的内容。"""
+    doc = fitz.open()
+    page = doc.new_page()
+    for top, label, value in ((100, "Client 7", "Dupont"), (118, "Adresse 8", "Rue des Lilas")):
+        page.insert_text((60, top), label, fontsize=11)
+        page.insert_text((60, top + 200), label.split()[0], fontsize=11)
+        page.insert_text((130, top + 200), "Voisin visible", fontsize=11)
+        widget = fitz.Widget()
+        widget.field_name, widget.field_type, widget.field_value = label, fitz.PDF_WIDGET_TYPE_TEXT, value
+        widget.rect, widget.text_fontsize = fitz.Rect(115, top - 12, 300, top + 5), 11
+        page.add_widget(widget)
+    doc.save(tmp_path / "form.pdf")
+    sent, scene = [], []
+
+    def translate(texts, prompt, **_extra):
+        sent.extend([*texts, prompt])
+        return {text: "译文" for text in texts}  # 丢了数字：过不了检查，会去问模型复查
+
+    def profile(texts):
+        scene.extend(texts)
+        return "表单"
+
+    translate_page_inplace(tmp_path / "form.pdf", 0, tmp_path / "work", translate=translate, profile=profile,
+                           source_lang="fr", target_lang="zh", native_only=True)
+    everything = " ".join([*sent, *scene])
+    assert "Client 7" in scene and "Voisin visible" in " ".join(prompt for prompt in sent if "\n" in prompt)
+    assert "Dupont" not in everything and "Lilas" not in everything
+
+
 def test_filled_text_is_not_read_again_from_the_picture(tmp_path):
     """识别画成线条的字时，看到的页面上没有表单框。"""
     seen = []

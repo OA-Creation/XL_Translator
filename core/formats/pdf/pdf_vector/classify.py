@@ -734,7 +734,8 @@ def classify_and_translate(rows: list[dict], *, translate: TranslateFn | None, p
             r["same_label_as"] = c
     from core.translation_core.page_flow import PageCoreFlow
 
-    job = PageJob(rows, to_model, translate, profile, source_lang, target_lang, memory=memory,
+    # 表单里填的内容也不当上下文、场景说明的材料发给模型
+    job = PageJob([r for r in rows if not r.get("form_field")], to_model, translate, profile, source_lang, target_lang, memory=memory,
                   memory_file=memory_file, memory_location=memory_location, log=log,
                   resume_writer=resume_writer, resume_replay=resume_replay,
                   resume_file=str(memory_file or ""), fmt=page_format(source_lang, target_lang))
