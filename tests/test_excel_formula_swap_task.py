@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 import zipfile
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 from xml.sax.saxutils import escape
 
@@ -50,7 +51,7 @@ class SwapAfterTheWholeTaskTests(IsolatedAppDataTestCase):
             files.append(FileItem(path=path, name=path.stem, size_kb=1.0))
         return self._run(files, answers, auto=auto, during_write=during_write)
 
-    def _run(self, files: list[FileItem], answers: dict[str, str], *, auto: bool = False, during_write=None, sheet_names=None):
+    def _run(self, files: list[FileItem], answers: dict[str, str], *, auto: bool = False, during_write=None, sheet_names=None, keep_original_sheets=True):
         """``sheet_names``：开着翻译工作表名称时，模型给的译名。"""
 
         def with_sources(texts, _engine, target_lang, *_args, **_kwargs):
@@ -61,6 +62,7 @@ class SwapAfterTheWholeTaskTests(IsolatedAppDataTestCase):
 
         settings = _settings(source_lang="auto" if auto else "zh")
         settings.excel_output.translate_comments = True
+        settings.excel_output.keep_original_sheets = keep_original_sheets
         settings.excel_output.translate_sheet_names = sheet_names is not None
         runner = TaskRunner(files, settings, source_root=self.root)
         write = bilingual_writer.write_bilingual_file
@@ -193,6 +195,33 @@ class SwapAfterTheWholeTaskTests(IsolatedAppDataTestCase):
         formulas = self._formulas(result)
         self.assertEqual(list(formulas), ["Data", "Long", "数据_原文", long[:29] + "_2"])
         self.assertEqual(list(formulas.values()), ['=COUNTIF(A:A,"合格\nPassed")'] * 2 + [FORMULA] * 2)
+
+    def test_an_xls_whose_chart_sheet_is_missing_from_the_names_read_back(self) -> None:
+        """xlrd 不列图表页，名单比成品短：末尾自己的分表会被错当成后面加的副本。"""
+        text = "水泵运行正常"
+        for second, names in (("数据_原文", None), ("备注", {"图": "Chart", "数据": "Data", "备注": "Data_原文"}), ("备注", None)):
+            for charts, answer, swapped in ((1, text, False), (0, ENGLISH[text], second == "备注" and names is None)):
+                with self.subTest(second=second, charts=charts):
+                    converted = self.root / "converted.xlsx"
+                    book = openpyxl.Workbook()
+                    book.active.title = "图"
+                    for name, column in (("数据", ["合格"]), (second, [text])):
+                        sheet = book.create_sheet(name)
+                        for value in column:
+                            sheet.append([value])
+                        sheet["C1"] = FORMULA
+                    book.save(converted)
+                    source = self.root / "old.xls"
+                    source.write_bytes(b"xls")
+                    listed = ["图", "数据", second][charts:]
+                    sheets = [SimpleNamespace(name=name, nrows=0) for name in listed]
+                    old = SimpleNamespace(_all_sheets_count=3, sheet_names=lambda listed=listed: listed, sheets=lambda sheets=sheets: sheets)
+                    with (
+                        patch("core.xls_converter._open_xls_with_xlrd", return_value=old),
+                        patch("core.xls_converter.convert_xls_cached", lambda *_args, **_kwargs: (converted, "libreoffice_conversion")),
+                    ):
+                        (result,) = self._run([FileItem(path=source, name="old", size_kb=1.0)], {**ENGLISH, text: answer}, sheet_names=names, keep_original_sheets=False)
+                    self.assertEqual(any("Passed" in str(f) for f in self._formulas(result).values()), swapped)
 
     def _formula_in(self, result: dict) -> str:
         with zipfile.ZipFile(result["output_path"]) as package:

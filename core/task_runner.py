@@ -137,7 +137,7 @@ from core.key_info_check import KeyInfoIssue, review_summary
 from core.term_session import TaskTermSession
 from core import tm_manager
 from core import xlsx_charts
-from core.xls_converter import read_xls_texts
+from core.xls_converter import xls_sheet_names
 from core.xlsx_embedded_text import KIND_SHAPE, EmbeddedTextOptions, collect_embedded_units
 from core.xlsx_formula_text import REVIEW_CATEGORY_FORMULA_SWAPPED, REVIEW_CATEGORY_FORMULA_TEXT, FormulaSwaps
 from core.xlsx_patcher import apply_formula_swaps, is_generated_original_sheet_title
@@ -4221,7 +4221,7 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
             output = Path(str(entry.get("output_path") or ""))
             langs = {"target_lang": target_lang, "source_lang": file_source_langs.get(str(source), source_lang)}
             try:
-                names = list(read_xls_texts(source) if source.suffix.lower() == ".xls" else workbook_sheet_titles(source))
+                names = xls_sheet_names(source) if source.suffix.lower() == ".xls" else workbook_sheet_titles(source)
                 written = workbook_sheet_titles(output)
                 if not names or not written:
                     raise ValueError("读不到分表名")
