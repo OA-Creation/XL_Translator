@@ -1174,7 +1174,10 @@ def _grid_table_dxf(
             (0, "TEXT"), (5, nh()), (330, "1F"), (100, "AcDbEntity"), (8, "0"),
             (100, "AcDbText"), (10, cx), (20, cy), (30, 0.0), (40, height), (1, value), (7, style),
         ]
-        if halign or valign:
+        if opts.get("kind") == "MTEXT":
+            ent = [*ent[:5], (100, "AcDbMText"), *ent[6:10], (71, 5), *ent[10:]]
+            ent[0] = (0, "MTEXT")
+        elif halign or valign:
             ent.extend([(72, halign), (11, cx), (21, cy), (31, 0.0), (100, "AcDbText"), (73, valign)])
         entities.extend(ent)
 
@@ -1267,6 +1270,33 @@ def test_side_table_preserves_cad_rebar_and_diameter_control_codes(tmp_path, lay
     assert not any("x12@150" in raw for raw in raw_texts)
     rebar_styles = [style for raw, style in added_mtexts if "%%13212@150" in raw]
     assert rebar_styles == ["TSSD_REBAR"]
+
+
+@pytest.mark.parametrize("kind", ["TEXT", "MTEXT"])
+def test_side_table_copies_backslashes_and_braces_as_shown(tmp_path, layout_on, monkeypatch, kind):
+    """并排译文表照抄未翻译格：单行文字的「{}」「\\P」「\\~」照字面，多行文字里转义过的花括号也不能丢。"""
+    import core.formats.cad.cad_layout_core as layout_core
+    from core.formats.cad.cad_geometry import entity_ranges as _entity_ranges
+    from core.formats.cad.cad_single_line import escape_single_line
+
+    monkeypatch.setattr(layout_core, "plan_cell_stack", lambda *_args, **_kwargs: None)
+    shown = ["KZ{1}", "A\\P1", "1\\~2", "\\\\3"]
+    copied = [escape_single_line(text) for text in shown]
+    names = ["独立基础", "基础梁", "框架柱", "剪力墙"]
+    ids = copied if kind == "MTEXT" else shown
+    cells = [(row, 0, text, {"kind": kind}) for row, text in enumerate(ids)] + [(row, 1, text, {}) for row, text in enumerate(names)]
+    content = _grid_table_dxf([15000.0, 18000.0, 22500.0], [10500.0, 9300.0, 8100.0, 6900.0, 5700.0], cells)
+    src, out = tmp_path / "in.dxf", tmp_path / "out.dxf"
+    src.write_text(content, encoding="utf-8")
+    bench.translate_with_fake_model(src, out, source_lang="zh", target_lang="fr", display_mode="source_first")
+    records = ct._parse_dxf(out.read_text(encoding="utf-8"))
+    added = [
+        "".join(r.value for r in records[s + 1:e] if r.code in {1, 3})
+        for s, e in _entity_ranges(records)
+        if records[s].value == "MTEXT" and any(
+            r.code == 10 and not 15000.0 <= float(r.value) <= 22500.0 for r in records[s + 1:e])
+    ]
+    assert [text for text in added if text in copied] == copied
 
 
 def test_side_table_geometric_centering_and_horizontal_same_cell_items(tmp_path, layout_on, monkeypatch):
