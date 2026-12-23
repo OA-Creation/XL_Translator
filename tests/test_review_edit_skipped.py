@@ -13,7 +13,7 @@ import pytest
 from core.review_edit import skipped, store
 from core.review_edit.rewrite import RewriteError, _check_guesses
 from core.translation_core import pipeline
-from tests.test_review_edit import ReviewEditHarness, _parts
+from tests.test_review_edit import OVERRIDE, ReviewEditHarness, _parts
 from tests.test_review_edit_same_names import _make
 
 SUFFIXES = {"word": ".docx", "excel": ".xlsx", "ext:text": ".txt", "ext:subtitle": ".srt", "ext:pptx": ".pptx"}
@@ -21,11 +21,12 @@ OWN = "只在这一份里的说明"
 
 
 def _fails(name: str, function, error: Exception):
-    """参数里有 ``name`` 这个文件时出错，和磁盘满、额度用完一样。"""
+    """参数里有 ``name`` 这个文件（文件名开头或完整路径）时出错，和磁盘满、额度用完一样。"""
 
     def call(*args, **kwargs):
         for value in (*args, *kwargs.values()):
-            if Path(str(getattr(value, "path", value))[:300]).name.startswith(name):
+            path = str(getattr(value, "path", value))[:300]
+            if path == name or Path(path).name.startswith(name):
                 raise error
         return function(*args, **kwargs)
 
@@ -49,19 +50,19 @@ class SkippedFileTests(ReviewEditHarness):
         with self._broken(targets, error):
             return self._run(surface, root)["task_id"]
 
-    def _broken(self, targets: list[str], error: Exception):
+    def _broken(self, targets: list[str], error: Exception, name: str = "b"):
         stack = ExitStack()
         for target in targets:
-            owner_path, name = target.rsplit(".", 1)
+            owner_path, function = target.rsplit(".", 1)
             module, _, inner = owner_path.partition(".CoreFlow")
             owner = import_module(module)
-            owner = owner.CoreFlow if target != f"{module}.{name}" else owner
-            original = getattr(owner, name)
+            owner = owner.CoreFlow if target != f"{module}.{function}" else owner
+            original = getattr(owner, function)
 
-            def replacement(*args, _call=_fails("b", original, error), **kwargs):
+            def replacement(*args, _call=_fails(name, original, error), **kwargs):
                 return _call(*args, **kwargs)
 
-            stack.enter_context(patch.object(owner, name, replacement))
+            stack.enter_context(patch.object(owner, function, replacement))
         return stack
 
     def _result(self, task_id: str) -> dict:
@@ -113,6 +114,61 @@ class SkippedFileTests(ReviewEditHarness):
                 state = self._rewrite(task_id)
                 self.assertFalse(state.get("ok"), state)
                 self.assertIn("没有地方写", state["message"])
+
+    def test_no_problem_in_the_skipped_file_does_not_block_the_rest(self) -> None:
+        for surface in ("word", "ext:text"):
+            with self.subTest(surface=surface):
+                task_id = self._translate(surface, "write")
+                skipped_key, row = self._row(self._page(task_id), OWN)
+                self._edit(task_id, skipped_key, row["key"], confirm=True)
+                ledger = store.load_ledger(task_id)
+                assert ledger is not None
+                self._edit(task_id, ledger["files"][0]["key"], "栏杆", value="Railing one")
+                state = self._rewrite(task_id)
+                self.assertTrue(state.get("ok"), state)
+                self.assertIn("Railing one", str(_parts(Path(ledger["files"][0]["output_path"]))))
+
+    def test_same_names_outside_the_root_keep_their_own_review_items(self) -> None:
+        # 根目录里外各有一个 a，外面的叫「o/a」；有一份没翻出来时，复核清单不能认错，也不能多出条目
+        for surface in ("ext:text", "ext:subtitle", "ext:pptx", "excel"):
+            for lost in ("inside", "outside"):
+                with self.subTest(surface=surface, lost=lost):
+                    self._check_outside(surface, lost)
+
+    def _check_outside(self, surface: str, lost: str) -> None:
+        base = self.root / f"outside-{lost}{SUFFIXES[surface]}"
+        files = {"inside": base / "r" / f"a{SUFFIXES[surface]}", "outside": base / "o" / f"a{SUFFIXES[surface]}"}
+        for name, path in files.items():
+            _make(path, f"{name} 没翻出来的说明")
+        OVERRIDE.update({f"{name} 没翻出来的说明": f"{name} 没翻出来的说明" for name in files})  # 列进复核清单
+        if surface == "excel":
+            error, target = OSError("disk full"), "core.bilingual_writer.write_bilingual_file"
+        else:
+            error = pipeline.NothingTranslatedError("额度用完")
+            target = "core.translation_core.pipeline.CoreFlow._translate_file"
+        post = self.client.post
+
+        def with_both(url: str, json: dict):
+            return post(url, json={**json, "selected_paths": [str(path) for path in files.values()]})
+
+        with self._broken([target], error, str(files[lost])), patch.object(self.client, "post", with_both):
+            task_id = self._run(surface, base / "r")["task_id"]
+        ledger = store.load_ledger(task_id)
+        assert ledger is not None
+        kept = [entry for entry in ledger["files"] if entry["output_path"]]
+        self.assertEqual([Path(entry["path"]) for entry in kept], [path for name, path in files.items() if name != lost])
+
+        def named(result: dict) -> list[str]:
+            return sorted(item["file"] for item in result["review"]["items"])
+
+        before = self._result(task_id)
+        self.assertTrue(named(before))
+        for value in ("Railing one", "Railing two"):
+            self._edit(task_id, kept[0]["key"], "栏杆", value=value)
+            state = self._rewrite(task_id)
+            self.assertTrue(state.get("ok"), state)
+            self.assertIn(value, str(_parts(Path(kept[0]["output_path"]))))
+            self.assertEqual(named(self._result(task_id)), named(before))
 
 
 def _replay(flow: str, *paths: str) -> dict:

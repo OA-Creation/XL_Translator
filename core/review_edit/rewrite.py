@@ -93,7 +93,8 @@ def _with_outputs(ledger: Mapping[str, Any], edits: Mapping[str, Mapping[str, st
     # Word、Excel 的同一句在别的文件里也有就照写；PPT、文本、字幕只写进它自己。
     shared = {row.get("key") for entry in kept for row in entry.get("rows") or []} if ledger.get("flow") == "task" else set()
     for entry in entries:
-        if not entry.get("output_path") and (not kept or set(edits.get(str(entry.get("key"))) or {}) - shared):
+        changed = {key for key, value in (edits.get(str(entry.get("key"))) or {}).items() if value != store.CONFIRMED}
+        if not entry.get("output_path") and (not kept or changed - shared):
             raise RewriteError(
                 f"「{entry.get('name') or ''}」翻译时没有生成译文文件，里面的修改没有地方写，输出文件没有改动。"
                 "请重新翻译这个文件；要更新其他文件，请先撤销它的修改。"
@@ -304,6 +305,8 @@ def _replayed(
             source_lang=str(request.get("source_lang") or ""),
         )
         runner.review_replay_plan = plan
+        if replay.get("flow") != "task":  # 跳过的文件不在重放清单里：剩下的仍用翻译时的名字，不能改叫跳过的那份
+            runner._layout = skipped.layout(replay)
         message = _run(runner, stop_requested=stop_requested)
         payload = _message_payload(message)
         if type(message).__name__ != "DoneMsg":

@@ -11,8 +11,15 @@ from pathlib import Path
 from typing import Any
 
 from core.file_progress import file_progress_id
+from core.source_layout import SourceLayout
 
 _FILE_LISTS = ("files", "file_results")
+
+
+def layout(replay: Mapping[str, Any]) -> SourceLayout:
+    """翻译时各文件的名字，按完整的文件清单算：根目录外的同名文件带来源文件夹名。"""
+    root = Path(str((replay.get("request") or {}).get("source_root") or ""))
+    return SourceLayout([item.path for item in replay.get("files") or []], root)
 
 
 def without_output(ledger: Mapping[str, Any], replay: Mapping[str, Any]) -> list[Path]:
@@ -36,11 +43,12 @@ def restore(
     root = Path(str((replay.get("request") or {}).get("source_root") or ""))
     paths = [Path(item.path) for item in replay.get("files") or []]
     names = [path.name for path in paths]
+    shown = layout(replay)
     out, before = dict(result), original or {}
 
     def labels(path: Path) -> set[str]:
         """结果里会用来称呼这个文件的几种写法；同名文件不能只按名字认。"""
-        found = {str(path)}
+        found = {str(path), str(shown.relative(path))}
         if path.is_relative_to(root):
             found.add(str(path.relative_to(root)))
         return found | ({path.name} if names.count(path.name) == 1 else set())
