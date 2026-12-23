@@ -401,10 +401,17 @@ class ReviewAskService:
             chosen = self._chosen(item, picks) if accept and item is not None else []
             # 要读的先读好再删这条：删了以后才发现读不了，重试时勾选的就找不到了。
             target = self._pick_target(task_id, item) if chosen and item is not None else None
-            self._store(task_id, asks)
-        if target is None:
-            return {"saved": {"memory": 0, "rules": 0}}
-        return {"saved": self._save_picks(task_id, chosen, *target)}
+            saved = {"memory": 0, "rules": 0}
+            try:
+                if target is not None:
+                    saved = self._save_picks(task_id, chosen, *target)
+                self._store(task_id, asks)
+            except Exception:
+                # 这条还留着，用户会重试：已存的先撤掉，免得重试时存成两份。
+                if target is not None:
+                    self.undo_saved(task_id)
+                raise
+        return {"saved": saved}
 
     @staticmethod
     def _chosen(item: Mapping[str, Any], picks: Sequence[Mapping[str, Any]]) -> list[tuple[dict[str, Any], str]]:
@@ -428,6 +435,8 @@ class ReviewAskService:
         from core import tm_manager
 
         undo: list[dict[str, Any]] = []
+        with self._lock:
+            self._saved[task_id] = undo  # 边存边记，存到一半出错也能撤
         memory = rules = 0
         new_rules = []
         for suggestion, scope in chosen:
@@ -470,8 +479,6 @@ class ReviewAskService:
             rules_store.save(library.packs)
             undo.append({"type": "rules", "pack": pack.id, "ids": [rule.id for rule in new_rules]})
             rules = len(new_rules)
-        with self._lock:
-            self._saved[task_id] = undo
         return {"memory": memory, "rules": rules}
 
     @staticmethod
@@ -517,6 +524,7 @@ class ReviewAskService:
         with self._lock:
             steps = self._saved.pop(task_id, [])
         from core import tm_manager
+        from core.user_rules import store as rules_store
 
         for step in reversed(steps):
             try:
@@ -528,14 +536,16 @@ class ReviewAskService:
                         usage=str(step.get("usage") or "") or None, scope=str(step.get("scope") or ""), allow_pinned=True,
                     )
                 elif step["type"] == "rules":
-                    from core.user_rules import store as rules_store
-
                     library = rules_store.load()
                     for pack in library.packs:
                         if pack.id == step["pack"]:
                             pack.rules = [rule for rule in pack.rules if rule.id not in set(step["ids"])]
                     library.packs = [p for p in library.packs if p.rules or p.name != RULE_PACK_NAME]
                     rules_store.save(library.packs)
+            except rules_store.RulesBusyError:
+                with self._lock:
+                    self._saved[task_id] = steps[: steps.index(step) + 1]  # 没撤完的留着，可以再点一次
+                raise
             except Exception as exc:  # noqa: BLE001 - 撤销尽量做，做不成记一行
                 logger.warning(f"[按要求重译] 撤销没做完：{exc!r}")
         return {"undone": len(steps)}
