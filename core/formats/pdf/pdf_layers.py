@@ -32,6 +32,7 @@ import pypdfium2 as pdfium
 from loguru import logger
 
 from core.formats.pdf.pdf_component import PdfComponentMissing, require_fitz
+from core.formats.pdf.pdf_unseen_text import lines_without_unseen
 
 #: 图层对象上的记号，值是 /ON 或 /OFF。
 _STATE = "XLTLayerState"
@@ -447,4 +448,6 @@ def visible_text_lines(path: Path, max_pages: int) -> list[str] | None:
         return None
     with require_fitz().open(str(path), filetype="pdf") as doc:
         texts = [doc[index].get_text() for index in range(min(doc.page_count, max_pages))]
-    return [line.strip() for text in texts for line in text.splitlines() if line.strip()]
+    kept = lines_without_unseen(path, max_pages)
+    return [line.strip() for index, text in enumerate(texts)
+            for line in (kept[index] if index in kept else text.splitlines()) if line.strip()]
