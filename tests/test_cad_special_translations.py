@@ -192,3 +192,37 @@ def test_unfinished_format_code_is_fine_when_nothing_follows(tmp_path):
 
 def test_plain_text_keeps_numbers_between_nul_characters():
     assert cad_translation._plain_text("\x005\x00 \\~a") == "\x005\x00 \\~a"
+
+
+# 俄文写进图里前会把全角标点换成半角：换完才变成格式代码的也要拦住。
+@pytest.mark.parametrize("reply", ["｛｝", "＼Ｐ", "％％ｕ"])
+def test_full_width_codes_in_a_language_with_its_own_font(tmp_path, reply):
+    result, records, _sent = run_translation(tmp_path, drawing(*text_entity("设备基坑")), {"设备基坑": reply}, target_lang="ru")
+    assert result.unresolved == [{"source": "设备基坑", "reason": "译文为空"}]
+    assert any(r.code == 1 and r.value == "设备基坑" for r in records)
+
+
+@pytest.mark.parametrize(("mode", "v3"), MODES)
+def test_unfinished_format_code_before_a_font_code(tmp_path, mode, v3):
+    # 原文没有分号，但俄文每段前面都会加上带分号的字体代码。
+    result, records, _sent = run_translation(
+        tmp_path, drawing(*mtext("设备基坑\\P会议室")), {"设备基坑": "\\Hall", "会议室": "Комната"},
+        target_lang="ru", display_mode=mode, bilingual_v3=v3,
+    )
+    assert result.unresolved == [{"source": "设备基坑", "reason": cad_translation.REASON_OPEN_COMMAND}]
+    assert any("Комната" in r.value for r in records)
+
+
+def test_unfinished_format_code_in_a_note_block(tmp_path):
+    # 双语 V3 把几条单行说明拼成一段多行文字：前一条没写完的代码会吞到后一条的分号。
+    lines = ["设计说明", "1、设备基坑应当按照图纸施工。", "2、会议室的防火门应当常闭。", "3、楼梯间不得堆放任何杂物。"]
+    entities = [
+        pair if pair[0] != 20 else (20, -5 * number)
+        for number, line in enumerate(lines) for pair in text_entity(line, f"4{number}")
+    ]
+    replies = {lines[0]: "Design notes", lines[1]: "1. Pit files in D:\\Files", lines[2]: "2. Doors; closed", lines[3]: "3. Clear"}
+    result, records, _sent = run_translation(
+        tmp_path, drawing(*entities), replies, display_mode="source_first", bilingual_v3=True,
+    )
+    assert result.unresolved == [{"source": lines[1], "reason": cad_translation.REASON_OPEN_COMMAND}]
+    assert any("2. Doors; closed" in r.value for r in records)

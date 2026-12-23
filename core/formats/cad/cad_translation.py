@@ -2079,20 +2079,39 @@ _OPEN_FIELD_RE = re.compile(r"%<\\(?:(?!>%).)*$", re.DOTALL)
 REASON_OPEN_COMMAND = "译文末尾的格式代码不完整，写进图里会吞掉后面的文字，已保留原文"
 
 
-def _swallowing_texts(units: Iterable[CadTextUnit], translations: Mapping[str, str]) -> set[str]:
-    """多行文字里，哪几段的译文以没写完的格式代码收尾、会一直吞到后面别处的分号（或字段结尾）。"""
+def _font_safe(
+    translations: Mapping[str, str], font: tuple[str, str] | None, own_font: bool,
+) -> Mapping[str, str]:
+    """写进图纸的译文：字体里没有的字符换成同义写法。"""
+    written = {key: shx_safe(value) for key, value in translations.items()} if font == compatible_font("en") else translations
+    return {key: ttf_safe(value) for key, value in written.items()} if own_font else written
+
+
+def _open_ended(value: str) -> bool:
+    return bool(_OPEN_COMMAND_RE.search(value) or _OPEN_FIELD_RE.search(value))
+
+
+def _swallowing_texts(
+    units: Sequence[CadTextUnit], written: Mapping[str, str], note_blocks: Sequence[Any] = (),
+) -> set[str]:
+    """译文以没写完的格式代码收尾、后面又接着别的字的那几段：会一直吞到后面的分号（或字段结尾）。
+
+    后面接着字的有两种：多行文字里不止一段或原文自带代码的，和 V3 拼成一段多行文字的说明块。
+    """
+    open_ended = {key for key, value in written.items() if _open_ended(value)}
+    if not open_ended:
+        return set()
     found: set[str] = set()
     for unit in units:
         if unit.entity_type not in {"MTEXT", "MLEADER", "MULTILEADER"}:
             continue
-        for run in unit.runs:
-            target = translations.get(run.text, "")
-            closer = ";" if _OPEN_COMMAND_RE.search(target) else ">%" if _OPEN_FIELD_RE.search(target) else ""
-            if closer and (
-                closer in unit.original
-                or any(closer in translations.get(other.text, "") for other in unit.runs if other is not run)
-            ):
-                found.add(run.text)
+        if len(unit.runs) > 1 or ";" in unit.original or ">%" in unit.original:
+            found.update(run.text for run in unit.runs if run.text in open_ended)
+    for block in note_blocks:
+        members = {str(number) for number in block.entity_ids}
+        texts = {block.title_text, *(clause.source_text for clause in block.clauses)}
+        texts.update(unit.plain_text for unit in units if unit.unit_id.partition(":")[0] in members)
+        found.update(texts & open_ended)
     return found
 
 
@@ -3871,10 +3890,18 @@ class CadTranslationPipeline:
                     translations.setdefault(original, translations[folded])
                 if folded in job.kept_texts:
                     job.kept_texts.add(original)
-            for text in {folded_from.get(text, text) for text in _swallowing_texts(candidates, translations)}:
+            # 真正要写的字（换过全角标点之后）再查一遍：写进去看不见的、会吞掉后面文字的，保留原文。
+            to_write = _font_safe(translations, font, own_font)
+            refused = {
+                key: "译文为空" for key, value in to_write.items()
+                if key not in job.kept_texts and draws_nothing(_plain_text(value))
+            }
+            for key in _swallowing_texts(candidates, to_write, v3_note_ctx.blocks):
+                refused.setdefault(key, REASON_OPEN_COMMAND)
+            for text, reason in {folded_from.get(key, key): reason for key, reason in refused.items()}.items():
                 for key in [key for key in translations if folded_from.get(key, key) == text]:
                     del translations[key]
-                invalid_reasons[text] = REASON_OPEN_COMMAND
+                invalid_reasons[text] = reason
                 stats.untranslated += 1
             # 尺寸标注图上显示的那份（*D 图块）跟着替代文字的译文改；不送翻译、不计入已翻译条数。
             derived_units, derived_translations = derive_dimension_translations(units, translations)
@@ -4378,9 +4405,7 @@ class CadTranslationPipeline:
         """
         # 写进图纸的译文：用兼容的 SHX 字体时，弯引号、长破折号、œ 这类字体里可能没有的
         # 字符换成同义写法（报告里仍是模型给的原样）。
-        written = {key: shx_safe(value) for key, value in translations.items()} if font == compatible_font("en") else translations
-        if own_font:
-            written = {key: ttf_safe(value) for key, value in written.items()}
+        written = _font_safe(translations, font, own_font)
         # 编号、单字母标签这类译前译后一样的（M1、E、AS、300×300×20）：双语时只差大小写、
         # 全半角也不再重复写一行；仅译文时一字不差的照常写回（换字体时跟着换）。两种都记
         # 「保留原文」，不算「已翻译文字」。
