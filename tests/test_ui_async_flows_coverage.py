@@ -108,6 +108,9 @@ class UnreadableSettingsTests(unittest.TestCase):
     def test_the_rule_editor_waits_for_its_choices(self) -> None:
         _run_scenario("rule_editor_waits_for_its_choices")
 
+    def test_files_being_counted_stay_in_the_list(self) -> None:
+        _run_scenario("busy_settings_keep_files_in_the_list")
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

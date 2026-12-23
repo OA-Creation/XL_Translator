@@ -609,17 +609,17 @@ async function aborted_stream_never_retries() {
   }
 }
 
-// 设置文件被占用时的后端桩和页面桩，下面三个场景共用。
+// 设置文件被占用时的后端桩和页面桩，下面几个场景共用。
 function blockedSettings(answers) {
   const state = { busy: true, sent: [], host: new FakeNode("div") };
   globalThis.fetch = async (url, init) => {
     const path = new URL(url).pathname;
     if (init?.method) state.sent.push(`${init.method} ${path} ${init.body ?? ""}`);
-    if (state.busy && /^\/api\/(settings|models\/roles|languages|domains|tm\/language-pairs)/.test(path)) {
+    if (state.busy && /^\/api\/(settings|models\/roles|languages|domains|tm\/language-pairs|sources\/inspect)/.test(path)) {
       const detail = "暂时无法读取设置文件";
       return { ...failedResponse(409, detail), json: async () => ({ detail, reason: "settings_file_unreadable" }) };
     }
-    return okResponse(answers[path] ?? {});
+    return okResponse(structuredClone(answers[path] ?? {})); // 和真后端一样，每次给新的一份
   };
   document.getElementById = (id) => findAll(state.host, (node) => node.id === id)[0] ?? null;
   const HTMLSelectElement = class {
@@ -749,10 +749,53 @@ async function rule_editor_waits_for_its_choices() {
   assert.match(textOf(editors()[0]), /德语/);
 }
 
+// 逐个统计文件时设置被占用：文件还在清单里、还勾选着，放开后点「继续统计」能数完；真坏的文件照旧移走。
+async function busy_settings_keep_files_in_the_list() {
+  const surfaces = ["pptx", "text", "subtitle", "vendor.other"];
+  const paths = ["/tmp/a/1", "/tmp/a/2", "/tmp/a/bad"];
+  const page = blockedSettings({
+    "/api/surfaces": { surfaces: surfaces.map((id) => ({ key: `ext:${id}`, builtin: false, extensions: [`.${id}`], label: { zh: id } })) },
+    "/api/languages": { source_options: [{ code: "auto", display_name: "自动识别" }], target_options: [{ code: "de", display_name: "德语" }] },
+    "/api/settings": { extensions: Object.fromEntries(surfaces.map((id) => [id, { target_lang: "de" }])) },
+    "/api/sources/scan": { items: paths.map((path) => ({ path, name: path.slice(7), relative_path: path.slice(7), counts_pending: true })), skipped: [] },
+  });
+  const answer = globalThis.fetch;
+  globalThis.fetch = async (url, init) => {
+    const response = await answer(url, init);
+    if (new URL(url).pathname === "/api/sources/scan") page.busy = true; // 读取一返回就被占用
+    if (new URL(url).pathname !== "/api/sources/inspect" || !response.ok) return response;
+    const { file } = JSON.parse(init.body);
+    return file.endsWith("bad") ? failedResponse(400, "文件已损坏") : okResponse({ item: { path: file, segment_count: 7 } });
+  };
+  await (await loadUi("surface-descriptors.ts")).loadSurfaceDescriptors();
+  const workspace = await loadUi("views/workspace.ts");
+  for (const surface of surfaces.map((id) => `ext:${id}`)) {
+    Object.assign(page, { busy: false, sent: [] });
+    const host = new FakeNode("div");
+    workspace.mountWorkspace(host, {}, surface);
+    await page.settle();
+    await Promise.all([workspace.openSourcePaths(surface, ["/tmp/a"]), page.settle()]);
+    const st = workspace.stateOf(surface);
+    assert.equal(page.sent.filter((line) => line.includes("/api/sources/inspect")).length, 1, "读不到设置就停下，不接着逐个失败");
+    assert.deepEqual(st.files.map((file) => [file.path, file.counts_pending]), paths.map((path) => [path, true]), surface);
+    assert.deepEqual([...st.selected], paths, surface);
+    assert.deepEqual(st.skipped, [], surface);
+    assert.match(toasts().at(-1), /统计没能继续/);
+
+    page.busy = false;
+    buttonsIn(host).find((button) => textOf(button) === "继续统计").click();
+    await page.settle();
+    assert.deepEqual(st.files.map((file) => [file.path, file.counts_pending]), paths.slice(0, 2).map((path) => [path, false]), surface);
+    assert.deepEqual([...st.selected], paths.slice(0, 2), surface);
+    assert.deepEqual(st.skipped.map((file) => file.path), [paths[2]], surface);
+  }
+}
+
 const SCENARIOS = {
   translation_pages_wait_for_the_settings,
   rule_editor_waits_for_its_choices,
   unreadable_settings_are_never_saved_back,
+  busy_settings_keep_files_in_the_list,
   aborted_stream_never_retries,
   reopening_workspace_aborts_previous_stream,
   running_models_summary,

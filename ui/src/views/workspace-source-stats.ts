@@ -8,6 +8,7 @@
  *
  * CAD 有自己的逐张统计（还要转换 DWG、列图块和图层），不走这里。
  */
+import { apiErrorReason, SETTINGS_UNREADABLE } from "../api-client";
 import { createButton, showToast } from "../components";
 import { t } from "../i18n";
 import { el, record, redactedText, type JsonObject } from "./workspace-util";
@@ -95,6 +96,8 @@ export function inspectSourceFiles(surface: Surface, st: SurfaceState, paths: st
             applyInspection(st, file, response);
           } catch (error) {
             if (token !== state.token) return false;
+            // 设置文件暂时读不到，不是这个文件坏了：留在清单里，停下来等「继续统计」。
+            if (apiErrorReason(error) === SETTINGS_UNREADABLE) throw error;
             failed += 1;
             moveToSkipped(st, file, redactedText((error as Error)?.message, t("无法读取此文件。")));
           }
