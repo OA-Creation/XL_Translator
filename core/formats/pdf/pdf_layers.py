@@ -228,9 +228,11 @@ def apply_states(doc: Any, states: LayerStates, *, unmarked_only: bool = False) 
             known, exact = _known_states(states, key)
             if not known:
                 continue
-            _set_state(doc, xref, False not in known)
+            # 不是按编号对上的，可能是另一个同名图层：原文里关着的不能跟着打开
+            kept_shut = before == "/OFF" and not exact and False not in known
+            _set_state(doc, xref, False not in known and not kept_shut)
             count += 1
-            if before != "/OFF" and False in known and (len(known) > 1 or key[1] and not exact):
+            if kept_shut or before != "/OFF" and False in known and (len(known) > 1 or key[1] and not exact):
                 unsure.add(key[0])
     return count, unsure
 
