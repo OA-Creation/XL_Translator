@@ -899,6 +899,11 @@ def in_cover_page(element, body) -> bool:
     return False
 
 
+def is_bound(control) -> bool:
+    """这个控件绑定了文档属性：Word 打开时用绑定的数据盖掉里面的字。"""
+    return control.find(f"{qn('w:sdtPr')}/{qn('w:dataBinding')}") is not None
+
+
 def _is_bound_or_placeholder(control) -> bool:
     """绑定了文档属性的控件（封面标题、作者之类）和还显示着占位提示的控件。
 
@@ -916,7 +921,7 @@ def _is_bound_or_placeholder(control) -> bool:
 
 
 def content_control_paragraph_entries(
-    body, *, excluded=(), parent=None, front_matter_start=None, protect_cover=False
+    body, *, excluded=(), parent=None, front_matter_start=None, protect_cover=False, include_bound=False
 ) -> list[tuple[Paragraph, int, int]]:
     """内容控件里的段落：[(Paragraph, 控件序号, 段落在控件内的序号), ...]。
 
@@ -931,6 +936,8 @@ def content_control_paragraph_entries(
 
     每个控件都要看，不能只看最外层：重复区里的每一项、组合控件里的格子都是嵌套控件，
     只看最外层会把它们里面的段落整段漏掉。
+
+    ``include_bound``：绑定了文档属性的也要（页眉页脚用，写回时调用方负责解除绑定）。
 
     ``parent`` 传文档的 ``_Body``：段落包装对象要带上它才读得到样式（``paragraph.style``
     得经 ``part`` 找样式表），复制段内格式、判断标题都靠这一步。不传也改得了文字，
@@ -950,7 +957,9 @@ def content_control_paragraph_entries(
             continue
         if protect_cover and in_cover_page(control, body):
             continue
-        if _is_bound_or_placeholder(control):
+        if _is_bound_or_placeholder(control) and not (
+            include_bound and is_bound(control) and control.find(f"{qn('w:sdtPr')}/{qn('w:showingPlcHdr')}") is None
+        ):
             continue
         own = [
             paragraph

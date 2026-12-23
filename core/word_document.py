@@ -58,7 +58,7 @@ from core.word_inline_marks import (
 )
 from core.word_layout_fixes import apply_east_asian_language, loosen_row_height
 from core.output_metadata import is_translation_output
-from core.markup_wrappers import unwrap_wrapper_tags
+from core.markup_wrappers import save_document, unwrap_wrapper_tags
 from core import office_parse_cache, word_charts, word_embedded_text, word_revisions
 from core.word_revisions import (
     EMPTY_REVISION_LAYOUT,
@@ -377,14 +377,14 @@ class WordHiddenContentReport:
     - 未接受的修订由用户在开始前选择 ``skip``（保持原文）或 ``translate``（连修订一起
       翻译），两种都不会静默漏掉。
 
-    剩下真正读不到的是**行内**内容控件（日期、勾选框之类，文字挂在 ``w:r`` 上、和
-    正文混在同一段里），它们仍进 total / found，照旧告警。文本框和脚注/尾注自 V10.1
-    起单独翻译，只留计数。
+    行内内容控件（日期、下拉框之类）打开时拆开随正文翻译（core/markup_wrappers.py）。剩下
+    没翻的是还显示着提示文字的行内控件和带注音的字，它们进 total / found，照旧告警。文本框
+    和脚注/尾注自 V10.1 起单独翻译，只留计数。
     """
 
     content_control_count: int = 0
     tracked_insertion_count: int = 0
-    # 行内内容控件：本版还当不了独立段落翻译，是真正的漏译。
+    # 行内内容控件：打开时已经拆开随正文翻译（core/markup_wrappers.py），这里只剩还显示着提示文字的。
     inline_control_count: int = 0
     # 文本框（w:txbxContent）挂在 w:r/w:drawing 里，脚注/尾注在单独的 XML 部件里，
     # python-docx 的段落遍历走不到（审计 高-13）。现在由 core/word_embedded_text.py
@@ -394,11 +394,13 @@ class WordHiddenContentReport:
     # 自动目录也住在内容控件里，但它不是漏译：目录是域，内容由 Word 按标题自动生成，
     # 译出来的字一按 F9 就被覆盖。所以它单独一格，不进 total、不进 found，只作提示。
     toc_control_count: int = 0
+    # 注音（拼音指南，w:ruby）下面的基字：和注音绑在一起，还不能当普通文字翻译。
+    ruby_count: int = 0
 
     @property
     def total(self) -> int:
-        # 只有行内控件真的还在漏译；其余几项都已参与翻译或单独提示。
-        return self.inline_control_count
+        # 只有显示着提示文字的行内控件和注音还在漏译；其余几项都已参与翻译或单独提示。
+        return self.inline_control_count + self.ruby_count
 
     @property
     def found(self) -> bool:
@@ -412,6 +414,8 @@ class WordHiddenContentReport:
         parts = []
         if self.inline_control_count:
             parts.append(f"行内内容控件 {self.inline_control_count} 处")
+        if self.ruby_count:
+            parts.append(f"带注音的文字 {self.ruby_count} 处")
         return "、".join(parts)
 
     def advice(self) -> str:
@@ -419,6 +423,8 @@ class WordHiddenContentReport:
         tips = []
         if self.inline_control_count:
             tips.append("将行内内容控件转换为普通文本")
+        if self.ruby_count:
+            tips.append("在 Word 的「拼音指南」里清除读音后重新翻译")
         return "；".join(tips)
 
     def as_dict(self) -> dict[str, int]:
@@ -429,6 +435,7 @@ class WordHiddenContentReport:
             "textbox_count": self.textbox_count,
             "footnote_count": self.footnote_count,
             "toc_control_count": self.toc_control_count,
+            "ruby_count": self.ruby_count,
             "total": self.total,
         }
 
@@ -727,6 +734,7 @@ def _build_word_parse_facts_from_doc(
             "textbox_count": hidden.textbox_count,
             "footnote_count": hidden.footnote_count,
             "toc_control_count": hidden.toc_control_count,
+            "ruby_count": hidden.ruby_count,
         },
         "front_matter": {
             "body_start_index": front_matter.body_start_index if front_matter is not None else None,
@@ -801,6 +809,7 @@ def word_hidden_content_from_facts(facts: dict[str, Any]) -> WordHiddenContentRe
         textbox_count=int(raw.get("textbox_count", 0) or 0),
         footnote_count=int(raw.get("footnote_count", 0) or 0),
         toc_control_count=int(raw.get("toc_control_count", 0) or 0),
+        ruby_count=int(raw.get("ruby_count", 0) or 0),
     )
 
 
@@ -1409,6 +1418,15 @@ def _iter_header_footer_paragraphs(
             for table in container.tables:
                 for cell in _iter_unique_table_cells(table):
                     paragraphs.extend(cell.paragraphs)
+            # 内容控件（整段放在控件里的文档标题、公司名之类）里的段落排在最后，前面的编号不变。
+            known = {paragraph._p for paragraph in paragraphs}
+            paragraphs.extend(
+                paragraph
+                for paragraph, _control, _index in word_revisions.content_control_paragraph_entries(
+                    container._element, parent=container, include_bound=True
+                )
+                if paragraph._p not in known
+            )
             stem = Path(part_name).stem or kind
             for index, paragraph in enumerate(paragraphs):
                 items.append((kind, f"{kind}[{stem}].paragraph[{index}]", label, paragraph))
@@ -1478,6 +1496,7 @@ def apply_header_footer_translations(
         resolved = _resolve_translation(source, translations)
         if resolved is None:
             continue
+        before = insertions
         if (resolved.replace_only or output_translation_only) and not _paragraph_has_field(paragraph):
             _replace_paragraph_text(paragraph, resolved.text, target_lang=target_lang)
             insertions += 1
@@ -1498,7 +1517,17 @@ def apply_header_footer_translations(
             target_lang=target_lang,
         ):
             insertions += 1
+        if insertions > before:
+            _unbind_content_controls(paragraph)
     return insertions
+
+
+def _unbind_content_controls(paragraph: Paragraph) -> None:
+    """译文写进了绑定文档属性的控件：解除绑定，不然 Word 一打开就用属性里的原文盖掉译文。"""
+    for control in paragraph._p.iterancestors(qn("w:sdt")):
+        binding = control.find(f"{qn('w:sdtPr')}/{qn('w:dataBinding')}")
+        if binding is not None:
+            binding.getparent().remove(binding)
 
 
 def _header_translation_needs_own_line(paragraph: Paragraph, text: str) -> bool:
@@ -1613,6 +1642,11 @@ def _detect_hidden_word_content(doc: Document) -> WordHiddenContentReport:
             and not _has_ancestor_clark(element, _MC_FALLBACK, body)
         ),
         footnote_count=_count_note_parts(doc),
+        ruby_count=sum(
+            1
+            for element in body.iter(qn("w:rubyBase"))
+            if _element_has_visible_text(element) and not _has_ancestor_clark(element, _MC_FALLBACK, body)
+        ),
     )
 
 
@@ -2298,7 +2332,7 @@ def write_bilingual_docx(
     apply_east_asian_language(doc, target_lang)
     _trim_trailing_empty_body_paragraphs(doc)
     renumber_duplicate_revision_ids(doc)
-    doc.save(str(out_path))
+    save_document(doc, out_path)
     from core.word_charts import write_charts_after_save
 
     write_charts_after_save(
@@ -2495,7 +2529,7 @@ def normalize_docx_automatic_numbering(
         from core.word_numbering import kept_list_paragraph_count
 
         stats = replace(stats, numbering_kept=kept_list_paragraph_count(doc, all_paragraphs, only_ids))
-    doc.save(str(target_path))
+    save_document(doc, target_path)
     return WordNumberingNormalizationResult(path=target_path, stats=stats)
 
 

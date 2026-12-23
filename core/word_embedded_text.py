@@ -36,7 +36,7 @@ from lxml import etree
 
 from core.text_box_fit import MIN_SCALE, ParagraphMetrics, fitting_scale, paragraphs_height
 from core.translation_coverage import looks_like_source_text, looks_like_target_text
-from core.markup_wrappers import unwrap_root
+from core.markup_wrappers import close_inline_controls, open_inline_controls, unwrap_root
 
 KIND_TEXTBOX = "textbox"
 KIND_FOOTNOTE = "footnote"
@@ -95,6 +95,7 @@ class _NotePart:
     part: object
     root: object
     live: bool
+    opened_controls: list = field(default_factory=list)
 
 
 @dataclass
@@ -124,6 +125,7 @@ class WordStories:
                 except etree.XMLSyntaxError:
                     continue
                 unwrap_root(note_part.root)
+                note_part.opened_controls = open_inline_controls(note_part.root)
             result._note_parts.append(note_part)
             result.stories.extend(_note_stories(doc, note_part.root, *spec))
         return result
@@ -132,6 +134,7 @@ class WordStories:
         _sync_fallback_copies(changed_textboxes)
         for note_part in self._note_parts:
             if not note_part.live:
+                close_inline_controls(note_part.opened_controls)
                 note_part.part._blob = etree.tostring(
                     note_part.root, xml_declaration=True, encoding="UTF-8", standalone=True
                 )
