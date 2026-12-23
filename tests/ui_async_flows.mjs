@@ -1185,6 +1185,7 @@ async function review_typed_text_is_never_dropped() {
   let fail = false;
   let release = null;
   let hold = false;
+  let saveBeforeAnswer = false; // 引擎已经存上，回音还没到
   const rows = ["1", "2", "3"].map((key) => ({
     key, source: `原文${key}`, model: `译${key}`, current: `译${key}`, kept: false, pending: false, applied: false,
     review: true, flagged: true, confirmed: false, reason: "", count: 1, issue: null, location: "", page: null,
@@ -1195,9 +1196,12 @@ async function review_typed_text_is_never_dropped() {
     if (init?.method) {
       const body = JSON.parse(init.body ?? "{}");
       sent.push(path.endsWith("/edits") ? body.value : path);
+      const store = () => Object.assign(rows.find((row) => row.key === body.key), { current: body.value, pending: true });
+      if (saveBeforeAnswer) store();
       if (hold) await new Promise((resolve) => (release = resolve));
       if (fail) return failedResponse(500, "磁盘满了");
-      if (path.endsWith("/edits")) Object.assign(rows.find((row) => row.key === body.key), { current: body.value, pending: true });
+      if (path.endsWith("/edits")) store();
+      if (path.endsWith("/settle")) return okResponse({ saved: { memory: 0, rules: 0 } });
       return okResponse({ pending: 1 });
     }
     return okResponse({
@@ -1211,17 +1215,17 @@ async function review_typed_text_is_never_dropped() {
   const { ApiClient } = await loadUi("api-client.ts");
   const client = new ApiClient();
   await client.connect();
-  const open = async () => {
+  const open = async (target = null) => {
     documentStub.body.children = [];
     keyHandlers.length = 0;
-    const handle = openReviewEditor({ client: async () => client, taskId: "t", title: "t", describe: () => null, onChange: noop, onClose: noop });
+    const handle = openReviewEditor({ client: async () => client, taskId: "t", title: "t", target, describe: () => null, onChange: noop, onClose: noop });
     await sleep(10);
     return handle;
   };
   // 直接关软件：旧窗口什么都没存成（打开新窗口时会顺手关掉旧的，让它这一下存不上）。
-  const quitAndReopen = async () => {
+  const quitAndReopen = async (target) => {
     fail = true;
-    await open();
+    await open(target);
     fail = false;
     sent = [];
   };
@@ -1296,6 +1300,46 @@ async function review_typed_text_is_never_dropped() {
   assert.deepEqual(sent, ["先打的，又接着打"]);
   assert.match(source(), /原文2/, "存上了才切走");
   assert.equal(store.size, 0, "存上以后不留草稿");
+
+  // 引擎存上了、回音没到就退出：后来接着打的字还在。
+  const before = rows[1].current;
+  hold = saveBeforeAnswer = true;
+  type("甲");
+  await click("确定，下一条");
+  type("甲乙");
+  assert.notEqual(rows[1].current, before);
+  await quitAndReopen();
+  hold = saveBeforeAnswer = false;
+  release();
+  await sleep(10);
+  assert.match(source(), /原文2/);
+  assert.equal(input().value, "甲乙");
+
+  // 没停在这条上时译文在别处改了：旧草稿不放回，不盖掉新译文。
+  await quitAndReopen({ file: "", location: "", copyText: "原文3", excerpt: "" });
+  assert.match(source(), /原文3/);
+  rows[1].current = "导入表格改的";
+  await click("撤销这条"); // 借它刷新一遍列表
+  type("碰一下");
+  await click("已处理");
+  await click("原文2");
+  assert.equal(input().value, "导入表格改的");
+  assert.equal(rows[1].current, "导入表格改的");
+
+  // 重译结果还没确定：手改的存上再切走，回来还是手改的，「确定」存的也是它。
+  rows[1].ask = { state: "ready", request: "短一点", translation: "重译的", note: "", saved: null };
+  await quitAndReopen({ file: "", location: "", copyText: "原文2", excerpt: "" });
+  assert.equal(input().value, "重译的");
+  type("在重译上手改");
+  await click("原文3");
+  assert.match(source(), /原文3/);
+  assert.deepEqual(sent, ["在重译上手改"]);
+  await click("原文2");
+  assert.equal(input().value, "在重译上手改");
+  sent = [];
+  rows[1].ask = null;
+  await click("确定，下一条");
+  assert.equal(sent[0], "在重译上手改");
 
   type("要清掉的");
   store.set("theme", "dark");
