@@ -120,8 +120,9 @@ def _pair_docx(path: Path, *, source_lang: str, target_lang: str) -> list[_Pair]
     from docx import Document  # 延迟导入：xlsx 回放不应依赖 python-docx
 
     from core.translation_coverage import split_existing_bilingual_text
+    from core.word_wrapper_tags import unwrap_wrapper_tags
 
-    doc = Document(str(path))
+    doc = unwrap_wrapper_tags(Document(str(path)))
     body_entries = [
         (index + 1, paragraph.text.strip())
         for index, paragraph in enumerate(doc.paragraphs)

@@ -107,7 +107,9 @@ def join_wrapped_line_breaks_in_file(path) -> int:
     """翻译前的工作副本上做一次：抽取原文和写回译文读的是同一份，前后一致。"""
     from docx import Document
 
-    doc = Document(str(path))
+    from core.word_wrapper_tags import unwrap_wrapper_tags
+
+    doc = unwrap_wrapper_tags(Document(str(path)))
     joined = join_wrapped_line_breaks(doc)
     if joined:
         doc.save(str(path))

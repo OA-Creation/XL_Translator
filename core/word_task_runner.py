@@ -219,6 +219,7 @@ from core.phase_progress import PhaseProgress
 from core.prompt_cache import carry_meter
 from core.request_log import BatchRequestLog
 from engines.base_engine import engine_supports_chat, strip_markdown_json
+from core.word_wrapper_tags import unwrap_wrapper_tags
 from core.word_positions import attach_word_positions
 from settings import AppSettings
 # 以下名字已拆到 core.word_quality_report，这里原样再导出，保持旧的导入路径可用。
@@ -2900,7 +2901,7 @@ class WordTaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
             else:
                 shared_doc = word_session.open_shared_doc(
                     process_path,
-                    open_doc=lambda p=process_path: Document(str(p)),
+                    open_doc=lambda p=process_path: unwrap_wrapper_tags(Document(str(p))),
                     read_templates=collect_numbering_templates,
                 )
                 hidden_content = (
@@ -3599,7 +3600,7 @@ class WordTaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
 
         def _read_direct() -> list[str]:
             try:
-                return list(collect_numbering_templates(Document(str(source_path))))
+                return list(collect_numbering_templates(unwrap_wrapper_tags(Document(str(source_path)))))
             except Exception as exc:  # noqa: BLE001 - 读不出编号格式就照原样写，不挡成品。
                 logger.debug(f"Word 编号格式读取失败 {file_name}：{exc!r}")
                 return []

@@ -36,6 +36,7 @@ from lxml import etree
 
 from core.text_box_fit import MIN_SCALE, ParagraphMetrics, fitting_scale, paragraphs_height
 from core.translation_coverage import looks_like_source_text, looks_like_target_text
+from core.word_wrapper_tags import unwrap_root
 
 KIND_TEXTBOX = "textbox"
 KIND_FOOTNOTE = "footnote"
@@ -122,6 +123,7 @@ class WordStories:
                     note_part = _NotePart(part, parse_xml(part.blob), live=False)
                 except etree.XMLSyntaxError:
                     continue
+                unwrap_root(note_part.root)
             result._note_parts.append(note_part)
             result.stories.extend(_note_stories(doc, note_part.root, *spec))
         return result

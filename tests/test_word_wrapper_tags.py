@@ -1,0 +1,189 @@
+"""智能标记（w:smartTag）、自定义 XML（w:customXml）里的字照常翻译（core/word_wrapper_tags.py）。
+
+主要的判断办法：同一份文档，一份套上这些外壳、一份不套，抽出来的原文和写出来的成品必须
+逐字节一样。
+"""
+
+from __future__ import annotations
+
+import unittest
+import zipfile
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest.mock import patch
+
+from docx import Document
+from docx.oxml import parse_xml
+from docx.oxml.ns import nsdecls, qn
+from lxml import etree
+
+from core.word_coverage import build_word_coverage_plan, write_untranslated_docx
+from core.word_document import extract_word_segments, write_bilingual_docx
+from core.word_inline_marks import paragraph_marks
+from core.word_wrapper_tags import unwrap_wrapper_tags
+from tests.test_review_edit import ReviewEditHarness, _parts
+from tests.test_word_embedded_text import build_document
+from tests.test_word_inline_marks import _add_hyperlink
+
+DATED = "本工程自2008年5月1日起开工，混凝土厚度为150毫米。"
+DATED_EN = "Works start on 1 May 2008; the concrete is 150 mm thick."
+WHOLE = "北京市朝阳区建国路"
+
+
+def _plain_document(path: Path) -> None:
+    """正文、表格、链接、文本框、脚注尾注、页眉页脚都有字的文档（没有外壳）。"""
+    build_document(path, cy=3 * 914400)
+    doc = Document(str(path))
+    paragraph = doc.add_paragraph("本工程自")
+    paragraph.add_run("2008年5月1日").bold = True
+    paragraph.add_run("起开工，混凝土厚度为")
+    paragraph.add_run("150毫米")
+    paragraph.add_run("。")
+    doc.add_paragraph(WHOLE)
+    linked = doc.add_paragraph("详见")
+    _add_hyperlink(linked, "项目网站说明", "https://example.com")
+    table = doc.add_table(rows=1, cols=2)
+    table.cell(0, 0).text = "施工日期安排"
+    table.cell(0, 1).text = "栏杆高度要求"
+    doc.sections[0].header.paragraphs[0].text = "负极材料项目"
+    doc.sections[0].footer.paragraphs[0].text = "施工组织设计"
+    doc.save(str(path))
+
+
+def _wrap(element, tag: str) -> None:
+    """给 element 套两层外壳，各带自己的属性节点。"""
+    for depth in ("inner", "outer"):
+        shell = parse_xml(
+            f'<w:{tag} {nsdecls("w")} w:uri="urn:schemas-microsoft-com:office:smarttags" w:element="{depth}">'
+            f'<w:{tag}Pr><w:attr w:name="Year" w:val="2008"/></w:{tag}Pr></w:{tag}>'
+        )
+        element.addprevious(shell)
+        shell.append(element)
+        element = shell
+
+
+def _wrapped_copy(source: Path, target: Path) -> None:
+    """每个 run 都套上智能标记，正文里的段落和表格再套上自定义 XML。"""
+    with zipfile.ZipFile(source) as old, zipfile.ZipFile(target, "w") as new:
+        for name in old.namelist():
+            blob = old.read(name)
+            if name.startswith("word/") and name.endswith(".xml") and b"<w:r>" in blob:
+                root = parse_xml(blob)
+                for run in list(root.iter(qn("w:r"))):
+                    _wrap(run, "smartTag")
+                if name == "word/document.xml":
+                    for block in list(root[0])[:-1]:
+                        _wrap(block, "customXml")
+                blob = etree.tostring(root, xml_declaration=True, encoding="UTF-8", standalone=True)
+            new.writestr(name, blob)
+
+
+def _translations(path: Path) -> dict[str, str]:
+    sources = [segment.source for segment in extract_word_segments(path, target_lang="en", include_headers_footers=True)]
+    return {source: DATED_EN if source == DATED else f"Text {index}" for index, source in enumerate(sources)}
+
+
+class WrapperTagTests(unittest.TestCase):
+    def setUp(self) -> None:
+        folder = TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root = Path(folder.name)
+        for name in ("plain", "wrapped"):
+            (self.root / name).mkdir()
+        self.plain = self.root / "plain" / "a.docx"
+        self.wrapped = self.root / "wrapped" / "a.docx"
+        _plain_document(self.plain)
+        _wrapped_copy(self.plain, self.wrapped)
+
+    def test_extracts_the_same_sources_in_the_same_places(self) -> None:
+        kwargs = {"target_lang": "en", "include_headers_footers": True}
+        segments = extract_word_segments(self.wrapped, **kwargs)
+        self.assertEqual(segments, extract_word_segments(self.plain, **kwargs))
+        sources = {segment.source for segment in segments}
+        self.assertLessEqual(
+            {DATED, WHOLE, "详见项目网站说明", "施工日期安排", "负极材料项目", "施工组织设计", "图例说明", "脚注正文"}, sources
+        )
+
+    def test_written_files_match_the_document_without_wrappers(self) -> None:
+        translations = _translations(self.plain)
+        doc = unwrap_wrapper_tags(Document(str(self.wrapped)))
+        dated = next(p for p in doc.paragraphs if p.text == DATED)
+        marks = paragraph_marks(dated)
+        assert marks is not None
+        self.assertEqual(marks.marked_text, "本工程自<g1>2008年5月1日</g1>起开工，混凝土厚度为150毫米。")
+        marked = {DATED: (marks.marked_text, "Works start on <g1>1 May 2008</g1>; the concrete is 150 mm thick.")}
+        for only in (False, True):
+            outputs = [
+                write_bilingual_docx(
+                    source_path=source,
+                    output_dir=source.parent / f"out{only}",
+                    translations=dict(translations),
+                    target_lang="en",
+                    translate_headers_footers=True,
+                    output_translation_only=only,
+                    marked_translations=marked,
+                )
+                for source in (self.plain, self.wrapped)
+            ]
+            self.assertEqual(_parts(outputs[1]), _parts(outputs[0]))
+            paragraphs = Document(str(outputs[1])).paragraphs
+            translated = next(p for p in paragraphs if p.text == DATED_EN)
+            self.assertEqual([run.text for run in translated.runs if run.bold], ["1 May 2008"])
+            self.assertEqual(any(p.text == DATED for p in paragraphs), not only)
+
+    def test_fills_only_the_missing_paragraph_when_continuing(self) -> None:
+        translations = _translations(self.plain)
+        outputs = []
+        for source in (self.plain, self.wrapped):
+            plan = build_word_coverage_plan(source, target_lang="en", source_lang="zh")
+            self.assertIn(DATED, {unit.source_text for unit in plan.units})
+            outputs.append(
+                write_untranslated_docx(
+                    source_path=source,
+                    output_dir=source.parent / "filled",
+                    plan=plan,
+                    translations=dict(translations),
+                    target_lang="en",
+                    source_lang="zh",
+                )
+            )
+        self.assertEqual(_parts(outputs[1]), _parts(outputs[0]))
+
+    def test_document_without_wrappers_is_not_touched(self) -> None:
+        doc = Document(str(self.plain))
+        before = etree.tostring(doc.element)
+        with patch("core.word_wrapper_tags.etree.strip_tags") as strip:
+            self.assertIs(unwrap_wrapper_tags(doc), doc)
+        strip.assert_not_called()
+        self.assertEqual(etree.tostring(doc.element), before)
+
+
+class WrapperTagTaskTests(ReviewEditHarness):
+    def test_whole_task_and_review_rewrite_match_the_plain_document(self) -> None:
+        """整条任务（含编号预处理、按标记送翻）跑一遍，再从「复核译文」改一条写回。"""
+        outputs = []
+        for name in ("plain", "wrapped"):
+            folder = self.root / name
+            folder.mkdir()
+            path = folder / "a.docx"
+            _plain_document(path)
+            if name == "wrapped":
+                _wrapped_copy(self.root / "plain" / "a.docx", path)
+            task_id = self._run("word", path)["task_id"]
+            file_key, row = self._row(self._page(task_id), DATED)
+            self._edit(task_id, file_key, row["key"], value=DATED_EN)
+            state = self._rewrite(task_id)
+            self.assertTrue(state.get("ok"), state)
+            from core.review_edit import store
+
+            ledger = store.load_ledger(task_id)
+            assert ledger is not None
+            output = Path(ledger["files"][0]["output_path"])
+            self.assertIn(DATED_EN, [p.text for p in Document(str(output)).paragraphs])
+            outputs.append(_parts(output))
+            self._clear_memory()
+        self.assertEqual(outputs[1], outputs[0])
+
+
+if __name__ == "__main__":
+    unittest.main()

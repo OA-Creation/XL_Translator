@@ -154,6 +154,7 @@ WORD_PREP_CODE = (
     "core/word_task_runner.py",
     "core/word_document.py",
     "core/word_layout_fixes.py",
+    "core/word_wrapper_tags.py",
     "core/word_numbering.py",
 )
 WORD_PARSE_CODE = (
@@ -164,6 +165,7 @@ WORD_PARSE_CODE = (
     "core/word_numbering.py",
     "core/word_inline_marks.py",
     "core/word_layout_fixes.py",
+    "core/word_wrapper_tags.py",
     "core/word_code.py",
     "core/docx_fast_text.py",
     "core/file_scanner.py",

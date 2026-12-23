@@ -603,8 +603,9 @@ def word_body_layout(path: str | Path, file_index: int, *, with_context: bool = 
         _iter_body_block_items,
         _paragraph_source_text,
     )
+    from core.word_wrapper_tags import unwrap_wrapper_tags
 
-    doc = Document(str(path))
+    doc = unwrap_wrapper_tags(Document(str(path)))
     paragraphs = list(doc.paragraphs)
     numbering_labels = _collect_numbering_labels(doc, paragraphs)
     levels: dict[int, int] = {}
