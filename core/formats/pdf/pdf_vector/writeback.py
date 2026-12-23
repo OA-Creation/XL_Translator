@@ -1394,7 +1394,8 @@ def run(source: Path, manifest: Path, output: Path, preview: Path, report: Path,
     src_rgb = render(src_page, dpi)
     src_gray = src_rgb.convert("L")
     if keep_busy:
-        busy = {r["id"] for r in cand if r.get("origin") != "native"
+        # 用户在「复核译文」里自己填了译文的行照写
+        busy = {r["id"] for r in cand if r.get("origin") != "native" and r.get("translation_source") != "manual"
                 and any(busy_ground(src_rgb, b, int(r.get("display_rotation", 0)))
                         for b in (r.get("line_boxes") or [r["display_box"]]))}
         skipped.update({rid: "busy_background" for rid in busy})
