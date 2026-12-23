@@ -178,12 +178,6 @@ def test_unfinished_format_code_does_not_swallow_the_rest(tmp_path, source, mode
     assert any("设备基坑" in r.value for r in records)
 
 
-def test_unfinished_format_code_is_fine_when_nothing_follows(tmp_path):
-    result, records, _sent = run_translation(tmp_path, drawing(*text_entity("设备基坑")), {"设备基坑": "D:\\Hall"})
-    assert not result.unresolved
-    assert any(r.value == "D:\\Hall" for r in records)
-
-
 def test_plain_text_keeps_numbers_between_nul_characters():
     assert cad_translation._plain_text("\x005\x00 \\~a") == "\x005\x00 \\~a"
 
@@ -207,30 +201,22 @@ def test_unfinished_format_code_before_a_font_code(tmp_path, mode, v3):
     assert any("Комната" in r.value for r in records)
 
 
-def test_unfinished_format_code_in_a_note_block(tmp_path):
-    # 双语 V3 把几条单行说明拼成一段多行文字：前一条没写完的代码会吞到后一条的分号。
-    lines = ["设计说明", "1、设备基坑应当按照图纸施工。", "2、会议室的防火门应当常闭。", "3、楼梯间不得堆放任何杂物。"]
-    entities = _notes(lines)
-    replies = {lines[0]: "Design notes", lines[1]: "1. Pit files in D:\\Files", lines[2]: "2. Doors; closed", lines[3]: "3. Clear"}
-    result, records, _sent = run_translation(
-        tmp_path, drawing(*entities), replies, display_mode="source_first", bilingual_v3=True,
-    )
-    assert result.unresolved == [{"source": lines[1], "reason": cad_translation.REASON_TEXT_LOST}]
-    assert any("2. Doors; closed" in r.value for r in records)
-
-
 def _notes(lines):
     return [pair if pair[0] != 20 else (20, -5 * n) for n, line in enumerate(lines) for pair in text_entity(line, f"4{n}")]
 
 
-def test_unfinished_format_code_in_a_key_value_clause(tmp_path):
-    # 「键……值」条款送翻的是「键」：丢字的是它，后面的条款照写。
-    lines = ["设计说明", "1、消防水池容积......120m3", "2、会议室的防火门应当常闭。", "3、楼梯间不得堆放任何杂物。"]
-    replies = {lines[0]: "Design notes", "1、消防水池容积": "1. Tank D:\\Files", lines[2]: "2. Doors; closed", lines[3]: "3. Clear"}
+@pytest.mark.parametrize(("line", "sent"), [
+    ("1、设备基坑应当按照图纸施工。", "1、设备基坑应当按照图纸施工。"), ("1、消防水池容积......120m3", "1、消防水池容积"),
+])
+def test_unfinished_format_code_in_a_note_block(tmp_path, line, sent):
+    # 双语 V3 把几条单行说明拼成一段多行文字：前一条没写完的代码会吞到后一条的分号。「键……值」条款送翻的是「键」。
+    lines = ["设计说明", line, "2、会议室的防火门应当常闭。", "3、楼梯间不得堆放任何杂物。"]
+    replies = {lines[0]: "Design notes", sent: "1. Pit files in D:\\Files", lines[2]: "2. Doors; closed", lines[3]: "3. Clear"}
     result, records, _sent = run_translation(
         tmp_path, drawing(*_notes(lines)), replies, display_mode="source_first", bilingual_v3=True,
     )
-    assert {"source": "1、消防水池容积", "reason": cad_translation.REASON_TEXT_LOST} in result.unresolved
+    assert {"source": sent, "reason": cad_translation.REASON_TEXT_LOST} in result.unresolved
+    assert not {lines[2], lines[3]} & {item["source"] for item in result.unresolved}
     assert any("2. Doors; closed" in r.value and "3. Clear" in r.value for r in records)
 
 
@@ -284,16 +270,6 @@ def test_many_bad_sentences_do_not_rewrite_the_drawing_once_each(tmp_path, monke
     assert len(passes) <= 4
 
 
-def test_wrong_number_of_texts_only_costs_the_translations_with_codes(tmp_path, monkeypatch):
-    # 逐句核对没查出来、条数却对不上时：退回带格式代码的那几句，不让整张失败。
-    monkeypatch.setattr(cad_translation.WriteCheck, "intact", lambda *_args, **_kwargs: True)
-    result, records, _sent = run_translation(
-        tmp_path, drawing(*text_entity("设备{\\H0.7x;基坑}"), *text_entity("会议室", "41")), {**ENGLISH, "设备基坑": "\\Hall"},
-    )
-    assert [item["source"] for item in result.unresolved] == ["设备基坑"]
-    assert any(r.value == "Meeting room" for r in records)
-
-
 def test_column_note_paragraph_that_would_be_dropped(tmp_path):
     from tests.test_cad_columns import NOTES, _column_mtext, _frame
     from tests.test_cad_new_features import _drawing
@@ -329,23 +305,57 @@ class _AnyReply(dict):
         return "Pit ⟦1⟧" if "⟦1⟧" in key else self.reply
 
 
+CODE_REVIEW = ("format_code", cad_translation._QUALITY_PROBLEMS["format_code"])
+
+
 @pytest.mark.parametrize(("mode", "v3"), [("translation", False), ("source_first", True)])
-@pytest.mark.parametrize("reply", [
-    "See D:\\Files; keep closed", "D:\\Layout", "D:\\Pump", "D:\\PUMP", "\\\\server\\Pump", "and\\or", "\\Site; plan", "\\Hall",
+@pytest.mark.parametrize(("reply", "outcome"), [
+    # 一定会吞字的：保留原文。
+    *[(reply, "lost") for reply in ("See D:\\Files; keep closed", "\\Hall", "Room \\Wide; ok", "\\pump; ok")],
+    # 说不准的：照写，列需复核。
+    *[(reply, "unsure") for reply in ("D:\\Layout", "D:\\Pump", "D:\\PUMP", "\\\\server\\Pump", "and\\or", "\\Site; plan", "\\LNOTES")],
+    # 正常的换行和格式代码：照写，不列。
+    *[(reply, "") for reply in (
+        "ROOM\\PEND", "Hall\\Pde Room", "Room\\P2", "\\LNOTES\\l", "{\\Lnotes}", "\\H1.5x;Room", "\\fArial|b0|i0;Room",
+        "\\pxqc;Room", "\\S1^2; Room", "a \\\\ b", "\\C1;Room", "Room\\~1", "Zone A:\\H1x;Room",
+    )],
 ])
-def test_paths_that_read_as_format_codes_keep_the_source(tmp_path, reply, mode, v3):
-    # 多行文字里「\\Files;」是换字体、「\\L」是下划线、「\\P」是换行：图上会少字，两边取纯文字却一样。
+def test_codes_in_a_translation(tmp_path, reply, outcome, mode, v3):
     result, records, _sent = run_translation(tmp_path, drawing(*mtext("设备基坑")), {"设备基坑": reply}, display_mode=mode, bilingual_v3=v3)
-    assert result.unresolved == [{"source": "设备基坑", "reason": cad_translation.REASON_TEXT_LOST}]
-    assert any(r.value == "设备基坑" for r in records)
+    assert result.unresolved == ([{"source": "设备基坑", "reason": cad_translation.REASON_TEXT_LOST}] if outcome == "lost" else [])
+    assert [(item["kind"], item["problem"]) for item in result.quality_review] == ([CODE_REVIEW] if outcome == "unsure" else [])
+    assert any(reply in r.value for r in records) == (outcome != "lost")
 
 
-@pytest.mark.parametrize("reply", [
-    "\\H1.5x;Room", "Room\\PEnd", "Room\\P2", "\\LRoom\\l", "\\fArial|b0|i0;Room", "\\pxqc;Room", "\\S1^2; Room", "a \\\\ b", "\\C1;Room", "Room\\~1",
-])
-def test_real_format_codes_are_still_written(tmp_path, reply):
-    result, _records, _sent = run_translation(tmp_path, drawing(*mtext("设备基坑")), {"设备基坑": reply})
+def test_a_line_break_inside_a_stack_is_not_lost(tmp_path):
+    result, _records, _sent = run_translation(tmp_path, drawing(*mtext("设备\\S上^下;说明")), dict.fromkeys(["设备", "上", "下", "说明"], "ROOM\\PEND"))
     assert not result.unresolved
+
+
+@pytest.mark.parametrize(("mode", "v3"), MODES)
+def test_good_sentences_between_bad_ones_are_written(tmp_path, mode, v3):
+    bad, good = ["设备甲", "设备乙", "设备丙", "设备丁"], ["会议室", "配电间", "楼梯间"]
+    order = [bad[0], good[0], bad[1], good[1], bad[2], good[2], bad[3]]
+    replies = {**dict.fromkeys(bad, "\\Hall"), "会议室": "Meeting", "配电间": "Power", "楼梯间": "Stairs"}
+    result, records, _sent = run_translation(
+        tmp_path, drawing(*mtext("\\P".join(f"{{\\H2x;{word}}}" for word in order))), replies, display_mode=mode, bilingual_v3=v3,
+    )
+    assert {item["source"] for item in result.unresolved} == set(bad)
+    assert all(any(replies[word] in r.value for r in records) for word in good)
+
+
+def test_path_in_single_line_text_of_a_table_block(tmp_path):
+    # 表格图块里的 TEXT 照字面显示反斜杠：双语排版前的核对不能按多行文字退回它。
+    from tests import test_cad_tables_and_version as tables
+
+    title = next(i for i, pair in enumerate(tables._table_block()) if pair[0] == 0 and pair[1] == "MTEXT")
+    block = list(tables._table_block())
+    block[title:title] = text_entity("设备基坑", "3F")
+    result, records, _sent = run_translation(
+        tmp_path, tables._drawing(*tables._table(), blocks=block), {"设备基坑": "D:\\Files; ok"}, display_mode="source_first", bilingual_v3=True,
+    )
+    assert "设备基坑" not in {item["source"] for item in result.unresolved}
+    assert any("D:\\Files; ok" in r.value for r in records)
 
 
 def test_lines_of_a_clause_are_blamed_one_by_one(tmp_path):

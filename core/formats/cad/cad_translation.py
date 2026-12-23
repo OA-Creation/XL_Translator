@@ -190,6 +190,7 @@ _QUALITY_PROBLEMS = {
     "residual": _RESIDUAL_PROBLEM, "key_info": KEY_INFO_PROBLEM,
     "wrong_language": REASON_WRONG_LANGUAGE,
     "deterministic_qa": "单位、括号或条款号与原文对不上",
+    "format_code": "译文里的反斜杠可能被当成格式代码，图上可能少字",
 }
 
 
@@ -2803,23 +2804,6 @@ def _written_hidden(source: Sequence[str], written: Sequence[str]) -> list[str]:
     return [text for text in (Counter(written) - Counter(source)).elements() if text]
 
 
-# 会改变读回来有几段字的写法：格式代码、花括号、字段、控制字符。
-_RISKY_CODES_RE = re.compile(r"[\\{}^\x00-\x08\x0b-\x1f]|%<|%%[uUoOkK]|[^\S \n\t]")
-
-
-def _count_problem(
-    found: Sequence[CadTextUnit], hidden: int, layered: bool, source_count: int, stats: CadTranslationStats,
-) -> str:
-    """写完后文字的条数对不对；``source_count`` 是原图里还该在的条数，``hidden`` 见 :func:`_hidden_still_there`。"""
-    if layered:
-        # 分图层：三版里不一样的文字各一份，加的条数随排版走；核对「一处也没少」即可。
-        return "图纸中的文字数量比原图少" if len(found) + hidden < source_count else ""
-    expected = (
-        source_count + stats.bilingual_added + stats.layout_wrapped + stats.column_pieces_added - stats.merged_removed
-    )
-    return "" if expected in {len(found), len(found) + hidden} else "图纸中的文字数量与原图不一致"
-
-
 def _hidden_still_there(ours: Sequence[str], source: Sequence[str], output: Sequence[str]) -> int:
     """``ours`` 里读回来还在图上的段数：核对条数时要补上，不算少了。"""
     return min(len(ours), max(0, sum(map(bool, output)) - sum(map(bool, source))))
@@ -2838,22 +2822,6 @@ def _read_output_units(
         locked_layers=options.locked_layers,
     )
     return records, units
-
-
-def _units_with_hidden(
-    records: Sequence[DxfRecord], options: CadPipelineOptions,
-) -> tuple[list[CadTextUnit], CadLockReport]:
-    """写好的图里的各段文字，和写之前同一个取法；没开读回核对时是空的。"""
-    report = CadLockReport()
-    if not options.verify_roundtrip:
-        return [], report
-    return extract_cad_text_units(
-        records,
-        lock_report=report,
-        include_block_text=options.include_block_text,
-        locked_blocks=options.locked_blocks,
-        locked_layers=options.locked_layers,
-    ), report
 
 
 def _summary_excerpt(text: str, limit: int = 60) -> str:
@@ -3284,20 +3252,6 @@ class CadTranslationPipeline:
                 own[source] = fixed
                 changed.append(source)
         return changed
-
-    def _units_after_write(
-        self, records: Sequence[DxfRecord], options: CadPipelineOptions, translations: Mapping[str, str], *,
-        layered: bool, stats: CadTranslationStats, lock_report: CadLockReport, source_count: int,
-    ) -> tuple[list[CadTextUnit], CadLockReport]:
-        """写好的图里的各段文字。条数对不上、又有带格式代码的译文时，只退回这些译文，不让整张失败。"""
-        units, report = _units_with_hidden(records, options)
-        if options.verify_roundtrip and options.check_entity_counts:
-            ours = _written_hidden(lock_report.hidden_texts, report.hidden_texts)
-            if _count_problem(units, len(ours), layered, source_count, stats):
-                risky = [text for text, value in translations.items() if _RISKY_CODES_RE.search(value)]
-                if risky:
-                    raise SentencesLost(risky)
-        return units, report
 
     def _check_translation(self, source: str, value: str, *, check_rules: bool = True) -> tuple[bool, str]:
         if self.trust_translations:
@@ -4035,6 +3989,9 @@ class CadTranslationPipeline:
                 derived_units, derived_translations = derive_dimension_translations(units, translations)
                 derived_only = {key: value for key, value in derived_translations.items() if key not in translations}
                 translations.update(derived_only)
+                templates = {
+                    run.text: unit.derived_from for unit in derived_units for run in unit.runs if run.text in derived_only
+                }
                 candidates = all_candidates
                 if derived_units:
                     candidates = sorted([*candidates, *derived_units], key=lambda unit: unit.record_indices[0])
@@ -4052,8 +4009,8 @@ class CadTranslationPipeline:
                     "escape_unicode": escape_unicode, "signatures_before": signatures_before,
                     "merge_groups": merge_groups,
                     "layout_groups": layout_groups,
-                    # 头两遍一次只怪一句；还查得出来就把查出的一次去掉，不再一遍遍重写。
-                    "check": WriteCheck(_plain_text, _content_key, blame_all=attempt >= 2),
+                    # 前几遍认不准是谁吞的只怪一句；还查得出来就把查出的一次去掉，不再一遍遍重写。
+                    "check": (check := WriteCheck(_plain_text, _content_key, blame_all=attempt >= 4)),
                 }
                 layered_report: dict[str, Any] | None = None
                 # 进度条从这里起算「生成文件」：以前要等设计说明排完才报第一句，大图纸在 77% 的
@@ -4074,10 +4031,6 @@ class CadTranslationPipeline:
                             records, options=options, bilingual=bilingual, use_bilingual_v3=use_bilingual_v3,
                             handles=handles, can_mark=can_mark, v3_note_ctx=v3_note_ctx, stats=stats, **write_kwargs,
                         )
-                    written_units, written_report = self._units_after_write(
-                        records, options, translations, layered=layered, stats=stats, lock_report=lock_report,
-                        source_count=len(units) - outcome.v3_replaced_source_units,
-                    )
                     break
                 except SentencesLost as lost:
                     attempt += 1
@@ -4087,12 +4040,13 @@ class CadTranslationPipeline:
                     vars(stats).update(vars(stats_before))
                     for key in derived_only:
                         del translations[key]
-                    templates = {
-                        run.text: unit.derived_from for unit in derived_units for run in unit.runs if run.text in derived_only
-                    }
                     keep_source({templates.get(text, text): REASON_TEXT_LOST for text in lost.texts})
                     self._emit("write", 0, 1, f"{len(lost.texts)} 句译文写进图里会丢字，已保留原文，正在重新写入", level="WARN")
             del untouched
+            if not self.trust_translations:
+                for text in check.unsure:
+                    text = templates.get(text, text)
+                    quality_review.setdefault(folded_from.get(text, text), ("format_code", _QUALITY_PROBLEMS["format_code"]))
             written, unchanged = outcome.written, outcome.unchanged
             layout_unresolved, source_scaled = outcome.layout_unresolved, outcome.source_scaled
             bilingual_outside, bilingual_omitted = outcome.bilingual_outside, outcome.bilingual_omitted
@@ -4104,7 +4058,6 @@ class CadTranslationPipeline:
             if output_version is not None and source.suffix.lower() == ".dwg" and column_mtext_count(records):
                 # 存 2018 以前的格式：转换工具会截掉分栏文字，先按原图的分栏拆成每栏一段。
                 self._split_columns(source, records, handles, stats, output_version, temp_root)
-                written_units, written_report = _units_with_hidden(records, options)
             if changed_leaders and is_enabled(CAD_MLEADER_TEXT):
                 drop_proxy_graphics(records, changed_leaders)
             write_started = time.perf_counter()
@@ -4119,7 +4072,17 @@ class CadTranslationPipeline:
                 shutil.copy2(translated_dxf, persisted_work_dxf)
             staged_output = temp_root / f"{source.stem}_staged{output.suffix.lower()}"
             # 写进去的每段文字（和读回时同一个取法）：写完读回来逐段核对，少了字的列进报告。
-            written_texts = [unit.plain_text for unit in written_units]
+            written_report = CadLockReport()
+            written_texts = [
+                unit.plain_text
+                for unit in extract_cad_text_units(
+                    records,
+                    lock_report=written_report,
+                    include_block_text=options.include_block_text,
+                    locked_blocks=options.locked_blocks,
+                    locked_layers=options.locked_layers,
+                )
+            ] if options.verify_roundtrip else []
             hidden_written = _written_hidden(lock_report.hidden_texts, written_report.hidden_texts)
             written_texts += hidden_written
             if is_dwg:
@@ -4183,12 +4146,17 @@ class CadTranslationPipeline:
                         f"写入后读回核对，有 {len(content_lost)} 段文字和写进去的不一致（可能丢字），已列入报告，请复核",
                         level="WARN",
                     )
-                hidden = _hidden_still_there(hidden_written, lock_report.hidden_texts, output_report.hidden_texts)
-                problem = _count_problem(
-                    output_units, hidden, layered, len(units) - v3_replaced_source_units, stats,
+                expected_units = (
+                    len(units) - v3_replaced_source_units + stats.bilingual_added
+                    + stats.layout_wrapped + stats.column_pieces_added - stats.merged_removed
                 )
-                if options.check_entity_counts and problem:
-                    raise CadPipelineError(f"写入译文后，{problem}，为安全起见，未生成译文图纸。")
+                hidden = _hidden_still_there(hidden_written, lock_report.hidden_texts, output_report.hidden_texts)
+                if layered:
+                    # 分图层：三版里不一样的文字各一份，加的条数随排版走；核对「一处也没少」即可。
+                    if options.check_entity_counts and len(output_units) + hidden < len(units) - v3_replaced_source_units:
+                        raise CadPipelineError("写入译文后，图纸中的文字数量比原图少，为安全起见，未生成译文图纸。")
+                elif options.check_entity_counts and expected_units not in {len(output_units), len(output_units) + hidden}:
+                    raise CadPipelineError("写入译文后，图纸中的文字数量与原图不一致，为安全起见，未生成译文图纸。")
             else:
                 output_records, output_units = records, extract_cad_text_units(
                     records,
