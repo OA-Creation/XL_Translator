@@ -2,7 +2,7 @@
 
 解决两类问题：
 1. 预翻译阶段（core/pdf_page_text_list.py）：
-   - 双向核对原文与译文的数字（缺失、改位如 7027185045→702718504 / 22735→22738、凭空编造如 2616100006）；
+   - 双向核对原文与译文的数字（缺失、改位如 3916482057→391648205 / 36415→36418、凭空编造如 9042700385）；
    - 拦截重量单位错换（吨 / طن / ton ↔ 公斤 / kg / 千克）；
    - 拦截译文凭空添加原文没有的说明/注释句（如「（注：此发票仅用于海关目的）」）。
 2. 重绘后阶段（core/pdf_image_generation.py）：
@@ -49,12 +49,12 @@ _CN_AMOUNT_RUN_RE = re.compile(
     r"[零〇一二两三四五六七八九十百千万亿壹贰貳叁參肆伍陆陸柒捌玖拾佰仟萬億]*"
 )
 _CN_AMOUNT_UNIT_CHARS = frozenset("十百千万亿拾佰仟萬億")
-# 金额小数部分的分式写法（如 "810/1000 Fils"、"45/100 dollars"）：分母只是辅币进位，不是独立数字
+# 金额小数部分的分式写法（如 "390/1000 Fils"、"45/100 dollars"）：分母只是辅币进位，不是独立数字
 _SUBUNIT_FRACTION_RE = re.compile(r"(?<![\d.,])(\d{1,4})\s*/\s*(\d{1,4})(?![\d.,])")
 
 
 def cn_amount_values(text: str) -> list[int]:
-    """译文里用汉字小写或中文大写金额（如「壹仟玖佰伍拾伍」「一千九百五十五」）写的整数。"""
+    """译文里用汉字小写或中文大写金额（如「壹仟肆佰陆拾捌」「一千四百六十八」）写的整数。"""
     return chinese_numeral_values(str(text or "").translate(_CN_CAPITAL_NUM_TABLE))
 
 
@@ -98,7 +98,7 @@ def _reconcile_concatenated_tokens(
     *,
     page_level: bool = False,
 ) -> tuple[list[str], list[str]]:
-    """消去仅因空格/连字符合并或拆分导致的假差异（如 `+966 565659839` vs `+966565659839`、`4.010` vs `4.0 10`）。"""
+    """消去仅因空格/连字符合并或拆分导致的假差异（如 `+986 512340987` vs `+986512340987`、`4.010` vs `4.0 10`）。"""
 
     def _collapse(small: list[str], big: list[str]) -> tuple[list[str], list[str]]:
         used_small: set[int] = set()
@@ -177,7 +177,7 @@ _RAW_NUM_TOKEN_RE = re.compile(r"\d+(?:[.,]\d+)*")
 
 
 def strict_num_key(token: str) -> str:
-    """保留小数点语义的严格数字键：把千分位逗号（如 1,955.810 → 1955.810）归并，但绝不把 22.735 当成 22735。"""
+    """保留小数点语义的严格数字键：把千分位逗号（如 1,468.390 → 1468.390）归并，但绝不把 36.415 当成 36415。"""
     raw = str(token or "").strip()
     if not raw:
         return ""
@@ -202,7 +202,7 @@ def _strict_num_key_set(text: str) -> set[str]:
 def _append_strict_decimal_int_diffs(
     missing: list[str], extra: list[str], src: str, dst: str
 ) -> tuple[list[str], list[str]]:
-    """补抓被 residual_classifier 当成欧洲千分位互相抵消的整数↔小数差异（如 22735 vs 22.735）。"""
+    """补抓被 residual_classifier 当成欧洲千分位互相抵消的整数↔小数差异（如 36415 vs 36.415）。"""
     src_toks = [m.group(0) for m in _RAW_NUM_TOKEN_RE.finditer(src)]
     dst_toks = [m.group(0) for m in _RAW_NUM_TOKEN_RE.finditer(dst)]
     if not src_toks or not dst_toks:
@@ -253,8 +253,8 @@ def _reconcile_comma_list_spacing(
 
 
 def _drop_spelled_subunit_fractions(missing: list[str], src: str, dst: str, dst_keys: set[str]) -> list[str]:
-    """原文金额尾数写成分式（810/1000 Fils，阿拉伯文行里也可能是 1000/810），译图把分子写成数字、
-    汉字/大写金额（八百一十 / 捌佰壹拾）或小数位（1,955.810）时，分子和分母（100/1000）都不算缺失。"""
+    """原文金额尾数写成分式（390/1000 Fils，阿拉伯文行里也可能是 1000/390），译图把分子写成数字、
+    汉字/大写金额（三百九十 / 叁佰玖拾）或小数位（1,468.390）时，分子和分母（100/1000）都不算缺失。"""
     if not missing:
         return missing
     cn_vals = set(cn_amount_values(dst))
@@ -281,11 +281,11 @@ def compare_numbers(
     - ``page_level=False``（单行预翻译把关）：任何原文数字丢失都拦截；译文凭空多出数字也拦截
       （原文含英文/法文/阿文数词时放行对应的合理整数转写，但多出小数或与原文数不符的长串数字仍拦截）。
     - ``page_level=True``（全页重绘 OCR 核对）：跳过孤立 1 位整数以防表格线/序号误报，
-      对所有 >=2 位数字与小数严格双向把关（7027185045 vs 702718504、22735 vs 22738、2616100006 等必抓）。
+      对所有 >=2 位数字与小数严格双向把关（3916482057 vs 391648205、36415 vs 36418、9042700385 等必抓）。
     """
     src = normalize_for_numbers(source_text)
     dst = normalize_for_numbers(target_text)
-    # 全页核对时译图的中文大写金额（捌佰壹拾）与汉字小写数（八百一十）一样抵掉同值原文数字
+    # 全页核对时译图的中文大写金额（叁佰玖拾）与汉字小写数（三百九十）一样抵掉同值原文数字
     missing = missing_number_tokens(src, dst.translate(_CN_CAPITAL_NUM_TABLE) if page_level else dst)
     extra = missing_number_tokens(dst, src)
     missing, extra = _append_strict_decimal_int_diffs(missing, extra, src, dst)
@@ -294,11 +294,11 @@ def compare_numbers(
 
     if not page_level:
         # 译文侧凭空多出数字：忽略无缺失时的孤立 1 位整数（如「单一股东」译成「1人公司」或测试替身「译文1-…」），
-        # 所有 >=2 位数字和小数（含 702718504、22738、2616100006 等）一律严格拦截。
+        # 所有 >=2 位数字和小数（含 391648205、36418、9042700385 等）一律严格拦截。
         extra = _filter_page_significant_numbers(extra, min_digits=2)
         if not missing and extra and _SPELLED_NUMBER_RE.search(source_text):
-            # 原文用词写数（如 "One Thousand Nine Hundred Fifty-Five" 或 "first floor"）且未丢任何原文数字时，
-            # 放行 4 位以内的整数转写，仍拦截小数和 >=5 位编造编号（如 2616100006）。
+            # 原文用词写数（如 "One Thousand Four Hundred Sixty-Eight" 或 "first floor"）且未丢任何原文数字时，
+            # 放行 4 位以内的整数转写，仍拦截小数和 >=5 位编造编号（如 9042700385）。
             extra = [
                 tok
                 for tok in extra
@@ -308,9 +308,9 @@ def compare_numbers(
 
     missing_sig = _filter_page_significant_numbers(missing, min_digits=2)
     extra_sig = _filter_page_significant_numbers(extra, min_digits=2)
-    # 全页重绘 OCR 核对按「去重集合」比对：同一个原文数字在页中出现多次（如发票总价 1,955.810
-    # 或数量 27 在表内表外各出现一次），即便扫描预读漏框了一次、重绘页画出了两次，也不算编造；
-    # 用 strict_num_key 区分小数与整数（22.735 ≠ 22735），确保 22735→22738、7027185045→702718504 等必抓。
+    # 全页重绘 OCR 核对按「去重集合」比对：同一个原文数字在页中出现多次（如发票总价 1,468.390
+    # 或数量 38 在表内表外各出现一次），即便扫描预读漏框了一次、重绘页画出了两次，也不算编造；
+    # 用 strict_num_key 区分小数与整数（36.415 ≠ 36415），确保 36415→36418、3916482057→391648205 等必抓。
     src_keys = _strict_num_key_set(src)
     dst_keys = _strict_num_key_set(dst)
     missing_sig = _drop_spelled_subunit_fractions(
@@ -339,7 +339,7 @@ _TON_UNIT_PAT = (
     rf"|公?[吨噸]"
     rf"|{_LATIN_BOUND_L}(?:metric\s+tons?|tonnes?|tons?){_LATIN_BOUND_R})"
 )
-# 单字母 t 仅在紧跟数字且后不接字母/数字时视作吨，避免普通字母或编号（如 2616101857T3）误判
+# 单字母 t 仅在紧跟数字且后不接字母/数字时视作吨，避免普通字母或编号（如 9042701926T3）误判
 _TON_AFTER_NUM_PAT = (
     rf"(?:{_AR_BOUND_L}(?:طن(?:\s+متري)?|أطنان|اطنان){_AR_BOUND_R}"
     rf"|公?[吨噸]"
@@ -414,7 +414,7 @@ def _extract_number_unit_pairs(texts: Sequence[str]) -> list[tuple[str, str]]:
                 found.append((_canonical_unit_number(num), "kg"))
                 line_hit = True
         if not line_hit and idx + 1 < len(norm_lines):
-            # 窄表格单元格常见换行拆写：前一行末尾是数值（如 "22735" 或 "22.735"），下一行是独立单位（如 "KG" 或 "طن"）
+            # 窄表格单元格常见换行拆写：前一行末尾是数值（如 "36415" 或 "36.415"），下一行是独立单位（如 "KG" 或 "طن"）
             trailing = _TRAILING_NUM_LINE_RE.search(line)
             if trailing:
                 nxt = norm_lines[idx + 1]
@@ -450,8 +450,8 @@ def check_row_unit_swap(source: str, target: str) -> str:
 
 
 def check_page_units(source_texts: Sequence[str], output_texts: Sequence[str]) -> list[str]:
-    """全页重量单位错换检查：即使同一页既有「22.735 吨」又有「22735 KG」，或源页 `طن` 被水印遮挡漏检，
-    仍精准抓出 22.735 吨→公斤。"""
+    """全页重量单位错换检查：即使同一页既有「36.415 吨」又有「36415 KG」，或源页 `طن` 被水印遮挡漏检，
+    仍精准抓出 36.415 吨→公斤。"""
     src_pairs = _extract_number_unit_pairs(source_texts)
     out_pairs = _extract_number_unit_pairs(output_texts)
     if not out_pairs:
@@ -473,7 +473,7 @@ def check_page_units(source_texts: Sequence[str], output_texts: Sequence[str]) -
         if issues:
             return issues
 
-        # 数值同时改错 1 位且单位错换（如 22.735 吨 → 22.731 公斤）
+        # 数值同时改错 1 位且单位错换（如 36.415 吨 → 36.411 公斤）
         for num, unit in src_pairs:
             if "." not in num or _sig_digit_count(num) < 4:
                 continue
@@ -512,7 +512,7 @@ def check_page_units(source_texts: Sequence[str], output_texts: Sequence[str]) -
             return issues
 
     # 无论源页 OCR 是否抓全「数值+单位」配对，均继续检查以下三种确定性单位自相矛盾：
-    # 1) 同一个数值在译图中同时被标成「吨」和「公斤/kg」（例如一处 22.735 吨/طن、另一处误译成 22.735 公斤）
+    # 1) 同一个数值在译图中同时被标成「吨」和「公斤/kg」（例如一处 36.415 吨/طن、另一处误译成 36.415 公斤）
     out_by_num: dict[str, set[str]] = {}
     for num, unit in out_pairs:
         out_by_num.setdefault(num, set()).add(unit)
@@ -525,8 +525,8 @@ def check_page_units(source_texts: Sequence[str], output_texts: Sequence[str]) -
     if issues:
         return issues
 
-    # 2) 1000 倍吨↔公斤换算矛盾：同页既有「22.735 公斤」又有「22735 KG」（或 1 位错写如 22738 KG），
-    #    且原文并未明确把 22.735 标成公斤/kg（至少 3 位有效数字，避免 0.5 kg 与 500 kg 正常清单误报）
+    # 2) 1000 倍吨↔公斤换算矛盾：同页既有「36.415 公斤」又有「36415 KG」（或 1 位错写如 36418 KG），
+    #    且原文并未明确把 36.415 标成公斤/kg（至少 3 位有效数字，避免 0.5 kg 与 500 kg 正常清单误报）
     kg_nums_all = list(dict.fromkeys(n for n, u in (*out_pairs, *src_pairs) if u == "kg"))
     kg_vals: list[tuple[str, float]] = []
     for knum in kg_nums_all:
@@ -581,7 +581,7 @@ def check_page_units(source_texts: Sequence[str], output_texts: Sequence[str]) -
             reported_1000x.add(num)
             issues.append(f"{num} 译图写成了公斤/kg（同页存在 {matched_y} 公斤/kg，疑似将吨误译为公斤）")
             continue
-        # 2b) 原文水印遮挡导致 KG/طن 单位均未被 OCR 读出，但原文同时存在 1000 倍整数与对应小数（如 22735 与 22.735）
+        # 2b) 原文水印遮挡导致 KG/طن 单位均未被 OCR 读出，但原文同时存在 1000 倍整数与对应小数（如 36415 与 36.415）
         if sig_cnt >= 4 and src_ints_4 and src_decs_4:
             for s_dec in src_decs_4:
                 if s_dec != num and not _is_one_digit_mutation(num, s_dec):
@@ -598,7 +598,7 @@ def check_page_units(source_texts: Sequence[str], output_texts: Sequence[str]) -
         return issues
 
     # 3) 源页明确出现无歧义吨词（طن / 吨 / tonne / metric ton），但因遮挡未与数字同行配对，
-    #    译图却丢失全部吨单位、反而出现了源页未标公斤的小数公斤值（如 22.735 公斤）
+    #    译图却丢失全部吨单位、反而出现了源页未标公斤的小数公斤值（如 36.415 公斤）
     out_ton_cnt = sum(1 for _n, u in out_pairs if u == "ton")
     if out_ton_cnt == 0 and source_texts:
         src_joined = "\n".join(unicodedata.normalize("NFKC", str(raw or "")).translate(_ARABIC_DIGITS) for raw in source_texts)
@@ -780,7 +780,7 @@ def check_page_invented_sentences(
                 _add(line)
                 break
 
-    # 2) 长定稿句在译图中被错误重复绘制（如「兹证明本发票所列货物原产于科威特。」原页 1 次、译图出现 2 次）
+    # 2) 长定稿句在译图中被错误重复绘制（如「兹证明本单据所列产品原产于阿联酋。」原页 1 次、译图出现 2 次）
     # 仅统计物理行 out_list（绝不把逻辑拼接行计入重复次数），并把长短语作为完整子串出现在其他定稿段落中的次数计入预期。
     def _same_sentence(a: str, b: str) -> bool:
         if not a or not b or _digits_only(a) != _digits_only(b):
@@ -825,8 +825,8 @@ def check_page_invented_sentences(
             if matched_lines > expected:
                 _add(f"重复出现「{rep[:30]}」")
 
-    # 2b) 原产地/证明类声明被换词重复绘制（如底部已有「兹证明本发票所载货物原产于科威特」，
-    # 图像模型又在页中凭空加了一句「特此证明：上述货物在科威特境内生产。」）
+    # 2b) 原产地/证明类声明被换词重复绘制（如底部已有「兹证明本单据所载产品原产于阿联酋」，
+    # 图像模型又在页中凭空加了一句「特此证明：上述产品在阿联酋境内生产。」）
     out_attestations = [line for line in out_list if _ORIGIN_ATTESTATION_RE.search(line)]
     if out_attestations:
         expected_attestations = sum(1 for tgt in tgt_list if _ORIGIN_ATTESTATION_RE.search(tgt))
@@ -1092,7 +1092,7 @@ def _format_sample(items: Sequence[str], limit: int = 4) -> str:
 def _is_near_number_mutation(candidate: str, references: Sequence[str]) -> bool:
     """判断 candidate 是否像 references 中某个数字串被改位、截断或拼接污染出的错数。
 
-    至少 4 位数字才参与近似匹配，避免 3 位区号（如科威特 965 vs 沙特 966）误判为改位错数。
+    至少 4 位数字才参与近似匹配，避免 3 位国家区号（如 985 vs 986）误判为改位错数。
     """
     cd = _digits_only(candidate)
     if len(cd) < 4:
@@ -1111,7 +1111,7 @@ def _is_near_number_mutation(candidate: str, references: Sequence[str]) -> bool:
 def _filter_feedback_missing_numbers(
     missing_nums: Sequence[str], *, has_ocr_source: bool, source_boxes: Sequence[dict[str, Any]]
 ) -> list[str]:
-    """预读退回本地 OCR 时，过滤掉低把握 2–3 位短噪点（如 `127`），避免反馈喂给图像模型画进译图。"""
+    """预读退回本地 OCR 时，过滤掉低把握 2–3 位短噪点（如 `164`），避免反馈喂给图像模型画进译图。"""
     if not has_ocr_source or not missing_nums:
         return list(missing_nums)
     trusted: set[str] = set()
@@ -1171,7 +1171,7 @@ def verify_redrawn_page(
             )
 
     # 重度水印扫描页上，本地 OCR 预检可能漏掉一大批被水印盖住的文本框（例如原页只检出 34 框，
-    # 重绘页认出 58 行）：此时多出的数字里混有原本就印在原页上的真实数字（如 22.735、22735、27），
+    # 重绘页认出 58 行）：此时多出的数字里混有原本就印在原页上的数字（如 36.415、36415、38），
     # 重绘纠错指令绝不能让图像模型把它们删掉，只针对明确缺失的原文数字和疑似改位错数给纠错意见，
     # 同时依然标记本页需复核并提示「请核对数字」。
     source_ocr_incomplete = bool(
@@ -1459,8 +1459,8 @@ def find_written_number_mismatches(*, source_texts: Sequence[str], source_items:
 
     汉字小写或中文大写写出的金额（>=100）逐个与原文数值核对：
 
-    原文没有这个值、却有位数相近且前两位相同的数时判为错数（如原文 1,955.810，译图「壹仟玖佰伍」=1905、
-    「一千九百五十」=1950，即漏写了「拾伍」「五」）；与原文数值毫不相干的汉字数不报，避免误报。
+    原文没有这个值、却有位数相近且前两位相同的数时判为错数（如原文 1,468.390，译图「壹仟肆佰陆」=1406、
+    「一千四百六十」=1460，即漏写了「拾捌」「八」）；与原文数值毫不相干的汉字数不报，避免误报。
     """
     src_vals: dict[int, _Box4 | None] = {}
     for txt, box in (*((t, None) for t in source_texts), *((str(getattr(it, "text", "") or ""), it.box) for it in source_items if not getattr(it, "is_watermark", False))):
@@ -1484,12 +1484,12 @@ def find_written_number_mismatches(*, source_texts: Sequence[str], source_items:
             vs = str(v)
             if (near := next((r for r in refs if abs(len(r) - len(vs)) <= 1 and r[:2] == vs[:2]), None)) is not None and not any(o.printed_value == run for o in out):
                 out.append(UnitOrDateMismatch("unverified_number", near, run, f"译图汉字/大写金额「{run}」（= {v}）与原文数值 {near} 不一致，疑似漏写或改动数位", it.box, src_vals.get(int(near))))
-        # 大写金额里一个数位被写成别的字（壹仟钦佰伍拾伍）：译图读不出金额
+        # 大写金额里一个数位被写成别的字（壹仟钦佰陆拾捌）：译图读不出金额
         for m in _CN_CAPITAL_GARBLED_RE.finditer(text):
             fixed = next((v for d in "壹贰叁肆伍陆柒捌玖" for v in cn_amount_values(m.group(0).replace(m.group(1), d)) if v in src_vals and v >= 100), None)
             out.append(UnitOrDateMismatch("unverified_number", str(fixed) if fixed is not None else "（原文金额）", m.group(0), f"译图大写金额「{m.group(0)}」里的「{m.group(1)}」不是数字，金额无法读出" + (f"（原文 {fixed}）" if fixed is not None else ""), it.box, src_vals.get(fixed) if fixed is not None else None))
-    # 国际电话的「+」跑到号码末尾（原文 +966 565659839 → 译图 966 565659839+）：数字都对，号码却拨不通。
-    # 阿文等从右往左的原文行里，看图读字常把号码记成「966 565659839+」，那是书写方向造成的，仍算原文带前置「+」；
+    # 国际电话的「+」跑到号码末尾（原文 +986 512340987 → 译图 986 512340987+）：数字都对，号码却拨不通。
+    # 阿文等从右往左的原文行里，看图读字常把号码记成「986 512340987+」，那是书写方向造成的，仍算原文带前置「+」；
     # 只有从左往右的原文行本身写成末尾「+」时才不报。
     src_lines = [normalize_for_numbers(t) for t in (*source_texts, *(str(getattr(it, "text", "") or "") for it in source_items))]
     lead_plus = {_digits_only(sm.group(1)) for ln in src_lines for sm in _LEADING_PLUS_PHONE_RE.finditer(ln)}
@@ -1500,8 +1500,8 @@ def find_written_number_mismatches(*, source_texts: Sequence[str], source_items:
         for m in () if _RTL_LETTER_RE.search(text) else _TRAILING_PLUS_PHONE_RE.finditer(text):
             if _digits_only(m.group(1)) in lead_plus:
                 out.append(UnitOrDateMismatch("unverified_number", f"+{m.group(1).strip()}", m.group(0).strip(), f"译图电话号码的「+」号位置与原文不同（原文 +{m.group(1).strip()}，译图 {m.group(0).strip()}）", it.box, None))
-    # 辅币分式分子分母颠倒（原文 1,955.810 → 810/1000 fils，译图写成 1000/810）：阿文原文行从右往左读，看着是
-    # 1000/810，照抄进从左往右的译文就颠倒了。以原文金额的小数位或原文里正序的分式为准，阿文译文行不查
+    # 辅币分式分子分母颠倒（原文 1,468.390 → 390/1000 fils，译图写成 1000/390）：阿文原文行从右往左读，看着是
+    # 1000/390，照抄进从左往右的译文就颠倒了。以原文金额的小数位或原文里正序的分式为准，阿文译文行不查
     src_join = "\n".join(src_lines)
     for it in redrawn_items:
         text = normalize_for_numbers(str(getattr(it, "text", "") or ""))

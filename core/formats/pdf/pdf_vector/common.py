@@ -273,7 +273,7 @@ def _replace_cjk_date(m: re.Match[str]) -> str:
 
 
 def normalize_cn_dates(s: str) -> str:
-    """将中文汉字日期（如「二〇二五年七月十六日」「二O二五年七月十六日」）规整为阿拉伯数字年月日。"""
+    """将中文汉字日期（如「二〇二四年三月十四日」「二O二四年三月十四日」）规整为阿拉伯数字年月日。"""
     return _CN_DATE_RE.sub(_replace_cn_date, str(s or ""))
 
 
@@ -281,7 +281,7 @@ def normalize_dates(s: str) -> str:
     """把常见日期写法归一成不含前导零的年/月/日数字（不改非日期里的前导零和小数）。
 
     「06 décembre 2026」「December 06, 2026」「06/12/2026」「2026 年 12 月 06 日」
-    「二〇二五年七月十六日」「2026年12月6日」归一后都含同样的数字，非日期编号（如「SFID 02」）保持原样。"""
+    「二〇二四年三月十四日」「2026年12月6日」归一后都含同样的数字，非日期编号（如「SFID 02」）保持原样。"""
     text = _month_numbers(str(s or ""))
     text = _NUMERIC_DATE_RE.sub(_replace_numeric_date, text)
     text = normalize_cn_dates(text)

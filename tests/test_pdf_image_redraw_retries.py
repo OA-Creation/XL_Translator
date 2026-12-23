@@ -73,8 +73,8 @@ def _make_issue(
     src_bbox: list[float] | None = None,
     src_uncertain: bool = True,
     dst_bbox: list[float] | None = None,
-    src_text: str = "22735",
-    dst_text: str = "22738",
+    src_text: str = "36415",
+    dst_text: str = "36418",
 ) -> dict:
     return {
         "id": issue_id,
@@ -261,23 +261,23 @@ class SourcePositionAndUncertaintyTests(unittest.TestCase):
             red_im.save(red_path)
 
             src_rows = [
-                # 1) 直接配对：22735 -> 22738（差 1 位，若贴回后复检仍为 22738 则有确定源框）
-                {"source_text": "Weight: 22735 KG", "display_box": [100.0, 200.0, 360.0, 232.0]},
-                # 2) 同标签无直接数字配对：Quantity 列下 27 bags <-> 数量列下 1
+                # 1) 直接配对：36415 -> 36418（差 1 位，若贴回后复检仍为 36418 则有确定源框）
+                {"source_text": "Weight: 36415 KG", "display_box": [100.0, 200.0, 360.0, 232.0]},
+                # 2) 同标签无直接数字配对：Quantity 列下 38 bags <-> 数量列下 1
                 {"source_text": "Quantity", "display_box": [440.0, 420.0, 560.0, 450.0]},
-                {"source_text": "27 bags", "display_box": [440.0, 500.0, 560.0, 530.0]},
-                # 3) 同行猜测：y=800 处原文有 "Amount 1955.810"，译图同行出现完全不相关的数字 88888
-                {"source_text": "1,955.810 KD", "display_box": [780.0, 800.0, 960.0, 830.0]},
+                {"source_text": "38 bags", "display_box": [440.0, 500.0, 560.0, 530.0]},
+                # 3) 同行猜测：y=800 处原文有 "Amount 1468.390"，译图同行出现完全不相关的数字 88888
+                {"source_text": "1,468.390 AED", "display_box": [780.0, 800.0, 960.0, 830.0]},
                 # 4) 相近文字猜测：y=1150 处的原文与 y=1320（不同行）译图相似
-                {"source_text": "Polystyrene Resin Grade", "display_box": [100.0, 1150.0, 440.0, 1180.0]},
+                {"source_text": "Polycarbonate Resin Grade", "display_box": [100.0, 1150.0, 440.0, 1180.0]},
             ]
             red_rows = [
-                {"source_text": "Weight: 22738 KG", "display_box": [100.0, 200.0, 360.0, 232.0]},
+                {"source_text": "Weight: 36418 KG", "display_box": [100.0, 200.0, 360.0, 232.0]},
                 {"source_text": "数量", "display_box": [440.0, 420.0, 520.0, 450.0]},
                 {"source_text": "1", "display_box": [460.0, 500.0, 485.0, 530.0]},
                 {"source_text": "描述", "display_box": [120.0, 500.0, 220.0, 530.0]},
-                {"source_text": "27 袋", "display_box": [650.0, 500.0, 720.0, 530.0]},
-                {"source_text": "1,955.810 KD", "display_box": [920.0, 800.0, 1080.0, 830.0]},
+                {"source_text": "38 袋", "display_box": [650.0, 500.0, 720.0, 530.0]},
+                {"source_text": "1,468.390 AED", "display_box": [920.0, 800.0, 1080.0, 830.0]},
                 {"source_text": "88888", "display_box": [650.0, 800.0, 740.0, 830.0]},
                 # 完全无对应标签、无同行、无相近原文的自造说明句（落在页底 y=1480）
                 {"source_text": "（注：此发票仅用于海关目的）", "display_box": [100.0, 1480.0, 520.0, 1510.0]},
@@ -304,7 +304,7 @@ class SourcePositionAndUncertaintyTests(unittest.TestCase):
 
             ctx = PageTextCheckContext(
                 source_texts=[r["source_text"] for r in src_rows],
-                approved_targets=["出口发票", "重量：22735 KG", "数量", "27 袋", "1,955.810 KD"],
+                approved_targets=["出口发票", "重量：36415 KG", "数量", "38 袋", "1,468.390 AED"],
                 source_boxes=src_rows,
                 source_box_page_size=(1200.0, 1600.0),
                 has_ocr_source=True,
@@ -328,14 +328,14 @@ class SourcePositionAndUncertaintyTests(unittest.TestCase):
             for it in issues:
                 self.assertEqual(set(it.keys()), EXPECTED_ISSUE_KEYS)
 
-            # 1) 直接 OCR 配对（22735 -> 22738）：src_bbox 非空且 src_uncertain=False
-            pair_issue = next((it for it in issues if "22738" in it["dst_text"] or "22735" in it["src_text"]), None)
+            # 1) 直接 OCR 配对（36415 -> 36418）：src_bbox 非空且 src_uncertain=False
+            pair_issue = next((it for it in issues if "36418" in it["dst_text"] or "36415" in it["src_text"]), None)
             self.assertIsNotNone(pair_issue, issues)
             assert pair_issue is not None
             self.assertIsNotNone(pair_issue["src_bbox"])
             self.assertFalse(pair_issue["src_uncertain"])
 
-            # 2) 同标签猜测（数量列 "1" -> Quantity 列 "27 bags"）：src_bbox 指向 y≈500，src_uncertain=True
+            # 2) 同标签猜测（数量列 "1" -> Quantity 列 "38 bags"）：src_bbox 指向 y≈500，src_uncertain=True
             qty_issue = next((it for it in issues if it["dst_text"] == "1"), None)
             self.assertIsNotNone(qty_issue, issues)
             assert qty_issue is not None
@@ -343,7 +343,7 @@ class SourcePositionAndUncertaintyTests(unittest.TestCase):
             self.assertTrue(qty_issue["src_uncertain"])
             self.assertAlmostEqual(qty_issue["src_bbox"][1], 500.0, delta=15.0)
 
-            # 3) 同行猜测（88888 在 y=800，匹配同行的 1,955.810 KD）：src_bbox 指向 y≈800，src_uncertain=True
+            # 3) 同行猜测（88888 在 y=800，匹配同行的 1,468.390 AED）：src_bbox 指向 y≈800，src_uncertain=True
             row_issue = next((it for it in issues if it["dst_text"] == "88888"), None)
             self.assertIsNotNone(row_issue, issues)
             assert row_issue is not None
@@ -366,11 +366,11 @@ class SourcePositionAndUncertaintyTests(unittest.TestCase):
         from core.formats.pdf.pdf_image_ocr_patch import OcrItem, _build_review_issues
 
         src_items = [
-            OcrItem(text="Polystyrene Resin 9001", box=(100.0, 200.0, 420.0, 232.0), numbers=("9001",)),
+            OcrItem(text="Polycarbonate Resin 9001", box=(100.0, 200.0, 420.0, 232.0), numbers=("9001",)),
         ]
         # 译图出错位置落在远处的不同行（y=900），无同标签但有相近文字
         red_items = [
-            OcrItem(text="Polystyrene Resin 9999", box=(100.0, 900.0, 420.0, 932.0), numbers=("9999",)),
+            OcrItem(text="Polycarbonate Resin 9999", box=(100.0, 900.0, 420.0, 932.0), numbers=("9999",)),
         ]
         spot = ReviewSpot(
             source_value="（原文无此数字）",
@@ -419,17 +419,17 @@ class RunnerGenerationRetryIntegrationTests(unittest.TestCase):
                     return self.imgs[min(idx, len(self.imgs) - 1)]
 
             src_rows = [
-                {"source_text": "Invoice No: 26161008573", "display_box": [100.0, 200.0, 480.0, 230.0]},
-                {"source_text": "Weight: 22735 KG", "display_box": [100.0, 320.0, 380.0, 350.0]},
+                {"source_text": "Invoice No: 90427003158", "display_box": [100.0, 200.0, 480.0, 230.0]},
+                {"source_text": "Weight: 36415 KG", "display_box": [100.0, 320.0, 380.0, 350.0]},
             ]
-            # 第 1 轮：2 个错数；第 2 轮：1 个错数（22735 已正确，仅 999999 多出）；第 3 轮：3 个错数
+            # 第 1 轮：2 个错数；第 2 轮：1 个错数（36415 已正确，仅 999999 多出）；第 3 轮：3 个错数
             try1_rows = [
                 {"source_text": "发票编号：88888888", "display_box": [100.0, 200.0, 460.0, 230.0]},
                 {"source_text": "重量：99999 KG", "display_box": [100.0, 320.0, 360.0, 350.0]},
             ]
             try2_rows = [
-                {"source_text": "发票编号：26161008573", "display_box": [100.0, 200.0, 480.0, 230.0]},
-                {"source_text": "重量：22735 KG", "display_box": [100.0, 320.0, 380.0, 350.0]},
+                {"source_text": "发票编号：90427003158", "display_box": [100.0, 200.0, 480.0, 230.0]},
+                {"source_text": "重量：36415 KG", "display_box": [100.0, 320.0, 380.0, 350.0]},
                 {"source_text": "999999", "display_box": [600.0, 800.0, 700.0, 830.0]},
             ]
             try3_rows = [
@@ -479,13 +479,13 @@ class RunnerGenerationRetryIntegrationTests(unittest.TestCase):
             )
             ctx = PageTextCheckContext(
                 source_texts=[r["source_text"] for r in src_rows],
-                approved_targets=["出口发票", "发票编号：26161008573", "重量：22735 KG"],
+                approved_targets=["出口发票", "发票编号：90427003158", "重量：36415 KG"],
                 source_boxes=src_rows,
                 source_box_page_size=(float(size[0]), float(size[1])),
                 has_ocr_source=True,
             )
             key = (str(src_pdf), 2)
-            runner._page_text_cache[key] = [("Invoice No: 26161008573", "发票编号：26161008573")]
+            runner._page_text_cache[key] = [("Invoice No: 90427003158", "发票编号：90427003158")]
             runner._page_text_contexts[key] = ctx
 
             page = PdfPageRecord(
@@ -551,8 +551,8 @@ class RunnerGenerationRetryIntegrationTests(unittest.TestCase):
         img_try3 = _solid_page_png(size, (232, 238, 242))  # 第 3 轮最少问题（1 个错数）
 
         src_rows = [
-            {"source_text": "Invoice No: 26161008573", "display_box": [100.0, 200.0, 480.0, 230.0]},
-            {"source_text": "Weight: 22735 KG", "display_box": [100.0, 320.0, 380.0, 350.0]},
+            {"source_text": "Invoice No: 90427003158", "display_box": [100.0, 200.0, 480.0, 230.0]},
+            {"source_text": "Weight: 36415 KG", "display_box": [100.0, 320.0, 380.0, 350.0]},
         ]
         try1_rows = [
             {"source_text": "发票编号：88888888", "display_box": [100.0, 200.0, 460.0, 230.0]},
@@ -563,8 +563,8 @@ class RunnerGenerationRetryIntegrationTests(unittest.TestCase):
             {"source_text": "重量：66666 KG", "display_box": [100.0, 320.0, 360.0, 350.0]},
         ]
         try3_rows = [
-            {"source_text": "发票编号：26161008573", "display_box": [100.0, 200.0, 480.0, 230.0]},
-            {"source_text": "重量：22735 KG", "display_box": [100.0, 320.0, 380.0, 350.0]},
+            {"source_text": "发票编号：90427003158", "display_box": [100.0, 200.0, 480.0, 230.0]},
+            {"source_text": "重量：36415 KG", "display_box": [100.0, 320.0, 380.0, 350.0]},
             {"source_text": "999999", "display_box": [600.0, 800.0, 700.0, 830.0]},
         ]
 
@@ -628,13 +628,13 @@ class RunnerGenerationRetryIntegrationTests(unittest.TestCase):
                 )
                 ctx = PageTextCheckContext(
                     source_texts=[r["source_text"] for r in src_rows],
-                    approved_targets=["出口发票", "发票编号：26161008573", "重量：22735 KG"],
+                    approved_targets=["出口发票", "发票编号：90427003158", "重量：36415 KG"],
                     source_boxes=src_rows,
                     source_box_page_size=(float(size[0]), float(size[1])),
                     has_ocr_source=True,
                 )
                 key = (str(src_pdf), 2)
-                runner._page_text_cache[key] = [("Invoice No: 26161008573", "发票编号：26161008573")]
+                runner._page_text_cache[key] = [("Invoice No: 90427003158", "发票编号：90427003158")]
                 runner._page_text_contexts[key] = ctx
 
                 page = PdfPageRecord(
@@ -780,8 +780,8 @@ class RunnerGenerationRetryIntegrationTests(unittest.TestCase):
     ) -> tuple[list[dict], PdfPageRecord, list[tuple[str, str]], PdfImageTranslationRunner, Path]:
         size = (1000, 1400)
         src_rows = [
-            {"source_text": "Invoice No: 26161008573", "display_box": [100.0, 200.0, 480.0, 230.0]},
-            {"source_text": "Weight: 22735 KG", "display_box": [100.0, 320.0, 380.0, 350.0]},
+            {"source_text": "Invoice No: 90427003158", "display_box": [100.0, 200.0, 480.0, 230.0]},
+            {"source_text": "Weight: 36415 KG", "display_box": [100.0, 320.0, 380.0, 350.0]},
         ]
 
         tmp = tempfile.TemporaryDirectory()
@@ -850,13 +850,13 @@ class RunnerGenerationRetryIntegrationTests(unittest.TestCase):
 
         ctx = PageTextCheckContext(
             source_texts=[r["source_text"] for r in src_rows],
-            approved_targets=["出口发票", "发票编号：26161008573", "重量：22735 KG"],
+            approved_targets=["出口发票", "发票编号：90427003158", "重量：36415 KG"],
             source_boxes=src_rows,
             source_box_page_size=(float(size[0]), float(size[1])),
             has_ocr_source=True,
         )
         key = (str(src_pdf), 2)
-        runner._page_text_cache[key] = [("Invoice No: 26161008573", "发票编号：26161008573")]
+        runner._page_text_cache[key] = [("Invoice No: 90427003158", "发票编号：90427003158")]
         runner._page_text_contexts[key] = ctx
 
         page = PdfPageRecord(
@@ -897,13 +897,13 @@ class RunnerGenerationRetryIntegrationTests(unittest.TestCase):
             {"source_text": "重量：99999 KG", "display_box": [100.0, 320.0, 360.0, 350.0]},
         ]
         fail2_rows = [
-            {"source_text": "发票编号：26161008573", "display_box": [100.0, 200.0, 480.0, 230.0]},
-            {"source_text": "重量：22735 KG", "display_box": [100.0, 320.0, 380.0, 350.0]},
+            {"source_text": "发票编号：90427003158", "display_box": [100.0, 200.0, 480.0, 230.0]},
+            {"source_text": "重量：36415 KG", "display_box": [100.0, 320.0, 380.0, 350.0]},
             {"source_text": "999999", "display_box": [600.0, 800.0, 700.0, 830.0]},
         ]
         pass_rows = [
-            {"source_text": "发票编号：26161008573", "display_box": [100.0, 200.0, 480.0, 230.0]},
-            {"source_text": "重量：22735 KG", "display_box": [100.0, 320.0, 380.0, 350.0]},
+            {"source_text": "发票编号：90427003158", "display_box": [100.0, 200.0, 480.0, 230.0]},
+            {"source_text": "重量：36415 KG", "display_box": [100.0, 320.0, 380.0, 350.0]},
         ]
         rows_by_luma = [(243, fail1_rows), (237, fail2_rows), (0, pass_rows)]
 
@@ -970,8 +970,8 @@ class RunnerGenerationRetryIntegrationTests(unittest.TestCase):
             {"source_text": "重量：99999 KG", "display_box": [100.0, 320.0, 360.0, 350.0]},
         ]
         better_rows = [
-            {"source_text": "发票编号：26161008573", "display_box": [100.0, 200.0, 480.0, 230.0]},
-            {"source_text": "重量：22735 KG", "display_box": [100.0, 320.0, 380.0, 350.0]},
+            {"source_text": "发票编号：90427003158", "display_box": [100.0, 200.0, 480.0, 230.0]},
+            {"source_text": "重量：36415 KG", "display_box": [100.0, 320.0, 380.0, 350.0]},
             {"source_text": "999999", "display_box": [600.0, 800.0, 700.0, 830.0]},
         ]
         rows_by_luma = [(243, worse_rows), (0, better_rows)]
@@ -1069,13 +1069,13 @@ class LayoutCompletenessRedrawSelectionTests(unittest.TestCase):
             {"source_text": "48520 KG", "display_box": [740.0, 825.0, 845.0, 850.0], "origin": "ocr", "ocr_score": 0.94},
             {"source_text": "Gulf City", "display_box": [875.0, 825.0, 965.0, 850.0], "origin": "ocr", "ocr_score": 0.92},
             {"source_text": "2,460.640 USD", "display_box": [1000.0, 825.0, 1140.0, 850.0], "origin": "ocr", "ocr_score": 0.95},
-            # 中下部（band 3: y=1080..1440）汇总行（含本地 OCR 低把握 3 位短噪点 127）
-            {"source_text": "Total Qty: 32 127", "display_box": [740.0, 1120.0, 1020.0, 1148.0], "origin": "ocr", "ocr_score": 0.78},
+            # 中下部（band 3: y=1080..1440）汇总行（含本地 OCR 低把握 3 位短噪点 164）
+            {"source_text": "Total Qty: 32 164", "display_box": [740.0, 1120.0, 1020.0, 1148.0], "origin": "ocr", "ocr_score": 0.78},
             {"source_text": "Gross Weight: 48.520 ton", "display_box": [740.0, 1170.0, 1080.0, 1198.0], "origin": "ocr", "ocr_score": 0.94},
             # 底部页脚（band 4: y=1440..1800）联系地址、电话与传真
             {"source_text": "P.O.Box 612 Gulf City Industrial Zone", "display_box": [140.0, 1540.0, 680.0, 1568.0], "origin": "ocr", "ocr_score": 0.90},
-            {"source_text": "Tel: 31804215", "display_box": [140.0, 1590.0, 420.0, 1618.0], "origin": "ocr", "ocr_score": 0.89},
-            {"source_text": "Fax: 31809563", "display_box": [620.0, 1590.0, 880.0, 1618.0], "origin": "ocr", "ocr_score": 0.91},
+            {"source_text": "Tel: 40672385", "display_box": [140.0, 1590.0, 420.0, 1618.0], "origin": "ocr", "ocr_score": 0.89},
+            {"source_text": "Fax: 40683174", "display_box": [620.0, 1590.0, 880.0, 1618.0], "origin": "ocr", "ocr_score": 0.91},
         ]
 
         # 候选 1（完整版）：8 列完整 + 收件人完整 + 汇总行完整 + 页脚完整，
@@ -1107,17 +1107,17 @@ class LayoutCompletenessRedrawSelectionTests(unittest.TestCase):
             {"source_text": "总数量：32 袋", "display_box": [740.0, 1120.0, 960.0, 1148.0]},
             {"source_text": "毛重：48.520 吨", "display_box": [740.0, 1170.0, 1020.0, 1198.0]},
             {"source_text": "信箱 612 海湾城工业区", "display_box": [140.0, 1540.0, 620.0, 1568.0]},
-            {"source_text": "电话：31804215", "display_box": [140.0, 1590.0, 420.0, 1618.0]},
-            {"source_text": "传真：31809563", "display_box": [620.0, 1590.0, 860.0, 1618.0]},
+            {"source_text": "电话：40672385", "display_box": [140.0, 1590.0, 420.0, 1618.0]},
+            {"source_text": "传真：40683174", "display_box": [620.0, 1590.0, 860.0, 1618.0]},
             # 页脚/印章边缘 OCR 拆出的 8 条短/拆分 extra_number 红标（版面本身完整）
-            {"source_text": "8156", "display_box": [140.0, 1640.0, 200.0, 1664.0]},
-            {"source_text": "1601", "display_box": [230.0, 1640.0, 290.0, 1664.0]},
-            {"source_text": "2482", "display_box": [320.0, 1640.0, 380.0, 1664.0]},
-            {"source_text": "2497", "display_box": [410.0, 1640.0, 470.0, 1664.0]},
-            {"source_text": "2764", "display_box": [500.0, 1640.0, 560.0, 1664.0]},
-            {"source_text": "5013", "display_box": [590.0, 1640.0, 650.0, 1664.0]},
-            {"source_text": "6120", "display_box": [680.0, 1640.0, 740.0, 1664.0]},
-            {"source_text": "9710", "display_box": [770.0, 1640.0, 830.0, 1664.0]},
+            {"source_text": "7067", "display_box": [140.0, 1640.0, 200.0, 1664.0]},
+            {"source_text": "7539", "display_box": [230.0, 1640.0, 290.0, 1664.0]},
+            {"source_text": "3692", "display_box": [320.0, 1640.0, 380.0, 1664.0]},
+            {"source_text": "5172", "display_box": [410.0, 1640.0, 470.0, 1664.0]},
+            {"source_text": "9153", "display_box": [500.0, 1640.0, 560.0, 1664.0]},
+            {"source_text": "6871", "display_box": [590.0, 1640.0, 650.0, 1664.0]},
+            {"source_text": "9317", "display_box": [680.0, 1640.0, 740.0, 1664.0]},
+            {"source_text": "8346", "display_box": [770.0, 1640.0, 830.0, 1664.0]},
         ]
 
         # 候选 2（严重残缺版）：缺 Weight 列（仅 7 列）+ 删光收件人段（band 1）+ 删光毛重汇总行 + 删光整个页脚（band 4），
@@ -1149,7 +1149,7 @@ class LayoutCompletenessRedrawSelectionTests(unittest.TestCase):
 
         # 干净完整版（0 问题）
         clean_complete_rows = [r for r in complete_noisy_rows if r["display_box"][1] < 1630.0] + [
-            {"source_text": "127", "display_box": [970.0, 1120.0, 1015.0, 1148.0]},
+            {"source_text": "164", "display_box": [970.0, 1120.0, 1015.0, 1148.0]},
         ]
         return size, src_rows, complete_noisy_rows, truncated_rows, clean_complete_rows
 
@@ -1287,7 +1287,7 @@ class LayoutCompletenessRedrawSelectionTests(unittest.TestCase):
             return client.calls, page, reviews
 
     def test_redraw_selection_prefers_complete_layout_over_truncated_page_with_fewer_ocr_splits(self) -> None:
-        """T5: 残缺页不能因为红标条数少淘汰完整页，且首次缺列/缺页脚必须发送明确结构修复指令而非短噪点 127。"""
+        """T5: 残缺页不能因为红标条数少淘汰完整页，且首次缺列/缺页脚必须发送明确结构修复指令而非短噪点 164。"""
         size, src_rows, complete_noisy_rows, truncated_rows, _clean_rows = self._build_fictional_invoice_fixture()
         # 完整但带 8 条 OCR 拆分红标（luma≈246 -> RGB(244, 248, 244)，高于淡灰水印区间）
         img_complete_noisy = self._invoice_png_with_boxes(size, (244, 248, 244), complete_noisy_rows)
@@ -1313,7 +1313,7 @@ class LayoutCompletenessRedrawSelectionTests(unittest.TestCase):
             )
 
         # 2) 第 1 次产生缺列/缺页脚/缺收件人时：发往第 2 次的 review_feedback 必须有明确结构修复指令，
-        #    且绝不能把本地 OCR 低把握 3 位短噪点 127 注入 Keep these source numbers verbatim
+        #    且绝不能把本地 OCR 低把握 3 位短噪点 164 注入 Keep these source numbers verbatim
         with self.subTest(case="truncated_attempt1_emits_structural_feedback_without_short_ocr_noise"):
             calls, page, _reviews = self._run_selection_case(
                 outcomes=[img_truncated, img_complete_noisy, img_truncated],
@@ -1326,7 +1326,7 @@ class LayoutCompletenessRedrawSelectionTests(unittest.TestCase):
             self.assertIn("Weight", fb_round2, fb_round2)
             self.assertIn("column", fb_round2.lower(), fb_round2)
             self.assertIn("footer", fb_round2.lower(), fb_round2)
-            self.assertNotIn("127", fb_round2, f"low-confidence short local OCR noise 127 must not be injected: {fb_round2}")
+            self.assertNotIn("164", fb_round2, f"low-confidence short local OCR noise 164 must not be injected: {fb_round2}")
             self.assertEqual(page.__dict__["_test_chosen_rgb"], (244, 248, 244))
 
         # 3) 3 次重绘全部残缺耗尽后，复核页第 1 条必须置顶红标结构提示，明确告知缺失列或区块
@@ -1363,7 +1363,7 @@ class LayoutCompletenessRedrawSelectionTests(unittest.TestCase):
         self.assertEqual(reviews, [])
 
     def test_watermarked_6col_missing_consignee_candidate_loses_to_complete_8col_candidate(self) -> None:
-        """复现第三次候选第 1 轮第 2 页：源页 8 列表头被水印遮掉 3 列，候选 1 仅 6 列且缺收件人（被侧栏顶替）不得胜出。"""
+        """源页 8 列表头被水印遮掉 3 列，候选 1 仅 6 列且缺收件人（被侧栏顶替）不得胜出。"""
         from core.formats.pdf.pdf_image_ocr_patch import has_layout_completeness_issues
 
         size = (1400, 1800)
@@ -1394,8 +1394,8 @@ class LayoutCompletenessRedrawSelectionTests(unittest.TestCase):
         cand1_6col_rows = [
             {"source_text": "发票编号：88421009312", "display_box": [740, 260, 1080, 288]},
             {"source_text": "商业登记号：58529", "display_box": [780, 390, 1080, 418]},
-            {"source_text": "409/26/12 : 参考编号", "display_box": [680, 505, 1060, 533]},
-            {"source_text": "770219405 : 发票编号", "display_box": [740, 540, 1080, 568]},
+            {"source_text": "645/37/08 : 参考编号", "display_box": [680, 505, 1060, 533]},
+            {"source_text": "580346172 : 发票编号", "display_box": [740, 540, 1080, 568]},
             {"source_text": "序号", "display_box": [100, 640, 155, 666]},
             {"source_text": "品名", "display_box": [230, 640, 305, 666]},
             {"source_text": "单价", "display_box": [700, 640, 775, 666]},

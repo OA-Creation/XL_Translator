@@ -78,8 +78,8 @@ def test_renders_zero_uncertain_and_returns_inserted_page(tmp_path: Path) -> Non
                 "src_bbox": [80, 210, 260, 265],
                 "src_uncertain": False,
                 "dst_bbox": [85, 215, 265, 270],
-                "src_text": "22735",
-                "dst_text": "22738",
+                "src_text": "36415",
+                "dst_text": "36418",
             },
             {
                 "id": 2,
@@ -87,8 +87,8 @@ def test_renders_zero_uncertain_and_returns_inserted_page(tmp_path: Path) -> Non
                 "src_bbox": [420, 310, 660, 370],
                 "src_uncertain": False,
                 "dst_bbox": [425, 315, 665, 375],
-                "src_text": "22.735 t",
-                "dst_text": "22.735 吨",
+                "src_text": "36.415 t",
+                "dst_text": "36.415 吨",
             },
         ],
     }
@@ -107,8 +107,8 @@ def test_renders_zero_uncertain_and_returns_inserted_page(tmp_path: Path) -> Non
     text = normalise_pdf_text(inserted.get_text())
     assert "原文第 2 页：发票" in text
     assert "编号" in text and "原文" in text and "译文印成" in text
-    assert "22735" in text and "22738" in text
-    assert "22.735 t" in text and "22.735 吨" in text
+    assert "36415" in text and "36418" in text
+    assert "36.415 t" in text and "36.415 吨" in text
     assert UNCERTAIN_NOTE not in text
     assert FOOTER_LINE_1 in text
     assert FOOTER_LINE_2_TEMPLATE.format(setting_hint=setting_hint) in text
@@ -449,8 +449,8 @@ def test_arabic_cells_render_shaped_rtl_and_extract_in_logical_order(tmp_path: P
                 "src_bbox": [80, 210, 260, 265],
                 "src_uncertain": False,
                 "dst_bbox": [85, 215, 265, 270],
-                "src_text": "كيس 127",
-                "dst_text": "128 袋",
+                "src_text": "كيس 164",
+                "dst_text": "165 袋",
             },
             {
                 "id": 2,
@@ -466,7 +466,7 @@ def test_arabic_cells_render_shaped_rtl_and_extract_in_logical_order(tmp_path: P
     page = build_review_page(doc, 0, review, "图像翻译附复核页")
     norm = _normalized_text(page)
 
-    assert "كيس 127" in norm
+    assert "كيس 164" in norm
     assert "سيك" not in norm
     assert "ةروتافلا" not in norm
     if FontSet().pick("رقم الفاتورة") is not None:
@@ -474,13 +474,13 @@ def test_arabic_cells_render_shaped_rtl_and_extract_in_logical_order(tmp_path: P
         assert "الوزن الصافي" in norm
 
     spans = _raw_spans(page)
-    bag_spans = [(bbox, chars, txt) for bbox, chars, txt in spans if "كيس" in txt and "127" in txt]
-    assert bag_spans, f"expected shaped Arabic+digits span for 'كيس 127', got {[t for _, _, t in spans]}"
+    bag_spans = [(bbox, chars, txt) for bbox, chars, txt in spans if "كيس" in txt and "164" in txt]
+    assert bag_spans, f"expected shaped Arabic+digits span for 'كيس 164', got {[t for _, _, t in spans]}"
     _, chars, _ = bag_spans[0]
     by_norm = {unicodedata.normalize("NFKC", c["c"]): c for c in chars}
-    # RTL visual order: ك (rightmost) > ي > س (leftmost); digits LTR: 1 < 2 < 7
+    # RTL visual order: ك (rightmost) > ي > س (leftmost); digits LTR: 1 < 6 < 4
     assert by_norm["ك"]["bbox"][0] > by_norm["ي"]["bbox"][0] > by_norm["س"]["bbox"][0]
-    assert by_norm["1"]["bbox"][0] < by_norm["2"]["bbox"][0] < by_norm["7"]["bbox"][0]
+    assert by_norm["1"]["bbox"][0] < by_norm["6"]["bbox"][0] < by_norm["4"]["bbox"][0]
     # Shaped Arabic letters use presentation forms (joined glyphs), not raw isolated U+06xx codepoints
     assert any("\ufb50" <= by_norm[ch]["c"] <= "\ufeff" for ch in ("ك", "ي", "س"))
     doc.close()
@@ -541,15 +541,15 @@ def test_arabic_mixed_digits_dates_and_latin_codes_preserve_order(tmp_path: Path
                 "src_bbox": [80, 360, 320, 410],
                 "src_uncertain": False,
                 "dst_bbox": [80, 360, 320, 410],
-                "src_text": "الوزن الصافي: 22.735 طن — رمز 127-A و 2026-INV-01",
-                "dst_text": "净重 22.735 吨",
+                "src_text": "الوزن الصافي: 36.415 طن — رمز 164-A و 2026-INV-01",
+                "dst_text": "净重 36.415 吨",
             },
         ],
     }
     page = build_review_page(doc, 0, review, "图像翻译附复核页")
     norm = _normalized_text(page)
 
-    for token in ("INV-2026-4819", "2026-06-14", "14/06/2026", "22.735", "127-A", "2026-INV-01"):
+    for token in ("INV-2026-4819", "2026-06-14", "14/06/2026", "36.415", "164-A", "2026-INV-01"):
         assert token in norm, f"expected {token!r} in extracted text: {norm!r}"
 
     # Verify visual left-to-right x-ordering of compound date and alphanumeric tokens inside RTL cells
@@ -558,9 +558,9 @@ def test_arabic_mixed_digits_dates_and_latin_codes_preserve_order(tmp_path: Path
     assert date_spans, "expected dedicated LTR span for '2026-06-14'"
     _assert_visible_ltr(date_spans[0], "2026-06-14")
 
-    code_spans = [chars for _, chars, txt in spans if txt.strip() == "127-A"]
-    assert code_spans, "expected dedicated LTR span for '127-A'"
-    _assert_visible_ltr(code_spans[0], "127-A")
+    code_spans = [chars for _, chars, txt in spans if txt.strip() == "164-A"]
+    assert code_spans, "expected dedicated LTR span for '164-A'"
+    _assert_visible_ltr(code_spans[0], "164-A")
     doc.close()
 
 
@@ -575,8 +575,8 @@ def test_visible_ltr_order_check_rejects_reversed_date_and_code() -> None:
     _assert_visible_ltr(date_with_bidi_spaces, "2026-06-14")
 
     code_xs = [210.0934, 214.8194, 219.5454, 224.2714, 227.1019]
-    code_with_bidi_spaces = _chars([("\xa0", 210.1019), *zip("127-A", code_xs, strict=True), ("\xa0", 232.7629)])
-    _assert_visible_ltr(code_with_bidi_spaces, "127-A")
+    code_with_bidi_spaces = _chars([("\xa0", 210.1019), *zip("164-A", code_xs, strict=True), ("\xa0", 232.7629)])
+    _assert_visible_ltr(code_with_bidi_spaces, "164-A")
 
     # Negative cases: reversed date (descending x or reversed chars) must fail.
     with pytest.raises(AssertionError):
@@ -584,11 +584,11 @@ def test_visible_ltr_order_check_rejects_reversed_date_and_code() -> None:
     with pytest.raises(AssertionError):
         _assert_visible_ltr(_chars(list(zip("14-06-2026", date_xs, strict=True))), "2026-06-14")
 
-    # Negative cases: reversed '127-A' (descending x or reversed chars) must fail.
+    # Negative cases: reversed '164-A' (descending x or reversed chars) must fail.
     with pytest.raises(AssertionError):
-        _assert_visible_ltr(_chars(list(zip("127-A", reversed(code_xs), strict=True))), "127-A")
+        _assert_visible_ltr(_chars(list(zip("164-A", reversed(code_xs), strict=True))), "164-A")
     with pytest.raises(AssertionError):
-        _assert_visible_ltr(_chars(list(zip("A-721", code_xs, strict=True))), "127-A")
+        _assert_visible_ltr(_chars(list(zip("A-461", code_xs, strict=True))), "164-A")
 
     # Strict ordering on visible glyphs: even a tiny reversal between real digits must fail.
     swapped_date_xs = [240.6984, 240.6900, *date_xs[2:]]
@@ -604,7 +604,7 @@ def test_arabic_long_text_wraps_within_column_and_expands_row_height(tmp_path: P
     doc = fitz.open()
     long_ar = (
         "الوزن الإجمالي الصافي للبضاعة المشحونة في الحاوية رقم 2026-06-14 "
-        "هو 22.735 طن متري مع فحص الجودة قبل الشحن النهائي"
+        "هو 36.415 طن متري مع فحص الجودة قبل الشحن النهائي"
     )
     review = {
         "source_page": 3,
@@ -628,8 +628,8 @@ def test_arabic_long_text_wraps_within_column_and_expands_row_height(tmp_path: P
                 "src_bbox": [80, 320, 280, 370],
                 "src_uncertain": False,
                 "dst_bbox": [80, 320, 280, 370],
-                "src_text": "كيس 127",
-                "dst_text": "127 袋",
+                "src_text": "كيس 164",
+                "dst_text": "164 袋",
             },
         ],
     }
@@ -641,9 +641,9 @@ def test_arabic_long_text_wraps_within_column_and_expands_row_height(tmp_path: P
     src_x0, src_x1, hdr_y1 = src_hdr[0] - 5.0, dst_hdr[0] - 3.0, src_hdr[3]
 
     spans = _raw_spans(page)
-    bag_span = next((bbox for bbox, _, txt in spans if "كيس" in txt and "127" in txt), None)
+    bag_span = next((bbox for bbox, _, txt in spans if "كيس" in txt and "164" in txt), None)
     assert bag_span is not None
-    # All spans belonging to row 1 in the src column lie above row 2 ("كيس 127")
+    # All spans belonging to row 1 in the src column lie above row 2 ("كيس 164")
     row1_src_spans = [
         bbox for bbox, _, _ in spans
         if bbox[1] > hdr_y1 and bbox[3] < bag_span[1] + 1.0 and bbox[0] >= src_x0 and bbox[0] < src_x1
@@ -670,7 +670,7 @@ def test_arabic_picks_arabic_font_when_cjk_font_unavailable(
 
     spec = _resolve_cjk_font(fitz)
     assert spec.fontfile is None
-    probe_issue = _Issue(1, "error", None, True, None, "كيس 127", "127 袋")
+    probe_issue = _Issue(1, "error", None, True, None, "كيس 164", "164 袋")
     rtl_ctx = _resolve_rtl_font_context(fitz, spec, [probe_issue])
     assert rtl_ctx is not None
     if FontSet().pick("كيس") is not None:
@@ -690,14 +690,14 @@ def test_arabic_picks_arabic_font_when_cjk_font_unavailable(
                 "src_bbox": [80, 210, 260, 265],
                 "src_uncertain": False,
                 "dst_bbox": [85, 215, 265, 270],
-                "src_text": "كيس 127",
-                "dst_text": "127 bags",
+                "src_text": "كيس 164",
+                "dst_text": "164 bags",
             },
         ],
     }
     page = build_review_page(doc, 0, review, "附复核页")
     norm = _normalized_text(page)
-    assert "كيس 127" in norm
+    assert "كيس 164" in norm
     assert "سيك" not in norm
     doc.close()
 
@@ -712,6 +712,6 @@ def test_normalise_pdf_text_handles_windows_cmap_aliases() -> None:
         normalise_pdf_text("翻译参数\xa0→\xa0PDF\xa0→\xa0图像翻译页附复核页")
         == "翻译参数 → PDF → 图像翻译页附复核页"
     )
-    assert normalise_pdf_text("22.735\xa0t\n22.735\u202f吨") == "22.735 t\n22.735 吨"
+    assert normalise_pdf_text("36.415\xa0t\n36.415\u202f吨") == "36.415 t\n36.415 吨"
     # Preserves fullwidth Chinese punctuation and unrelated characters strictly.
     assert normalise_pdf_text("原文（第 1 页）：「发票」") == "原文（第 1 页）：「发票」"

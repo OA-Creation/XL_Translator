@@ -1,9 +1,9 @@
 """双图 OCR 定位替换与原位「待复核」标注的单元测试（core/formats/pdf/pdf_image_ocr_patch.py）。
 
 覆盖 maple 定稿的全部要求：
-1. 按内容与同标签跨版面配对（差 1–2 位如 22735↔22738、7027185045↔702718504，单位错换 22.735 طن↔22.735 公斤，
-   同标签字段值如 发票编号：2616100006↔26161008573），哪怕译图版面大幅偏移也能精准定位；
-2. 缺失值（如 7027185045）：在译图找到同标签并按周围字高贴到右侧或下方；找不到标签时不自动回退整页，
+1. 按内容与同标签跨版面配对（差 1–2 位如 36415↔36418、3916482057↔391648205，单位错换 36.415 طن↔36.415 公斤，
+   同标签字段值如 发票编号：9042700385↔90427003158），哪怕译图版面大幅偏移也能精准定位；
+2. 缺失值（如 3916482057）：在译图找到同标签并按周围字高贴到右侧或下方；找不到标签时不自动回退整页，
    直接原地画「待复核」红框并在页面报告列「原文 vs 译图」；
 3. 乱码水印：用 OCR 定位淡灰乱码水印并用源图水印切片替换，重叠深色正文时保留深色译文像素；
 4. 无区域数量（> 6 处）与面积（> 20%）上限：能配对的全部替换；
@@ -100,37 +100,37 @@ def _count_slate_blue_pixels(im: Image.Image, box: tuple[int, int, int, int]) ->
 
 class OcrPatchPairingAndPlacementTests(unittest.TestCase):
     def test_number_pair_distance_matches_near_digits_and_rejects_unrelated(self) -> None:
-        self.assertEqual(number_pair_distance("22735", "22738"), 1)
-        self.assertEqual(number_pair_distance("7027185045", "702718504"), 1)
-        self.assertEqual(number_pair_distance("260148503", "260148505"), 1)
-        self.assertEqual(number_pair_distance("26161008573", "26161000573"), 1)
-        self.assertIsNone(number_pair_distance("22735", "22735"))
-        self.assertIsNone(number_pair_distance("22735", "22.733"))
-        self.assertEqual(number_pair_distance("22.735", "22.733"), 1)
+        self.assertEqual(number_pair_distance("36415", "36418"), 1)
+        self.assertEqual(number_pair_distance("3916482057", "391648205"), 1)
+        self.assertEqual(number_pair_distance("583902741", "583902746"), 1)
+        self.assertEqual(number_pair_distance("90427003158", "90427000158"), 1)
+        self.assertIsNone(number_pair_distance("36415", "36415"))
+        self.assertIsNone(number_pair_distance("36415", "36.413"))
+        self.assertEqual(number_pair_distance("36.415", "36.413"), 1)
         self.assertIsNone(number_pair_distance("12", "13"))
-        self.assertIsNone(number_pair_distance("22735", "99999"))
+        self.assertIsNone(number_pair_distance("36415", "99999"))
 
     def test_content_and_label_pairing_works_across_shifted_layout_and_recheck_passes(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            # 源图：22735 KG 在左侧，7027185045 在顶部，Invoice No: 26161008573 在右上，22.735 ton 在中部
+            # 源图：36415 KG 在左侧，3916482057 在顶部，Invoice No: 90427003158 在右上，36.415 ton 在中部
             src_im, src_boxes = _draw_text_page(
                 (1200, 1600),
                 [
-                    ("Weight: 22735 KG", 80, 300, (25, 25, 25), 30),
-                    ("ID: 7027185045", 80, 420, (25, 25, 25), 30),
-                    ("Invoice No: 26161008573", 680, 180, (25, 25, 25), 30),
-                    ("Qty: 22.735 ton", 80, 560, (25, 25, 25), 30),
+                    ("Weight: 36415 KG", 80, 300, (25, 25, 25), 30),
+                    ("ID: 3916482057", 80, 420, (25, 25, 25), 30),
+                    ("Invoice No: 90427003158", 680, 180, (25, 25, 25), 30),
+                    ("Qty: 36.415 ton", 80, 560, (25, 25, 25), 30),
                 ],
             )
-            # 译图故意大幅移位（偏移 250-400 px！）且四个值都出错：22738、702718504、2616100006、22.735 公斤
+            # 译图故意大幅移位（偏移 250-400 px！）且四个值都出错：36418、391648205、9042700385、36.415 公斤
             red_im, red_boxes = _draw_text_page(
                 (1200, 1600),
                 [
-                    ("Weight: 22738 KG", 460, 620, (25, 25, 25), 30),
-                    ("ID: 702718504", 500, 820, (25, 25, 25), 30),
-                    ("Invoice No: 2616100006", 120, 980, (25, 25, 25), 30),
-                    ("Qty: 22.735 kg", 420, 1140, (25, 25, 25), 30),
+                    ("Weight: 36418 KG", 460, 620, (25, 25, 25), 30),
+                    ("ID: 391648205", 500, 820, (25, 25, 25), 30),
+                    ("Invoice No: 9042700385", 120, 980, (25, 25, 25), 30),
+                    ("Qty: 36.415 kg", 420, 1140, (25, 25, 25), 30),
                 ],
             )
             src_path = root / "src.png"
@@ -157,10 +157,10 @@ class OcrPatchPairingAndPlacementTests(unittest.TestCase):
                     ]
                 # 第 3 次为替换后二次 OCR：全部数字和单位恢复正确
                 fixed_texts = [
-                    ("Weight: 22735 KG", red_boxes["Weight: 22738 KG"]),
-                    ("ID: 7027185045", red_boxes["ID: 702718504"]),
-                    ("Invoice No: 26161008573", red_boxes["Invoice No: 2616100006"]),
-                    ("Qty: 22.735 ton", red_boxes["Qty: 22.735 kg"]),
+                    ("Weight: 36415 KG", red_boxes["Weight: 36418 KG"]),
+                    ("ID: 3916482057", red_boxes["ID: 391648205"]),
+                    ("Invoice No: 90427003158", red_boxes["Invoice No: 9042700385"]),
+                    ("Qty: 36.415 ton", red_boxes["Qty: 36.415 kg"]),
                 ]
                 return [
                     {"source_text": txt, "display_box": [b[0] * sx, b[1] * sy, b[2] * sx, b[3] * sy]}
@@ -192,7 +192,7 @@ class OcrPatchPairingAndPlacementTests(unittest.TestCase):
                 (1000, 1000),
                 [
                     ("Customer No:", 80, 200, (25, 25, 25), 28),
-                    ("7027185045", 290, 200, (20, 80, 180), 28),
+                    ("3916482057", 290, 200, (20, 80, 180), 28),
                 ],
             )
             red_im, red_boxes = _draw_text_page(
@@ -224,15 +224,15 @@ class OcrPatchPairingAndPlacementTests(unittest.TestCase):
                         {"source_text": txt, "display_box": [b[0] * sx, b[1] * sy, b[2] * sx, b[3] * sy]}
                         for txt, b in red_boxes.items()
                     ]
-                # 验证蓝色的 7027185045 确实被贴到了标签正下方区域
+                # 验证蓝色的 3916482057 确实被贴到了标签正下方区域
                 lbl_b = red_boxes["Customer No:"]
                 return [
                     {"source_text": "Customer No:", "display_box": [lbl_b[0] * sx, lbl_b[1] * sy, lbl_b[2] * sx, lbl_b[3] * sy]},
-                    {"source_text": "7027185045", "display_box": [lbl_b[0] * sx, (lbl_b[3] + 10) * sy, (lbl_b[0] + 180) * sx, (lbl_b[3] + 40) * sy]},
+                    {"source_text": "3916482057", "display_box": [lbl_b[0] * sx, (lbl_b[3] + 10) * sy, (lbl_b[0] + 180) * sx, (lbl_b[3] + 40) * sy]},
                 ]
 
             ctx = PageTextCheckContext(
-                source_texts=["Customer No: 7027185045"],
+                source_texts=["Customer No: 3916482057"],
                 approved_targets=["Customer No:", "Blocked Right Column Text"],
                 has_ocr_source=True,
             )
@@ -284,7 +284,7 @@ class OcrPatchPairingAndPlacementTests(unittest.TestCase):
             self.assertTrue(res2.applied)
             self.assertFalse(res2.recheck_passed)
             self.assertEqual(len(res2.review_spots), 1)
-            self.assertEqual(res2.review_spots[0].source_value, "7027185045")
+            self.assertEqual(res2.review_spots[0].source_value, "3916482057")
             self.assertEqual(res2.review_spots[0].printed_value, "（缺失）")
             self.assertIsNotNone(res2.review_spots[0].box_px)
             self.assertIsNotNone(res2.page_review)
@@ -388,13 +388,13 @@ class OcrPatchPairingAndPlacementTests(unittest.TestCase):
     def test_already_present_source_number_never_overwrites_unrelated_near_extra_number(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            # 源图里只有商业登记号 32738（假设 22735 KG 被水印遮挡未读出）；译图里有 32738 和错数 22738 KG
-            src_im, src_boxes = _draw_text_page((1000, 1000), [("Reg: 32738", 100, 120, (25, 25, 25), 30)])
+            # 源图里只有商业登记号 46418（假设 36415 KG 被水印遮挡未读出）；译图里有 46418 和错数 36418 KG
+            src_im, src_boxes = _draw_text_page((1000, 1000), [("Reg: 46418", 100, 120, (25, 25, 25), 30)])
             red_im, red_boxes = _draw_text_page(
                 (1000, 1000),
                 [
-                    ("Reg: 32738", 100, 120, (25, 25, 25), 30),
-                    ("22738 KG", 480, 520, (25, 25, 25), 30),
+                    ("Reg: 46418", 100, 120, (25, 25, 25), 30),
+                    ("36418 KG", 480, 520, (25, 25, 25), 30),
                 ],
             )
             src_path = root / "src_nomis.png"
@@ -416,34 +416,34 @@ class OcrPatchPairingAndPlacementTests(unittest.TestCase):
                 ]
 
             ctx = PageTextCheckContext(
-                source_texts=["Reg: 32738"], approved_targets=["Reg: 32738"], has_ocr_source=True
+                source_texts=["Reg: 46418"], approved_targets=["Reg: 46418"], has_ocr_source=True
             )
             res = replace_mismatched_regions_by_ocr(
                 src_path, red_path, out_path, ocr_reader=fake_ocr, check_ctx=ctx
             )
             self.assertTrue(res.applied)
             self.assertFalse(res.recheck_passed)
-            # 32738 未缺失，绝不拿去覆盖 22738 KG；22738 保持原地并被标为 待复核
+            # 46418 未缺失，绝不拿去覆盖 36418 KG；36418 保持原地并被标为 待复核
             self.assertEqual(res.replaced_count, 0)
-            self.assertTrue(any(sp.printed_value == "22738" for sp in res.review_spots))
+            self.assertTrue(any(sp.printed_value == "36418" for sp in res.review_spots))
 
-    def test_unit_mismatch_22_735_gongjin_marks_exact_box_not_22735_kg(self) -> None:
+    def test_unit_mismatch_36_415_gongjin_marks_exact_box_not_36415_kg(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            # 模拟 #43 第 2 页：源页只读出 22735 KG 和 22.735（طن 被水印遮挡），
-            # 译图同时印有合法的 22735 KG（y=320）和误译的 数量: 22.735 公斤（y=720）
+            # 模拟：源页只读出 36415 KG 和 36.415（طن 被水印遮挡），
+            # 译图同时印有合法的 36415 KG（y=320）和误译的 数量: 36.415 公斤（y=720）
             src_im, src_boxes = _draw_text_page(
                 (1000, 1000),
                 [
-                    ("22735 KG", 120, 320, (25, 25, 25), 28),
-                    ("22.735", 120, 720, (25, 25, 25), 28),
+                    ("36415 KG", 120, 320, (25, 25, 25), 28),
+                    ("36.415", 120, 720, (25, 25, 25), 28),
                 ],
             )
             red_im, red_boxes = _draw_text_page(
                 (1000, 1000),
                 [
-                    ("22735 KG", 120, 320, (25, 25, 25), 28),
-                    ("Qty: 22.735 kg", 120, 720, (25, 25, 25), 28),
+                    ("36415 KG", 120, 320, (25, 25, 25), 28),
+                    ("Qty: 36.415 kg", 120, 720, (25, 25, 25), 28),
                 ],
             )
             src_path = root / "src_u.png"
@@ -463,17 +463,17 @@ class OcrPatchPairingAndPlacementTests(unittest.TestCase):
                         {"source_text": txt, "display_box": [b[0] * sx, b[1] * sy, b[2] * sx, b[3] * sy]}
                         for txt, b in src_boxes.items()
                     ]
-                # 译图行：上面合法 22735 KG，下面错单位 数量: 22.735 公斤
-                b_kg = red_boxes["22735 KG"]
-                b_bad = red_boxes["Qty: 22.735 kg"]
+                # 译图行：上面合法 36415 KG，下面错单位 数量: 36.415 公斤
+                b_kg = red_boxes["36415 KG"]
+                b_bad = red_boxes["Qty: 36.415 kg"]
                 return [
-                    {"source_text": "22735 KG", "display_box": [b_kg[0] * sx, b_kg[1] * sy, b_kg[2] * sx, b_kg[3] * sy]},
-                    {"source_text": "数量: 22.735 公斤", "display_box": [b_bad[0] * sx, b_bad[1] * sy, b_bad[2] * sx, b_bad[3] * sy]},
+                    {"source_text": "36415 KG", "display_box": [b_kg[0] * sx, b_kg[1] * sy, b_kg[2] * sx, b_kg[3] * sy]},
+                    {"source_text": "数量: 36.415 公斤", "display_box": [b_bad[0] * sx, b_bad[1] * sy, b_bad[2] * sx, b_bad[3] * sy]},
                 ]
 
             ctx = PageTextCheckContext(
-                source_texts=["22735 KG", "22.735"],
-                approved_targets=["22735 KG"],
+                source_texts=["36415 KG", "36.415"],
+                approved_targets=["36415 KG"],
                 has_ocr_source=True,
             )
             res = replace_mismatched_regions_by_ocr(
@@ -484,10 +484,10 @@ class OcrPatchPairingAndPlacementTests(unittest.TestCase):
             unit_spots = [sp for sp in res.review_spots if sp.kind == "unit_mismatch"]
             self.assertEqual(len(unit_spots), 1)
             self.assertEqual(unit_spots[0].severity, "error")
-            self.assertIn("22.735", unit_spots[0].printed_value)
-            # 问题框必须精准指向 y≈720 的「数量: 22.735 公斤」，且干净译图上不画任何红框
-            b_kg = red_boxes["22735 KG"]
-            b_bad = red_boxes["Qty: 22.735 kg"]
+            self.assertIn("36.415", unit_spots[0].printed_value)
+            # 问题框必须精准指向 y≈720 的「数量: 36.415 公斤」，且干净译图上不画任何红框
+            b_kg = red_boxes["36415 KG"]
+            b_bad = red_boxes["Qty: 36.415 kg"]
             self.assertIsNotNone(unit_spots[0].box_px)
             assert unit_spots[0].box_px is not None
             self.assertGreater(unit_spots[0].box_px[1], b_kg[3])
@@ -498,9 +498,9 @@ class OcrPatchPairingAndPlacementTests(unittest.TestCase):
     def test_truncated_source_decimal_and_zero_noise_do_not_mispaste_or_flag_error(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            # 高分辨率源图（> 2300px）触发 2000px 补读，模拟补读产生 22.73 / 24961 截断噪点与 000 水印杂点
-            src_im, _ = _draw_text_page((2400, 1200), [("Total: 22.735 ton", 100, 200, (25, 25, 25), 32)])
-            red_im, _ = _draw_text_page((2400, 1200), [("Total: 22.735 ton", 100, 200, (25, 25, 25), 32)])
+            # 高分辨率源图（> 2300px）触发 2000px 补读，模拟补读产生 36.41 / 29384 截断噪点与 000 水印杂点
+            src_im, _ = _draw_text_page((2400, 1200), [("Total: 36.415 ton", 100, 200, (25, 25, 25), 32)])
+            red_im, _ = _draw_text_page((2400, 1200), [("Total: 36.415 ton", 100, 200, (25, 25, 25), 32)])
             src_path = root / "src_trunc.png"
             red_path = root / "red_trunc.png"
             out_path = root / "out_trunc.png"
@@ -511,27 +511,27 @@ class OcrPatchPairingAndPlacementTests(unittest.TestCase):
                 sx = gray.size[0] / 2400.0
                 sy = gray.size[1] / 1200.0
                 packs = kw.get("packs") or ()
-                # 源图语言包读出完整串；默认数字补读（packs=()）返回落入大框内的截断前缀 22.73 / 24961 和 000
+                # 源图语言包读出完整串；默认数字补读（packs=()）返回落入大框内的截断前缀 36.41 / 29384 和 000
                 if packs and gray.size[0] >= 2100:
                     return [
-                        {"source_text": "Tel: (+965) 24961600", "display_box": [100 * sx, 900 * sy, 900 * sx, 940 * sy]},
-                        {"source_text": "Total: 22.735 ton", "display_box": [100 * sx, 200 * sy, 600 * sx, 240 * sy]},
+                        {"source_text": "Tel: (+985) 29384750", "display_box": [100 * sx, 900 * sy, 900 * sx, 940 * sy]},
+                        {"source_text": "Total: 36.415 ton", "display_box": [100 * sx, 200 * sy, 600 * sx, 240 * sy]},
                     ]
                 if not packs and gray.size[0] <= 2050:
                     return [
-                        {"source_text": "24961", "display_box": [450 * sx, 902 * sy, 580 * sx, 938 * sy]},
-                        {"source_text": "22.73", "display_box": [240 * sx, 202 * sy, 360 * sx, 238 * sy]},
+                        {"source_text": "29384", "display_box": [450 * sx, 902 * sy, 580 * sx, 938 * sy]},
+                        {"source_text": "36.41", "display_box": [240 * sx, 202 * sy, 360 * sx, 238 * sy]},
                         {"source_text": "000", "display_box": [1200 * sx, 400 * sy, 1290 * sx, 435 * sy]},
                     ]
                 return [
-                    {"source_text": "Tel: (+965) 24961600", "display_box": [100 * sx, 900 * sy, 900 * sx, 940 * sy]},
-                    {"source_text": "Total: 22.735 ton", "display_box": [100 * sx, 200 * sy, 600 * sx, 240 * sy]},
+                    {"source_text": "Tel: (+985) 29384750", "display_box": [100 * sx, 900 * sy, 900 * sx, 940 * sy]},
+                    {"source_text": "Total: 36.415 ton", "display_box": [100 * sx, 200 * sy, 600 * sx, 240 * sy]},
                 ]
 
             fake_ocr.packs = ("zh", "ar")  # type: ignore[attr-defined]
             ctx = PageTextCheckContext(
-                source_texts=["Tel: (+965) 24961600", "Total: 22.735 ton"],
-                approved_targets=["Tel: (+965) 24961600", "Total: 22.735 ton"],
+                source_texts=["Tel: (+985) 29384750", "Total: 36.415 ton"],
+                approved_targets=["Tel: (+985) 29384750", "Total: 36.415 ton"],
                 has_ocr_source=True,
             )
             res = replace_mismatched_regions_by_ocr(
@@ -545,19 +545,19 @@ class OcrPatchPairingAndPlacementTests(unittest.TestCase):
     def test_two_color_error_vs_cosmetic_markers_and_comparison_legend(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            # 1 处真实错误（单价 86.0264 → 64 KD）+ 1 处页脚 OCR 字形噪声（(+965) 被读作 (+96S) 抽成 96）
+            # 1 处真实错误（单价 52.4713 → 13 AED）+ 1 处页脚 OCR 字形噪声（(+985) 被读作 (+98S) 抽成 98）
             src_im, src_boxes = _draw_text_page(
                 (1000, 1000),
                 [
-                    ("Price: 86.0264 KD", 100, 300, (25, 25, 25), 28),
-                    ("Fax: (+965) 24812763", 100, 820, (25, 25, 25), 28),
+                    ("Price: 52.4713 AED", 100, 300, (25, 25, 25), 28),
+                    ("Fax: (+985) 23517642", 100, 820, (25, 25, 25), 28),
                 ],
             )
             red_im, red_boxes = _draw_text_page(
                 (1000, 1000),
                 [
-                    ("Price: 64 KD", 100, 300, (25, 25, 25), 28),
-                    ("Fax: (+96S) 24812763", 100, 820, (25, 25, 25), 28),
+                    ("Price: 13 AED", 100, 300, (25, 25, 25), 28),
+                    ("Fax: (+98S) 23517642", 100, 820, (25, 25, 25), 28),
                 ],
             )
             src_path = root / "src_2c.png"
@@ -580,8 +580,8 @@ class OcrPatchPairingAndPlacementTests(unittest.TestCase):
                 ]
 
             ctx = PageTextCheckContext(
-                source_texts=["Price: 86.0264 KD", "Fax: (+965) 24812763"],
-                approved_targets=["单价：86.0264 KD", "传真：(+965) 24812763"],
+                source_texts=["Price: 52.4713 AED", "Fax: (+985) 23517642"],
+                approved_targets=["单价：52.4713 AED", "传真：(+985) 23517642"],
                 has_ocr_source=True,
             )
             res = replace_mismatched_regions_by_ocr(
@@ -591,12 +591,12 @@ class OcrPatchPairingAndPlacementTests(unittest.TestCase):
             self.assertFalse(res.recheck_passed)
             err_spots = [sp for sp in res.review_spots if sp.severity == "error"]
             cos_spots = [sp for sp in res.review_spots if sp.severity == "cosmetic"]
-            self.assertTrue(any(sp.printed_value == "64" for sp in err_spots), res.review_spots)
-            self.assertTrue(any(sp.printed_value == "96" for sp in cos_spots), res.review_spots)
+            self.assertTrue(any(sp.printed_value == "13" for sp in err_spots), res.review_spots)
+            self.assertTrue(any(sp.printed_value == "98" for sp in cos_spots), res.review_spots)
 
             # 干净译图绝不画红色或浅蓝标注框；ReviewIssue 用 "error" / "check" 区分两档
-            self.assertTrue(any(it["severity"] == "error" and it["dst_text"] == "64" for it in res.review_issues))
-            self.assertTrue(any(it["severity"] == "check" and it["dst_text"] == "96" for it in res.review_issues))
+            self.assertTrue(any(it["severity"] == "error" and it["dst_text"] == "13" for it in res.review_issues))
+            self.assertTrue(any(it["severity"] == "check" and it["dst_text"] == "98" for it in res.review_issues))
             with Image.open(out_path) as clean_im:
                 self.assertEqual(_count_red_pixels(clean_im, (0, 0, 1000, 1000)), 0)
                 self.assertEqual(_count_slate_blue_pixels(clean_im, (0, 0, 1000, 1000)), 0)
@@ -614,15 +614,15 @@ class OcrPatchPairingAndPlacementTests(unittest.TestCase):
             src_im, src_boxes = _draw_text_page(
                 (1000, 1000),
                 [
-                    ("Price: 86.0264 KD", 100, 300, (25, 25, 25), 28),
-                    ("Fax: (+965) 24812763", 100, 820, (25, 25, 25), 28),
+                    ("Price: 52.4713 AED", 100, 300, (25, 25, 25), 28),
+                    ("Fax: (+985) 23517642", 100, 820, (25, 25, 25), 28),
                 ],
             )
             red_im, red_boxes = _draw_text_page(
                 (1000, 1000),
                 [
-                    ("Price: 64 KD", 100, 300, (25, 25, 25), 28),
-                    ("Fax: (+96S) 24812763", 100, 820, (25, 25, 25), 28),
+                    ("Price: 13 AED", 100, 300, (25, 25, 25), 28),
+                    ("Fax: (+98S) 23517642", 100, 820, (25, 25, 25), 28),
                 ],
             )
             src_path = root / "src_msg.png"
@@ -644,8 +644,8 @@ class OcrPatchPairingAndPlacementTests(unittest.TestCase):
                 ]
 
             ctx = PageTextCheckContext(
-                source_texts=["Price: 86.0264 KD", "Fax: (+965) 24812763"],
-                approved_targets=["单价：86.0264 KD", "传真：(+965) 24812763"],
+                source_texts=["Price: 52.4713 AED", "Fax: (+985) 23517642"],
+                approved_targets=["单价：52.4713 AED", "传真：(+985) 23517642"],
                 has_ocr_source=True,
             )
             res = replace_mismatched_regions_by_ocr(
@@ -719,8 +719,8 @@ class RunnerOcrPatchIntegrationTests(unittest.TestCase):
     def test_recheck_pass_clears_review_flag_and_never_calls_whole_page_fallback(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            src_im, src_boxes = _draw_text_page((1000, 1000), [("Weight: 22735 KG", 100, 200, (25, 25, 25), 30)])
-            red_im, red_boxes = _draw_text_page((1000, 1000), [("Weight: 22738 KG", 350, 450, (25, 25, 25), 30)])
+            src_im, src_boxes = _draw_text_page((1000, 1000), [("Weight: 36415 KG", 100, 200, (25, 25, 25), 30)])
+            red_im, red_boxes = _draw_text_page((1000, 1000), [("Weight: 36418 KG", 350, 450, (25, 25, 25), 30)])
             calls = {"n": 0}
 
             def fake_ocr(gray, _progress=None, **_kw):
@@ -728,14 +728,14 @@ class RunnerOcrPatchIntegrationTests(unittest.TestCase):
                 sx = gray.size[0] / 1000.0
                 sy = gray.size[1] / 1000.0
                 if calls["n"] == 1:
-                    b = src_boxes["Weight: 22735 KG"]
-                    return [{"source_text": "Weight: 22735 KG", "display_box": [b[0] * sx, b[1] * sy, b[2] * sx, b[3] * sy]}]
-                b = red_boxes["Weight: 22738 KG"]
-                txt = "Weight: 22738 KG" if calls["n"] == 2 else "Weight: 22735 KG"
+                    b = src_boxes["Weight: 36415 KG"]
+                    return [{"source_text": "Weight: 36415 KG", "display_box": [b[0] * sx, b[1] * sy, b[2] * sx, b[3] * sy]}]
+                b = red_boxes["Weight: 36418 KG"]
+                txt = "Weight: 36418 KG" if calls["n"] == 2 else "Weight: 36415 KG"
                 return [{"source_text": txt, "display_box": [b[0] * sx, b[1] * sy, b[2] * sx, b[3] * sy]}]
 
             ctx = PageTextCheckContext(
-                source_texts=["Weight: 22735 KG"], approved_targets=["Weight: 22735 KG"], has_ocr_source=True
+                source_texts=["Weight: 36415 KG"], approved_targets=["Weight: 36415 KG"], has_ocr_source=True
             )
             runner, record, page, prepared = self._make_runner_and_page(
                 root, src_im=src_im, red_im=red_im, ocr_reader=fake_ocr, flags=[PDF_QC_NUMBER_MISMATCH], check_ctx=ctx
@@ -757,8 +757,8 @@ class RunnerOcrPatchIntegrationTests(unittest.TestCase):
     def test_recheck_fail_draws_marker_writes_report_entry_and_never_calls_whole_page_fallback(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            src_im, src_boxes = _draw_text_page((1000, 1000), [("Weight: 22735 KG", 100, 200, (25, 25, 25), 30)])
-            red_im, red_boxes = _draw_text_page((1000, 1000), [("Weight: 22738 KG", 350, 450, (25, 25, 25), 30)])
+            src_im, src_boxes = _draw_text_page((1000, 1000), [("Weight: 36415 KG", 100, 200, (25, 25, 25), 30)])
+            red_im, red_boxes = _draw_text_page((1000, 1000), [("Weight: 36418 KG", 350, 450, (25, 25, 25), 30)])
             calls = {"n": 0}
 
             def fake_ocr(gray, _progress=None, **_kw):
@@ -766,14 +766,14 @@ class RunnerOcrPatchIntegrationTests(unittest.TestCase):
                 sx = gray.size[0] / 1000.0
                 sy = gray.size[1] / 1000.0
                 if calls["n"] == 1:
-                    b = src_boxes["Weight: 22735 KG"]
-                    return [{"source_text": "Weight: 22735 KG", "display_box": [b[0] * sx, b[1] * sy, b[2] * sx, b[3] * sy]}]
-                # 第 2 次和第 3 次（替换后二次复检）仍读出 22738，模拟替换后仍不一致
-                b = red_boxes["Weight: 22738 KG"]
-                return [{"source_text": "Weight: 22738 KG", "display_box": [b[0] * sx, b[1] * sy, b[2] * sx, b[3] * sy]}]
+                    b = src_boxes["Weight: 36415 KG"]
+                    return [{"source_text": "Weight: 36415 KG", "display_box": [b[0] * sx, b[1] * sy, b[2] * sx, b[3] * sy]}]
+                # 第 2 次和第 3 次（替换后二次复检）仍读出 36418，模拟替换后仍不一致
+                b = red_boxes["Weight: 36418 KG"]
+                return [{"source_text": "Weight: 36418 KG", "display_box": [b[0] * sx, b[1] * sy, b[2] * sx, b[3] * sy]}]
 
             ctx = PageTextCheckContext(
-                source_texts=["Weight: 22735 KG"], approved_targets=["Weight: 22735 KG"], has_ocr_source=True
+                source_texts=["Weight: 36415 KG"], approved_targets=["Weight: 36415 KG"], has_ocr_source=True
             )
             runner, record, page, prepared = self._make_runner_and_page(
                 root, src_im=src_im, red_im=red_im, ocr_reader=fake_ocr, flags=[PDF_QC_NUMBER_MISMATCH], check_ctx=ctx
@@ -791,7 +791,7 @@ class RunnerOcrPatchIntegrationTests(unittest.TestCase):
             self.assertTrue(page.ocr_patch_review_items)
             self.assertTrue(
                 any(
-                    item.get("source_value") == "22735" or item.get("printed_value") == "22738"
+                    item.get("source_value") == "36415" or item.get("printed_value") == "36418"
                     for item in page.ocr_patch_review_items
                 )
             )
@@ -823,8 +823,8 @@ class RunnerOcrPatchIntegrationTests(unittest.TestCase):
             )
             report_md = _summary_to_report(summary)
             self.assertIn("待复核数字/单位标记", report_md)
-            self.assertIn("22735", report_md)
-            self.assertIn("22738", report_md)
+            self.assertIn("36415", report_md)
+            self.assertIn("36418", report_md)
             self.assertTrue(any(i["severity"] == "needs_review" for i in _summary_issues([record])))
 
     def test_clean_page_never_runs_ocr_patch_or_fallback(self) -> None:
@@ -853,7 +853,7 @@ class RunnerOcrPatchIntegrationTests(unittest.TestCase):
     def test_v2_invented_single_digit_1_in_quantity_and_price_columns_both_boxed_red(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            # 精确复现 #43 第 2 页 v2 表格：原文序号=1，数量=27 袋/22.735 吨，单价=86.0264 KD，总计=1,955.810 KD；
+            # 合成表格：原文序号=1，数量=38 袋/36.415 吨，单价=52.4713 AED，总计=1,468.390 AED；
             # 重绘表在「数量」和「单价」两栏各凭空印出单个数字「1」，必须只红框这两处而绝不误框「序号」栏的「1」。
             src_im = Image.new("RGB", (1400, 1800), (248, 248, 248))
             red_im = Image.new("RGB", (1400, 1800), (248, 248, 248))
@@ -871,12 +871,12 @@ class RunnerOcrPatchIntegrationTests(unittest.TestCase):
                 {"source_text": "Weight", "display_box": [720, 760, 820, 790]},
                 {"source_text": "Total", "display_box": [960, 760, 1080, 790]},
                 {"source_text": "1", "display_box": [135, 860, 155, 888]},
-                {"source_text": "27 كيس / 22.735 طن", "display_box": [430, 860, 570, 892]},
-                {"source_text": "86.0264 KD", "display_box": [595, 860, 695, 888]},
-                {"source_text": "22735 KG", "display_box": [720, 860, 825, 888]},
-                {"source_text": "1,955.810 KD", "display_box": [950, 860, 1100, 888]},
+                {"source_text": "38 كيس / 36.415 طن", "display_box": [430, 860, 570, 892]},
+                {"source_text": "52.4713 AED", "display_box": [595, 860, 695, 888]},
+                {"source_text": "36415 KG", "display_box": [720, 860, 825, 888]},
+                {"source_text": "1,468.390 AED", "display_box": [950, 860, 1100, 888]},
             ]
-            # 译图表格：序号=1（合法）、描述、数量=1（凭空）、单价=1（凭空）、总计=1,955.810 KD
+            # 译图表格：序号=1（合法）、描述、数量=1（凭空）、单价=1（凭空）、总计=1,468.390 AED
             b_serial = (135, 860, 155, 888)
             b_qty_1 = (490, 860, 510, 888)
             b_price_1 = (630, 860, 650, 888)
@@ -887,10 +887,10 @@ class RunnerOcrPatchIntegrationTests(unittest.TestCase):
                 {"source_text": "单价", "display_box": [610, 760, 675, 790]},
                 {"source_text": "总计", "display_box": [960, 760, 1040, 790]},
                 {"source_text": "1", "display_box": list(b_serial)},
-                {"source_text": "再生通用聚苯乙烯原料", "display_box": [220, 850, 410, 900]},
+                {"source_text": "再生通用聚碳酸酯原料", "display_box": [220, 850, 410, 900]},
                 {"source_text": "1", "display_box": list(b_qty_1)},
                 {"source_text": "1", "display_box": list(b_price_1)},
-                {"source_text": "1,955.810 KD", "display_box": [950, 860, 1110, 888]},
+                {"source_text": "1,468.390 AED", "display_box": [950, 860, 1110, 888]},
             ]
 
             call_n = {"i": 0}
@@ -915,7 +915,7 @@ class RunnerOcrPatchIntegrationTests(unittest.TestCase):
 
             ctx = PageTextCheckContext(
                 source_texts=[r["source_text"] for r in src_rows],
-                approved_targets=["序号", "数量", "单价", "总计", "1,955.810 KD"],
+                approved_targets=["序号", "数量", "单价", "总计", "1,468.390 AED"],
                 source_boxes=src_rows,
                 source_box_page_size=(1400.0, 1800.0),
                 has_ocr_source=True,
@@ -998,9 +998,9 @@ class RunnerOcrPatchIntegrationTests(unittest.TestCase):
                 "Theorem 3.1",
                 "1 / (1 - r)",
                 "For example {1} ⊆ {1, 2}",
-                "Date: 10/12/2026 and 05/03/2026",
-                "Total: 1,955.810 KD",
-                "Tel: 24814815/6",
+                "Date: 11/10/2026 and 05/03/2026",
+                "Total: 1,468.390 AED",
+                "Tel: 23570948/9",
             ]
             red_rows = [
                 # 章节左编号（孤立单数字 + 右侧标题）
@@ -1019,13 +1019,13 @@ class RunnerOcrPatchIntegrationTests(unittest.TestCase):
                 {"source_text": "1", "display_box": [420, 580, 436, 604]},
                 {"source_text": "1 − r", "display_box": [400, 610, 460, 634]},
                 # 原文已有日期改写为中文日期
-                {"source_text": "2026年12月10日", "display_box": [80, 700, 280, 726]},
+                {"source_text": "2026年10月11日", "display_box": [80, 700, 280, 726]},
                 {"source_text": "5月3日", "display_box": [320, 700, 420, 726]},
-                # OCR 拆块：1,955.810 拆成 "1" + "955.810 KD"，24814815/6 拆成 "24814815" + "6"
+                # OCR 拆块：1,468.390 拆成 "1" + "468.390 AED"，23570948/9 拆成 "23570948" + "9"
                 {"source_text": "1", "display_box": [80, 780, 96, 806]},
-                {"source_text": "955.810 KD", "display_box": [104, 780, 240, 806]},
-                {"source_text": "24814815", "display_box": [320, 780, 440, 806]},
-                {"source_text": "6", "display_box": [450, 780, 466, 806]},
+                {"source_text": "468.390 AED", "display_box": [104, 780, 240, 806]},
+                {"source_text": "23570948", "display_box": [320, 780, 440, 806]},
+                {"source_text": "9", "display_box": [450, 780, 466, 806]},
                 # 细长竖线边框被误认成 1（宽高比异常）
                 {"source_text": "1", "display_box": [700, 820, 706, 940]},
                 # 底边距页码（y > 92%）
@@ -1068,7 +1068,7 @@ class RunnerOcrPatchIntegrationTests(unittest.TestCase):
                 return []
 
             ctx = PageTextCheckContext(
-                source_texts=["No", "Quantity", "1", "27 bags / 22.735 ton"],
+                source_texts=["No", "Quantity", "1", "38 bags / 36.415 ton"],
                 approved_targets=["序号", "数量"],
                 has_ocr_source=True,
             )
@@ -1103,16 +1103,16 @@ class RunnerOcrPatchIntegrationTests(unittest.TestCase):
             self.assertEqual(reviews[0]["issues"][0]["dst_text"], "1")
             self.assertEqual(reviews[0]["issues"][0]["dst_bbox"], [440.0, 490.0, 460.0, 518.0])
 
-    def test_chinese_date_baseline_reconciles_july_16_and_flags_july_11(self) -> None:
+    def test_chinese_date_baseline_reconciles_same_day_and_flags_wrong_day(self) -> None:
         from core.formats.pdf.pdf_image_ocr_patch import _build_items_from_ocr_rows
 
         size = (1200, 1600)
-        src_texts = ["报告编号：2025A0102", "签发日期：二〇二五年七月十六日"]
+        src_texts = ["报告编号：2024B0593", "签发日期：二〇二四年三月十四日"]
 
         good_items = _build_items_from_ocr_rows(
             [
-                {"source_text": "Report No.: 2025A0102", "display_box": [120, 120, 520, 150]},
-                {"source_text": "Issue Date: July 16, 2025", "display_box": [120, 1320, 540, 1350]},
+                {"source_text": "Report No.: 2024B0593", "display_box": [120, 120, 520, 150]},
+                {"source_text": "Issue Date: March 14, 2024", "display_box": [120, 1320, 540, 1350]},
             ],
             size,
         )
@@ -1128,8 +1128,8 @@ class RunnerOcrPatchIntegrationTests(unittest.TestCase):
 
         bad_items = _build_items_from_ocr_rows(
             [
-                {"source_text": "Report No.: 2025A0102", "display_box": [120, 120, 520, 150]},
-                {"source_text": "Issue Date: July 11, 2025", "display_box": [120, 1320, 540, 1350]},
+                {"source_text": "Report No.: 2024B0593", "display_box": [120, 120, 520, 150]},
+                {"source_text": "Issue Date: March 28, 2024", "display_box": [120, 1320, 540, 1350]},
             ],
             size,
         )
@@ -1139,7 +1139,7 @@ class RunnerOcrPatchIntegrationTests(unittest.TestCase):
             img_size=size,
             page_number=1,
         )
-        self.assertEqual([sp.printed_value for sp in spots], ["11"])
+        self.assertEqual([sp.printed_value for sp in spots], ["28"])
 
     def test_model_read_page_number_overrides_ocr_noise_in_source_texts(self) -> None:
         from core.formats.pdf.pdf_image_ocr_patch import _is_page_number_box
@@ -1159,13 +1159,13 @@ class RunnerOcrPatchIntegrationTests(unittest.TestCase):
 
             # 本地 OCR 把「共5页第2页」误读成「55页第2页」，把「4 10」粘连成「410」
             src_ocr_rows = [
-                {"source_text": "报告编号：2025A0102", "display_box": [120, 120, 480, 150]},
+                {"source_text": "报告编号：2024B0593", "display_box": [120, 120, 480, 150]},
                 {"source_text": "55页第2页", "display_box": [900, 205, 1080, 232]},
                 {"source_text": "符合要求", "display_box": [120, 500, 320, 528]},
                 {"source_text": "型号 410 指标", "display_box": [120, 540, 360, 568]},
             ]
             red_ocr_rows = [
-                {"source_text": "Report No.: 2025A0102", "display_box": [120, 120, 480, 150]},
+                {"source_text": "Report No.: 2024B0593", "display_box": [120, 120, 480, 150]},
                 {"source_text": "Page 2 of 5", "display_box": [900, 195, 1080, 222]},
                 {"source_text": "Meets model 4 10 requirements.", "display_box": [120, 505, 520, 545]},
             ]
@@ -1188,11 +1188,11 @@ class RunnerOcrPatchIntegrationTests(unittest.TestCase):
                 ]
 
             ctx = PageTextCheckContext(
-                source_texts=["报告编号：2025A0102", "共5页第2页", "符合要求 型号 4 10 指标"],
-                approved_targets=["Report No.: 2025A0102", "Page 2 of 5", "Meets model 4 10 requirements."],
+                source_texts=["报告编号：2024B0593", "共5页第2页", "符合要求 型号 4 10 指标"],
+                approved_targets=["Report No.: 2024B0593", "Page 2 of 5", "Meets model 4 10 requirements."],
                 source_boxes=[
                     {
-                        "source_text": "报告编号：2025A0102",
+                        "source_text": "报告编号：2024B0593",
                         "display_box": [120, 120, 480, 150],
                         "origin": "model_read",
                     },
@@ -1221,14 +1221,14 @@ class RunnerOcrPatchIntegrationTests(unittest.TestCase):
             from core.formats.pdf.pdf_image_ocr_patch import extract_ocr_items
 
             def conflict_ocr(_gray, _progress=None, **_kw):
-                return [{"source_text": "Reg 7027185045", "display_box": [120.0, 200.0, 420.0, 232.0]}]
+                return [{"source_text": "Reg 3916482057", "display_box": [120.0, 200.0, 420.0, 232.0]}]
 
             kept_items = extract_ocr_items(
                 src_im,
                 conflict_ocr,
                 extra_rows=[
                     {
-                        "source_text": "Reg 702718504",
+                        "source_text": "Reg 391648205",
                         "display_box": [120.0, 200.0, 420.0, 232.0],
                         "origin": "model_read",
                         "ocr_vision_digit_conflict": True,
@@ -1236,7 +1236,7 @@ class RunnerOcrPatchIntegrationTests(unittest.TestCase):
                 ],
                 extra_page_size=(float(size[0]), float(size[1])),
             )
-            self.assertTrue(any("7027185045" in it.text for it in kept_items), kept_items)
+            self.assertTrue(any("3916482057" in it.text for it in kept_items), kept_items)
 
     def test_duplicate_sentence_locates_real_repeated_row_instead_of_origin(self) -> None:
         from core.formats.pdf.pdf_image_ocr_patch import _build_items_from_ocr_rows, _locate_sentence_box
@@ -1268,7 +1268,7 @@ class RunnerOcrPatchIntegrationTests(unittest.TestCase):
 
             src_rows = [
                 {"source_text": "判定依据", "display_box": [100, 320, 220, 350]},
-                {"source_text": "XY-2024 合成高分子防水膜技术规范", "display_box": [260, 320, 920, 350]},
+                {"source_text": "XY-2024 合成高分子隔音膜技术规范", "display_box": [260, 320, 920, 350]},
             ]
             # 间隙 100px (> 2.5*30px)，触发 _build_logical_sentence_lines 拼出「Basis —— Standard XY-2024...」
             red_rows = [
@@ -1294,7 +1294,7 @@ class RunnerOcrPatchIntegrationTests(unittest.TestCase):
                 ]
 
             ctx = PageTextCheckContext(
-                source_texts=["判定依据", "XY-2024 合成高分子防水膜技术规范"],
+                source_texts=["判定依据", "XY-2024 合成高分子隔音膜技术规范"],
                 approved_targets=["Basis", dup_sent],
                 has_ocr_source=True,
             )

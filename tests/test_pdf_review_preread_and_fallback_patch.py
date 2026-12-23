@@ -507,25 +507,25 @@ class RatioFallbackCoordinateAndOversizedPatchTests(unittest.TestCase):
             OcrItem("Table Block 48520", (180.0, 620.0, 1080.0, 980.0), numbers=("48520",), label_key="weight"),
             # 右侧窄竖排认证条带（宽 46px 仅 3.3% 页宽，高 720px，面积 1.3%）应允许贴回
             OcrItem(
-                "912/88/04 619 774029183",
+                "735/92/06 845 690384157",
                 (1240.0, 260.0, 1286.0, 980.0),
                 rotation=90,
-                numbers=("912/88/04", "619", "774029183"),
+                numbers=("735/92/06", "845", "690384157"),
             ),
         ]
         red_items = [
             OcrItem("表格块 58520", (180.0, 620.0, 1080.0, 980.0), numbers=("58520",), label_key="weight"),
             OcrItem(
-                "912/88/04 619 774029189",
+                "735/92/06 845 690384153",
                 (1240.0, 260.0, 1286.0, 980.0),
                 rotation=90,
-                numbers=("912/88/04", "619", "774029189"),
+                numbers=("735/92/06", "845", "690384153"),
             ),
         ]
         verdict = verify_redrawn_page(
-            source_texts=["Table Block 48520", "912/88/04 619 774029183"],
+            source_texts=["Table Block 48520", "735/92/06 845 690384157"],
             approved_targets=[],
-            output_texts=["表格块 58520", "912/88/04 619 774029189"],
+            output_texts=["表格块 58520", "735/92/06 845 690384153"],
             has_ocr_source=True,
         )
         ops, unfixed = plan_ocr_replacements(

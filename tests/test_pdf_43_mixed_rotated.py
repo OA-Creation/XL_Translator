@@ -253,7 +253,7 @@ def test_rotated_mixed_passes_when_rotated_strip_is_translated_to_target():
         ("vertical_page_num_slash", "Page 12 / 120"),
         ("vertical_page_num_of", "Page 12 of 120"),
         ("vertical_page_dash", "- 12 -"),
-        ("table_pure_numbers", "123.45 678.90 2026-12-10 999.00"),
+        ("table_pure_numbers", "123.45 678.90 2026-08-21 999.00"),
         ("table_short_units", "100 kg 200 mm 300 cm 400 ml 500 px"),
         ("table_heavy_digits_over_60pct", "1234567890 item 2345678901 item 3456789012 item"),
         ("table_alnum_codes", "A1 B2 C3 D4 E5 F6 G7 H8"),

@@ -821,8 +821,8 @@ class LayoutCompletenessDetectionTests(unittest.TestCase):
             {"source_text": "Civil ID: 9104827361", "display_box": [120, 430, 440, 458]},
             {"source_text": "Mobile: +971 501234567", "display_box": [120, 480, 460, 508]},
             {"source_text": "P.O.Box 612 Gulf City", "display_box": [140, 1540, 560, 1568]},
-            {"source_text": "Tel: 31804215 - 31946100", "display_box": [140, 1590, 560, 1618]},
-            {"source_text": "Fax: 31809563", "display_box": [620, 1590, 860, 1618]},
+            {"source_text": "Tel: 40672385 - 40951730", "display_box": [140, 1590, 560, 1618]},
+            {"source_text": "Fax: 40683174", "display_box": [620, 1590, 860, 1618]},
         ]
         src_items = _build_items_from_ocr_rows(full_src_rows, size)
 
@@ -848,8 +848,8 @@ class LayoutCompletenessDetectionTests(unittest.TestCase):
             {"source_text": "民事登记号：9104827361", "display_box": [120, 445, 460, 473]},
             {"source_text": "手机：+971 501234567", "display_box": [120, 495, 480, 523]},
             {"source_text": "信箱 612 海湾城", "display_box": [140, 1560, 520, 1588]},
-            {"source_text": "电话：31804215 - 31946100", "display_box": [140, 1610, 560, 1638]},
-            {"source_text": "传真：31809563", "display_box": [620, 1610, 840, 1638]},
+            {"source_text": "电话：40672385 - 40951730", "display_box": [140, 1610, 560, 1638]},
+            {"source_text": "传真：40683174", "display_box": [620, 1610, 840, 1638]},
         ]
         complete_items = _build_items_from_ocr_rows(complete_red_rows, size)
         self.assertEqual(
@@ -879,7 +879,7 @@ class LayoutCompletenessDetectionTests(unittest.TestCase):
         truncated_spots = [
             ReviewSpot("表格结构", "表格缺少「重量」列", "缺列", kind="missing_table_column", severity="error"),
             ReviewSpot("48520", "（缺失）", "缺失", kind="missing_number", severity="error"),
-            ReviewSpot("31809563", "（缺失）", "缺失", kind="missing_number", severity="error"),
+            ReviewSpot("40683174", "（缺失）", "缺失", kind="missing_number", severity="error"),
             ReviewSpot("9104827361", "（缺失）", "缺失", kind="missing_number", severity="error"),
         ]
         truncated_issues = [{"id": i + 1, "severity": "error"} for i in range(4)]
@@ -911,7 +911,7 @@ class LayoutCompletenessDetectionTests(unittest.TestCase):
         from core.formats.pdf.pdf_image_number_guard import verify_redrawn_page
 
         source_boxes = [
-            {"source_text": "Total Qty: 32 127", "origin": "ocr", "ocr_score": 0.78},
+            {"source_text": "Total Qty: 32 164", "origin": "ocr", "ocr_score": 0.78},
             {"source_text": "Weight: 48520 KG", "origin": "ocr", "ocr_score": 0.82},
             {"source_text": "Gross Weight: 48.520 ton", "origin": "ocr", "ocr_score": 0.80},
             {"source_text": "Code: 612", "origin": "ocr", "ocr_score": 0.95},
@@ -923,11 +923,11 @@ class LayoutCompletenessDetectionTests(unittest.TestCase):
             has_ocr_source=True,
             source_boxes=source_boxes,
         )
-        # 4+ 位数字 48520、小数 48.520、高置信度 >=0.90 的 612 保留在重试反馈中；低把握 3 位短噪点 127 绝不注入
+        # 4+ 位数字 48520、小数 48.520、高置信度 >=0.90 的 612 保留在重试反馈中；低把握 3 位短噪点 164 绝不注入
         self.assertIn("48520", verdict.retry_feedback)
         self.assertIn("48.520", verdict.retry_feedback)
         self.assertIn("612", verdict.retry_feedback)
-        self.assertNotIn("127", verdict.retry_feedback)
+        self.assertNotIn("164", verdict.retry_feedback)
 
     def test_watermarked_8col_source_vs_6col_truncated_catches_two_missing_columns_and_true_count(self) -> None:
         """复现 G3：源页 8 列表头被斜水印遮掉 3 列仅读出 5 个表头框，译图缺「单位+重量」剩 6 列（5 个清晰表头）仍须检出且列数准确。"""
@@ -1060,9 +1060,9 @@ class LayoutCompletenessDetectionTests(unittest.TestCase):
             {"source_text": "Total", "display_box": [1020, 648, 1100, 674]},
             # 印章与页脚同在 band 3（0.60..0.80），底部认证框在 y≈0.82
             {"source_text": "Company Stamp: Al-Noor Co.", "display_box": [140, 1140, 520, 1170]},
-            {"source_text": "P.O.Box 612 Gulf City 13005", "display_box": [140, 1295, 580, 1322]},
-            {"source_text": "Tel: 31804215/6 - 31946100/601", "display_box": [600, 1295, 1060, 1322]},
-            {"source_text": "Fax: 31809563 - Email: info@alnoor.example", "display_box": [220, 1330, 880, 1358]},
+            {"source_text": "P.O.Box 612 Gulf City 20047", "display_box": [140, 1295, 580, 1322]},
+            {"source_text": "Tel: 40672385/9 - 40951730/742", "display_box": [600, 1295, 1060, 1322]},
+            {"source_text": "Fax: 40683174 - Email: info@alnoor.example", "display_box": [220, 1330, 880, 1358]},
             {"source_text": "Chamber Certificate: Origin Gulf City", "display_box": [260, 1475, 920, 1508]},
             {"source_text": "Member: Al-Noor Materials LLC", "display_box": [620, 1540, 1020, 1570]},
         ]
@@ -1075,9 +1075,9 @@ class LayoutCompletenessDetectionTests(unittest.TestCase):
             {"source_text": "商业登记号：58529", "display_box": [780, 405, 1080, 433]},
             {"source_text": "发票编号", "display_box": [520, 465, 700, 498]},
             # 侧栏信息被模型错复制到收件人位置，令 band1 文本框数保持很高
-            {"source_text": "409/26/12 : 参考编号 473 : 注期编号", "display_box": [620, 505, 1080, 533]},
-            {"source_text": "770219405 : 发票编号", "display_box": [740, 540, 1080, 568]},
-            {"source_text": "14:04:44 10/12/2026 : 日期", "display_box": [680, 575, 1080, 603]},
+            {"source_text": "645/37/08 : 参考编号 586 : 注期编号", "display_box": [620, 505, 1080, 533]},
+            {"source_text": "580346172 : 发票编号", "display_box": [740, 540, 1080, 568]},
+            {"source_text": "09:17:52 11/10/2026 : 日期", "display_box": [680, 575, 1080, 603]},
             {"source_text": "序号", "display_box": [100, 648, 150, 674]},
             {"source_text": "品名", "display_box": [190, 648, 280, 674]},
             {"source_text": "数量", "display_box": [410, 648, 490, 674]},
@@ -1087,9 +1087,9 @@ class LayoutCompletenessDetectionTests(unittest.TestCase):
             {"source_text": "产地", "display_box": [880, 648, 955, 674]},
             {"source_text": "总计", "display_box": [1020, 648, 1095, 674]},
             {"source_text": "公司印章：努尔材料公司", "display_box": [140, 1140, 520, 1170]},
-            {"source_text": "邮政信箱 612 号 海湾城 13005", "display_box": [140, 1295, 580, 1322]},
-            {"source_text": "电话：31804215/6 - 31946100/601", "display_box": [600, 1295, 1060, 1322]},
-            {"source_text": "传真：31809563 - 邮箱：info@alnoor.example", "display_box": [220, 1330, 880, 1358]},
+            {"source_text": "邮政信箱 612 号 海湾城 20047", "display_box": [140, 1295, 580, 1322]},
+            {"source_text": "电话：40672385/9 - 40951730/742", "display_box": [600, 1295, 1060, 1322]},
+            {"source_text": "传真：40683174 - 邮箱：info@alnoor.example", "display_box": [220, 1330, 880, 1358]},
             {"source_text": "商会证明：原产地为海湾城", "display_box": [260, 1475, 920, 1508]},
             {"source_text": "会员名称：努尔材料有限责任公司", "display_box": [620, 1540, 1020, 1570]},
         ]
@@ -1166,7 +1166,7 @@ class LayoutCompletenessDetectionTests(unittest.TestCase):
 
         size = (1400, 1800)
         src_full = [
-            {"source_text": "Invoice Date: 2026/12/10", "display_box": [140, 220, 440, 248]},
+            {"source_text": "Invoice Date: 2026/10/11", "display_box": [140, 220, 440, 248]},
             {"source_text": "Due Date: 2026/12/31", "display_box": [140, 260, 420, 288]},
             {"source_text": "Invoice No: 88421009312", "display_box": [740, 220, 1080, 248]},
             {"source_text": "Commercial Reg: 58529", "display_box": [780, 390, 1080, 418]},
@@ -1192,15 +1192,15 @@ class LayoutCompletenessDetectionTests(unittest.TestCase):
             {"source_text": "Gulf City", "display_box": [975, 710, 1060, 736]},
             {"source_text": "2,460.640 USD", "display_box": [1095, 710, 1230, 736]},
             {"source_text": "Gross Weight: 48.520 ton", "display_box": [720, 845, 1040, 872]},
-            {"source_text": "P.O.Box 612 Gulf City 13005", "display_box": [140, 1295, 580, 1322]},
-            {"source_text": "Tel: 31804215/6 - 31946100/601", "display_box": [600, 1295, 1060, 1322]},
-            {"source_text": "Fax: 31809563 Hotline: 1899922", "display_box": [220, 1330, 880, 1358]},
+            {"source_text": "P.O.Box 612 Gulf City 20047", "display_box": [140, 1295, 580, 1322]},
+            {"source_text": "Tel: 40672385/9 - 40951730/742", "display_box": [600, 1295, 1060, 1322]},
+            {"source_text": "Fax: 40683174 Hotline: 1760044", "display_box": [220, 1330, 880, 1358]},
         ]
         src_items = _build_items_from_ocr_rows(src_full, size)
 
         # 完整译图 1：日期改写、RTL↔LTR 换边、轻微纵向漂移、OCR 拆块/单字误差、仅丢 1 个热线号、Total→总计、Total Weight→总重、斜水印遮住 数量/单位 表头
         red_complete_noisy = [
-            {"source_text": "开票日期：2026年12月10日", "display_box": [140, 235, 480, 263]},
+            {"source_text": "开票日期：2026年10月11日", "display_box": [140, 235, 480, 263]},
             {"source_text": "到期日期：2026年12月31日", "display_box": [140, 275, 480, 303]},
             {"source_text": "发票编号：88421009312", "display_box": [740, 235, 1080, 263]},
             {"source_text": "商业登记号：58529", "display_box": [180, 410, 480, 438]},
@@ -1227,10 +1227,10 @@ class LayoutCompletenessDetectionTests(unittest.TestCase):
             {"source_text": "海湾城", "display_box": [975, 725, 1050, 751]},
             {"source_text": "2,460.640 USD", "display_box": [1095, 725, 1230, 751]},
             {"source_text": "毛重：48.520 吨", "display_box": [720, 860, 1010, 886]},
-            # 页脚：电话被 OCR 粘连成 318042156、31946100，仅 1 个热线 1899922 未读出
-            {"source_text": "信箱 612 海湾城 13005", "display_box": [140, 1310, 560, 1338]},
-            {"source_text": "电话：318042156 - 31946100", "display_box": [600, 1310, 1020, 1338]},
-            {"source_text": "传真：31809563", "display_box": [220, 1345, 520, 1372]},
+            # 页脚：电话被 OCR 粘连成 406723859、40951730，仅 1 个热线 1760044 未读出
+            {"source_text": "信箱 612 海湾城 20047", "display_box": [140, 1310, 560, 1338]},
+            {"source_text": "电话：406723859 - 40951730", "display_box": [600, 1310, 1020, 1338]},
+            {"source_text": "传真：40683174", "display_box": [220, 1345, 520, 1372]},
         ]
         self.assertEqual(
             check_layout_completeness(
@@ -1769,9 +1769,9 @@ class LayoutShiftToleranceAndInspectionTableTests(unittest.TestCase):
 
         size = (1400, 1800)
         src_rows = [
-            {"source_text": "Report No: 20250604", "display_box": [140, 160, 440, 188]},
+            {"source_text": "Report No: 20240127", "display_box": [140, 160, 440, 188]},
             {"source_text": "Batch No: 884210", "display_box": [840, 160, 1120, 188]},
-            {"source_text": "Standard: GB 18242", "display_box": [140, 260, 440, 288]},
+            {"source_text": "Standard: GB 90417", "display_box": [140, 260, 440, 288]},
             {"source_text": "Sample Ref: 910482", "display_box": [840, 260, 1120, 288]},
             # 非数字说明段位于 band 1 底部（y=660..712, ny=0.37..0.39）
             {"source_text": "本报告仅对实验室来样负责，未经许可不得部分复制。", "display_box": [140, 658, 960, 682]},
@@ -1797,9 +1797,9 @@ class LayoutShiftToleranceAndInspectionTableTests(unittest.TestCase):
         # 表格因英文换行行高膨胀 14%，把表下汇总行推到 ny=0.747（+14%，>旧 10% 容差），
         # 同时 Unit 单元格相对窄表头轻度右偏 18px（>旧 0.4% 宽度 5.6px，但仍在 Voronoi 区间内）。
         red_shifted = [
-            {"source_text": "Report No: 20250604", "display_box": [140, 124, 440, 152]},
+            {"source_text": "Report No: 20240127", "display_box": [140, 124, 440, 152]},
             {"source_text": "Batch No: 884210", "display_box": [840, 124, 1120, 152]},
-            {"source_text": "Standard: GB 18242", "display_box": [140, 224, 440, 252]},
+            {"source_text": "Standard: GB 90417", "display_box": [140, 224, 440, 252]},
             {"source_text": "Sample Ref: 910482", "display_box": [840, 224, 1120, 252]},
             {"source_text": "This report applies solely to the submitted sample.", "display_box": [140, 785, 920, 810]},
             {"source_text": "Testing environment satisfies standard conditions.", "display_box": [140, 816, 860, 840]},
@@ -1857,7 +1857,7 @@ class LayoutShiftToleranceAndInspectionTableTests(unittest.TestCase):
 
         size = (1240, 1755)
         src_6col = [
-            {"source_text": "报告编号：2025W06018", "display_box": [190, 230, 420, 258]},
+            {"source_text": "报告编号：2024K08146", "display_box": [190, 230, 420, 258]},
             {"source_text": "序号", "display_box": [200, 295, 242, 320]},
             {"source_text": "检验项目", "display_box": [335, 295, 445, 320]},
             {"source_text": "单位", "display_box": [545, 295, 590, 320]},
@@ -1876,7 +1876,7 @@ class LayoutShiftToleranceAndInspectionTableTests(unittest.TestCase):
 
         # 1) 完整 6 列译表（零误报）
         red_6col_ok = [
-            {"source_text": "Report No.: 2025W06018", "display_box": [140, 214, 420, 240]},
+            {"source_text": "Report No.: 2024K08146", "display_box": [140, 214, 420, 240]},
             {"source_text": "No.", "display_box": [145, 275, 190, 298]},
             {"source_text": "Test item", "display_box": [305, 275, 405, 298]},
             {"source_text": "Unit", "display_box": [535, 275, 582, 298]},
@@ -1906,9 +1906,9 @@ class LayoutShiftToleranceAndInspectionTableTests(unittest.TestCase):
         )
         self.assertTrue(any(li.kind == "missing_table_column" for li in issues_miss), issues_miss)
 
-        # 3) 多拆列：表头多拆出独立「Item」列变为 7 列（复现第 5 页真问题）-> 必报 extra_table_column 且记为严重结构缺陷
+        # 3) 多拆列：表头多拆出独立「Item」列变为 7 列-> 必报 extra_table_column 且记为严重结构缺陷
         red_7col_split = [
-            {"source_text": "Report No.: 2025W06018", "display_box": [140, 214, 420, 240]},
+            {"source_text": "Report No.: 2024K08146", "display_box": [140, 214, 420, 240]},
             {"source_text": "No.", "display_box": [107, 275, 151, 298]},
             {"source_text": "Test item", "display_box": [248, 275, 344, 298]},
             {"source_text": "Item", "display_box": [441, 275, 492, 298]},
@@ -1954,9 +1954,9 @@ class LayoutShiftToleranceAndInspectionTableTests(unittest.TestCase):
             {"source_text": "单项评定", "display_box": [980, 420, 1100, 446]},
             {"source_text": "1", "display_box": [115, 490, 130, 514]},
             {"source_text": "耐热性", "display_box": [210, 490, 300, 514]},
-            {"source_text": "2026-06-01", "display_box": [400, 490, 515, 514]},
-            {"source_text": "2026-06-04", "display_box": [580, 490, 700, 514]},
-            {"source_text": "2026-06-10", "display_box": [775, 490, 895, 514]},
+            {"source_text": "2026-08-17", "display_box": [400, 490, 515, 514]},
+            {"source_text": "2026-08-22", "display_box": [580, 490, 700, 514]},
+            {"source_text": "2026-08-29", "display_box": [775, 490, 895, 514]},
             {"source_text": "合格", "display_box": [1010, 490, 1065, 514]},
         ]
         # 译图 3 个语义不同的日期列（Receipt / Inspection / Issue Date），即使缺 1 列也绝不把它们误报成重复表头
@@ -1969,9 +1969,9 @@ class LayoutShiftToleranceAndInspectionTableTests(unittest.TestCase):
             {"source_text": "Assessment", "display_box": [980, 420, 1110, 446]},
             {"source_text": "1", "display_box": [115, 490, 130, 514]},
             {"source_text": "Heat resistance", "display_box": [195, 490, 345, 514]},
-            {"source_text": "2026-06-01", "display_box": [400, 490, 515, 514]},
-            {"source_text": "2026-06-04", "display_box": [585, 490, 705, 514]},
-            {"source_text": "2026-06-10", "display_box": [785, 490, 905, 514]},
+            {"source_text": "2026-08-17", "display_box": [400, 490, 515, 514]},
+            {"source_text": "2026-08-22", "display_box": [585, 490, 705, 514]},
+            {"source_text": "2026-08-29", "display_box": [785, 490, 905, 514]},
             {"source_text": "Conforming", "display_box": [985, 490, 1100, 514]},
         ]
         src_items = _build_items_from_ocr_rows(src_dates, size)
@@ -2012,7 +2012,7 @@ class LayoutShiftToleranceAndInspectionTableTests(unittest.TestCase):
             {"source_text": "检验结果", "display_box": [720, 420, 840, 446]},
             {"source_text": "单项评定", "display_box": [980, 420, 1100, 446]},
             {"source_text": "1", "display_box": [115, 490, 130, 514]},
-            {"source_text": "北星建材 2025.04812 公司", "display_box": [190, 490, 400, 514]},
+            {"source_text": "北星建材 2024.08153 公司", "display_box": [190, 490, 400, 514]},
             {"source_text": "华东工程 884210 局", "display_box": [440, 490, 640, 514]},
             {"source_text": "1190", "display_box": [755, 490, 810, 514]},
             {"source_text": "合格", "display_box": [1015, 490, 1065, 514]},
@@ -2024,7 +2024,7 @@ class LayoutShiftToleranceAndInspectionTableTests(unittest.TestCase):
             {"source_text": "Test Result", "display_box": [720, 420, 840, 446]},
             {"source_text": "Assessment", "display_box": [980, 420, 1110, 446]},
             {"source_text": "1", "display_box": [115, 490, 130, 514]},
-            {"source_text": "Northstar Materials 2025.04812 Co.", "display_box": [180, 490, 425, 514]},
+            {"source_text": "Northstar Materials 2024.08153 Co.", "display_box": [180, 490, 425, 514]},
             {"source_text": "East Bureau 884210", "display_box": [445, 490, 645, 514]},
             {"source_text": "1190", "display_box": [755, 490, 810, 514]},
             {"source_text": "Conforming", "display_box": [985, 490, 1100, 514]},
@@ -2110,23 +2110,23 @@ class LayoutShiftToleranceAndInspectionTableTests(unittest.TestCase):
 
         # 源图：4 个唯一数字锚点 + 规格单元格（4.0 10）+ 右上角页码（共5页第2页）
         src_rows = [
-            {"source_text": "报告编号：20250604", "display_box": [160, 180, 440, 208]},
+            {"source_text": "报告编号：20240127", "display_box": [160, 180, 440, 208]},
             {"source_text": "共5页第2页", "display_box": [940, 224, 1060, 252]},
             {"source_text": "批次号：884210", "display_box": [160, 320, 400, 348]},
             {"source_text": "规格型号", "display_box": [160, 460, 300, 488]},
-            {"source_text": "SBS II PY PE 4.0 10", "display_box": [360, 460, 620, 488]},
-            {"source_text": "依据标准：GB 18242", "display_box": [160, 720, 460, 748]},
+            {"source_text": "KTX IV QA ZN 4.0 10", "display_box": [360, 460, 620, 488]},
+            {"source_text": "依据标准：GB 90417", "display_box": [160, 720, 460, 748]},
             {"source_text": "样本编码：910482", "display_box": [160, 1180, 440, 1208]},
         ]
-        # 译图整体上移 2%（-36px），规格单元格仅印出 SBS II PY PE 10（漏印 4.0）且横向轻移至 [400, 420, 600, 448]（原位 y=460..488 为空白！）
+        # 译图整体上移 2%（-36px），规格单元格仅印出 KTX IV QA ZN 10（漏印 4.0）且横向轻移至 [400, 420, 600, 448]（原位 y=460..488 为空白！）
         target_cell_box = (400.0, 420.0, 600.0, 448.0)
         red_rows = [
-            {"source_text": "Report No.: 20250604", "display_box": [160, 144, 460, 172]},
+            {"source_text": "Report No.: 20240127", "display_box": [160, 144, 460, 172]},
             {"source_text": "Page 2 of 5", "display_box": [975, 188, 1095, 216]},
             {"source_text": "Batch No.: 884210", "display_box": [160, 284, 420, 312]},
             {"source_text": "Model / Spec", "display_box": [160, 420, 310, 448]},
-            {"source_text": "SBS II PY PE 10", "display_box": list(target_cell_box)},
-            {"source_text": "Standard: GB 18242", "display_box": [160, 684, 460, 712]},
+            {"source_text": "KTX IV QA ZN 10", "display_box": list(target_cell_box)},
+            {"source_text": "Standard: GB 90417", "display_box": [160, 684, 460, 712]},
             {"source_text": "Sample Code: 910482", "display_box": [160, 1144, 460, 1172]},
         ]
         # 绘制表格边框与正文深色笔迹，避免 Step 2d 在空白处硬贴缺失值，走 missing_number 复核框重锚定路径
@@ -2473,7 +2473,7 @@ class LayoutShiftToleranceAndInspectionTableTests(unittest.TestCase):
             {"source_text": "NORDIC CREST TRADING CO.", "display_box": [95, 110, 560, 148]},
             {"source_text": "MANUFACTURERS MERCHANTS & CONTRACTORS", "display_box": [95, 162, 560, 190]},
             {"source_text": "CRESTMARK", "display_box": [1020, 130, 1260, 185]},
-            {"source_text": "2026 / 12 / 10", "display_box": [160, 265, 340, 292]},
+            {"source_text": "2026 / 10 / 11", "display_box": [160, 265, 340, 292]},
             {"source_text": "Invoice No: 88421009312", "display_box": [860, 265, 1240, 292]},
             {"source_text": "We certify that the goods are of origin", "display_box": [320, 1420, 960, 1455]},
             {"source_text": "Northport", "display_box": [840, 1462, 960, 1492]},
@@ -2485,9 +2485,9 @@ class LayoutShiftToleranceAndInspectionTableTests(unittest.TestCase):
         # 1) 左上角抬头整块缺失（右侧标志与下方发票号均在）
         red_no_tl = [
             {"source_text": "CRESTMARK", "display_box": [1020, 130, 1260, 185]},
-            {"source_text": "2026 / 12 / 10", "display_box": [160, 265, 340, 292]},
+            {"source_text": "2026 / 10 / 11", "display_box": [160, 265, 340, 292]},
             {"source_text": "发票编号：88421009312", "display_box": [860, 265, 1240, 292]},
-            {"source_text": "兹证明本发票所列货物原产于北港。", "display_box": [320, 1420, 960, 1455]},
+            {"source_text": "兹证明本单据所列产品原产于北港。", "display_box": [320, 1420, 960, 1455]},
             {"source_text": "北港", "display_box": [880, 1462, 960, 1492]},
             {"source_text": "会员名称：", "display_box": [810, 1520, 960, 1548]},
             {"source_text": "北欧峰贸易有限公司", "display_box": [680, 1554, 960, 1584]},
@@ -2522,7 +2522,7 @@ class LayoutShiftToleranceAndInspectionTableTests(unittest.TestCase):
         ]
         red_blank_member = [
             *red_ok_top,
-            {"source_text": "兹证明本发票所列货物原产于北港。", "display_box": [320, 1420, 960, 1455]},
+            {"source_text": "兹证明本单据所列产品原产于北港。", "display_box": [320, 1420, 960, 1455]},
             {"source_text": "北港", "display_box": [880, 1462, 960, 1492]},
             {"source_text": "会员名称：", "display_box": [810, 1520, 960, 1548]},
         ]
@@ -2536,7 +2536,7 @@ class LayoutShiftToleranceAndInspectionTableTests(unittest.TestCase):
 
         red_missing_country = [
             *red_ok_top,
-            {"source_text": "兹证明本发票所列货物原产地为", "display_box": [320, 1420, 840, 1455]},
+            {"source_text": "兹证明本单据所列产品原产地为", "display_box": [320, 1420, 840, 1455]},
             {"source_text": "会员名称：", "display_box": [810, 1500, 960, 1528]},
             {"source_text": "北欧峰贸易有限公司", "display_box": [680, 1532, 960, 1562]},
         ]
