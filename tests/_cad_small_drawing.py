@@ -31,7 +31,7 @@ def text_entity(value, handle="40"):
     return [(0, "TEXT"), (5, handle), (8, "0"), (10, 0), (20, -20), (40, 2.5), (1, value), (7, "STANDARD")]
 
 
-def run_translation(tmp_path, content, replies=ENGLISH, name="out", **options):
+def run_translation(tmp_path, content, replies=ENGLISH, name="out", target_lang="en", **options):
     source = tmp_path / "in.dxf"
     source.write_text(content, encoding="utf-8")
     sent: list[str] = []
@@ -41,6 +41,6 @@ def run_translation(tmp_path, content, replies=ENGLISH, name="out", **options):
         return {text: replies[text] for text in texts if text in replies}
 
     result = CadTranslationPipeline(converter=None, translator=translator).translate_file(
-        source, tmp_path / f"{name}.dxf", options=CadPipelineOptions(source_lang="zh", target_lang="en", **options),
+        source, tmp_path / f"{name}.dxf", options=CadPipelineOptions(source_lang="zh", target_lang=target_lang, **options),
     )
     return result, _parse_dxf(result.output.read_text(encoding="utf-8")), sent
