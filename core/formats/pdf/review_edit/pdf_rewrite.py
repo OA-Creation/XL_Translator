@@ -37,6 +37,7 @@ from core.output_metadata import build_translation_metadata
 from core.review_edit import history as review_history
 from core.review_edit import memory as review_memory
 from core.formats.pdf import pdf_reopen
+from core.formats.pdf.pdf_models import form_field_count
 from core.formats.pdf.review_edit import output_slots, pdf_ledger
 from core.review_edit import store
 from core.review_edit.number_choices import Changes, settle_changes
@@ -460,6 +461,7 @@ def _format_inplace_page_message(
     untranslated: int,
     term_review: int,
     review_draft: int,
+    form: int,
     is_screenshot: bool,
 ) -> str:
     if is_screenshot:
@@ -471,8 +473,10 @@ def _format_inplace_page_message(
         return note
     message = (
         f"已替换 {written} 处，数字和编号等 {kept} 处不需要翻译，"
-        f"{review} 处认不准保留原文"
+        f"{review - form} 处认不准保留原文"
     )
+    if form:
+        message += f"；{form} 处表单里填的内容没有翻译"
     if overflow:
         message += f"；{overflow} 处空间不足仍写入译文，需复核"
     if untranslated:
@@ -692,6 +696,8 @@ def _collect_vector_page_feedback(
             }
             if rid in missing:
                 item["kind"] = "untranslated"
+            elif code == "form_field":
+                item["kind"] = code
             if r.get("decision") == "review" and r.get("review_note"):
                 item["detail"] = r["review_note"]
             review_items.append(item)
@@ -758,6 +764,7 @@ def _collect_vector_page_feedback(
         untranslated=inplace_untranslated,
         term_review=term_review_count,
         review_draft=review_draft_count,
+        form=form_field_count(review_items),
         is_screenshot=is_screenshot,
     )
     page_stats = {
@@ -1247,6 +1254,7 @@ def _compute_confirmed_only_page_stats(
         untranslated=untranslated,
         term_review=term_review,
         review_draft=review_draft,
+        form=form_field_count(review_items),
         is_screenshot=is_screenshot,
     )
     return {
@@ -1656,6 +1664,20 @@ def _build_detached_result_patch(
                     "location_label": loc,
                     "severity": "needs_review",
                     "problem": f"{overflow} 处空间不足，仍写入了译文，需复核",
+                    "status": "原位替换",
+                    "source_image_path": source_path,
+                    "translated_image_path": "",
+                }
+                if position:
+                    issue["position"] = position
+                kept_issues.append(issue)
+            form = form_field_count(stats.get("inplace_review_items") or ())
+            if form > 0:
+                issue = {
+                    "file": fname,
+                    "location_label": loc,
+                    "severity": "needs_review",
+                    "problem": f"{form} 处表单里填的内容没有翻译",
                     "status": "原位替换",
                     "source_image_path": source_path,
                     "translated_image_path": "",

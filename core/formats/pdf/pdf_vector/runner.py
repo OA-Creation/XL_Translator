@@ -35,6 +35,7 @@ from .classify import ProfileFn, TranslateFn, classify_and_translate
 from .common import fitz, write_json
 from .fonts import SANS, FontSet
 from .hidden_text import drop_hidden_text
+from .form_fields import has_form_fields, without_form_fields
 from .user_unit import put_user_unit, take_user_unit, working_dpi
 
 LogFn = Callable[[str, str], None]
@@ -187,6 +188,7 @@ _REASON_TEXT = {
     "font_missing_glyph": "本机字体缺少译文中的字",
     "unsupported_script": "译文需要连写排版，暂不支持原位替换",
     "busy_background": "压在图片、印章、手写或色块边上，没有盖住原文",
+    "form_field": "表单里填的内容没有翻译",
     "unsure_numeric": "水印遮挡或识别存疑，保留原文数字像素",
     "unit_mismatch": "重量单位与原文不一致，保留原文像素",
     "invented_text": "译文多出原文没有的说明句，保留原文像素",
@@ -384,6 +386,12 @@ def prepare_page_write(
     if tesseract and not native_only and latin_source and not use_reader:
         langs = ocr_languages(source_lang, tesseract_languages)
     exe = tesseract if langs else None
+    form_fields = has_form_fields(page_pdf)
+    bare_pdf = page_pdf
+    if form_fields:  # 看图模型读字、数字复检看的页：没有表单里填的内容
+        bare_pdf = work_dir / "page_bare.pdf"
+        with without_form_fields(page_pdf) as bare:
+            bare.save(bare_pdf)
     started = time.monotonic()
     info = get_or_build_pdf_page_extract(
         source_pdf,
@@ -397,6 +405,7 @@ def prepare_page_write(
         ocr_langs=langs or "eng",
         rotations=ocr_rotations,
         scan_page=scan_page,
+        form_fields_apart=form_fields,
         builder=lambda: extract.run(
             page_pdf,
             work_dir / "extract",
@@ -408,6 +417,7 @@ def prepare_page_write(
             progress=lambda done, total: tell("ocr", done, total),
             reader=reader,
             ocr_dpi=extract.OCR_DPI * user_unit,
+            form_fields_apart=form_fields,
         ),
     )
     if user_unit != 1.0:
@@ -415,9 +425,9 @@ def prepare_page_write(
     rows = info["rows"]
     if reread is not None and rows:
         try:
-            seen_pdf = page_pdf
+            seen_pdf = bare_pdf
             if user_unit != 1.0:  # 看图读字按 200 dpi 对框：给它放大到框对得上的那一页
-                seen_pdf = Path(shutil.copyfile(page_pdf, work_dir / "page_seen.pdf"))
+                seen_pdf = Path(shutil.copyfile(bare_pdf, work_dir / "page_seen.pdf"))
                 put_user_unit(seen_pdf, dpi / 200)
             reread(rows, seen_pdf, work_dir / "reread")
         except Exception as exc:  # noqa: BLE001 - the local reading stays
@@ -486,7 +496,7 @@ def prepare_page_write(
                 ):
                     if gray_for_digit_check is None:
                         try:
-                            gray_for_digit_check = _render_gray_page(page_pdf, float(info.get("dpi", 200)))
+                            gray_for_digit_check = _render_gray_page(bare_pdf, float(info.get("dpi", 200)))
                         except Exception as exc:  # noqa: BLE001 - fallback cleanly if render fails
                             logger.debug(f"[原位替换] 渲染灰度页用于数字复检失败：{exc!r}")
                             gray_for_digit_check = False
@@ -563,6 +573,7 @@ def write_page(job: PageWrite, *, report: ReportFn | None = None, log: LogFn | N
         {"text": r["source_text"], "reason": reason_text(r["decision_reason"] if r["decision"] == "review"
                                                          else skipped.get(r["id"], "")),
          "box_px": r["display_box"], **({"kind": "untranslated"} if r["id"] in missing else {}),
+         **({"kind": "form_field"} if r["decision_reason"] == "form_field" else {}),
          **({"kind": "busy_background"} if skipped.get(r["id"]) == "busy_background" else {}),
          **({"detail": r["review_note"]} if r["decision"] == "review" and r.get("review_note") else {})}
         for r in rows

@@ -19,6 +19,7 @@ from config import PDF_RENDER_DPI_DEFAULT
 from core.file_progress import file_progress_id
 from core.formats.pdf.pdf_models import (
     SCREENSHOT_INPLACE_NOTE,
+    form_field_count,
     PDF_OUTPUT_STATE_COMPLETED,
     PDF_OUTPUT_STATE_FAILED,
     PDF_OUTPUT_STATE_NEEDS_REVIEW,
@@ -503,6 +504,9 @@ def record_review_reasons(record: PdfFileRecord) -> list[str]:
         busy = busy_background_count(page)
         if busy:
             reasons.append(f"第 {page.page_number} 页 {busy} 处压在图片、印章、手写或色块边上，保留了原文")
+        form = form_field_count(page.inplace_review_items)
+        if form and page.inplace_status == "done":
+            reasons.append(f"第 {page.page_number} 页 {form} 处表单里填的内容没有翻译")
     for page in record.pages:
         if page.kept_reason:
             reasons.append(f"第 {page.page_number} 页：{page.kept_reason}")
@@ -1207,6 +1211,9 @@ def _summary_issues(file_records: list[PdfFileRecord]) -> list[dict[str, Any]]:
             if busy_background_count(page):
                 rows.append((f"{busy_background_count(page)} 处压在图片、印章、手写或色块边上，保留了原文，需复核",
                              "原位替换"))
+            form = form_field_count(page.inplace_review_items)
+            if form and page.inplace_status == "done":  # 这一页没替换成时，表单的字和整页一起保留，不单列
+                rows.append((f"{form} 处表单里填的内容没有翻译", "原位替换"))
             for problem, status in rows:
                 issues.append(
                     {

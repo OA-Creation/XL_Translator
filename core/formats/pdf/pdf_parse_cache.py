@@ -929,6 +929,7 @@ def get_or_build_pdf_page_extract(
     rotations: Sequence[int],
     scan_page: bool,
     builder: Callable[[], dict[str, Any]],
+    form_fields_apart: bool = False,
     cache: SharedParseCache | None = None,
 ) -> dict[str, Any]:
     """Fetch or build single-page ``extract.run()`` output under ``pdf.page_extract``."""
@@ -968,6 +969,8 @@ def get_or_build_pdf_page_extract(
         "scan_page": bool(scan_page),
         "scan_drop_hidden_only": scan_drop_hidden_only,
         "toc_entries": toc_entries,
+        # 原位替换把表单里填的内容分开取，整页图像翻译不分：同一页的两种结果不能混用
+        **({"form_fields_apart": True} if form_fields_apart else {}),
     }
     return target.get_or_compute(
         NS_PDF_PAGE_EXTRACT,

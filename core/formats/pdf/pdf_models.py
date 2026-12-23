@@ -7,6 +7,7 @@ pdf_image_translation 会把这里的名字原样再导出，旧的导入路径�
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -410,6 +411,11 @@ class PdfTaskSummary:
     stopped: bool = False
     stop_reason: str = ""
     files: list[PdfFileRecord] = field(default_factory=list)
+
+
+def form_field_count(items: Iterable[Any]) -> int:
+    """一页的待复核列表里，表单里填的、没有翻译的内容有几处。"""
+    return sum(1 for item in items if item.get("kind") == "form_field")
 
 
 @dataclass
