@@ -1,0 +1,387 @@
+{
+ "checks": {
+  "zh-a2-01@en": {
+   "direction": "zh-en",
+   "doc": "zh-a2",
+   "group": "A",
+   "half": "dev",
+   "pass": true,
+   "unit": "p2"
+  },
+  "zh-a2-01@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-a2",
+   "group": "A",
+   "half": "dev",
+   "pass": true,
+   "unit": "p2"
+  },
+  "zh-a2-02@en": {
+   "direction": "zh-en",
+   "doc": "zh-a2",
+   "group": "A",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p4"
+  },
+  "zh-a2-02@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-a2",
+   "group": "A",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p4"
+  },
+  "zh-a2-03@en": {
+   "direction": "zh-en",
+   "doc": "zh-a2",
+   "group": "A",
+   "half": "dev",
+   "pass": true,
+   "unit": "p6"
+  },
+  "zh-a2-03@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-a2",
+   "group": "A",
+   "half": "dev",
+   "pass": true,
+   "unit": "p6"
+  },
+  "zh-a2-04@en": {
+   "direction": "zh-en",
+   "doc": "zh-a2",
+   "group": "A",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p8"
+  },
+  "zh-a2-04@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-a2",
+   "group": "A",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p8"
+  },
+  "zh-a2-05@en": {
+   "direction": "zh-en",
+   "doc": "zh-a2",
+   "group": "A",
+   "half": "dev",
+   "pass": true,
+   "unit": "t0r1c2"
+  },
+  "zh-a2-05@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-a2",
+   "group": "A",
+   "half": "dev",
+   "pass": true,
+   "unit": "t0r1c2"
+  },
+  "zh-a2-06@en": {
+   "direction": "zh-en",
+   "doc": "zh-a2",
+   "group": "A",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p12"
+  },
+  "zh-a2-06@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-a2",
+   "group": "A",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p12"
+  },
+  "zh-a2-07@en": {
+   "direction": "zh-en",
+   "doc": "zh-a2",
+   "group": "A",
+   "half": "dev",
+   "pass": true,
+   "unit": "p14"
+  },
+  "zh-a2-07@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-a2",
+   "group": "A",
+   "half": "dev",
+   "pass": true,
+   "unit": "p14"
+  },
+  "zh-a2-08@en": {
+   "direction": "zh-en",
+   "doc": "zh-a2",
+   "group": "A",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p16"
+  },
+  "zh-a2-08@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-a2",
+   "group": "A",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p16"
+  },
+  "zh-a2-09@en": {
+   "direction": "zh-en",
+   "doc": "zh-a2",
+   "group": "A",
+   "half": "dev",
+   "pass": false,
+   "unit": "p18"
+  },
+  "zh-a2-09@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-a2",
+   "group": "A",
+   "half": "dev",
+   "pass": false,
+   "unit": "p18"
+  },
+  "zh-a2-10@en": {
+   "direction": "zh-en",
+   "doc": "zh-a2",
+   "group": "A",
+   "half": "holdout",
+   "pass": false,
+   "unit": "p21"
+  },
+  "zh-a2-10@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-a2",
+   "group": "A",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p21"
+  },
+  "zh-a2-11@en": {
+   "direction": "zh-en",
+   "doc": "zh-a2",
+   "group": "A",
+   "half": "dev",
+   "pass": true,
+   "unit": "p23"
+  },
+  "zh-a2-11@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-a2",
+   "group": "A",
+   "half": "dev",
+   "pass": true,
+   "unit": "p23"
+  },
+  "zh-a2-12@en": {
+   "direction": "zh-en",
+   "doc": "zh-a2",
+   "group": "A",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p25"
+  },
+  "zh-a2-12@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-a2",
+   "group": "A",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p25"
+  },
+  "zh-a2-b01@en": {
+   "direction": "zh-en",
+   "doc": "zh-a2",
+   "group": "B",
+   "half": "holdout",
+   "pass": true,
+   "unit": "t0r2c1"
+  },
+  "zh-a2-b01@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-a2",
+   "group": "B",
+   "half": "holdout",
+   "pass": true,
+   "unit": "t0r2c1"
+  },
+  "zh-a2-b02@en": {
+   "direction": "zh-en",
+   "doc": "zh-a2",
+   "group": "B",
+   "half": "dev",
+   "pass": true,
+   "unit": "p9"
+  },
+  "zh-a2-b02@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-a2",
+   "group": "B",
+   "half": "dev",
+   "pass": true,
+   "unit": "p9"
+  },
+  "zh-a2-b03@en": {
+   "direction": "zh-en",
+   "doc": "zh-a2",
+   "group": "B",
+   "half": "dev",
+   "pass": true,
+   "unit": "p26"
+  },
+  "zh-a2-b03@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-a2",
+   "group": "B",
+   "half": "dev",
+   "pass": true,
+   "unit": "p26"
+  },
+  "zh-a2-b04@en": {
+   "direction": "zh-en",
+   "doc": "zh-a2",
+   "group": "B",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p27"
+  },
+  "zh-a2-b04@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-a2",
+   "group": "B",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p27"
+  }
+ },
+ "cleaner_model": "claude-haiku-5-5",
+ "commit": "1cedf7bcb3902629f2149ff65f0f8fcafc31e562",
+ "concurrency": "app default",
+ "created_at": "2026-12-23T08:54:46Z",
+ "fake": false,
+ "jobs": {
+  "zh-a2@en": {
+   "api_call_count": 40,
+   "direction": "zh-en",
+   "doc": "zh-a2",
+   "elapsed_sec": 18.5,
+   "ledger": {},
+   "needs_review": 0,
+   "ok": true,
+   "review_items": [],
+   "target": "en",
+   "term_log": [],
+   "units": {
+    "p0": "Part I Particular Conditions of Contract",
+    "p1": "The Employer of this Contract is a certain Municipal Water Affairs Investment Co., Ltd., and the Contractor is the winning construction company.",
+    "p10": "Part 2 Electrical Works",
+    "p11": "The high-voltage switchgear adopts center-mounted metal-clad cabinets equipped with a microprocessor-based integrated protection device.",
+    "p12": "Protection settings shall be determined and adjusted by the power supply department after approval.",
+    "p13": "Low-voltage cables shall be YJV22 armoured cables, laid along the cable trench.",
+    "p14": "Joints shall be waterproofed and sealed, and signboards shall be installed.",
+    "p15": "The whole plant adopts a TN-S earthing system, with an earthing resistance not greater than 1 Ω.",
+    "p16": "Concealment is permitted only after testing is passed, and a concealed works inspection record shall be completed.",
+    "p17": "The substation is equipped with two 1250 kVA dry-type transformers.",
+    "p18": "Its load rate shall not exceed 75%.",
+    "p19": "Part 3 Outdoor and Landscaping Works",
+    "p2": "The Contractor shall submit the construction organization design to the Employer within 7 days before the commencement of work.",
+    "p20": "The plant area roads shall be surfaced with cement concrete pavement with a surface layer thickness of 220 mm.",
+    "p21": "Expansion joints shall be provided in the pavement at 5 m spacing, with a saw-cut depth equal to 1/4 of the surface layer thickness.",
+    "p22": "Greening of the plant area shall be carried out by the Contractor.",
+    "p23": "The maintenance period is one year, counted from the date of preliminary acceptance.",
+    "p24": "The survival rate of seedlings shall reach 95% or above.",
+    "p25": "Where not achieved, the Contractor shall replant during the next planting season.",
+    "p26": "See Chapter 7 of the Technical Specifications for details.",
+    "p27": "Any other matters not covered shall be resolved through consultation between the Parties.",
+    "p3": "The Supervising Engineer is entrusted by the Employer, and its duties and authority are specified in Article 3 of the General Conditions.",
+    "p4": "Its instructions shall be issued in writing.",
+    "p5": "The quality retention money is 3% of the Contract Price and shall be refunded upon expiry of the Defects Liability Period.",
+    "p6": "This period shall be calculated from the date of completion acceptance of the Works and is 24 months.",
+    "p7": "Engineering changes shall be issued by the Supervising Engineer as change instructions; the Contractor shall not make changes without authorization.",
+    "p8": "The instructions specified in the preceding paragraph shall be subject to the Employer's consent.",
+    "p9": "The above costs shall not be separately priced.",
+    "t0r0c0": "Cost Item",
+    "t0r0c1": "Undertaking party",
+    "t0r0c2": "Remarks",
+    "t0r1c0": "Construction water and electricity supply",
+    "t0r1c1": "Contractor",
+    "t0r1c2": "Measured on actual quantities",
+    "t0r2c0": "Temporary road",
+    "t0r2c1": "Ditto",
+    "t0r2c2": "Inclusive of maintenance",
+    "t0r3c0": "Third-party testing",
+    "t0r3c1": "Employer",
+    "t0r3c2": "As agreed in the Contract"
+   }
+  },
+  "zh-a2@fr": {
+   "api_call_count": 40,
+   "direction": "zh-fr",
+   "doc": "zh-a2",
+   "elapsed_sec": 21.6,
+   "ledger": {},
+   "needs_review": 1,
+   "ok": true,
+   "review_items": [
+    {
+     "location": "正文段落 22",
+     "problem": "首次翻译未获得有效译文",
+     "snippet": "路面设缩缝，间距 5 m，切缝深度为面层厚度的 1/4。"
+    }
+   ],
+   "target": "fr",
+   "term_log": [],
+   "units": {
+    "p0": "Partie 1 Conditions particulières du contrat",
+    "p1": "Le maître d'ouvrage du présent contrat est la société d'investissement hydraulique municipale de X, et l'entrepreneur est l'entreprise de construction retenue.",
+    "p10": "Deuxième partie : Travaux électriques",
+    "p11": "Les cellules de commutation haute tension sont des cellules métalliques blindées de type à disjoncteur central, équipées d'un dispositif de protection global à microprocesseur.",
+    "p12": "Les valeurs de protection sont réglées après validation par le service de distribution électrique.",
+    "p13": "Les câbles basse tension utilisent des câbles blindés de type YJV22, posés le long du caniveau à câbles.",
+    "p14": "Un traitement d'étanchéité doit être appliqué au niveau des raccords, et une plaque de signalisation doit être installée.",
+    "p15": "L'ensemble de l'usine adopte un système de mise à la terre TN-S, avec une résistance de terre non supérieure à 1 Ω.",
+    "p16": "Les travaux cachés ne peuvent être réalisés qu'après réussite des essais, et un procès-verbal de réception des travaux cachés doit être rempli.",
+    "p17": "La sous-station comprend deux transformateurs secs de 1250 kVA.",
+    "p18": "Son taux de charge ne doit pas dépasser 75 %.",
+    "p19": "Troisième partie : Travaux extérieurs et aménagement paysager",
+    "p2": "L'entrepreneur doit soumettre au maître d'ouvrage le plan d'organisation des travaux dans les 7 jours précédant le démarrage des travaux.",
+    "p20": "Les routes du site sont revêtues de béton de ciment, avec une épaisseur de chaussée de 220 mm.",
+    "p21": "Des joints de retrait sont prévus sur la chaussée, espacés de 5 m, la profondeur de sciage étant égale à 1/4 de l'épaisseur de la couche de surface.",
+    "p22": "L'entrepreneur est chargé de la plantation des espaces verts du site.",
+    "p23": "La période d'entretien est d'un an, à compter de la date de la réception préliminaire.",
+    "p24": "Le taux de reprise des plants doit atteindre plus de 95 %.",
+    "p25": "Si ce n'est pas atteint, l'entrepreneur procédera à une replantation lors de la prochaine saison de plantation.",
+    "p26": "Voir chapitre 7 du cahier des prescriptions techniques.",
+    "p27": "Les questions non réglées par les présentes sont résolues par voie de négociation entre les deux parties.",
+    "p3": "L'ingénieur-conseil est mandaté par le maître d'ouvrage, ses fonctions et pouvoirs étant définis à l'article 3 des clauses générales.",
+    "p4": "Ses instructions doivent être émises par écrit.",
+    "p5": "La retenue de garantie pour la qualité représente 3 % du prix du contrat et est restituée à l'expiration de la période de responsabilité pour défauts.",
+    "p6": "Ce délai court à compter de la date de la réception définitive des travaux et est de 24 mois.",
+    "p7": "Les modifications de travaux sont ordonnées par l'ingénieur-conseil au moyen d'instructions de modification ; l'entrepreneur ne peut pas modifier les travaux de sa propre initiative.",
+    "p8": "Les instructions visées à l'alinéa précédent doivent recevoir l'accord du maître d'ouvrage.",
+    "p9": "Les frais ci-dessus ne feront l'objet d'aucune facturation supplémentaire.",
+    "t0r0c0": "Postes de frais",
+    "t0r0c1": "partie responsable",
+    "t0r0c2": "Remarques",
+    "t0r1c0": "Eau et électricité de chantier",
+    "t0r1c1": "Entrepreneur",
+    "t0r1c2": "Mesurage au réel",
+    "t0r2c0": "Chemin d'accès provisoire",
+    "t0r2c1": "Idem",
+    "t0r2c2": "y compris l'entretien",
+    "t0r3c0": "Contrôle par un tiers",
+    "t0r3c1": "Maître d'ouvrage",
+    "t0r3c2": "selon les dispositions du contrat"
+   }
+  }
+ },
+ "label": "probe-old",
+ "model": "claude-haiku-5-5",
+ "schema": 1,
+ "switches": {},
+ "terms": {},
+ "void": []
+}
