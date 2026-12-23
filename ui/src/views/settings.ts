@@ -77,6 +77,7 @@ import { applyRateOverview, fetchRateOverview, rateOverview, rateOverviewLoaded,
 import "./settings.css";
 import { docPromptAnatomy, openPromptAnatomy, pdfPromptAnatomy, promptAnatomyButton, type PromptAnatomy } from "./prompt-anatomy";
 import { localizedLanguageOptions } from "./workspace-util";
+import { forgetClearedTasks } from "./tasks";
 import {
   extSurfaceLabel,
   isExtSurface,
@@ -3163,15 +3164,13 @@ function renderDataPage(host: HTMLElement): void {
   }
 
   // 自动保留策略（含过程文件上限数字框）：默认收起，减少日常运维噪音。
-  const taskHistory = maintenanceCategory("task_history");
   const logs = maintenanceCategory("logs");
-  const historyLimit = num(record(taskHistory).retention_limit, num(limits.task_history_max_records, 200));
   const logsLimit = record(record(logs).retention);
   const diagLimit = diagnosticsOverview ?? record(limits.diagnostics);
   const retentionBody = document.createElement("div");
   retentionBody.className = "data-fold-body";
   const limitRows: [string, string][] = [
-    [t("任务记录"), t("最近 {0} 条", historyLimit)],
+    [t("任务记录"), t("全部保留")],
     [t("运行日志"), t("{0} 个 × {1}", num(logsLimit.max_files, 5), formatBytes(logsLimit.max_file_bytes || 5 * 1024 * 1024))],
     [t("诊断"), t("{0} 条 / {1}", num(diagLimit.max_records, 80), formatBytes(diagLimit.max_total_bytes || 256 * 1024 * 1024))],
   ];
@@ -3351,6 +3350,7 @@ function requestMaintenanceClear(category: MaintenanceClearCategory, langPair?: 
               const outcome = await client.request<JsonObject>("/api/maintenance/reset-full", {
                 method: "POST", body: JSON.stringify({ confirmation: true, phrase: "RESET" }),
               });
+              forgetClearedTasks();
               handle.close();
               openModal({
                 tone: "warn", icon: "check",
@@ -3386,6 +3386,7 @@ function requestMaintenanceClear(category: MaintenanceClearCategory, langPair?: 
           const outcome = await client.request<JsonObject>("/api/maintenance/clear", {
             method: "POST", body: JSON.stringify({ category, lang_pair: langPair, confirmation: true }),
           });
+          if (category === "task_history") forgetClearedTasks();
           if (category === "settings") await refreshSettings();
           await refreshMaintenance();
           // 维护清理可能改变数据健康状态（比如清空 Key 后旧横幅不再成立），
