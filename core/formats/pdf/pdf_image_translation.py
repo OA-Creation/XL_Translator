@@ -150,6 +150,7 @@ from core.formats.pdf.pdf_layers import (
     prepare_source,
     restore_file,
     restore_then,
+    same_name_warning,
     visible_text_lines,
 )
 from core.formats.pdf.pdf_parse_cache import render_page_png
@@ -5280,7 +5281,7 @@ class PdfImageTranslationRunner(
         # 缺失、磁盘写满、模型不可用导致的重生成半途而废）时，上一次已经交付的
         # 高清/压缩 PDF 必须原样留在磁盘上：单页重新生成不该有机会把整份 PDF 弄丢，
         # 也不该在原地留下一个写了一半的坏文件。
-        source_copy = Path(record.source_copy_path)
+        source_copy = Path(getattr(record, "source_copy_path", "") or "")
         with (staged_output(output_pdf.parent, ".building") as temp_pdf,
               marked_source(source_copy, _append_page_picture) as (marked, closed)):
             out_doc = pdfium.PdfDocument.new()
@@ -5402,9 +5403,11 @@ class PdfImageTranslationRunner(
                 out_doc = None
                 if vector_imported:
                     merge_identical_objects(temp_pdf)
-                    restore_file(temp_pdf, layer_states(marked) if closed else None)
+                    _count, unsure = restore_file(temp_pdf, layer_states(marked) if closed else None)
                     if closed and not compressed and not is_marked(source_copy):
                         self._log("WARN", f"[{record.name}] {OLD_LAYERS_WARNING}")
+                    if unsure and not compressed:
+                        self._log("WARN", f"[{record.name}] {same_name_warning(unsure)}")
                 image_review_info: dict[str, Any] | None = None
                 page_reviews = self._record_page_reviews_for_output(record)
                 if page_reviews:

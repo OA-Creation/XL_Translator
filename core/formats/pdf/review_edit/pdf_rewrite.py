@@ -45,6 +45,7 @@ from core.formats.pdf.pdf_layers import (
     marked_source,
     restore_file,
     restore_then,
+    same_name_warning,
 )
 from core.formats.pdf.review_edit import output_slots, pdf_ledger
 from core.review_edit import store
@@ -968,7 +969,7 @@ def _assemble_partial_pdf(
 
     返回读进来的那份内容（先复制到临时目录，摘要和装订用的是同一份）：用户在其余页上的批注会跟着进来，结果不能当成全是本软件写的。
 
-    图层开关以这份输出现在的目录为准（用户可能在阅读器里改过），新换的页也照它；旧版本的输出没有目录，从原文 ``source_pdf`` 取。"""
+    图层开关以这份输出现在的目录为准（用户可能在阅读器里改过），新换的页也照它，同名的图层按编号对；旧版本的输出没有目录，从原文 ``source_pdf`` 取。"""
     from core.formats.pdf.pdf_shared_objects import merge_identical_objects
     from core.formats.pdf.pdf_vector.common import fitz
 
@@ -984,6 +985,7 @@ def _assemble_partial_pdf(
                 f"记录 {expected_page_count} 页），已取消更新。"
             )
         states = layer_states(base_doc)
+        unsure: set[str] = set()
         out_doc = fitz.open()
         try:
             for slot in range(expected_page_count):
@@ -992,7 +994,7 @@ def _assemble_partial_pdf(
                     with fitz.open(replacement) as rep_doc:
                         if len(rep_doc) != 1:
                             raise RewriteError(f"第 {slot + 1} 槽位重渲染结果页数异常（{len(rep_doc)} 页）。")
-                        apply_states(rep_doc, states)
+                        unsure |= apply_states(rep_doc, states)[1]
                         out_doc.insert_pdf(rep_doc, from_page=0, to_page=0)
                 else:
                     out_doc.insert_pdf(base_doc, from_page=slot, to_page=slot)
@@ -1003,8 +1005,12 @@ def _assemble_partial_pdf(
     from_source = not states and source_pdf is not None
     if from_source:
         states = layer_states(source_pdf)
-    if restore_file(staged_pdf, states) and from_source and warnings is not None:
+    adopted, more = restore_file(staged_pdf, states)
+    unsure |= more
+    if adopted and from_source and warnings is not None:
         warnings.append({"kind": "old_layers", "message": f"{existing_pdf.name}：{OLD_LAYERS_WARNING}"})
+    if unsure and warnings is not None:
+        warnings.append({"kind": "same_name_layers", "message": f"{existing_pdf.name}：{same_name_warning(unsure)}"})
     try:
         private.unlink()
     except OSError as exc:  # the task's temporary folder is removed as a whole later
@@ -2127,7 +2133,8 @@ def _rewrite_locked(
         log_lines.extend(
             f"压缩版打不开，或者和高清版对不上，所以没有更新，里面还是旧译文，请用高清版：{plan.ledger_file.get('name')}"
             for plan in plans if plan.file_key in outdated)
-        log_lines.extend(str(item["message"]) for item in warnings if item.get("kind") == "old_layers")
+        log_lines.extend(str(item["message"]) for item in warnings
+                         if item.get("kind") in ("old_layers", "same_name_layers"))
         log_lines.extend(bilingual_notes)
         if remembered:
             log_lines.append(
