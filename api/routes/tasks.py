@@ -12,7 +12,7 @@ from fastapi.responses import FileResponse, StreamingResponse
 from loguru import logger
 
 from core.internal_switches import SCAN_NUMBER_CONFIRM, is_enabled
-from core.review_edit import number_choices
+from core.review_edit import cleanup as review_cleanup, number_choices
 from api.surfaces import get_surface
 from api.surfaces.base import scan_with_budget
 from api.task_contracts import TaskInputError, TaskNotFoundError
@@ -327,6 +327,10 @@ def register(app: FastAPI) -> None:
             headers={"Cache-Control": "no-store"},
         )
 
+    def _refuse_when_clearing(task_id: str) -> None:
+        if review_cleanup.is_clearing(task_id):  # 现在存进去，下次启动会跟着一起删掉
+            raise TaskInputError("复核数据已清空，这次任务不能再确认数字。需要的话请重新翻译。")
+
     if is_enabled(SCAN_NUMBER_CONFIRM):
         @app.get("/api/tasks/{task_id}/pdf-pages/numbers")
         def pdf_numbers(task_id: str) -> dict[str, Any]:
@@ -340,6 +344,7 @@ def register(app: FastAPI) -> None:
 
         @app.post("/api/tasks/{task_id}/pdf-pages/numbers/choose")
         def choose_pdf_number(task_id: str, request: PdfNumberChoiceRequest) -> dict[str, Any]:
+            _refuse_when_clearing(task_id)
             try:
                 return number_choices.choose_number(task_id, **request.model_dump())
             except OSError as exc:
@@ -350,6 +355,7 @@ def register(app: FastAPI) -> None:
 
         @app.post("/api/tasks/{task_id}/pdf-pages/numbers/check")
         def check_pdf_numbers(task_id: str, request: PdfNumberCheckRequest) -> dict[str, Any]:
+            _refuse_when_clearing(task_id)
             try:
                 return number_choices.check_page(task_id, **request.model_dump())
             except OSError as exc:
@@ -360,6 +366,7 @@ def register(app: FastAPI) -> None:
 
         @app.post("/api/tasks/{task_id}/pdf-pages/numbers/confirm")
         def confirm_pdf_numbers(task_id: str, request: PdfPageActionRequest) -> dict[str, Any]:
+            _refuse_when_clearing(task_id)
             try:
                 result = number_choices.confirm_page(task_id, file=request.file, page=request.page)
                 manager = getattr(app.state, "task_manager", None)

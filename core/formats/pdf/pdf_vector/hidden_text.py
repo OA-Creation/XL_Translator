@@ -20,6 +20,8 @@ from dataclasses import dataclass, field
 
 from loguru import logger
 
+from core.formats.pdf.pdf_text_operators import keep_text_when_redacting
+
 from .common import fitz
 
 # 盖住文字的图至少占页面多少（扫描页的图铺满整页；页眉的徽标、正文里的插图不算）。
@@ -178,6 +180,7 @@ def drop_hidden_text(page, *, check_cover: bool) -> int:
     vis = text_visibility(page, check_cover=check_cover)
     if not vis.hidden:
         return 0
+    keep_text_when_redacting(page)
     if not vis.visible:
         page.add_redact_annot(page.rect, fill=False)
     else:

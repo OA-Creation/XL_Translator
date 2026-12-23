@@ -23,6 +23,7 @@ from fastapi.testclient import TestClient
 
 import settings as settings_module
 from api.app import create_app
+from core import busy_files
 from core.formats.cad import cad_parse_cache
 from core import diagnostics, feedback, maintenance, parse_cache, tm_manager
 from core.formats.pdf import pdf_routes
@@ -703,7 +704,8 @@ def test_windows_replace_retry_and_in_use_prune_skip(
         return real_replace(src, dst)
 
     monkeypatch.setattr(parse_cache, "_is_windows", lambda: True)
-    monkeypatch.setattr(parse_cache, "_sleep", delays.append)
+    monkeypatch.setattr(busy_files, "_is_windows", lambda: True)
+    monkeypatch.setattr(busy_files, "_sleep", delays.append)
     monkeypatch.setattr(os, "replace", flaky_replace)
 
     k1 = parse_cache.build_cache_key("word.parse_facts", "7" * 64, "v1")

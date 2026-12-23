@@ -606,8 +606,8 @@ class ApiAppTests(unittest.TestCase):
                 return replace(src, dst)
 
             with self.subTest(file=blocked.name), patch("os.replace", side_effect=fail_replace):
-                with self.assertRaises(PermissionError):
-                    self.client.post("/api/model-config/import", json=payload)
+                response = self.client.post("/api/model-config/import", json=payload)
+                self.assertEqual((response.status_code, response.json()["reason"]), (409, "data_file_busy"))
                 for path in paths:
                     self.assertTrue(path.read_bytes() == before[path], path.name)
                 self.assertFalse(list(settings_module.APP_DATA_DIR.glob("*.rollback")))
