@@ -1,4 +1,4 @@
-"""公式里写死的文字没有跟着单元格翻译时列入需复核（core/xlsx_formula_text.py）。"""
+"""公式里写死的文字：没把握换时列入需复核（core/xlsx_formula_text.py）。换的情况见 test_xlsx_formula_swap.py。"""
 
 from __future__ import annotations
 
@@ -54,9 +54,9 @@ def _findings(changed: list[str], formulas: list[str], originals=None) -> list[d
 @pytest.mark.parametrize(
     "formula",
     [
-        'COUNTIF(B1:B3,"合格")', 'COUNTIF($B:$B,"<>合格")', 'SUMIFS(C1:C3,A1:A3,"=水泵",C1:C3,">1")', 'IF("合格"=Sheet!B3,1,0)',
+        'COUNTIF(B1:B3,"合格")', 'COUNTIF($B:$B,"<>合格")', 'IF("合格"=Sheet!B3,1,0)',
         'MATCH(B1,{"合格","不合格"},0)', 'VLOOKUP(B1,{"合格",1;"不合格",0},2,FALSE)', 'COUNTIF(ZT,"合格")', 'SWITCH(B1,"合格",1,0)',
-        'IF(A3="<未填>",1,0)', 'MATCH("<未填>",A:A,0)', 'COUNTIF(A:A,"*泵*")', 'COUNTIF(A:A,"=水?")', 'SUMPRODUCT((B1:B3="合格 ")*C1:C3)',
+        'IF(D3="<未填>",1,0)', 'MATCH("<未填>",A:A,0)', 'COUNTIF(A:A,"*泵*")', 'COUNTIF(A:A,"=水?")', 'SUMPRODUCT((B1:B3="合格 ")*C1:C3)',
         "IF('3\"管'!A1=\"合格\",1,0)", 'IF(C1>3,"合格","不合格")', '这不是公式((("合格"',
     ],
 )  # fmt: skip
@@ -76,10 +76,10 @@ def test_text_unrelated_to_translated_cells_is_not_listed(formula: str) -> None:
 def test_message_names_the_text_and_filled_formulas_are_listed_once() -> None:
     check = FormulaTextCheck({})
     check.cell("S", 1, 1, None, "合格", "Pass")
-    check.cell("S", 1, 2, _formula('IF(A1="合格",1,0)', t="shared", ref="B1:B3", si="0"), None, None)
+    check.cell("S", 1, 2, _formula('IF(LEFT(A1,2)="合格",1,0)', t="shared", ref="B1:B3", si="0"), None, None)
     check.cell("S", 2, 2, _formula("", t="shared", si="0"), None, None)
     for row in (4, 5):
-        check.cell("S", row, 2, _formula(f'IF(A{row}="合格",1,0)'), None, None)
+        check.cell("S", row, 2, _formula(f'IF(LEFT(A{row},2)="合格",1,0)'), None, None)
     (item,) = check.findings()
     assert item["action"] == "公式里的文字「合格」没有翻译，相同内容的单元格已翻译，同样的公式共 5 格，请看看结果。"
 
@@ -99,11 +99,9 @@ def test_time_grows_with_the_number_of_formulas_only() -> None:
 
 
 def test_written_workbook_lists_formulas_but_skips_the_kept_original_sheet(tmp_path: Path) -> None:
-    path = _book(tmp_path / "a.xlsx", {"E1": '=COUNTIF(B:B,"合格")', "F1": "=SUM(C:C)", "G1": '=COUNTIF(B:B,"待定")'})
-    book = openpyxl.load_workbook(path)
-    book.copy_worksheet(book.active).title = "Sheet_原文"
-    book.save(path)
-    assert [(item["worksheet"], item["cell"]) for item in _write(path)] == [("Sheet", "E1")]
+    path = _book(tmp_path / "a.xlsx", {"E1": '=COUNTIF(B:B,"合格"&"")', "F1": "=SUM(C:C)", "G1": '=COUNTIF(B:B,"待定")'})
+    assert [(item["worksheet"], item["cell"]) for item in _write(path, keep_original_sheets=True)] == [("Sheet", "E1")]
+    assert openpyxl.load_workbook(path).sheetnames == ["Sheet", "Sheet_原文"]
 
 
 @pytest.mark.parametrize("translation_only", [False, True])
@@ -111,7 +109,7 @@ def test_written_workbook_lists_formulas_but_skips_the_kept_original_sheet(tmp_p
 def test_resume_also_checks_cells_translated_last_time(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, original: str, translation_only: bool
 ) -> None:
-    formulas = {"E1": '=COUNTIF(B1:B3,"合格")', "G1": '=COUNTIF(B1:B3,"待定")', "H1": '=COUNTIF(B1:B3,"不合格")'}
+    formulas = {"E1": '=COUNTIF(B1:B3,"合格"&"")', "G1": '=COUNTIF(B1:B3,"待定")', "H1": '=COUNTIF(B1:B3,"不合格")'}
     source = _book(tmp_path / "a.xlsx", formulas)
     if original == "a.xls":
         sheet = SimpleNamespace(name="Sheet", nrows=3, row_values=ROWS.__getitem__)
@@ -131,7 +129,7 @@ def test_resume_also_checks_cells_translated_last_time(
 
 @pytest.mark.parametrize("original", ["a.xlsx", "broken.xlsx"])
 def test_resume_skips_kept_original_sheet_whose_parent_was_renamed(tmp_path: Path, original: str) -> None:
-    formulas = {"E1": '=COUNTIF(B1:B3,"合格")'}
+    formulas = {"E1": '=COUNTIF(B1:B3,"合格"&"")'}
     book = openpyxl.load_workbook(_book(tmp_path / "a.xlsx", formulas))
     book.active.title = "数据"
     book.save(tmp_path / "a.xlsx")
@@ -156,11 +154,11 @@ def _review(items: list[dict], **kwargs) -> dict:
 
 def test_formula_items_do_not_hide_marks_counted_without_positions() -> None:
     """关闭「标记需复核」时单元格标记没有位置，计数另算；多出公式项不能让它们消失。"""
-    formula_items = _findings(["合格"], ['COUNTIF(A:A,"合格")'])
+    formula_items = _findings(["合格"], ['COUNTIF(A:A,"合格"&"")'])
     assert _review([])["counts"] == {"key_info": 2}
     review = _review(formula_items)
     assert review["counts"] == {"key_info": 2, "formula_text_mismatch": 1} and review["total_count"] == 3
-    assert (review["items"][0]["severity"], review["items"][0]["excerpt"]) == ("needs_review", '=COUNTIF(A:A,"合格")')
+    assert (review["items"][0]["severity"], review["items"][0]["excerpt"]) == ("needs_review", '=COUNTIF(A:A,"合格"&"")')
     # 任务中心和命令行按清单逐行数，清单里没有的标记由后端单独给个数。
     assert review["unlocated_count"] == 2 and "unlocated_count" not in _review([])
     assert review_count({"review": _review([])}) == 2 and review_count({"review": review}) == 3
@@ -173,6 +171,6 @@ def test_formula_items_do_not_hide_marks_counted_without_positions() -> None:
 
 
 def test_rewritten_result_does_not_keep_the_old_unlocated_count() -> None:
-    review = drop_confirmed({"review": _review(_findings(["合格"], ['COUNTIF(A:A,"合格")']))}, {"甲"})["review"]
+    review = drop_confirmed({"review": _review(_findings(["合格"], ['COUNTIF(A:A,"合格"&"")']))}, {"甲"})["review"]
     assert review["total_count"] == 1 == review_count({"review": review})
     assert review["counts"] == {"formula_text_mismatch": 1}  # 仍按 category 分桶，界面才不会当成 Word 的结果

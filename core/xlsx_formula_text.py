@@ -1,19 +1,26 @@
-"""公式里写死的文字没有跟着单元格翻译时列出来（只列，不改公式也不改译文）。
+"""公式里写死的文字跟着单元格翻译：有把握的换成译文，没把握的列入需复核、公式不动。
 
 ``COUNTIF(B:B,"合格")`` 数的是「合格」，单元格译成「合格\\nPass」以后，重新计算就变成 0。
-不分析公式怎么用这段文字：公式里的文字只要和本工作簿里某个译过的格子原来的内容相同就列出来，
-宁可多列几条。开头的 ``<``、``>``、``=`` 去掉再比一次；带 ``*``、``?`` 的，各段文字都在译过的内容里
-出现就算。用 ``&`` 拼出来的文字不核对。
+能不能换由 ``core.xlsx_formula_swap`` 判断。换不了的不分析原因：公式里的文字只要和本工作簿里某个
+译过的格子原来的内容相同就列出来，宁可多列几条。开头的 ``<``、``>``、``=`` 去掉再比一次；带 ``*``、``?``
+的，各段文字都在译过的内容里出现就算。用 ``&`` 拼出来的文字不核对。一条公式里有一处没把握，整条不动。
+
+写文件时公式先不动，只把要换的记在 ``FormulaSwaps`` 里：整份任务都写完、确认没有一格还要续译，才统一换。
+没翻完的成品里公式和原文件一样，才能在上面接着续译。
 """
 
 from __future__ import annotations
 
 import re
-from typing import Any
+from typing import Any, NamedTuple
 
-from openpyxl.utils.cell import get_column_letter, range_boundaries
+from openpyxl.utils.cell import get_column_letter
+
+from core.xlsx_formula_swap import MAX_FORMULA_LEN, Area, SwapPlanner, area_of, is_text, text_of, tokens_of
 
 REVIEW_CATEGORY_FORMULA_TEXT = "formula_text_mismatch"
+#: 已经换好的公式：列出来给人核对，``severity`` 是 ``info``，不算需复核。
+REVIEW_CATEGORY_FORMULA_SWAPPED = "formula_text_replaced"
 
 #: 前一半只用来跳过带引号的分表名（``'3"管'!A1``），后一半是文字。
 _LITERAL_RE = re.compile(r"""'(?:[^']|'')*'!|"((?:[^"]|"")*)\"""")
@@ -30,55 +37,163 @@ _MAX_WILDCARDS = 2000
 SheetTexts = dict[str, dict[tuple[int, int], str]]
 
 
+#: 单元格 → 要换的文字：公式里第几个记号 →（原来的文字, 新文字）
+SheetEdits = dict[str, dict[int, tuple[str, str]]]
+
+
+class FormulaSwaps(NamedTuple):
+    """一份成品里有把握换的公式。``edits`` 按分表的先后记：写完以后分表可能改名。"""
+
+    edits: dict[int, SheetEdits]
+    items: list[dict[str, str]]  # 换了以后的复核项，替下只列不换的那些
+    log: list[tuple[str, str, int, str, str]]
+
+
+def replace_texts(formula: str, edit: dict[int, tuple[str, str]]) -> str | None:
+    """把公式里的几段文字换掉；公式和记下的对不上时是 ``None``。"""
+    tokens = tokens_of(formula)
+    if tokens is None or any(at >= len(tokens) or not is_text(tokens[at]) or text_of(tokens[at]) != old for at, (old, _) in edit.items()):
+        return None
+    return "".join('"' + edit[at][1].replace('"', '""') + '"' if at in edit else token.value for at, token in enumerate(tokens))
+
+
+class _Formula(NamedTuple):
+    row: int
+    col: int
+    text: str
+    #: 成片填充、共用这条公式的区域；不是共用公式时是 ``None``。
+    filled: Area | None
+    plain: bool  # 不是数组公式、模拟运算表
+
+    @property
+    def cell(self) -> str:
+        return f"{get_column_letter(self.col)}{self.row}"
+
+    @property
+    def cells(self) -> int:
+        area = self.filled
+        return 1 if area is None else (area.last_row - area.first_row + 1) * (area.last_col - area.first_col + 1)
+
+
 class FormulaTextCheck:
     def __init__(self, originals: SheetTexts | None) -> None:
         #: 续译时原文件里各格的文字：写入源是上次的成品，已经译过的格子只有和原文件比才看得出来。
         #: 不是续译时是空的，``None`` 表示该有却读不了。
         self._originals = originals
+        #: 原文件读不了就一条都不换。
+        self.swaps = originals is not None
         #: 译过的格子原来的文字（小写）。
         self._changed: set[str] = set()
-        #: 分表名 →（去掉引用的公式, 里面的文字）→ [第一格, 公式, 一共几格]
-        self._formulas: dict[str, dict[tuple[str, tuple[str, ...]], list]] = {}
+        #: 分表名 →（去掉引用的公式, 里面的文字）→ 公式
+        self._formulas: dict[str, dict[tuple[str, tuple[str, ...]], list[_Formula]]] = {}
+        #: 分表名 → [(第一格, 写法, 里面的文字, 在哪里)]：条件格式、数据有效性，只列不换
+        self._rules: dict[str, list[tuple[str, str, tuple[str, ...], str]]] = {}
+        self._planner = SwapPlanner()
+        #: 分表名 → 要换的公式，``findings`` 之后才有
+        self.edits: dict[str, SheetEdits] = {}
+        #: 换过的公式，给日志用：（分表名, 单元格, 一共几格, 原公式, 新公式）
+        self.swapped: list[tuple[str, str, int, str, str]] = []
 
-    def cell(self, sheet: str, row: int, col: int, element: Any, before: str | None, after: str | None) -> None:
-        """写完的一格。``element`` 是公式；``before``、``after`` 是写入前后显示的文字。"""
+    def sheet(self, name: str, *, untouched: bool = False) -> None:
+        self._planner.sheet(name, untouched=untouched)
+
+    def cell(
+        self, sheet: str, row: int, col: int, element: Any, before: str | None, after: str | None, *, shows_text: bool = False
+    ) -> None:
+        """写完的一格。``element`` 是公式；``before``、``after`` 是写入前后显示的文字。
+
+        ``shows_text``：公式显示的是文字（包括空文字），或者没有存计算结果。
+        """
         if element is not None and before == after:  # 公式还留着
-            text = element.text or ""
-            if '"' in text and (words := tuple(dict.fromkeys(w for w in _literals(text) if w.strip()))):
-                group = self._formulas.setdefault(sheet, {}).setdefault(
-                    (_REFERENCE_RE.sub("#", text), words), [f"{get_column_letter(col)}{row}", text, 0]
-                )
-                group[2] += _shared_cells(element)
+            self.formula(sheet, row, col, element, shows_text=shows_text)
             return
         old = (self._originals or {}).get(sheet, {}).get((row, col)) or before
+        if old and after:
+            self._planner.text_cell(sheet, row, col, old, after)
         if old and after is not None and _key(old) != _key(after):
             self._changed.add(_key(old))
 
-    def findings(self) -> list[dict[str, str]]:
-        """每条公式一项，形状和 ``review_positions`` 一样；成片填充的合成一项，每张表条数有上限。"""
+    def formula(self, sheet: str, row: int, col: int, element: Any, *, shows_text: bool = False) -> None:
+        filled = _filled(sheet, element)
+        self._planner.kept_formula(sheet, row, col, element, filled, shows_text=shows_text)
+        text = element.text or ""
+        if '"' in text and (words := tuple(dict.fromkeys(w for w in _literals(text) if w.strip()))):
+            kind = element.get("t")  # 共用公式认不出用在哪些格时，也当没把握
+            found = _Formula(row, col, text, filled, kind in (None, "normal") or (kind == "shared" and filled is not None))
+            self._formulas.setdefault(sheet, {}).setdefault((_REFERENCE_RE.sub("#", text), words), []).append(found)
+
+    def rule(self, sheet: str, cell: str, text: str, where: str) -> None:
+        """条件格式、数据有效性里的一条公式或下拉选项。"""
+        words = [word for literal in _literals(text) for word in (literal, *literal.split(",")) if word.strip()]
+        if words:
+            self._rules.setdefault(sheet, []).append((cell, text, tuple(dict.fromkeys(words)), where))
+
+    def findings(self, *, swap: bool = True) -> list[dict[str, str]]:
+        """每条公式一项，形状和 ``review_positions`` 一样；成片填充的合成一项，每张表条数有上限。
+
+        ``swap``：能换的算换好了，记进 ``edits``；不换时全部照没换列，不看「_原文」分表。
+        """
         self._changed.discard("")
         self._all_text = "\n".join(self._changed)
         self._wildcards: dict[str, bool] = {}
         items: list[dict[str, str]] = []
         for sheet, groups in self._formulas.items():
-            listed = 0
-            rest: list[tuple[str, str]] = []
+            if not swap and sheet in self._planner.untouched:
+                continue
+            doubtful: list[tuple[str, str, str]] = []
+            swapped: list[tuple[str, str, str]] = []
             unsure: list[tuple[str, str]] = []
-            for (_, words), (cell, text, count) in groups.items():
-                if not (hits := [word for word in words if self._translated(word)]):
-                    if self._originals is None:
-                        unsure.append((cell, text))
-                elif listed < _MAX_ITEMS_PER_SHEET:
-                    listed += 1
-                    items.append(_item(sheet, cell, text, _action(hits, count)))
-                else:
-                    rest.append((cell, text))
-            if rest:
-                items.append(_item(sheet, *rest[0], f"这张表还有 {len(rest)} 条公式也是这样，没有逐条列出，请看看结果。"))
+            for (_, words), formulas in groups.items():
+                if self._originals is None:
+                    if hits := [word for word in words if self._translated(word)]:
+                        doubtful.append((formulas[0].cell, formulas[0].text, _action(hits, _total(formulas))))
+                    else:
+                        unsure.append((formulas[0].cell, formulas[0].text))
+                    continue
+                kept: list[tuple[_Formula, list[str]]] = []
+                done: dict[tuple[tuple[str, str], ...], list[tuple[_Formula, str]]] = {}
+                for formula in formulas:
+                    hits = [word for word in words if self._translated(word)]
+                    plan = self._decide(sheet, formula) if hits and swap else None
+                    new = replace_texts(formula.text, plan) if plan is not None else None
+                    if plan is not None and new is not None and len(new) <= MAX_FORMULA_LEN:
+                        hits = []
+                        if plan:
+                            self.edits.setdefault(sheet, {})[formula.cell] = plan
+                            done.setdefault(tuple(dict.fromkeys(plan.values())), []).append((formula, new))
+                    if hits:
+                        kept.append((formula, hits))
+                if kept:
+                    formula, hits = kept[0]
+                    doubtful.append((formula.cell, formula.text, _action(hits, _total([entry[0] for entry in kept]))))
+                for pairs, entries in done.items():
+                    formula, new = entries[0]
+                    count = _total([entry[0] for entry in entries])
+                    self.swapped.append((sheet, formula.cell, count, formula.text, new))
+                    swapped.append((formula.cell, formula.text, _swapped_action(pairs, count)))
+            doubtful += self._rule_findings(sheet)
+            _list(items, sheet, doubtful, REVIEW_CATEGORY_FORMULA_TEXT, "这张表还有 {0} 条公式也是这样，没有逐条列出，请看看结果。")
+            _list(items, sheet, swapped, REVIEW_CATEGORY_FORMULA_SWAPPED, "这张表还有 {0} 条公式也换了文字，完整清单在运行日志里。")
             if unsure:
                 action = f"读不了原文件，这张表有 {len(unsure)} 条公式里的文字无法核对是否受翻译影响，请看看结果。"
                 items.append(_item(sheet, *unsure[0], action))
+        for sheet in self._rules.keys() - self._formulas.keys():
+            _list(items, sheet, self._rule_findings(sheet), REVIEW_CATEGORY_FORMULA_TEXT, "这张表还有 {0} 条公式也是这样，没有逐条列出，请看看结果。")
         return items
+
+    def _rule_findings(self, sheet: str) -> list[tuple[str, str, str]]:
+        found: list[tuple[str, str, str]] = []
+        for cell, text, words, where in self._rules.get(sheet, []):
+            if hits := [word for word in words if self._translated(word)]:
+                found.append((cell, text, f"{where}里的文字「{_quoted(hits)}」没有翻译，相同内容的单元格已翻译，请看看结果。"))
+        return found
+
+    def _decide(self, sheet: str, formula: _Formula) -> dict[int, tuple[str, str]] | None:
+        """这条公式要换哪些文字；有一处没把握就是 ``None``，整条不动。"""
+        tokens = tokens_of(formula.text)
+        if tokens is None or not formula.plain:
+            return None
+        return self._planner.replacements(sheet, formula.row, formula.col, tokens, self._translated, formula.filled)
 
     def _translated(self, literal: str) -> bool:
         word = _key(literal)
@@ -104,23 +219,38 @@ def _literals(text: str) -> list[str]:
     return [word.replace('""', '"') for word in _LITERAL_RE.findall(text)]
 
 
-def _shared_cells(element: Any) -> int:
-    """共用这条公式的一共几格；不是共用公式时是 1。"""
-    if element.get("t") != "shared":
-        return 1
-    try:
-        first_col, first_row, last_col, last_row = range_boundaries(element.get("ref") or "A1")
-        return ((last_col or 1) - (first_col or 1) + 1) * ((last_row or 1) - (first_row or 1) + 1)
-    except (ValueError, TypeError):  # 范围写坏了只影响显示的格数
-        return 1
+def _filled(sheet: str, element: Any) -> Area | None:
+    """共用公式的区域；范围写坏了当成只有这一格。"""
+    return area_of(sheet, element.get("ref")) if element.get("t") == "shared" else None
+
+
+def _total(formulas: list[_Formula]) -> int:
+    return sum(formula.cells for formula in formulas)
+
+
+def _quoted(words: list[str]) -> str:
+    return "」「".join([*words[:5], "…"] if len(words) > 5 else words)
 
 
 def _action(words: list[str], count: int) -> str:
-    quoted = "」「".join([*words[:5], "…"] if len(words) > 5 else words)
-    text = f"公式里的文字「{quoted}」没有翻译，相同内容的单元格已翻译，"
+    text = f"公式里的文字「{_quoted(words)}」没有翻译，相同内容的单元格已翻译，"
     return text + (f"同样的公式共 {count} 格，请看看结果。" if count > 1 else "请看看结果。")
 
 
-def _item(sheet: str, cell: str, text: str, action: str) -> dict[str, str]:
+def _swapped_action(pairs: tuple[tuple[str, str], ...], count: int) -> str:
+    olds, news = ("」「".join(" / ".join(pair[at].split("\n")) for pair in pairs) for at in (0, 1))
+    text = f"公式里的文字「{olds}」已跟着单元格的译文改成「{news}」，"
+    return text + (f"同样的公式共 {count} 格，摘录的是原公式。" if count > 1 else "摘录的是原公式。")
+
+
+def _list(items: list[dict[str, str]], sheet: str, found: list[tuple[str, str, str]], category: str, rest: str) -> None:
+    for cell, text, action in found[:_MAX_ITEMS_PER_SHEET]:
+        items.append(_item(sheet, cell, text, action, category))
+    if more := found[_MAX_ITEMS_PER_SHEET :]:
+        items.append(_item(sheet, *more[0][:2], rest.format(len(more)), category))
+
+
+def _item(sheet: str, cell: str, text: str, action: str, category: str = REVIEW_CATEGORY_FORMULA_TEXT) -> dict[str, str]:
     where = {"worksheet": sheet, "cell": cell, "excerpt": f"={text}"}
-    return {**where, "category": REVIEW_CATEGORY_FORMULA_TEXT, "severity": "needs_review", "action": action}
+    severity = "info" if category == REVIEW_CATEGORY_FORMULA_SWAPPED else "needs_review"
+    return {**where, "category": category, "severity": severity, "action": action}

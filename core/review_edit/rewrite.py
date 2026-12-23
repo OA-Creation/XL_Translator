@@ -413,11 +413,13 @@ def drop_confirmed(result: dict[str, Any], sources: set[str]) -> dict[str, Any]:
         removed = len(review["items"]) - len(items)
         review["items"] = items
         review.pop("unlocated_count", None)  # 下面的计数只按清单重算
+        # 换好的 Excel 公式只是列出来（core/xlsx_formula_text.py），从来不进计数。
+        counted = [item for item in items if not isinstance(item, dict) or item.get("category") != "formula_text_replaced"]
         if "total_count" in review:
-            review["total_count"] = len(items)
+            review["total_count"] = len(counted)
         if isinstance(review.get("counts"), dict):
             counts: dict[str, int] = {}
-            for item in items:
+            for item in counted:
                 severity = str(item.get("severity") or "") if isinstance(item, dict) else ""
                 # Excel 按 category 分桶；它的公式项也带 severity，照 severity 数会被界面当成 Word 的分桶。
                 if severity and item.get("category") in review["counts"]:
