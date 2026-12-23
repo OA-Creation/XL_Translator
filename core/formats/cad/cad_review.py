@@ -25,6 +25,7 @@ from typing import Any
 
 from core.busy_files import keep_broken
 from core.formats.cad.cad_parse_cache import hash_cad_file, resolve_parse_cache
+from core.formats.cad.cad_note_recall import NoteRecall
 from core.review_edit.store import EDITS_BROKEN
 from core.formats.cad.cad_translation import (
     CadPipelineError,
@@ -430,6 +431,15 @@ def rewrite_files(
     return results
 
 
+def _failed_sources(manifest_path: Path) -> set[str]:
+    """上次没译出来的原文（逐张报告里列着，旧版本的对照表里不一定有）；报告没了就当不知道。"""
+    try:
+        report = json.loads(manifest_path.with_name(manifest_path.name.replace(".manifest.", ".report.")).read_text(encoding="utf-8"))
+        return {str(item["source"]) for item in report["unresolved"]}
+    except (OSError, ValueError, KeyError, TypeError):
+        return set()
+
+
 def _rewrite_one(
     manifest_path: Path,
     source: Path,
@@ -452,6 +462,9 @@ def _rewrite_one(
     rows = _rows(manifest, edits)
     mapping = {row["source"]: row["translation"] for row in rows if row["translation"]}
     kept = {row["source"] for row in rows if row["status"] == "kept" and not row["edited"]}
+    recall = NoteRecall(
+        rows, mapping, units=manifest.get("units") or [], failed=_failed_sources(manifest_path), output=output, converter=converter,
+    )
     target = re.split(r"[-_]", str(options.target_lang or "").lower(), maxsplit=1)[0]
 
     def translator(texts: list[str], glossary: Mapping[str, str], **_: Any) -> dict[str, str]:
@@ -474,6 +487,7 @@ def _rewrite_one(
             translator=translator,
             language_translator=language_translator,
             dxf_cache=dxf_cache,
+            recall_notes=recall,
             trust_translations=True,
             reviewed_sources={row["source"] for row in rows},
         ).translate_file(source, staged, options=options, stop_requested=stop_requested)
@@ -485,6 +499,7 @@ def _rewrite_one(
         new_manifest["output"] = str(output)
         new_manifest["manifest"] = str(manifest_path)
         new_manifest["rewritten_from_review"] = True
+        recall.flag(new_manifest.get("units") or [])
         # 未采用设定译法、这次也没改的文字仍是需复核（写回不经过记忆库核对）。
         still_review = {
             row["source"]: row
