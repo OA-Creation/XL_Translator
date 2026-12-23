@@ -27,6 +27,7 @@ from loguru import logger
 
 from core.output_guard import is_locked as _locked
 from core.review_edit import core_state, store
+from core.review_edit.ledger import outputs_by_source
 from core.review_edit.replay import Plan
 
 _RUN_TIMEOUT_SECONDS = 1800
@@ -63,7 +64,15 @@ class RewriteOutcome:
 
 def check_files(ledger: Mapping[str, Any]) -> None:
     """写回前的检查：原文件没改过、输出文件没被占用。"""
-    for entry in ledger.get("files") or []:
+    entries = ledger.get("files") or []
+    targets = [str(entry.get("output_path") or "") for entry in entries]
+    for entry, target in zip(entries, targets, strict=True):
+        if not target:
+            raise RewriteError(f"「{entry.get('name') or ''}」上次没有生成译文文件，不能写回。请重新翻译这个文件。")
+    if len(set(targets)) < len(targets):
+        # 以前的 PPT、文本、字幕任务：不同文件夹里的同名文件都记成了同一份成品，写回会互相覆盖。
+        raise RewriteError("这次任务里有同名文件，译文记录分不清各自的成品，没有写回。请重新翻译这些文件。")
+    for entry in entries:
         source = Path(str(entry.get("path") or ""))
         name = str(entry.get("name") or source.name)
         if not source.is_file():
@@ -224,15 +233,19 @@ def _replayed(
             logger.warning(f"[复核译文] 写回时有 {len(plan.misses)} 次请求记录里没有：{sorted(set(plan.misses))}")
             raise RewriteError("这份文件写回时还需要重新问模型（多半是改过的文字牵动了文件名、页眉等），没有写回。请重新翻译。")
         outputs: list[tuple[Path, Path]] = []
+        staged_by_source = outputs_by_source(payload, Path(str(request.get("source_root") or "")))
         original_dir = str(ledger.get("output_dir") or "")
         for entry in ledger.get("files") or []:
             output = Path(str(entry.get("output_path") or ""))
             original_dir = original_dir or str(output.parent)
-            staged = _find_staged(staging, output, payload)
+            staged = _find_staged(staging, Path(str(entry.get("path") or "")), staged_by_source)
             if staged is None:
                 raise RewriteError(f"「{output.name}」没有重新生成出来，输出文件没有改动。")
             outputs.append((staged, output))
-        yield _replace_paths(payload, str(staging), original_dir), outputs
+        result: dict[str, Any] = payload
+        for staged, output in outputs:  # 成品名可能不一样，先逐份换，再换文件夹
+            result = _replace_paths(result, str(staged), str(output))
+        yield _replace_paths(result, str(staging), original_dir), outputs
 
 
 def _check_guesses(
@@ -275,18 +288,13 @@ def _publish(task_id: str, ledger: Mapping[str, Any], outputs: list[tuple[Path, 
         written.append(output.name)
 
 
-def _find_staged(staging: Path, output: Path, payload: Mapping[str, Any]) -> Path | None:
-    candidate = staging / output.name
-    if candidate.is_file():
-        return candidate
-    matches = [path for path in staging.rglob(output.name) if path.is_file()]
-    if len(matches) == 1:
-        return matches[0]
-    for entry in payload.get("file_results") or []:
-        value = str(entry.get("output_path") or entry.get("output") or "") if isinstance(entry, Mapping) else ""
-        if value and Path(value).name == output.name and Path(value).is_file():
-            return Path(value)
-    return None
+def _find_staged(staging: Path, source: Path, staged: Mapping[str, str]) -> Path | None:
+    """这个原文件重新生成的那一份。只按原文件路径认：成品名会重（子文件夹里的同名文件），也会变
+    （原来避开已有文件加的 ``_2``，在空的临时文件夹里不会加），按名字认会把一个文件的内容写进另一个。"""
+    found = staged.get(str(source))
+    if not found or not Path(found).is_file() or not Path(found).is_relative_to(staging):
+        return None
+    return Path(found)
 
 
 def drop_confirmed(result: dict[str, Any], sources: set[str]) -> dict[str, Any]:

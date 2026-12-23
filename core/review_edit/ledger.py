@@ -49,7 +49,7 @@ def _issue_reason(issue: Mapping[str, Any]) -> str:
     return ""
 
 
-def _outputs_by_source(result: Mapping[str, Any], source_root: Path) -> dict[str, str]:
+def outputs_by_source(result: Mapping[str, Any], source_root: Path) -> dict[str, str]:
     """结果里每个文件的输出路径，按原文件路径查。"""
     out: dict[str, str] = {}
     for entry in result.get("file_results") or result.get("files") or []:
@@ -187,7 +187,8 @@ def _save(recorder: Recorder, *, task_id: str, state: str, result: Mapping[str, 
         return  # 一段都没翻（全部失败、没有要翻的文字）
     source_root = Path(str(request.get("source_root") or ""))
     paths = [Path(str(getattr(item, "path", ""))) for item in files]
-    outputs = _outputs_by_source(result, source_root)
+    names = [path.name for path in paths]
+    outputs = outputs_by_source(result, source_root)
     reason = recorder.failed
     if not reason and state not in _REWRITABLE_STATES:
         reason = f"state:{state}"
@@ -196,7 +197,9 @@ def _save(recorder: Recorder, *, task_id: str, state: str, result: Mapping[str, 
     rows_by_file = _task_rows(recorder, paths, result) if flow == "task" else [_file_rows(recorder, path) for path in paths]
     entries = []
     for path, rows in zip(paths, rows_by_file, strict=False):
-        output = outputs.get(str(path)) or outputs.get(f"name:{path.name}") or outputs.get(f"name:{path.stem}") or ""
+        output = outputs.get(str(path)) or ""
+        if not output and names.count(path.name) == 1:  # 不同文件夹里的同名文件不能只按名字认
+            output = outputs.get(f"name:{path.name}") or outputs.get(f"name:{path.stem}") or ""
         if flow == "file" and str(path) not in recorder.file_cores:
             continue
         try:

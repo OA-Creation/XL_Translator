@@ -363,6 +363,7 @@ class AdapterTaskRunner(BaseTaskRunner):
         path = Path(item.path)
         return {
             "name": path.name,
+            "source_path": str(path),
             "file_id": self._file_progress.file_id(path),
             "output_path": "",
             "success": success,
