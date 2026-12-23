@@ -4231,7 +4231,13 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
                 )
                 clones = {name for name in written - set(names) if is_generated_original_sheet_title(name, written.union(names))}
                 if plan.source_units or self._collect_embedded_texts(
-                    output, source.name, excel_output=excel_output, coverage=True, checking=clones, **langs
+                    output,
+                    source.name,
+                    excel_output=excel_output,
+                    target_lang=langs["target_lang"],
+                    source_lang=langs["source_lang"],
+                    coverage=True,
+                    checking=clones,
                 ):
                     return False
             except Exception as exc:  # noqa: BLE001 - 数不出来就当没翻完，不换
