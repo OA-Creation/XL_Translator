@@ -560,12 +560,6 @@ class CadTaskRunner(BaseTaskRunner):
             resume_output_dir=self._resume_output_dir,
             log=self._log,
         )
-        if resume_replay is None and self._resume_output_dir:
-            direct_ledger = self._resume_output_dir / resume_ledger.LEDGER_NAME
-            if direct_ledger.is_file():
-                resume_replay = resume_ledger.load([direct_ledger])
-                finals, answered = resume_replay.counts()
-                self._log("INFO", f"接着上次翻译：上次已定稿 {finals} 段，另有 {answered} 段的回答已付费")
         checkpoint_files: dict[str, Any] = {}
         target_label = _target_filename_label(self._options.target_lang)
         filename_translations: dict[str, str] = {}

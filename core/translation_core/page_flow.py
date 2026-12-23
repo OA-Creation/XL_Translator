@@ -122,7 +122,10 @@ class _PageReplayTranslate:
             self._hold_reviewed(raw)
             # 停止时可能只是没来得及复查：回答留着，续译时交回并补上复查。
             if self._writer is not None and not self._stopped():
-                self._writer.void(self._fp, _sent_forms(getattr(raw, "rejected", None) or {}))
+                void = _sent_forms(getattr(raw, "rejected", None) or {})
+                self._writer.void(self._fp, void)
+                if self._replay is not None:
+                    self._replay.keep_unused(self._writer, self._fp, void)
             return raw
 
         hits: dict[str, resume_ledger.Answer] = {}
