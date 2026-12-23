@@ -7,7 +7,9 @@
 - ``final``：一个文件走完全部检查、不需复核的定稿译文；
 - ``review``：PDF 原位替换某一页、CAD 某一张图纸上这句带了复查标记（写最后一版、复查后采用），或停止时还没来得及
   复查。同一句可能在别的页（图纸）检查通过、已经记过回答或定稿，标记和原因又没有记下来，所以续译时这句记过的
-  都不用，每页（每张）重新问。旧文件没有这种行。
+  都不用，每页（每张）重新问。旧文件没有这种行；
+- ``void``：PDF 原位替换某一页上这句没通过检查、保留了原文：到这一行为止记过的回答不用，续译时重新问，
+  别的页检查通过的定稿照用。旧版软件不认这种行，会跳过。
 
 下次「继续上次翻译」时（:func:`load`）：
 
@@ -105,6 +107,11 @@ class LedgerWriter:
                 self._held.add((fp, source))
                 self._write({"k": "review", "p": fp, "s": source})
 
+    def void(self, fp: str, sources: Iterable[str]) -> None:
+        """这几句到现在为止的回答都没通过检查：续译时重新问，不再交回它们（定稿不受影响）。"""
+        for source in sources:
+            self._write({"k": "void", "p": fp, "s": source})
+
     def task(self, *, surface: str, target_lang: str, files: Iterable[str]) -> None:
         """第一行：这次任务是哪一页、译成什么、有哪些文件（扫描时据此认出「这批文件上次没翻完」）。"""
         self._write({"k": "task", "surface": surface, "target": target_lang, "files": [str(item) for item in files]})
@@ -195,6 +202,9 @@ def load(paths: Iterable[Path]) -> Replay:
             if record["k"] == "review":
                 replay.held.add((str(record.get("p")), str(record.get("s"))))
                 continue
+            if record["k"] == "void":
+                replay.answers.get(str(record.get("p")), {}).pop(str(record.get("s")), None)
+                continue
             try:
                 kind, fp, source, translation = record["k"], record["p"], record["s"], record["t"]
             except KeyError as exc:
@@ -283,14 +293,18 @@ def open_for_task(
 class ReplayEngine:
     """包住这个文件送模型用的引擎：记过回答的句子交回同一个回答（不发请求），其余照常发、交回后记下来。
 
+    ``keep_echo``：原样交回、但带着语种的也记（CAD 请模型认语种：「已是目标语言」就是这样交回的，不必再问）。
     包在段内格式引擎外面时，交回记过的回答同时把模型带回的带标记版本放回段内格式引擎，补标记那一步就不再问模型。
     """
 
     # engines.base_engine.engine_supports_chat 等据此看里面那个引擎
     _delegates_capabilities = True
 
-    def __init__(self, inner: Any, *, fp: str, replay: Replay | None, writer: LedgerWriter | None) -> None:
+    def __init__(
+        self, inner: Any, *, fp: str, replay: Replay | None, writer: LedgerWriter | None, keep_echo: bool = False
+    ) -> None:
         self.inner = inner
+        self._keep_echo = keep_echo
         self._fp = fp
         self._replay = replay
         self._writer = writer
@@ -346,8 +360,10 @@ class ReplayEngine:
     def _record_items(self, items: Iterable[Any]) -> None:
         for item in items:
             text, value = getattr(item, "source_text", None), getattr(item, "translation", None)
-            if isinstance(text, str) and isinstance(value, str) and value and value != text:
-                lang = str(getattr(item, "source_lang", "") or "")
+            lang = str(getattr(item, "source_lang", "") or "")
+            if not (isinstance(text, str) and isinstance(value, str) and value):
+                continue
+            if value != text or (self._keep_echo and lang):
                 self._record(text, value, lang, bool(getattr(item, "tm_eligible", False)))
 
     def translate_batch(self, texts, target_lang, system_prompt, source_lang="zh"):

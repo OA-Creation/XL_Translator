@@ -14,6 +14,7 @@ PDF 原位替换一页一页走：格式（``core.pdf_vector``）读出这一页
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from typing import Any
 
 from loguru import logger
@@ -27,13 +28,25 @@ from core.translation_core.page_send import (
     takes_extra_check,
     takes_source_lang,
     takes_review_contexts,
+    takes_wrap_engine,
     translate_with_retry,
 )
 from core.translation_core.registry import StepSheet, TaskFacts, step_sheet
+from core.user_rules.active import ACTIVE_RULES
+
+
+def _sent_forms(texts: Iterable[str]) -> list[str]:
+    """记录里这几句可能的写法：原文；「我的规则」遮过保护片段再发出去的，还有遮过的样子。"""
+    texts = list(texts)
+    rules = ACTIVE_RULES.get()
+    return list(dict.fromkeys([*texts, *(rules.masked_form(text)[0] for text in texts if rules)]))
 
 
 class _PageReplayTranslate:
-    """包住每页走法的 translate 钩子：命中断点回答时零调用交回，新回答即时落盘。"""
+    """包住每页走法的 translate 钩子：命中断点回答时零调用交回，新回答即时落盘。
+
+    钩子收 ``wrap_engine`` 时把 ``ReplayEngine`` 包到引擎上，每一批回来就记，断在补问时不重付；收不了的
+    （自带译文的钩子）等整页交回再记。"""
 
     def __init__(
         self,
@@ -47,7 +60,9 @@ class _PageReplayTranslate:
         self._fp = fp
         self._replay = replay
         self._writer = writer
-        self.replayed = 0
+        self._replayed = 0
+        self._engines: list[resume_ledger.ReplayEngine] = []
+        self._by_batch = takes_wrap_engine(inner)
         # 透传外层钩子能力标记，让 translate_with_retry 保持原有行为。
         self.takes_source_lang = takes_source_lang(inner)
         self.takes_extra_check = takes_extra_check(inner)
@@ -55,8 +70,35 @@ class _PageReplayTranslate:
         self.takes_review_contexts = takes_review_contexts(inner)
         self._should_stop = getattr(inner, "should_stop", None)
 
+    @property
+    def replayed(self) -> int:
+        return self._replayed + sum(engine.replayed for engine in self._engines)
+
+    def _wrap_engine(self, engine: Any) -> Any:
+        wrapped = resume_ledger.ReplayEngine(engine, fp=self._fp, replay=self._replay, writer=self._writer)
+        self._engines.append(wrapped)
+        return wrapped
+
+    def _hold_reviewed(self, raw: Any) -> None:
+        if self._writer is None:
+            return
+        stopped = self._should_stop is not None and self._should_stop()
+        # 停止后交回的长度异常译文可能还没复查过，也没有标记：续译时一样重新问、照常复查。
+        unreviewed = [t for t, value in dict(raw).items() if stopped and length_anomaly(t, value)]
+        flagged = [*(getattr(raw, "drafts", None) or {}), *(getattr(raw, "review_accepted", None) or {}), *unreviewed]
+        self._writer.hold(self._fp, _sent_forms(flagged))
+
     def __call__(self, texts: list[str], system_prompt: str, **extra: Any) -> Any:
         from core.text_translation_service import TranslationResults
+
+        if self._by_batch:
+            raw = self._inner(texts, system_prompt, wrap_engine=self._wrap_engine, **extra)
+            if raw is None:  # 整批都没通过检查时是空的，但带着原因，不能用 ``or {}``
+                raw = {}
+            self._hold_reviewed(raw)
+            if self._writer is not None:
+                self._writer.void(self._fp, _sent_forms(getattr(raw, "rejected", None) or {}))
+            return raw
 
         hits: dict[str, resume_ledger.Answer] = {}
         misses: list[str] = []
@@ -85,11 +127,7 @@ class _PageReplayTranslate:
             review_accepted.update(getattr(raw, "review_accepted", None) or {})
             rejected.update(getattr(raw, "rejected", None) or {})
             drafts.update(getattr(raw, "drafts", None) or {})
-            if self._writer is not None:
-                stopped = self._should_stop is not None and self._should_stop()
-                # 停止后交回的长度异常译文可能还没复查过，也没有标记：续译时一样重新问、照常复查。
-                unreviewed = [t for t, value in dict(raw).items() if stopped and length_anomaly(t, value)]
-                self._writer.hold(self._fp, [*drafts, *review_accepted, *unreviewed])
+            self._hold_reviewed(raw)
             for text, value in dict(raw).items():
                 out[text] = value
                 if (
@@ -102,7 +140,7 @@ class _PageReplayTranslate:
                 ):
                     self._writer.answer(self._fp, text, value)
 
-        self.replayed += len(hits)
+        self._replayed += len(hits)
         for text, (value, _marked, _lang, _eligible) in hits.items():
             out[text] = value
 
@@ -154,8 +192,6 @@ class PageCoreFlow:
 
     @staticmethod
     def _resume_fingerprint(job: PageJob, base_prompt: str) -> str:
-        from core.user_rules.active import ACTIVE_RULES
-
         if not job.resume_fp:
             job.resume_fp = resume_ledger.fingerprint(
                 target_lang=str(job.target_lang or ""),
@@ -240,7 +276,7 @@ class PageCoreFlow:
 
             if job.resume_writer is not None and job.resume_replay is not None:
                 # 上次带过复查标记的句子接着记下：这次又中断时，下一次照样知道要重新问。
-                job.resume_writer.hold(fp, [text for text in inputs if (fp, text) in job.resume_replay.held])
+                job.resume_writer.hold(fp, [text for text in _sent_forms(inputs) if (fp, text) in job.resume_replay.held])
 
             # 续译定稿直接命中，跳过模型请求（零重复扣费）
             resumed_finals: dict[str, str] = {}

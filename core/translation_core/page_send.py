@@ -49,6 +49,19 @@ def supports_resend_unchanged(fn) -> bool:
         return False
 
 
+def takes_wrap_engine(fn) -> bool:
+    """The translate hook takes ``wrap_engine`` (a function put around the engine each
+    batch goes through), so paid answers are kept batch by batch."""
+    if fn is None:
+        return False
+    if getattr(fn, "takes_wrap_engine", False):
+        return True
+    try:
+        return "wrap_engine" in inspect.signature(fn).parameters
+    except (TypeError, ValueError):
+        return False
+
+
 def takes_source_lang(fn) -> bool:
     """The translate hook takes ``source_lang`` (the page's own source language, so the
     engine's request says "from Chinese" rather than "from auto"); a wrapper that

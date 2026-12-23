@@ -266,6 +266,10 @@ class RuleSession:
             return None
         return [(start, end) for start, end, _ in spans]
 
+    def masked_form(self, text: str) -> tuple[str, list[str]]:
+        """用一份副本试遮：不动这次任务的命中数和用时。"""
+        return RuleSession([dataclasses.replace(item, seconds=0.0, stuck=0.0) for item in self.rules]).mask(text)
+
     def mask(self, text: str) -> tuple[str, list[str]]:
         """把受保护的片段换成 ⟦R1⟧…；返回 (换过的文字, 片段)。没有命中时原样返回、片段为空。"""
         if "⟦R" in text:
@@ -569,6 +573,13 @@ class RuleEngine:
         exc.partial = got
         exc.missing = [text for text in dict.fromkeys(texts) if text not in got]
 
+    @staticmethod
+    def _check_lost(sent: list[str], answered: Iterable[str], texts: Iterable[str], got: dict[str, Any]) -> None:
+        """整批都答了，只是有几条的片段没原样回来：当作漏了那几条，分批层只补问它们，其余不重付。"""
+        lost = [text for text in dict.fromkeys(texts) if text not in got]
+        if got and lost and set(sent) <= set(answered):
+            raise PartialBatchError(f"{len(lost)} 条的受保护片段没有原样回来", partial=got, missing=lost)
+
     def translate_batch(self, texts, target_lang, system_prompt, source_lang="zh"):
         sent, back, prompt = self._send(list(texts), system_prompt)
         try:
@@ -576,7 +587,9 @@ class RuleEngine:
         except PartialBatchError as exc:
             self._hand_up(exc, texts, self._restore_values(exc.partial, back))
             raise
-        return self._restore_values(dict(values or {}), back)
+        got = self._restore_values(dict(values or {}), back)
+        self._check_lost(sent, values or {}, texts, got)
+        return got
 
     def translate_batch_with_sources(self, texts, target_lang, system_prompt, source_lang="auto"):
         sent, back, prompt = self._send(list(texts), system_prompt)
@@ -586,7 +599,10 @@ class RuleEngine:
             got = self._restore_items(exc.partial.values(), back)
             self._hand_up(exc, texts, {item.source_text: item for item in got})
             raise
-        return self._restore_items(items or [], back)
+        items = list(items or [])
+        got = self._restore_items(items, back)
+        self._check_lost(sent, [item.source_text for item in items], texts, {item.source_text: item for item in got})
+        return got
 
 
 # ── 这一次任务用哪一份 ──────────────────────────────────────────────────

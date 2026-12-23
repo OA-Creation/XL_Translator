@@ -471,6 +471,12 @@ class CadSurface(Surface):
             resume_ctx["replay"] = replay
             resume_ctx["writer"] = writer
 
+        def resuming_engine(*, keep_echo: bool = False) -> Any:
+            """续译记账包在底层引擎上：每一批回来就记。没有记录可读写时用原来的引擎。"""
+            if resume_ctx["writer"] is None and resume_ctx["replay"] is None:
+                return None
+            return resume_ledger.ReplayEngine(service.engine(), keep_echo=keep_echo, **resume_ctx)
+
         def translate_batch(
             texts: list[str],
             glossary: dict[str, str],
@@ -485,14 +491,6 @@ class CadSurface(Surface):
         ) -> dict[str, str]:
             # 接口放弃、停止时没发出去的条目不在结果里：管线记为「未获得译文」，图纸里保留
             # 原文，结果标为需复核（不再当成「已翻译」计数）。
-            wrapped_engine = None
-            if resume_ctx["writer"] is not None or resume_ctx["replay"] is not None:
-                wrapped_engine = resume_ledger.ReplayEngine(
-                    service.engine(),
-                    fp=str(resume_ctx["fp"]),
-                    replay=resume_ctx["replay"],
-                    writer=resume_ctx["writer"],
-                )
             return service.translate(
                 texts,
                 glossary=glossary,
@@ -502,7 +500,7 @@ class CadSurface(Surface):
                 should_stop=should_stop,
                 error_callback=error_callback,
                 request_callback=request_callback,
-                engine=wrapped_engine,
+                engine=resuming_engine(),
                 # CAD 多查一条数字（不分语种，公共数字规则）；没过的和公共规则没过的一起交给
                 # 模型复查，结果带在返回值上（TranslationResults）。
                 extra_check=cad_rule_problem,
@@ -535,7 +533,10 @@ class CadSurface(Surface):
                 should_stop=should_stop,
                 error_callback=error_callback,
                 fail_if_nothing_translated=True,
+                engine=resuming_engine(keep_echo=True),
             )
+
+        setattr(translate_batch_with_sources, "_set_resume_context", set_resume_context)
 
         # 记忆库与 Excel / Word 同一套规则：整段复用（手动维护的优先）、句中采用设定译法、
         # 按备注场景选用、核对后重译、自动保存短词（core.term_session）。

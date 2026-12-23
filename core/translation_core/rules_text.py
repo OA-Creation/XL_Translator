@@ -830,7 +830,7 @@ def translate_unit(
 
 def _rule_masked(rules: RuleSession, text: str) -> tuple[str, list[str]]:
     """用一份副本试遮：不动这次任务的命中数和用时。"""
-    return RuleSession([replace(item, seconds=0.0, stuck=0.0) for item in rules.rules]).mask(text)
+    return rules.masked_form(text)
 
 
 def _marks_engine(engine: Any, unit: TextUnit, sent: str, masks: list[str], rules: RuleSession) -> Any:

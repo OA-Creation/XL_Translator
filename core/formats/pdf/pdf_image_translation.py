@@ -1152,6 +1152,7 @@ def _with_stop(translate, should_stop):
     wrapped.takes_source_lang = _takes_source_lang(translate)
     wrapped.takes_extra_check = _takes_extra_check(translate)
     setattr(wrapped, "takes_review_contexts", _takes_review_contexts(translate))
+    setattr(wrapped, "takes_wrap_engine", _takes_wrap_engine(translate))
     # 续译记账看它：停止后交回的译文可能还没复查过（core.translation_core.page_flow）。
     setattr(wrapped, "should_stop", should_stop)
     return wrapped
@@ -1161,6 +1162,12 @@ def _takes_review_contexts(translate) -> bool:
     from core.translation_core.page_send import takes_review_contexts
 
     return takes_review_contexts(translate)
+
+
+def _takes_wrap_engine(translate) -> bool:
+    from core.translation_core.page_send import takes_wrap_engine
+
+    return takes_wrap_engine(translate)
 
 
 def _takes_extra_check(translate) -> bool:
@@ -1310,6 +1317,7 @@ class _InplacePageProgress:
         wrapped.takes_source_lang = _takes_source_lang(translate)
         wrapped.takes_extra_check = _takes_extra_check(translate)
         setattr(wrapped, "takes_review_contexts", _takes_review_contexts(translate))
+        setattr(wrapped, "takes_wrap_engine", _takes_wrap_engine(translate))
         return wrapped
 
 
