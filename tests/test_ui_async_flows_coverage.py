@@ -122,5 +122,12 @@ class ArchivedTasksTests(unittest.TestCase):
         _run_scenario("archived_tasks_retry_and_clear")
 
 
+class ReviewSummaryRetryTests(unittest.TestCase):
+    """⑦ 复核摘要一时没读到时过会儿再读，「复核译文」「改文字」不会就此消失。"""
+
+    def test_buttons_come_back_without_a_restart(self) -> None:
+        _run_scenario("review_buttons_come_back_after_a_failed_summary")
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

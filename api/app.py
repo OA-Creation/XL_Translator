@@ -31,6 +31,7 @@ from settings import (
     DataFileBusyError,
     SettingsSchemaError,
     recover_settings_file_if_needed,
+    remove_leftover_key_files,
 )
 from api.routes import (
     cad as cad_routes,
@@ -172,6 +173,7 @@ def create_app(
         # Loading deliberately never writes, so without this a file that had
         # to be rebuilt would stay broken until the user happened to save.
         try:
+            await run_in_threadpool(remove_leftover_key_files)
             await run_in_threadpool(recover_settings_file_if_needed)
         except Exception as exc:  # noqa: BLE001 - never block startup on this
             logger.warning(f"启动时的设置文件自检失败：{exc}")

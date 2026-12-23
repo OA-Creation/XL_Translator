@@ -18,6 +18,7 @@ from api.task_contracts import TaskConflictError, TaskInputError
 from core.formats.cad.cad_cache import default_cad_cache
 from core.formats.cad.cad_review import (
     RECORD_NOT_UPDATED,
+    CadReviewBusy,
     CadReviewError,
     clear_applied_edits,
     export_workbook,
@@ -30,6 +31,7 @@ from core.formats.cad.cad_review import (
 from core.formats.cad.cad_translation import SubprocessCadConverter
 from core.review_edit import memory as review_memory
 from core.review_edit.cleanup import DATA_LOCK
+from core.review_edit.store import RecordBusyError
 
 # 语言对判断和长短句规则和「复核译文」共用一份（core.review_edit.memory）。
 memory_pair = review_memory.memory_pair
@@ -57,6 +59,8 @@ class CadReviewService:
     def _load(self, manifest: Path) -> dict[str, Any]:
         try:
             return load_review(manifest)
+        except CadReviewBusy as exc:
+            raise RecordBusyError(str(exc)) from exc
         except CadReviewError as exc:
             raise TaskInputError(str(exc)) from exc
 
