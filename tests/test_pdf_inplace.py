@@ -1653,6 +1653,25 @@ def test_dead_writer_with_an_open_pipe_is_not_waited_for(monkeypatch):
     assert next(clock) < 10
 
 
+def test_large_job_is_not_sent_to_a_writer_that_died_during_startup(monkeypatch):
+    from collections import deque
+    from threading import Event
+    from types import SimpleNamespace
+    from core.formats.pdf import pdf_inplace_pool as pool
+
+    monkeypatch.setattr(pool, "worker_count", lambda pages: 0)
+    writers = pool.PageWriters(12, Event())
+    parent, child = pool.mp.Pipe()  # nobody reads the other end, so a large send would block
+    process = SimpleNamespace(is_alive=lambda: False, join=lambda timeout=None: None, close=lambda: None)
+    writers.workers, writers.free, writers.starting = [(process, parent)], deque([parent]), {parent}
+    sent, results = [], []
+    monkeypatch.setattr(parent, "send", sent.append, raising=False)
+    large = "x" * 5_000_000
+    writers.submit(large.upper, lambda value, error: results.append((value, error)))
+    child.close()
+    assert results == [(large.upper(), None)] and not sent and not writers.enabled
+
+
 def test_result_left_in_the_pipe_by_an_exited_writer_is_used(monkeypatch):
     from collections import deque
     from threading import Event
