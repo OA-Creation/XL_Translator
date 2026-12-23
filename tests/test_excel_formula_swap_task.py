@@ -16,6 +16,7 @@ from lxml import etree
 from core import bilingual_writer, task_runner
 from core.file_scanner import FileItem
 from core.language_preflight import LanguagePreflightResult, TranslationLanguageResult
+from core.output_metadata import is_translation_output, write_translation_metadata
 from core.resume_detection import baseline_missing_source_texts, count_untranslated_in_output
 from core.task_runner import TaskRunner
 from core.xls_converter import xls_sheet_names
@@ -99,6 +100,16 @@ class SwapAfterTheWholeTaskTests(IsolatedAppDataTestCase):
     def test_everything_translated(self) -> None:
         for result in self._translate(["合格", "不合格"], ["合格", "水泵运行正常"]):
             self._check(result, swapped=True)
+
+    def test_swapped_output_is_still_marked_as_ours(self) -> None:
+        """换字时成品整份换成新文件；标记丢了，重新扫描会把它当成新的原文件再翻一遍。"""
+        probe = self.root / "probe"
+        probe.touch()
+        if not write_translation_metadata(probe, {}):
+            self.skipTest("这个磁盘不支持文件属性")
+        (result,) = self._translate(["合格"])
+        self._check(result, swapped=True)
+        self.assertTrue(is_translation_output(result["output_path"], surface="excel"))
 
     def test_a_cell_the_model_sent_back_unchanged_keeps_every_file_resumable(self) -> None:
         text = "水泵运行正常"

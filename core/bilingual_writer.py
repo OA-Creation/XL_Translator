@@ -25,6 +25,7 @@ from loguru import logger
 
 from config import EXCEL_REVIEW_EXISTING_FILL_POLICY_DEFAULT
 from core.output_dir_names import output_dir_marker
+from core.output_metadata import read_translation_metadata, write_translation_metadata
 from core.safe_filename import clean_filename_fragment
 from core.staged_output import staged_output
 from core.language_registry import get_target_lang_display
@@ -450,6 +451,13 @@ def _autofit_keeping_merged_rows(ws, before: dict[int, float]) -> None:
             logger.warning(f"恢复合并单元格行高失败（{ws.name} 第 {first}～{last} 行）：{exc!r}")
 
 
+def carry_translation_metadata(output: Path, replacement: Path) -> None:
+    """替换成品前，把「本软件输出」标记带到新文件上；丢了它，重新扫描会把成品当成新的原文件。"""
+    metadata = read_translation_metadata(output)
+    if metadata is not None and not write_translation_metadata(replacement, metadata):
+        logger.debug(f"Excel 输出文件不支持写入 XL_Translator 文件属性：{output}")
+
+
 def _publish_autofit(staged_path: Path, output: Path) -> None:
     """Excel 临时副本可能在另一卷，先复制到成品同目录再原子替换。"""
     with tempfile.NamedTemporaryFile(dir=output.parent, suffix=".partial", delete=False) as tmp:
@@ -459,6 +467,7 @@ def _publish_autofit(staged_path: Path, output: Path) -> None:
         _ensure_owner_writable(pending)
         with ZipFile(pending) as workbook:
             workbook.read("xl/workbook.xml")
+        carry_translation_metadata(output, pending)
         os.replace(pending, output)
     finally:
         pending.unlink(missing_ok=True)
