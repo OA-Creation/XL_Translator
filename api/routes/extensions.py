@@ -58,6 +58,8 @@ def register(app: FastAPI) -> None:
         """Check a folder or zip and describe it for the confirmation dialog; changes nothing."""
         try:
             return adapter_install.preview(str(payload.get("path") or ""), reserved_ids=jobs.reserved_ids())
+        except RegistryBusyError as exc:
+            return _refused(exc, status_code=409, reason="extension_registry_busy")
         except AdapterInstallError as exc:
             return _refused(exc)
 

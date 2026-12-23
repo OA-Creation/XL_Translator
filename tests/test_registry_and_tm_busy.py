@@ -13,7 +13,7 @@ from api import extension_install_job as jobs
 from api.app import create_app
 from api.surfaces import all_surfaces, unregister_surface
 from core import adapter_install, busy_files, tm_manager
-from core.adapter_install import AdapterInstallError, RegistryBusyError
+from core.adapter_install import RegistryBusyError
 from tests.test_adapter_install import KEY, isolated, make_package  # noqa: F401 - 夹具
 
 OTHER = {"id": "other", "version": "2.0.0", "label": {"zh": "别的"}, "dir": "other/2.0.0-abc"}
@@ -90,7 +90,9 @@ def test_an_uninstall_that_cannot_finish_keeps_the_type(registry, tmp_path, monk
     jobs.install_and_activate(make_package(tmp_path / "linetext"), active_surfaces=frozenset)
     with monkeypatch.context() as patch:
         _lock(patch, registry, when=lambda: KEY not in _registered())
-        with pytest.raises(AdapterInstallError, match="占用"):
+        # 清单同时也读不了：放回原来的类型，不靠再读磁盘。
+        patch.setattr(adapter_install, "installed_adapters", lambda: pytest.fail("不该再读磁盘"))
+        with pytest.raises(RegistryBusyError):
             jobs.uninstall_and_deactivate("linetext", active_surfaces=frozenset)
     assert KEY in _registered() and "linetext" in _installed(registry)
 
@@ -103,8 +105,11 @@ def test_the_app_starts_and_the_page_says_busy(registry, tmp_path, monkeypatch):
         with TestClient(create_app()) as client:
             listed = client.get("/api/extensions/installed")
             removed = client.post("/api/extensions/linetext/uninstall")
-    for response in (listed, removed):
+            preview = client.post("/api/extensions/preview", json={"path": str(tmp_path / "linetext")})
+    for response in (listed, removed, preview):
         assert response.status_code == 409 and response.json()["reason"] == "extension_registry_busy"
+        # 也可能是没有读取权限，等多久都没用：要写明文件在哪、怎么处理。
+        assert str(registry) in response.json()["detail"] and "移走" in response.json()["detail"]
     assert _installed(registry) == {"other": "2.0.0", "linetext": "1.0.0"}
 
 
@@ -135,7 +140,8 @@ def test_a_memory_that_cannot_be_opened_for_a_moment_is_kept(memory):
 
 @pytest.mark.parametrize(
     ("name", "state"),
-    [("SQLITE_IOERR_READ", "unreadable"), ("SQLITE_READONLY", "unreadable"), ("SQLITE_ERROR", "unusable")],
+    [("SQLITE_IOERR_READ", "unreadable"), ("SQLITE_READONLY", "unreadable"), ("SQLITE_PROTOCOL", "unreadable"),
+     ("SQLITE_ERROR", "unusable")],
 )
 def test_only_failed_access_counts_as_unreadable(memory, monkeypatch, name, state):
     def refuse(*_args, **_kwargs):
@@ -145,6 +151,25 @@ def test_only_failed_access_counts_as_unreadable(memory, monkeypatch, name, stat
 
     monkeypatch.setattr(tm_manager.sqlite3, "connect", refuse)
     assert tm_manager._inspect_db()[0] == state
+
+
+def test_running_out_of_memory_does_not_replace_the_memory(memory, monkeypatch):
+    def refuse(*_args, **_kwargs):
+        raise MemoryError
+
+    monkeypatch.setattr(tm_manager.sqlite3, "connect", refuse)
+    assert tm_manager._inspect_db()[0] == "unreadable"
+
+
+def test_moving_the_unreadable_registry_away_is_a_way_out(registry, tmp_path, monkeypatch):
+    package = make_package(tmp_path / "linetext")
+    with monkeypatch.context() as patch:
+        _lock(patch, registry)
+        with pytest.raises(RegistryBusyError):
+            adapter_install.install(package, confirmed=True)
+    registry.rename(registry.with_name("moved.json"))
+    adapter_install.install(package, confirmed=True)
+    assert _installed(registry) == {"linetext": "1.0.0"}
 
 
 def test_a_memory_that_is_not_a_database_is_still_rebuilt(memory):
