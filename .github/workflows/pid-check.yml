@@ -9,13 +9,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - {part: plain, n: 50, copy: 1}
-          - {part: plain, n: 50, copy: 2}
-          - {part: plain, n: 50, copy: 3}
-          - {part: plain, n: 50, copy: 4}
-          - {part: alive, n: 200, copy: 1}
-          - {part: reuse, n: 1, copy: 1}
+        workers: [1, 4, 12]
     steps:
       - run: git config --global core.autocrlf false
       - uses: actions/checkout@v6.0.3
@@ -29,4 +23,4 @@ jobs:
             constraints-release-py311.txt
       - run: python -m pip install --constraint constraints-release-py311.txt --requirement requirements.txt --requirement requirements-test.txt
       - env: {PYTHONIOENCODING: utf-8, PYTHONUTF8: "1"}
-        run: python pid_check.py ${{ matrix.n }} ${{ matrix.part }}
+        run: python pid_reuse.py 90 ${{ matrix.workers }}
