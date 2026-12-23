@@ -13,6 +13,7 @@ from core.formats.pdf.pdf_models import PdfFileRecord, PdfPageRecord  # noqa: E4
 from core.formats.pdf.pdf_task_report import record_review_reasons  # noqa: E402
 from core.formats.pdf.pdf_vector import find_cjk_font, translate_page_inplace  # noqa: E402
 from core.formats.pdf.review_edit import pdf_ledger, pdf_rewrite  # noqa: E402
+from core.review_edit import store  # noqa: E402
 
 needs_font = pytest.mark.skipif(not find_cjk_font(), reason="no CJK font on this machine")
 ZH = {"Nom du client": "客户姓名", "Surface de la toiture": "屋面面积", "Note du bureau": "事务所备注"}
@@ -148,7 +149,7 @@ def test_status_message_and_review_list_say_so(tmp_path):
     assert [item["kind"] for item in stats["inplace_review_items"]] == ["form_field"]
     assert note in pdf_rewrite._compute_confirmed_only_page_stats({"rows": rows}, 1, {})["inplace_message"]
     assert "表单" not in pdf_rewrite._compute_confirmed_only_page_stats(
-        {"rows": rows}, 1, {row["key"]: "confirmed"})["inplace_message"]
+        {"rows": rows}, 1, {row["key"]: store.CONFIRMED})["inplace_message"]
 
 
 def test_a_page_redrawn_as_a_picture_still_lists_filled_text(tmp_path, monkeypatch):
