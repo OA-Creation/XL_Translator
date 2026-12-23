@@ -18,6 +18,7 @@ from pathlib import Path
 
 from lxml import etree  # pyright: ignore[reportAttributeAccessIssue]
 from openpyxl.utils.cell import range_boundaries
+from openpyxl.worksheet.formula import ArrayFormula, DataTableFormula
 
 from core.opc_package import OpcPackage, rels_path, resolve_part
 from core.xlsx_names import NS_MAIN, REL_TYPE_TABLE
@@ -193,10 +194,26 @@ def column_positions(path: str | Path) -> dict[str, dict[str, str]]:
         for part in archive.namelist():
             if "/tables/" not in part or not part.endswith(".xml"):
                 continue
-            if (table := _read_table(part, archive.read(part))) is not None:
+            try:
+                table = _read_table(part, archive.read(part))
+            except etree.XMLSyntaxError:  # 部件写坏了：这张表格的列名照原样比
+                continue
+            if table is not None:
                 columns = {_key(str(column.get("name") or "")): f"\0{at}" for at, column in enumerate(table.columns)}
                 positions.update(dict.fromkeys(table.names, columns))
     return positions
+
+
+def comparable_formula(value: object, positions: dict[str, dict[str, str]]) -> object:
+    """openpyxl 读到的公式 → 续译核对时拿来比的内容；列名换成第几列。
+
+    数组公式、模拟运算表读出来是对象，它们的 ``repr`` 是内存地址，每次都不同，要取里面的内容。
+    """
+    if isinstance(value, ArrayFormula):
+        return ("array", value.ref, rewrite_structured_references(value.text or "", positions))
+    if isinstance(value, DataTableFormula):
+        return tuple(value)
+    return rewrite_structured_references(value, positions) if isinstance(value, str) else value
 
 
 def _rewrite_elements(root, tags: frozenset[str], renames: dict[str, dict[str, str]]) -> bool:
@@ -293,4 +310,4 @@ def _unescape(name: str) -> str:
     return re.sub(r"'(.)", r"\1", name, flags=re.DOTALL)
 
 
-__all__ = ["MAX_COLUMN_NAME_LEN", "TableSync", "column_positions", "rewrite_structured_references"]
+__all__ = ["MAX_COLUMN_NAME_LEN", "TableSync", "column_positions", "comparable_formula", "rewrite_structured_references"]

@@ -109,11 +109,11 @@ def build_excel_coverage_plan(
                     if cell.value is not None and cell.data_type not in ("s", "inlineStr", "str"):
                         # 按参与计划的表序定位，允许上次翻译过表名、另存了原文副本。
                         value = cell.value
-                        if cell.data_type == "f" and isinstance(value, str) and "[" in value:
+                        if cell.data_type == "f":
                             # 上次的成品里「表格」的列名跟着标题格译过，按第几列比，不按列名比。
                             if table_columns is None:
                                 table_columns = xlsx_tables.column_positions(source_path)
-                            value = xlsx_tables.rewrite_structured_references(value, table_columns)
+                            value = xlsx_tables.comparable_formula(value, table_columns)
                         entry = (len(planned_sheet_names), cell.coordinate, cell.data_type, value)
                         values.update(repr(entry).encode("utf-8"))
                     raw = _resolve_cell_text(

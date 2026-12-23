@@ -10,6 +10,7 @@ from pathlib import Path
 import openpyxl
 import pytest
 from openpyxl.workbook.defined_name import DefinedName
+from openpyxl.worksheet.formula import ArrayFormula, DataTableFormula
 from openpyxl.worksheet.table import Table, TableFormula
 
 from core.excel_coverage import build_excel_coverage_plan
@@ -145,3 +146,45 @@ def test_unfinished_output_can_still_be_resumed(tmp_path: Path, translation_only
         book["汇总"]["A1"] = changed
         book.save(tmp_path / "改过.xlsx")
         assert plan(tmp_path / "改过.xlsx").value_digest != plan(output).value_digest
+
+
+def _digest(path: Path) -> bytes | None:
+    return build_excel_coverage_plan(path, target_lang="en", source_lang="zh").value_digest
+
+
+def test_array_formulas_compare_by_content(tmp_path: Path) -> None:
+    """数组公式、模拟运算表读出来是对象：按内容比，只有列名变了不算变化。"""
+
+    def save(name: str, array: str, ref: str = "E1:E2", table_ref: str = "F1:F3") -> Path:
+        path = _workbook(tmp_path / name)
+        book = openpyxl.load_workbook(path)
+        book["清单"]["E1"] = ArrayFormula(ref, array)
+        book["清单"]["F1"] = DataTableFormula(ref=table_ref, dt2D="1", r1="A1", r2="B1")
+        book.save(path)
+        return path
+
+    source = save("源.xlsx", "=SUM(Items[数量]*2)")
+    output = tmp_path / "成品.xlsx"
+    shutil.copyfile(source, output)
+    write_bilingual_workbook(output, translations={"数量": "Quantity"}, target_lang="en")
+    assert "Quantity]" in openpyxl.load_workbook(output)["清单"]["E1"].value.text
+    assert _digest(source) == _digest(output)
+    for number, changed in enumerate(
+        (("=SUM(Items[合价]*2)",), ("=MAX(Items[数量]*2)",), ("=SUM(Items[数量]*2)", "E1:E3"), ("=SUM(Items[数量]*2)", "E1:E2", "F1:F4"))
+    ):
+        assert _digest(save(f"{number}.xlsx", *changed)) != _digest(output)
+
+
+def test_renamed_and_escaped_columns_compare_equal(tmp_path: Path) -> None:
+    """重名加序号、列名带方括号、``INDIRECT`` 里的列名，译过以后也算没变。"""
+    source = _workbook(tmp_path / "源.xlsx")
+    book = openpyxl.load_workbook(source)
+    book["汇总"]["A2"] = '=SUM(INDIRECT("Items[数量]"))+SUM(Items[[数量]:[合价]])'
+    book.save(source)
+    output = tmp_path / "成品.xlsx"
+    shutil.copyfile(source, output)
+    write_bilingual_workbook(
+        output, translations={"数量": "Qty [pcs]#", "合价": "Qty [pcs]#"}, target_lang="en", output_translation_only=True
+    )
+    assert _columns(openpyxl.load_workbook(output)) == ["名称", "Qty [pcs]#", "Qty [pcs]#2"]
+    assert _digest(source) == _digest(output)
