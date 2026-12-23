@@ -113,7 +113,13 @@ class FakeNode {
     this.tagName = String(tag).toUpperCase();
     this.children = [];
     this.style = { setProperty: noop, removeProperty: noop, cssText: "" };
-    this.classList = { add: noop, remove: noop, toggle: noop, contains: () => false };
+    this.classes = new Set();
+    this.classList = {
+      add: noop,
+      remove: (name) => this.classes.delete(name),
+      toggle: (name, on) => void (on ? this.classes.add(name) : this.classes.delete(name)),
+      contains: () => false,
+    };
     this.dataset = {};
     this.attributes = {};
     this.textContent = "";
@@ -133,6 +139,10 @@ class FakeNode {
   }
   insertBefore(node) {
     this.children.push(node);
+    return node;
+  }
+  removeChild(node) {
+    this.children.splice(this.children.indexOf(node), 1);
     return node;
   }
   replaceChildren(...nodes) {
@@ -171,6 +181,9 @@ class FakeNode {
   }
   getBoundingClientRect() {
     return { top: 0, left: 0, width: 0, height: 0, bottom: 0, right: 0 };
+  }
+  get childNodes() {
+    return this.children;
   }
   get firstChild() {
     return this.children[0] ?? null;
@@ -602,7 +615,106 @@ async function aborted_stream_never_retries() {
   }
 }
 
+// ⑤ 任务中心：最近 200 条以外的旧任务一页一页取来，先画 200 行、滚到底再接着画；点开旧任务单独取整条记录。
+async function task_center_shows_archived_tasks() {
+  globalThis.HTMLElement = FakeNode;
+  globalThis.Element = FakeNode;
+  globalThis.ResizeObserver = class { observe() {} disconnect() {} };
+  const older = (index) => ({ task_id: `old${index}`, surface: "excel", state: "done", terminal: true, source_label: `旧文件${index}.xlsx`, created_at: 1000 - index });
+  const requests = [];
+  globalThis.fetch = async (url) => {
+    const path = String(url).replace(/^https?:\/\/[^/]+/, "");
+    requests.push(path);
+    if (path === "/api/tasks") return okResponse({ active: [], recent: [{ ...older(0), task_id: "recent", created_at: 5000 }] });
+    if (path === "/api/tasks/archived") return okResponse({ tasks: Array.from({ length: 200 }, (_, index) => older(index)), next_before: 7 });
+    if (path === "/api/tasks/archived?before=7") return okResponse({ tasks: [older(200), older(201), { ...older(0), task_id: "recent" }], next_before: null });
+    if (path === "/api/tasks/old201") return okResponse({ ...older(201), model_snapshot: { translation: { label: "文本翻译", model: "full-record-model" } } });
+    return okResponse({});
+  };
+  const { mount, unmount } = await import(pathToFileURL(resolvePath(UI, "views/tasks.ts")).href);
+  const container = new FakeNode("div");
+  mount(container, {});
+  for (let round = 0; round < 5; round += 1) {
+    await sleep(10);
+    await runTimers(20);
+  }
+  const [list, detail] = container.children;
+  const rows = () => [...new Set(findAll(list, (node) => node.dataset?.taskId).map((node) => node.dataset.taskId))];
+  assert.equal(requests.filter((path) => path.startsWith("/api/tasks/archived")).length, 2, "两页各取一次");
+  assert.equal(rows().length, 200, "先画 200 行");
+  assert.equal(rows()[0], "recent");
+
+  Object.assign(list, { scrollTop: 9000, clientHeight: 800, scrollHeight: 10000 });
+  for (const handler of list._handlers.scroll) handler();
+  assert.equal(findAll(list, (node) => node.className === "tk-rows")[0].classes.has("stag"), false, "接着画的行不排队浮现");
+  assert.equal(rows().length, 203, "滚到底部附近接着画完，和最近记录重复的那条只画一次");
+
+  findAll(list, (node) => node.dataset?.taskId === "old201")[0].click();
+  await sleep(10);
+  assert.ok(requests.includes("/api/tasks/old201"), "点开旧任务要取整条记录");
+  assert.ok(textOf(detail).includes("full-record-model"), "详情按整条记录画");
+  unmount();
+}
+
+// ⑥ 归档读不了要说一声并自动重试；取到一半清空了任务记录，回来的那一页不能把旧任务加回来。
+async function archived_tasks_retry_and_clear() {
+  globalThis.HTMLElement = FakeNode;
+  globalThis.Element = FakeNode;
+  globalThis.ResizeObserver = class { observe() {} disconnect() {} };
+  const polls = [];
+  window.setInterval = (fn) => polls.push(fn);
+  const old = (index) => ({ task_id: `old${index}`, surface: "excel", state: "done", terminal: true, created_at: 100 - index });
+  const archivedCalls = [];
+  let answer = async () => failedResponse(409, "locked");
+  globalThis.fetch = async (url) => {
+    const path = String(url).replace(/^https?:\/\/[^/]+/, "");
+    if (path === "/api/tasks") return okResponse({ active: [], recent: [] });
+    if (path.startsWith("/api/tasks/archived")) {
+      archivedCalls.push(path);
+      return answer();
+    }
+    return okResponse({});
+  };
+  const { mount, unmount, forgetClearedTasks } = await import(pathToFileURL(resolvePath(UI, "views/tasks.ts")).href);
+  const shown = (container) => new Set(findAll(container, (node) => node.dataset?.taskId).map((node) => node.dataset.taskId));
+  const settle = async () => {
+    await sleep(10);
+    await runTimers(20);
+  };
+  const first = new FakeNode("div");
+  mount(first, {});
+  await settle();
+  assert.ok(toasts().some((message) => message.includes("较早的任务记录暂时读不了")), "读不了要说一声");
+  for (const poll of polls) poll();
+  await settle();
+  assert.equal(archivedCalls.length, 1, "30 秒内不跟着巡检反复问");
+
+  const realNow = Date.now;
+  Date.now = () => realNow() + 31_000;
+  let release;
+  const held = new Promise((resolve) => { release = resolve; });
+  answer = async () => (archivedCalls.length === 2 ? okResponse({ tasks: [old(1)], next_before: 5 }) : held);
+  for (const poll of polls) poll();
+  await settle();
+  assert.deepEqual(archivedCalls.slice(1), ["/api/tasks/archived", "/api/tasks/archived?before=5"], "到点后自动接着取");
+  assert.ok(shown(first).has("old1"));
+
+  forgetClearedTasks();
+  release(okResponse({ tasks: [old(2)], next_before: null }));
+  answer = async () => okResponse({ tasks: [], next_before: null });
+  await settle();
+  unmount();
+  const second = new FakeNode("div");
+  mount(second, {});
+  await settle();
+  assert.deepEqual([...shown(second)], [], "清空后旧任务不再出现，在途的那一页也不算");
+  unmount();
+  Date.now = realNow;
+}
+
 const SCENARIOS = {
+  archived_tasks_retry_and_clear,
+  task_center_shows_archived_tasks,
   aborted_stream_never_retries,
   reopening_workspace_aborts_previous_stream,
   running_models_summary,
