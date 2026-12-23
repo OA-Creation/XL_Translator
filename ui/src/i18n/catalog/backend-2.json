@@ -1415,6 +1415,10 @@
     "en": "The settings file cannot be read and could not be backed up to {0}. The original file has been left untouched. If you are sure you want to discard it, click “Reset settings” in “Settings → Data & maintenance”.",
     "fr": "Le fichier de paramètres est illisible et n'a pas pu être sauvegardé dans {0}. Le fichier d'origine a été laissé intact. Si vous êtes sûr de vouloir l'abandonner, cliquez sur « Réinitialiser » dans « Paramètres → Données et maintenance »."
   },
+  "暂时无法读取设置文件（可能被其他程序占用），设置文件没有改动，请稍后再试；如确定放弃该文件，请在「设置 → 数据与维护」中点击「重置设置」。": {
+    "en": "The settings file cannot be read at the moment (another program may be using it). The settings file has not been changed. Please try again later. If you are sure you want to discard it, click “Reset settings” in “Settings → Data & maintenance”.",
+    "fr": "Le fichier de paramètres est momentanément illisible (un autre programme l'utilise peut-être). Le fichier de paramètres n'a pas été modifié. Réessayez plus tard. Si vous êtes sûr de vouloir l'abandonner, cliquez sur « Réinitialiser » dans « Paramètres → Données et maintenance »."
+  },
   "暂时无法读取保存 API 密钥的文件（可能被其他程序占用），为避免数据丢失，未做任何改动；如确定放弃该文件，请在「设置 → 数据与维护」中点击「删除全部密钥」。": {
     "en": "The file that stores your API keys cannot be read at the moment (another program may be using it). Nothing was changed to avoid losing it. If you are sure you want to discard it, click “Delete all keys” in “Settings → Data & maintenance”.",
     "fr": "Le fichier qui contient vos clés API est momentanément illisible (un autre programme l'utilise peut-être). Rien n'a été modifié afin de ne pas le perdre. Si vous êtes sûr de vouloir l'abandonner, cliquez sur « Supprimer les clés » dans « Paramètres → Données et maintenance »."
@@ -1514,5 +1518,25 @@
   "首选输出位置无法写入，已改存到桌面（位置见结果提示）。": {
     "en": "The preferred output location could not be written; saved to the Desktop (see the result notice for the location).",
     "fr": "L’emplacement de sortie préféré n’est pas accessible en écriture ; enregistré sur le Bureau (voir l’emplacement dans le résultat)."
+  },
+  "API 密钥没能改动：保存密钥的文件正被其他程序占用，或没有写入权限。原来的密钥都还在，请稍后再试。": {
+    "en": "The API key could not be changed: the file that stores your keys is in use by another program or is not writable. Your existing keys are intact. Please try again shortly.",
+    "fr": "La clé API n'a pas pu être modifiée : le fichier qui contient vos clés est utilisé par un autre programme ou n'est pas accessible en écriture. Vos clés existantes sont intactes. Réessayez dans un instant."
+  },
+  "设置没能保存：设置文件正被其他程序占用，或没有写入权限。原来的设置没有改动，请稍后再试。": {
+    "en": "Settings could not be saved: the settings file is in use by another program or is not writable. Your existing settings were not changed. Please try again shortly.",
+    "fr": "Les paramètres n'ont pas pu être enregistrés : le fichier de paramètres est utilisé par un autre programme ou n'est pas accessible en écriture. Vos paramètres existants n'ont pas été modifiés. Réessayez dans un instant."
+  },
+  "API 密钥的来源记录没能保存：文件正被其他程序占用，或没有写入权限。请稍后再操作一次。": {
+    "en": "The record of where your API keys came from could not be saved: the file is in use by another program or is not writable. Please repeat the action shortly.",
+    "fr": "L'enregistrement de l'origine de vos clés API n'a pas pu être sauvegardé : le fichier est utilisé par un autre programme ou n'est pas accessible en écriture. Recommencez l'opération dans un instant."
+  },
+  "导入没有完成，也没能完全撤回：文件正被其他程序占用，或没有写入权限。请检查模型设置和密钥后重新导入。": {
+    "en": "The import did not finish and could not be fully undone: a file is in use by another program or is not writable. Check your model settings and keys, then import again.",
+    "fr": "L'importation n'a pas abouti et n'a pas pu être entièrement annulée : un fichier est utilisé par un autre programme ou n'est pas accessible en écriture. Vérifiez les paramètres des modèles et les clés, puis importez à nouveau."
+  },
+  "导入没有完成，也没能完全撤回：文件正被其他程序占用，或没有写入权限。导入前的文件保留在数据文件夹里，文件名以 .rollback 结尾。请检查模型设置和密钥。": {
+    "en": "The import did not finish and could not be fully undone: a file is in use by another program or is not writable. The file from before the import is kept in the data folder; its name ends in .rollback. Check your model settings and keys.",
+    "fr": "L'importation n'a pas abouti et n'a pas pu être entièrement annulée : un fichier est utilisé par un autre programme ou n'est pas accessible en écriture. Le fichier d'avant l'importation est conservé dans le dossier de données ; son nom se termine par .rollback. Vérifiez les paramètres des modèles et les clés."
   }
 }

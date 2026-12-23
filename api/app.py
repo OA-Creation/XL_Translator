@@ -26,6 +26,7 @@ from core.review_edit.number_choices import recover_interrupted
 from core.model_auto_upgrade import auto_upgrade_models_on_startup
 from core import startup_timing
 from settings import (
+    DataFileBusyError,
     SettingsSchemaError,
     recover_settings_file_if_needed,
 )
@@ -272,6 +273,10 @@ def create_app(
         # part the user can actually act on — do not replace it with a
         # generic sentence.
         return _json_error(409, str(exc), reason="settings_file_unreadable")
+
+    @app.exception_handler(DataFileBusyError)
+    async def data_file_busy(_request, exc):
+        return _json_error(409, str(exc), reason="data_file_busy")
 
     @app.exception_handler(tm_manager.TmSchemaError)
     async def tm_schema_error(_request, exc):

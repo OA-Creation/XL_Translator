@@ -50,6 +50,7 @@ from core.formats.pdf.pdf_babeldoc_check import (
     REASON_UNTRANSLATED,
 )
 from core.formats.pdf.pdf_models import PdfFileRecord
+from core.formats.pdf.pdf_text_operators import keep_text_when_redacting
 from core.formats.pdf.pdf_word_guard import REASON_PAGE_SPLIT
 
 #: 每条毛病的分量：3 译文本身错了 / 读不了，2 看不清、公式意思会变，1 版式走样但意思还在
@@ -262,6 +263,7 @@ def _remove_stray_rules(source: Path, page_number: int, pdf_path: Path) -> int:
         if not rules:
             return 0
         page = doc[0]
+        keep_text_when_redacting(page)
         for x0, y0, x1, y1 in rules:
             page.add_redact_annot(fitz.Rect(x0 - 0.5, y0 - 0.5, x1 + 0.5, y1 + 0.5), fill=False)
         try:

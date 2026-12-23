@@ -33,6 +33,7 @@ from pathlib import Path
 from PIL import Image
 
 from core.drawing import DEFAULT_FIT_SETTINGS_ZH, FitSettings, scale_parts
+from core.formats.pdf.pdf_text_operators import keep_text_when_redacting
 
 from .common import (
     fitz,
@@ -880,6 +881,8 @@ def apply_removal(page, rows, dpi, protect=None, kept_text=None, paint_raster=Fa
                 native.append(rect)
             else:
                 outline.append(rect)
+    if native or outline:
+        keep_text_when_redacting(page)
     for g in _passes(native):
         for rect in g:
             page.add_redact_annot(rect, fill=False)
@@ -1635,6 +1638,7 @@ def _clear_formula_rules(page, rows) -> None:
     rules = [fitz.Rect(rule) for r in rows for atom in (r.get("_slots") or {}).values() for rule in atom.get("rules", ())]
     if not rules:
         return
+    keep_text_when_redacting(page)
     for rule in rules:
         page.add_redact_annot(rule + (-0.5, -0.8, 0.5, 0.8), fill=False)
     page.apply_redactions(images=fitz.PDF_REDACT_IMAGE_NONE, graphics=fitz.PDF_REDACT_LINE_ART_REMOVE_IF_COVERED,

@@ -29,6 +29,7 @@ from pathlib import Path
 from PIL import Image
 
 from core.formats.pdf.ocr_engine import png_bytes, tesseract_options
+from core.formats.pdf.pdf_text_operators import keep_text_when_redacting
 from core.formats.pdf.wrapped_lines import first_word, full, hanging, wrapped_text
 
 from .common import fitz, geo, is_blank, join_words, norm_text, sha256, write_json
@@ -1428,6 +1429,8 @@ def run(source: Path, out_dir: Path, dpi: float, langs: str, rotations, workers:
     # OCR raster without the native text layer, so nothing is read twice
     tmp = fitz.open(source)
     tp = tmp[0]
+    if nat:
+        keep_text_when_redacting(tp)
     for r in nat:
         rr = fitz.Rect([v * 72 / dpi for v in r["display_box"]]) * tp.derotation_matrix
         tp.add_redact_annot(rr, fill=False)

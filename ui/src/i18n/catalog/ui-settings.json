@@ -703,9 +703,9 @@
     "en": "{0} {0|task is|tasks are} running",
     "fr": "{0} {0|tâche en cours|tâches en cours}"
   },
-  "任务运行期间，无法清空任务记录、日志和诊断，也无法删除全部密钥或完整重置。请待任务结束后操作。": {
-    "en": "While tasks are running, clearing task history, logs and diagnostics, deleting all keys and full reset are unavailable. Wait until the tasks finish.",
-    "fr": "Pendant l'exécution des tâches, l'effacement de l'historique, des journaux et des diagnostics, la suppression des clés et la réinitialisation complète sont indisponibles. Attendez la fin des tâches."
+  "任务运行期间，无法清空任务记录、复核数据、日志和诊断，也无法删除全部密钥或完整重置。请待任务结束后操作。": {
+    "en": "While tasks are running, clearing task history, review data, logs and diagnostics, deleting all keys and full reset are unavailable. Wait until the tasks finish.",
+    "fr": "Pendant l'exécution des tâches, l'effacement de l'historique, des données de révision, des journaux et des diagnostics, la suppression des clés et la réinitialisation complète sont indisponibles. Attendez la fin des tâches."
   },
   "本地数据": {
     "en": "Local data",
@@ -763,9 +763,9 @@
     "en": "Task history",
     "fr": "Historique des tâches"
   },
-  "最近 {0} 条": {
-    "en": "Last {0}",
-    "fr": "{0} dernières"
+  "全部保留": {
+    "en": "All kept",
+    "fr": "Tout est conservé"
   },
   "运行日志": {
     "en": "Activity log",
@@ -1754,5 +1754,53 @@
   "GitHub 上的 Star 数": {
     "en": "Stars on GitHub",
     "fr": "Étoiles sur GitHub"
+  },
+  "复核数据": {
+    "en": "Review data",
+    "fr": "Données de révision"
+  },
+  "清空复核数据": {
+    "en": "Clear review data",
+    "fr": "Effacer les données de révision"
+  },
+  "清空复核数据？": {
+    "en": "Clear review data?",
+    "fr": "Effacer les données de révision ?"
+  },
+  "清空后，除 CAD 图纸外，已有任务都不能再查看和修改译文，没写回的修改会丢，无法恢复。任务记录、源文件和译文文件不受影响。更新译文前留的旧版，如果可能有你手改的内容，会留下。": {
+    "en": "You will no longer be able to view or edit the translations of existing tasks, except CAD drawings. Edits not yet applied to the files are lost and cannot be recovered. Task history, source files and translated files are not affected. Earlier versions that may contain your own edits are kept.",
+    "fr": "Vous ne pourrez plus consulter ni modifier les traductions des tâches existantes, sauf les plans CAO. Les modifications non appliquées aux fichiers seront perdues définitivement. L'historique, les fichiers source et les fichiers traduits ne sont pas touchés. Les versions précédentes pouvant contenir vos propres modifications sont conservées."
+  },
+  "识别文字、译文记录和没写回的修改": {
+    "en": "Recognized text, translation records and unapplied edits",
+    "fr": "Texte reconnu, traductions enregistrées et modifications non appliquées"
+  },
+  "识别文字、译文记录和没写回的修改；另有 {0} 份更新前的旧版会留下": {
+    "en": "Recognized text, translation records and unapplied edits; earlier versions kept: {0}",
+    "fr": "Texte reconnu, traductions enregistrées et modifications non appliquées ; versions précédentes conservées : {0}"
+  },
+  "复核数据还没清完：有文件正被占用。重新打开 Translator 后会接着清。": {
+    "en": "Review data is not fully cleared: some files are in use. Translator will finish after you reopen it.",
+    "fr": "Les données de révision ne sont pas entièrement effacées : des fichiers sont utilisés. Translator terminera après sa réouverture."
+  },
+  "复核数据已清空，留下 {0} 份更新前的旧版，里面可能有你手改的内容。": {
+    "en": "Review data cleared. Earlier versions kept because they may contain your own edits: {0}.",
+    "fr": "Données de révision effacées. Versions précédentes conservées, car elles peuvent contenir vos modifications : {0}."
+  },
+  "这次任务没有留下译文记录（可能是旧版本翻译的，或复核数据已清空），请重新翻译后再复核。": {
+    "en": "This task has no translation record (it may come from an older version, or its review data was cleared). Translate again to review it.",
+    "fr": "Cette tâche n'a pas de relevé de traduction (ancienne version ou données de révision effacées). Relancez la traduction pour la réviser."
+  },
+  "复核数据没有清空：存放的文件夹暂时读不了。请稍后再试。": {
+    "en": "Review data was not cleared: its folder cannot be read right now. Try again later.",
+    "fr": "Les données de révision n'ont pas été effacées : leur dossier est illisible pour le moment. Réessayez plus tard."
+  },
+  "复核数据已清空，这次任务不能再确认数字。需要的话请重新翻译。": {
+    "en": "Review data was cleared, so numbers in this task can no longer be confirmed. Translate again if needed.",
+    "fr": "Les données de révision ont été effacées : les nombres de cette tâche ne peuvent plus être confirmés. Relancez la traduction si nécessaire."
+  },
+  "本地数据已删除，但复核数据还没清完。请关闭并重新打开 Translator，再到「数据与维护」清空复核数据。": {
+    "en": "Local data deleted, but review data is not fully cleared. Close and reopen Translator, then clear review data in Data & maintenance.",
+    "fr": "Données locales supprimées, mais les données de révision ne sont pas entièrement effacées. Fermez et rouvrez Translator, puis effacez-les dans Données et maintenance."
   }
 }

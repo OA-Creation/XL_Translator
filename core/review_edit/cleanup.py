@@ -13,6 +13,7 @@ import stat
 import threading
 import time
 from collections.abc import Iterable, Iterator
+from dataclasses import dataclass
 from pathlib import Path
 
 from loguru import logger
@@ -20,6 +21,8 @@ from loguru import logger
 from core.review_edit import number_choices, store
 
 MARKER = ".delete-requested"
+#: 维护页「清空复核数据」放的标记：任务记录还在，数据也照样要删，所以和上面那个分开。
+CLEAR_MARKER = ".clear-requested"
 #: 跨任务的修改记录（core/review_edit/history.py），只有完整重置才删。
 SHARED_HISTORY = "history.jsonl"
 #: 已结束任务的复核数据：保存（先确认任务还在，再写）和删除都拿着它，晚到的保存不会把目录又建回来。
@@ -46,6 +49,10 @@ def _is_real_directory(path: Path) -> bool:
         info = path.lstat()
     except OSError:
         return False
+    return _is_directory(info)
+
+
+def _is_directory(info: os.stat_result) -> bool:
     return stat.S_ISDIR(info.st_mode) and getattr(info, "st_reparse_tag", 0) != getattr(
         stat, "IO_REPARSE_TAG_MOUNT_POINT", -1)
 
@@ -80,9 +87,9 @@ def mark(task_id: str, others: Iterable[str] = ()) -> bool:
     return True
 
 
-def _put_marker(directory: Path) -> None:
+def _put_marker(directory: Path, name: str = MARKER) -> None:
     """写不进去也照样往下删；只是中途退出的话，下次启动不会接着删。"""
-    marker = directory / MARKER
+    marker = directory / name
     try:
         if not marker.is_symlink():  # 别人放的链接：不去碰它指向的文件
             marker.touch()
@@ -90,23 +97,78 @@ def _put_marker(directory: Path) -> None:
         logger.warning(f"[复核译文] {directory.name} 的删除标记写不进去：{exc!r}")
 
 
-def _has_marker(directory: Path) -> bool:
-    marker = directory / MARKER
+def _has_marker(directory: Path, name: str = MARKER) -> bool:
+    marker = directory / name
     return marker.is_file() and not marker.is_symlink()
 
 
-def remove_all() -> bool:
-    """完整重置：每个任务的复核数据，不管历史里有没有它，和跨任务的修改记录。返回 False 表示下次启动还要接着删。"""
+def remove_all(marker: str = MARKER) -> bool:
+    """每个任务的复核数据，不管历史里有没有它，和跨任务的修改记录。返回 False 表示下次启动还要接着删；
+    目录读不出来就抛 OSError：不知道有哪些任务，不能说成已清完。"""
     root = store.root_dir()
     if not _is_real_directory(root):
         return True
-    task_ids = _task_ids()
-    for directory in (root, *(store.task_dir(task_id) for task_id in task_ids)):  # 标记先放齐，中途退出才能接着删
-        _put_marker(directory)
+    _put_marker(root)
+    task_ids = _list_task_ids()
+    for task_id in task_ids:  # 标记先放齐，中途退出才能接着删
+        _put_marker(store.task_dir(task_id), marker)
     done = all([remove(task_id) for task_id in task_ids])
     done = _remove_shared(root) and done
     _remove_empty(root)
     return done
+
+
+def resume_clear() -> None:
+    """上次「清空复核数据」没删完的，启动时接着删，不管任务记录还在不在。"""
+    for task_id in _task_ids():
+        if is_clearing(task_id):
+            remove(task_id)
+
+
+def is_clearing(task_id: str) -> bool:
+    """用户已经清空、只是文件还没删掉：不能再打开来改，改了也会跟着删掉。"""
+    directory = _directory(task_id)
+    return directory is not None and _has_marker(directory, CLEAR_MARKER)
+
+
+@dataclass(frozen=True)
+class Usage:
+    tasks: int  # 有东西可清的任务
+    size_bytes: int
+    kept_versions: int  # 证明不了是软件写的上一版：清空后还会留着几份
+
+
+def usage() -> Usage:
+    """维护页显示用。上一版只对大小和修改时间，不算摘要；真正删的时候才核对内容。"""
+    root = store.root_dir()
+    if not _is_real_directory(root):
+        return Usage(0, 0, 0)
+    tasks = size = kept = 0
+    try:
+        task_ids = _list_task_ids()
+    except OSError as exc:
+        logger.warning(f"[复核译文] 复核目录读不了，占用算不出来：{exc!r}")
+        return Usage(1, 0, 0)  # 不显示成「没有数据」，否则清空按钮点不了
+    for task_id in task_ids:
+        directory = store.task_dir(task_id)
+        try:
+            files = dict(_infos(directory))
+            written = {(size_, mtime) for size_, mtime, _digest in _written(directory)}
+        except OSError as exc:
+            logger.debug(f"[复核译文] 任务 {task_id} 的大小读不全：{exc!r}")
+            tasks += 1
+            continue
+        previous = {name: info for name, info in files.items() if _PREVIOUS.fullmatch(name)}
+        ours = [info for info in previous.values() if (info.st_size, info.st_mtime_ns) in written]
+        owned = [info for name, info in files.items() if _OWNED.fullmatch(name)]
+        kept += len(previous) - len(ours)
+        tasks += bool(ours or owned)
+        size += sum(info.st_size for info in (*ours, *owned))
+    try:
+        size += (root / SHARED_HISTORY).lstat().st_size
+    except OSError as exc:
+        logger.debug(f"[复核译文] 没有修改记录，或读不到大小：{exc!r}")
+    return Usage(tasks, size, kept)
 
 
 def finish_shared() -> bool:
@@ -133,12 +195,15 @@ def marked() -> list[str]:
     return [task_id for task_id in _task_ids() if _has_marker(store.task_dir(task_id))]
 
 
+def _list_task_ids() -> list[str]:
+    return [path.name for path in store.root_dir().iterdir() if _directory(path.name)]
+
+
 def _task_ids() -> list[str]:
-    root = store.root_dir()
-    if not _is_real_directory(root):
+    if not _is_real_directory(store.root_dir()):
         return []
     try:
-        return [path.name for path in root.iterdir() if _directory(path.name)]
+        return _list_task_ids()
     except OSError as exc:
         logger.warning(f"[复核译文] 复核目录读不了，没删完的下次启动再看：{exc!r}")
         return []
@@ -184,7 +249,7 @@ def _remove_files(directory: Path) -> bool:
         if _OWNED.fullmatch(name) and (proven or name != "delivered-outputs.json"):
             done = _unlink(path, attempts=_ATTEMPTS if done else 1) and done  # 已有删不掉的，别的不再逐个等
     if done:
-        done = _unlink(directory / MARKER)
+        done = all([_unlink(directory / name) for name in (MARKER, CLEAR_MARKER)])
     _remove_empty(directory)
     return done
 
@@ -197,14 +262,29 @@ def _files(directory: Path) -> Iterator[Path]:
             yield path
 
 
+def _infos(directory: Path, prefix: str = "") -> Iterator[tuple[str, os.stat_result]]:
+    """和 ``_files`` 找的是同一批文件，连大小一起读：维护页每次打开都要算，逐个再查一遍太慢。"""
+    with os.scandir(directory) as entries:
+        for entry in entries:
+            info = entry.stat(follow_symlinks=False)
+            if _is_directory(info):
+                yield from _infos(directory / entry.name, f"{prefix}{entry.name}/")
+            elif stat.S_ISREG(info.st_mode):
+                yield prefix + entry.name, info
+
+
 def _written_digests(directory: Path) -> set[str]:
+    return {digest for _size, _mtime, digest in _written(directory)}
+
+
+def _written(directory: Path) -> list[tuple[int, int, str]]:
     """软件自己写出过的成品（core/output_guard.py 的登记）。没有或坏了就一份都证明不了；读不了抛 OSError。"""
     try:
         saved = json.loads((directory / "delivered-outputs.json").read_bytes())
-        return {str(digest) for _size, _mtime, digest in saved["written"] if digest}
+        return [(size, mtime, str(digest)) for size, mtime, digest in saved["written"] if digest]
     except (FileNotFoundError, ValueError, KeyError, TypeError) as exc:
         logger.debug(f"[复核译文] 没有可用的成品登记：{exc!r}")
-        return set()
+        return []
 
 
 def _unlink(path: Path, *, attempts: int = _ATTEMPTS) -> bool:
