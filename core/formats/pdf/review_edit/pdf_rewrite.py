@@ -37,6 +37,7 @@ from core.output_metadata import build_translation_metadata
 from core.review_edit import history as review_history
 from core.review_edit import memory as review_memory
 from core.formats.pdf import pdf_reopen
+from core.formats.pdf.pdf_annot_overlay import AnnotationGaps
 from core.formats.pdf.pdf_layers import (
     OLD_LAYERS_WARNING,
     apply_states,
@@ -1172,12 +1173,15 @@ def _refresh_bilingual_outputs(
                 for pair in pairs_raw
             ]
             metadata = None if replay is None else _output_metadata(replay, item)
+            gaps = AnnotationGaps()
             with marked_source(source_path) as (marked, _closed):
                 build_side_by_side_pdf(marked, item.output_path, pairs, bilingual_path,
-                                       replace=restore_then(partial(replace_output, outputs, metadata=metadata)))
+                                       replace=restore_then(partial(replace_output, outputs, metadata=metadata)),
+                                       gaps=gaps)
             store.rebuilt(task_id, bilingual_path)
             if owed:
                 notes.append(f"双语对照版已重新生成：{bilingual_path.name}")
+            notes.extend(f"{bilingual_path.name}：{note}" for note in gaps.notes())
         except Exception as exc:  # noqa: BLE001 - 双语版是附带产物，失败不回滚已写回的译文。
             logger.warning(f"[复核译文] 双语对照 PDF 未能按新译文重拼：{bilingual_path.name}：{exc!r}")
             if not bilingual_path.is_file():

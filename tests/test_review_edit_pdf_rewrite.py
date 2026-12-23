@@ -720,6 +720,36 @@ class PdfReviewRewriteTests(IsolatedAppDataTestCase):
             self.assertFalse(path.exists())
 
     @unittest.skipUnless(find_cjk_font(), "no CJK font on this machine")
+    def test_the_comparison_copy_keeps_form_entries_and_comments_after_a_rewrite(self) -> None:
+        def write(path: Path) -> None:
+            _write_pdf(path, [A2, A4], with_text=[True, False], scan=(1,))
+            with fitz.open(path) as doc:
+                for number, page in enumerate(doc, 1):
+                    widget = fitz.Widget()
+                    widget.field_type, widget.field_name = fitz.PDF_WIDGET_TYPE_TEXT, f"field{number}"
+                    widget.rect, widget.field_value = fitz.Rect(30, 300, 200, 322), f"FILLED{number}"
+                    page.add_widget(widget)
+                    page.add_freetext_annot(fitz.Rect(30, 330, 200, 352), f"NOTE{number}")
+                doc.saveIncr()
+
+        _runner, prepared, _source, _out = self._run_mixed_pdf_task(
+            task_id="forms", compressed=False, bilingual=True, write_source=write)
+        path = Path(prepared.record.bilingual_pdf_path)
+        [note] = prepared.record.bilingual_notes   # 第 2 页走图像翻译，填的内容不在图里
+        self.assertIn("第 2 页", note)
+        report = "\n".join(file.read_text(encoding="utf-8") for file in self.root.rglob("*.md"))
+        self.assertIn(f"- {note}", report)
+
+        self._edit("forms", "屋面图甲")
+        log = "\n".join(pdf_rewrite.rewrite("forms").log_lines)
+
+        self.assertIn(note, log)
+        self.assertIn("屋面图甲", _page_text(path, 0))
+        with fitz.open(path) as doc:
+            self.assertEqual([doc[0].get_text().count(value) for value in ("FILLED1", "NOTE1")], [2, 2])
+            self.assertEqual([doc[1].get_text().count(value) for value in ("FILLED2", "NOTE2")], [1, 1])
+
+    @unittest.skipUnless(find_cjk_font(), "no CJK font on this machine")
     def test_a_redraw_that_is_undone_leaves_the_comparison_copy_still_owed(self) -> None:
         from core.internal_switches import SCAN_NUMBER_CONFIRM, env_name
 
