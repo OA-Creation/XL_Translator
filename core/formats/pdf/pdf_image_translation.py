@@ -4663,7 +4663,7 @@ class PdfImageTranslationRunner(
                         marked, prepared.translated_pdf_path, pairs, target,
                         replace=restore_then(
                             partial(replace_output, self._outputs, metadata=self._output_metadata(record))),
-                        gaps=gaps,
+                        gaps=gaps, original=source_pdf,
                     )
                 record.bilingual_notes = gaps.notes()
                 for note in record.bilingual_notes:

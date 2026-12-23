@@ -46,5 +46,13 @@
   "- 双语对照版第 {0} 页：有表单内容或批注没能画出来，请查看原文件。": {
     "en": "- Bilingual PDF, page(s) {0}: some form entries or comments could not be drawn. Check the original file.",
     "fr": "- PDF bilingue, page(s) {0} : certains champs remplis ou commentaires n'ont pas pu être affichés. Consultez le fichier d'origine."
+  },
+  "[{0}] 双语对照版没有放表单里填的内容和批注：原文有图层，没装「PDF 处理组件」时看不准哪些该隐藏。请查看原文件，或装好组件后重新翻译。": {
+    "en": "[{0}] Bilingual PDF: form entries and comments were left out. The source has layers, and without the PDF processing component it is unclear which ones should stay hidden. Check the original file, or install the component and translate again.",
+    "fr": "[{0}] PDF bilingue : les champs remplis et les commentaires n'ont pas été ajoutés. Le fichier d'origine a des calques et, sans le composant de traitement PDF, on ne peut pas savoir lesquels doivent rester masqués. Consultez le fichier d'origine, ou installez le composant puis relancez la traduction."
+  },
+  "- 双语对照版没有放表单里填的内容和批注：原文有图层，没装「PDF 处理组件」时看不准哪些该隐藏。请查看原文件，或装好组件后重新翻译。": {
+    "en": "- Bilingual PDF: form entries and comments were left out. The source has layers, and without the PDF processing component it is unclear which ones should stay hidden. Check the original file, or install the component and translate again.",
+    "fr": "- PDF bilingue : les champs remplis et les commentaires n'ont pas été ajoutés. Le fichier d'origine a des calques et, sans le composant de traitement PDF, on ne peut pas savoir lesquels doivent rester masqués. Consultez le fichier d'origine, ou installez le composant puis relancez la traduction."
   }
 }

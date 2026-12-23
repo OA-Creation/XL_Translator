@@ -25,7 +25,8 @@ from typing import Any
 from loguru import logger
 
 from core.formats.pdf.pdf_annot_overlay import (
-    AnnotationGaps, AnnotationOverlays, PageAnnotations, is_translated_image, visible_annotations)
+    AnnotationGaps, AnnotationOverlays, PageAnnotations, is_translated_image, must_withhold,
+    visible_annotations)
 
 # 文件名里的变体后缀，和「压缩」同一个位置：原文名_语言_双语.pdf
 BILINGUAL_VARIANT_LABEL = "双语"  # i18n-ignore 文件名后缀，和「压缩」一致不随界面语言变
@@ -176,10 +177,12 @@ def build_side_by_side_pdf(
     *,
     replace: Callable[[Path, Path], None] = os.replace,
     gaps: AnnotationGaps | None = None,
+    original: Path | None = None,
 ) -> int:
     """把 ``pairs`` 里的每一对拼成一页写到 ``output_pdf``，返回页数。
 
-    没放上去的表单内容和批注记进 ``gaps``（``AnnotationGaps``），调用方要告诉用户。
+    没放上去的表单内容和批注记进 ``gaps``，调用方要告诉用户。
+    ``source_pdf`` 是处理过图层的副本时，``original`` 给用户的原文。
 
     先写同目录的临时文件，整份写成了再用 ``replace`` 原子替换：拼到一半出错时，上一份双语版原样留着。
     """
@@ -212,7 +215,8 @@ def build_side_by_side_pdf(
             block_pages = 0
 
     try:
-        overlays = AnnotationOverlays(pdfium, source_pdf)
+        gaps.withheld = must_withhold(pdfium, original or source_pdf)
+        overlays = None if gaps.withheld else AnnotationOverlays(pdfium, source_pdf)
         source_total = len(source_doc)
         translated_total = len(translated_doc)
         for source_index, translated_index in pairs:
@@ -247,7 +251,7 @@ def build_side_by_side_pdf(
                         pdfium, block_doc, out_page, translated_doc, translated_index,
                         scale=height / translated_size[1], left=left_width + GUTTER_PT, bottom=0.0,
                     )
-                if source_size is not None and source_index is not None:
+                if overlays is not None and source_size is not None and source_index is not None:
                     _place_annotations(pdfium, overlays, block_doc, out_page, source_index,
                                        translated_doc, translated_index if translated_size else None,
                                        scale=height / source_size[1], right_left=left_width + GUTTER_PT, gaps=gaps)

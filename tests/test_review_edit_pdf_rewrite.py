@@ -740,14 +740,17 @@ class PdfReviewRewriteTests(IsolatedAppDataTestCase):
         report = "\n".join(file.read_text(encoding="utf-8") for file in self.root.rglob("*.md"))
         self.assertIn(f"- {note}", report)
 
+        def shown() -> list[int]:
+            with fitz.open(path) as doc:
+                return [doc[page].get_text().count(f"{kind}{page + 1}") for page in (0, 1) for kind in ("FILLED", "NOTE")]
+
+        self.assertEqual(shown(), [2, 2, 1, 1])
         self._edit("forms", "屋面图甲")
         log = "\n".join(pdf_rewrite.rewrite("forms").log_lines)
 
         self.assertIn(note, log)
         self.assertIn("屋面图甲", _page_text(path, 0))
-        with fitz.open(path) as doc:
-            self.assertEqual([doc[0].get_text().count(value) for value in ("FILLED1", "NOTE1")], [2, 2])
-            self.assertEqual([doc[1].get_text().count(value) for value in ("FILLED2", "NOTE2")], [1, 1])
+        self.assertEqual(shown(), [2, 2, 1, 1])
 
     @unittest.skipUnless(find_cjk_font(), "no CJK font on this machine")
     def test_a_redraw_that_is_undone_leaves_the_comparison_copy_still_owed(self) -> None:
