@@ -27,6 +27,7 @@ from typing import Any
 
 from loguru import logger
 
+from core.batch_errors import PartialBatchError
 from core.user_rules import store
 from core.user_rules.active import ACTIVE_RULES, kept_by_user_rules  # noqa: F401 - 对外仍从这里取
 from core.user_rules.model import (
@@ -542,22 +543,18 @@ class RuleEngine:
             logger.debug("我的规则：受保护片段没有原样回来，这一条重发")
         return original, restored
 
-    def translate_batch(self, texts, target_lang, system_prompt, source_lang="zh"):
-        sent, back, prompt = self._send(list(texts), system_prompt)
-        partial = self.inner.translate_batch(sent, target_lang, prompt, source_lang=source_lang)
+    def _restore_values(self, values: Mapping[str, str], back: dict[str, tuple[str, list[str]]]) -> dict[str, str]:
         out: dict[str, str] = {}
-        for masked, value in dict(partial or {}).items():
+        for masked, value in values.items():
             original, restored = self._restore(masked, value, back)
             if restored is not None:
                 # 没原样回来的不交：这一条当作没译出，交给原有的单条重发；最后仍不行的按未译处理。
                 out[original] = restored
         return out
 
-    def translate_batch_with_sources(self, texts, target_lang, system_prompt, source_lang="auto"):
-        sent, back, prompt = self._send(list(texts), system_prompt)
-        items = self.inner.translate_batch_with_sources(sent, target_lang, prompt, source_lang=source_lang)
+    def _restore_items(self, items: Iterable[Any], back: dict[str, tuple[str, list[str]]]) -> list[Any]:
         out = []
-        for item in list(items or []):
+        for item in items:
             original, restored = self._restore(item.source_text, item.translation, back)
             if restored is None:
                 continue  # 条数对不上，原有的拆小重发接手
@@ -565,6 +562,31 @@ class RuleEngine:
                 item = dataclasses.replace(item, source_text=original, translation=restored)
             out.append(item)
         return out
+
+    @staticmethod
+    def _hand_up(exc: PartialBatchError, texts: Iterable[str], got: dict[str, Any]) -> None:
+        """一批漏了几条：拿到的换回原文再往上交，分批层才认得；片段没原样回来的也算漏掉的。"""
+        exc.partial = got
+        exc.missing = [text for text in dict.fromkeys(texts) if text not in got]
+
+    def translate_batch(self, texts, target_lang, system_prompt, source_lang="zh"):
+        sent, back, prompt = self._send(list(texts), system_prompt)
+        try:
+            values = self.inner.translate_batch(sent, target_lang, prompt, source_lang=source_lang)
+        except PartialBatchError as exc:
+            self._hand_up(exc, texts, self._restore_values(exc.partial, back))
+            raise
+        return self._restore_values(dict(values or {}), back)
+
+    def translate_batch_with_sources(self, texts, target_lang, system_prompt, source_lang="auto"):
+        sent, back, prompt = self._send(list(texts), system_prompt)
+        try:
+            items = self.inner.translate_batch_with_sources(sent, target_lang, prompt, source_lang=source_lang)
+        except PartialBatchError as exc:
+            got = self._restore_items(exc.partial.values(), back)
+            self._hand_up(exc, texts, {item.source_text: item for item in got})
+            raise
+        return self._restore_items(items or [], back)
 
 
 # ── 这一次任务用哪一份 ──────────────────────────────────────────────────

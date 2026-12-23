@@ -360,6 +360,59 @@ def test_stopping_after_a_partial_answer_keeps_the_paid_answers(tmp_path: Path, 
     assert model.calls == [[gone]]
 
 
+@pytest.mark.parametrize("way", ["plain", "auto", "word"])
+def test_protected_fragments_do_not_make_a_mixed_partial_batch_paid_twice(tmp_path: Path, way: str) -> None:
+    """「我的规则」遮住片段后再往里送：漏句时交上来的要换回原文，不然分批层认不出，会整批重问、重付。"""
+    from core.user_rules.model import KIND_PROTECT, MODE_REGEX, Match, Pack, Rule
+    from core.user_rules.session import RuleSession, activate, deactivate
+    from core.word_batching import translate_word_texts
+    from settings import WordBatchSettings
+
+    names = "甲乙丙丁戊己"
+    texts = [f"第{name}段由宏远公司负责施工。" for name in names]
+    words = dict(zip(names, _WORDS, strict=False))
+    expected = {text: f"Section {words[text[1]]} is built by 宏远公司." for text in texts}
+
+    class Masked(GapModel):
+        def _answer(self, sent):
+            assert all("宏远公司" not in text for text in sent)
+            got, gone = super()._answer(sent)
+            # 戊的片段第一次没有原样回来：只有它和漏掉的己要再问。
+            lost = len(self.calls) == 1
+            return {
+                text: f"Section {words[text[1]]} is built by " + ("them." if lost and "戊" in text else "⟦R1⟧.")
+                for text in got
+            }, gone
+
+    session = RuleSession.build(
+        [Pack(name="p", rules=[Rule(kind=KIND_PROTECT, match=Match(MODE_REGEX, "宏远公司"))])],
+        target_lang="en", surface="excel", preset="",
+    )
+    masked = [text.replace("宏远公司", "⟦R1⟧") for text in texts]
+    first, second = tmp_path / "0.jsonl", tmp_path / "1.jsonl"
+    for text in masked[:3]:
+        LedgerWriter(first).answer(
+            "f", text, f"Section {words[text[1]]} is built by ⟦R1⟧.", lang="zh" if way == "auto" else "", eligible=True
+        )
+    model = Masked([masked[5]])
+    engine = ReplayEngine(model, fp="f", replay=load([first]), writer=LedgerWriter(second))
+    token = activate(session)
+    try:
+        if way == "word":
+            settings = WordBatchSettings()
+            settings.max_paragraphs_per_batch, settings.max_chars_per_batch = 8, 5000
+            result = translate_word_texts(texts, engine, "en", "p", settings, concurrency=1, source_lang="zh")
+        else:
+            result = _translate(engine, texts, auto=way == "auto")
+    finally:
+        deactivate(token)
+    assert result == expected
+    assert model.calls[0] == masked[3:]
+    asked_again = {text for call in model.calls[1:] for text in call}
+    assert asked_again == {masked[4], masked[5]}  # 上次付过的三句和刚拿到的丁都不再问
+    assert {text: _answers(second).count(text) for text in masked[:4]} == dict.fromkeys(masked[:4], 1)
+
+
 def test_an_answer_that_only_echoes_the_source_is_not_recorded_from_a_partial_batch(tmp_path: Path) -> None:
     path = tmp_path / resume_ledger.LEDGER_NAME
 
