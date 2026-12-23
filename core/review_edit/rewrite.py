@@ -25,6 +25,7 @@ from typing import Any
 
 from loguru import logger
 
+from core.file_progress import file_progress_id
 from core.output_guard import is_locked as _locked
 from core.review_edit import core_state, store
 from core.review_edit.ledger import outputs_by_source
@@ -60,17 +61,15 @@ class RewriteOutcome:
     #: 写回后任务结果要换掉的部分（统计、复核清单、文件列表）。
     result: dict[str, Any] = field(default_factory=dict)
     applied: dict[str, dict[str, str]] = field(default_factory=dict)
+    #: 翻译时没有生成成品的文件：没有可更新的，跳过。
+    skipped: list[str] = field(default_factory=list)
 
 
 def check_files(ledger: Mapping[str, Any]) -> None:
     """写回前的检查：原文件没改过、输出文件没被占用。"""
     entries = ledger.get("files") or []
-    targets = [str(entry.get("output_path") or "") for entry in entries]
-    for entry, target in zip(entries, targets, strict=True):
-        if not target:
-            raise RewriteError(f"「{entry.get('name') or ''}」上次没有生成译文文件，不能写回。请重新翻译这个文件。")
-    if len(set(targets)) < len(targets):
-        # 以前的 PPT、文本、字幕任务：不同文件夹里的同名文件都记成了同一份成品，写回会互相覆盖。
+    if _outputs_collide(entries):
+        # 以前的 PPT、文本、字幕任务，按编号也没能对回去（``own_outputs``）：写回会互相覆盖。
         raise RewriteError("这次任务里有同名文件，译文记录分不清各自的成品，没有写回。请重新翻译这些文件。")
     for entry in entries:
         source = Path(str(entry.get("path") or ""))
@@ -85,6 +84,66 @@ def check_files(ledger: Mapping[str, Any]) -> None:
             raise RewriteError(f"「{name}」的译文所在文件夹已被移动或删除，无法写回。")
         if _locked(output):
             raise RewriteError(f"「{output.name}」正在 Word / Excel 里打开着，请先关掉它再写回。")
+
+
+def _outputs_collide(entries: list[Mapping[str, Any]]) -> bool:
+    targets = [str(entry["output_path"]) for entry in entries if entry.get("output_path")]
+    return len(set(targets)) < len(targets)
+
+
+def own_outputs(ledger: Mapping[str, Any], task_result: Mapping[str, Any] | None) -> Mapping[str, Any]:
+    """以前的 PPT、文本、字幕任务把同名文件都记成了第一份的成品：按任务结果里每个文件的编号
+    （原文件路径的摘要）对回各自的成品。有一个对不上就原样交回，由 ``check_files`` 拒绝。"""
+    entries = ledger.get("files") or []
+    if not _outputs_collide(entries):
+        return ledger
+    listed = (task_result or {}).get("file_results") or (task_result or {}).get("files") or []
+    found = [(str(item.get("file_id") or ""), str(item.get("output_path") or "")) for item in listed if isinstance(item, Mapping)]
+    by_id = dict(found)
+    ids = [file_progress_id(str(entry.get("path") or "")) for entry in entries]
+    if len(by_id) < len(found) or len(set(ids)) < len(ids) or not all(file_id in by_id for file_id in ids):
+        return ledger
+    return {**ledger, "files": [{**entry, "output_path": by_id[file_id]} for entry, file_id in zip(entries, ids, strict=True)]}
+
+
+def _without_missing(
+    ledger: Mapping[str, Any], edits: Mapping[str, Mapping[str, str]]
+) -> tuple[Mapping[str, Any], list[Mapping[str, Any]]]:
+    """去掉翻译时没有生成成品的文件，其余照常更新。这次的修改只在那些文件里时没有地方写，拒绝。"""
+    entries = ledger.get("files") or []
+    kept = [entry for entry in entries if entry.get("output_path")]
+    skipped = [entry for entry in entries if not entry.get("output_path")]
+    # 整个任务去重的（Word、Excel），同一句在别的文件里也有就照写；按文件的只写进它自己。
+    shared = {row.get("key") for entry in kept for row in entry.get("rows") or []} if ledger.get("flow") == "task" else set()
+    for entry in skipped:
+        if not kept or set(edits.get(str(entry.get("key"))) or {}) - shared:
+            raise RewriteError(
+                f"「{entry.get('name') or ''}」翻译时没有生成译文文件，里面的修改没有地方写，输出文件没有改动。"
+                "请重新翻译这个文件；要更新其他文件，请先撤销它的修改。"
+            )
+    return {**ledger, "files": kept}, skipped
+
+
+def _still_failed(result: dict[str, Any], skipped: list[Mapping[str, Any]]) -> dict[str, Any]:
+    """跳过的文件这次在临时文件夹里可能生成出来了，但没有交给用户：任务详情里仍算没生成。"""
+    sources = {str(entry.get("path")) for entry in skipped}
+    out, changed = dict(result), 0
+    for key in ("files", "file_results"):
+        items = []
+        for item in out.get(key) or []:
+            if isinstance(item, Mapping) and str(item.get("source_path") or "") in sources and (item.get("output_path") or item.get("output")):
+                item = {**item, "output_path": "", "success": False, "status": "failed", "error": "翻译时没有生成译文文件。"}
+                item.pop("output", None)
+                changed += key == "files"
+            items.append(item)
+        if key in out:
+            out[key] = items
+    kpi = dict(out.get("kpi") or {})
+    if changed and "succeeded_file_count" in kpi:
+        kpi["succeeded_file_count"] -= changed
+        kpi["failed_file_count"] = int(kpi.get("failed_file_count") or 0) + changed
+        out["kpi"] = kpi
+    return out
 
 
 def plan_edits(ledger: Mapping[str, Any], edits: Mapping[str, Mapping[str, str]]) -> dict[str, Any]:
@@ -170,15 +229,17 @@ def rewrite(
 ) -> RewriteOutcome:
     """按「已写回过的 + 这次的」修改重新写出这个任务的全部文件。
 
-    ``task_result`` 是任务记录里的结果：以前的任务从里面取每个文件当时认出的语言。
+    ``task_result`` 是任务记录里的结果：以前的任务从里面取每个文件当时认出的语言和各自的成品。
     """
     ledger = store.load_ledger(task_id)
     replay = store.load_replay(task_id)
     if ledger is None or replay is None or not ledger.get("rewritable"):
         raise RewriteError("这次任务没有留下可以写回的译文记录，请重新翻译后再改。")
-    check_files(ledger)
     edits = store.load_edits(task_id)
     planned = plan_edits(ledger, edits)
+    recorded = ledger
+    ledger, skipped = _without_missing(own_outputs(ledger, task_result), edits)
+    check_files(ledger)
     plan = Plan(replay, planned, task_result)
     written: list[str] = []
     try:
@@ -186,7 +247,7 @@ def rewrite(
 
             def before() -> AbstractContextManager[tuple[dict[str, Any], list[tuple[Path, Path]]]]:
                 # 读一份新的记录：上一遍可能动过里面的设置对象。
-                old = Plan(store.load_replay(task_id) or {}, plan_edits(ledger, {}), task_result)
+                old = Plan(store.load_replay(task_id) or {}, plan_edits(recorded, {}), task_result)
                 return _replayed(ledger, old, build_runner=build_runner, stop_requested=stop_requested)
 
             _check_guesses(ledger, plan, outputs, before)
@@ -196,7 +257,10 @@ def rewrite(
             raise  # 一份都没换：输出文件确实没动
         names = [Path(str(entry.get("output_path") or "")).name for entry in ledger.get("files") or []]
         raise written_then_failed(written, names[len(written) :]) from exc
-    return RewriteOutcome(written=written, result=result, applied=planned["by_file"])
+    return RewriteOutcome(
+        written=written, result=_still_failed(result, skipped), applied=planned["by_file"],
+        skipped=[str(entry.get("name") or "") for entry in skipped],
+    )
 
 
 @contextmanager
@@ -267,6 +331,13 @@ def _check_guesses(
     ]
     if not doubtful:
         return
+    for index, _check in doubtful:
+        output = outputs[index][1]
+        if not output.is_file():
+            raise RewriteError(
+                f"找不到译文文件「{output.name}」，可能已被删除、移动或改名。这是旧版本翻译的任务，要和它核对才能更新。"
+                "请把它放回原处再试，或重新翻译。"
+            )
     with before() as (_result, earlier):
         for index, check in doubtful:
             if not check(*earlier[index]):

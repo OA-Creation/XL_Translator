@@ -221,6 +221,7 @@
   "{0} 处修改待写回图纸": {"en": "{0} {0|edit|edits} waiting to be written into the drawings", "fr": "{0} {0|modification|modifications} à réécrire dans les plans"},
   "{0} 处修改还没保存": {"en": "{0} {0|edit|edits} not saved yet", "fr": "{0} {0|modification non enregistrée|modifications non enregistrées}"},
   "{0} 张图纸没有写回：{1}": {"en": "{0} {0|drawing was|drawings were} not rewritten: {1}", "fr": "{0} {0|plan n'a pas été réécrit|plans n'ont pas été réécrits} : {1}"},
+  "{0} 有 {1} 个文件翻译时没有生成译文，这次跳过：{2}": {"en": "{0} Skipped {1} {1|file|files} that had no translated output: {2}", "fr": "{0} {1} {1|fichier sans traduction ignoré|fichiers sans traduction ignorés} : {2}"},
   "{0}（已修改 {1}）": {"en": "{0} ({1} edited)", "fr": "{0} ({1} modifiées)"},
   "不保存": {"en": "Don't save", "fr": "Ne pas enregistrer"},
   "任务结束后才能重新写回。": {"en": "You can rewrite once the task has finished.", "fr": "La réécriture est possible une fois la tâche terminée."},
