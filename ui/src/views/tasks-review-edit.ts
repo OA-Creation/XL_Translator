@@ -572,6 +572,7 @@ export function openReviewEditor(options: ReviewEditOptions): ReviewEditHandle {
   const drafts = new ReviewDrafts(taskId);
   // 正在存（一直算到列表刷新完）：这时「改成」框锁住，不换条、不再确认；没存上时字还在原行。
   let saving = false;
+  let savingCount = 0;
   // 上一次点「没问题」是不是存了字，只为挡双击的第二下。
   let savedTyped = false;
   let firstLoad = true;
@@ -1364,6 +1365,7 @@ export function openReviewEditor(options: ReviewEditOptions): ReviewEditHandle {
     if (busy || !hint.otherMatches.length) return;
     if (!(await flushDirty())) return;
     busy = true;
+    setSaving(true);
     renderHead();
     let replaced = 0;
     try {
@@ -1381,6 +1383,7 @@ export function openReviewEditor(options: ReviewEditOptions): ReviewEditHandle {
       }
     } finally {
       busy = false;
+      if (!replaced) setSaving(false);
     }
     if (replaced > 0) {
       mutated = true;
@@ -1388,6 +1391,7 @@ export function openReviewEditor(options: ReviewEditOptions): ReviewEditHandle {
       hint.otherMatches = [];
       showToast({ message: t("已按 0 模型规则替换本任务其余 {0} 处，点「按修改更新译文」即可写回。", fmtNum(replaced)) });
       await load({ quiet: true });
+      setSaving(false);
       renderAll();
       options.onChange();
     } else {
@@ -1712,19 +1716,11 @@ export function openReviewEditor(options: ReviewEditOptions): ReviewEditHandle {
     if (current()?.id === item.id) dirtyValue = null;
   }
 
-  /** 重译结果待确定时手改的（或清空）已存上：草稿留着，记成已存过。 */
-  function keepStoredDraft(item: Item, value: string, refreshed: boolean): void {
-    if (!drafts.get(item.id)) return; // 途中撤销全部、放弃改动，或译文在别处变了：已经不要了。
-    const row = items.find((entry) => entry.id === item.id)?.row ?? item.row;
-    // 存上了、列表没刷新成：手里的还是旧译文，先按存的改过来。清空是撤销，回到模型译文。
-    if (!refreshed) Object.assign(row, { current: value.trim() ? value : row.model, kept: false });
-    drafts.set(item.id, { shown: shownText(row), saved: value.trim() ? value : savedText(row), value, stored: true });
-  }
-
   /** 从开始存到列表刷新完锁住「改成」框，这段时间没有新打的字。用只读不用禁用：焦点和光标留在原处。 */
   function setSaving(on: boolean): void {
-    saving = on;
-    if (editInput) editInput.box.readOnly = on;
+    savingCount += on ? 1 : -1; // 两件事可能叠着：都完了才放开
+    saving = savingCount > 0;
+    if (editInput) editInput.box.readOnly = saving;
   }
 
   /** 离开这一条前，把输入框里没按「确定」的改动也存上。返回 false：还有字没存上，留在这条。 */
@@ -1762,13 +1758,10 @@ export function openReviewEditor(options: ReviewEditOptions): ReviewEditHandle {
     busy = true;
     setSaving(true);
     const beforeText = item.row.kept ? item.row.source : item.row.current;
-    let response: ({ pending: number; term_hint?: BackendTermHint }) | null = null;
+    let response: Awaited<ReturnType<ApiClient["saveReviewEdit"]>> & { term_hint?: BackendTermHint };
     try {
       const client = await options.client();
-      response = (await client.saveReviewEdit(taskId, item.file.key, item.row.key, change)) as {
-        pending: number;
-        term_hint?: BackendTermHint;
-      };
+      response = await client.saveReviewEdit(taskId, item.file.key, item.row.key, change);
     } catch (error) {
       showToast({ message: errorText(error, t("没有存上，请重试。")), error: true });
       busy = false;
@@ -1781,7 +1774,7 @@ export function openReviewEditor(options: ReviewEditOptions): ReviewEditHandle {
     if (!opts.keepDraft) dropDraft(item);
     // B-01：保存手改译文后识别单处短词替换，轻浮现 1 行非阻塞提示条。
     if (change.value && !change.undo && !change.keepSource && !change.confirm) {
-      const backendHint = response?.term_hint;
+      const backendHint = response.term_hint;
       if (backendHint && backendHint.old_frag && backendHint.new_frag) {
         const matches: TaskTermMatch[] = (backendHint.other_matches ?? []).map((m) => {
           const found = items.find((entry) => entry.file.key === m.file && entry.row.key === m.key);
@@ -1844,7 +1837,12 @@ export function openReviewEditor(options: ReviewEditOptions): ReviewEditHandle {
       if (following) selected = following.id;
     }
     const refreshed = await load({ quiet: true });
-    if (opts.keepDraft) keepStoredDraft(item, change.value ?? "", refreshed);
+    const { current: stored } = response;
+    // 存上了、列表没刷新成：手里的还是旧译文，先换成存好的。
+    if (!refreshed && stored !== undefined) Object.assign(item.row, { current: stored, kept: response.kept ?? false });
+    // 重译结果待确定时手改的（或清空）存上了：草稿留着，记成已存过。草稿没了是途中撤销全部或译文在别处变了，不再留。
+    const draft = drafts.get(item.id);
+    if (opts.keepDraft && draft) drafts.set(item.id, { ...draft, saved: stored ?? draft.saved, stored: true });
     setSaving(false);
     if (!opts.quietRender) renderAll();
     options.onChange();
@@ -2076,10 +2074,11 @@ export function openReviewEditor(options: ReviewEditOptions): ReviewEditHandle {
               const client = await options.client();
               await client.undoAllReviewEdits(taskId);
               drafts.clear();
+              dirtyValue = null;
             } catch (error) {
               showToast({ message: errorText(error, t("撤销失败。")), error: true });
             }
-            await load({ quiet: true });
+            if (!(await load({ quiet: true }))) renderAll();
             options.onChange();
           },
         },
@@ -2113,10 +2112,12 @@ export function openReviewEditor(options: ReviewEditOptions): ReviewEditHandle {
     pickWorkbook(async (file) => {
       if (!(await flushDirty())) return;
       busy = true;
+      setSaving(true); // 导入可能改到这一条：刷新完再收字，免得盖掉
       renderHead();
       await importReviewWorkbookFile(options.client, taskId, file);
       busy = false;
       await load({ quiet: true });
+      setSaving(false);
       options.onChange();
     });
   }
