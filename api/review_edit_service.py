@@ -27,6 +27,7 @@ from core.review_edit.rewrite import (
     WrittenThenFailedError,
     drop_confirmed,
     rewrite,
+    show_shared_applied,
     written_then_failed,
 )
 from core.review_edit.surfaces import review_edit_supported
@@ -122,6 +123,7 @@ class ReviewEditService:
             if status is not None and _is_failed_or_cancelled(status) and not _has_valid_output(status, None):
                 raise TaskInputError(_failed_empty_reason(status))
             raise TaskInputError("这次任务没有留下译文记录（可能是旧版本翻译的，或复核数据已清空），请重新翻译后再复核。")
+        show_shared_applied(ledger)
         return ledger
 
     def _ensure_idle(self, task_id: str) -> None:
@@ -344,7 +346,9 @@ class ReviewEditService:
         )
         baseline = row.get("applied") if row.get("applied") is not None else row.get("translation")
         cleaned = None if value is None else (value if value in (KEEP_SOURCE, CONFIRMED) else str(value).strip())
-        if cleaned is None or cleaned == "" or cleaned == baseline:
+        # Word、Excel 同一句在几个文件里只有一个译文：别的文件里有没写回的修改时，改回现在的译文也算一次修改。
+        elsewhere = ledger.get("flow") == "task" and any(key in item for name, item in edits.items() if name != file_key)
+        if cleaned is None or cleaned == "" or (cleaned == baseline and not elsewhere):
             pending.pop(key, None)
         else:
             if row.get("writable") is False and cleaned != CONFIRMED:
@@ -367,7 +371,7 @@ class ReviewEditService:
                     raise TaskInputError(validation_error)
             pending[key] = cleaned
         edits[file_key] = pending
-        store.save_edits(task_id, edits)
+        store.save_edits(task_id, edits, latest=(file_key, key))
         out: dict[str, Any] = {"pending": sum(len(item) for item in edits.values())}
         if cleaned is not None and cleaned not in ("", KEEP_SOURCE, CONFIRMED) and previous_text and cleaned != previous_text:
             try:
@@ -567,7 +571,8 @@ class ReviewEditService:
             mine = pending.get(str(entry.get("key"))) or {}
             for row in entry.get("rows") or []:
                 key = str(row.get("key"))
-                if key in mine:
+                # 同一句后来又在别的文件里改过的，没有写进成品，不算这次的修改（也不进记忆库）。
+                if key in mine and mine[key] == applied.get(key, row.get("translation")):
                     changed.append({
                         "file": entry.get("name"),
                         "path": str(entry.get("path") or ""),
