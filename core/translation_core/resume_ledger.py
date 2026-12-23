@@ -80,6 +80,11 @@ class LedgerWriter:
         if self._failed:
             return
         line = json.dumps(record, ensure_ascii=False, separators=(",", ":"))
+        try:
+            line.encode("utf-8")
+        except UnicodeEncodeError:
+            # 模型回了半个字符（落单的代理项）：写成 \uXXXX 记下，读回来一样，由译文检查去拦。
+            line = json.dumps(record, separators=(",", ":"))
         with self._lock:
             try:
                 self.path.parent.mkdir(parents=True, exist_ok=True)

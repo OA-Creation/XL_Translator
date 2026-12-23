@@ -182,7 +182,10 @@ class DrawingCoreFlow:
         reused: dict[str, str] = {}
         for text in job.remaining:
             final = replay.final(fp, text)
-            if final is not None and final[2] == resume_ledger.term_signature(terms, text):
+            if final is None or final[2] != resume_ledger.term_signature(terms, text):
+                continue
+            # 旧版本记下的定稿可能是写不进图里的（{}、看不见的字符）：不复用，重新译。
+            if job.shell._check_translation(text, final[0], check_rules=False)[0]:
                 reused[text] = final[0]
         if reused:
             job.resumed.update(reused)

@@ -222,6 +222,49 @@ def test_empty_and_code_only_files_have_nothing_to_translate(tmp_path: Path) -> 
     assert scanned.unit_count == 0 and scanned.warnings == ["没有找到需要翻译的文字。"]
 
 
+@pytest.mark.parametrize(
+    "body",
+    [
+        "\n# 第一章\n\n正文内容。\n\n",
+        "# 第一章\n正文内容。\n",
+        "\n# 第一章\n\n注意: 戴好安全帽\n\n",
+        "正文第一段。\n\n注意: 戴好安全帽\n",
+        "\n- 项目一\n- 项目二\n\n",
+        "\n见 https://x.example/a 的说明。\n\n",
+    ],
+)
+def test_text_between_two_rules_at_the_top_is_translated(tmp_path: Path, body: str) -> None:
+    path = _text(tmp_path, "a.md", f"---\n{body}---\n\n第二章。\n")
+    units = _units(path)
+    assert not any(unit.kind == "front_matter" for unit in units)
+    sent = "".join(unit.text for unit in units if not unit.locked)
+    for words in ("第一章", "正文内容", "戴好安全帽", "项目二", "说明", "第二章"):
+        assert (words in sent) == (words in path.read_text(encoding="utf-8"))
+    out = _write(path, lambda unit: unit.text).decode()
+    assert out == path.read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "title: 安全手册\n",
+        "\ntitle: 安全手册\n\n# 搜索设置\n\ndescription: 说明\n",
+        "# 站点设置\ntitle: 安全手册\n",
+        "标题: 安全手册\n标签:\n- 甲\n- 乙\n\n作者: 某人\n",
+        "summary: |\n  第一段。\n\n  第二段。\ntags: [\n  甲\n]\n",
+        "title:安全手册\n",
+        "\"og:title\": 安全手册\r\ndate: 2026-01-01\r\n",
+        "title: 安全手册\n\n{{ 变量 }}\n",
+        "",
+    ],
+)
+def test_front_matter_stays_as_written(tmp_path: Path, body: str) -> None:
+    head = f"---\n{body}---\n"
+    path = _text(tmp_path, "a.md", head + "\n正文。\n")
+    assert [unit.text for unit in _units(path) if not unit.locked] == ["正文。"]
+    assert _write(path, lambda unit: "Text.").decode() == head + "\nText.\n"
+
+
 # ── what is written ─────────────────────────────────────────────────────────
 
 DOC = """# 标题

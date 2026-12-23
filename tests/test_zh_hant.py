@@ -5,6 +5,7 @@ from __future__ import annotations
 import unittest
 
 from core import zh_hant
+from core.batch_errors import PartialBatchError
 from core.formats.cad.cad_writeback import compatible_font
 from core.image_generation import build_pdf_image_translation_prompt
 from core.language_registry import (
@@ -19,6 +20,7 @@ from core.language_registry import (
 )
 from core.formats.pdf.pdf_vector.fonts import text_script
 from core.formats.pdf.pdf_word_route import east_asian_locale
+from core.language_preflight import TranslationLanguageResult
 from core.pptx_text import lang_tag
 from core.tm_terms import is_cjk_target
 from core.translation_filter import should_translate, validate_translation
@@ -106,6 +108,28 @@ class EngineTests(unittest.TestCase):
         self.assertEqual(Wrapper().translate_batch(["a"], "zh_hant", ""), {"a": "這個軟件很好"})
         # 简体目标原样。
         self.assertEqual(Sloppy().translate_batch(["a"], "zh", ""), {"a": "這個软件很好"})
+
+
+    def test_items_kept_from_a_partial_batch_are_fixed_too(self) -> None:
+        """一批漏了几条时，收下的那几条随 PartialBatchError 交上去，也要是繁体。"""
+        class Fake(TranslationEngine):
+            engine_name = "fake"
+
+            def translate_batch(self, texts, target_lang, system_prompt, source_lang="zh"):
+                raise PartialBatchError("缺", partial={"a": "国际体验"}, missing=["b"])
+
+            def translate_batch_with_sources(self, texts, target_lang, system_prompt, source_lang="auto"):
+                item = TranslationLanguageResult("a", "国际体验", source_lang="en", target_lang=target_lang)
+                raise PartialBatchError("缺", partial={"a": item}, missing=["b"])
+
+        for target, expected in (("zh-Hant", "國際體驗"), ("zh", "国际体验")):
+            for method in ("translate_batch", "translate_batch_with_sources"):
+                with self.subTest(target=target, method=method):
+                    with self.assertRaises(PartialBatchError) as caught:
+                        getattr(Fake(), method)(["a", "b"], target, "S")
+                    value = caught.exception.partial["a"]
+                    self.assertEqual(getattr(value, "translation", value), expected)
+                    self.assertEqual(caught.exception.missing, ["b"])
 
 
 class ModuleTreatsTraditionalAsChineseTests(unittest.TestCase):
