@@ -35,6 +35,7 @@ from api.schemas import (
 from api.routes._shared import (
     _no_active_tasks_during,
     _json_safe,
+    _refuse_when_another_engine_works,
 )
 
 
@@ -257,6 +258,7 @@ def register(app: FastAPI) -> None:
     @app.delete("/api/tasks/history")
     def clear_task_history() -> dict[str, Any]:
         with _no_active_tasks_during(app, category="task_history"):
+            _refuse_when_another_engine_works("task_history")
             removed = app.state.task_manager.clear_history()
         return {
             "category": "task_history",

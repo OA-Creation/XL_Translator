@@ -10,6 +10,9 @@ from typing import Any
 
 from fastapi import FastAPI, HTTPException, Response
 from fastapi.responses import JSONResponse
+from loguru import logger
+
+from core import process_cleanup
 
 
 def _raise_active_tasks_block(category: str) -> None:
@@ -31,6 +34,21 @@ def _no_active_tasks_during(app: FastAPI, *, category: str) -> Iterator[None]:
         if active_count:
             _raise_active_tasks_block(category)
         yield
+
+
+def _refuse_when_another_engine_works(category: str) -> None:
+    """上面那条只看得到自己的任务；命令行、MCP 自己启动的引擎用的是同一个数据目录。"""
+    try:
+        busy = process_cleanup.used_by_another_engine()
+    except OSError as exc:  # 看不出来就不挡：完整重置会再试一次，仍读不了就如实报没删掉
+        logger.warning(f"任务过程文件夹读不了，看不出别的引擎在不在翻译（{category}）：{exc!r}")
+        return
+    if busy:
+        action = "重置" if category == "reset_full" else "清理"
+        raise HTTPException(
+            409, f"命令行或 MCP 正在翻译，请等它结束后再{action}。",
+            headers={"X-Translator-Reason": f"active_tasks_block_{category}"},
+        )
 
 
 def _json_error(
