@@ -49,6 +49,7 @@ from loguru import logger
 
 from app_meta import APP_VERSION
 from core.app_paths import get_app_data_dir
+from core.busy_files import replace_file
 
 # ── Kill switch ───────────────────────────────────────────────────────────────
 
@@ -121,7 +122,6 @@ _HASH_CHUNK_BYTES = 1024 * 1024  # 1 MiB
 _COPY_CHUNK_BYTES = 1024 * 1024  # 1 MiB
 _HASHER_MAX_ENTRIES = 4096
 
-_REPLACE_RETRY_DELAYS = (0.05, 0.1, 0.2, 0.4, 0.8)
 _NAMESPACE_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{0,63}$")
 _EXT_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{0,31}$")
 _KEY_RE = re.compile(r"^[0-9a-f]{64}$")
@@ -153,10 +153,6 @@ def _is_windows() -> bool:
     return os.name == "nt"
 
 
-def _sleep(seconds: float) -> None:
-    time.sleep(seconds)
-
-
 def _chmod_quiet(path: Path, mode: int) -> None:
     if _is_windows():
         return
@@ -184,19 +180,6 @@ def _ensure_private_dir(root: Path, target: Path) -> None:
             _chmod_quiet(current, 0o700)
     if current.resolve() != resolved_root and resolved_root not in current.resolve().parents:
         raise OSError(f"Parse cache directory escapes root: {target}")
-
-
-def _replace_file_with_retry(source: Path, target: Path) -> None:
-    """Atomically replace ``target`` with ``source``; retries transient Windows locks."""
-    for delay in (*_REPLACE_RETRY_DELAYS, None):
-        try:
-            os.replace(source, target)
-            return
-        except PermissionError as exc:
-            if delay is None or not _is_windows():
-                raise
-            logger.debug(f"[解析缓存] {target.name} 正被占用，稍后重试换名：{exc!r}")
-            _sleep(delay)
 
 
 def _total_physical_memory_bytes() -> int | None:
@@ -1134,7 +1117,7 @@ class DiskParseStore:
             os.close(fd)
             fd = None
             _chmod_quiet(tmp_path, 0o600)
-            _replace_file_with_retry(tmp_path, target)
+            replace_file(tmp_path, target)
             return target, written
         except OSError as exc:
             logger.debug(f"[解析缓存] 原子写入 blob 失败，已降级：{exc!r}")

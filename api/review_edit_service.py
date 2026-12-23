@@ -20,7 +20,7 @@ from api.task_contracts import TaskConflictError, TaskInputError
 from core.review_edit import history as review_history
 from core.review_edit import memory as review_memory
 from core.review_edit import store, term_diff
-from core.review_edit.cleanup import DATA_LOCK
+from core.review_edit.cleanup import DATA_LOCK, is_clearing
 from core.review_edit.rewrite import (
     RewriteError,
     RewriteOutcome,
@@ -117,11 +117,11 @@ class ReviewEditService:
         return status.get("surface") == "cad"
 
     def _ledger(self, task_id: str, status: Mapping[str, Any] | None = None) -> dict[str, Any]:
-        ledger = store.load_ledger(task_id)
+        ledger = None if is_clearing(task_id) else store.load_ledger(task_id)
         if ledger is None:
             if status is not None and _is_failed_or_cancelled(status) and not _has_valid_output(status, None):
                 raise TaskInputError(_failed_empty_reason(status))
-            raise TaskInputError("这次任务没有留下译文记录（可能是旧版本翻译的），请重新翻译后再复核。")
+            raise TaskInputError("这次任务没有留下译文记录（可能是旧版本翻译的，或复核数据已清空），请重新翻译后再复核。")
         return ledger
 
     def _ensure_idle(self, task_id: str) -> None:

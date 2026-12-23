@@ -9,6 +9,7 @@ from fastapi import FastAPI, HTTPException
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 
 from core import diagnostics, maintenance, startup_timing
+from core.review_edit import cleanup as review_cleanup
 from settings import (
     AppSettings,
     load_settings,
@@ -134,9 +135,9 @@ def register(app: FastAPI) -> None:
     @app.post("/api/maintenance/clear")
     def maintenance_clear(payload: MaintenanceClearRequest) -> dict[str, Any]:
         category = payload.category
-        if category in {"keys", "settings", "tm"} and not payload.confirmation:
+        if category in {"keys", "settings", "tm", "review_data"} and not payload.confirmation:
             raise HTTPException(422, "此操作需要明确确认。")
-        if category in {"task_history", "logs", "diagnostics", "keys", "tm", "parse_cache"}:
+        if category in {"task_history", "review_data", "logs", "diagnostics", "keys", "tm", "parse_cache"}:
             with _no_active_tasks_during(app, category=category):
                 return _clear_category(category, payload)
         return _clear_category(category, payload)
@@ -148,6 +149,18 @@ def register(app: FastAPI) -> None:
                 "removed_count": app.state.task_manager.clear_history(),
                 "outputs_affected": False,
                 "restart_required": False,
+            }
+        if category == "review_data":
+            before = review_cleanup.usage()
+            done = app.state.task_manager.clear_review_data()
+            after = review_cleanup.usage()
+            return {
+                "category": "review_data",
+                "removed_count": max(0, before.tasks - after.tasks),
+                "outputs_affected": False,
+                "restart_required": False,
+                "review_data_pending": not done,
+                "kept_versions": after.kept_versions,
             }
         if category == "logs":
             return maintenance.clear_logs().as_dict()
