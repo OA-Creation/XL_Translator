@@ -117,7 +117,10 @@ def carry(target: Path, parts: Sequence[tuple[Path, Sequence[Placement]]]) -> bo
         logger.opt(exception=exc).warning(f"[PDF] 书签和链接没能带过来：{target.name}")
         return False
     finally:
-        staged.unlink(missing_ok=True)
+        try:
+            staged.unlink(missing_ok=True)
+        except OSError as exc:   # Windows 上可能正被杀毒软件占着：不能让译文因此交不出来
+            logger.debug(f"[PDF] 补书签用的临时文件没能删掉：{exc!r}")
 
 
 # ── 读 ─────────────────────────────────────────────
@@ -214,9 +217,9 @@ def _position(dest: Any) -> tuple[float | None, float | None, float]:
     count, params = ctypes.c_ulong(), (ctypes.c_float * 4)()
     view = raw.FPDFDest_GetView(dest, count, params)
     if view in (raw.PDFDEST_VIEW_FITH, raw.PDFDEST_VIEW_FITBH) and count.value:
-        return None, params[0], 0.0
+        return None, params[0] or None, 0.0   # 写成 null（不指定）的，读出来是 0
     if view in (raw.PDFDEST_VIEW_FITV, raw.PDFDEST_VIEW_FITBV) and count.value:
-        return params[0], None, 0.0
+        return params[0] or None, None, 0.0
     if view == raw.PDFDEST_VIEW_FITR and count.value == 4:
         return params[0], params[3], 0.0
     return None, None, 0.0
@@ -272,7 +275,7 @@ def _write_links(doc: Any, navigation: _Navigation, placements: Sequence[Placeme
         for xref in map(int, re.findall(r"(\d+) 0 R", old)):
             # 逐页导入时跟过来的同一条链接：换成新写的，免得留着跳不动的那条
             if doc.xref_get_key(xref, "Subtype")[1] == "/Link" and any(
-                    _same(_numbers(doc.xref_get_key(xref, "Rect")[1]), rect) for rect, _key, _value in new):
+                    _same(_rect(doc, xref), rect) for rect, _key, _value in new):
                 old = re.sub(rf"(?<!\d){xref} 0 R", "", old)
         refs = []
         for rect, key, value in new:
@@ -283,8 +286,12 @@ def _write_links(doc: Any, navigation: _Navigation, placements: Sequence[Placeme
         doc.xref_set_key(page_xref, "Annots", f"[{old} {' '.join(refs)}]")
 
 
-def _numbers(text: str) -> list[float]:
-    return [float(part) for part in text.strip("[] ").split()]
+def _rect(doc: Any, xref: int) -> list[float]:
+    """批注的位置；没写或读不出的，数目不是 4，和谁都不一样。"""
+    kind, value = doc.xref_get_key(xref, "Rect")
+    if kind == "xref":
+        value = doc.xref_object(int(value.split()[0]), compressed=True)
+    return [float(part) for part in re.findall(r"[-+]?(?:\d+\.?\d*|\.\d+)", value)]
 
 
 def _same(one: Sequence[float], other: Sequence[float]) -> bool:

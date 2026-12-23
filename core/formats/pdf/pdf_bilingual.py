@@ -295,8 +295,8 @@ def build_side_by_side_pdf(
         merge_identical_objects(temp_pdf)
     except Exception as exc:  # noqa: BLE001 - 合并只为省体积，失败不影响结果。
         logger.debug(f"[PDF 双语] 合并相同对象失败，保留未合并版：{exc!r}")
-    # 书签照译文 PDF 的；旧任务的译文里没有，照原文的
-    gaps.navigation_lost = not carry(temp_pdf, [(translated_pdf, rights), (source_pdf, lefts)])
+    # 书签照原文的：旧任务的译文 PDF 里可能只有复核说明页的书签
+    gaps.navigation_lost = not carry(temp_pdf, [(source_pdf, lefts), (translated_pdf, rights)])
     try:
         replace(temp_pdf, output_pdf)
     except BaseException:

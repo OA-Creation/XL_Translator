@@ -7,6 +7,7 @@ from unittest.mock import patch
 import pytest
 
 from core.formats.pdf import pdf_navigation
+from core.formats.pdf.pdf_bilingual import build_side_by_side_pdf
 from core.formats.pdf.pdf_navigation import Placement, carry, segment_placements
 
 fitz = pytest.importorskip("fitz")
@@ -113,7 +114,49 @@ def test_nothing_to_carry_or_a_failure_leaves_the_file_alone(tmp_path):
     with patch.object(pdf_navigation, "_write_bookmarks", side_effect=RuntimeError("broken")):
         assert not carry(target, [(source, WHOLE)])
     assert target.read_bytes() == before
+    with (patch.object(pdf_navigation.os, "replace", side_effect=PermissionError("in use")),
+          patch.object(Path, "unlink", side_effect=PermissionError("in use"))):
+        assert not carry(target, [(source, WHOLE)])   # Windows 上临时文件被占着：不抛出去
+    assert target.read_bytes() == before
+    (tmp_path / "t.pdf.links").unlink()
     assert sorted(path.name for path in tmp_path.iterdir()) == ["s.pdf", "t.pdf"]
+
+
+@pytest.mark.parametrize("rect", ["null", "indirect"])
+def test_one_odd_link_does_not_cost_the_rest(tmp_path, rect):
+    source = _write(tmp_path / "s.pdf")
+    target = _strip(source, tmp_path / "t.pdf", links=False)
+    with fitz.open(target) as doc:
+        link = doc[0].get_links()[0]["xref"]
+        if rect == "indirect":
+            other = doc.get_new_xref()
+            doc.update_object(other, doc.xref_get_key(link, "Rect")[1])
+            rect = f"{other} 0 R"
+        doc.xref_set_key(link, "Rect", rect)
+        doc.saveIncr()
+    assert carry(target, [(source, WHOLE)])
+    bookmarks, links = _seen(target)
+    assert bookmarks == _seen(source)[0]
+    assert all(link in links[0] for link in _seen(source)[1][0])
+
+
+@pytest.mark.parametrize("view", ["/FitH null", "/FitV null", "/Fit"])
+def test_a_place_that_is_not_given_shows_the_whole_page(tmp_path, view):
+    source = _write(tmp_path / "s.pdf")
+    with fitz.open(source) as doc:
+        doc.xref_set_key(doc.get_outline_xrefs()[1], "Dest", f"[{doc.page_xref(1)} 0 R{view}]")
+        doc.saveIncr()
+    assert _seen(source)[0][1][3] == ("", 1, None)
+
+
+def test_side_by_side_keeps_the_source_bookmarks_when_the_translation_has_only_its_own(tmp_path):
+    source = _write(tmp_path / "s.pdf")
+    translated, out = _strip(source, tmp_path / "t.pdf", links=True), tmp_path / "out.pdf"
+    with fitz.open(translated) as doc:
+        doc.set_toc([[1, "图像复核", 1]])
+        doc.saveIncr()
+    build_side_by_side_pdf(source, translated, [(index, index) for index in range(3)], out)
+    assert [item[1] for item in _seen(out)[0]] == [item[1] for item in _seen(source)[0]]
 
 
 def test_links_that_leave_the_file_are_not_carried(tmp_path):
