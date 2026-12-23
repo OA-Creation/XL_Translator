@@ -1195,6 +1195,10 @@
     "en": "[WARN] Source plus translation in {0}!{1} exceeds Excel's {2}-character cell limit; {3} {3|character was|characters were} cut (otherwise Excel would consider the whole file damaged)",
     "fr": "[WARN] Le texte source et la traduction de {0}!{1} dépassent la limite de {2} caractères par cellule d'Excel ; {3} {3|caractère a été coupé|caractères ont été coupés} (sinon Excel considérerait tout le fichier comme endommagé)"
   },
+  "[WARN] {0}!{1}{2} 是表格的列标题，加上译文超过 Excel 列标题上限 {3} 字，该单元格保持原文": {
+    "en": "[WARN] {0}!{1}{2} is a table column header. With the translation it exceeds Excel's {3}-character header limit, so this cell keeps the source text",
+    "fr": "[WARN] {0}!{1}{2} est un en-tête de colonne de tableau. Avec la traduction, il dépasse la limite de {3} caractères d'Excel ; cette cellule garde le texte source"
+  },
   "[WARN] {0}!{1}{2} 缩至最小字号 {3}pt 仍可能无法完全显示": {
     "en": "[WARN] {0}!{1}{2} may still not fit even at the minimum font size of {3}pt",
     "fr": "[WARN] {0}!{1}{2} risque de ne pas s'afficher entièrement, même à la taille de police minimale de {3}pt"
