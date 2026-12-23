@@ -1374,7 +1374,10 @@ def _looks_like_metadata(entity_type: str, text: str, codes: Sequence[int]) -> b
     if entity_type == "MINSERT":
         return True
     stripped = text.lstrip()
-    return stripped.startswith("((") or stripped.startswith("(setq")
+    if stripped.startswith("(setq"):
+        return True
+    # 「((3)+(4))合计」这样带汉字的是图上的字，不是程序代码。
+    return stripped.startswith("((") and not _NON_LATIN_SCRIPT_RE.search(stripped)
 
 
 # 用户写锁定名单时常用的分隔符。图块名、图层名本身不能含这些字符（AutoCAD 的命名规则
@@ -1403,6 +1406,9 @@ class CadLockReport:
     # 每个锁定名命中了几个图块 / 几段文字（图层）。
     block_matches: dict[str, int] = field(default_factory=dict)
     layer_matches: dict[str, int] = field(default_factory=dict)
+    # 图上有、但不当成文字单位的（``((``、``(setq`` 开头的程序代码，只有格式代码的）：各段的纯文字。
+    # 写完核对条数时用：译文碰巧长成这样时，读回来也归在这里，不算少了一段。
+    hidden_texts: list[str] = field(default_factory=list)
 
 
 def _table_block_name(records: Sequence[DxfRecord], start: int, end: int) -> str:
@@ -1647,8 +1653,8 @@ def extract_cad_raw_entities(records: Sequence[DxfRecord]) -> CadParseFacts:
             plain = _plain_text(assembled)
             metadata = _looks_like_metadata(entity_type, plain, [records[index].code for index in fields])
             visible = bool(plain) and not metadata
-            if visible:
-                if is_dimension:
+            if visible or assembled.strip():
+                if is_dimension and visible:
                     dimension_template = plain
                 entity_units.append(
                     CadTextUnit(
@@ -1657,9 +1663,11 @@ def extract_cad_raw_entities(records: Sequence[DxfRecord]) -> CadParseFacts:
                         record_indices=tuple(fields),
                         original=assembled,
                         plain_text=plain,
-                        visible=True,
-                        metadata=False,
-                        runs=_mtext_runs(assembled) if entity_type in {"MTEXT", "MLEADER", "MULTILEADER"} else (CadTextRun(0, len(assembled), plain),),
+                        visible=visible,
+                        metadata=not visible,
+                        runs=() if not visible else _mtext_runs(assembled)
+                        if entity_type in {"MTEXT", "MLEADER", "MULTILEADER"}
+                        else (CadTextRun(0, len(assembled), plain),),
                         derived_from=str(dimension_of) if dimension_of else "",
                     )
                 )
@@ -1763,6 +1771,7 @@ def filter_cad_text_units(
     # 产生了文字单位的尺寸标注（起点）：*D 图块里的字只跟着它们改。
     kept_dimensions: set[int] = set()
     dimension_templates: dict[int, str] = {}
+    hidden_dimensions: set[int] = set()
     need_shift = record_delta != 0 or entity_delta != 0
     for ent in facts.raw_entities:
         if ent.requires_block_text and not include_block_text:
@@ -1778,6 +1787,8 @@ def filter_cad_text_units(
         if ent.is_dimension and ent.dimension_template:
             kept_dimensions.add(ent.start)
             dimension_templates[ent.start] = ent.dimension_template
+        elif ent.is_dimension and ent.units:
+            hidden_dimensions.add(ent.start)
         if not need_shift:
             units.extend(ent.units)
         else:
@@ -1791,6 +1802,17 @@ def filter_cad_text_units(
                         record_indices=shifted_indices,
                     )
                 )
+    # 不当成文字单位的（见 CadLockReport.hidden_texts）：只记下来，不交出去。标注的替代文字是这样的，
+    # 它 *D 图块里的那份也跟着算。
+    hidden = [
+        unit for unit in units
+        if unit.metadata or (unit.derived_from and int(unit.derived_from) in hidden_dimensions)
+    ]
+    if hidden:
+        hidden_ids = {id(unit) for unit in hidden}
+        units = [unit for unit in units if id(unit) not in hidden_ids]
+        if lock_report is not None:
+            lock_report.hidden_texts.extend(unit.plain_text for unit in hidden)
     if facts.has_dimension_ranges:
         # *D 图块排在标注实体前面（BLOCKS 段在 ENTITIES 段前）：最后再按标注留没留下来筛，并换成替代文字。
         units = [
@@ -1955,15 +1977,18 @@ def _mleader_attribute_units(records: Sequence[DxfRecord], start: int, end: int,
         index = start + offset
         value = records[index].value
         plain = _plain_text(value)
-        if not plain or _looks_like_metadata(_MLEADER_ATTR, plain, [302]):
+        if not value.strip():
             continue
+        visible = bool(plain) and not _looks_like_metadata(_MLEADER_ATTR, plain, [302])
         units.append(CadTextUnit(
             unit_id=f"{entity_no}:{_MLEADER_ATTR}:{index}",
             entity_type=_MLEADER_ATTR,
             record_indices=(index,),
             original=value,
             plain_text=plain,
-            runs=(CadTextRun(0, len(value), plain),),
+            visible=visible,
+            metadata=not visible,
+            runs=(CadTextRun(0, len(value), plain),) if visible else (),
         ))
     return units
 
@@ -2041,7 +2066,8 @@ def cad_rule_problem(source: str, target: str) -> str:
 def _valid_translation(source: str, target: str, *, check_rules: bool = True) -> tuple[bool, str]:
     """``check_rules=False``：规则没过、模型复查已判意思一致的译文，只查硬伤（空、乱码）。"""
     value = str(target or "").strip()
-    if not value:
+    if not value or not _plain_text(value):
+        # 只有格式代码（{}、\\P）的写进图里什么也看不见，原文就丢了：当成没译出来。
         return False, "译文为空"
     if has_garbled_chars(value, source):
         return False, "译文中有乱码"
@@ -2649,11 +2675,19 @@ def _float_value(value: str | None) -> float:
         return 0.0
 
 
-def _read_output_units(path: Path, options: CadPipelineOptions) -> tuple[list[DxfRecord], list[CadTextUnit]]:
+def _newly_hidden(source: Sequence[str], output: Sequence[str]) -> int:
+    """译图里比原图多出来几段「不当成文字单位」的（译文以 ``((`` 开头等）：字在图上，没有少。"""
+    return sum((Counter(output) - Counter(source)).values())
+
+
+def _read_output_units(
+    path: Path, options: CadPipelineOptions, report: CadLockReport,
+) -> tuple[list[DxfRecord], list[CadTextUnit]]:
     """读回写好的图纸，按和写之前同一个取法取出各段文字。"""
     records = _read_dxf_records(path, read_only=True)
     units = extract_cad_text_units(
         records,
+        lock_report=report,
         include_block_text=options.include_block_text,
         locked_blocks=options.locked_blocks,
         locked_layers=options.locked_layers,
@@ -3092,7 +3126,7 @@ class CadTranslationPipeline:
 
     def _check_translation(self, source: str, value: str, *, check_rules: bool = True) -> tuple[bool, str]:
         if self.trust_translations:
-            return (True, "") if value else (False, "译文为空")
+            return (True, "") if _plain_text(value) else (False, "译文为空")
         return _valid_translation(source, value, check_rules=check_rules)
 
     def _term_log(self, level: str, message: str) -> None:
@@ -3897,7 +3931,8 @@ class CadTranslationPipeline:
                 codepage = _header_value(records, "$DWGCODEPAGE")
                 has_columns = bool(column_mtext_count(records))
                 records.clear()
-                output_records, output_units = _read_output_units(verification_dxf, options)
+                output_report = CadLockReport()
+                output_records, output_units = _read_output_units(verification_dxf, options, output_report)
                 content_lost = lost_texts(written_texts, [unit.plain_text for unit in output_units])
                 if content_lost and is_dwg and output_version is not None:
                     # 转换工具从 DXF 往 2018 以前的格式（2007、2010、2013 都试过）存分栏的多行文字时，
@@ -3917,7 +3952,8 @@ class CadTranslationPipeline:
                     self._save_dwg(translated_dxf, staged_output, None)
                     verification_dxf = temp_root / f"{source.stem}_verify_2018.dxf"
                     self._read_back_dwg(staged_output, verification_dxf)
-                    output_records, output_units = _read_output_units(verification_dxf, options)
+                    output_report = CadLockReport()
+                    output_records, output_units = _read_output_units(verification_dxf, options, output_report)
                     content_lost = lost_texts(written_texts, [unit.plain_text for unit in output_units])
                 stats.content_lost = len(content_lost)
                 if content_lost:
@@ -3930,11 +3966,12 @@ class CadTranslationPipeline:
                     len(units) - v3_replaced_source_units + stats.bilingual_added
                     + stats.layout_wrapped + stats.column_pieces_added - stats.merged_removed
                 )
+                hidden = _newly_hidden(lock_report.hidden_texts, output_report.hidden_texts)
                 if layered:
                     # 分图层：三版里不一样的文字各一份，加的条数随排版走；核对「一处也没少」即可。
-                    if options.check_entity_counts and len(output_units) < len(units) - v3_replaced_source_units:
+                    if options.check_entity_counts and len(output_units) + hidden < len(units) - v3_replaced_source_units:
                         raise CadPipelineError("写入译文后，图纸中的文字数量比原图少，为安全起见，未生成译文图纸。")
-                elif options.check_entity_counts and len(output_units) != expected_units:
+                elif options.check_entity_counts and expected_units not in {len(output_units), len(output_units) + hidden}:
                     raise CadPipelineError("写入译文后，图纸中的文字数量与原图不一致，为安全起见，未生成译文图纸。")
             else:
                 output_records, output_units = records, extract_cad_text_units(
