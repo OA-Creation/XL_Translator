@@ -1,7 +1,8 @@
-"""智能标记（w:smartTag）、自定义 XML（w:customXml）、书写方向（w:dir）里的字照常翻译（core/markup_wrappers.py）。
+"""智能标记（w:smartTag）、自定义 XML（w:customXml）、书写方向（w:dir / w:bdo）里的字照常翻译
+（core/markup_wrappers.py）。
 
-主要的判断办法：同一份文档，一份套上这些外壳、一份不套，抽出来的原文和写出来的成品必须
-逐字节一样。
+主要的判断办法：同一份文档，一份套上智能标记和自定义 XML、一份不套，抽出来的原文和写出来的成品
+必须逐字节一样；书写方向的外壳则和直接写了方向控制字符的文档一样。
 """
 
 from __future__ import annotations
@@ -58,8 +59,6 @@ def _wrap(element, tag: str) -> None:
         shell = parse_xml(
             f'<w:{tag} {nsdecls("w")} w:uri="urn:schemas-microsoft-com:office:smarttags" w:element="{depth}">'
             f'<w:{tag}Pr><w:attr w:name="Year" w:val="2008"/></w:{tag}Pr></w:{tag}>'
-            if tag != "dir"
-            else f'<w:dir {nsdecls("w")} w:val="ltr"/>'
         )
         element.addprevious(shell)
         shell.append(element)
@@ -75,7 +74,6 @@ def _wrapped_copy(source: Path, target: Path) -> None:
                 root = parse_xml(blob)
                 for run in list(root.iter(qn("w:r"))):
                     _wrap(run, "smartTag")
-                    _wrap(run, "dir")
                 if name == "word/document.xml":
                     for block in list(root[0])[:-1]:
                         _wrap(block, "customXml")
@@ -153,6 +151,38 @@ class WrapperTagTests(unittest.TestCase):
                 )
             )
         self.assertEqual(_parts(outputs[1]), _parts(outputs[0]))
+
+    def test_direction_wrappers_become_the_equivalent_control_characters(self) -> None:
+        """书写方向决定显示顺序：拆外壳时换成标准规定的等效字符，原文、双语、仅译文都不丢字也不乱序。"""
+
+        def run(text: str) -> str:
+            return f'<w:r><w:t xml:space="preserve">{text}</w:t></w:r>'
+
+        nested = f'<w:bdo w:val="rtl">{run("12")}{run("34")}</w:bdo>'
+        shells = f'<w:dir w:val="rtl">{nested}{run("号门")}</w:dir>'
+        chars = run("\u202b\u202e12") + run("34\u202c") + run("号门\u202c")
+        for name, inner in (("wrapped", shells), ("plain", chars)):
+            doc = Document()
+            doc.element.body.insert(0, parse_xml(f'<w:p {nsdecls("w")}>{run("安装在")}{inner}{run("旁边。")}</w:p>'))
+            doc.save(str(self.root / name / "d.docx"))
+        source = "安装在\u202b\u202e1234\u202c号门\u202c旁边。"
+        for only in (False, True):
+            outputs = []
+            for name in ("wrapped", "plain"):
+                path = self.root / name / "d.docx"
+                self.assertEqual([item.source for item in extract_word_segments(path, target_lang="en")], [source])
+                outputs.append(
+                    write_bilingual_docx(
+                        source_path=path,
+                        output_dir=self.root / name / f"out{only}",
+                        translations={source: "Next to the gate."},
+                        target_lang="en",
+                        output_translation_only=only,
+                    )
+                )
+            self.assertEqual(_parts(outputs[0]), _parts(outputs[1]))
+            texts = [paragraph.text for paragraph in Document(str(outputs[0])).paragraphs]
+            self.assertEqual([text for text in texts if text], ["Next to the gate."] if only else [source, "Next to the gate."])
 
     def test_document_without_wrappers_is_not_touched(self) -> None:
         doc = Document(str(self.plain))
