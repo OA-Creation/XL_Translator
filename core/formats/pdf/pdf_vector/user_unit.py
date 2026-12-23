@@ -16,22 +16,30 @@ from .common import fitz
 
 #: 几米大的页按 200 dpi 有几亿像素，MuPDF 不肯画。A0 按 200 dpi 约 6200 万。
 _MAX_PIXELS = 100e6
+#: PDF 规范（ISO 32000-1 附录 C）给 /UserUnit 的上限是 75000；比 0.0001 还小的页连一个点都不到。范围外的当没设。
+_MIN_UNIT, _MAX_UNIT = 0.0001, 75000.0
 
 
 def take_user_unit(page_pdf: Path) -> float:
     """拿掉单页 PDF ``page_pdf`` 的 /UserUnit，返回它的值；没有、是 1 或写得不对时文件不动，返回 1。"""
     with fitz.open(page_pdf) as doc:
-        kind, value = doc.xref_get_key(doc.page_xref(0), "UserUnit")
-        if kind == "xref":
-            value = doc.xref_object(int(value.split()[0]), compressed=True)
-    try:
-        unit = float(value)
-    except ValueError:
-        return 1.0  # 没有，或不是数字：PyMuPDF 都按 1 读
-    if unit == 1.0 or not math.isfinite(unit) or unit <= 0:
+        unit = _read_user_unit(doc)
+    if unit == 1.0 or not _MIN_UNIT <= unit <= _MAX_UNIT:
         return 1.0
     _set_user_unit(page_pdf, "null")
     return unit
+
+
+def _read_user_unit(doc) -> float:
+    """第一页的 /UserUnit；没有，或不是数字（字符串 ``(2)`` 也不算）时是 1，和 PyMuPDF 一样。"""
+    kind, value = doc.xref_get_key(doc.page_xref(0), "UserUnit")
+    try:
+        if kind == "xref":
+            # 字符串在这里带着括号，float 不认
+            return float(doc.xref_object(int(value.split()[0]), compressed=True))
+        return float(value) if kind in ("int", "float") else 1.0
+    except (RuntimeError, ValueError):  # RuntimeError：引用的对象不存在
+        return 1.0
 
 
 def put_user_unit(page_pdf: Path, unit: float) -> None:
