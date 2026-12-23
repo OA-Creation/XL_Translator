@@ -2,13 +2,16 @@
 from __future__ import annotations
 
 import hashlib
+import importlib.metadata
 import io
 import json
 import math
+import struct
 import subprocess
 import sys
 import threading
 import zipfile
+import zlib
 from pathlib import Path
 
 import httpx
@@ -210,6 +213,55 @@ def test_install_keeps_nothing_when_the_component_cannot_run(hermetic, monkeypat
     assert leftovers == []
 
 
+@pytest.mark.parametrize("failure", ["offline", "bad hash", "cancelled", "cannot run"])
+def test_a_failed_upgrade_keeps_the_installed_version_working(hermetic, monkeypatch, failure):
+    """已装旧版的人点「更新」：断网、校验值不对、取消、试运行不过，旧版都照常能用，仍提示可更新。"""
+    wheels = _fake_manifest(monkeypatch)
+    monkeypatch.setattr(pdf_component, "probe_in_subprocess", lambda site_dir, convert=False: (True, "9.9.9", ""))
+    monkeypatch.setattr(installer, "MANIFEST_VERSION", "old")
+    old_site = Path(installer.install()["site_dir"])
+    monkeypatch.setattr(installer, "MANIFEST_VERSION", "new")
+    assert installer.installed_info()["outdated"] is True
+
+    cancel = threading.Event()
+    if failure == "offline":
+        def offline(request):
+            raise httpx.ConnectError("offline", request=request)
+
+        monkeypatch.setattr(installer, "_http_client", lambda: httpx.Client(transport=httpx.MockTransport(offline)))
+    elif failure == "bad hash":
+        wrong = {f"https://{host}.test/{name}": b"x" * len(data)
+                 for name, data in wheels.items() for host in ("primary", "mirror")}
+        monkeypatch.setattr(installer, "_http_client", lambda: _client(wrong))
+    elif failure == "cancelled":
+        cancel.set()
+    else:
+        monkeypatch.setattr(pdf_component, "probe_in_subprocess", lambda site_dir, convert=False: (False, "", "boom"))
+    with pytest.raises(installer.ComponentInstallError):
+        installer.install(cancel=cancel)
+
+    info = installer.installed_info()
+    assert info["installed"] is True and info["outdated"] is True
+    assert Path(info["site_dir"]) == old_site and (old_site / "pymupdf" / "__init__.py").is_file()
+
+
+def test_an_upgrade_killed_halfway_is_ignored_and_cleaned_next_time(hermetic, monkeypatch):
+    _fake_manifest(monkeypatch)
+    monkeypatch.setattr(pdf_component, "probe_in_subprocess", lambda site_dir, convert=False: (True, "9.9.9", ""))
+    monkeypatch.setattr(installer, "MANIFEST_VERSION", "old")
+    old_site = Path(installer.install()["site_dir"])
+    monkeypatch.setattr(installer, "MANIFEST_VERSION", "new")
+    # 解压到一半软件被关掉：新目录留在那里，installed.json 还指着旧版。
+    half = installer.component_root() / "new-killed" / "site-packages" / "pymupdf"
+    half.mkdir(parents=True)
+    (half / "__init__.py").write_bytes(b"half")
+    assert installer.installed_site_dir() == old_site
+
+    info = installer.install()
+    assert info["outdated"] is False
+    assert not old_site.exists() and not half.exists()
+
+
 def test_install_copies_the_vc_runtime_next_to_pymupdf(hermetic, monkeypatch):
     # Windows：PyMuPDF 要的 msvcp140.dll 从 NumPy 的 wheel 里核对后拷到 pymupdf 目录。
     runtime = b"fake msvcp140"
@@ -240,6 +292,20 @@ def test_windows_runtime_copy_comes_from_the_pinned_numpy_wheel():
     [(source, target, size, sha256)] = installer.RUNTIME_COPIES["windows-x64"]
     assert source.startswith("numpy.libs/msvcp140-") and target == "pymupdf/msvcp140.dll"
     assert size > 0 and len(sha256) == 64
+
+
+def test_pinned_fonttools_refuses_a_font_that_unpacks_into_gigabytes():
+    """PDF 里嵌的字体可以是 WOFF 压缩包：几十 KB 能解出几百 MB。fontTools 4.69 起先看声明的大小再解。"""
+    from fontTools.ttLib import TTFont, TTLibError
+
+    [name] = [item.name for item in installer.MANIFEST["windows-x64"] if item.name.startswith("fonttools-")]
+    assert name == f"fonttools-{importlib.metadata.version('fonttools')}-py3-none-any.whl"
+    packed = zlib.compress(bytes(4 * 1024 * 1024), 9)
+    header = struct.pack(">4s4sLHHLHHLLLLL", b"wOFF", b"\0\1\0\0", 64 + len(packed), 1, 0, 4 * 1024 * 1024 + 28,
+                         1, 0, 0, 0, 0, 0, 0)
+    entry = struct.pack(">4sLLLL", b"name", 64, len(packed), 4 * 1024 * 1024, 0)
+    with pytest.raises(TTLibError, match="maximum compression ratio"):
+        TTFont(io.BytesIO(header + entry + packed))
 
 
 def test_install_reports_unsupported_platforms(hermetic, monkeypatch):

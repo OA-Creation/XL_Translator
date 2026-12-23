@@ -171,6 +171,27 @@ class TaskHistoryArchive:
             logger.warning(f"较早的任务记录文件读不全，清空前只认得出一部分：{exc}")
             return readable_ids_in(self._path), False
 
+    def page(self, *, before: int | None, limit: int) -> tuple[list[dict[str, Any]], int | None]:
+        """Records without their logs, last archived first, and where the next page starts (``None``: no more)."""
+        rows = self._run(
+            lambda connection: connection.execute(
+                # 和 get() 一样按字节取：坏了的那条跳过，其余照列，下一页的位置照常往前走。
+                "SELECT rowid, CAST(summary AS BLOB) FROM records WHERE rowid < ? ORDER BY rowid DESC LIMIT ?",
+                (_MAX_ROWID if before is None else before, limit),
+            ).fetchall()
+        ) or []
+        records = []
+        for rowid, summary in rows:
+            try:
+                record = json.loads(summary)
+                if not isinstance(record, dict) or not record.get("task_id"):
+                    raise ValueError("not a record")
+            except (ValueError, TypeError) as exc:
+                logger.warning(f"第 {rowid} 条旧任务记录已损坏，列表里跳过：{exc!r}")
+                continue
+            records.append(record)
+        return records, rows[-1][0] if len(rows) == limit else None
+
     def remove(self, task_id: str) -> bool:
         removed = self._run(
             lambda connection: connection.execute("DELETE FROM records WHERE task_id = ?", (task_id,)).rowcount

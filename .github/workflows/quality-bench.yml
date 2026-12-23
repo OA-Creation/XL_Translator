@@ -76,11 +76,12 @@ jobs:
         run: python -m pip install --constraint constraints-release-py311.txt --requirement requirements.txt
       # PDF 原位替换的样本（docs 带 pdf）：要「PDF 处理组件」里的 PyMuPDF（不随安装包，见 requirements-test.txt）
       # 和一款中文字体（译成中文时写回用）。
+      # 用 Noto，不用文泉驿：文泉驿缺 ◦、∆，带这些字的整行会留原文。
       - name: Install the PDF component
         if: contains(format(' {0} ', inputs.docs), ' pdf ') || contains(inputs.docs, '-pdf') || inputs.command == 'pdf-routes'
         run: |
           python -m pip install --constraint constraints-release-py311.txt "PyMuPDF>=1.24,<2"
-          sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends fonts-wqy-zenhei
+          sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends fonts-noto-cjk
       # pdf-routes：PDF 转 Word 再转回 PDF 要 LibreOffice（Mac/Windows 上用 Word，这里没有）；
       # 尺子的 Word 样本也用它转成 PDF。段落重排组件由脚本自己一键安装。
       - name: Install LibreOffice

@@ -37,16 +37,16 @@ from core.component_download import (
     replace_file,
 )
 
-MANIFEST_VERSION = "1"
+MANIFEST_VERSION = "2"
 
 _PDF2DOCX = pypi_file(
     "pdf2docx-0.5.13-py3-none-any.whl",
     "71/4d/4041fddff079a2cd0c87612afe74a16d2cf032b2aa73ecddbc6bca2a04fe/pdf2docx-0.5.13-py3-none-any.whl",
     123863, "a293e9e78d89b12a4a43fcefba1346de220681c3daf20b8a7d3e1fce77f0fe97")
 _FONTTOOLS = pypi_file(
-    "fonttools-4.66.1-py3-none-any.whl",
-    "f6/10/d45b74135d5d642cb3a4fb0a957c1613ef93de4c8548671dfc3a5bf38299/fonttools-4.66.1-py3-none-any.whl",
-    1202222, "7234ae9e28db64273fbbfa72caebd0a97e3bdba6b05064114741b9539ef339d0")
+    "fonttools-4.69.1-py3-none-any.whl",
+    "43/ef/3575cacafe63d7d78b639e815bb3637cd0a66c6365efc5aed636a92cdb12/fonttools-4.69.1-py3-none-any.whl",
+    1301769, "20e9dfac71694d9eeae48bb53c877bdf43b914794d69a769940728a1929cc835")
 
 # pdf2docx 0.5.13 的依赖：PyMuPDF、python-docx（安装包里已有）、fontTools、NumPy、
 # OpenCV（无界面版）。fire 只在它的命令行入口里用，我们直接调它的 Converter，不装。

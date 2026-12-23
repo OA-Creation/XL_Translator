@@ -156,6 +156,13 @@ class TaskHistoryStore:
                     complete = False
             return ids, complete and not self._blocked_reason
 
+    def archived(self, *, before: int | None, limit: int) -> tuple[list[dict[str, Any]], int | None]:
+        """One page of archived records (no logs) that are not among the recent ones, and where the next page starts."""
+        with self._lock:
+            page, following = self._archive.page(before=before, limit=limit)
+            recent = {str(item.get("task_id") or "") for item in self._current_locked()}
+            return [item for item in page if str(item.get("task_id") or "") not in recent], following
+
     def upsert(self, record: dict[str, Any], *, write: bool = True) -> None:
         """Put ``record`` first.  ``write=False`` keeps it in memory only.
 
