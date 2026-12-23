@@ -20,6 +20,7 @@ from typing import Any, Literal
 from loguru import logger
 from pydantic import BaseModel, Field, PrivateAttr, field_validator, model_validator
 
+from core.busy_files import read_file, replace_file, retry_while_busy, unlink_file
 from core.drawing import DEFAULT_FIT_SETTINGS, FitSettings, is_chinese_target
 from core.parse_cache import register_app_data_dir_provider
 from config import (
@@ -1988,6 +1989,8 @@ class AppSettings(BaseModel):
     # ``_settings_delta``.  Private attributes never take part in validation
     # or ``model_dump``, so this stays invisible to the API surface.
     _persisted_snapshot: dict | None = PrivateAttr(default=None)
+    # 加载时文件在、却读不出来：这里全是默认值，不是用户的设置，不能写回去。
+    _settings_unread: bool = PrivateAttr(default=False)
 
     @model_validator(mode="before")
     @classmethod
@@ -2428,6 +2431,32 @@ def restrict_windows_file_to_owner(path: Path) -> bool:
     return True
 
 
+class DataFileBusyError(PermissionError):
+    """设置或密钥文件改不动：被别的程序占用，或没有写入权限。那份文件没有动过。
+
+    消息是给用户看的整句话，不带路径和文件内容。仍是 PermissionError，原来接住
+    OSError 的地方照旧有效。
+    """
+
+
+@contextmanager
+def _report_busy_file(path: Path):
+    """把设置、密钥文件上的 PermissionError 换成用户看得懂的一句话。"""
+    try:
+        yield
+    except PermissionError as exc:
+        if path == KEYS_PATH:
+            message = "API 密钥没能改动：保存密钥的文件正被其他程序占用，或没有写入权限。原来的密钥都还在，请稍后再试。"
+        elif path == SETTINGS_PATH:
+            message = "设置没能保存：设置文件正被其他程序占用，或没有写入权限。原来的设置没有改动，请稍后再试。"
+        elif path == key_origins_path():
+            message = "API 密钥的来源记录没能保存：文件正被其他程序占用，或没有写入权限。请稍后再操作一次。"
+        else:
+            raise
+        logger.warning(f"{path.name} 重试后仍改不动，原文件保留：{type(exc).__name__}")
+        raise DataFileBusyError(message) from exc
+
+
 def _write_text_atomic(
     path: Path,
     content: str,
@@ -2455,7 +2484,8 @@ def _write_text_atomic(
                 restrict_windows_file_to_owner(temp_path)
             else:
                 temp_path.chmod(file_mode)
-        os.replace(temp_path, path)
+        with _report_busy_file(path):
+            replace_file(temp_path, path)
         if os.name != "nt":
             try:
                 directory_fd = os.open(path.parent, os.O_RDONLY)
@@ -2468,7 +2498,11 @@ def _write_text_atomic(
     finally:
         if fd >= 0:
             os.close(fd)
-        temp_path.unlink(missing_ok=True)
+        try:
+            unlink_file(temp_path)
+        except OSError as exc:
+            # 不盖过真正的保存错误。
+            logger.warning(f"未能清理临时文件 {temp_path.name}：{type(exc).__name__}")
 
 
 def write_private_text_file(path: Path, content: str) -> None:
@@ -2507,10 +2541,11 @@ def _migrate_palette_default(payload: dict, stored_version: int) -> dict:
 
 
 def _raw_settings_payload() -> dict | None:
-    """The settings file as stored, before any read-time migration (None if unreadable)."""
+    """The settings file as stored, before any read-time migration (None if the content is bad; unreadable: raises)."""
     try:
-        payload = json.loads(SETTINGS_PATH.read_bytes().decode("utf-8-sig"))
-    except Exception:
+        with _report_busy_file(SETTINGS_PATH):
+            payload = json.loads(read_file(SETTINGS_PATH).decode("utf-8-sig"))
+    except ValueError:
         return None
     return payload if isinstance(payload, dict) else None
 
@@ -2686,7 +2721,7 @@ def _has_legacy_output_mode_data(stored_version: int | None) -> bool:
 
 
 class SettingsSchemaError(ValueError):
-    """The settings file could not be read *and* could not be backed up.
+    """The settings file could not be read, or is broken and could not be backed up.
 
     Recovery is automatic now, so a merely old or malformed file never reaches
     here.  What does is the one case where recovering would destroy something
@@ -2712,7 +2747,7 @@ KEYS_RECOVERY_SCOPE = "keys"
 def read_recovery_record() -> dict[str, dict]:
     """Return the last recovery event per scope; empty when nothing happened."""
     try:
-        payload = json.loads(RECOVERY_PATH.read_text(encoding="utf-8"))
+        payload = json.loads(read_file(RECOVERY_PATH).decode("utf-8"))
     except FileNotFoundError:
         return {}
     except Exception as exc:
@@ -2804,7 +2839,7 @@ def _backup_settings_file(stem: str = "settings_unusable") -> str:
     target = target_dir / _timestamped_backup_name(stem, ".json")
     # Copy rather than move: a rename that fails halfway would take the only
     # copy of the user's configuration with it.
-    shutil.copy2(SETTINGS_PATH, target)
+    retry_while_busy(lambda: shutil.copy2(SETTINGS_PATH, target), SETTINGS_PATH.name)
     return str(target)
 
 
@@ -2837,8 +2872,8 @@ def _move_away_settings_dir(*, force: bool = False) -> str:
         return ""
 
 
-def _inspect_settings_file() -> tuple[str, int | None, dict | None]:
-    """Classify settings.json without changing it.
+def _inspect_settings_file(*, saving: bool = False) -> tuple[str, int | None, dict | None]:
+    """Classify settings.json without changing it.  ``saving``: wait in full for a busy file.
 
     ``missing``  no file yet — defaults are correct.
     ``current``  version matches and the content validates.
@@ -2852,17 +2887,18 @@ def _inspect_settings_file() -> tuple[str, int | None, dict | None]:
     ``unreadable`` the file is there but the OS would not hand it over: a
                  permission problem, or Windows AV/backup software holding it
                  open.  Told apart from ``unusable`` on purpose — the content
-                 is very likely intact, and it cannot be backed up while it
-                 cannot be read, so it must not be overwritten either.
+                 is very likely intact, so nothing but an explicit reset may
+                 overwrite it — not even once a backup copy succeeds.
     """
-    if not SETTINGS_PATH.exists():
-        return "missing", None, None
     if SETTINGS_PATH.is_dir():
         # 目录不会自己变成可读的文件，也不能被 read_bytes 读出来。归到
         # unusable，重置时才能先把占位目录挪走再写（审计 低-3）。
         return "unusable", None, None
     try:
-        raw_bytes = SETTINGS_PATH.read_bytes()
+        # 另一个线程正在替换这份文件时，Windows 上连读也会被拒一下；不重试就会按默认设置运行。
+        raw_bytes = read_file(SETTINGS_PATH, patient=saving)
+    except FileNotFoundError:
+        return "missing", None, None
     except OSError as exc:
         logger.warning(f"settings.json 暂时读不到（不会覆盖，原文件保留）：{exc}")
         return "unreadable", None, None
@@ -2946,6 +2982,15 @@ def _migrate_review_into_cleaner(payload: dict, stored_version: int) -> dict:
     return merged.model_dump(mode="json")
 
 
+def refuse_unread_settings(settings: AppSettings | None = None) -> None:
+    """读不了不等于坏了：不备份、不重建、不写回，原文件不动。传 ``settings`` 时只看它加载那次读到没有。"""
+    if settings is None or settings._settings_unread:
+        raise SettingsSchemaError(
+            "暂时无法读取设置文件（可能被其他程序占用），设置文件没有改动，请稍后再试；"
+            "如确定放弃该文件，请在「设置 → 数据与维护」中点击「重置设置」。"
+        )
+
+
 def _recreate_settings_file(
     stored_version: int | None, *, force: bool = False
 ) -> AppSettings:
@@ -2999,8 +3044,7 @@ def get_settings_schema_status() -> dict[str, object]:
     ``can_write`` answers "can this file be written to as it stands".  It is
     False only for ``unusable`` and ``unreadable``, and for ``unusable`` the
     write still is not refused: the writer backs the file up and rebuilds it
-    first.  Only ``unreadable`` can actually turn a save away, because there
-    the alternative is overwriting a file we could not copy.
+    first.  ``unreadable`` turns a save away: the file is probably intact.
     """
     state, stored_version, _payload = _inspect_settings_file()
     return {
@@ -3012,7 +3056,7 @@ def get_settings_schema_status() -> dict[str, object]:
 
 
 def recover_settings_file_if_needed() -> bool:
-    """Back up and rebuild the settings file if it cannot be used as it stands.
+    """Back up and rebuild the settings file if its content cannot be used (unreadable: raises).
 
     Deliberately separate from ``load_settings``.  Reading is something a
     dozen call sites do, several of them concurrently and one of them from
@@ -3025,8 +3069,10 @@ def recover_settings_file_if_needed() -> bool:
     APP_DATA_DIR.mkdir(parents=True, exist_ok=True)
     lock_path = SETTINGS_PATH.with_name(f".{SETTINGS_PATH.name}.lock")
     with _exclusive_file_lock(lock_path):
-        state, stored_version, _payload = _inspect_settings_file()
-        if state not in {"unusable", "unreadable"}:
+        state, stored_version, _payload = _inspect_settings_file(saving=True)
+        if state == "unreadable":
+            refuse_unread_settings()
+        if state != "unusable":
             return False
         _recreate_settings_file(stored_version)
         return True
@@ -3052,6 +3098,7 @@ def carry_settings_baseline(source: AppSettings, target: AppSettings) -> AppSett
     overwrite for exactly the endpoints most likely to race.
     """
     target._persisted_snapshot = source._persisted_snapshot
+    target._settings_unread = source._settings_unread
     return target
 
 
@@ -3256,8 +3303,8 @@ def _baseline_with_new_profiles(baseline: dict, updated: dict) -> dict:
     return {**baseline, "model_throughput_profiles": patched}
 
 
-def _merged_settings_payload(settings: AppSettings) -> AppSettings | None:
-    """Fold this caller's edits into the settings file as it stands now.
+def _merged_settings_payload(settings: AppSettings, stored: AppSettings) -> AppSettings | None:
+    """Fold this caller's edits into ``stored``, the file as just read under the lock (a second read may fail).
 
     Returns ``None`` when there is nothing to merge against (no load-time
     snapshot) or when the merged result would not validate, in which case the
@@ -3268,7 +3315,7 @@ def _merged_settings_payload(settings: AppSettings) -> AppSettings | None:
         return None
     updated = settings.model_dump(mode="json")
     delta = _settings_delta(_baseline_with_new_profiles(baseline, updated), updated)
-    current = load_settings().model_dump(mode="json")
+    current = stored.model_dump(mode="json")
     merged = _apply_settings_delta(current, delta)
     try:
         return AppSettings.model_validate(merged)
@@ -3352,6 +3399,7 @@ def load_settings() -> AppSettings:
             "本次按默认设置运行，原文件未改动。"
         )
         settings = AppSettings()
+        settings._settings_unread = state == "unreadable"
     elif payload is None:
         settings = AppSettings()
     else:
@@ -3391,17 +3439,22 @@ def save_settings(
     out to be broken it is backed up and rebuilt here first — an app that
     answers every save with an error and offers no way out is worse than one
     that starts the configuration over and says where the old copy went.  The
-    single exception is a file that cannot even be copied, where the rebuild
-    would be an unrecoverable loss; ``replace_incompatible`` (the maintenance
+    exceptions are a file that cannot be read (now, or when ``settings`` was
+    loaded) or cannot be copied; ``replace_incompatible`` (the maintenance
     page's reset) overrides that.
     """
+    if not replace_incompatible:
+        refuse_unread_settings(settings)
     _pin_manual_model_edits(settings)
     APP_DATA_DIR.mkdir(parents=True, exist_ok=True)
     lock_path = SETTINGS_PATH.with_name(f".{SETTINGS_PATH.name}.lock")
     with _exclusive_file_lock(lock_path):
-        state, stored_version, _payload = _inspect_settings_file()
+        state, stored_version, _payload = _inspect_settings_file(saving=True)
+        if state == "unreadable" and not replace_incompatible:
+            refuse_unread_settings()
+        stored = AppSettings()
         if state in {"unusable", "unreadable"}:
-            _recreate_settings_file(stored_version, force=replace_incompatible)
+            stored = _recreate_settings_file(stored_version, force=replace_incompatible)
         elif state == "adopted" and stored_version < SETTINGS_SCHEMA_VERSION:
             # Model upgrades are destructive to the on-disk representation.
             # Keep the exact pre-upgrade file before the first write; subsequent
@@ -3422,10 +3475,13 @@ def save_settings(
                 or AppSettings._migrate_legacy_image_model(_payload) != _payload
                 or (stored_version < 35 and _has_legacy_prompt_data(_raw_prompt_choices(stored_version)))
             ):
-                _backup_settings_file(f"settings_v{stored_version}_before_upgrade")
+                with _report_busy_file(SETTINGS_PATH):
+                    _backup_settings_file(f"settings_v{stored_version}_before_upgrade")
+        if state in {"current", "adopted"} and not replace_incompatible:
+            stored = AppSettings.model_validate(_payload)
         # An explicit reset deliberately discards whatever is on disk, so it
         # must never be merged with it.
-        merged = None if replace_incompatible else _merged_settings_payload(settings)
+        merged = None if replace_incompatible else _merged_settings_payload(settings, stored)
         if merged is not None:
             _adopt_settings_state(settings, merged)
         settings.settings_version = SETTINGS_SCHEMA_VERSION
@@ -3451,7 +3507,7 @@ def update_settings_atomically(update: Callable[[AppSettings], bool]) -> bool:
     APP_DATA_DIR.mkdir(parents=True, exist_ok=True)
     lock_path = SETTINGS_PATH.with_name(f".{SETTINGS_PATH.name}.lock")
     with _exclusive_file_lock(lock_path):
-        state, stored_version, payload = _inspect_settings_file()
+        state, stored_version, payload = _inspect_settings_file(saving=True)
         if state in {"unusable", "unreadable"}:
             return False
         current = AppSettings.model_validate(payload) if payload is not None else AppSettings()
@@ -3481,7 +3537,7 @@ def _backup_keys_file() -> str:
     target_dir = BACKUPS_DIR / "keys"
     target_dir.mkdir(parents=True, exist_ok=True)
     target = target_dir / _timestamped_backup_name("keys_unusable", ".json")
-    shutil.copy2(KEYS_PATH, target)
+    retry_while_busy(lambda: shutil.copy2(KEYS_PATH, target), KEYS_PATH.name)
     return str(target)
 
 
@@ -3495,10 +3551,11 @@ def _load_keys_unlocked(*, strict: bool, force: bool = False) -> dict[str, str]:
     「永久丢失」。``force`` 是维护页「清空全部 Key」的显式放弃——那条路本来就
     要整个删除文件，一次读取失败或备份失败不该拦着它。
     """
-    if not KEYS_PATH.exists():
-        return {}
     try:
-        raw_bytes = KEYS_PATH.read_bytes()
+        # 同 settings.json：替换的一瞬间读会被拒，不重试就会当成没有密钥。
+        raw_bytes = read_file(KEYS_PATH, patient=strict)
+    except FileNotFoundError:
+        return {}
     except OSError as exc:
         if not strict:
             logger.warning(f"keys.json 暂时读取不到：{exc}")
@@ -3602,14 +3659,15 @@ def _keys_lock_path() -> Path:
 
 def _load_imported_key_scopes_unlocked(*, strict_read: bool = False) -> set[str]:
     path = key_origins_path()
-    if not path.exists():
-        return set()
     try:
-        payload = json.loads(path.read_text(encoding="utf-8"))
+        with _report_busy_file(path):
+            payload = json.loads(read_file(path, patient=strict_read).decode("utf-8"))
         scopes = payload.get("imported_scopes") if isinstance(payload, dict) else None
         if not isinstance(scopes, list):
             raise ValueError("imported_scopes 必须是 JSON 数组")
         return {str(scope).strip() for scope in scopes if str(scope).strip()}
+    except FileNotFoundError:
+        return set()
     except Exception as exc:
         if strict_read and isinstance(exc, OSError):
             raise
@@ -3624,7 +3682,8 @@ def _write_imported_key_scopes_unlocked(scopes: set[str]) -> None:
     if not scopes:
         # 一个都不剩就把文件删掉，回到「老用户没有这份文件」的同一种状态，
         # 免得留下一个空壳还要维护。
-        path.unlink(missing_ok=True)
+        with _report_busy_file(path):
+            unlink_file(path)
         return
     write_private_text_file(
         path,
@@ -3644,26 +3703,42 @@ def _import_rollback_copy(path: Path):
     def restore() -> None:
         nonlocal backup
         if backup is None:
-            path.unlink(missing_ok=True)
+            try:
+                unlink_file(path)
+            except PermissionError as exc:
+                logger.error("导入回滚失败，未能删除 {}", path.name)
+                raise DataFileBusyError(
+                    "导入没有完成，也没能完全撤回：文件正被其他程序占用，或没有写入权限。请检查模型设置和密钥后重新导入。"
+                ) from exc
         else:
             # If even a rename fails, keep the original for recovery.
             original, backup = backup, None
             try:
-                os.replace(original, path)
-            except OSError:
+                replace_file(original, path)
+            except OSError as exc:
                 logger.error("导入回滚失败，原文件保留在 {}", original)
-                raise
+                if not isinstance(exc, PermissionError):
+                    raise
+                raise DataFileBusyError(
+                    "导入没有完成，也没能完全撤回：文件正被其他程序占用，或没有写入权限。"
+                    "导入前的文件保留在数据文件夹里，文件名以 .rollback 结尾。请检查模型设置和密钥。"
+                ) from exc
 
     try:
-        if path.exists():
+        try:
+            with _report_busy_file(path):
+                original_bytes = read_file(path, patient=True)
+        except FileNotFoundError:
+            pass  # noqa: S110 本来就没有这份文件，撤回时删掉新写的即可
+        else:
             backup = path.with_name(f".{path.name}.{uuid.uuid4().hex}.rollback")
             write_private_text_file(backup, "")
-            shutil.copyfile(path, backup)
+            backup.write_bytes(original_bytes)
         yield restore
     finally:
         if backup is not None:
             try:
-                backup.unlink(missing_ok=True)
+                unlink_file(backup)
             except OSError:
                 logger.warning("未能清理导入临时文件 {}", backup)
 
@@ -3701,9 +3776,8 @@ def _save_model_import_unlocked(content: str, updates: dict[str, str]) -> None:
             rollback.pop_all()
 
 
-def _record_key_origin_unlocked(scope: str, origin: str, *, has_key: bool) -> None:
-    """在密钥写入的同一个事务里更新来源标记。调用方必须已持有密钥库的锁。"""
-    scopes = _load_imported_key_scopes_unlocked()
+def _record_key_origin_unlocked(scopes: set[str], scope: str, origin: str, *, has_key: bool) -> None:
+    """在密钥写入的同一个事务里更新来源标记（``scopes`` 要在写密钥之前读好）。调用方必须已持有密钥库的锁。"""
     if not has_key:
         # 密钥被删了，标记也得跟着走，否则将来同一个作用域上存了新 Key，
         # 会被一条没人指得到的旧标记继续当成「导入来的」而永远导不出去。
@@ -3771,6 +3845,7 @@ def save_key(
         return
     with _exclusive_file_lock(_keys_lock_path()):
         keys = _load_keys_unlocked(strict=True)
+        origins = _load_imported_key_scopes_unlocked(strict_read=True)
         if api_key:
             keys[scope] = api_key
         else:
@@ -3779,7 +3854,7 @@ def save_key(
             KEYS_PATH,
             json.dumps(keys, indent=2, ensure_ascii=False),
         )
-        _record_key_origin_unlocked(scope, origin, has_key=bool(api_key))
+        _record_key_origin_unlocked(origins, scope, origin, has_key=bool(api_key))
     logger.debug(f"API Key 已更新：scope={scope} origin={origin}")
 
 
@@ -3837,6 +3912,7 @@ def save_connection_key(
         return
     with _exclusive_file_lock(_keys_lock_path()):
         keys = _load_keys_unlocked(strict=True)
+        origins = _load_imported_key_scopes_unlocked(strict_read=True)
         if api_key:
             keys[scope] = api_key
         else:
@@ -3845,7 +3921,7 @@ def save_connection_key(
             KEYS_PATH,
             json.dumps(keys, indent=2, ensure_ascii=False),
         )
-        _record_key_origin_unlocked(scope, origin, has_key=bool(api_key))
+        _record_key_origin_unlocked(origins, scope, origin, has_key=bool(api_key))
     logger.debug(f"API Key 已更新：scope={scope} origin={origin}")
 
 
@@ -3973,7 +4049,8 @@ def delete_all_keys() -> int:
         # 它的那一刻放弃了旧文件——不该因为读取或备份失败就拒绝执行删除。
         keys = _load_keys_unlocked(strict=True, force=True)
         removed = len(keys)
-        KEYS_PATH.unlink(missing_ok=True)
+        with _report_busy_file(KEYS_PATH):
+            unlink_file(KEYS_PATH)
         # 来源标记跟着密钥一起消失，别留下指向不存在密钥的孤儿标记：
         # 留着的话，用户之后在同一个作用域重新填的 Key 会被当成导入来的，导不出去。
         _write_imported_key_scopes_unlocked(set())
