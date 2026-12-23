@@ -3308,8 +3308,8 @@ function requestMaintenanceClear(category: MaintenanceClearCategory, langPair?: 
       title: t("完整本地重置"),
       body: [
         memoryCount !== undefined
-          ? t("将永久删除所有设置、API 密钥、记忆库（{0} 条）与任务历史，应用回到首次启动状态。此操作无法恢复。", fmtNum(memoryCount))
-          : t("将永久删除所有设置、API 密钥、记忆库与任务历史，应用回到首次启动状态。此操作无法恢复。"),
+          ? t("将永久删除所有设置、API 密钥、记忆库（{0} 条）与任务历史，应用回到首次启动状态。「我的规则」会保留，可在规则页删除。此操作无法恢复。", fmtNum(memoryCount))
+          : t("将永久删除所有设置、API 密钥、记忆库与任务历史，应用回到首次启动状态。「我的规则」会保留，可在规则页删除。此操作无法恢复。"),
       ],
       confirmInput: { placeholder: "RESET", matchValue: "RESET" },
       actions: [
@@ -3326,7 +3326,9 @@ function requestMaintenanceClear(category: MaintenanceClearCategory, langPair?: 
               openModal({
                 tone: "warn", icon: "check",
                 title: t("本地数据已重置"),
-                body: outcome.review_data_pending
+                body: num(outcome.left_count, 0) > 0
+                  ? [t("本地数据已删除，但有 {0} 个文件没有删掉，可能正被占用。请关闭并重新打开 Translator，再重置一次。", num(outcome.left_count, 0))]
+                  : outcome.review_data_pending
                   ? [t("本地数据已删除，但复核数据还没清完。请关闭并重新打开 Translator，再到「数据与维护」清空复核数据。")]
                   : [t("本地数据已删除。请关闭并重新打开 Translator。")],
                 actions: [{ label: t("知道了"), variant: "primary" }],
