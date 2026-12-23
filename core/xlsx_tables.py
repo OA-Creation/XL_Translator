@@ -69,6 +69,8 @@ class _Table:
     columns: list[etree._Element]
     #: 改了名的列：原列名（``_key``）→ 新列名（公式里的写法）。
     renamed: dict[str, str] = field(default_factory=dict)
+    #: 汇总行写了译文的列：列序号 → 新的 ``totalsRowLabel``。标题格没改时不写，部件原样不动。
+    totals_labels: dict[int, str] = field(default_factory=dict)
     dirty: bool = False
 
 
@@ -113,8 +115,7 @@ class TableSync:
         column = table.columns[index]
         if row != table.header_row:
             if column.get("totalsRowLabel") is not None:
-                column.set("totalsRowLabel", _stored(text))
-                table.dirty = True
+                table.totals_labels[index] = _stored(text)
             return text
         taken = {_key(str(other.get("name") or "")) for other in table.columns if other is not column}
         unique, number = text, 2
@@ -149,6 +150,9 @@ class TableSync:
                 table.dirty |= _rewrite_elements(table.root, _TABLE_FORMULA_TAGS, renames)
             workbook_changed = _rewrite_elements(workbook_root, frozenset({"definedName"}), renames)
         for table in self.tables:
+            if table.renamed:
+                for index, label in table.totals_labels.items():
+                    table.columns[index].set("totalsRowLabel", label)
             if table.dirty:
                 package.write(table.part, _serialize(table.root))
         return workbook_changed

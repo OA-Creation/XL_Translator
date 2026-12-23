@@ -110,9 +110,10 @@ def test_header_too_long_for_excel_keeps_source(tmp_path: Path) -> None:
     assert any("清单!A1 是表格的列标题" in line for line in logs)
 
 
-def test_untouched_headers_leave_table_and_formula_parts_alone(tmp_path: Path) -> None:
+@pytest.mark.parametrize("source", ["水泵", "合计"])
+def test_untouched_headers_leave_table_and_formula_parts_alone(tmp_path: Path, source: str) -> None:
     path = _workbook(tmp_path / "a.xlsx")
     before = _parts(path)
-    _book, after, _logs = _write(path, {"水泵": "Pump"})
+    _book, after, _logs = _write(path, {source: "Translated"})
     assert sorted(name for name in before if before[name] != after[name]) == ["xl/styles.xml", "xl/worksheets/sheet1.xml"]
     assert re.search(rb"<f>Items\[\[#This Row\],\[.+?\]\]\*2</f>", after["xl/worksheets/sheet1.xml"])
