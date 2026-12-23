@@ -124,6 +124,24 @@ jobs:
       # 界面规范（docs/UI_DESIGN.md）：样式里写死的数值、页面自己另写的动画和遮罩只许减少。
       - name: Interface rules (no new literal values or page-level popups)
         run: python scripts/check_ui_rules.py
+      # 没有中文字体时，PDF 原位替换和复核写回的测试会整批跳过，检查照样变绿。
+      # 字体按版本缓存（改版本时连同 key 一起改）；最后一行确认程序真的找得到它。
+      - name: Cache Chinese font
+        id: cjk-font
+        uses: actions/cache@v5
+        with:
+          path: ~/.cache/cjk-font
+          key: cjk-font-${{ runner.os }}-wqy-zenhei-0.9.45
+      - name: Chinese font for the PDF tests (WenQuanYi Zen Hei)
+        run: |
+          if [ "${{ steps.cjk-font.outputs.cache-hit }}" != "true" ]; then
+            sudo apt-get update -q
+            sudo apt-get install -y -q --no-install-recommends fonts-wqy-zenhei
+            mkdir -p ~/.cache/cjk-font
+            cp /usr/share/fonts/truetype/wqy/wqy-zenhei.ttc ~/.cache/cjk-font/
+          fi
+          sudo install -D -m 644 ~/.cache/cjk-font/wqy-zenhei.ttc /usr/share/fonts/truetype/wqy/wqy-zenhei.ttc
+          python -c "from core.formats.pdf.pdf_vector import find_cjk_font; assert find_cjk_font(), 'no Chinese font'"
       - name: Pytest
         env:
           TRANSLATOR_TEMPLATE_REPO: .runtime/extension-template
