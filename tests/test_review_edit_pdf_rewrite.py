@@ -1162,17 +1162,23 @@ class PdfReviewRewriteTests(IsolatedAppDataTestCase):
             return summary
 
         def run(*args, **kwargs):
-            report = real_write(*args, **kwargs)
-            rows = {row["id"]: row for row in json.loads(Path(args[1]).read_text(encoding="utf-8"))["rows"]}
+            manifest = json.loads(Path(args[1]).read_text(encoding="utf-8"))
+            rows = {row["id"]: row for row in manifest["rows"]}
             bad = {rid for rid, row in rows.items() if row.get("translation") in broken}
+            # 写不进去的行不交给写回器：成品里真的留着原文
+            manifest["rows"] = [row for rid, row in rows.items() if rid not in bad]
+            writable = Path(args[1]).with_name("writable_rows.json")
+            writable.write_text(json.dumps(manifest), encoding="utf-8")
+            report = real_write(args[0], writable, *args[2:], **kwargs)
             report["written"] = [{**item, "fit": fits.get(rows[item["id"]]["source_text"], item.get("fit"))}
-                                 for item in report["written"] if item["id"] not in bad]
+                                 for item in report["written"]]
             report["skipped"] += [{"id": rid, "reason": "font_missing_glyph"} for rid in bad]
             Path(args[4]).write_text(json.dumps(report), encoding="utf-8")
             return report
 
         with patch.object(writeback, "run", run), patch.object(vector_runner, "classify_and_translate", classify):
             runner, prepared, _source, _out = self._run_mixed_pdf_task(task_id="hints", compressed=False)
+            output = Path(prepared.record.translated_pdf_path)
             page = prepared.record.pages[0]
             page.route_review, page.route_note = True, "几种方式都没通过检查，用了问题最少的原位替换"
             runner._rewrite_finished_report(extra_elapsed_sec=0.0)
@@ -1201,11 +1207,18 @@ class PdfReviewRewriteTests(IsolatedAppDataTestCase):
             self.assertEqual(update(other, "改过"), listed)
             self.assertEqual(update("Plan de toiture", "屋面图"), sorted([page.route_note, overflow]))
             self.assertEqual(update("Plan de toiture", "缺字二"), listed)
-            # 这一次整页重画，上次写成功的「屋面图」又写了进去：成品里有译文了，提示就该消失
-            self.assertEqual(update(other, store.CONFIRMED), sorted([page.route_note, overflow]))
+            # 另一行手改过，标「没问题」不动译文，这一页不重画：成品里还是原文，提示也还在
+            before = output.read_bytes()
+            self.assertEqual(update(other, store.CONFIRMED), listed)
+            self.assertEqual(output.read_bytes(), before)
+            self.assertIn("Plan de toiture", _page_text(output, 0))
+            # 改另一行，整页重画，上次写成功的「屋面图」又写了进去：成品里有译文了，提示就该消失
+            self.assertEqual(update(other, "又改"), sorted([page.route_note, overflow]))
+            self.assertIn("屋面图", _page_text(output, 0))
             # 以前写成功的译文，改别的行重画时没写进去：成品里又是原文，提示要回来，以后也不丢
             broken.append("屋面图")
             self.assertEqual(update(other, "再改"), listed)
+            self.assertIn("Plan de toiture", _page_text(output, 0))
             self.assertEqual(update("Mur coupe feu 1 heure", store.CONFIRMED), sorted([page.route_note, missing]))
 
     @unittest.skipUnless(find_cjk_font(), "no CJK font on this machine")
