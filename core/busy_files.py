@@ -6,6 +6,7 @@
 """
 from __future__ import annotations
 
+import hashlib
 import os
 import time
 from collections.abc import Callable
@@ -64,6 +65,25 @@ def read_file(path: Path, *, patient: bool = False) -> bytes:
 def replace_file(source: Path, target: Path) -> None:
     """``os.replace``，被占用时重试。失败时 ``source`` 和 ``target`` 都保持原样。"""
     retry_while_busy(lambda: os.replace(source, target), target.name)
+
+
+def keep_broken(path: Path, content: bytes) -> None:
+    """内容损坏、接着会被重写的文件，先在旁边原样留一份；留不成就抛错，调用方不能接着重写。
+
+    只复制不挪走：别的线程可能正好存进了好的那一份。名字按内容取，同一份坏内容只留一次。
+    """
+    if not content.strip(b"\0 \r\n\t"):
+        return  # 空文件、断电后全是零的文件，没有可留的
+    copy = path.with_name(f"{path.name}.broken-{hashlib.sha256(content).hexdigest()[:12]}")
+    if copy.exists():
+        return
+    staged = path.with_name(f".{copy.name}.tmp")
+    try:
+        staged.write_bytes(content)
+        replace_file(staged, copy)
+    finally:
+        staged.unlink(missing_ok=True)
+    logger.warning(f"[文件损坏] {path.name} 读不出来，已原样留了一份：{copy.name}")
 
 
 def unlink_file(path: Path) -> None:

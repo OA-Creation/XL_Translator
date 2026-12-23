@@ -564,6 +564,32 @@ class PdfReviewRewriteTests(IsolatedAppDataTestCase):
         self.assertEqual([p.name for p in hd.parent.iterdir() if p.name.startswith(".")], [])
 
     @unittest.skipUnless(find_cjk_font(), "no CJK font on this machine")
+    def test_a_locked_redraw_state_stops_the_rewrite_before_anything_changes(self) -> None:
+        from core.formats.pdf import pdf_reopen
+        from core.internal_switches import SCAN_NUMBER_CONFIRM, env_name
+
+        switch = patch.dict(os.environ, {env_name(SCAN_NUMBER_CONFIRM): "1"})
+        switch.start()
+        self.addCleanup(switch.stop)
+        _runner, prepared, _source, _out = self._run_mixed_pdf_task(task_id="locked")
+        self._edit("locked", "屋面图甲")
+        output, real = Path(prepared.record.translated_pdf_path), Path.read_bytes
+        before = output.read_bytes()
+
+        def read_bytes(path: Path) -> bytes:
+            if path.name == pdf_reopen.STATE_NAME:
+                raise PermissionError(13, "in use")
+            return real(path)
+
+        with patch.object(Path, "read_bytes", read_bytes), patch.object(store, "_BUSY_ATTEMPTS", 1):
+            with self.assertRaises(store.RecordBusyError):
+                pdf_rewrite.rewrite("locked")
+        self.assertEqual(output.read_bytes(), before)
+        pdf_rewrite.rewrite("locked")
+        self.assertIn("屋面图甲", _page_text(output, 0))
+        self.assertIsNotNone(pdf_reopen.saved_run("locked"), "pages can still be redrawn")
+
+    @unittest.skipUnless(find_cjk_font(), "no CJK font on this machine")
     def test_killed_between_two_outputs_goes_back_at_the_next_start(self) -> None:
         from core.formats.pdf import pdf_reopen
         from core.internal_switches import SCAN_NUMBER_CONFIRM, env_name

@@ -87,6 +87,10 @@
     "en": "Last draft written after failed check",
     "fr": "Dernière version écrite après échec de vérification"
   },
+  "修改记录已损坏，也没能先留一份备份，所以没有改动它。请检查磁盘空间和文件夹权限后再试。": {
+    "en": "The record of your edits is damaged and could not be backed up, so it was left as it is. Check disk space and folder permissions, then try again.",
+    "fr": "L'enregistrement de vos modifications est endommagé et n'a pas pu être sauvegardé ; il a donc été laissé tel quel. Vérifiez l'espace disque et les autorisations du dossier, puis réessayez."
+  },
   "复核记录正被其他程序占用，暂时读不了。已有的修改都还在，请稍后再试。": {
     "en": "The review records are in use by another program and cannot be read right now. Your edits are safe. Try again later.",
     "fr": "Les données de révision sont utilisées par un autre programme et ne peuvent pas être lues pour le moment. Vos modifications sont conservées. Réessayez plus tard."

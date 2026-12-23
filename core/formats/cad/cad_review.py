@@ -23,7 +23,9 @@ from dataclasses import asdict, fields
 from pathlib import Path
 from typing import Any
 
+from core.busy_files import keep_broken
 from core.formats.cad.cad_parse_cache import hash_cad_file, resolve_parse_cache
+from core.review_edit.store import EDITS_BROKEN
 from core.formats.cad.cad_translation import (
     CadPipelineError,
     CadPipelineOptions,
@@ -104,13 +106,20 @@ def _edits_path(batch_manifest: Path) -> Path:
 
 
 def load_edits(batch_manifest: Path) -> dict[str, dict[str, str]]:
-    """还没写回的修改。没有或内容损坏是空的；读不了抛 ``CadReviewError``：当成空的，再存一次就会盖掉用户的修改。"""
+    """还没写回的修改。没有是空的，内容损坏先留一份再当成空的；读不了抛 ``CadReviewError``：
+    当成空的，再存一次就会盖掉用户的修改。"""
+    path = _edits_path(batch_manifest)
     try:
-        value = json.loads(_read_text(_edits_path(batch_manifest)))
-    except (FileNotFoundError, ValueError):
+        files = json.loads(_read_text(path))["files"]
+        if not isinstance(files, dict):
+            raise ValueError("files 不是对象")
+    except FileNotFoundError:
         return {}
-    files = value.get("files") if isinstance(value, dict) else None
-    if not isinstance(files, dict):
+    except (ValueError, KeyError, TypeError):
+        try:
+            keep_broken(path, path.read_bytes())
+        except OSError as exc:
+            raise CadReviewError(EDITS_BROKEN) from exc
         return {}
     return {
         str(key): {str(source): str(target) for source, target in edits.items()}

@@ -55,6 +55,8 @@ class ReviewAskService:
         self._lock = DATA_LOCK
         #: 上一次按卡片存下的词条、规则（存完提示里的「撤销」）：task_id → 撤销步骤。
         self._saved: dict[str, list[dict[str, Any]]] = {}
+        # 存失败后自动撤回，但又没撤完的（规则正好被占用）：下次处理前先撤掉，免得存成两份。
+        self._unfinished: dict[str, list[dict[str, Any]]] = {}
 
     def _store(self, task_id: str, asks: Mapping[str, Mapping[str, Any]]) -> None:
         """拿着 ``_lock`` 调。记录已被删掉的抛 TaskNotFoundError，不再写。"""
@@ -394,6 +396,7 @@ class ReviewAskService:
         否则是「退回重译前」：只拿掉这条的重译结果。"""
         ident = ask_id(file_key, key)
         with self._lock:
+            self._undo(self._unfinished, task_id)
             asks = store.load_asks(task_id)
             item = asks.pop(ident, None)
             if item is not None and item.get("state") == RUNNING:
@@ -402,6 +405,7 @@ class ReviewAskService:
             # 要读的先读好再删这条：删了以后才发现读不了，重试时勾选的就找不到了。
             target = self._pick_target(task_id, item) if chosen and item is not None else None
             saved = {"memory": 0, "rules": 0}
+            earlier = self._saved.get(task_id)
             try:
                 if target is not None:
                     saved = self._save_picks(task_id, chosen, *target)
@@ -409,7 +413,10 @@ class ReviewAskService:
             except Exception:
                 # 这条还留着，用户会重试：已存的先撤掉，免得重试时存成两份。
                 if target is not None:
-                    self.undo_saved(task_id)
+                    self._unfinished[task_id] = self._saved.pop(task_id, [])
+                    if earlier is not None:
+                        self._saved[task_id] = earlier  # 上一条的提示可能还在，它的「撤销」照样要能用
+                    self._undo(self._unfinished, task_id)
                 raise
         return {"saved": saved}
 
@@ -522,7 +529,12 @@ class ReviewAskService:
     def undo_saved(self, task_id: str) -> dict[str, Any]:
         """存完提示里的「撤销」：删掉刚存的词条和规则，改过的词条改回去。"""
         with self._lock:
-            steps = self._saved.pop(task_id, [])
+            return {"undone": self._undo(self._saved, task_id)}
+
+    @staticmethod
+    def _undo(pending: dict[str, list[dict[str, Any]]], task_id: str) -> int:
+        """撤掉 ``pending`` 里这个任务的各步，返回撤了几步；规则被占用时抛错，没撤的留在里面。"""
+        steps = pending.pop(task_id, [])
         from core import tm_manager
         from core.user_rules import store as rules_store
 
@@ -543,12 +555,11 @@ class ReviewAskService:
                     library.packs = [p for p in library.packs if p.rules or p.name != RULE_PACK_NAME]
                     rules_store.save(library.packs)
             except rules_store.RulesBusyError:
-                with self._lock:
-                    self._saved[task_id] = steps[: steps.index(step) + 1]  # 没撤完的留着，可以再点一次
+                pending[task_id] = steps[: steps.index(step) + 1]  # 没撤完的留着，可以再来一次
                 raise
             except Exception as exc:  # noqa: BLE001 - 撤销尽量做，做不成记一行
                 logger.warning(f"[按要求重译] 撤销没做完：{exc!r}")
-        return {"undone": len(steps)}
+        return len(steps)
 
     # ── 同样的问题，一起改 ───────────────────────────────
 

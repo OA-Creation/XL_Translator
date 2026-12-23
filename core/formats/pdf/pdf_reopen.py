@@ -15,7 +15,7 @@ from core.file_progress import file_progress_id
 from core.formats.pdf.pdf_models import INTERRUPTED, SOURCE_TYPE_IMAGE, PdfPageActionError
 from core.formats.pdf.review_edit import output_slots
 from core.review_edit import number_choices
-from core.review_edit.store import _atomic_write_bytes, delivered_path, rebuilt, task_dir
+from core.review_edit.store import RecordBusyError, _atomic_write_bytes, _read_bytes, delivered_path, rebuilt, task_dir
 
 STATE_NAME = "scan-runner.pickle"
 _VERSION = 1
@@ -67,12 +67,16 @@ def forget(task_id: str) -> None:
 
 
 def load(task_id: str) -> dict[str, Any] | None:
+    """Raises RecordBusyError when the file is there but cannot be read now: a text rewrite that took it for missing
+    would delete it, and the pages could never be redrawn again."""
     try:
-        state = pickle.loads(state_path(task_id).read_bytes())
+        state = pickle.loads(_read_bytes(state_path(task_id)))
         if state["version"] != _VERSION:
             return None
         _fill_new_fields(state["runner"])
         return state
+    except RecordBusyError:
+        raise
     except (FileNotFoundError, ValueError) as exc:
         logger.debug(f"[PDF] 没有可用的重画状态：{exc!r}")
     except Exception as exc:  # noqa: BLE001 - damaged, or written by an incompatible version.
