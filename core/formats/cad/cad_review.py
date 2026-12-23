@@ -52,6 +52,10 @@ class CadReviewError(Exception):
     """对照表做不了这件事：消息直接给用户看。"""
 
 
+class CadReviewBusy(CadReviewError):
+    """记录在，只是现在读不了：过一会儿再试就行，不等于没有或已损坏。"""
+
+
 def _atomic_replace(path: Path, write_staged: Callable[[Path], Any], *, suffix: str = ".tmp") -> None:
     """写到同目录临时文件再原子替换，避免并发读取撞上写到一半的截断文件。"""
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -86,9 +90,9 @@ def _read_text(path: Path) -> str:
             raise
         except OSError as exc:
             if not isinstance(exc, PermissionError) or attempt == _REPLACE_ATTEMPTS - 1:
-                raise CadReviewError(_BUSY) from exc
+                raise CadReviewBusy(_BUSY) from exc
             time.sleep(0.05 * (attempt + 1))
-    raise CadReviewError(_BUSY)
+    raise CadReviewBusy(_BUSY)
 
 
 def _read_json(path: Path) -> dict[str, Any]:

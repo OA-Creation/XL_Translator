@@ -288,10 +288,13 @@ class ReviewEditService:
         return result
 
     def summary(self, task_id: str) -> dict[str, Any]:
-        """任务详情标题行用：能不能打开「复核译文」、改了几条。不抛错，打不开时 available=False。"""
+        """任务详情标题行用：能不能打开「复核译文」、改了几条。打不开时 available=False。
+
+        记录暂时读不了照样抛出去：那不是打不开，界面会过一会儿再问。
+        """
         try:
             page = self.page(task_id)
-        except (TaskInputError, TaskConflictError, LookupError, store.RecordBusyError) as exc:
+        except (TaskInputError, TaskConflictError, LookupError) as exc:
             return {"available": False, "reason": str(exc)}
         out: dict[str, Any] = {
             "available": True,
@@ -532,7 +535,11 @@ class ReviewEditService:
         pending = store.load_edits(task_id)
         # 记账要用的也在动手之前读好：成品换掉以后再读不到，就补不回来了。
         request = (store.load_replay(task_id) or {}).get("request") or {}
-        outcome = rewrite(task_id, build_runner=self._tasks.build_review_runner)
+        outcome = rewrite(
+            task_id,
+            build_runner=self._tasks.build_review_runner,
+            task_result=self._status(task_id).get("result"),
+        )
         # 从这里起成品已经是新的：后面再出错，不能说「输出文件没有改动」。
         try:
             changed, manual = self._record_rewrite(task_id, ledger, pending, outcome)

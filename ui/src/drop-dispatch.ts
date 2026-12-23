@@ -15,6 +15,7 @@ import {
   canAppendSource,
   getClient,
   openSourcePaths,
+  settingsProblem,
   setDispatchBatch,
   surfaceFileExtensions,
   surfaceLabel,
@@ -193,6 +194,11 @@ export async function dispatchPaths(paths: string[], options: { append?: boolean
   const target = pickWinner(buckets, isSurfaceView(here) ? here : null);
   if (!target) {
     showToast({ message: t("没有可翻译的文件。"), error: true });
+    return;
+  }
+  const problem = await settingsProblem();
+  if (problem) {
+    showToast({ message: problem, error: true });
     return;
   }
   const others = candidateSurfaces().filter((surface) => surface !== target && buckets.has(surface));

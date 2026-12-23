@@ -96,6 +96,22 @@ class RunningModelsSummaryTests(unittest.TestCase):
         _run_scenario("running_models_summary")
 
 
+class UnreadableSettingsTests(unittest.TestCase):
+    """⑥ 设置文件被占用时，界面不拿默认值画表单，也不会把没人改过的内容存回去。"""
+
+    def test_nothing_is_saved_back(self) -> None:
+        _run_scenario("unreadable_settings_are_never_saved_back")
+
+    def test_every_translation_page_waits_for_the_settings(self) -> None:
+        _run_scenario("translation_pages_wait_for_the_settings")
+
+    def test_the_rule_editor_waits_for_its_choices(self) -> None:
+        _run_scenario("rule_editor_waits_for_its_choices")
+
+    def test_files_being_counted_stay_in_the_list(self) -> None:
+        _run_scenario("busy_settings_keep_files_in_the_list")
+
+
 class ArchivedTasksTests(unittest.TestCase):
     """⑤ 任务中心能看到最近 200 条以外的旧任务，点开时取整条记录。"""
 
@@ -104,6 +120,13 @@ class ArchivedTasksTests(unittest.TestCase):
 
     def test_unreadable_archive_is_reported_and_clearing_forgets_everything(self) -> None:
         _run_scenario("archived_tasks_retry_and_clear")
+
+
+class ReviewSummaryRetryTests(unittest.TestCase):
+    """⑦ 复核摘要一时没读到时过会儿再读，「复核译文」「改文字」不会就此消失。"""
+
+    def test_buttons_come_back_without_a_restart(self) -> None:
+        _run_scenario("review_buttons_come_back_after_a_failed_summary")
 
 
 if __name__ == "__main__":

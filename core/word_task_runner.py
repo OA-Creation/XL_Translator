@@ -15,6 +15,7 @@ from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import datetime
+from functools import partial
 from pathlib import Path
 from collections.abc import Mapping, Sequence
 from typing import Any, Callable, Iterable
@@ -213,6 +214,7 @@ from core.word_numbering import (
     collect_numbering_templates,
     translate_numbering_templates,
 )
+from core.word_rewrite_check import headers_match, numbering_matches
 from core.phase_progress import PhaseProgress
 from core.prompt_cache import carry_meter
 from core.request_log import BatchRequestLog
@@ -721,6 +723,18 @@ class WordTaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
         if not lines:
             return
 
+        plan = review_replay.current()
+
+        def look_up(missing: list[str], pair: str) -> dict[str, str]:
+            if plan is None:
+                return dict(tm_manager.lookup_batch(missing, pair) or {})
+            # 写回时记录里没有当时查到什么：不查现在的记忆库，它后来可能变了。以前的任务都没有这份
+            # 记录，先当没查到，按当时的请求找模型的回答，找不到就拒绝写回；没有模型可问的直接拒绝。
+            # 当时整行或片段也可能命中过记忆库、没问模型：成品的页眉要核对过才能写回。
+            if not plan.legacy or ask_model is None:
+                plan.miss("header_memory")
+            return {}
+
         def tm_lookup(probes: list[str]) -> dict[str, str]:
             found: dict[str, str] = {}
             for probe in probes:
@@ -732,7 +746,10 @@ class WordTaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
             for pair in tm_language_pairs:
                 if not missing:
                     break
-                for probe, value in (tm_manager.lookup_batch(missing, pair) or {}).items():
+                looked_up = review_replay.recall(
+                    "header_memory", [missing, pair], lambda missing=missing, pair=pair: look_up(missing, pair)
+                )
+                for probe, value in looked_up.items():
                     if value is not None and str(value).strip():
                         found.setdefault(probe, str(value))
                 missing = [probe for probe in missing if probe not in found]
@@ -744,16 +761,25 @@ class WordTaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
             def ask_model(batch: list[str]) -> list[tuple[str, str]]:
                 if self._stop_event.is_set():
                     return []
-                return _run_header_footer_batch(
-                    engine,
-                    batch,
-                    source_lang=source_lang,
-                    target_lang=target_lang,
-                    api_scheduler=api_scheduler,
-                    error_callback=lambda message: self._log("WARNING", message),
-                    should_stop=self._stop_event.is_set,
+                return review_replay.recall(
+                    "header_lines",
+                    [batch, source_lang, target_lang],
+                    lambda: _run_header_footer_batch(
+                        engine,
+                        batch,
+                        source_lang=source_lang,
+                        target_lang=target_lang,
+                        api_scheduler=api_scheduler,
+                        error_callback=lambda message: self._log("WARNING", message),
+                        should_stop=self._stop_event.is_set,
+                    ),
                 )
 
+        if plan is not None and plan.legacy:
+            affected = {identity for identity, segment in entries if segment.source in lines}
+            for item in self._files:
+                if _file_result_identity(item, self._source_root) in affected:
+                    plan.unsure(item.path, headers_match)
         outcome = resolve_header_footer_lines(
             lines,
             source_lang=source_lang,
@@ -3562,8 +3588,9 @@ class WordTaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
             if written:
                 self._log("INFO", f"已存入记忆库 {written} 条")
 
-    def _numbering_templates(self, engine, source_path, target_lang: str, source_lang: str | None, file_name: str) -> dict[str, str]:
+    def _numbering_templates(self, engine, source_path, target_lang: str, source_lang: str | None, file_item) -> dict[str, str]:
         """这份文件编号格式里的字（「Article %1」）请模型翻一次；翻不出来的沿用原格式。"""
+        file_name = file_item.name
         session = getattr(self, "_word_facts_session", None) or office_parse_cache.WordFactsSession(
             protect_front_matter=getattr(self, "_protect_front_matter", False),
             revision_mode=getattr(self, "_revision_mode", "skip"),
@@ -3584,7 +3611,16 @@ class WordTaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
         )
         if not templates:
             return {}
-        translated = translate_numbering_templates(engine, templates, target_lang, source_lang or "auto")
+        translated = review_replay.recall(
+            "numbering",
+            # 带上文件：几份文件的编号格式常常一样，每份各问一次，回答可能不同。
+            [str(file_item.path), templates, target_lang, source_lang or "auto"],
+            lambda: translate_numbering_templates(engine, templates, target_lang, source_lang or "auto"),
+        )
+        plan = review_replay.current()
+        if plan is not None and plan.legacy and plan.asked_before("numbering", templates, target_lang, source_lang):
+            # 以前的任务只记着第一份文件问到的回答：后面的文件要和现在的成品对得上才写回。
+            plan.unsure(file_item.path, partial(numbering_matches, [translated.get(item, item) for item in templates]))
         missing = [item for item in templates if item not in translated]
         if missing:
             self._log(
@@ -3664,15 +3700,18 @@ class WordTaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
             output_source_name = _word_output_source_name(file_item.path)
             if word_output.translate_output_filename:
                 original_stem = Path(output_source_name).stem
-                try:
-                    translated_stem = translate_output_stem(
-                        engine,
-                        original_stem,
-                        target_lang,
-                        file_source_lang,
-                    )
-                except Exception as exc:
-                    logger.debug(f"Word 输出文件名翻译失败原始错误：{exc!r}")
+
+                def translate_stem() -> str | None:
+                    try:
+                        return translate_output_stem(engine, original_stem, target_lang, file_source_lang)
+                    except Exception as exc:
+                        logger.debug(f"Word 输出文件名翻译失败原始错误：{exc!r}")
+                        return None  # 没翻成也记下来，写回时不会拿到同名文件的译名
+
+                translated_stem = review_replay.recall(
+                    "output_stem", [str(file_item.path), original_stem, target_lang, file_source_lang], translate_stem
+                )
+                if translated_stem is None:
                     translated_stem = original_stem
                     self._log(
                         "WARN",
@@ -3774,7 +3813,7 @@ class WordTaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
                     revision_callback=revision_stats_box.append,
                     keep_numbering=True,
                     numbering_templates=self._numbering_templates(
-                        engine, source_path, target_lang, file_source_lang, file_item.name
+                        engine, source_path, target_lang, file_source_lang, file_item
                     ),
                     numbering_callback=numbering_box.append,
                 )

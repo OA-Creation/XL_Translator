@@ -1810,5 +1810,9 @@
   "命令行或 MCP 正在翻译，请等它结束后再重置。": {
     "en": "The command line or MCP is translating. Reset after it finishes.",
     "fr": "La ligne de commande ou MCP traduit actuellement. Réinitialisez une fois la traduction terminée."
+  },
+  "命令行或 MCP 正在翻译，请等它结束后再清理。": {
+    "en": "The command line or MCP is translating. Clear after it finishes.",
+    "fr": "La ligne de commande ou MCP traduit actuellement. Effacez une fois la traduction terminée."
   }
 }

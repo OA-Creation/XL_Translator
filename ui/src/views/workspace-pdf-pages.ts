@@ -36,6 +36,7 @@ import {
   resolveEditablePagesForFile,
   shouldShowPdfPageEditButton,
 } from "../review-edit/pdf-helpers";
+import { isSummaryUnsupported, SummaryRetry } from "../review-edit/summary-retry";
 
 // ---------------------------------------------------------------------------
 // PDF 页恢复 / 逐页审核 —— 真正的逐页交互面板（GET /pdf-pages 拉取式快照 + 三个操作端点）。
@@ -284,6 +285,7 @@ export function stopPdfRerunTicker(surface: Surface): void {
 
 const pdfReviewEditSummaries = new Map<string, ReviewEditSummary>();
 const pdfReviewEditSummaryLoading = new Set<string>();
+const pdfReviewEditRetry = new SummaryRetry();
 let pdfWorkspaceReviewEditor: ReviewEditHandle | null = null;
 
 onReviewRewriteComplete((taskId) => {
@@ -298,19 +300,24 @@ onReviewRewriteComplete((taskId) => {
 function ensurePdfReviewEditSummary(surface: Surface, taskId: string): ReviewEditSummary | null {
   const cached = pdfReviewEditSummaries.get(taskId);
   if (cached) return cached;
-  if (pdfReviewEditSummaryLoading.has(taskId)) return null;
+  if (pdfReviewEditSummaryLoading.has(taskId) || pdfReviewEditRetry.waiting(taskId)) return null;
   pdfReviewEditSummaryLoading.add(taskId);
+  const showAgain = (): void => {
+    if (stateOf(surface).task?.task.task_id === taskId) rerender(surface);
+  };
   void (async () => {
     try {
       const c = await getClient();
       pdfReviewEditSummaries.set(taskId, await c.getReviewEditSummary(taskId));
+      pdfReviewEditRetry.succeeded(taskId);
     } catch (error) {
       console.debug("[pdf-workspace] review-edit summary unavailable", error);
-      pdfReviewEditSummaries.set(taskId, { available: false });
+      if (isSummaryUnsupported(error)) pdfReviewEditSummaries.set(taskId, { available: false });
+      else pdfReviewEditRetry.failed(taskId, showAgain); // 重画时会再读一次
     } finally {
       pdfReviewEditSummaryLoading.delete(taskId);
     }
-    if (stateOf(surface).task?.task.task_id === taskId) rerender(surface);
+    showAgain();
   })();
   return null;
 }

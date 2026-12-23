@@ -27,7 +27,7 @@ import { onRulesChanged } from "../user-rules";
 import { invoke } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-dialog";
 
-import { ApiClient, apiErrorReason, type PdfPagesSnapshot, type SseEvent, type TaskStatus } from "../api-client";
+import { ApiClient, apiErrorReason, SETTINGS_UNREADABLE, type PdfPagesSnapshot, type SseEvent, type TaskStatus } from "../api-client";
 import { consumePendingRestartWarning } from "../update-controller";
 import { openRestartBeforeTaskModal } from "../update-toast";
 import {
@@ -78,7 +78,7 @@ import {
 } from "./workspace-pdf-pages";
 import { el, formatSizeKb, formatTime, hasOwn, localizedLanguageOptions, nestedPatch, num, record, redactedText, text, type JsonObject } from "./workspace-util";
 import { currentLocale, isChineseLocale, fmtNum, isSingularCount, t, tx, localized } from "../i18n";
-import { extSurfaceIcon, extSurfaceLabel, isExtSurface, localizedText, surfaceDescriptor, type ExtSurface } from "../surface-descriptors";
+import { extSurfaceIcon, extSurfaceLabel, isExtSurface, localizedText, refreshTranslateSideItems, surfaceDescriptor, type ExtSurface } from "../surface-descriptors";
 import "./workspace.css";
 import { FIT_CLIP, fitPlaceholder } from "../text-fit";
 import { buildResumeInlineBar, canAutoResume } from "./workspace-resume-modal";
@@ -836,6 +836,10 @@ export async function getClient(): Promise<ApiClient> {
 }
 
 let settings: JsonObject = {};
+// 读到过用户的设置没有。没读到时页面只画说明：按备用值画出来的控件一改，会盖掉用户的设置，
+// 点开始还会按错的语言翻译。
+let settingsLoaded = false;
+let bootstrapFailure: { title: string; message: string } | null = null;
 // 语言目录整条留着（含后端给的 aliases），可搜索选择器要靠 aliases 匹配英文名。
 let languageOptions: { source: LanguageOption[]; target: LanguageOption[] } = { source: [], target: [] };
 let bootstrapPromise: Promise<void> | null = null;
@@ -852,18 +856,43 @@ async function ensureBootstrap(): Promise<void> {
       settings = settingsPayload;
       languageOptions = { source: languagesPayload.source_options ?? [], target: languagesPayload.target_options ?? [] };
       applySettingsToStates();
+      settingsLoaded = true;
+      // 启动时多半也没读到：侧栏的类型和顺序跟着补上。
+      if (bootstrapFailure) refreshTranslateSideItems(settings);
+      bootstrapFailure = null;
     })();
     // 失败的 promise 绝不能留在缓存里。设置和语言目录都靠这一趟拿，缓存住一个 rejected
     // promise，等于把「后端冷启动慢了一秒」变成「这个窗口的语言选择器永久瘫痪」——而且
     // 瘫得很像功能本身有毛病：按钮回落成裸代码（en 而不是「英文」），浮层过滤空目录后
     // 显示「没有匹配的语言，换个说法试试」，把加载失败说成用户搜错了词。
     // 置空之后，下一次挂载（切个页面再切回来）或空态里的「重试」会重新拉。
-    attempt.catch(() => {
+    attempt.catch((error) => {
+      const unreadable = apiErrorReason(error) === SETTINGS_UNREADABLE;
+      bootstrapFailure = {
+        title: unreadable ? t("有数据暂时无法读取") : t("无法连接本地翻译引擎"),
+        message: redactedText((error as Error)?.message, t("初始化工作区失败。")),
+      };
       if (bootstrapPromise === attempt) bootstrapPromise = null;
     });
     bootstrapPromise = attempt;
   }
   await bootstrapPromise;
+}
+
+/** 用户的设置读到了没有；读不到时返回要告诉用户的原因，读到了返回空。 */
+export async function settingsProblem(): Promise<string> {
+  await ensureBootstrap().catch(() => undefined);
+  return settingsLoaded ? "" : bootstrapFailure?.message ?? t("初始化工作区失败。");
+}
+
+/** 没读到设置时代替整个工作区：原因和「重试」，没有任何能改、能开始的东西。 */
+function renderSettingsMissing(container: HTMLElement, surface: Surface, retry: () => void): void {
+  if (!bootstrapFailure) return; // 还在读，留着「正在加载工作区」
+  setTopbar({ title: surfacePageTitle(surface) });
+  const card = createEmptyState({ title: bootstrapFailure.title, description: bootstrapFailure.message, icon: "warn" });
+  card.style.flex = "1";
+  card.append(createButton({ label: t("重试"), onClick: retry }));
+  container.replaceChildren(card);
 }
 
 /** 进入工作台时默认收起「高级」，除非本次启动里用户亲手展开/收起过。 */
@@ -898,6 +927,7 @@ function applyPdfRouteSettings(st: SurfaceState, pdf: JsonObject): void {
 // 设置页「PDF 改用按页自动选择」改了 PDF 翻译方式：这里缓存的设置跟着换，回到 PDF 页
 // 看到的就是新方式（事件名见 settings-models.ts PDF_ROUTES_CHANGED_EVENT）。
 window.addEventListener("xlt:pdf-routes-changed", (event) => {
+  if (!settingsLoaded) return; // 进页面时会整份读到
   const pdf = record((event as CustomEvent<unknown>).detail);
   settings = { ...settings, pdf: { ...record(settings.pdf), ...pdf } };
   applyPdfRouteSettings(stateOf("pdf"), pdf);
@@ -1054,7 +1084,13 @@ export function mountWorkspace(container: HTMLElement, params: ViewParams, surfa
   const token = nextToken(mountTokens, surface);
   const isCurrent = () => token === mountTokens.get(surface) && st.renderer !== null;
   const taskId = text(params.taskId);
-  st.renderer = () => renderInto(container, surface);
+  st.renderer = () => {
+    if (settingsLoaded) renderInto(container, surface);
+    else renderSettingsMissing(container, surface, () => {
+      container.replaceChildren();
+      mountWorkspace(container, params, surface);
+    });
+  };
   // 规则库读到或改了之后，右栏「我的规则」和配方句跟着变。
   userRulesWatch.get(surface)?.();
   userRulesWatch.set(surface, onRulesChanged(() => rerender(surface)));
@@ -1092,8 +1128,8 @@ export function mountWorkspace(container: HTMLElement, params: ViewParams, surfa
     })
     .catch((error) => {
       if (!isCurrent()) return;
-      showToast({ message: redactedText((error as Error)?.message, t("初始化工作区失败。")), error: true });
-      if (st.renderer) renderInto(container, surface);
+      if (settingsLoaded) showToast({ message: redactedText((error as Error)?.message, t("初始化工作区失败。")), error: true });
+      st.renderer?.();
     });
 }
 
@@ -1101,6 +1137,7 @@ export function mountWorkspace(container: HTMLElement, params: ViewParams, surfa
 setGuideFactsProvider((key): GuideFacts | null => {
   const surface = key as Surface;
   if (!isExtSurface(surface) && !(surface in TOGGLES)) return null;
+  if (!settingsLoaded) return null;
   const st = stateOf(surface);
   return {
     toggles: surfaceToggles(surface).map((toggle) => ({ key: toggle.key, label: toggle.label, on: Boolean(st.toggles.get(toggle.key)) })),
@@ -1883,8 +1920,9 @@ export async function openSourcePaths(surface: Surface, paths: string[], options
     // 刚挂载的页面可能还没接管后台正在跑的任务；先接管，再判断能不能换来源。
     await adoptExistingTask(surface, () => true);
   } catch {
-    // 初始化失败时页面自己会报错；这里照常往下走，读取会再报一次具体原因。
+    // 初始化失败时页面自己会报错；读到过设置就照常往下走，读取会再报一次具体原因。
   }
+  if (!settingsLoaded) return false;
   if (st.task && !st.task.task.terminal) {
     if (!options.background) showToast({ message: t("{0}正在翻译，完成后再放入新的文件。", surfaceLabel(surface)), error: true });
     return false;
