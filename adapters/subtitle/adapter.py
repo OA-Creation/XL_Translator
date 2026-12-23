@@ -17,6 +17,8 @@ the length of the source pieces at a word or punctuation boundary and the
 subtitles are listed for review.
 
 A line of two speakers (``- …`` / ``- …``) keeps one unit per speaker line.
+Text pieces of one subtitle with an empty line between them are translated one
+by one; the empty line stays.
 
 The translation of a subtitle is wrapped onto at most two lines.  Timings are
 never changed: a translation too long to read in its subtitle's time is written
@@ -60,6 +62,13 @@ _CJK_TARGETS = ("zh", "ja", "ko")
 _NEWLINE = re.compile(r"\r\n|\r|\n")
 _TIME = r"(?:\d+:)?\d{1,2}:\d{2}[,.]\d{1,3}"
 _TIMING = re.compile(rf"^\s*({_TIME})\s*-->\s*({_TIME})")
+#: Pieces of a timing line written wrongly, looked for after NFKC (full-width signs become plain ones):
+#: ``00:05``, ``00.00.05,000``, ``00h00m05s`` and an arrow (``->``, ``-- >``, ``=>``, ``→`` …).
+_TIME_LIKE = re.compile(
+    r"\d+(?:\s*[:.,;'’`·。、∶/_-]\s*\d+){2,3}|\d+\s*[:;∶]\s*\d+|\d+(?:[hms时時分秒]\s*\d+)+", re.IGNORECASE
+)
+_ARROW_LIKE = re.compile(r"[-‐-―−─=~]\s*(?:>|&gt;)|[←-⇿➔-➾⟰-⟿⤀-⥿]")
+_NUMBER_LINE = re.compile(r"^\W*\d+\W*$")
 _ASS_SECTION = re.compile(r"^\s*\[([^\]]+)\]\s*$")
 _ASS_BREAK = re.compile(r"\\[Nn]")
 _ASS_DRAWING = re.compile(r"\{[^{}]*\\p[1-9][^{}]*\}")
@@ -145,7 +154,20 @@ class _Part:
     text: str
     #: A ``- …`` line of a subtitle with two speakers: never wrapped, never joined.
     dialogue: bool = False
+    #: Which text line of the subtitle it starts on, from 1.
+    line: int = 1
     unit_id: str = ""
+
+
+@dataclass
+class _Paragraph:
+    """Text lines of one subtitle with no empty line between them."""
+
+    lines: list[str]
+    #: .srt / .vtt: the lines are ``document.lines[start:end]``; .ass: the characters of the line's body.
+    start: int
+    end: int
+    parts: list[_Part]
 
 
 @dataclass
@@ -155,15 +177,16 @@ class _Cue:
     end: int
     #: Subtitles of different styles or speakers are never joined.
     key: str
-    #: The text lines as written (for .ass, the pieces between ``\\N``).
-    lines: list[str]
-    parts: list[_Part] = field(default_factory=list)
-    #: .srt / .vtt: the text lines are ``document.lines[first:last]``.
-    first: int = 0
-    last: int = 0
-    #: .ass: the line index and where its text field starts.
+    #: The text lines as written (for .ass, the pieces between ``\\N``), each with its start
+    #: and end (see ``_Paragraph``).
+    lines: list[tuple[str, int, int]]
+    paragraphs: list[_Paragraph] = field(default_factory=list)
+    #: .ass: the line index.
     line: int = 0
-    offset: int = 0
+
+    @property
+    def parts(self) -> list[_Part]:
+        return [part for paragraph in self.paragraphs for part in paragraph.parts]
 
 
 @dataclass
@@ -204,9 +227,66 @@ def _kind(path: str | Path) -> str:
     return {".ass": "ass", ".ssa": "ass", ".vtt": "vtt"}.get(suffix, "srt")
 
 
+def _may_be_timing(body: str, *, numbered: bool) -> bool:
+    """Whether a line may be a timing line, however it is written.  ``numbered``: a number stands before it.
+
+    In doubt the answer is yes: what follows is then left as it is instead of being translated as text.
+    """
+    text = unicodedata.normalize("NFKC", body)
+    digits = len(re.findall(r"\d+", text))
+    times = len(_TIME_LIKE.findall(text))
+    bare = numbered or not _has_letters(text)
+    if _ARROW_LIKE.search(text):
+        return bare or digits > 0
+    return times >= 2 or (bare and (times == 1 or digits >= 4))
+
+
+def _starts_next_cue(lines: list[_Line], index: int) -> bool:
+    """Whether ``lines[index]`` is the number or the timing line of another subtitle, or may be."""
+    body = lines[index].body
+    if _may_be_timing(body, numbered=False):
+        return True
+    if not _NUMBER_LINE.match(body):
+        return False
+    if index + 1 < len(lines) and lines[index + 1].body.strip() and not lines[index - 1].body.strip():
+        return True  # it stands where a number does, whatever became of its timing line
+    following = next((line.body for line in lines[index + 1 :] if line.body.strip()), "")
+    return _may_be_timing(following, numbered=True)
+
+
+def _text_after_blank(lines: list[_Line], last: int) -> int:
+    """Where the text of an .srt subtitle ends when it goes on after the blank line ``last``.
+
+    It goes on up to the next subtitle, even one whose timing line cannot be read, less that
+    subtitle's number (or other label) and blank lines.  A number standing alone has nothing to
+    translate and is left out as well.
+    """
+    end = last
+    while end < len(lines) and not _starts_next_cue(lines, end):
+        end += 1
+    if end < len(lines) and not _NUMBER_LINE.match(lines[end].body):
+        label = end - 1
+        while label > last and not lines[label].body.strip():
+            label -= 1
+        if label > last and (
+            lines[label].body.strip().isdigit() or (label == end - 1 and not lines[label - 1].body.strip())
+        ):
+            end = label
+    while end > last:
+        body = lines[end - 1].body.strip()
+        if body and not (body.isdigit() and not lines[end - 2].body.strip()):
+            return end
+        end -= 1
+    return last
+
+
 def _parse_timed_blocks(document: _Document) -> None:
-    """.srt and .vtt: a timing line, then the text lines up to a blank line."""
+    """.srt and .vtt: a timing line, then the text lines up to a blank line.
+
+    In .srt a blank line followed by more text (not a number and a timing line) is inside the subtitle.
+    """
     lines = document.lines
+    blank_inside = document.kind == "srt" and not (lines and lines[0].body.startswith("WEBVTT"))
     index = 0
     while index < len(lines):
         match = _TIMING.match(lines[index].body)
@@ -227,6 +307,8 @@ def _parse_timed_blocks(document: _Document) -> None:
             if _TIMING.match(lines[last].body):
                 break
             last += 1
+        if blank_inside and last < len(lines) and not lines[last].body.strip():
+            last = _text_after_blank(lines, last)
         texts = [line.body for line in lines[first:last]]
         voice = _VOICE.search(texts[0]) if texts else None
         cue = _Cue(
@@ -234,12 +316,19 @@ def _parse_timed_blocks(document: _Document) -> None:
             start=_parse_time(match.group(1)),
             end=_parse_time(match.group(2)),
             key=voice.group(1).strip() if voice else "",
-            lines=texts,
-            first=first,
-            last=last,
+            lines=[(text, number, number + 1) for number, text in enumerate(texts, start=first)],
         )
         document.cues.append(cue)
         index = max(last, index + 1)
+
+
+def _ass_lines(body: str, offset: int) -> list[tuple[str, int, int]]:
+    lines = []
+    for match in _ASS_BREAK.finditer(body, offset):
+        lines.append((body[offset:match.start()], offset, match.start()))
+        offset = match.end()
+    lines.append((body[offset:], offset, len(body)))
+    return lines
 
 
 def _parse_ass(document: _Document) -> None:
@@ -280,9 +369,8 @@ def _parse_ass(document: _Document) -> None:
                 start=start,
                 end=end,
                 key=f"{record.get('style', '')}|{record.get('name', '')}",
-                lines=_ASS_BREAK.split(text),
+                lines=_ass_lines(line.body, offset),
                 line=index,
-                offset=offset,
             )
         )
 
@@ -330,12 +418,33 @@ def _split_part(text: str, *, dialogue: bool) -> _Part:
     return _Part(lead=lead, trail=trail, text=words, dialogue=dialogue)
 
 
-def _parts(cue: _Cue) -> list[_Part]:
-    lines = [line for line in cue.lines if line.strip()]
-    if not lines or len(lines) != len(cue.lines):
-        # Nothing to translate, or an empty line inside the text (``a\\N\\Nb`` in .ass): written back as is.
-        return []
-    if len(lines) > 1 and any(_DASH.match(_LEAD.sub("", line, count=1)) for line in lines[1:]):
+def _starts_with_dash(line: str) -> bool:
+    return bool(_DASH.match(_LEAD.sub("", line, count=1)))
+
+
+def _paragraphs(cue: _Cue) -> list[_Paragraph]:
+    """The subtitle's text, cut at its empty lines (``a\\N\\Nb`` in .ass)."""
+    runs: list[list[int]] = []
+    for index, (text, _start, _end) in enumerate(cue.lines):
+        if not text.strip():
+            continue
+        if runs and runs[-1][-1] == index - 1:
+            runs[-1].append(index)
+        else:
+            runs.append([index])
+    speakers = any(_starts_with_dash(cue.lines[index][0]) for index in [index for run in runs for index in run][1:])
+    paragraphs = []
+    for run in runs:
+        lines = [cue.lines[index][0] for index in run]
+        parts = _parts(lines, dialogue=speakers and any(_starts_with_dash(line) for line in lines))
+        for number, part in enumerate(parts, start=run[0] + 1):
+            part.line = number
+        paragraphs.append(_Paragraph(lines, cue.lines[run[0]][1], cue.lines[run[-1]][2], parts))
+    return paragraphs
+
+
+def _parts(lines: list[str], *, dialogue: bool) -> list[_Part]:
+    if dialogue:
         return [_split_part(line, dialogue=True) for line in lines]
     first = _LEAD.match(lines[0]).group(0)
     last_trail = _TRAIL.search(lines[-1]).group(0)
@@ -356,9 +465,8 @@ def _ends_sentence(text: str) -> bool:
 
 
 def _where(first: _Cue, last: _Cue, part: _Part | None = None) -> str:
-    if part is not None and part.dialogue:
-        line = first.parts.index(part) + 1
-        return f"第 {first.number} 条第 {line} 行 · {_clock(first.start)}"
+    if part is not None:
+        return f"第 {first.number} 条第 {part.line} 行 · {_clock(first.start)}"
     if first is last:
         return f"第 {first.number} 条 · {_clock(first.start)}"
     return f"第 {first.number}–{last.number} 条 · {_clock(first.start)}"
@@ -395,12 +503,13 @@ def _group(document: _Document) -> None:
         pending.clear()
 
     for cue in document.cues:
-        cue.parts = _parts(cue)
-        joinable = len(cue.parts) == 1 and not cue.parts[0].dialogue and _has_letters(cue.parts[0].text)
+        cue.paragraphs = _paragraphs(cue)
+        parts = cue.parts
+        joinable = len(parts) == 1 and not parts[0].dialogue and _has_letters(parts[0].text)
         if not joinable:
             flush()
-            for number, part in enumerate(cue.parts, start=1):
-                if not part.dialogue or not _has_letters(part.text):
+            for number, part in enumerate(parts, start=1):
+                if len(parts) == 1 and not part.dialogue or not _has_letters(part.text):
                     continue
                 unit_id = f"c{cue.number}.{number}"
                 part.unit_id = unit_id
@@ -413,7 +522,7 @@ def _group(document: _Document) -> None:
                 )
                 document.groups.append(_Group(unit, [(cue, part)]))
             continue
-        part = cue.parts[0]
+        part = parts[0]
         if pending:
             previous_cue, previous_part = pending[-1]
             size = sum(len(member.text) for _c, member in pending) + len(part.text)
@@ -469,7 +578,7 @@ def _read_back(document: _Document) -> list[TextUnit]:
                     TextUnit(
                         id=f"k{cue.number}.{number}",
                         text=part.text,
-                        context=_where(cue, cue, part),
+                        context=_where(cue, cue, part if len(cue.parts) > 1 else None),
                         kind=labels.SUBTITLE,
                         locked=True,
                     )
@@ -598,6 +707,24 @@ def _wrap(text: str, limit: int) -> tuple[list[str], bool]:
 # ── writing ─────────────────────────────────────────────────────────────────
 
 
+_LINE_BREAK = re.compile(r"\s*[\r\n]\s*")
+
+
+def _hangul(char: str) -> bool:
+    return unicodedata.name(char, "").startswith("HANGUL")
+
+
+def _one_line(text: str) -> str:
+    """``text`` without the line breaks a model put in: they would cut an .ass line or an .srt subtitle in two."""
+    pieces = [piece for piece in _LINE_BREAK.split(text.strip()) if piece]
+    result = pieces[0] if pieces else ""
+    for piece in pieces[1:]:
+        # Korean is written with spaces between words.
+        gap = " " if _hangul(result[-1]) or _hangul(piece[0]) else _joiner(result, piece)
+        result += gap + piece
+    return result
+
+
 def _distribute(document: _Document, units: list[TranslatedUnit]) -> tuple[dict[int, str], list[ReviewItem]]:
     """The translated words of every part (keyed by ``id(part)``) and review items for split sentences."""
     by_id = {unit.id: unit for unit in units}
@@ -614,11 +741,11 @@ def _distribute(document: _Document, units: list[TranslatedUnit]) -> tuple[dict[
             continue
         parts = [part for _cue, part in group.members]
         if len(parts) == 1:
-            words[id(parts[0])] = translated.translation.strip()
+            words[id(parts[0])] = _one_line(translated.translation)
             continue
         pieces = _from_marks(translated.marked_translation, len(parts))
         if pieces is None:
-            pieces = _split_by_length(translated.translation.strip(), [max(1, _width(_visible(part.text))) for part in parts])
+            pieces = _split_by_length(_one_line(translated.translation), [max(1, _width(_visible(part.text))) for part in parts])
             first, last = group.members[0][0], group.members[-1][0]
             review.append(
                 ReviewItem(
@@ -628,7 +755,7 @@ def _distribute(document: _Document, units: list[TranslatedUnit]) -> tuple[dict[
                 )
             )
         for part, piece in zip(parts, pieces):
-            words[id(part)] = piece
+            words[id(part)] = _one_line(piece)
     return words, review
 
 
@@ -654,22 +781,27 @@ def write(path: str, units: list[TranslatedUnit], mode: str, out_path: str, opti
     script = _script(str((options or {}).get("target_lang") or ""))
     limit, speed = LINE_WIDTH[script], READING_SPEED[script]
     bilingual = mode == MODE_BILINGUAL
-    replaced: dict[int, tuple[_Cue, list[str]]] = {}  # first text line → new text lines (.srt / .vtt)
-    ass_text: dict[int, tuple[_Cue, str]] = {}  # line → new text field (.ass)
+    replaced: dict[int, tuple[_Paragraph, list[str]]] = {}  # first text line → new text lines (.srt / .vtt)
+    ass_body: dict[int, str] = {}  # line → new body (.ass)
     for cue in document.cues:
         if not any(id(part) in words for part in cue.parts):
             continue
-        new_lines: list[str] = []
         too_long = False
         shown = ""
-        for part in cue.parts:
-            if id(part) in words:
-                lines, long = _part_lines(part, words[id(part)], limit, after_source=bilingual and document.kind == "ass")
-                too_long = too_long or long
-                shown += words[id(part)]
-            else:
-                lines = [f"{part.lead}{part.text}{part.trail}"]
-            new_lines.extend(lines)
+        changed: list[tuple[_Paragraph, list[str]]] = []
+        for paragraph in cue.paragraphs:
+            if not any(id(part) in words for part in paragraph.parts):
+                continue
+            new_lines: list[str] = []
+            for part in paragraph.parts:
+                if id(part) in words:
+                    lines, long = _part_lines(part, words[id(part)], limit, after_source=bilingual and document.kind == "ass")
+                    too_long = too_long or long
+                    shown += words[id(part)]
+                else:
+                    lines = [f"{part.lead}{part.text}{part.trail}"]
+                new_lines.extend(lines)
+            changed.append((paragraph, new_lines))
         seconds = max(0.001, (cue.end - cue.start) / 1000)
         rate = len("".join(_visible(shown).split())) / seconds
         if too_long or (cue.end > cue.start and rate > speed):
@@ -683,24 +815,28 @@ def write(path: str, units: list[TranslatedUnit], mode: str, out_path: str, opti
                 )
             )
         if document.kind == "ass":
-            original = document.lines[cue.line].body[cue.offset:]
-            ass_text[cue.line] = (cue, (original + "\\N" if bilingual else "") + "\\N".join(new_lines))
+            body = document.lines[cue.line].body
+            for paragraph, new_lines in reversed(changed):
+                original = body[paragraph.start : paragraph.end]
+                text = (original + "\\N" if bilingual else "") + "\\N".join(new_lines)
+                body = body[: paragraph.start] + text + body[paragraph.end :]
+            ass_body[cue.line] = body
         else:
-            replaced[cue.first] = (cue, (cue.lines + new_lines) if bilingual else new_lines)
+            for paragraph, new_lines in changed:
+                replaced[paragraph.start] = (paragraph, (paragraph.lines + new_lines) if bilingual else new_lines)
 
     parts: list[str] = []
     skip_until = -1
     for index, line in enumerate(document.lines):
         if index < skip_until:
             continue
-        if index in ass_text:
-            cue, text = ass_text[index]
-            parts.append(line.body[: cue.offset] + text + line.ending)
+        if index in ass_body:
+            parts.append(ass_body[index] + line.ending)
         elif index in replaced:
-            cue, texts = replaced[index]
+            paragraph, texts = replaced[index]
             # The last text line keeps its own ending (none at the end of the file).
-            parts.append(document.newline.join(texts) + document.lines[cue.last - 1].ending)
-            skip_until = cue.last
+            parts.append(document.newline.join(texts) + document.lines[paragraph.end - 1].ending)
+            skip_until = paragraph.end
         else:
             parts.append(line.body + line.ending)
     target = Path(out_path)

@@ -727,6 +727,26 @@
     "en": "{0} content {0|control|controls}",
     "fr": "{0} {0|contrôle|contrôles} de contenu"
   },
+  "已解除 {0} 个内容控件的数据绑定": {
+    "en": "Data binding removed from {0} content {0|control|controls}",
+    "fr": "Liaison de données supprimée pour {0} {0|contrôle|contrôles} de contenu"
+  },
+  "这些控件原来显示文档属性等数据，译文写入后不再随数据更新；修改文档属性时，请同时修改控件里的文字。": {
+    "en": "These controls showed data such as document properties. With the translation in place, they no longer update with that data; when you change a document property, edit the text in the control as well.",
+    "fr": "Ces contrôles affichaient des données telles que les propriétés du document. Une fois la traduction insérée, ils ne se mettent plus à jour avec ces données ; si vous modifiez une propriété, modifiez aussi le texte du contrôle."
+  },
+  "带注音的文字 {0} 处": {
+    "en": "{0} {0|word or phrase|words or phrases} with a phonetic guide",
+    "fr": "{0} {0|texte|textes} avec guide phonétique"
+  },
+  "在 Word 的「拼音指南」里清除读音后重新翻译": {
+    "en": "Clear the reading in Word's Phonetic Guide, then translate again",
+    "fr": "Effacer la lecture dans le Guide phonétique de Word, puis relancer la traduction"
+  },
+  "这些内容位于内容控件或注音里，未参与翻译，输出文档中保持原文。": {
+    "en": "This content is inside content controls or phonetic guides. It was not translated and stays in the original language in the output document.",
+    "fr": "Ce contenu se trouve dans des contrôles de contenu ou des guides phonétiques. Il n'a pas été traduit et reste dans la langue d'origine dans le document produit."
+  },
   "未接受的修订插入 {0} 处": {
     "en": "{0} unaccepted tracked {0|insertion|insertions}",
     "fr": "{0} {0|insertion suivie non acceptée|insertions suivies non acceptées}"

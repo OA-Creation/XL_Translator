@@ -33,6 +33,7 @@ from pathlib import Path
 from PIL import Image
 
 from core.drawing import DEFAULT_FIT_SETTINGS_ZH, FitSettings, scale_parts
+from core.formats.pdf.pdf_layers import restore_layers
 from core.formats.pdf.pdf_text_operators import keep_text_when_redacting
 
 from .common import (
@@ -286,6 +287,7 @@ class Layout:
         self.k = dpi / 72.0
         self.occupied: list[tuple[float, float, float, float]] = []
         self.bounds = bounds
+        self.min_font = MIN_FONT_PT  # 最小字号，按页面单位（单位放大的页要除以倍数）
         # 擦掉了原文的各行，原来那块地方留给它自己的译文：别的行只能长进页面上本来就空着的
         # 地方（手册第 8 页三行红字写成一长行，占了右边「Sufficient power for distance」的位置）
         self.reserved: list[tuple[str, tuple[float, float, float, float]]] = []
@@ -1290,7 +1292,7 @@ def layout_row(
         for scale in scales:
             height_scale, squeeze = scale_parts(scale)
             fs = target * height_scale
-            if fs < MIN_FONT_PT:
+            if fs < layout.min_font:
                 break
             res, used = try_fit(fs, squeeze, use_extra, height_scale)
             if res:
@@ -1307,7 +1309,7 @@ def layout_row(
         # even when it overlaps nearby drawing content.  The result is marked
         # ``overflow`` and the review UI calls out the location.
         height_scale, squeeze = scale_parts(fit.min_scale)
-        fs = max(MIN_FONT_PT, target * height_scale)
+        fs = max(layout.min_font, target * height_scale)
         slot = slots[0]
         chosen = (
             fit.min_scale,
@@ -1394,7 +1396,8 @@ def run(source: Path, manifest: Path, output: Path, preview: Path, report: Path,
     src_rgb = render(src_page, dpi)
     src_gray = src_rgb.convert("L")
     if keep_busy:
-        busy = {r["id"] for r in cand if r.get("origin") != "native"
+        # 用户在「复核译文」里自己填了译文的行照写
+        busy = {r["id"] for r in cand if r.get("origin") != "native" and r.get("translation_source") != "manual"
                 and any(busy_ground(src_rgb, b, int(r.get("display_rotation", 0)))
                         for b in (r.get("line_boxes") or [r["display_box"]]))}
         skipped.update({rid: "busy_background" for rid in busy})
@@ -1462,6 +1465,7 @@ def run(source: Path, manifest: Path, output: Path, preview: Path, report: Path,
 
     def new_layout() -> Layout:
         lay = Layout(after_gray, dpi, bounds=bounds)
+        lay.min_font = MIN_FONT_PT / float(data.get("user_unit", 1.0))
         lay.reserved = [(r["id"], tuple(b)) for r in ok for b in (r.get("line_boxes") or [r["display_box"]])]
         return lay
 
@@ -1538,6 +1542,8 @@ def run(source: Path, manifest: Path, output: Path, preview: Path, report: Path,
     set_to_unicode(doc, page, written)
     doc.subset_fonts()
     output.parent.mkdir(parents=True, exist_ok=True)
+    if doc.xref_get_key(doc.pdf_catalog(), "OCProperties")[0] != "null":
+        restore_layers(doc)  # 贴公式时又拷进来的图层
     doc.save(output, garbage=3, deflate=True)
     if formulas is not None:
         formulas.close()

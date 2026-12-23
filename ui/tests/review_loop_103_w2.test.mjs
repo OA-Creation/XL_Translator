@@ -450,6 +450,15 @@ test("BUG-06: failed/cancelled zero-output tasks never enable review-edit primar
   assert.match(cancelReason, /暂无可复核内容/);
 });
 
+test("Excel marks without a cell still count when formula items are listed", () => {
+  const chip = (review) =>
+    tasksMod.taskStatusChip({ state: "completed_with_issues", surface: "excel", result: { translated_files: 1, review } }).label;
+  const formula = { file: "a.xlsx", worksheet: "S", cell: "E1", category: "formula_text_mismatch", severity: "needs_review" };
+  assert.equal(chip({ counts: { key_info: 5 }, total_count: 5, items: [] }), "需复核 5");
+  assert.equal(chip({ total_count: 6, unlocated_count: 5, items: [formula] }), "需复核 6");
+  assert.equal(chip({ total_count: 1, items: [formula] }), "需复核 1");
+});
+
 test("B-01: deterministic short-term diff extracts single term and excludes whole-sentence/particle noise", () => {
   const hit = reviewEdit.extractSingleTermEdit(
     "模块由镀锌钢管横杆、竖向栏杆以及顶部扶手组成，固定在墙上。",

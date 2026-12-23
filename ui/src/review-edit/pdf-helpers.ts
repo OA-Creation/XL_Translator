@@ -97,10 +97,14 @@ export function formatCadRewriteToast(results: Pick<CadReviewRewriteResult, "unt
 
 /** 写回完成后的提示文案；对含 overflow_count / skipped_count / warnings 的 PDF 写回附带明确检查提醒。 */
 export function formatRewriteSuccessToast(
-  state: Pick<ReviewEditRewriteState, "count" | "overflow_count" | "skipped_count" | "warnings">,
+  state: Pick<ReviewEditRewriteState, "count" | "overflow_count" | "skipped_count" | "skipped_files" | "warnings">,
   fallbackCounts?: { overflow_count?: number; skipped_count?: number; warnings?: ReviewEditWarning[] } | null,
 ): string {
   const base = t("已把 {0} 条修改更新到译文文件，日志里记下了改了哪些。", state.count ?? 0);
+  const missing = state.skipped_files ?? [];
+  if (missing.length > 0) {
+    return t("{0} 有 {1} 个文件翻译时没有生成译文，这次跳过：{2}", base, missing.length, missing.slice(0, 3).join("、") + (missing.length > 3 ? "…" : ""));
+  }
   const overflow = Math.max(0, Math.floor(Number(state.overflow_count ?? fallbackCounts?.overflow_count ?? 0) || 0));
   const skipped = Math.max(0, Math.floor(Number(state.skipped_count ?? fallbackCounts?.skipped_count ?? 0) || 0));
   if (overflow > 0 && skipped > 0) {

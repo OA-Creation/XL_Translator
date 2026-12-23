@@ -5641,7 +5641,9 @@ export function completionReviewCount(surface: Surface, result: JsonObject): num
   const openIssues = countsBucketed
     ? 0
     : severities.filter((severity) => severity !== "resolved" && severity !== "info").length;
-  return review + pageProblems + (review === 0 ? openIssues : 0);
+  // 公式项（core/xlsx_formula_text.py）不对应任何 issue：除它以外没有复核标记时，issue 照样要数。
+  const marked = review - num(reviewCounts.formula_text_mismatch);
+  return review + pageProblems + (marked <= 0 ? openIssues : 0);
 }
 
 /** Excel / Word 停止横幅的那一句话：写出了什么、还剩多少、下一步点哪里。 */

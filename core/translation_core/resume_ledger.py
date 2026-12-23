@@ -3,7 +3,7 @@
 翻译时核心把两样东西追加写进这个任务过程文件夹里的 ``translation_checkpoint.jsonl``（文件名带 checkpoint，
 ``core.process_artifacts`` 中断、出错的任务会留着它，下次成功才清）：
 
-- ``answer``：模型每一批交回的每一条（还没过检查）。软件中途退出、额度用完、被停止时，付过钱的回答都在这里；
+- ``answer``：模型每一批交回的每一条（还没过检查），一批里漏了几条时，拿到的那几条也记。软件中途退出、额度用完、被停止时，付过钱的回答都在这里；
 - ``final``：一个文件走完全部检查、不需复核的定稿译文；
 - ``review``：PDF 原位替换某一页、CAD 某一张图纸上这句带了复查标记（写最后一版、复查后采用），或停止时还没来得及
   复查。同一句可能在别的页（图纸）检查通过、已经记过回答或定稿，标记和原因又没有记下来，所以续译时这句记过的
@@ -32,6 +32,9 @@ from pathlib import Path
 from typing import Any
 
 from loguru import logger
+
+from core import process_artifacts
+from core.batch_errors import PartialBatchError
 
 #: 记下的一次回答：(译文, 带标记版本或 None, 模型报的原文语言, 能不能存记忆库)。
 Answer = tuple[str, Any, str, bool]
@@ -73,6 +76,11 @@ class LedgerWriter:
         if self._failed:
             return
         line = json.dumps(record, ensure_ascii=False, separators=(",", ":"))
+        try:
+            line.encode("utf-8")
+        except UnicodeEncodeError:
+            # 模型回了半个字符（落单的代理项）：写成 \uXXXX 记下，读回来一样，由译文检查去拦。
+            line = json.dumps(record, separators=(",", ":"))
         with self._lock:
             try:
                 self.path.parent.mkdir(parents=True, exist_ok=True)
@@ -260,11 +268,9 @@ def open_for_task(
 ) -> tuple[LedgerWriter | None, Replay | None]:
     """Excel、Word 执行器用：这次记到过程目录 ``work_dir``，并读上一次（``resume_output_dir``
     那次没做完的任务）的记录。没有过程目录时两样都是 None，什么都不记不读。"""
-    from core.process_artifacts import latest_resumable
-
     replay: Replay | None = None
     if resume_output_dir:
-        previous = latest_resumable(Path(resume_output_dir), kind)
+        previous = process_artifacts.latest_resumable(Path(resume_output_dir), kind)
         ledger = previous / LEDGER_NAME if previous is not None else None
         if ledger is not None and ledger.is_file():
             replay = load([ledger])
@@ -276,6 +282,17 @@ def open_for_task(
     writer = LedgerWriter(Path(work_dir) / LEDGER_NAME)
     writer.task(surface=surface, target_lang=target_lang, files=[str(Path(getattr(f, "path", f))) for f in files])
     return writer, replay
+
+
+def previous_finals(output_dir: Path | str | None, *, kind: str, target_lang: str) -> list[tuple[str, str]]:
+    """``output_dir`` 上次没做完的任务记下的（原文, 定稿译文），同一句可能有几条。
+
+    译成别的语言的那次不算：输出到源目录时，几种语言的成品在同一个文件夹里。"""
+    previous = process_artifacts.latest_resumable(Path(output_dir), kind) if output_dir else None
+    if previous is None or (read_task(previous / LEDGER_NAME) or {}).get("target") != target_lang:
+        return []
+    groups = load([previous / LEDGER_NAME]).finals.values()
+    return [(source, final[0]) for group in groups for source, final in group.items()]
 
 
 class ReplayEngine:
@@ -336,19 +353,36 @@ class ReplayEngine:
         table = self._marks()
         self._writer.answer(self._fp, text, value, marked=(table or {}).get(text), lang=lang, eligible=eligible)
 
+    def _record_batch(self, misses: list[str], answered: Mapping[str, str] | None) -> None:
+        for text, value in (answered or {}).items():
+            if text in misses and value != text:
+                self._record(text, value)
+
+    def _record_items(self, items: Iterable[Any]) -> None:
+        for item in items:
+            text, value = getattr(item, "source_text", None), getattr(item, "translation", None)
+            if isinstance(text, str) and isinstance(value, str) and value and value != text:
+                lang = str(getattr(item, "source_lang", "") or "")
+                self._record(text, value, lang, bool(getattr(item, "tm_eligible", False)))
+
     def translate_batch(self, texts, target_lang, system_prompt, source_lang="zh"):
         hits, misses = self._split(list(texts))
         out: dict[str, str] = {}
         if misses:
             try:
                 answered = self.inner.translate_batch(misses, target_lang, system_prompt, source_lang=source_lang)
+            except PartialBatchError as exc:
+                # 漏了几条，其余已付费、上层会收下：先记下来，停在补问那一步时下次不用重付。
+                # 上次的回答一起交上去：上层只再问漏的那几条，不会回来取它们。
+                self._record_batch(misses, exc.partial)
+                self._accept_replay(hits)
+                exc.partial.update({text: entry[0] for text, entry in hits.items()})
+                raise
             except BaseException:
                 self._give_back(hits)
                 raise
-            for text, value in (answered or {}).items():
-                out[text] = value
-                if text in misses and value != text:
-                    self._record(text, value)
+            out.update(answered or {})
+            self._record_batch(misses, answered)
         self._accept_replay(hits)
         for text, (value, _marked, _lang, _eligible) in hits.items():
             out[text] = value
@@ -358,28 +392,31 @@ class ReplayEngine:
         from core.language_preflight import TranslationLanguageResult
 
         hits, misses = self._split(list(texts))
+        replayed = {
+            text: TranslationLanguageResult(
+                text, value, source_lang=lang or source_lang, target_lang=target_lang, tm_eligible=eligible
+            )
+            for text, (value, _marked, lang, eligible) in hits.items()
+        }
         results: list[Any] = []
         if misses:
             try:
                 answered = self.inner.translate_batch_with_sources(
                     misses, target_lang, system_prompt, source_lang=source_lang
                 )
+            except PartialBatchError as exc:
+                # 同 translate_batch。
+                self._record_items(exc.partial.values())
+                self._accept_replay(hits)
+                exc.partial.update(replayed)
+                raise
             except BaseException:
                 self._give_back(hits)
                 raise
-            for item in answered or ():
-                results.append(item)
-                text, value = getattr(item, "source_text", None), getattr(item, "translation", None)
-                if isinstance(text, str) and isinstance(value, str) and value and value != text:
-                    lang = str(getattr(item, "source_lang", "") or "")
-                    self._record(text, value, lang, bool(getattr(item, "tm_eligible", False)))
+            results.extend(answered or ())
+            self._record_items(results)
         self._accept_replay(hits)
-        for text, (value, _marked, lang, eligible) in hits.items():
-            results.append(
-                TranslationLanguageResult(
-                    text, value, source_lang=lang or source_lang, target_lang=target_lang, tm_eligible=eligible
-                )
-            )
+        results.extend(replayed.values())
         order = {text: index for index, text in enumerate(texts)}
         results.sort(key=lambda item: order.get(getattr(item, "source_text", ""), len(order)))
         return results

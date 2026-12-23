@@ -42,6 +42,7 @@ import {
   onReviewRewriteComplete,
   parsePageNumberFromLocation,
 } from "../review-edit/pdf-helpers";
+import { forgetReviewDrafts } from "../review-edit/drafts";
 import { isSummaryUnsupported, SummaryRetry } from "../review-edit/summary-retry";
 import { refreshTermsAdvancedMode, renderTermsSection, resetTermsEntryCache } from "./task-terms";
 import { createTaskFeedbackButton } from "../task-feedback";
@@ -807,6 +808,7 @@ const EXCEL_REVIEW_CATEGORY_LABELS: Record<string, string> = {
   locked_row_overflow: "行高已锁定，缩到最小字号仍放不下", // i18n-ignore 参与复核判断与合并，显示时 tx()
   term_not_applied: "未采用设定译法", // i18n-ignore 参与复核判断与合并，显示时 tx()
   key_info: "关键信息需核对", // i18n-ignore 参与复核判断与合并，显示时 tx()
+  formula_text_mismatch: "公式里的文字没有翻译", // i18n-ignore 参与复核判断与合并，显示时 tx()
   post_write_untranslated: "输出表格里这一格仍是原文", // i18n-ignore 参与复核判断与合并，显示时 tx()
 };
 
@@ -1337,6 +1339,7 @@ const ARCHIVE_RETRY_MS = 30_000;
 
 /** 任务记录清空后：登记册里已结束的任务一起拿掉。 */
 export function forgetClearedTasks(): void {
+  forgetReviewDrafts();
   archive = newArchiveCursor();
   for (const [id, entry] of tasks) if (!isTaskActive(entry.task)) tasks.delete(id);
   order = order.filter((id) => tasks.has(id));
@@ -1962,6 +1965,7 @@ async function deleteTaskRecord(taskId: string): Promise<void> {
   // 只有终态任务能删（后端 409 挡住运行中的），所以这里没有事件流要收——
   // watchTask() 对 terminal 任务直接返回，不会有 watcher 把记录 upsert 回来。
   // 但轮询快照可能是 DELETE 之前成的像，所以还要立个墓碑（见 deletedTaskIds）。
+  forgetReviewDrafts(taskId);
   deletedTaskIds.add(taskId);
   tasks.delete(taskId);
   order = order.filter((id) => id !== taskId);
@@ -2071,6 +2075,8 @@ function visibleOrder(): string[] {
  * 数字只认一个来源：能列出定位清单时就数清单里的位置（reviewRows 已按位置合并，
  * 同一段的两条判定算一处），列不出来才退回后端的 `review` 段。徽章上的数字必须能和
  * 下面那张表一行一行对上——数字 5、表里 3 行，用户会以为界面漏了内容。
+ * 唯一的例外是关掉「标记需复核内容」的 Excel 任务：公式项有位置，其余标记没有，后端用
+ * `review.unlocated_count` 给出后者的个数，这里加上，表下面照旧说明它们为什么没有位置。
  *
  * 退回后端时也不能直接用 `review.total_count`：Word 的 review_items 里混着
  * severity=resolved 的条目（首次没出译文、严格重试已经把译文补回来了，用户不用管），
@@ -2080,7 +2086,7 @@ function visibleOrder(): string[] {
  */
 function reviewCount(task: TaskStatus): number | null {
   const rows = reviewRows(task);
-  if (rows.length) return rows.filter((row) => row.needsReview).length;
+  if (rows.length) return rows.filter((row) => row.needsReview).length + unlocatedReviewCount(task);
   const result = record(task.result);
   const review = record(result.review);
   const counts = record(review.counts);
@@ -2093,6 +2099,11 @@ function reviewCount(task: TaskStatus): number | null {
     firstNumber(review, ["total_count"]) ??
     firstNumber(merged, ["review_count", "review_items_count", "review_total", "review_text_count"])
   );
+}
+
+/** 不在清单里、只有个数的复核标记（core/task_runner.py，只在同时有公式项时才有）。 */
+function unlocatedReviewCount(task: TaskStatus): number {
+  return num(record(record(task.result).review).unlocated_count);
 }
 
 /**
@@ -2563,6 +2574,7 @@ function confirmUndoAllReviewEdits(taskId: string, pending: number): void {
           try {
             const client = await getClient();
             await client.undoAllReviewEdits(taskId);
+            forgetReviewDrafts(taskId);
           } catch (error) {
             showToast({ message: error instanceof Error ? tx(error.message) : t("撤销失败。"), error: true });
           }
@@ -3076,7 +3088,8 @@ function renderDetail(): void {
       note.textContent = t("仅显示前 50 处，共 {0} 处。完整清单见运行日志与诊断包。", reviews.length);
       detailRootEl.append(note);
     }
-  } else if ((reviewCount(task) ?? 0) > 0) {
+  }
+  if (reviews.length ? unlocatedReviewCount(task) > 0 : (reviewCount(task) ?? 0) > 0) {
     // 关掉「标记需复核内容」时后端仍然数得出条数，但没有一条能逐格定位（Excel 那一路会
     // 用 review_marks 回填计数，见 core/task_runner.py）。什么都不显示的话，徽章上的
     // 「需复核 37」在详情页里无处可查，用户只能以为界面漏了内容。

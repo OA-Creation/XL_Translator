@@ -426,22 +426,33 @@ def _wrap_traditional_fix(method, *, with_sources: bool):
     if getattr(method, "_traditional_fix", False):
         return method
 
+    def fix_item(item):
+        translation = getattr(item, "translation", None)
+        fixed = to_traditional(translation) if isinstance(translation, str) else translation
+        if fixed != translation and dataclasses.is_dataclass(item):
+            return dataclasses.replace(item, translation=fixed)
+        return item
+
+    def fix_value(value):
+        return to_traditional(value) if isinstance(value, str) else value
+
     @functools.wraps(method)
     def wrapper(self, texts, target_lang, *args, **kwargs):
-        result = method(self, texts, target_lang, *args, **kwargs)
+        try:
+            result = method(self, texts, target_lang, *args, **kwargs)
+        except PartialBatchError as exc:
+            # 一批漏了几条时，拿到的那几条随错误交上去，分批层照样收下：同样要改成繁体。
+            if is_traditional_chinese(target_lang):
+                fix = fix_item if with_sources else fix_value
+                exc.partial = {key: fix(value) for key, value in exc.partial.items()}
+            raise
         if not is_traditional_chinese(target_lang) or not result:
             return result
         if with_sources:
-            fixed_items = []
-            for item in result:
-                translation = getattr(item, "translation", None)
-                fixed = to_traditional(translation) if isinstance(translation, str) else translation
-                if fixed != translation and dataclasses.is_dataclass(item):
-                    item = dataclasses.replace(item, translation=fixed)
-                fixed_items.append(item)
+            fixed_items = [fix_item(item) for item in result]
             return type(result)(fixed_items) if isinstance(result, list) else fixed_items
         if isinstance(result, dict):
-            return {key: to_traditional(value) if isinstance(value, str) else value for key, value in result.items()}
+            return {key: fix_value(value) for key, value in result.items()}
         return result
 
     wrapper._traditional_fix = True  # type: ignore[attr-defined]

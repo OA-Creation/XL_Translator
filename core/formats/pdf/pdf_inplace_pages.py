@@ -234,12 +234,15 @@ class PdfInplacePagesMixin:
                 # 西文译好了，旁边画成线条的中文读成了乱码
                 note = f"（{_pit._INPLACE_LATIN_OCR_HINT}）"
             busy = int(getattr(result, "busy_background", 0) or 0)
+            form = sum(1 for item in result.review_items if item.get("kind") == "form_field")
             page.inplace_message = (
                 f"已替换 {result.written} 处，数字和编号等 {result.kept} 处不需要翻译，"
-                f"{page.inplace_review - busy} 处认不准保留原文{note}"
+                f"{page.inplace_review - busy - form} 处认不准保留原文{note}"
             )
             if busy:
                 page.inplace_message += f"；{busy} 处压在图片、印章、手写或色块边上，没有盖住原文，需复核"
+            if form:
+                page.inplace_message += f"；{form} 处表单里填的内容没有翻译"
             if page.inplace_overflow:
                 page.inplace_message += f"；{page.inplace_overflow} 处空间不足仍写入译文，需复核"
             if page.inplace_untranslated:

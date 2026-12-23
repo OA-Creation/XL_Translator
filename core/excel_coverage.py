@@ -10,6 +10,7 @@ from pathlib import Path
 from core import bilingual_writer, xlsx_patcher
 from core.language_registry import get_target_lang_display
 from core.translation_coverage import (
+    ALREADY_WRITTEN,
     COVERAGE_AMBIGUOUS,
     COVERAGE_COVERED,
     COVERAGE_IGNORED,
@@ -68,16 +69,16 @@ def build_excel_coverage_plan(
     在底稿里找不到同名母表，单靠底稿自己的分表名认不出它是副本——整张原文表
     就被当成待译内容重翻一遍。
     """
-    from core.openpyxl_compat import load_workbook
+    from core import openpyxl_compat, xlsx_tables
 
     source_path = Path(path)
-    wb = load_workbook(str(source_path), read_only=True, data_only=False)
+    wb = openpyxl_compat.load_workbook(str(source_path), read_only=True, data_only=False)
     # 第二次 load 也会失败（同一个文件损坏、内存不够、被别的进程锁住），失败时
     # 第一个工作簿还开着——read_only 的 openpyxl 抱着 zip 文件句柄不放，异常一路
     # 抛出去就再没人关得掉它。Windows 上这个句柄还会让后续的改名/删除直接失败。
     try:
         wb_values = (
-            load_workbook(str(source_path), read_only=True, data_only=True)
+            openpyxl_compat.load_workbook(str(source_path), read_only=True, data_only=True)
             if formula_display_value_backfill
             else None
         )
@@ -93,6 +94,7 @@ def build_excel_coverage_plan(
         clone_parent_names = workbook_sheet_names | set(original_sheet_names)
         planned_sheet_names: list[str] = []
         values = hashlib.sha256()
+        table_columns: dict[str, dict[str, str]] | None = None
         for ws in wb.worksheets:
             if _is_generated_original_sheet(ws.title, clone_parent_names):
                 continue
@@ -107,7 +109,13 @@ def build_excel_coverage_plan(
                 for cell in row:
                     if cell.value is not None and cell.data_type not in ("s", "inlineStr", "str"):
                         # 按参与计划的表序定位，允许上次翻译过表名、另存了原文副本。
-                        entry = (len(planned_sheet_names), cell.coordinate, cell.data_type, cell.value)
+                        value = cell.value
+                        if cell.data_type == "f":
+                            # 上次的成品里「表格」的列名跟着标题格译过，按第几列比，不按列名比。
+                            if table_columns is None:
+                                table_columns = xlsx_tables.column_positions(source_path)
+                            value = xlsx_tables.comparable_formula(value, table_columns)
+                        entry = (len(planned_sheet_names), cell.coordinate, cell.data_type, value)
                         values.update(repr(entry).encode("utf-8"))
                     raw = _resolve_cell_text(
                         cell, values_by_coordinate, formula_display_value_backfill
@@ -163,6 +171,7 @@ def write_untranslated_excel_file(
     output_basename: str | None = None,
     staging_dir: Path | None = None,
     embedded_text=None,
+    resume_source_path: Path | None = None,  # 续译时的原文件，只用来核对公式里写死的文字
 ) -> Path:
     """Copy an Excel file and patch translations only at plan-limited source-only positions.
 
@@ -203,11 +212,14 @@ def write_untranslated_excel_file(
         if not translation:
             continue
         allowed_positions.setdefault(sheet_name, set()).add(coordinate)
-        scoped_translations[source_key] = translation
+        already_written = bool(unit.data.get(ALREADY_WRITTEN))
+        if not already_written:
+            scoped_translations[source_key] = translation
         # 复核改判过来的格子：格里是「原文＋可疑译文」，写入器核对的是这一整串。
         cell_key = str(unit.data.get("cell_text") or "").strip()
         if cell_key and cell_key != source_key:
-            scoped_translations[cell_key] = translation
+            # 空串：格子的文字不动，有复核标记的照样上底色。
+            scoped_translations[cell_key] = "" if already_written else translation
             mark = scoped_marks.get(source_key)
             if mark:
                 scoped_marks[cell_key] = mark
@@ -241,6 +253,7 @@ def write_untranslated_excel_file(
             external_autofit_planned=external_autofit_planned,
             stats=stats,
             embedded_text=embedded_text,
+            original_path=resume_source_path,
         ),
         staging_dir=staging_dir,
     )

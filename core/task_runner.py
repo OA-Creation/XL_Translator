@@ -45,7 +45,8 @@ from core.api_concurrency_control import ApiCredentialRejectedError, ApiKeyTempo
 from core.nothing_translated import raise_if_nothing_translated
 from core.api_scheduler import API_REQUEST_CATEGORY_NORMAL, WeightedApiScheduler
 from core.api_config_check import check_translation_api_config
-from core.coverage_arbitration import RETRANSLATE_IDENTICAL, RETRANSLATE_MODEL
+from core.coverage_arbitration import ARBITRATION_ISSUE, RETRANSLATE_IDENTICAL, RETRANSLATE_MODEL
+from core.coverage_arbitration import settle_rewritten_units  # noqa: F401 - text_runner_shared 从这里取
 from core.coverage_review import arbitrate_coverage_units
 from core.excel_coverage import (
     build_excel_coverage_plan,
@@ -138,6 +139,7 @@ from core.term_session import TaskTermSession
 from core import tm_manager
 from core import xlsx_charts
 from core.xlsx_embedded_text import KIND_SHAPE, EmbeddedTextOptions, collect_embedded_units
+from core.xlsx_formula_text import REVIEW_CATEGORY_FORMULA_TEXT
 from core.xlsx_patcher import is_generated_original_sheet_title
 from core.xlsx_rich_text import collect_marked_sources
 from core.word_inline_marks import InlineMarkEngine, place_marks, strip_marks
@@ -1167,6 +1169,7 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
             ))
             self._queue.put(StatusMsg(phase_desc=self._generating_status(phase_total)))
 
+            self._settle_rewritten_units(coverage_plans, global_translations, quality_issues)
             reserved_output_paths: set[Path] = set()
             for fi, file_item in enumerate(self._files):
                 # 阶段 3 进了门就不再半路丢文件：这一步只把已经算好的译文落盘，
@@ -1305,6 +1308,7 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
                 file_texts=file_texts,
                 actual_results=normal_api_language_results,
                 review_marks=excel_review_marks,
+                issues=quality_issues,
             )
             # 与续译弹窗「补 N 格」同一口径（产物里还是原文的格子数），横幅据此报
             # 「还有 N 格没翻」。数不出来时不写这个键（与 Word 一致），界面按「没数清」
@@ -1382,6 +1386,7 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
             file_texts=file_texts,
             actual_results=normal_api_language_results,
             review_marks=excel_review_marks,
+            issues=quality_issues,
         )
         process_status = (
             "needs_review"
@@ -2420,6 +2425,7 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
                     file_name=file_item.name,
                     quality_issues=quality_issues,
                     review_marks=excel_review_marks,
+                    resumed=resume_used and not excel_output.output_translation_only,
                 )
                 coverage_plans.append(coverage_plan)
                 texts = coverage_plan.source_texts
@@ -2793,6 +2799,7 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
                     stats=write_stats,
                     output_basename=output_basename,
                     staging_dir=(process_artifacts.work_dir if process_artifacts else None),
+                    resume_source_path=file_item.path if resume_used_here else None,
                 )
             else:
                 out_path = bilingual_writer.write_bilingual_file(
@@ -3646,11 +3653,14 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
         file_name: str,
         quality_issues: list[dict],
         review_marks: dict[str, str],
+        resumed: bool = False,
     ) -> None:
         """复核「这一格里的译文真的是这一格原文的译文吗」，判错的打回去重新翻译。
 
         判定与模型接线在 :mod:`core.coverage_review`，和 Word 是同一份——同一份内容
         换个格式跑，不该有两种复核尺度。这里只负责把结论翻成 Excel 的报告条目和底色。
+
+        ``resumed``：用的是上次的双语底稿、这次也写双语；只有这时才认上次的定稿、不重复写一样的译文。
         """
         outcome = arbitrate_coverage_units(
             coverage_plan.units,
@@ -3664,6 +3674,7 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
             log=self._log,
             stop_event=self._stop_event,
             scheduler_label="Excel 补译复核",
+            previous_finals=(lambda: self._previous_finals("excel", target_lang)) if resumed else None,
         )
         if outcome is None:
             return
@@ -3710,6 +3721,8 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
                     "severity": "needs_review" if judged else "resolved",
                 }
             )
+            if resumed:
+                unit.data[ARBITRATION_ISSUE] = quality_issues[-1]
 
     def _log_excel_coverage_plan(
         self, file_name: str, plan, *, resume_baseline: bool = False
@@ -3950,6 +3963,11 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
                     file_name=file_item.name,
                     quality_issues=quality_issues if quality_issues is not None else [],
                     review_marks=review_marks if review_marks is not None else {},
+                    resumed=(
+                        fi < len(resume_baseline_used)
+                        and resume_baseline_used[fi]
+                        and not self._settings.excel_output.output_translation_only
+                    ),
                 )
             coverage_plans[fi] = coverage_plan
             text_set = set(coverage_plan.source_texts)
@@ -4037,8 +4055,9 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
         actual_results: dict,
         review_marks: dict[str, str],
         error_message: str = "",
+        issues: list[dict] | None = None,
     ) -> dict[str, object]:
-        """Build the Phase 4 result contract without exposing document text."""
+        """Build the Phase 4 result contract; the only document text is what review items quote."""
         files = [dict(item) for item in file_results]
         terminal_sources = {str(item.get("source_path") or "") for item in files}
         # 停止和整批失败（持续限流、上游不可用……）都会在写盘前收尾：此时 file_results
@@ -4114,11 +4133,18 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
                         **({"position": item["position"]} if item.get("position") else {}),
                         "category": category,
                         "action": item.get("action", ""),
+                        **{key: item[key] for key in ("severity", "excerpt") if item.get(key)},
                     }
                 )
-        if not review_items:
+        # 公式项不是单元格标记：只有它们时，没有记下位置的标记照样要计数。
+        unlocated_count = 0
+        if all(item["category"] == REVIEW_CATEGORY_FORMULA_TEXT for item in review_items):
             for mark in review_marks.values():
                 review_counts[mark] = review_counts.get(mark, 0) + 1
+            # 任务中心和命令行有清单时按行数：不在清单里的标记另给个数，让它们加上。
+            # 有 issue 时它们本来就按 issue 数，再加会重复。
+            if review_items and not issues:
+                unlocated_count = len(review_marks)
         succeeded = sum(1 for item in files if item.get("status") == "succeeded")
         failed = sum(1 for item in files if item.get("status") == "failed")
         unstarted = sum(1 for item in files if item.get("status") == "unstarted")
@@ -4137,6 +4163,7 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
             "review": {
                 "counts": review_counts,
                 "total_count": sum(review_counts.values()),
+                **({"unlocated_count": unlocated_count} if unlocated_count else {}),
                 "items": review_items,
             },
             # 全文审校改了哪些译文（工作包 4）：单独一节，不算需复核。

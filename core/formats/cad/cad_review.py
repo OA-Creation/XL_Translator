@@ -28,6 +28,7 @@ from core.busy_files import keep_broken
 from core.formats.cad.cad_parse_cache import hash_cad_file, resolve_parse_cache
 from core.formats.cad.cad_note_edits import NoteEdits
 from core.review_edit.store import EDITS_BROKEN
+from core.formats.cad.cad_single_line import single_line_literal
 from core.formats.cad.cad_translation import (
     CadPipelineError,
     CadPipelineOptions,
@@ -337,6 +338,7 @@ def parse_workbook(review: Mapping[str, Any], payload: bytes) -> dict[str, dict[
     matched = False
     # 先读「需复核」再读「全部译文」（老表只有一张也能读）；同一句以先读到的修改为准。
     for sheet in sorted(workbook.worksheets, key=lambda item: item.title != "需复核"):
+        sheet.reset_dimensions()  # 登记的数据范围写错时照实际格子读
         rows = sheet.iter_rows(values_only=True)
         header = [str(value or "").strip() for value in next(rows, ())]
         try:
@@ -347,7 +349,7 @@ def parse_workbook(review: Mapping[str, Any], payload: bytes) -> dict[str, dict[
         for values in rows:
             if not values:
                 continue
-            cells = list(values) + [None] * 3
+            cells = list(values) + [None] * len(header)  # 行尾的空格子不会读出来
             name = "" if cells[name_col] is None else str(cells[name_col])
             source = "" if cells[source_col] is None else str(cells[source_col])
             target = ("" if cells[target_col] is None else str(cells[target_col])).strip()
@@ -480,7 +482,10 @@ def _rewrite_one(
                 out[text] = (text, target)
         return out
 
-    with tempfile.TemporaryDirectory(prefix="xl-cad-rewrite-") as temporary:
+    with (
+        tempfile.TemporaryDirectory(prefix="xl-cad-rewrite-") as temporary,
+        single_line_literal(bool(manifest.get("single_line_literal"))),
+    ):
         staged = Path(temporary) / output.name
         result = CadTranslationPipeline(
             converter=converter,
