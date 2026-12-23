@@ -36,7 +36,7 @@ from lxml import etree
 
 from core.text_box_fit import MIN_SCALE, ParagraphMetrics, fitting_scale, paragraphs_height
 from core.translation_coverage import looks_like_source_text, looks_like_target_text
-from core.markup_wrappers import close_inline_controls, open_inline_controls, unwrap_root
+from core.markup_wrappers import close_inline_controls, fill_direction_marks, open_inline_controls, unwrap_root
 
 KIND_TEXTBOX = "textbox"
 KIND_FOOTNOTE = "footnote"
@@ -136,6 +136,7 @@ class WordStories:
         for note_part in self._note_parts:
             if not note_part.live:
                 close_inline_controls(getattr(note_part.part, "opened_controls", []))
+                fill_direction_marks(note_part.root)
                 note_part.part._blob = etree.tostring(
                     note_part.root, xml_declaration=True, encoding="UTF-8", standalone=True
                 )

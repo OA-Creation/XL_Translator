@@ -138,10 +138,6 @@ def _changed(edits: Mapping[str, str]) -> dict[str, str]:
     return {key: value for key, value in edits.items() if value != CONFIRMED}
 
 
-def _request_surface(replay: Mapping[str, Any]) -> str:
-    return str((replay.get("request") or {}).get("surface") or "")
-
-
 class Plan:
     """一次写回：记录 + 用户的修改。``edits`` 按核心的原文键：整个任务去重时是原文，按文件时是
     ``{文件路径: {送去翻译的文字: 改后}}``。"""
@@ -222,7 +218,7 @@ class Plan:
             # 新版本读文件的办法变了（例如 Word 智能标记里的字以前读不到），记录里的原文就和这次读到的
             # 对不上：对不上的那几段会退回原文，不能覆盖成品。Word 多读出来的也算：以前可能缺了字、
             # 正好和别处的一段相同。
-            if then - now or (_request_surface(self.replay) == "word" and now - then):
+            if then - now or ((self.replay.get("request") or {}).get("surface") == "word" and now - then):
                 self.miss("source_text")
         core_state.restore(job, core.get("job") or {})
         core_state.restore(shell, core.get("shell") or {})

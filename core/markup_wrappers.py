@@ -9,9 +9,9 @@ Word 2003/2007 会自动给日期、尺寸、地名套上智能标记，一处�
 写回、复核就都按普通文字处理。新版 Word 打开时本来也会丢掉自定义 XML 外壳。没有这些标签的
 文档一个节点都不动。
 
-书写方向的外壳会改变里面文字的显示顺序，不能一拆了之。ISO/IEC 29500 规定它等同于在里面的
-文字前后加一对方向控制字符，所以拆掉的同时在原来的首尾各放一个只有控制字符的 run：不写进已有的
-文字里，那可能是域的结果、文本框或修订里的字，更新域、拒绝修订后就不成对了。
+书写方向的外壳会改变里面文字的显示顺序，ISO/IEC 29500 规定它等同于在里面的文字前后加一对方向控制
+字符。所以拆掉的同时在原来的首尾各放一个「方向记号」（我们自己的智能标记，不碰已有的文字）：处理期间
+是空的，不会混进送翻的原文、记忆库和复核页，写盘时才填上控制字符。文字换成译文时记号一起去掉。
 
 行内内容控件（``w:sdt``：日期、下拉框、填空框）里的字也读不到，同样先拆开当普通文字读写；但控件
 本身有用（表单还要接着填），所以记下拆了哪些，存盘前（:func:`save_document`）里面的字没动过的原样
@@ -20,8 +20,8 @@ Word 2003/2007 会自动给日期、尺寸、地名套上智能标记，一处�
 """
 from __future__ import annotations
 
+import re
 import zipfile
-from copy import deepcopy
 from dataclasses import dataclass
 from typing import Any
 
@@ -32,26 +32,21 @@ from lxml import etree  # pyright: ignore[reportAttributeAccessIssue] lxml 没�
 _W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
 _DIRECTIONS = (f"{_W}dir", f"{_W}bdo")
 _ANNOTATIONS = (f"{_W}smartTag", f"{_W}customXml")
-#: 外壳自己的属性节点，跟外壳一起去掉
 _WRAPPER_PROPERTIES = (f"{_W}smartTagPr", f"{_W}customXmlPr")
 
-#: 外壳对应的开头控制字符：嵌入（LRE / RLE）、强制（LRO / RLO）；结尾都是 PDF
-_OPENING = {
-    (f"{_W}dir", "ltr"): "\u202a",
-    (f"{_W}dir", "rtl"): "\u202b",
-    (f"{_W}bdo", "ltr"): "\u202d",
-    (f"{_W}bdo", "rtl"): "\u202e",
-}
-_CLOSING = "\u202c"
+#: 方向记号：带这个 uri 的智能标记；w:element 是名字，对应写盘时的控制字符
+_MARK = f"{_W}smartTag"
+_MARK_URI = "urn:xl-translator:direction"
+#: 嵌入（LRE / RLE）、强制（LRO / RLO）；结尾都是 PDF
+_CONTROLS = {"dir-ltr": "\u202a", "dir-rtl": "\u202b", "bdo-ltr": "\u202d", "bdo-rtl": "\u202e", "end": "\u202c"}
+#: 会翻译的部件（正文、页眉页脚、脚注尾注）
+_TRANSLATED_PART_RE = re.compile(r"word/(?:document|header|footer|footnotes|endnotes)\d*\.xml")
+#: 直接装段落的容器：外壳往上先遇到它们，套的就是整段、整张表
+_BLOCKS = tuple(f"{_W}{name}" for name in ("body", "tbl", "tr", "tc", "txbxContent", "hdr", "ftr", "footnote", "endnote"))
 
 
-def _control_run(char: str, like):
-    run = etree.Element(f"{_W}r")
-    properties = like.find(f"{_W}rPr") if like is not None else None
-    if properties is not None:
-        run.append(deepcopy(properties))
-    etree.SubElement(run, f"{_W}t").text = char
-    return run
+def _is_mark(element) -> bool:
+    return element.tag == _MARK and element.get(f"{_W}uri") == _MARK_URI
 
 
 def _cuts_a_field(shell) -> bool:
@@ -66,19 +61,22 @@ def _cuts_a_field(shell) -> bool:
     return depth != 0
 
 
+def _splice(shell) -> None:
+    for child in list(shell):
+        if child.tag not in _WRAPPER_PROPERTIES:
+            shell.addprevious(child)
+    shell.getparent().remove(shell)
+
+
 def _unwrap_direction(shell) -> None:
-    """把书写方向的外壳换成首尾两个控制字符。"""
     if _cuts_a_field(shell):
         logger.info("[Word] 书写方向的外壳里只有半截域，保留原样，里面的字不翻译")
         return
     if next(shell.iter(f"{_W}t"), None) is not None:
-        runs = shell.findall(f"{_W}r")
-        opening = _OPENING.get((shell.tag, shell.get(f"{_W}val"))) or _OPENING[shell.tag, "ltr"]
-        shell.insert(0, _control_run(opening, runs[0] if runs else None))
-        shell.append(_control_run(_CLOSING, runs[-1] if runs else None))
-    for child in list(shell):
-        shell.addprevious(child)
-    shell.getparent().remove(shell)
+        value = "rtl" if shell.get(f"{_W}val") == "rtl" else "ltr"
+        for index, name in ((0, f"{etree.QName(shell).localname}-{value}"), (len(shell) + 1, "end")):
+            shell.insert(index, etree.Element(_MARK, {f"{_W}uri": _MARK_URI, f"{_W}element": name}))
+    _splice(shell)
 
 
 #: 行内内容控件只会直接挂在这些节点下面（或挂在另一个行内控件里）
@@ -147,35 +145,50 @@ def close_inline_controls(opened: list[OpenedControl], *, source_edited: bool = 
 
 
 def unwrap_root(root) -> bool:
-    """拆掉 root 里的外壳，返回有没有拆过。"""
-    if next(root.iter(*_ANNOTATIONS, *_DIRECTIONS), None) is None:
-        return False
-    etree.strip_elements(root, *_WRAPPER_PROPERTIES, with_tail=False)
-    etree.strip_tags(root, *_ANNOTATIONS)
-    for shell in list(root.iter(*_DIRECTIONS)):
-        _unwrap_direction(shell)
-    return True
+    nodes = list(root.iter(*_ANNOTATIONS, *_DIRECTIONS))
+    for node in nodes:
+        if _is_mark(node):
+            for child in list(node):  # 以前写出的成品：控制字符只在盘上有，读进来是空的
+                node.remove(child)
+        elif node.tag in _DIRECTIONS:
+            _unwrap_direction(node)
+        else:
+            _splice(node)
+    return bool(nodes)
 
 
-def _word_roots(path):
-    with zipfile.ZipFile(path) as package:
-        for name in package.namelist():
-            # 子目录里的（文档构建基块 glossary）不读也不翻译
-            if name.startswith("word/") and name.count("/") == 1 and name.endswith(".xml"):
-                try:
-                    yield parse_xml(package.read(name))
-                except etree.XMLSyntaxError:
-                    continue  # 读不出的部件本来就不翻译
+def drop_direction_marks(paragraph) -> None:
+    """这一段（w:p）的文字换成译文了：原文的书写方向不再适用，去掉记号。文本框里的段落不算。"""
+    for mark in [node for node in paragraph.iter(_MARK) if _is_mark(node)]:
+        if next(mark.iterancestors(f"{_W}p"), None) is paragraph:
+            mark.getparent().remove(mark)
 
 
-def has_wrapper_tags(path) -> bool:
-    """正文、脚注、页眉等任何一处还有没有该拆的外壳。
+def leading_direction_mark(run):
+    """紧挨在 run（或它所在的超链接）前面的开头记号（有几个取最外层的）；没有返回 None。"""
+    found, holder = None, run.getparent()
+    node = (holder if holder.tag == f"{_W}hyperlink" else run).getprevious()
+    while node is not None and _is_mark(node) and node.get(f"{_W}element") != "end":
+        found, node = node, node.getprevious()
+    return found
 
-    拆过再写出的成品没有；有就是旧版本的成品，里面的译文可能缺字。
+
+def fill_direction_marks(root) -> None:
+    for mark in root.iter(_MARK):
+        if _is_mark(mark) and len(mark) == 0:
+            run = etree.SubElement(mark, f"{_W}r")
+            etree.SubElement(run, f"{_W}t").text = _CONTROLS[mark.get(f"{_W}element")]
+
+
+def _loses_text(shell) -> bool:
+    """旧版本读不到这个外壳里的字，而且从成品上看不出来：外壳里有字、现在会拆、在段落或单元格里面。
+
+    单元格整格判断有没有译文，漏了其中一段看不出来。别处套住整段、整张表的不算：旧版本整段没翻，补译会补上。
     """
-    return any(
-        not _cuts_a_field(shell) for root in _word_roots(path) for shell in root.iter(*_ANNOTATIONS, *_DIRECTIONS)
-    )
+    if _cuts_a_field(shell) or not any((node.text or "").strip() for node in shell.iter(f"{_W}t")):
+        return False
+    holder = next(shell.iterancestors(f"{_W}p", *_BLOCKS), None)
+    return holder is not None and holder.tag in (f"{_W}p", f"{_W}tc")
 
 
 #: 控件在新成品里也会套回去，看有没有控件分不出新旧：写出时在文档设置里记一个文档变量，界面上看不见
@@ -197,29 +210,39 @@ def _note_controls_read(settings) -> None:
         etree.SubElement(variables, f"{_W}docVar", {f"{_W}name": _CONTROLS_READ, f"{_W}val": "1"})
 
 
-def lacks_control_text(path) -> bool:
-    """这份成品是读不到行内控件的旧版本写的：译文里缺控件里的字，却看不出来。"""
-    readable = False
-    for root in _word_roots(path):
-        if any(item.get(f"{_W}name") == _CONTROLS_READ for item in root.iter(f"{_W}docVar")):
-            return False
-        readable = readable or any(_is_readable_control(control) for control in root.iter(f"{_W}sdt"))
-    return readable
+def output_may_miss_text(path) -> bool:
+    """这份成品是不是旧版本写的、译文可能缺字：会翻译的部件里还有套着字的外壳（拆过再写出的没有），
+    或者有带字的行内控件、又没记过读过控件。"""
+    unread_control = controls_read = False
+    with zipfile.ZipFile(path) as package:
+        for name in package.namelist():
+            if name == "word/settings.xml" or _TRANSLATED_PART_RE.fullmatch(name):
+                try:
+                    root = parse_xml(package.read(name))
+                except etree.XMLSyntaxError:
+                    continue  # 读不出的部件本来就不翻译
+                if any(not _is_mark(shell) and _loses_text(shell) for shell in root.iter(*_ANNOTATIONS, *_DIRECTIONS)):
+                    return True
+                if any(item.get(f"{_W}name") == _CONTROLS_READ for item in root.iter(f"{_W}docVar")):
+                    controls_read = True
+                unread_control = unread_control or any(_is_readable_control(item) for item in root.iter(f"{_W}sdt"))
+    return unread_control and not controls_read
 
 
-def unwrap_wrapper_tags(doc):
-    """拆掉正文、页眉页脚等已解析部件里的外壳，原样返回 doc。
-
-    脚注、尾注在 python-docx 里只是一段字节，由 core/word_embedded_text.py 解析后自己调
-    :func:`unwrap_root`。
-    """
+def _parts(doc):
     for part in doc.part.package.iter_parts():
         root = getattr(part, "element", None)  # 只有解析成 XML 的部件才有
         if root is not None:
-            unwrap_root(root)
-            opened = open_inline_controls(root)
-            if opened:
-                part.opened_controls = opened
+            yield part, root
+
+
+def unwrap_wrapper_tags(doc):
+    """拆掉已解析部件里的外壳，原样返回 doc；写盘用 save_document。脚注、尾注由 word_embedded_text 自己拆。"""
+    for part, root in _parts(doc):
+        unwrap_root(root)
+        opened = open_inline_controls(root)
+        if opened:
+            part.opened_controls = opened
     return doc
 
 
@@ -246,10 +269,12 @@ def label_position(paragraph, run, part):
 
 
 def save_document(doc, path, *, source_edited: bool = False) -> None:
-    """存盘；:func:`unwrap_wrapper_tags` 拆开的行内控件先套回去。"""
+    """存盘：先把拆开的行内控件套回去，再填方向记号（填了以后控件里的字就和拆开时对不上了）。"""
     parts = [part for part in doc.part.package.iter_parts() if hasattr(part, "opened_controls")]
     for part in parts:
         close_inline_controls(part.opened_controls, source_edited=source_edited)
     if parts:
         _note_controls_read(doc.settings.element)
+    for _part, root in _parts(doc):
+        fill_direction_marks(root)
     doc.save(str(path))

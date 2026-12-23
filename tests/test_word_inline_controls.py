@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import time
 import unittest
 import zipfile
@@ -14,7 +15,7 @@ from docx.oxml import parse_xml
 from docx.oxml.ns import nsdecls, qn
 from lxml import etree
 
-from core.markup_wrappers import _INLINE_PARENTS, lacks_control_text, save_document, unwrap_wrapper_tags
+from core.markup_wrappers import _INLINE_PARENTS, output_may_miss_text, save_document, unwrap_wrapper_tags
 from core.parse_cache import clear_all_parse_caches
 from core.word_document import (
     detect_hidden_word_content,
@@ -38,7 +39,8 @@ def _run(text: str) -> str:
 
 
 def _text(element) -> str:
-    return "".join(node.text or "" for node in element.iter(qn("w:t")))
+    text = "".join(node.text or "" for node in element.iter(qn("w:t")))
+    return re.sub("[\u202a-\u202e]", "", text)  # 书写方向换成的控制字符
 
 
 def _control(inner: str, properties: str = "<w:date/>") -> str:
@@ -47,6 +49,7 @@ def _control(inner: str, properties: str = "<w:date/>") -> str:
 
 RUBY = f"<w:r><w:ruby><w:rubyPr/><w:rt>{_run('zhu')}</w:rt><w:rubyBase>{_run('注音')}</w:rubyBase></w:ruby></w:r>"
 W15 = "http://schemas.microsoft.com/office/word/2012/wordml"
+DIRECTED = f'<w:bdo w:val="rtl">{_run("甲乙")}</w:bdo>'
 BINDING = '<w:dataBinding w:xpath="/a" w:storeItemID="{6C3C8BC8-F283-45AE-878A-BAB7291924A1}"/>'
 
 
@@ -153,7 +156,7 @@ class InlineControlTests(unittest.TestCase):
         inserted = f'<w:ins w:id="1" w:author="a">{_run("插入")}</w:ins>'
         for first in ("", '<w:proofErr w:type="spellStart"/>', '<w:bookmarkStart w:id="5" w:name="x"/><w:bookmarkEnd w:id="5"/>',
                       f'<w:hyperlink w:anchor="z">{_run("链接")}</w:hyperlink>', inserted, _control(_run("里层")),
-                      _control(_run(HINT), "<w:showingPlcHdr/>"), RUBY):
+                      _control(_run(HINT), "<w:showingPlcHdr/>"), RUBY, DIRECTED):
             for inner in (_control(first + _run("选项")), first + _control(_run("选项"))):
                 if inner.startswith("<w:ins"):
                     continue  # 段首是修订：编号的位置和没有控件时一样，不归这里
@@ -193,11 +196,11 @@ class InlineControlTests(unittest.TestCase):
             notes = next(p for p in output.part.package.iter_parts() if str(p.partname) == "/word/footnotes.xml")
             self.assertIn(self._en(NOTE), _text(parse_xml(notes.blob)))
             self.assertEqual([_text(c) for c in parse_xml(notes.blob).iter(qn("w:sdt"))], [] if only else [NOTE])
-            self.assertFalse(lacks_control_text(self.output))
-        self.assertTrue(lacks_control_text(self.source))
+            self.assertFalse(output_may_miss_text(self.output))
+        self.assertTrue(output_may_miss_text(self.source))
         with zipfile.ZipFile(self.source, "w") as package:  # 文档构建基块不读，里面的控件不算
             package.writestr("word/glossary/document.xml", items["word/footnotes.xml"])
-        self.assertFalse(lacks_control_text(self.source))
+        self.assertFalse(output_may_miss_text(self.source))
 
     def test_translating_revisions_leaves_hints_and_readings_alone(self) -> None:
         hint = _control(_run(HINT), "<w:showingPlcHdr/>")
