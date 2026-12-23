@@ -140,6 +140,7 @@ from settings import AppSettings, provider_key_overrides  # noqa: F401
 from core.parse_cache import task_scope
 from core.formats.pdf.pdf_output_publish import publish_pdf_set
 from core.output_guard import DeliveredOutputs, replace_output
+from core.formats.pdf.pdf_annot_overlay import AnnotationGaps
 from core.formats.pdf.pdf_bilingual import BILINGUAL_VARIANT_LABEL, bilingual_page_pairs, build_side_by_side_pdf
 from core.formats.pdf.pdf_layers import prepare_source, restore_file, restore_then, visible_text_lines
 from core.formats.pdf.pdf_parse_cache import render_page_png
@@ -4238,6 +4239,7 @@ class PdfImageTranslationRunner(
                     record.high_quality_pdf_size_bytes = staged.record.high_quality_pdf_size_bytes
                     record.compressed_pdf_size_bytes = staged.record.compressed_pdf_size_bytes
                     record.compression_error = staged.record.compression_error
+                    record.bilingual_notes = staged.record.bilingual_notes
                     if "image_review" in vars(staged.record):
                         vars(record)["image_review"] = vars(staged.record)["image_review"]
                     else:
@@ -4628,6 +4630,7 @@ class PdfImageTranslationRunner(
         免得一份停在旧译文上的文件还挂在任务结果里。"""
         target = prepared.bilingual_pdf_path
         enabled = bool(getattr(self._settings.pdf, "generate_bilingual_pdf", False))
+        record.bilingual_notes = []
         if enabled and target is not None:
             try:
                 page_map = self._assembled_page_maps.get(str(record.source_path)) or {}
@@ -4637,11 +4640,16 @@ class PdfImageTranslationRunner(
                     page_map.get("segment_output_ranges") or {},
                 )
                 source_pdf = Path(record.source_copy_path or record.source_path)
+                gaps = AnnotationGaps()
                 page_count = build_side_by_side_pdf(
                     source_pdf, prepared.translated_pdf_path, pairs, target,
                     replace=restore_then(
                         partial(replace_output, self._outputs, metadata=self._output_metadata(record))),
+                    gaps=gaps,
                 )
+                record.bilingual_notes = gaps.notes()
+                for note in record.bilingual_notes:
+                    self._log("WARN", f"[{record.name}] {note}")
                 record.bilingual_pdf_path = str(target)
                 return page_count
             except Exception as exc:  # noqa: BLE001 - bilingual output is optional.
@@ -4741,6 +4749,7 @@ class PdfImageTranslationRunner(
             record.translated_pdf_path = ""
             record.compressed_pdf_path = ""
             record.bilingual_pdf_path = ""
+            record.bilingual_notes = []
             record.translated_image_path = ""
             record.translated_image_format = ""
             record.high_quality_pdf_size_bytes = 0
@@ -6026,6 +6035,7 @@ _FILE_ARTIFACT_FIELDS = (
     "translated_pdf_path",
     "compressed_pdf_path",
     "bilingual_pdf_path",
+    "bilingual_notes",
     "translated_image_path",
     "translated_image_format",
     "compression_error",
