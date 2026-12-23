@@ -23,6 +23,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 from typing import Any
 
+from core.formats.cad.cad_multiline_attribute import restore_texts
 from core.zh_hant import is_traditional_chinese
 
 logger = logging.getLogger(__name__)
@@ -602,7 +603,10 @@ def _restore_v3_entity(entity_type: str, body: list[Any], payload: str) -> list[
         return body
     out = list(body)
     original_text = data.get("text")
-    if isinstance(original_text, str):
+    stored = data.get("stored")
+    if isinstance(original_text, str) and isinstance(stored, str):
+        out = restore_texts(out, original_text, stored, _chunk_escapes)  # 多行块属性：两份都还原
+    elif isinstance(original_text, str):
         out = _restore_text(entity_type, out, original_text)
     del_codes: set[int] = set()
     for raw_code in data.get("del") or ():
@@ -920,6 +924,8 @@ def repair_garbled_texts(
         if etype not in {"TEXT", "MTEXT", "ATTRIB"}:
             continue
         body = list(records[start + 1:end])
+        if etype == "ATTRIB" and any(r.code == 101 for r in body):
+            continue  # 多行块属性有两份字，这里只会改一份
         codes = (3, 1) if etype == "MTEXT" else (1,)
         raw = "".join(str(r.value) for r in body if r.code in codes)
         if not raw or raw.isascii():
