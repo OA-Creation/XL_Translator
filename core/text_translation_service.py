@@ -75,11 +75,15 @@ class LanguageAnswer(tuple):
     ``rejected`` 的译文位置是原文占位。标记跟着每一条走，续译记账那层合并结果时不会丢。
     """
 
+    accepted: str | None
+    draft: str | None
+    rejected: str | None
+
     def __new__(cls, translation: str, source_lang: str, *, accepted=None, draft=None, rejected=None):
         answer = super().__new__(cls, (translation, source_lang))
-        answer.accepted: str | None = accepted
-        answer.draft: str | None = draft
-        answer.rejected: str | None = rejected
+        answer.accepted = accepted
+        answer.draft = draft
+        answer.rejected = rejected
         return answer
 
 
