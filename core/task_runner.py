@@ -4208,6 +4208,7 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
         换过公式的成品和原文件对不上，不能再接着续译。所以只要还有一格续译会去补、有内容没拿到译文、
         有文件失败或任务停止，整个任务一条都不换。续译会不会去补，直接用续译建补译清单的那两步对成品再问一遍：
         单元格是 build_excel_coverage_plan，文本框、批注、图表是 _collect_embedded_texts；读不出来当没翻完。
+        「翻完」只指续译不会再补：续译看不见的漏译（认不出语言的格子、译了一部分的图表）不拦。
         分表名续译每次都重翻，没有清单：开着翻译而仍是原名、又认得出是源语言的，当没翻完。
         """
 
@@ -4221,15 +4222,20 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
             langs = {"target_lang": target_lang, "source_lang": file_source_langs.get(str(source), source_lang)}
             try:
                 names = list(read_xls_texts(source) if source.suffix.lower() == ".xls" else workbook_sheet_titles(source))
-                if not names or not (written := set(workbook_sheet_titles(output))):
+                written = workbook_sheet_titles(output)
+                if not names or not written:
                     raise ValueError("读不到分表名")
+                # 续译按名字认副本，认出来的整张不看。真的副本都加在原文件的分表后面；对不上时
+                # （原文件自带「X_原文」，或表名译完碰巧像副本）数不全，一条都不换。
+                clones = {name for name in written if is_generated_original_sheet_title(name, {*written, *names})}
+                if clones != set(written[len(names):]):
+                    return False
                 plan = build_excel_coverage_plan(
                     output,
                     formula_display_value_backfill=excel_output.formula_display_value_backfill,
                     original_sheet_names=names,
                     **langs,
                 )
-                clones = {name for name in written - set(names) if is_generated_original_sheet_title(name, written.union(names))}
                 if plan.source_units or self._collect_embedded_texts(
                     output,
                     source.name,

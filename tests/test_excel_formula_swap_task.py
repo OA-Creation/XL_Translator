@@ -151,6 +151,49 @@ class SwapAfterTheWholeTaskTests(IsolatedAppDataTestCase):
                 package.writestr(name, data)
         return FileItem(path=path, name=path.stem, size_kb=1.0)
 
+    def _sheets(self, sheets: dict[str, list[str]], answers: dict[str, str] | None = None, *, sheet_names=None) -> dict:
+        """每张分表一列文字，C1 都是同一条公式。"""
+        book = openpyxl.Workbook()
+        book.remove(book.active)
+        for name, column in sheets.items():
+            sheet = book.create_sheet(name)
+            for text in column:
+                sheet.append([text])
+            sheet["C1"] = FORMULA
+        path = self.root / "sheets.xlsx"
+        book.save(path)
+        return self._run([FileItem(path=path, name=path.stem, size_kb=1.0)], {**ENGLISH, **(answers or {})}, sheet_names=sheet_names)[0]
+
+    def _formulas(self, result: dict) -> dict[str, str]:
+        return {sheet.title: sheet["C1"].value for sheet in openpyxl.load_workbook(result["output_path"])}
+
+    def test_an_untranslated_cell_in_a_sheet_the_file_itself_names_like_a_copy(self) -> None:
+        text = "水泵运行正常"
+        result = self._sheets({"数据": ["合格"], "数据_原文": ["合格", text]}, {text: text})
+        self.assertEqual(self._formulas(result), {"数据": FORMULA, "数据_原文": FORMULA})
+        self.assertEqual([i["severity"] for i in result["review_items"] if str(i["category"]).startswith("formula_text")], ["needs_review"] * 2)
+        self.assertTrue(self._resumable(result))
+
+    def test_a_translated_sheet_name_that_looks_like_a_copy(self) -> None:
+        text = "水泵运行正常"
+        result = self._sheets({"数据": ["合格"], "备注": ["合格", text]}, {text: text}, sheet_names={"数据": "Data", "备注": "Data_原文"})
+        self.assertEqual(self._formulas(result), dict.fromkeys(("Data", "Data_原文", "数据_原文", "备注_原文"), FORMULA))
+
+    def test_translating_our_own_output_again_swaps_nothing(self) -> None:
+        first = self._sheets({"数据": ["合格"]})
+        swapped = '=COUNTIF(A:A,"合格\nPassed")'
+        self.assertEqual(self._formulas(first), {"数据": swapped, "数据_原文": FORMULA})
+        again = Path(first["output_path"]).rename(self.root / "again.xlsx")
+        (second,) = self._run([FileItem(path=again, name="again", size_kb=1.0)], ENGLISH)
+        self.assertEqual(self._formulas(second), {"数据": swapped, "数据_原文": FORMULA})
+
+    def test_kept_copies_of_renamed_and_long_sheet_names_do_not_stop_the_swap(self) -> None:
+        long = "很" * 31
+        result = self._sheets({"数据": ["合格"], long: ["合格"]}, sheet_names={"数据": "Data", long: "Long"})
+        formulas = self._formulas(result)
+        self.assertEqual(list(formulas), ["Data", "Long", "数据_原文", long[:29] + "_2"])
+        self.assertEqual(list(formulas.values()), ['=COUNTIF(A:A,"合格\nPassed")'] * 2 + [FORMULA] * 2)
+
     def _formula_in(self, result: dict) -> str:
         with zipfile.ZipFile(result["output_path"]) as package:
             sheet = etree.fromstring(package.read("xl/worksheets/sheet1.xml"))
