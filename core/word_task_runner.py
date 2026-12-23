@@ -2811,7 +2811,7 @@ class WordTaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
                 # 外壳里的字以前没翻到，从成品上又看不出来，不能拿来当底稿。
                 self._log(
                     "WARNING",
-                    f"继续上次翻译：{file_item.name} 上次的结果是旧版本翻译的，原文里有智能标记等标签，"
+                    f"继续上次翻译：{file_item.name} 上次的结果是旧版本翻译的，原文里有智能标记、内容控件等标签，"
                     "标签里的字（常见的是日期、尺寸、地名）当时没有翻译，译文可能缺字。"
                     "本次将完整翻译（已翻译的内容将尽量直接从记忆库调用）。",
                 )
@@ -2919,10 +2919,11 @@ class WordTaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
                     if shared_doc is not None
                     else detect_hidden_word_content(process_path)
                 )
+            if self._translate_headers_footers:
+                hidden_content = hidden_content.with_headers()
             if hidden_content.found:
-                # 真正还读不到的只剩行内内容控件（日期、勾选框）：文字挂在 w:r 上、和正文
-                # 混在同一段里，本版当不成独立段落翻译。块级内容控件和未接受的修订已经
-                # 纳入翻译（见 core/word_revisions.py），不再从这里报警。
+                # 真正没翻的只剩还显示着提示文字的、整段绑定文档属性的内容控件，和带注音的字。其余内容控件和
+                # 未接受的修订已经纳入翻译（见 core/word_revisions.py），不再从这里报警。
                 self._log(
                     "WARN",
                     (
@@ -2942,7 +2943,7 @@ class WordTaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
                         "snippet": "",
                         "problem": f"存在无法读取的内容（{hidden_content.describe()}）",
                         "status": (
-                            "这些内容位于行内内容控件里，"
+                            "这些内容位于内容控件或注音里，"
                             "未参与翻译，输出文档中保持原文。"
                         ),
                         "severity": "needs_review",
