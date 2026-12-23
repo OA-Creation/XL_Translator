@@ -14,10 +14,10 @@ const { reviewResultChip, pageNote } = Function(
 
 test("adopted in-place pages display warnings and discarded candidates stay hidden", () => {
   const page = {status: "skipped_oversize", skipped_oversize: true, inplace_requested: true,
-    inplace_status: "done", inplace_review_items: [{kind: "key_info", text: "EB2914389"}]};
+    inplace_status: "done", inplace_review_items: [{kind: "key_info", text: "XB4070256"}]};
   assert.equal(reviewResultChip(page, false).tone, "warn");
-  assert.match(pageNote(page, false, false), /EB2914389/);
-  assert.doesNotMatch(pageNote({...page, inplace_status: "kept_original"}, false, false), /EB2914389/);
+  assert.match(pageNote(page, false, false), /XB4070256/);
+  assert.doesNotMatch(pageNote({...page, inplace_status: "kept_original"}, false, false), /XB4070256/);
 });
 test("pending placeholders stay grey and failed placeholders stay red", () => {
   const page = {status: "placeholder_pending", placeholder: false};

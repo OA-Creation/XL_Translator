@@ -359,7 +359,7 @@ class PdfResumeRunTests(unittest.TestCase):
             root = Path(tmp)
             translated = root / "translated.png"
             translated.write_bytes(_png_bytes(20, 30))
-            issue = {"kind": "key_info", "text": "passeport ED2914389", "reason": "关键信息需核对",
+            issue = {"kind": "key_info", "text": "passeport XY4070256", "reason": "关键信息需核对",
                      "detail": "证号不一致", "box_px": [10, 20, 90, 40]}
             record = PdfFileRecord("source.pdf", "", "source.pdf", page_count=1)
             prepared = SimpleNamespace(

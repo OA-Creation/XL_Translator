@@ -104,13 +104,13 @@ ANSWERS_FR_ZH = {
     "Gaine technique": "",                          # 复查没确认
     "Sortie de secours": "安全出口",                  # 接口放弃
     "Plancher haut du niveau": "顶层楼板",
-    "passeport n° ED2914389": "护照编号 EB2914389",   # 关键信息对不上
+    "passeport n° XY4070256": "护照编号 XB4070256",   # 关键信息对不上
     "Niveau R+1": "R+1 层",
     "Dalle pleine": "实心板",
     "Fondation superficielle": "浅基础",
 }
 TEXTS_FR = ["Coupe A-A", "Mur en béton armé", "Poutre 30x60", "Escalier de secours", "Local technique",
-            "Gaine technique", "Sortie de secours", "Plancher haut du niveau", "passeport n° ED2914389",
+            "Gaine technique", "Sortie de secours", "Plancher haut du niveau", "passeport n° XY4070256",
             "Niveau R+1", "Dalle pleine", "Cote 12.50", "Fondation superficielle", "Escalier de secours"]
 
 
@@ -255,7 +255,7 @@ class DrawingFlowEquivalenceTests(unittest.TestCase):
         self.assertIn("经复查意思一致", units["Escalier de secours"]["reason"])
         self.assertIn("复查未通过", units["Local technique"]["reason"])
         self.assertEqual(units["Mur en béton armé"]["status"], "review")
-        self.assertIn("ED2914389", units["passeport n° ED2914389"]["reason"])
+        self.assertIn("XY4070256", units["passeport n° XY4070256"]["reason"])
         self.assertIn("Dalle pleine", out["stored_sentences"])
         self.assertIn("建筑施工图", json.loads(out["calls"])[0]["context"])
         self.assertTrue(json.loads(out["calls"])[0]["review_contexts"])
@@ -286,7 +286,7 @@ class DrawingFlowEquivalenceTests(unittest.TestCase):
     def test_key_info_without_a_memory_session(self) -> None:
         out = self.assertRuns(lambda: FakeModel(ANSWERS_FR_ZH), drawing=_dxf(*TEXTS_FR),
                               options=CadPipelineOptions(source_lang="fr", target_lang="zh"), memory="none")
-        self.assertEqual(self._units(out)["passeport n° ED2914389"]["status"], "review")
+        self.assertEqual(self._units(out)["passeport n° XY4070256"]["status"], "review")
 
     def test_uncertain_language_route(self) -> None:
         out = self.assertRuns(
