@@ -901,7 +901,92 @@ async function archived_tasks_retry_and_clear() {
   Date.now = realNow;
 }
 
+// ⑦ 复核摘要一时没读到，不能记成「打不开」：过一会儿再读，读到了按钮就出现，等的时候不反复问。
+async function review_buttons_come_back_after_a_failed_summary() {
+  globalThis.requestAnimationFrame = noop;
+  globalThis.HTMLElement = FakeNode;
+  globalThis.Element = FakeNode;
+  globalThis.ResizeObserver = class { observe() {} disconnect() {} };
+  const available = { available: true, kind: "word", rewritable: true, reason: "", totals: { rows: 3, edited: 0 }, rewrite: null };
+  const task = (id) => ({ task_id: id, surface: "word", state: "done", terminal: true, created_at: 1 });
+  const asked = [];
+  const answers = {
+    busy: [() => failedResponse(409, "占用"), () => { throw new TypeError("network"); }, () => okResponse(available)],
+    oldengine: [() => failedResponse(404, "Not Found")],
+    pages: [() => failedResponse(409, "占用"), () => okResponse(available)],
+  };
+  globalThis.fetch = async (url) => {
+    const path = String(url).replace(/^https?:\/\/[^/]+/, "");
+    const id = /^\/api\/tasks\/(\w+)\/review-edit\/summary$/.exec(path)?.[1];
+    if (id) {
+      asked.push(id);
+      return (answers[id].shift() ?? (() => okResponse(available)))();
+    }
+    if (path.startsWith("/api/tasks/archived")) return okResponse({ tasks: [], next_before: null });
+    if (path === "/api/tasks") return okResponse({ active: [], recent: [task("busy"), task("oldengine")] });
+    const one = /^\/api\/tasks\/(busy|oldengine)$/.exec(path)?.[1];
+    return okResponse(one ? task(one) : {});
+  };
+  const timesAsked = (id) => asked.filter((item) => item === id).length;
+  const { mount, unmount } = await import(pathToFileURL(resolvePath(UI, "views/tasks.ts")).href);
+  const container = new FakeNode("div");
+  mount(container, {});
+  await sleep(10);
+  await runTimers(20);
+  const [list, detail] = container.children;
+  const choose = async (id) => {
+    findAll(list, (node) => node.dataset?.taskId === id)[0].click();
+    await sleep(10);
+  };
+  const button = () => buttonsIn(detail).find((node) => textOf(node).includes("复核译文"));
+
+  await choose("busy");
+  assert.equal(timesAsked("busy"), 1);
+  assert.equal(button(), undefined);
+  await choose("oldengine");
+  await choose("busy");
+  assert.equal(timesAsked("busy"), 1, "还没到重试的时候，重画详情不能又问一次");
+  for (let round = 0; round < 6 && !button(); round += 1) {
+    await runTimers(5);
+    await sleep(10);
+  }
+  assert.ok(button(), "读到以后按钮要出现，不用重开软件");
+  assert.equal(timesAsked("busy"), 3);
+  await choose("oldengine");
+  await runTimers(5);
+  await sleep(10);
+  assert.equal(timesAsked("oldengine"), 1, "没有这个接口的旧引擎不反复问");
+  unmount();
+
+  // PDF 页面卡片上的「改文字」是另一份缓存，同样的规矩。
+  const { buildPdfReviewCard } = await import(pathToFileURL(resolvePath(UI, "views/workspace-pdf-pages.ts")).href);
+  const { stateOf } = await import(pathToFileURL(resolvePath(UI, "views/workspace.ts")).href);
+  const page = { page_number: 1, status: "success", review_status: "passed", inplace_status: "done", inplace_requested: true, inplace_review: 1 };
+  stateOf("pdf").task = {
+    task: { task_id: "pages", surface: "pdf", state: "done", terminal: true },
+    logs: [], stageNames: new Map(), fileProgress: new Map(),
+    pdfPagesSnapshot: {
+      task_id: "pages", state: "done", terminal: true, actionable: false, review_enabled: true, rerun_actionable: true,
+      rerun: { active: false, relative_path: "", page_number: 0, error: "" },
+      files: [{ relative_path: "a.pdf", name: "a.pdf", page_count: 1, status: "completed", error: "", pages: [page] }],
+    },
+  };
+  answers.pages[1] = () => okResponse({ ...available, kind: "pdf", editable_pages_by_file: { "a.pdf": [1] } });
+  const editable = () => buttonsIn(buildPdfReviewCard("pdf", stateOf("pdf").task)).some((node) => textOf(node) === "改文字");
+  assert.equal(editable(), false);
+  await sleep(10);
+  assert.equal(editable(), false);
+  assert.equal(timesAsked("pages"), 1, "还没到重试的时候，重画卡片不能又问一次");
+  for (let round = 0; round < 6 && !editable(); round += 1) {
+    await runTimers(5);
+    await sleep(10);
+  }
+  assert.ok(editable(), "读到以后「改文字」要出现");
+  assert.equal(timesAsked("pages"), 2);
+}
+
 const SCENARIOS = {
+  review_buttons_come_back_after_a_failed_summary,
   translation_pages_wait_for_the_settings,
   rule_editor_waits_for_its_choices,
   unreadable_settings_are_never_saved_back,

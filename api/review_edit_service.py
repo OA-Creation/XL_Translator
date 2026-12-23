@@ -288,10 +288,13 @@ class ReviewEditService:
         return result
 
     def summary(self, task_id: str) -> dict[str, Any]:
-        """任务详情标题行用：能不能打开「复核译文」、改了几条。不抛错，打不开时 available=False。"""
+        """任务详情标题行用：能不能打开「复核译文」、改了几条。打不开时 available=False。
+
+        记录暂时读不了照样抛出去：那不是打不开，界面会过一会儿再问。
+        """
         try:
             page = self.page(task_id)
-        except (TaskInputError, TaskConflictError, LookupError, store.RecordBusyError) as exc:
+        except (TaskInputError, TaskConflictError, LookupError) as exc:
             return {"available": False, "reason": str(exc)}
         out: dict[str, Any] = {
             "available": True,
