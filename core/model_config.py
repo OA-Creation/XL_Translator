@@ -94,7 +94,9 @@ MODEL_PROFILE_SETTING_KEY_BY_ROLE = {
 ApiKeyGetter = Callable[[str, str], str]
 ApiKeySaver = Callable[..., None]
 ImportedApiKeyCheck = Callable[[str, str], bool]
-ImportedScopedApiKeyCheck = Callable[[str], bool]
+# 参数是连接 id 和它现在的服务商：换过服务商的连接，各服务商的密钥分开存。
+ScopedApiKeyGetter = Callable[[str, str], str]
+ImportedScopedApiKeyCheck = Callable[[str, str], bool]
 
 
 def _configured_base_url(value: object) -> str:
@@ -137,9 +139,9 @@ def build_model_config_export_payload(
     settings: AppSettings,
     *,
     get_api_key: ApiKeyGetter = get_key,
-    get_scoped_api_key: Callable[[str], str] = get_connection_scoped_key,
+    get_scoped_api_key: Callable[[str], str] | None = None,
     is_imported_api_key: ImportedApiKeyCheck = is_imported_provider_key,
-    is_imported_scoped_api_key: ImportedScopedApiKeyCheck = is_imported_connection_key,
+    is_imported_scoped_api_key: Callable[[str], bool] | None = None,
     include_api_key: bool = False,
     include_api_keys: bool | None = None,
     api_key_report: list[dict[str, str]] | None = None,
@@ -161,9 +163,15 @@ def build_model_config_export_payload(
         "model_profiles": _model_profiles_for_export(
             settings,
             get_api_key=get_api_key,
-            get_scoped_api_key=get_scoped_api_key,
+            get_scoped_api_key=(
+                (lambda connection_id, _provider: get_scoped_api_key(connection_id))
+                if get_scoped_api_key else get_connection_scoped_key
+            ),
             is_imported_api_key=is_imported_api_key,
-            is_imported_scoped_api_key=is_imported_scoped_api_key,
+            is_imported_scoped_api_key=(
+                (lambda connection_id, _provider: is_imported_scoped_api_key(connection_id))
+                if is_imported_scoped_api_key else is_imported_connection_key
+            ),
             include_api_key=include_api_key,
             api_key_report=api_key_report,
         ),
@@ -466,7 +474,7 @@ def _model_profiles_for_export(
     settings: AppSettings,
     *,
     get_api_key: ApiKeyGetter,
-    get_scoped_api_key: Callable[[str], str],
+    get_scoped_api_key: ScopedApiKeyGetter,
     is_imported_api_key: ImportedApiKeyCheck,
     is_imported_scoped_api_key: ImportedScopedApiKeyCheck,
     include_api_key: bool,
@@ -606,7 +614,7 @@ def _exportable_connection_key(
     base_url: str,
     *,
     get_api_key: ApiKeyGetter,
-    get_scoped_api_key: Callable[[str], str],
+    get_scoped_api_key: ScopedApiKeyGetter,
     is_imported_api_key: ImportedApiKeyCheck,
     is_imported_scoped_api_key: ImportedScopedApiKeyCheck,
 ) -> tuple[str, str]:
@@ -618,9 +626,9 @@ def _exportable_connection_key(
     """
     scoped_id = str(connection_id or "").strip()
     if scoped_id:
-        scoped_key = str(get_scoped_api_key(scoped_id) or "").strip()
+        scoped_key = str(get_scoped_api_key(scoped_id, provider) or "").strip()
         if scoped_key:
-            if is_imported_scoped_api_key(scoped_id):
+            if is_imported_scoped_api_key(scoped_id, provider):
                 return "", API_KEY_EXPORT_WITHHELD_IMPORTED
             return scoped_key, API_KEY_EXPORT_INCLUDED
     return _exportable_provider_key(
@@ -650,7 +658,7 @@ def _connections_for_export(
     *,
     role: str = "",
     get_api_key: ApiKeyGetter,
-    get_scoped_api_key: Callable[[str], str],
+    get_scoped_api_key: ScopedApiKeyGetter,
     is_imported_api_key: ImportedApiKeyCheck,
     is_imported_scoped_api_key: ImportedScopedApiKeyCheck,
     include_api_key: bool,
@@ -745,7 +753,7 @@ def _primary_key_for_export(
     owner: dict[str, Any],
     *,
     get_api_key: ApiKeyGetter,
-    get_scoped_api_key: Callable[[str], str],
+    get_scoped_api_key: ScopedApiKeyGetter,
     is_imported_api_key: ImportedApiKeyCheck,
     is_imported_scoped_api_key: ImportedScopedApiKeyCheck,
 ) -> str:

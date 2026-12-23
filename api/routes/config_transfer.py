@@ -40,6 +40,7 @@ from core.model_roles import (
 )
 from settings import (
     api_key_scope,
+    KEY_ORIGIN_IMPORTED,
     carry_settings_baseline,
     connection_key_scope,
     load_settings,
@@ -211,7 +212,7 @@ def register(app: FastAPI) -> None:
         # ``apply_model_config_import`` returns a rebuilt model; keep the
         # load-time snapshot so the save stays a merge, not an overwrite.
         carry_settings_baseline(before_settings, settings)
-        save_settings(settings, imported_key_updates=key_updates)
+        save_settings(settings, key_updates=key_updates, key_origin=KEY_ORIGIN_IMPORTED)
         return {
             "settings": settings.model_dump(mode="json"),
             "imported_key_count": len(imported.api_keys) + len(imported.scoped_api_keys),

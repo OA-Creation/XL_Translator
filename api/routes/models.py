@@ -60,11 +60,10 @@ from config import (
 from settings import (
     AppSettings,
     ModelConnection,
-    delete_connection_key,
+    connection_key_scope,
     get_key,
     load_settings,
     refuse_unread_settings,
-    save_connection_key,
     save_settings,
     settings_as_saved,
 )
@@ -237,6 +236,12 @@ def register(app: FastAPI) -> None:
             raise HTTPException(422, "独立连接不能同时指定跟随来源。")
         return mode
 
+    def _key_updates(connection: ModelConnection, api_key: str | None) -> dict[str, str]:
+        """新密钥和连接一起存。没填就不动已存的，订阅连接不存密钥。"""
+        if not api_key or connection.connection_mode == "subscription":
+            return {}
+        return {connection_key_scope(connection.id): api_key}
+
     @app.post("/api/models/roles/{role}/connections")
     def create_role_connection(
         role: str,
@@ -270,9 +275,7 @@ def register(app: FastAPI) -> None:
         except ModelRoleConfigError as exc:
             raise HTTPException(422, str(exc)) from exc
         _validate_connection_choice(settings, role, connection)
-        save_settings(settings)
-        if payload.api_key and connection.connection_mode != "subscription":
-            save_connection_key(connection.id, payload.api_key)
+        save_settings(settings, key_updates=_key_updates(connection, payload.api_key))
         return _model_role_payload(settings_as_saved(settings), role)
 
     @app.put("/api/models/roles/{role}/connections/{connection_id}")
@@ -317,9 +320,7 @@ def register(app: FastAPI) -> None:
                 message="API 密钥已变化，请重新测试这条连接。",
             )
         carry_over_throughput_profiles(settings, before_throughput_keys)
-        save_settings(settings)
-        if payload.api_key and connection.connection_mode != "subscription":
-            save_connection_key(connection_id, payload.api_key)
+        save_settings(settings, key_updates=_key_updates(connection, payload.api_key))
         return _model_role_payload(settings_as_saved(settings), role)
 
     @app.delete("/api/models/roles/{role}/connections/{connection_id}")
@@ -338,8 +339,7 @@ def register(app: FastAPI) -> None:
         # A follower of this role's primary now resolves to the next entry's
         # endpoint; keep its tuning instead of dropping it to the recommendation.
         carry_over_throughput_profiles(settings, before_throughput_keys)
-        save_settings(settings)
-        delete_connection_key(connection_id)
+        save_settings(settings, key_updates={connection_key_scope(connection_id): ""})
         return _model_role_payload(settings_as_saved(settings), role)
 
     @app.post("/api/models/roles/{role}/connections/reorder")

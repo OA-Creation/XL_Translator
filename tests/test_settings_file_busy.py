@@ -96,7 +96,7 @@ class BusyFileTests(IsolatedAppDataTestCase):
         settings = load_settings()
         settings.custom_prompt = "imported"
         with self._busy("keys.json"), self.assertRaises(DataFileBusyError):
-            save_settings(settings, imported_key_updates={"deepseek": SECRET})
+            save_settings(settings, key_updates={"deepseek": SECRET}, key_origin="imported")
         self.assertEqual(settings_module.SETTINGS_PATH.read_bytes(), before)
         self.assertEqual(load_keys(), {"deepseek": "sk-old"})
         self._assert_no_leftovers()
@@ -254,7 +254,7 @@ class BusyFileTests(IsolatedAppDataTestCase):
                 (self.app_data_dir / missing).unlink(missing_ok=True)
                 settings = settings_module.AppSettings(custom_prompt="imported")
                 with self._busy("keys.json"), self._refuse_unlink(missing, 1), self.assertRaises(DataFileBusyError):
-                    save_settings(settings, imported_key_updates={"deepseek": SECRET})
+                    save_settings(settings, key_updates={"deepseek": SECRET}, key_origin="imported")
                 self.assertFalse((self.app_data_dir / missing).exists())
                 self.assertEqual(settings_module.load_imported_key_scopes(), set())
                 self._assert_no_leftovers()
@@ -273,12 +273,12 @@ class BusyFileTests(IsolatedAppDataTestCase):
 
         before = settings_module.SETTINGS_PATH.read_bytes()
         with patch("core.busy_files.os.replace", side_effect=replace), self.assertRaises(DataFileBusyError) as caught:
-            save_settings(settings, imported_key_updates={"deepseek": SECRET})
+            save_settings(settings, key_updates={"deepseek": SECRET}, key_origin="imported")
         self.assertIn("没能完全撤回", str(caught.exception))
         self.assertEqual([p.read_bytes() for p in self.app_data_dir.glob("*.rollback")], [before])
         with self._busy("keys.json"), self._refuse_unlink("key_origins.json", 99):
             with self.assertRaises(DataFileBusyError) as caught:
-                save_settings(load_settings(), imported_key_updates={"deepseek": SECRET})
+                save_settings(load_settings(), key_updates={"deepseek": SECRET}, key_origin="imported")
         self.assertIn("没能完全撤回", str(caught.exception))
 
     def test_the_page_gets_a_sentence_instead_of_a_500(self) -> None:
