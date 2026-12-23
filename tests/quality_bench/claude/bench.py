@@ -30,6 +30,7 @@ MODEL = "claude-haiku-5-5"
 OLD_REF = "v10.5.5"
 DOCS = ["A", "C", "D", "D2", "E", "L", "R", "formats", "pdf"]  # 47 份，和以前的批测一样
 JUDGE_GUESS = 1.8  # 第一遍后估总价用：盲评的高值
+PREVIOUS = "aa31d0f6"  # 上次测过的新版：旧版和它的译文、盲评直接沿用（两次之间样本和打分代码没变）
 PID = HOME / "bench.pid"
 KEY_ENV = "BENCH_ANTHROPIC_KEY"  # 只交给转发站；没有时转发站读 Mac 钥匙串
 
@@ -181,6 +182,21 @@ class Finished(Exception):
     pass
 
 
+def carry_over(base: Path, out: Path, old: str) -> None:
+    """把上次的旧版和新版结果搬进这次的目录；已经有的不覆盖，所以续跑时没有影响。"""
+    source = base / PREVIOUS
+    if source == out or not source.exists():
+        return
+    prefixes = (old, f"new-{PREVIOUS}", "probe-old")
+    for folder in ("runs", "jobs", "judgments", "fluctuation"):
+        for item in sorted((source / folder).glob("*")):
+            names = item.name.removesuffix(".json").split("__")
+            if not all(n.startswith(prefixes) for n in names) or (out / folder / item.name).exists():
+                continue
+            (out / folder).mkdir(parents=True, exist_ok=True)
+            (shutil.copytree if item.is_dir() else shutil.copy)(item, out / folder / item.name)
+
+
 def work(args) -> int:
     PID.write_text(str(os.getpid()))
     base = area(args.fake)
@@ -189,6 +205,10 @@ def work(args) -> int:
     out.mkdir(parents=True, exist_ok=True)
     docs = args.docs or DOCS
     old, new = "v10.5.5", f"new-{commit[:8]}"
+    previous = f"new-{PREVIOUS}"
+    if not args.docs:
+        carry_over(base, out, old)
+    compare_previous = (out / "runs" / f"{previous}-1.json").exists() and previous != new
     children: list[subprocess.Popen] = []
 
     def on_term(*_):
@@ -262,16 +282,22 @@ def work(args) -> int:
             spent, tags = money(base)
             say(f"第 {i} 遍完成，用时 {(time.monotonic() - started) / 60:.0f} 分钟，累计 {spent:.2f} 美元")
             if i == 1:
-                guess = spent + 2 * (tags[f"{old}-1"]["usd"] + tags[f"{new}-1"]["usd"]) + JUDGE_GUESS
+                guess = spent + 2 * ((0 if compare_previous else tags[f"{old}-1"]["usd"]) + tags[f"{new}-1"]["usd"]) + JUDGE_GUESS
                 say(f"照第一遍估，全部做完约 {guess:.1f} 美元")
                 if guess > CAP and not args.go_on:
                     raise Finished("会超过上限，先停在第一遍。要接着跑就在 start 后面加 --go-on")
         say("盲评：两版各自三遍互比，再新旧对比三次")
         wait("盲评", worker("new", "judge", old, new))
+        pairs = [(old, new)]
+        if compare_previous:
+            say(f"盲评：和上次的 {PREVIOUS} 比三次")
+            wait("盲评（和上次比）", worker("new", "judge", previous, new))
+            pairs.append((previous, new))
         report = [f"# {OLD_REF} 对 {commit[:8]}", "", "翻译和裁判：" + MODEL + ("（假模型，数字没有意义）" if args.fake else ""), ""]
-        for i in (1, 2, 3):
-            for half in ("all", "holdout"):
-                report += [(out / "reports" / f"{old}-{i}__{new}-{i}__{half}.md").read_text(encoding="utf-8"), ""]
+        for a, b in pairs:
+            for i in (1, 2, 3):
+                for half in ("all", "holdout"):
+                    report += [(out / "reports" / f"{a}-{i}__{b}-{i}__{half}.md").read_text(encoding="utf-8"), ""]
         report += ["# 花费", "", cost_table(base), ""]
         (out / "总报告.md").write_text("\n".join(report), encoding="utf-8")
         say(f"全部完成。报告：{out / '总报告.md'}")
