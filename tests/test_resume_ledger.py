@@ -153,6 +153,18 @@ class ResumeLedgerTaskTests(IsolatedAppDataTestCase):
         self.assertEqual(self._texts(status), self._texts(fresh))
         self.assertEqual(len(self._texts(fresh)), 3)
 
+    def test_cut_right_after_opening_keeps_what_was_paid(self) -> None:
+        QUOTA["out"] = True
+        previous = self._output_dir(self._run())
+        with patch("core.adapter_runner.AdapterTaskRunner._run_files", side_effect=RuntimeError("断了")):
+            self._run(resume_dir=previous)
+        QUOTA["out"] = False
+        SENT.clear()
+        scanned = self._scan()
+        self.assertEqual(scanned["ledger"]["done"], 6)
+        self._run(resume_dir=scanned["selected_dir"])
+        self.assertEqual(SENT, [_unique(2)])
+
     def test_finished_task_is_not_resumed(self) -> None:
         first = self._run()
         # 上次已经做完：扫描不提，硬要接着翻也没有可接的记录，照常全部翻一遍。

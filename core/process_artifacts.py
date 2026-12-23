@@ -511,11 +511,12 @@ def is_resumable(metadata: dict) -> bool:
     return bool(metadata.get("resumable")) or metadata.get("status") == "active"
 
 
-def latest_resumable(output_dir: Path, kind: str) -> Path | None:
+def latest_resumable(output_dir: Path, kind: str, *, having: str = "") -> Path | None:
     """这个输出文件夹最近一次 ``kind`` 任务的过程目录，只在它没正常做完时返回（read only）。
 
     被停止、暂停、出错还留着记录的（``resumable``），或软件中途退出、状态还是 active 的，都算没做完；
     最近一次已经成功的，说明更早的记录也用不上了，返回 None。
+    ``having``：要用的记录文件名。没成功、又还没建出这个文件的那次（刚开始就断了）跳过，看更早一次。
     """
     try:
         root = _process_root(create=False)
@@ -527,6 +528,8 @@ def latest_resumable(output_dir: Path, kind: str) -> Path | None:
         current_dir = ledger.path.parent if ledger is not None and ledger.path is not None else None
         for directory, metadata in _indexed_runs(root):
             if directory == current_dir or metadata["output_dir"] != key or metadata["kind"] != kind:
+                continue
+            if having and metadata.get("status") != "succeeded" and not (directory / having).is_file():
                 continue
             if not is_resumable(metadata):
                 return None

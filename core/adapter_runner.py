@@ -261,7 +261,7 @@ class AdapterTaskRunner(BaseTaskRunner):
         from core.translation_core import resume_ledger
 
         if self.resume_output_dir:
-            previous = latest_resumable(Path(self.resume_output_dir), "adapter")
+            previous = latest_resumable(Path(self.resume_output_dir), "adapter", having=resume_ledger.LEDGER_NAME)
             ledger = previous / resume_ledger.LEDGER_NAME if previous is not None else None
             if ledger is not None and ledger.is_file():
                 self._resume_replay = resume_ledger.load([ledger])
@@ -274,11 +274,12 @@ class AdapterTaskRunner(BaseTaskRunner):
         except (OSError, ValueError) as exc:
             logger.warning(f"[{self._label or '扩展'}] 建不了续译记录目录：{exc!r}，这次不记")
             return
-        self._resume_writer = resume_ledger.LedgerWriter(self._process_artifacts.work_dir / resume_ledger.LEDGER_NAME)
-        self._resume_writer.task(
+        self._resume_writer = resume_ledger.start_record(
+            self._process_artifacts.work_dir / resume_ledger.LEDGER_NAME,
             surface=self._surface_key,
             target_lang=self._target_lang,
             files=[str(Path(item.path)) for item in self._files],
+            replay=self._resume_replay,
         )
 
     def _run_files(self) -> str:

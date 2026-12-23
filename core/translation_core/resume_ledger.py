@@ -75,21 +75,27 @@ class LedgerWriter:
         self._failed = False
         self._held: set[tuple[str, str]] = set()
         self._final_keys: set[tuple[str, str]] = set()
+        self._files: set[str] = set()
 
-    def _write(self, record: dict[str, Any]) -> None:
-        if self._failed:
-            return
+    @staticmethod
+    def _line(record: dict[str, Any]) -> str:
         line = json.dumps(record, ensure_ascii=False, separators=(",", ":"))
         try:
             line.encode("utf-8")
         except UnicodeEncodeError:
             # 模型回了半个字符（落单的代理项）：写成 \uXXXX 记下，读回来一样，由译文检查去拦。
             line = json.dumps(record, separators=(",", ":"))
+        return line + "\n"
+
+    def _write(self, *records: dict[str, Any]) -> None:
+        if self._failed or not records:
+            return
+        lines = "".join(map(self._line, records))
         with self._lock:
             try:
                 self.path.parent.mkdir(parents=True, exist_ok=True)
                 with self.path.open("a", encoding="utf-8") as handle:
-                    handle.write(line + "\n")
+                    handle.write(lines)
                     handle.flush()
             except OSError as exc:
                 # 记不下只是这次不能续译，翻译照常；只提示一次。
@@ -99,6 +105,11 @@ class LedgerWriter:
     def answer(
         self, fp: str, source: str, translation: str, *, marked: Any = None, lang: str = "", eligible: bool = False
     ) -> None:
+        self._write(self._answer(fp, source, (translation, marked, lang, eligible)))
+
+    @staticmethod
+    def _answer(fp: str, source: str, entry: Answer) -> dict[str, Any]:
+        translation, marked, lang, eligible = entry
         record: dict[str, Any] = {"k": "answer", "p": fp, "s": source, "t": translation}
         if marked is not None:
             record["m"] = list(marked)
@@ -106,14 +117,17 @@ class LedgerWriter:
             # 自动识别源语言时模型报的原文语言，和能不能存记忆库（TranslationLanguageResult.tm_eligible）
             record["l"] = lang
             record["e"] = bool(eligible)
-        self._write(record)
+        return record
+
+    def answers(self, entries: Iterable[tuple[str, str, Answer]]) -> None:
+        """一次写下很多条（指纹, 原文, 回答）：只开一次文件。"""
+        self._write(*(self._answer(*entry) for entry in entries))
 
     def hold(self, fp: str, sources: Iterable[str]) -> None:
         """这几句带复查标记或还没复查：续译时它们记过的回答和定稿都不用（写在前面、后面的都算）。"""
-        for source in sources:
-            if (fp, source) not in self._held:
-                self._held.add((fp, source))
-                self._write({"k": "review", "p": fp, "s": source})
+        fresh = [source for source in dict.fromkeys(sources) if (fp, source) not in self._held]
+        self._held.update((fp, source) for source in fresh)
+        self._write(*({"k": "review", "p": fp, "s": source} for source in fresh))
 
     def void(self, fp: str, sources: Iterable[str]) -> None:
         """这几句到现在为止的回答都没通过检查：续译时重新问，不再交回它们（定稿不受影响）。"""
@@ -126,6 +140,7 @@ class LedgerWriter:
 
     def file(self, path: str, total: int) -> None:
         """一个文件开始翻译：要翻的句子数（扫描时算「还差几段」）。"""
+        self._files.add(str(path))
         self._write({"k": "file", "f": str(path), "n": int(total)})
 
     def finals(
@@ -137,6 +152,7 @@ class LedgerWriter:
         *,
         file: str = "",
     ) -> None:
+        records = []
         for source, translation in pairs.items():
             self._final_keys.add((fp, source))
             record: dict[str, Any] = {"k": "final", "p": fp, "s": source, "t": translation}
@@ -148,7 +164,8 @@ class LedgerWriter:
             signature = (terms or {}).get(source)
             if signature:
                 record["g"] = signature
-            self._write(record)
+            records.append(record)
+        self._write(*records)
 
 
 @dataclass
@@ -161,6 +178,9 @@ class Replay:
     finals: dict[str, dict[str, tuple[str, Any, str]]] = field(default_factory=dict)
     #: 带过复查标记或没来得及复查的 (指纹, 原文)：上面两样里都没有它们。
     held: set[tuple[str, str]] = field(default_factory=set)
+    #: 每个文件要翻的句子数；(文件, 指纹) → 在这个文件里定稿过的原文。抄进新记录，扫描时照样数得出翻了几段。
+    totals: dict[str, int] = field(default_factory=dict)
+    final_files: dict[tuple[str, str], dict[str, None]] = field(default_factory=dict)
     #: 有一次请求没成：交回的回答还没用上，这次的记录里也没有（见 ``carry_if_cut``）。
     cut: bool = False
     #: 取走了、还在等同一批请求的回答；整份抄进新记录的 (指纹, 原文)。
@@ -200,6 +220,12 @@ class Replay:
             self._returned(fp, source, entry)
             self.answers.setdefault(fp, {}).setdefault(source, deque()).appendleft(entry)
 
+    def keep_unused(self, writer: LedgerWriter, fp: str, sources: Iterable[str]) -> None:
+        """这几句刚记了 ``void``：抄过去的里面还没轮到用的（别的页的）跟着作废了，再抄一遍。"""
+        with self._lock:
+            left = [(fp, s, e) for s in sources if (fp, s) in self._carried for e in self.answers.get(fp, {}).get(s, ())]
+        writer.answers(left)
+
     def carry(self, writer: LedgerWriter) -> None:
         """把还没用掉的回答（含还在等请求的）、定稿和复查标记抄进这次的记录：下次续译只读最近一份。"""
         with self._lock:
@@ -208,15 +234,22 @@ class Replay:
                 left[key] = [*waiting, *left.get(key, [])]
             left = {key: entries for key, entries in left.items() if entries and key not in self._carried}
             self._carried.update(left)
-        for fp, source in sorted(self.held):
-            writer.hold(fp, [source])
-        for (fp, source), entries in left.items():
-            for value, marked, lang, eligible in entries:
-                writer.answer(fp, source, value, marked=marked, lang=lang, eligible=eligible)
-        for fp, group in self.finals.items():
-            for source, (value, marked, terms) in group.items():
-                if (fp, source) not in writer._final_keys:
-                    writer.finals(fp, {source: value}, {source: marked}, {source: terms})
+        for name, total in self.totals.items():
+            if name not in writer._files:
+                writer.file(name, total)
+        for fp in sorted({fp for fp, _ in self.held}):
+            writer.hold(fp, sorted(source for key, source in self.held if key == fp))
+        writer.answers((fp, source, entry) for (fp, source), entries in left.items() for entry in entries)
+        done = set(writer._final_keys)
+        for (name, fp), sources in self.final_files.items():
+            group = {s: self.finals[fp][s] for s in sources if s in self.finals.get(fp, {}) and (fp, s) not in done}
+            writer.finals(
+                fp,
+                {source: value for source, (value, _, _) in group.items()},
+                {source: marked for source, (_, marked, _) in group.items()},
+                {source: terms for source, (_, _, terms) in group.items()},
+                file=name,
+            )
 
     def counts(self, fp: str | None = None) -> tuple[int, int]:
         """(定稿句数, 只有回答的句数)；``fp`` 为空时数全部。"""
@@ -263,7 +296,10 @@ def load(paths: Iterable[Path]) -> Replay:
     replay = Replay()
     for path in paths:
         for number, record in _records(path):
-            if record["k"] in ("task", "file"):
+            if record["k"] == "task":
+                continue
+            if record["k"] == "file":
+                replay.totals[str(record.get("f"))] = int(record.get("n") or 0)
                 continue
             if record["k"] == "review":
                 replay.held.add((str(record.get("p")), str(record.get("s"))))
@@ -279,6 +315,7 @@ def load(paths: Iterable[Path]) -> Replay:
             marked = tuple(record["m"]) if isinstance(record.get("m"), list) else None
             if kind == "final":
                 replay.finals.setdefault(fp, {})[source] = (translation, marked, str(record.get("g") or ""))
+                replay.final_files.setdefault((str(record.get("f") or ""), fp), {})[source] = None
             elif kind == "answer":
                 replay.answers.setdefault(fp, {}).setdefault(source, deque()).append(
                     (translation, marked, str(record.get("l") or ""), bool(record.get("e")))
@@ -326,6 +363,35 @@ def file_progress(path: Path) -> dict[str, tuple[int, int]]:
     return {name: (total, min(total, len(done.get(name, ())))) for name, total in totals.items()}
 
 
+def start_record(
+    path: Path, *, surface: str, target_lang: str, files: Iterable[str], replay: Replay | None = None
+) -> LedgerWriter:
+    """开一份新记录，并把上次的整份抄过来：下次续译只读最近一份，之后停在哪一步，付过钱的回答都还在。
+
+    先写临时文件，抄完再换成正式名：抄到一半断了、写不进时没有正式文件，下次照样读更早那份。"""
+    if replay is None:
+        writer = LedgerWriter(path)
+        writer.task(surface=surface, target_lang=target_lang, files=files)
+        return writer
+    staging = Path(f"{path}.opening")
+    writer = LedgerWriter(staging)
+    writer.task(surface=surface, target_lang=target_lang, files=files)
+    replay.carry(writer)
+    writer.path = Path(path)
+    if not writer._failed:
+        try:
+            staging.replace(path)
+        except OSError as exc:
+            writer._failed = True
+            logger.warning(f"[续译记录] 换不成正式记录 {path}：{exc!r}，这次不记，下次仍接着上次那份")
+    if writer._failed:
+        try:
+            staging.unlink(missing_ok=True)
+        except OSError as exc:
+            logger.debug(f"[续译记录] 没抄完的临时记录删不掉 {staging}：{exc!r}")
+    return writer
+
+
 def open_for_task(
     work_dir: Path | None,
     *,
@@ -340,17 +406,19 @@ def open_for_task(
     那次没做完的任务）的记录。没有过程目录时两样都是 None，什么都不记不读。"""
     replay: Replay | None = None
     if resume_output_dir:
-        previous = process_artifacts.latest_resumable(Path(resume_output_dir), kind)
-        ledger = previous / LEDGER_NAME if previous is not None else None
-        if ledger is not None and ledger.is_file():
+        previous = process_artifacts.latest_resumable(Path(resume_output_dir), kind, having=LEDGER_NAME)
+        ledger = (previous or Path(resume_output_dir)) / LEDGER_NAME
+        if ledger.is_file():
             replay = load([ledger])
             finals, answered = replay.counts()
             if log is not None:
                 log("INFO", f"接着上次翻译：上次已定稿 {finals} 段，另有 {answered} 段的回答已付费")
     if work_dir is None:
         return None, replay
-    writer = LedgerWriter(Path(work_dir) / LEDGER_NAME)
-    writer.task(surface=surface, target_lang=target_lang, files=[str(Path(getattr(f, "path", f))) for f in files])
+    writer = start_record(
+        Path(work_dir) / LEDGER_NAME, surface=surface, target_lang=target_lang,
+        files=[str(Path(getattr(f, "path", f))) for f in files], replay=replay,
+    )
     return writer, replay
 
 
@@ -362,7 +430,7 @@ def previous_finals(output_dir: Path | str | None, *, kind: str, target_lang: st
     """``output_dir`` 上次没做完的任务记下的（原文, 定稿译文），同一句可能有几条。
 
     译成别的语言的那次不算：输出到源目录时，几种语言的成品在同一个文件夹里。"""
-    previous = process_artifacts.latest_resumable(Path(output_dir), kind) if output_dir else None
+    previous = process_artifacts.latest_resumable(Path(output_dir), kind, having=LEDGER_NAME) if output_dir else None
     if previous is None or (read_task(previous / LEDGER_NAME) or {}).get("target") != target_lang:
         return []
     groups = load([previous / LEDGER_NAME]).finals.values()
@@ -514,5 +582,6 @@ __all__ = [
     "load",
     "open_for_task",
     "read_task",
+    "start_record",
     "term_signature",
 ]
