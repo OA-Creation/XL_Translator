@@ -871,13 +871,13 @@
     "en": "Settings · Data & maintenance · Full local reset",
     "fr": "Paramètres · Données et maintenance · Réinitialisation complète"
   },
-  "将永久删除所有设置、API 密钥、记忆库（{0} 条）与任务历史，应用回到首次启动状态。此操作无法恢复。": {
-    "en": "All settings, API keys, translation memory ({0} {0|entry|entries}) and task history will be permanently deleted, and the app returns to its first-launch state. This cannot be undone.",
-    "fr": "Tous les paramètres, clés API, la mémoire de traduction ({0} {0|entrée|entrées}) et l'historique des tâches seront définitivement supprimés ; l'application reviendra à son état initial. Action irréversible."
+  "将永久删除所有设置、API 密钥、记忆库（{0} 条）与任务历史，应用回到首次启动状态。「我的规则」会保留，可在规则页删除。此操作无法恢复。": {
+    "en": "All settings, API keys, translation memory ({0} {0|entry|entries}) and task history will be permanently deleted, and the app returns to its first-launch state. My rules are kept; delete them on the My rules page. This cannot be undone.",
+    "fr": "Tous les paramètres, clés API, la mémoire de traduction ({0} {0|entrée|entrées}) et l'historique des tâches seront définitivement supprimés ; l'application reviendra à son état initial. « Mes règles » sont conservées ; supprimez-les dans la page Mes règles. Action irréversible."
   },
-  "将永久删除所有设置、API 密钥、记忆库与任务历史，应用回到首次启动状态。此操作无法恢复。": {
-    "en": "All settings, API keys, translation memory and task history will be permanently deleted, and the app returns to its first-launch state. This cannot be undone.",
-    "fr": "Tous les paramètres, clés API, la mémoire de traduction et l'historique des tâches seront définitivement supprimés ; l'application reviendra à son état initial. Action irréversible."
+  "将永久删除所有设置、API 密钥、记忆库与任务历史，应用回到首次启动状态。「我的规则」会保留，可在规则页删除。此操作无法恢复。": {
+    "en": "All settings, API keys, translation memory and task history will be permanently deleted, and the app returns to its first-launch state. My rules are kept; delete them on the My rules page. This cannot be undone.",
+    "fr": "Tous les paramètres, clés API, la mémoire de traduction et l'historique des tâches seront définitivement supprimés ; l'application reviendra à son état initial. « Mes règles » sont conservées ; supprimez-les dans la page Mes règles. Action irréversible."
   },
   "永久删除": {
     "en": "Delete permanently",
@@ -1802,5 +1802,13 @@
   "本地数据已删除，但复核数据还没清完。请关闭并重新打开 Translator，再到「数据与维护」清空复核数据。": {
     "en": "Local data deleted, but review data is not fully cleared. Close and reopen Translator, then clear review data in Data & maintenance.",
     "fr": "Données locales supprimées, mais les données de révision ne sont pas entièrement effacées. Fermez et rouvrez Translator, puis effacez-les dans Données et maintenance."
+  },
+  "本地数据已删除，但有 {0} 个文件没有删掉，可能正被占用。请关闭并重新打开 Translator，再重置一次。": {
+    "en": "Local data deleted, except {0} {0|file|files} that may be in use. Close and reopen Translator, then reset again.",
+    "fr": "Données locales supprimées, sauf {0} {0|fichier, peut-être utilisé|fichiers, peut-être utilisés}. Fermez et rouvrez Translator, puis réinitialisez à nouveau."
+  },
+  "命令行或 MCP 正在翻译，请等它结束后再重置。": {
+    "en": "The command line or MCP is translating. Reset after it finishes.",
+    "fr": "La ligne de commande ou MCP traduit actuellement. Réinitialisez une fois la traduction terminée."
   }
 }

@@ -7,8 +7,9 @@ from typing import Any, Literal
 
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import JSONResponse, Response, StreamingResponse
+from loguru import logger
 
-from core import diagnostics, maintenance, startup_timing
+from core import diagnostics, maintenance, process_cleanup, startup_timing
 from core.review_edit import cleanup as review_cleanup
 from settings import (
     AppSettings,
@@ -177,11 +178,24 @@ def register(app: FastAPI) -> None:
             return maintenance.clear_parse_cache().as_dict()
         raise HTTPException(422, "不支持的维护类别。")
 
+    def _refuse_when_another_engine_works() -> None:
+        try:
+            busy = process_cleanup.used_by_another_engine()
+        except OSError as exc:  # 重置时会再试，仍读不了就如实报没删掉
+            logger.warning(f"完整重置：任务过程文件夹读不了，看不出别的引擎在不在翻译：{exc!r}")
+            return
+        if busy:
+            raise HTTPException(
+                409, "命令行或 MCP 正在翻译，请等它结束后再重置。",
+                headers={"X-Translator-Reason": "active_tasks_block_reset_full"},
+            )
+
     @app.post("/api/maintenance/reset-full")
     def reset_full_local_data(payload: FullResetRequest) -> dict[str, Any]:
         if not payload.confirmation or payload.phrase != "RESET":
             raise HTTPException(422, "完整重置需要勾选确认并输入 RESET。")
         with _no_active_tasks_during(app, category="reset_full"):
+            _refuse_when_another_engine_works()
             review_data_removed = app.state.task_manager.reset_review_data()
             return {**maintenance.reset_all_local_data().as_dict(), "review_data_pending": not review_data_removed}
 

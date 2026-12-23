@@ -20,7 +20,7 @@ from api.task_manager import (
     TaskNotFoundError,
     TranslationTaskManager,
 )
-from core import maintenance, startup_imports, subscription_proxy, tm_manager
+from core import maintenance, process_cleanup, startup_imports, subscription_proxy, tm_manager
 from core.task_history import TaskHistoryError
 from core.review_edit.number_choices import recover_interrupted
 from core.model_auto_upgrade import auto_upgrade_models_on_startup
@@ -149,6 +149,10 @@ def _finish_interrupted_work(manager: TranslationTaskManager) -> None:
         manager.resume_review_cleanup()
     except Exception as exc:  # noqa: BLE001 - tried again at the next start
         logger.warning(f"上次没删完的复核数据这次也没删成：{exc!r}")
+    try:
+        process_cleanup.finish()
+    except Exception as exc:  # noqa: BLE001 - tried again at the next start
+        logger.warning(f"上次没删完的任务过程文件这次也没删成：{exc!r}")
 
 
 def create_app(

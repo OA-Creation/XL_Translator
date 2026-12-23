@@ -10,8 +10,11 @@ from typing import Any
 from loguru import logger
 
 from config import APP_DATA_DIR, KEYS_PATH, LOG_PATH, SETTINGS_PATH
-from core import diagnostics, feedback, parse_cache, process_artifacts, tm_manager
+from core import diagnostics, feedback, parse_cache, process_artifacts, process_cleanup, review_quiz, tm_manager
 from core.review_edit import cleanup as review_cleanup
+from core.engine_client import SPAWN_LOG_NAME
+from core.engine_file import engine_file_path
+from core.review_edit.cleanup import _unlink
 from core.subscription_auth_store import (
     clear_subscription_auth_dir,
     count_subscription_auth_files,
@@ -50,6 +53,7 @@ class MaintenanceResult:
     removed_count: int
     outputs_affected: bool = False
     restart_required: bool = False
+    left_count: int = 0  # 完整重置：被占用、没删掉的文件
 
     def as_dict(self) -> dict[str, object]:
         return {
@@ -57,6 +61,7 @@ class MaintenanceResult:
             "removed_count": self.removed_count,
             "outputs_affected": self.outputs_affected,
             "restart_required": self.restart_required,
+            **({"left_count": self.left_count} if self.left_count else {}),
         }
 
 
@@ -279,16 +284,33 @@ def clear_tm(*, lang_pair: str | None = None) -> MaintenanceResult:
 
 
 def reset_all_local_data() -> MaintenanceResult:
-    """Remove known current-baseline data, never sources or user output folders."""
-    removed = 0
+    """Remove known current-baseline data, never sources or user output folders.
+
+    A file that cannot be deleted (in use) is counted in ``left_count``; everything else still goes.
+    """
+    removed = left = 0
+    try:
+        clear_log_files()  # 先关掉自己开着的 app.log，Windows 上开着的文件删不掉
+    except OSError as exc:
+        logger.warning(f"完整重置：运行日志现在删不掉：{exc!r}")
+    try:
+        left += process_cleanup.remove_all()  # 放在前面：中途退出时标记已经放好，下次启动能接着删
+    except OSError as exc:
+        left += 1
+        logger.warning(f"完整重置：任务过程文件夹读不了，没有清：{exc!r}")
     for path in _reset_paths():
-        if _remove_owned_path(path):
-            removed += 1
+        try:
+            removed += _remove_owned_path(path)
+        except (OSError, MaintenanceError) as exc:  # MaintenanceError：换成了指到外面的链接，不跟过去删
+            remaining = max(1, _path_count(path))
+            left += remaining
+            logger.warning(f"完整重置：{path.name} 还剩 {remaining} 个文件删不掉：{exc!r}")
     parse_cache.clear_process_memory_caches()
     return MaintenanceResult(
         category="reset_full",
         removed_count=removed,
         restart_required=True,
+        left_count=left,
     )
 
 
@@ -368,6 +390,22 @@ def _task_history_temp_paths() -> list[Path]:
     return list(history_path.parent.glob(f".{history_path.name}.*.tmp"))
 
 
+#: 完整重置后有意留下的（相对数据目录）。数据目录里新加写入位置时，要么进 ``_reset_paths``，要么写到这里并说明理由，
+#: 否则 tests/test_full_reset_leftovers.py 会失败。
+KEPT_AFTER_RESET = {
+    # 用户手写的规则，删了找不回来；确认框里写明会留下，可以在规则页删。
+    "user_rules.json": "用户手写的「我的规则」",
+    "user_rules.broken-*.json": "读不出来的旧规则，内容是用户写的",
+    "user_rules_last_task.json": "规则页显示的命中次数，跟着规则留",
+    "review-edits/*/previous/*": "更新译文前的旧版，证明不了是软件写的就可能有用户手改的内容",
+    "plugins/*": "装好的组件和扩展，不含用户内容，重装要重新下载",
+    "cache/extensions-index.json": "公开的扩展目录",
+    "cache/extension-downloads/*": "下载好的扩展安装包",
+    "run/engine.json": "正在运行的引擎的端口和口令，退出时自己删",
+    "logs/process/.store.lock": "空的锁文件",
+}
+
+
 def _reset_paths() -> list[Path]:
     return [
         SETTINGS_PATH,
@@ -393,6 +431,15 @@ def _reset_paths() -> list[Path]:
         API_HEALTH_STATE_PATH,
         # 反馈页记住的邮箱，恢复出厂后不该再自动填上。读得晚，理由同上。
         feedback.saved_contact_path(),
+        feedback.saved_contact_path().with_name(f".{feedback.saved_contact_path().name}.tmp"),
+        # 各个模型的审校小测验结果。
+        review_quiz._path(),
+        review_quiz._path().with_suffix(".tmp"),
+        # 命令行、MCP 自己启动引擎时的全部调试日志：有原文、文件名和路径，平时打开软件不会重写它。
+        engine_file_path().with_name(SPAWN_LOG_NAME),
+        # 很旧的版本从更旧的数据目录搬过来的日志和诊断包，现在没有代码再写。
+        APP_DATA_DIR / "legacy_support",
+        APP_DATA_DIR / "migration.json",
         # Read late: tests point the settings module at a temporary directory.
         settings_module.RECOVERY_PATH,
         settings_module.RECOVERY_PATH.with_name(
@@ -415,9 +462,12 @@ def _remove_owned_path(path: Path) -> bool:
     except (OSError, ValueError) as exc:
         raise MaintenanceError("为安全起见，清理仅删除本程序数据文件夹中的内容。") from exc
     if path.is_dir() and not path.is_symlink():
-        shutil.rmtree(path)
-    else:
-        path.unlink(missing_ok=True)
+        errors: list[BaseException] = []
+        shutil.rmtree(path, onerror=lambda _call, _path, info: errors.append(info[1]))  # 删不掉的跳过，其余照删
+        if errors and path.exists():
+            raise OSError(f"{len(errors)} 处删不掉：{errors[0]!r}") from errors[0]
+    elif not _unlink(path):
+        raise OSError(f"{path.name} 正被占用，或没有权限删")
     return True
 
 
