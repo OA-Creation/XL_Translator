@@ -15,8 +15,11 @@ Word 2003/2007 会自动给日期、尺寸、地名套上智能标记，一处�
 """
 from __future__ import annotations
 
+import zipfile
 from copy import deepcopy
 
+from docx.oxml import parse_xml
+from loguru import logger
 from lxml import etree  # pyright: ignore[reportAttributeAccessIssue] lxml 没带类型存根
 
 _W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
@@ -44,11 +47,23 @@ def _control_run(char: str, like):
     return run
 
 
+def _cuts_a_field(shell) -> bool:
+    """书写方向的外壳只套住某个域的半截：控制字符会落进域里，这种外壳留着不拆。"""
+    if shell.tag not in _DIRECTIONS:
+        return False
+    depth = 0
+    for mark in shell.iter(f"{_W}fldChar"):
+        depth += {"begin": 1, "end": -1}.get(mark.get(f"{_W}fldCharType"), 0)
+        if depth < 0:
+            return True
+    return depth != 0
+
+
 def _unwrap_direction(shell) -> None:
     """把书写方向的外壳换成首尾两个控制字符。"""
-    kinds = [mark.get(f"{_W}fldCharType") for mark in shell.iter(f"{_W}fldChar")]
-    if kinds.count("begin") != kinds.count("end"):
-        return  # 域只有半截在外壳里，首尾会落进域代码：外壳留着，不改
+    if _cuts_a_field(shell):
+        logger.info("[Word] 书写方向的外壳里只有半截域，保留原样，里面的字不翻译")
+        return
     if next(shell.iter(f"{_W}t"), None) is not None:
         runs = shell.findall(f"{_W}r")
         opening = _OPENING.get((shell.tag, shell.get(f"{_W}val"))) or _OPENING[shell.tag, "ltr"]
@@ -71,10 +86,20 @@ def unwrap_root(root) -> bool:
 
 
 def has_wrapper_tags(path) -> bool:
-    """正文里有没有外壳。拆过再写出的成品没有；有就是旧版本的成品，里面的译文可能缺字。"""
-    from docx import Document
+    """正文、脚注、页眉等任何一处还有没有该拆的外壳。
 
-    return next(Document(str(path)).element.iter(*_ANNOTATIONS, *_DIRECTIONS), None) is not None
+    拆过再写出的成品没有；有就是旧版本的成品，里面的译文可能缺字。
+    """
+    with zipfile.ZipFile(path) as package:
+        for name in package.namelist():
+            if name.startswith("word/") and name.endswith(".xml"):
+                try:
+                    root = parse_xml(package.read(name))
+                except etree.XMLSyntaxError:
+                    continue  # 读不出的部件本来就不翻译
+                if any(not _cuts_a_field(shell) for shell in root.iter(*_ANNOTATIONS, *_DIRECTIONS)):
+                    return True
+    return False
 
 
 def unwrap_wrapper_tags(doc):

@@ -24,7 +24,7 @@ from core.review_edit import store
 from core.word_coverage import build_word_coverage_plan, write_untranslated_docx
 from core.word_document import extract_word_segments, write_bilingual_docx
 from core.word_inline_marks import paragraph_marks
-from core.markup_wrappers import unwrap_root, unwrap_wrapper_tags
+from core.markup_wrappers import has_wrapper_tags, unwrap_root, unwrap_wrapper_tags
 from tests.test_review_edit import CALLS, ReviewEditHarness, _parts
 from tests.test_word_embedded_text import build_document
 from tests.test_word_inline_marks import _add_hyperlink
@@ -203,10 +203,26 @@ class WrapperTagTests(unittest.TestCase):
                 self.assertTrue(unwrap_root(wrapped))
                 expected = parse_xml(shell(run("\u202b") + inner + run("\u202c") + run("后文")))
                 self.assertEqual(etree.tostring(wrapped), etree.tostring(expected))
-        half = parse_xml(f'<w:p {nsdecls("w")}><w:dir w:val="rtl">{begin}</w:dir>{mark("end")}</w:p>')
-        before = etree.tostring(half)
-        unwrap_root(half)
-        self.assertEqual(etree.tostring(half), before)
+        for inner in (begin, mark("end") + run("中") + begin):
+            half = parse_xml(f'<w:p {nsdecls("w")}><w:dir w:val="rtl">{inner}</w:dir>{mark("end")}</w:p>')
+            before = etree.tostring(half)
+            unwrap_root(half)
+            self.assertEqual(etree.tostring(half), before)
+
+    def test_recognises_wrappers_in_any_part_of_an_older_output(self) -> None:
+        self.assertFalse(has_wrapper_tags(self.plain))
+        for part in ("word/document.xml", "word/footnotes.xml", "word/header1.xml"):
+            with self.subTest(part):
+                target = self.root / "one.docx"
+                with zipfile.ZipFile(self.plain) as old, zipfile.ZipFile(target, "w") as new:
+                    for name in old.namelist():
+                        blob = old.read(name)
+                        if name == part:
+                            root = parse_xml(blob)
+                            _wrap(next(root.iter(qn("w:r"))), "smartTag")
+                            blob = etree.tostring(root)
+                        new.writestr(name, blob)
+                self.assertTrue(has_wrapper_tags(target))
 
     def test_document_without_wrappers_is_not_touched(self) -> None:
         doc = Document(str(self.plain))
