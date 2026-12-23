@@ -3097,10 +3097,12 @@ _TEXT_FORMULA_RE = re.compile(rb'<(?:\w+:)?(?:f|formula[12]?)(?:\s[^>]*)?>[^<]*(
 
 
 def _formula_text_check(
-    package: _Package, entries: list[_SheetEntry], original_path: Path | None
+    package: _Package, entries: list[_SheetEntry], original_path: Path | None, tables: TableSync
 ) -> tuple[FormulaTextCheck | None, set[str]]:
     """核对用的记录，和软件自己生成的「_原文」分表：里面没有译文。"""
-    if not any(_TEXT_FORMULA_RE.search(package.read(entry.part) or b"") for entry in entries):
+    if not any(_TEXT_FORMULA_RE.search(package.read(entry.part) or b"") for entry in entries) and not any(
+        '"' in element.text for table in tables.tables for _, element, _ in table.formulas()
+    ):
         return None, set()  # 没有一条公式带文字，什么都不多做
     names = [entry.name for entry in entries]
     originals: SheetTexts | None = {}
@@ -3514,10 +3516,10 @@ def write_bilingual_workbook(
                 grow_rows=not lock_row_height,
             )
 
-        formula_text, unchecked_sheets = (
-            _formula_text_check(package, entries, original_path) if review_positions is not None else (None, set())
-        )
         tables = TableSync.load(package, [entry.part for entry in entries])
+        formula_text, unchecked_sheets = (
+            _formula_text_check(package, entries, original_path, tables) if review_positions is not None else (None, set())
+        )
         removed_formula = False
         workbook_dirty = styles_data is _MINIMAL_STYLES_XML
         total_mutated_cells = 0

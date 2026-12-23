@@ -84,9 +84,11 @@ class _Table:
         for index, column in enumerate(self.columns):
             for element in column.iterchildren(etree.Element):
                 tag = etree.QName(element).localname
-                rows = (self.totals_row, self.totals_row) if tag == "totalsRowFormula" else (self.first_row, self.last_row)
-                if tag in _TABLE_FORMULA_TAGS and element.text and rows[0] is not None and rows[1] is not None:
-                    yield (self.part, index, tag), element, (self.first_col + index, rows[0], rows[1])
+                rows = (self.first_row, self.last_row)
+                if tag == "totalsRowFormula":  # 汇总行关掉以后公式还留着，不管任何一格
+                    rows = (self.last_row + 1, self.totals_row or self.last_row)
+                if tag in _TABLE_FORMULA_TAGS and element.text:
+                    yield (self.part, index, tag), element, (self.first_col + index, *rows)
 
 
 @dataclass

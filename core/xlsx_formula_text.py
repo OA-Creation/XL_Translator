@@ -9,7 +9,7 @@
 没翻完的成品里公式和原文件一样，才能在上面接着续译。
 
 「表格」的计算列、汇总行在表格定义里另存一份公式，用户加行时 Excel 照那一份填。它和这一列各格一起换；
-对不上、或各格换法不一样，整列都不换。
+对不上、或各格换法不一样，整列都不换；这一列没有别的格会列出来时，单独列一项。
 """
 
 from __future__ import annotations
@@ -68,23 +68,23 @@ def replace_texts(formula: str, edit: dict[int, tuple[str, str]]) -> str | None:
     return "".join('"' + edit[at][1].replace('"', '""') + '"' if at in edit else token.value for at, token in enumerate(tokens))
 
 
-def _same_but_rows(one: str, other: str) -> bool:
-    """两条公式是不是同一条填到了不同的行：不带 ``$`` 的行号全差一样多，别的一字不差。"""
-    rows: list[list[int]] = []
-    shapes: list[str] = []
-    for text in (one, other):
-        found: list[int] = []
+def _split_rows(formula: str) -> tuple[str, list[int]]:
+    """（去掉行号的公式, 不带 ``$`` 的行号）。"""
+    rows: list[int] = []
 
-        def shape(match: re.Match[str], found: list[int] = found) -> str:
-            quoted, column, fixed, row = match.groups()
-            if quoted is not None or fixed:
-                return match.group()
-            found.append(int(row))
-            return f"{column}#"
+    def shape(match: re.Match[str]) -> str:
+        quoted, column, fixed, row = match.groups()
+        if quoted is not None or fixed:
+            return match.group()
+        rows.append(int(row))
+        return f"{column}#"
 
-        shapes.append(_ROW_RE.sub(shape, text))
-        rows.append(found)
-    return shapes[0] == shapes[1] and len({a - b for a, b in zip(*rows, strict=True)}) <= 1
+    return _ROW_RE.sub(shape, formula), rows
+
+
+def _same_but_rows(one: tuple[str, list[int]], other: tuple[str, list[int]]) -> bool:
+    """两条公式（``_split_rows``）是不是同一条填到了不同的行：行号全差一样多，别的一字不差。"""
+    return one[0] == other[0] and len({a - b for a, b in zip(one[1], other[1], strict=True)}) <= 1
 
 
 class _Formula(NamedTuple):
@@ -185,7 +185,7 @@ class FormulaTextCheck:
             doubtful: list[tuple[str, str, str]] = []
             swapped: list[tuple[str, str, str]] = []
             unsure: list[tuple[str, str]] = []
-            blocked = self._match_tables(sheet, groups) if swap else set()
+            blocked = self._match_tables(sheet) if swap else set()
             for (_, words), formulas in groups.items():
                 if self._originals is None:
                     if hits := [word for word in words if self._translated(word)]:
@@ -219,7 +219,7 @@ class FormulaTextCheck:
             if unsure:
                 action = f"读不了原文件，这张表有 {len(unsure)} 条公式里的文字无法核对是否受翻译影响，请看看结果。"
                 items.append(_item(sheet, *unsure[0], action))
-        for sheet in self._rules.keys() - self._formulas.keys():
+        for sheet in (self._rules.keys() | self._tables.keys()) - self._formulas.keys():
             _list(items, sheet, self._rule_findings(sheet), REVIEW_CATEGORY_FORMULA_TEXT, "这张表还有 {0} 条公式也是这样，没有逐条列出，请看看结果。")
         return items
 
@@ -228,35 +228,48 @@ class FormulaTextCheck:
         for cell, text, words, where in self._rules.get(sheet, []):
             if hits := [word for word in words if self._translated(word)]:
                 found.append((cell, text, f"{where}里的文字「{_quoted(hits)}」没有翻译，相同内容的单元格已翻译，请看看结果。"))
+        for _, area, text, column in self._table_columns(sheet):
+            if not any(self._translated(word) for formula in column for word in _literals(formula.text)):  # 有的话由那些格列出来
+                hits = [word for word in dict.fromkeys(_literals(text)) if self._translated(word)]
+                cell = f"{get_column_letter(area.first_col)}{area.first_row}"
+                found.append((cell, text, f"表格自动填充的公式里的文字「{_quoted(hits)}」没有翻译，相同内容的单元格已翻译，请看看结果。"))
         return found
 
-    def _match_tables(self, sheet: str, groups: dict[tuple[str, tuple[str, ...]], list[_Formula]]) -> set[str]:
-        """表格定义里的公式和它那一列各格一起换，记进 ``table_edits``；返回因为对不上而不能换的格。"""
-        waiting: list[tuple[TableKey, str, list[_Formula], list[_Formula]]] = []
-        places = [(formula.area(sheet), formula) for formulas in groups.values() for formula in formulas] if sheet in self._tables else []
-        for key, area, text in self._tables.get(sheet, []):
-            words = tuple(dict.fromkeys(word for word in _literals(text) if word.strip()))
-            if not any(self._translated(word) for word in words):
-                continue
-            column = [formula for place, formula in places if _overlap(place, area)]
-            waiting.append((key, text, column, [formula for formula in column if _same_but_rows(text, formula.text)]))
+    def _table_columns(self, sheet: str) -> list[tuple[TableKey, Area, str, list[_Formula]]]:
+        """表格定义里有译过的文字的公式，和它那一列里带文字的公式格。"""
+        waiting = [entry for entry in self._tables.get(sheet, []) if any(self._translated(word) for word in _literals(entry[2]))]
+        if not waiting:
+            return []
+        columns: dict[int, list[_Formula]] = {area.first_col: [] for _, area, _ in waiting}
+        for formulas in self._formulas.get(sheet, {}).values():
+            for formula in formulas:
+                area = formula.area(sheet)
+                for col in columns if area.last_col > area.first_col else (area.first_col,):
+                    if col in columns and area.first_col <= col <= area.last_col:
+                        columns[col].append(formula)
+        return [
+            (key, area, text, [f for f in columns[area.first_col] if (at := f.area(sheet)).first_row <= area.last_row and area.first_row <= at.last_row])
+            for key, area, text in waiting
+        ]
+
+    def _match_tables(self, sheet: str) -> set[str]:
+        """表格定义里的公式和它那一列各格一起换，记进 ``table_edits``；返回因为拿不准而不能换的格。"""
+        waiting: list[tuple[TableKey, list[_Formula], list[_Formula]]] = []
+        for key, _, text, column in self._table_columns(sheet):
+            split = _split_rows(text)
+            waiting.append((key, column, [formula for formula in column if _same_but_rows(split, _split_rows(formula.text))]))
         blocked: set[str] = set()
-        while waiting:
-            rest = []
-            for key, text, column, same in waiting:
-                plans = [None if formula.cell in blocked else self._plan(sheet, formula)[0] for formula in same]
-                if same and all(plan == plans[0] for plan in plans):
-                    rest.append((key, text, column, same))
-                    if plans[0]:
-                        self.table_edits[key] = plans[0]
-                        continue
-                else:
-                    blocked.update(formula.cell for formula in column)
+        while True:  # 不换的格可能是成片填充到别的列的，要再看一遍
+            before = len(blocked)
+            for key, column, same in waiting:
                 self.table_edits.pop(key, None)
-            if len(rest) == len(waiting):
-                break
-            waiting = rest  # 不换的格可能是成片填充到别的列的，剩下的再看一遍
-        return blocked
+                plans = [None if formula.cell in blocked else self._plan(sheet, formula)[0] for formula in same]
+                if not plans or plans[0] is None or any(plan != plans[0] for plan in plans):
+                    blocked.update(formula.cell for formula in column)
+                elif plans[0]:
+                    self.table_edits[key] = plans[0]
+            if len(blocked) == before:
+                return blocked
 
     def _plan(self, sheet: str, formula: _Formula) -> tuple[dict[int, tuple[str, str]] | None, str]:
         """（要换哪些文字, 换好的公式）；没把握或换完太长时第一项是 ``None``。"""
@@ -301,13 +314,6 @@ def _literals(text: str) -> list[str]:
 def _filled(sheet: str, element: Any) -> Area | None:
     """共用公式的区域；范围写坏了当成只有这一格。"""
     return area_of(sheet, element.get("ref")) if element.get("t") == "shared" else None
-
-
-def _overlap(one: Area, other: Area) -> bool:
-    return (
-        one.first_row <= other.last_row and other.first_row <= one.last_row
-        and one.first_col <= other.last_col and other.first_col <= one.last_col
-    )  # fmt: skip
 
 
 def _total(formulas: list[_Formula]) -> int:

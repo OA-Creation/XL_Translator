@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
+import zipfile
 from pathlib import Path
 
 import openpyxl
 import pytest
 from openpyxl.worksheet.table import Table, TableFormula
 
-from core.xlsx_formula_text import _same_but_rows
+from core.xlsx_formula_text import _same_but_rows, _split_rows
 from tests.test_xlsx_formula_swap import _write
 
 CELL = 'IF(A{0}="合格",1,0)'
@@ -69,6 +70,67 @@ def test_whole_column_stays_when_definition_and_cells_cannot_change_together(tmp
     assert "同样的公式共 3 格" in items[0]["action"]
 
 
+def test_whole_column_stays_when_the_cells_like_the_definition_are_unsure(tmp_path: Path) -> None:
+    cells = [CELL.format(2), 'IF($A3="合格",1,0)', 'IF($A4="合格",1,0)']
+    path = _table(tmp_path / "a.xlsx", CELL.format(2), cells, ("合格 ", "合格", "合格"))
+    formulas, items = _write(path)
+    assert [formulas[f"D{row}"] for row in (2, 3, 4)] == ["=" + cell for cell in cells]
+    assert _definition(path)[0] == CELL.format(2)
+    assert {item["severity"] for item in items} == {"needs_review"}
+
+
+@pytest.mark.parametrize("swap", [True, False])
+@pytest.mark.parametrize("elsewhere", [None, 'COUNTIF(A2:A4,"合格")'])
+@pytest.mark.parametrize("cells", [[], ["A2", "A3", "A4"]])
+def test_definition_is_listed_when_no_cell_of_the_column_speaks_for_it(tmp_path: Path, cells, elsewhere: str | None, swap: bool) -> None:
+    path = _table(tmp_path / "a.xlsx", CELL.format(2), cells)
+    if elsewhere:
+        book = openpyxl.load_workbook(path)
+        book.active["F1"] = "=" + elsewhere
+        book.save(path)
+    _formulas, items = _write(path, swap=swap)
+    assert _definition(path)[0] == CELL.format(2)
+    (item,) = [item for item in items if item["cell"] == "D2"]
+    assert item["severity"] == "needs_review" and "表格自动填充的公式" in item["action"]
+
+
+def test_totals_formula_left_from_a_hidden_totals_row_is_listed(tmp_path: Path) -> None:
+    path = _table(tmp_path / "a.xlsx", "A2", ["A2", "A3", "A4"])
+    book = openpyxl.load_workbook(path)
+    book.active.tables["Items"].tableColumns[3].totalsRowFormula = TableFormula(attr_text='COUNTIF(A2:A4,"合格")')
+    book.save(path)
+    _formulas, items = _write(path)
+    assert [(item["cell"], item["severity"]) for item in items] == [("D5", "needs_review")]
+
+
+@pytest.mark.parametrize("last_matches", [True, False])
+def test_formula_filled_across_two_columns_changes_only_when_both_definitions_can(tmp_path: Path, last_matches: bool) -> None:
+    """C、D 两列共用一条公式：D 列的定义对不上时，C 列也不换。"""
+    path = _table(tmp_path / "a.xlsx", CELL.format("2") if last_matches else 'IF($A2="合格",2,0)', [])
+    book = openpyxl.load_workbook(path)
+    columns = book.active.tables["Items"].tableColumns
+    shared = 'IF($A2="合格",1,0)'
+    columns[2].calculatedColumnFormula = TableFormula(attr_text=shared)
+    if last_matches:
+        columns[3].calculatedColumnFormula = TableFormula(attr_text=shared)
+    for row in (2, 3, 4):
+        for column in "CD":
+            book.active[f"{column}{row}"] = "=1"
+    book.save(path)
+    with zipfile.ZipFile(path) as package:
+        parts = {name: package.read(name) for name in package.namelist()}
+    xml = parts["xl/worksheets/sheet1.xml"].decode().replace("<f>1</f>", f'<f t="shared" si="0" ref="C2:D4">{shared}</f>', 1)
+    parts["xl/worksheets/sheet1.xml"] = xml.replace("<f>1</f>", '<f t="shared" si="0"/>').encode()
+    with zipfile.ZipFile(path, "w") as package:
+        for name, data in parts.items():
+            package.writestr(name, data)
+    formulas, _items = _write(path)
+    columns = openpyxl.load_workbook(path).worksheets[0].tables["Items"].tableColumns
+    word = "Pass" if last_matches else "合格"
+    assert formulas["D4"] == f'=IF($A4="{word}",1,0)'
+    assert columns[2].calculatedColumnFormula.attr_text == f'IF($A2="{word}",1,0)'
+
+
 def test_a_cell_the_user_changed_does_not_hold_back_the_column(tmp_path: Path) -> None:
     other = 'COUNTIF(A2:A4,"不合格")'
     path = _table(tmp_path / "a.xlsx", CELL.format(2), [CELL.format(2), other, CELL.format(4)])
@@ -98,4 +160,4 @@ def test_unfinished_output_keeps_the_definition(tmp_path: Path) -> None:
     ],
 )
 def test_same_formula_on_another_row(one: str, other: str, same: bool) -> None:
-    assert _same_but_rows(one, other) is same
+    assert _same_but_rows(_split_rows(one), _split_rows(other)) is same
