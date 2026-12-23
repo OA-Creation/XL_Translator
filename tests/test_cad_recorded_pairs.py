@@ -9,7 +9,7 @@ import pytest
 
 from core.formats.cad.cad_layout_units import ExistingTranslation
 from core.formats.cad.cad_pair_check import PAIR_UNKNOWN_REVIEW, PairCheckResult, RecordedPairs
-from core.formats.cad.cad_review import load_review, rewrite_files
+from core.formats.cad.cad_review import clear_applied_edits, load_review, rewrite_files, save_edits
 from core.formats.cad.cad_translation import CadPipelineOptions
 from core.translation_core.drawing_flow import DrawingCoreFlow
 from tests.test_cad_review import _run_task
@@ -39,15 +39,15 @@ def _edit_record(key: str, change) -> None:
     Path(key).write_text(json.dumps(manifest, ensure_ascii=False), encoding="utf-8")
 
 
-@pytest.mark.parametrize("old_record", [False, True])
+@pytest.mark.parametrize("missing", [(), ("existing_translation_units",)])
 @pytest.mark.parametrize("verdict", ["rejected", "confirmed"])
-def test_rewrite_follows_the_first_decision(tmp_path, monkeypatch, verdict, old_record):
+def test_rewrite_follows_the_first_decision(tmp_path, monkeypatch, verdict, missing):
     batch, key, output = _run(tmp_path, monkeypatch, verdict)
     before = output.read_bytes()
     rows = load_review(batch)["files"][0]["rows"]
     assert bool(rows) == (verdict == "rejected")
-    if old_record:
-        _edit_record(key, lambda manifest: manifest.pop("existing_translation_units"))
+    for field in missing:
+        _edit_record(key, lambda manifest, field=field: manifest.pop(field))
     for _ in range(2):
         [result] = rewrite_files(batch, [key], converter=None)
         assert result["ok"] and result["untranslated"] == 0
@@ -84,5 +84,37 @@ def test_unclear_source_is_marked_for_review(tmp_path, monkeypatch):
     assert rows["屋面坡度 5%"]["status"] == "translated"
 
 
-def test_record_without_any_decision_uses_the_rules():
-    assert RecordedPairs.from_manifest({"units": []}) is None
+def test_record_from_before_skipping_existed_keeps_every_translation(tmp_path, monkeypatch):
+    """v11.3 及以前不会跳过原图已有译文的文字：记录里没有「跳过」这一项，说明每一处都翻过。"""
+    batch, key, output = _run(tmp_path, monkeypatch, "rejected")
+    before = output.read_bytes()
+    _edit_record(key, lambda manifest: [manifest.pop(name) for name in ("existing_translation_units", "existing_translation_skipped")])
+    [result] = rewrite_files(batch, [key], converter=None)
+    assert result["ok"] and result["untranslated"] == 0
+    assert output.read_bytes() == before
+
+
+def test_translation_that_cannot_be_placed_stays_listed(tmp_path, monkeypatch):
+    batch, key, _output = _run(tmp_path, monkeypatch, "rejected")
+    before = {row["source"]: row["translation"] for row in load_review(batch)["files"][0]["rows"]}
+    save_edits(batch, key, {"混凝土 C30": "Béton C30"})
+    settle = RecordedPairs.settle
+
+    def skip_one(record, existing, unsure, texts):
+        kept, unknown = settle(record, existing, unsure, texts)
+        return {**kept, **{item.unit_id: item for item in unsure if item.source == "混凝土 C30"}}, unknown
+
+    previous = []
+    with monkeypatch.context() as patch:
+        patch.setattr(RecordedPairs, "settle", skip_one)
+        for _ in range(2):
+            results = rewrite_files(batch, [key], converter=None, keep_previous=lambda *args: previous.append(args))
+            assert (results[0]["ok"], results[0]["untranslated"], results[0]["applied"]) == (True, 1, [])
+            clear_applied_edits(batch, results)
+            rows = {row["source"]: row for row in load_review(batch)["files"][0]["rows"]}
+            assert rows.keys() == before.keys()
+            assert (rows["混凝土 C30"]["status"], rows["混凝土 C30"]["translation"]) == ("unresolved", "Béton C30")
+    assert len(previous) == 1
+    _edit_record(key, lambda manifest: manifest.update(existing_translation_units=[]))
+    [result] = rewrite_files(batch, [key], converter=None)
+    assert result["untranslated"] == 0 and result["applied"] == ["混凝土 C30"]

@@ -107,11 +107,9 @@ class RecordedPairs:
     sent: frozenset[str]
 
     @classmethod
-    def from_manifest(cls, manifest: Mapping[str, Any]) -> RecordedPairs | None:
-        """逐张清单里的记录；更旧的清单连跳过的原文都没记，返回 ``None``（照规则重新判断）。"""
-        skipped = manifest.get("existing_translation_skipped")
-        if not isinstance(skipped, list):
-            return None
+    def from_manifest(cls, manifest: Mapping[str, Any]) -> RecordedPairs:
+        """逐张清单里的记录；连跳过的原文都没记的，是还不会跳过的版本（v11.3 及以前）翻的：每一处都翻过。"""
+        skipped = manifest.get("existing_translation_skipped") or []
         units = manifest.get("existing_translation_units")
         return cls(
             units=tuple(

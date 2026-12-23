@@ -63,10 +63,9 @@ from core.formats.cad.cad_multiline_attribute import (
     stored_index,
     stored_value,
 )
-from core.formats.cad.cad_pair_check import apply_pair_check_result, checks_for
+from core.formats.cad.cad_pair_check import PAIR_UNKNOWN_REVIEW, RecordedPairs, apply_pair_check_result, checks_for
 from core.formats.cad.cad_text_merge import MergeGroup, find_layout_merges, find_text_merges, write_text_merges
 from core.drawing import FitSettings
-from core.formats.cad.cad_pair_check import PAIR_UNKNOWN_REVIEW, RecordedPairs
 from core.formats.cad.cad_layout import (
     fit_added_lines,
     fit_cell_mtext,
@@ -3187,7 +3186,7 @@ class CadTranslationPipeline:
         # 译文对照表重新写回时为 True：译文是用户亲手改的（或第一次已核对过的），
         # 照写，不再按「数字和原文一致」检查，否则「两根立柱 → 2 posts」会被丢掉。
         self.trust_translations = trust_translations
-        # 重新写回时：上次认定原图已有译文、不翻的那些（没有记录时为 None，照规则判断）。
+        # 重新写回时：上次认定原图已有译文、不翻的那些（第一次翻译时为 None，照规则和模型判断）。
         self.recorded_pairs = recorded_pairs
         # 对照表里列着的原文（重新写回时）：照对照表写，是尺寸公式也不跳过。
         self.reviewed_sources = frozenset(reviewed_sources)
@@ -4033,7 +4032,7 @@ class CadTranslationPipeline:
             review_drafts = job.review_drafts
             quality_review = job.quality_review
             for text in pairs_unknown:
-                quality_review.setdefault(folded_from.get(text, text), ("pair_unknown", PAIR_UNKNOWN_REVIEW))
+                quality_review.setdefault(fold_cjk_spaces(text) if fold_cjk else text, ("pair_unknown", PAIR_UNKNOWN_REVIEW))
             term_review = job.term_review
             # 写一遍，逐句核对字都在；有哪句会丢字，就去掉它从原图重写（见 cad_write_check）。
             untouched, all_candidates, first_handles = list(records), candidates, copy.copy(handles)
