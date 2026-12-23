@@ -3,16 +3,10 @@
 
 const PREFIX = "translator-review-draft:";
 
-/** base：开始打字时框里原来的译文。sending：发出去存的那一版，没等到结果就关了软件时，可能存上了也可能没有。 */
+/** base：开始打字时框里原来的译文。它在别处变过，草稿就不放回，免得盖掉新译文。 */
 export interface ReviewDraft {
   base: string;
   value: string;
-  sending?: string;
-}
-
-/** 框里原来的译文没在别处变过，草稿才能放回；变过的不放回，免得盖掉新译文。 */
-export function draftStillFits(draft: ReviewDraft, shown: string): boolean {
-  return shown === draft.base || (draft.sending !== undefined && shown.trim() === draft.sending.trim());
 }
 
 export class ReviewDrafts {
@@ -25,8 +19,7 @@ export class ReviewDrafts {
       const saved: unknown = JSON.parse(window.localStorage.getItem(this.#key) ?? "{}");
       for (const [id, draft] of Object.entries(saved as Record<string, Partial<ReviewDraft> | null>)) {
         if (typeof draft?.base === "string" && typeof draft.value === "string") {
-          const sending = typeof draft.sending === "string" ? draft.sending : undefined;
-          this.#drafts.set(id, { base: draft.base, value: draft.value, sending });
+          this.#drafts.set(id, { base: draft.base, value: draft.value });
         }
       }
     } catch {
