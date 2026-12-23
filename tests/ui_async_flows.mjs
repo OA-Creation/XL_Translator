@@ -1184,6 +1184,7 @@ async function review_typed_text_is_never_dropped() {
   let sent = [];
   let fail = false;
   let release = null;
+  let pending = 0;
   let hold = false;
   let holdList = false; // 存上了，列表还没刷新完
   let releaseList = null;
@@ -1209,7 +1210,7 @@ async function review_typed_text_is_never_dropped() {
     if (holdList && path.endsWith("/review-edit")) await new Promise((resolve) => (releaseList = resolve));
     return okResponse({
       available: true, kind: "word", rewritable: true, reason: "", max_len: 25, target_lang: "",
-      totals: { rows: 3, review: 3, pending: 0, applied: 0 }, rewrite: { active: false },
+      totals: { rows: 3, review: 3, pending, applied: 0 }, rewrite: { active: false },
       files: [{ key: "a", name: "a.docx", output_name: "a.docx", rows: structuredClone(rows) }],
     });
   };
@@ -1372,10 +1373,53 @@ async function review_typed_text_is_never_dropped() {
   assert.deepEqual(sent, ["在重译上手改"]);
   await click("原文2");
   assert.equal(input().value, "在重译上手改");
+  // 还停在这条时，别处（导入、替换其余）改了它：框里那份早已存过，不能再盖回去。
+  rows[1].current = "导入的新译文";
+  let picker = null;
+  documentStub.createElement = (tag) => {
+    const node = new FakeNode(tag);
+    if (tag === "input") Object.assign(node, { files: [{}], click: () => (picker = node) });
+    return node;
+  };
+  await click("导入 Excel");
+  picker.onchange();
+  await sleep(10);
+  assert.equal(input().value, "重译的");
+  sent = [];
+  await click("原文3");
+  assert.deepEqual(sent, []);
+  assert.equal(rows[1].current, "导入的新译文");
+  // 切走以后在别处改的，一样。
+  await click("原文2");
+  type("又手改");
+  await click("原文3");
+  rows[1].current = "又导入一次";
+  await quitAndReopen({ file: "", location: "", copyText: "原文2", excerpt: "" });
+  await click("原文3");
+  assert.deepEqual(sent, []);
+  assert.equal(rows[1].current, "又导入一次");
+  // 没在别处改过：切走再回来还是手改的，「确定」存的也是它。
+  await click("原文2");
+  type("最后手改");
+  await click("原文3");
+  await click("原文2");
+  assert.equal(input().value, "最后手改");
   sent = [];
   rows[1].ask = null;
   await click("确定，下一条");
-  assert.equal(sent[0], "在重译上手改");
+  assert.equal(sent[0], "最后手改");
+
+  // 「放弃未写回改动」没撤成：窗口还开着，打的字不能先丢。
+  pending = 1;
+  await quitAndReopen();
+  type("还没存的");
+  fail = true;
+  await press({ key: "Escape" });
+  await click("放弃未写回改动");
+  await click("原文1");
+  fail = false;
+  assert.equal(input().value, "还没存的");
+  assert.ok(store.size > 0);
 
   type("要清掉的");
   store.set("theme", "dark");
