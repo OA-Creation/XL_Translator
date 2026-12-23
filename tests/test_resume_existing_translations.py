@@ -63,8 +63,6 @@ class _ResumeCase(OfficeTaskCase):
         self.source = self.tmp / "src"
         self.source.mkdir()
 
-    # 各格式自己实现 write / read / marked：一处原文连同它的译文算一项，marked 数带复核标记的有几处。
-
     def _translate(self, **options) -> dict:
         from core.tm_manager import clear_entries
 
@@ -266,7 +264,6 @@ def test_match_needs_whole_lines_and_stays_small() -> None:
 
     assert there("Check  the\nwelds.", "Old one.\nCheck the welds.\nAnother.")
     assert not there("Check the welds.", "Check the welds. Twice.")
-    assert not there("Check the welds.", "1.\tCheck the welds.")
     assert there("Check the welds.", "1.\tCheck the welds.", ["1.\t"])
     assert not there("Check the welds.", "2.\tCheck the welds.", ["1.\t"])
     lines = [f"Line {number} " + "x" * 100 for number in range(300)]

@@ -44,17 +44,8 @@ class TextRunnerSharedMixin:
 
     def _settle_rewritten_units(self, coverage_plans, translations, quality_issues: list[dict]) -> None:
         """写文件前：重译结果和底稿里已有译文一样的位置不再写一遍，报告里对应的条目一并撤掉。"""
-        obsolete: set[int] = set()
-        total = 0
-        for plan in coverage_plans:
-            if plan is None:
-                continue
-            issues, count = self._runner_module().settle_rewritten_units(plan.source_units, translations)
-            obsolete.update(id(issue) for issue in issues)
-            total += count
-        if obsolete:
-            quality_issues[:] = [issue for issue in quality_issues if id(issue) not in obsolete]
-        if total:
+        units = [unit for plan in coverage_plans if plan is not None for unit in plan.source_units]
+        if total := self._runner_module().settle_rewritten_units(units, translations, quality_issues):
             self._log("INFO", f"  → {total} 处重新翻译的结果与已有译文完全相同，未重复写入。")  # type: ignore[attr-defined]
 
     def _start_document_profile(self, engine, texts, target_lang):

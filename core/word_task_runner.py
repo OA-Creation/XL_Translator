@@ -590,8 +590,7 @@ class WordTaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
         判定与模型接线都在 :mod:`core.coverage_review`，Excel 走同一份；这里只负责
         把结论翻译成 Word 报告里的条目和底色。
 
-        ``resumed``：这个文件用的是上次的双语底稿，这次也写双语。只有这时才认上次的定稿、
-        不重复写一样的译文；「仅输出译文」要把整处换成译文，照旧处理。
+        ``resumed``：用的是上次的双语底稿、这次也写双语；只有这时才认上次的定稿、不重复写一样的译文。
         """
         # 归修订那一路的位置（「修订一起翻译」）不复核：判错了常规补译也不会去补它。
         outcome = arbitrate_coverage_units(

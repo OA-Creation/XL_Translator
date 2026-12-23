@@ -3656,8 +3656,7 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
         判定与模型接线在 :mod:`core.coverage_review`，和 Word 是同一份——同一份内容
         换个格式跑，不该有两种复核尺度。这里只负责把结论翻成 Excel 的报告条目和底色。
 
-        ``resumed``：这个文件用的是上次的双语底稿，这次也写双语。只有这时才认上次的定稿、
-        不重复写一样的译文；「仅输出译文」要把整处换成译文，照旧处理。
+        ``resumed``：用的是上次的双语底稿、这次也写双语；只有这时才认上次的定稿、不重复写一样的译文。
         """
         outcome = arbitrate_coverage_units(
             coverage_plan.units,

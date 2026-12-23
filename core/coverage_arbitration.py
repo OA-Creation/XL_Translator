@@ -271,17 +271,17 @@ def apply_arbitration(outcome: ArbitrationOutcome) -> list[CoverageUnit]:
 
 
 def settle_rewritten_units(
-    units: Iterable[CoverageUnit], translations: Mapping[str, str]
-) -> tuple[list[dict[str, Any]], int]:
+    units: Iterable[CoverageUnit], translations: Mapping[str, str], quality_issues: list[dict[str, Any]]
+) -> int:
     """接着上次翻译时，被打回重译、译出来和已有的某一条一样的位置：记上 ``ALREADY_WRITTEN``，写入器不再写一遍。
 
     只看登记过报告条目（``ARBITRATION_ISSUE``）的位置，执行器只在续译底稿上登记。逐个位置和它自己旁边那条比，
     同一句在别处没有译文的照常写。译文不同的不动。
 
-    返回（该从报告里撤掉的条目, 不再写的位置数）。没问出结果的，重译结果已经证明原来那条是译文，条目撤掉；
-    模型明说「不是译文」的仍要人看，条目和底色留着，只把说明改成没有重复写入。
+    返回不再写的位置数。没问出结果的，重译结果已经证明原来那条是译文，条目从
+    ``quality_issues`` 撤掉；模型明说「不是译文」的仍要人看，条目和底色留着，只改说明。
     """
-    obsolete: list[dict[str, Any]] = []
+    obsolete: set[int] = set()
     count = 0
     for unit in units:
         issue = unit.data.get(ARBITRATION_ISSUE)
@@ -294,8 +294,9 @@ def settle_rewritten_units(
         if unit.data.get("arbitration") == RETRANSLATE_MODEL:
             issue["status"] = "重新翻译的结果与原有译文完全相同，未重复写入。请对照源文件人工核对。"
         else:
-            obsolete.append(issue)
-    return obsolete, count
+            obsolete.add(id(issue))
+    quality_issues[:] = [issue for issue in quality_issues if id(issue) not in obsolete]
+    return count
 
 
 def _split_batches(

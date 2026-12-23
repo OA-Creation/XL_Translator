@@ -889,8 +889,7 @@ def _context_from_existing_shadow(part) -> dict:
             continue
         numbers: tuple[tuple[str, ...], ...] = ()
         if template_needs_translation(definition.level_text):
-            shown = " ".join(match.group(0) for match in _PLACEHOLDER_RE.finditer(definition.level_text))
-            bare = replace(definition, level_text=shown)
+            bare = replace(definition, level_text=" ".join(m.group(0) for m in _PLACEHOLDER_RE.finditer(definition.level_text)))
             numbers = tuple(tuple(render(way).split()) for way in (bare, replace(bare, legal_numbering=True)))
         context[paragraph._p] = TranslationNumbering(None, 0, render(definition), definition, numbers=numbers)
     return context
@@ -930,11 +929,9 @@ def cell_translation_with_labels(paragraphs: list[Paragraph], text: str) -> str:
 
 def existing_translation_labels(paragraphs: list[Paragraph], existing: str) -> list[list[str]]:
     """续译底稿里这几段原文的译文，写入时可能各带什么写成文字的编号（每种写法一份）；都没有就是空列表。
-    ``existing`` 是已有译文。
-
     单元格里几段带编号时，第一次翻译每行都写号，续译时补写的只有第 5 级写号，两种都要认。"""
     specs = [translation_numbering_for(paragraph) for paragraph in paragraphs]
     ways = [[spec.text_label(spec.label) if spec else "" for spec in specs]]
-    if len(specs) > 1 or ways[0][0]:  # 只有一段时，自动编号的译文段不写号
+    if len(specs) != 1 or ways[0][0]:  # 只有一段时，自动编号的译文段不写号
         ways.append([spec.first_label(existing.splitlines()) if spec else "" for spec in specs])
     return [labels for labels in ways if any(labels)]

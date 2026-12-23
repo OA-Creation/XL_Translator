@@ -238,7 +238,7 @@ def _classify_content_control_paragraphs(
         if not clean_coverage_text(text):
             continue
         location = f"content_control[{control_index}].paragraph[{paragraph_index}]"
-        data = {"control_index": control_index, "paragraph_index": paragraph_index}
+        data: dict = {"control_index": control_index, "paragraph_index": paragraph_index}
         if paragraph._p in owned:
             data[REVISION_OWNED] = True
         if _is_toc_or_field_paragraph(paragraph):
