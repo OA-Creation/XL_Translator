@@ -434,7 +434,7 @@ function shownText(row: ReviewEditRow): string {
 }
 
 function draftFor(row: ReviewEditRow, value: string): ReviewDraft {
-  return { shown: shownText(row), saved: savedText(row), value };
+  return { shown: shownText(row), saved: savedText(row), value, stored: value.trim() === savedText(row).trim() };
 }
 
 /** 译文没在别处变过，草稿才能放回，免得盖掉新译文。存着的就是草稿这份，是自己存上的，不算变过。 */
@@ -751,7 +751,8 @@ export function openReviewEditor(options: ReviewEditOptions): ReviewEditHandle {
     return items.filter((item) => inFilter(item, filter));
   }
 
-  async function load(opts: { quiet?: boolean; asks?: boolean } = {}): Promise<void> {
+  /** 返回 false：没读到，手里还是上次的列表。 */
+  async function load(opts: { quiet?: boolean; asks?: boolean } = {}): Promise<boolean> {
     try {
       const client = await options.client();
       page = await client.getReviewEdit(taskId);
@@ -762,9 +763,9 @@ export function openReviewEditor(options: ReviewEditOptions): ReviewEditHandle {
         renderAll();
         showNotice(errorText(error, t("读不到这次任务的译文。")), "error");
       }
-      return;
+      return false;
     }
-    if (closed) return;
+    if (closed) return true;
     buildItems();
     const targeted = targetPending !== null;
     if (targetPending) {
@@ -800,6 +801,7 @@ export function openReviewEditor(options: ReviewEditOptions): ReviewEditHandle {
     if (!opts.quiet || !opts.asks) renderAll();
     watchRewrite();
     watchAsks(Boolean(opts.asks));
+    return true;
   }
 
   /** 上次没存上就关了软件的字：译文没再变过的放回框里；没指定看哪条时直接停在那条上。 */
@@ -1545,10 +1547,9 @@ export function openReviewEditor(options: ReviewEditOptions): ReviewEditHandle {
     input.className = running || !writable ? "rve-input locked" : "rve-input";
     const draft = writable && !running ? drafts.get(item.id) : null;
     // 重译待确定时，手改的存上以后草稿还留着：它已经没有没存的字，译文在别处变了就不再算数。
-    const unsaved = live && draft?.value.trim() !== draft?.saved.trim();
-    if (draft && (unsaved || draftFits(draft, row))) {
+    if (draft && ((live && !draft.stored) || draftFits(draft, row))) {
       dirtyValue = draft.value;
-      drafts.set(item.id, draftFor(row, draft.value));
+      if (!draft.stored) drafts.set(item.id, draftFor(row, draft.value));
     } else if (draft) {
       drafts.delete(item.id);
     }
@@ -1700,7 +1701,7 @@ export function openReviewEditor(options: ReviewEditOptions): ReviewEditHandle {
 
   function hasDirtyEdit(): boolean {
     const item = current();
-    if (dirtyValue === null || !item || !isRowWritable(item.row)) return false;
+    if (dirtyValue === null || !item || !isRowWritable(item.row) || drafts.get(item.id)?.stored) return false;
     const baseline = item.row.kept ? item.row.source : item.row.current;
     return dirtyValue.trim() !== baseline.trim();
   }
@@ -1709,6 +1710,15 @@ export function openReviewEditor(options: ReviewEditOptions): ReviewEditHandle {
   function dropDraft(item: Item): void {
     drafts.delete(item.id);
     if (current()?.id === item.id) dirtyValue = null;
+  }
+
+  /** 重译结果待确定时手改的（或清空）已存上：草稿留着，记成已存过。 */
+  function keepStoredDraft(item: Item, value: string, refreshed: boolean): void {
+    if (!drafts.get(item.id)) return; // 途中撤销全部、放弃改动，或译文在别处变了：已经不要了。
+    const row = items.find((entry) => entry.id === item.id)?.row ?? item.row;
+    // 存上了、列表没刷新成：手里的还是旧译文，先按存的改过来。清空是撤销，回到模型译文。
+    if (!refreshed) Object.assign(row, { current: value.trim() ? value : row.model, kept: false });
+    drafts.set(item.id, { shown: shownText(row), saved: value.trim() ? value : savedText(row), value, stored: true });
   }
 
   /** 从开始存到列表刷新完锁住「改成」框，这段时间没有新打的字。用只读不用禁用：焦点和光标留在原处。 */
@@ -1833,7 +1843,8 @@ export function openReviewEditor(options: ReviewEditOptions): ReviewEditHandle {
       const following = visible[index + 1] ?? visible[index - 1];
       if (following) selected = following.id;
     }
-    await load({ quiet: true });
+    const refreshed = await load({ quiet: true });
+    if (opts.keepDraft) keepStoredDraft(item, change.value ?? "", refreshed);
     setSaving(false);
     if (!opts.quietRender) renderAll();
     options.onChange();
