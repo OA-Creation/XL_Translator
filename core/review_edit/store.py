@@ -7,7 +7,7 @@
 - ``edits.json``：用户改过的译文，改一条存一次，关掉软件也不丢；内容损坏时先留一份 ``edits.json.broken-…`` 再重建；
 - ``asks.json``：「按要求重译」在等的、回来还没确定的结果；
 - ``delivered-outputs.json``：写出过的成品的大小、修改时间和内容摘要，替换前用来认出用户改过的文件；
-- ``previous/``：每次写回前的上一版输出文件（只留最近一版），写错了能退回。
+- ``previous/``：每次写回前的上一版输出文件（只留最近一版），写错了能退回；CAD 图纸只在有句子因此没了译文时才留。
 
 文件不存在或内容损坏时不报错卡住：当作「这次任务没有译文记录」，界面提示重新翻译。
 文件在、只是暂时读不了（Windows 上正被替换或被杀毒扫描）是另一回事：先短暂重试，还不行就抛 ``RecordBusyError``。
@@ -283,16 +283,33 @@ def back_up_previous(task_id: str, file_key: str, output: Path) -> Path | None:
     """写回前留一份上一版（每个文件只留最近一版）。"""
     if not output.is_file():
         return None
-    name = hashlib.sha1(file_key.encode("utf-8")).hexdigest()[:16] + output.suffix
-    target = task_dir(task_id) / PREVIOUS_DIR / name
+    target = _previous_path(task_id, file_key, output)
     target.parent.mkdir(parents=True, exist_ok=True)
     shutil.copy2(output, target)
     return target
 
 
+def keep_last_translated(task_id: str, file_key: str, output: Path) -> None:
+    """和 ``back_up_previous`` 放在同一处，但已经留过的不换：译文只剩那一份里有，再写回一次不能把它顶掉。"""
+    if previous_copy(task_id, file_key, output) or not output.is_file():
+        return
+    target = _previous_path(task_id, file_key, output)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    partial = target.with_suffix(".partial")
+    try:
+        shutil.copy2(output, partial)
+        os.replace(partial, target)
+    except OSError:
+        partial.unlink(missing_ok=True)
+        raise
+
+
+def _previous_path(task_id: str, file_key: str, output: Path) -> Path:
+    return task_dir(task_id) / PREVIOUS_DIR / (hashlib.sha1(file_key.encode("utf-8")).hexdigest()[:16] + output.suffix)
+
+
 def previous_copy(task_id: str, file_key: str, output: Path) -> Path | None:
-    name = hashlib.sha1(file_key.encode("utf-8")).hexdigest()[:16] + output.suffix
-    target = task_dir(task_id) / PREVIOUS_DIR / name
+    target = _previous_path(task_id, file_key, output)
     return target if target.is_file() else None
 
 

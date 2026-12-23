@@ -10,6 +10,7 @@
 
 from __future__ import annotations
 
+import functools
 import io
 import json
 import os
@@ -25,6 +26,7 @@ from typing import Any
 
 from core.busy_files import keep_broken
 from core.formats.cad.cad_parse_cache import hash_cad_file, resolve_parse_cache
+from core.formats.cad.cad_note_edits import NoteEdits
 from core.review_edit.store import EDITS_BROKEN
 from core.formats.cad.cad_translation import (
     CadPipelineError,
@@ -45,6 +47,7 @@ _STATUS_LABELS = {"translated": "已翻译", "kept": "保留原文", "unresolved
 _REPLACE_ATTEMPTS = 6
 _BUSY = "复核记录正被其他程序占用，暂时读不了。已有的修改都还在，请稍后再试。"
 RECORD_NOT_UPDATED = "图纸已更新，但修改记录没能更新。请稍后再更新一次。"
+_NOT_KEPT = "没能先留一份上次译好的图纸，所以没有写回，图纸没有改动。请检查磁盘空间后再试。"
 _DAMAGED = "这次任务的译文记录已被清理或损坏，无法查看。请重新翻译这批图纸。"
 
 
@@ -393,11 +396,14 @@ def rewrite_files(
     dxf_cache: Any = None,
     progress: Callable[[str, int, int], None] | None = None,
     stop_requested: Callable[[], bool] | None = None,
+    keep_previous: Callable[[str, Path], object] | None = None,
 ) -> list[dict[str, Any]]:
     """按对照表（第一次的译文 + 用户的修改）重新生成这些图纸，覆盖上次译好的文件。
 
     不调用模型、不查记忆库：每段文字的译文都从对照表里取。原图纸改过（和翻译时的
     内容不一样）就不写，免得把旧的译文套到新图纸上。
+
+    ``keep_previous(key, output)`` 在覆盖前留一份上一版。只在有句子这次变成没有译文时才留，那句的译文只剩那一份图纸里有。
     """
     batch_path = Path(batch_manifest)
     batch = _read_json(batch_path)
@@ -422,12 +428,17 @@ def rewrite_files(
             results.append({"key": key, "name": name, **_rewrite_one(
                 Path(key), source, output, edits.get(key, {}), options,
                 converter=converter, dxf_cache=dxf_cache, stop_requested=stop_requested,
+                keep_previous=functools.partial(keep_previous, key) if keep_previous else None,
             )})
         except (CadReviewError, CadPipelineError) as exc:
             results.append({"key": key, "name": name, "ok": False, "message": str(exc)})
     if progress is not None:
         progress("", len(wanted), len(wanted))
     return results
+
+
+def _untranslated(manifest: Mapping[str, Any]) -> set[str]:
+    return {row["source"] for row in _rows(manifest, {}) if row["status"] == "unresolved"}
 
 
 def _rewrite_one(
@@ -440,6 +451,7 @@ def _rewrite_one(
     converter: Any,
     dxf_cache: Any,
     stop_requested: Callable[[], bool] | None,
+    keep_previous: Callable[[Path], object] | None = None,
 ) -> dict[str, Any]:
     manifest = _read_json(manifest_path)
     if not source.is_file():
@@ -452,6 +464,7 @@ def _rewrite_one(
     rows = _rows(manifest, edits)
     mapping = {row["source"]: row["translation"] for row in rows if row["translation"]}
     kept = {row["source"] for row in rows if row["status"] == "kept" and not row["edited"]}
+    note_edits = NoteEdits(rows, mapping)
     target = re.split(r"[-_]", str(options.target_lang or "").lower(), maxsplit=1)[0]
 
     def translator(texts: list[str], glossary: Mapping[str, str], **_: Any) -> dict[str, str]:
@@ -474,6 +487,7 @@ def _rewrite_one(
             translator=translator,
             language_translator=language_translator,
             dxf_cache=dxf_cache,
+            note_edits=note_edits,
             trust_translations=True,
             reviewed_sources={row["source"] for row in rows},
         ).translate_file(source, staged, options=options, stop_requested=stop_requested)
@@ -485,6 +499,7 @@ def _rewrite_one(
         new_manifest["output"] = str(output)
         new_manifest["manifest"] = str(manifest_path)
         new_manifest["rewritten_from_review"] = True
+        note_edits.flag(new_manifest.get("units") or [])
         # 未采用设定译法、这次也没改的文字仍是需复核（写回不经过记忆库核对）。
         still_review = {
             row["source"]: row
@@ -502,6 +517,11 @@ def _rewrite_one(
                 if source_text in still_review and unit.get("status") == "translated":
                     unit["status"] = "review"
                     unit["reason"] = reasons.get(source_text, "")
+        if keep_previous is not None and _untranslated(new_manifest) - _untranslated(manifest):
+            try:
+                keep_previous(output)
+            except OSError as exc:
+                raise CadReviewError(_NOT_KEPT) from exc
         _atomic_replace(output, lambda publish: shutil.copy2(result.output, publish), suffix=".rewrite")
         try:
             _write_json(manifest_path, new_manifest)

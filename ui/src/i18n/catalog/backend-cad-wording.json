@@ -39,5 +39,9 @@
   "图纸已更新，但修改记录没能更新。请稍后再更新一次。": {
     "en": "The drawings are updated, but the record of your edits is not. Update again later.",
     "fr": "Les plans sont à jour, mais pas le relevé de vos modifications. Relancez la mise à jour plus tard."
+  },
+  "没能先留一份上次译好的图纸，所以没有写回，图纸没有改动。请检查磁盘空间后再试。": {
+    "en": "The last translated drawing could not be backed up first, so nothing was written and the drawing is unchanged. Check the disk space and try again.",
+    "fr": "Le dernier plan traduit n'a pas pu être sauvegardé au préalable : rien n'a été écrit et le plan reste inchangé. Vérifiez l'espace disque et réessayez."
   }
 }

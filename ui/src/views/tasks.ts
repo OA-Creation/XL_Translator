@@ -36,6 +36,7 @@ import { ApiClient, ApiError, type LocalizedText, type ReviewEditSummary, type S
 import { exportReviewWorkbook, importReviewWorkbook, openReviewEditor, type ReviewEditHandle, type ReviewEditTarget } from "./tasks-review-edit";
 import {
   classifyPdfReviewIssueRow,
+  formatCadRewriteToast,
   formatRewriteSuccessToast,
   notifyReviewRewriteComplete,
   onReviewRewriteComplete,
@@ -2418,7 +2419,7 @@ function watchBackgroundRewrite(taskId: string): void {
       if (state?.results) {
         const failed = state.results.filter((result) => !result.ok);
         if (failed.length) showToast({ message: tx(failed[0].message) || t("更新译文失败，译文文件没有改动。"), error: true });
-        else showToast({ message: t("已更新 {0} 个译文文件。", state.results.length) });
+        else showToast({ message: formatCadRewriteToast(state.results) });
       } else if (state?.ok) {
         showToast({ message: formatRewriteSuccessToast(state, summary) });
       } else if (state?.message) {
