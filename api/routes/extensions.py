@@ -21,7 +21,7 @@ from fastapi.responses import JSONResponse
 from api import extension_install_job as jobs
 from api.surfaces import all_surfaces
 from core import adapter_install, adapter_registry
-from core.adapter_install import AdapterInstallError
+from core.adapter_install import AdapterInstallError, RegistryBusyError
 
 
 def _refused(exc: AdapterInstallError, *, status_code: int = 422, reason: str = "extension_invalid") -> JSONResponse:
@@ -37,12 +37,16 @@ def register(app: FastAPI) -> None:
     def active_surfaces() -> frozenset[str]:
         return app.state.task_manager.active_surfaces()
 
-    @app.get("/api/extensions/installed")
-    def installed_extensions() -> dict[str, Any]:
+    @app.get("/api/extensions/installed", response_model=None)
+    def installed_extensions() -> dict[str, Any] | JSONResponse:
         """Installed extensions; ``ok`` is false (with ``problem``) for one that can no longer load."""
         registered = {surface.key for surface in all_surfaces()}
         items = []
-        for item in adapter_install.installed_adapters():
+        try:
+            installed = adapter_install.installed_adapters()
+        except RegistryBusyError as exc:
+            return _refused(exc, status_code=409, reason="extension_registry_busy")
+        for item in installed:
             data = item.to_dict()
             data["key"] = f"ext:{item.id}"
             data["registered"] = data["key"] in registered
@@ -118,7 +122,11 @@ def register(app: FastAPI) -> None:
         """Unregister the type and delete our copy; its saved settings are kept for a reinstall."""
         if jobs.JOB.running():
             return _refused(AdapterInstallError("正在安装扩展，请稍候"), status_code=409, reason="extension_install_busy")
-        if str(adapter_id or "").strip().lower() not in adapter_install.read_registry():
+        try:
+            known = adapter_install.read_registry()
+        except RegistryBusyError as exc:
+            return _refused(exc, status_code=409, reason="extension_registry_busy")
+        if str(adapter_id or "").strip().lower() not in known:
             return _refused(
                 AdapterInstallError("没有找到这个扩展，可能已被卸载"), status_code=404, reason="extension_not_installed"
             )

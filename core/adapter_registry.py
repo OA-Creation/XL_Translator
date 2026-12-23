@@ -33,7 +33,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_valida
 
 from app_meta import APP_VERSION
 from core import system_proxy
-from core.adapter_install import MAX_PACKAGE_BYTES, bundled_ids, read_registry, version_key
+from core.adapter_install import MAX_PACKAGE_BYTES, RegistryBusyError, bundled_ids, read_registry, version_key
 from core.app_paths import get_app_data_dir
 from core.component_download import (
     ComponentDownloadCancelled,
@@ -286,7 +286,10 @@ def _view(index: dict[str, Any], *, fetched_at: float, source: str, stale: bool,
     entries, skipped = parse_index(index)
     for problem in skipped:
         logger.info(f"[扩展列表] 跳过不合规的条目 {problem}")
-    installed = read_registry()
+    try:
+        installed = read_registry()
+    except RegistryBusyError:
+        installed = {}  # 只影响这次显示「已安装」；真去安装时会再读，读不了就不装
     shipped = bundled_ids()
     items = []
     for entry in entries:

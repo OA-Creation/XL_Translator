@@ -53,6 +53,7 @@
   "所选文件在确认后发生了变化，请重新添加": {"en": "The selected files changed after you confirmed; add the extension again", "fr": "Les fichiers sélectionnés ont changé après la confirmation ; ajoutez de nouveau l'extension"},
   "复制扩展文件时出错，请重试": {"en": "Copying the extension's files failed; try again", "fr": "Échec de la copie des fichiers de l'extension ; réessayez"},
   "无法写入应用数据目录，请检查磁盘空间和权限": {"en": "Cannot write to the app data folder; check disk space and permissions", "fr": "Écriture impossible dans le dossier de données de l'application ; vérifiez l'espace disque et les autorisations"},
+  "扩展的登记文件正被其他程序占用，暂时读不了。已装的扩展都还在，请稍后再试。": {"en": "The list of installed extensions is in use by another program and cannot be read right now. Your extensions are still installed; try again later.", "fr": "La liste des extensions installées est utilisée par un autre programme et ne peut pas être lue pour le moment. Vos extensions sont toujours installées ; réessayez plus tard."},
   "需要更新 Translator 才能安装": {"en": "Update Translator to install this", "fr": "Mettez à jour Translator pour l'installer"},
   "需要 Translator {0} 或更新的版本": {"en": "Requires Translator {0} or later", "fr": "Nécessite Translator {0} ou une version ultérieure"},
   "无法获取扩展列表，请检查网络连接。": {"en": "Cannot load the extension list. Check your network connection.", "fr": "Impossible de charger la liste des extensions. Vérifiez votre connexion réseau."},
