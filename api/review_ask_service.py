@@ -482,10 +482,14 @@ class ReviewAskService:
             if pack is None:
                 pack = Pack(id=new_id(), name=RULE_PACK_NAME, enabled=True)
                 library.packs.append(pack)
-            pack.rules.extend(new_rules)
-            rules_store.save(library.packs)
-            undo.append({"type": "rules", "pack": pack.id, "ids": [rule.id for rule in new_rules]})
             rules = len(new_rules)
+            # 已有内容一样的不再加：上次没撤完就关了软件，重试时会碰到。
+            held = [{**rule.to_dict(), "id": ""} for rule in pack.rules]
+            added = [rule for rule in new_rules if {**rule.to_dict(), "id": ""} not in held]
+            if added:
+                pack.rules.extend(added)
+                rules_store.save(library.packs)
+                undo.append({"type": "rules", "pack": pack.id, "ids": [rule.id for rule in added]})
         return {"memory": memory, "rules": rules}
 
     @staticmethod

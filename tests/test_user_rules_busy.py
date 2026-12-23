@@ -173,6 +173,7 @@ class SettleTests(ask_base.ReviewAskEndToEndTests):
         self.client.post(f"/api/tasks/{task_id}/review-edit/ask", json=body)
         row = self._wait(task_id, ask_base.SOURCE, lambda item: (item.get("ask") or {}).get("state") == "ready")
         picks = [{"id": item["id"], "scope": "项目"} for item in row["ask"]["suggestions"]]
+        held = review_store.load_asks(task_id)
         locked = ExitStack()
 
         def save_asks(*_args):  # 规则已经存好，删这条时失败，自动撤回时规则又正好被占用
@@ -185,8 +186,11 @@ class SettleTests(ask_base.ReviewAskEndToEndTests):
         self.assertIsNone(tm_manager.find_entry("上一条", "zh-fr"))
         asks.settle(task_id, file_key, row["key"], accept=True, picks=picks)
         self.assertEqual(sum(len(pack.rules) for pack in store.load().packs), 1)
-        asks.undo_saved(task_id)
-        self.assertEqual(store.load().packs, [])
+        # 没撤完就关了软件：重开后不记得要先撤，重试也不能多出一条。
+        review_store.save_asks(task_id, held)
+        asks._saved.clear()
+        self.assertEqual(asks.settle(task_id, file_key, row["key"], accept=True, picks=picks)["saved"]["rules"], 1)
+        self.assertEqual(sum(len(pack.rules) for pack in store.load().packs), 1)
 
     def _assert_nothing_saved(self, task_id: str) -> None:
         self.assertEqual(len(review_store.load_asks(task_id)), 1)

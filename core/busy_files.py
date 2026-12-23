@@ -9,6 +9,7 @@ from __future__ import annotations
 import hashlib
 import os
 import time
+import uuid
 from collections.abc import Callable
 from pathlib import Path
 from typing import TypeVar
@@ -77,10 +78,13 @@ def keep_broken(path: Path, content: bytes) -> None:
     copy = path.with_name(f"{path.name}.broken-{hashlib.sha256(content).hexdigest()[:12]}")
     if copy.exists():
         return
-    staged = path.with_name(f".{copy.name}.tmp")
+    staged = path.with_name(f".{copy.name}.{uuid.uuid4().hex}.tmp")  # 几个线程可能同时来留
     try:
         staged.write_bytes(content)
         replace_file(staged, copy)
+    except OSError:
+        if not copy.exists():  # 别的线程刚留好，内容一样，就算成了
+            raise
     finally:
         staged.unlink(missing_ok=True)
     logger.warning(f"[文件损坏] {path.name} 读不出来，已原样留了一份：{copy.name}")

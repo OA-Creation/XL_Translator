@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import threading
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
@@ -60,6 +62,22 @@ def test_edits_that_cannot_be_kept_are_not_treated_as_empty(data, tmp_path, monk
         cad_review.load_edits(tmp_path / "manifest.json")
     assert (data / store.EDITS_NAME).read_bytes() == b"{not json"
     assert [path.name for path in data.iterdir()] == [store.EDITS_NAME]
+
+
+def test_requests_that_meet_the_broken_edits_together_all_get_through(data):
+    for round_number in range(30):
+        content = b"{not json %d" % round_number
+        (data / store.EDITS_NAME).write_bytes(content)
+        together = threading.Barrier(4)
+
+        def load(_index):
+            together.wait(timeout=30)
+            return store.load_edits("t1")
+
+        with ThreadPoolExecutor(4) as pool:
+            assert list(pool.map(load, range(4))) == [{}] * 4
+        assert content in _copies(data)
+    assert not list(data.glob(".*.tmp"))
 
 
 @pytest.mark.parametrize("content", [None, b"", b"\0" * 64])
