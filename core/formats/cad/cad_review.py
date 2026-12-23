@@ -25,6 +25,7 @@ from pathlib import Path
 from typing import Any
 
 from core.busy_files import keep_broken
+from core.formats.cad.cad_pair_check import RecordedPairs
 from core.formats.cad.cad_parse_cache import hash_cad_file, resolve_parse_cache
 from core.formats.cad.cad_note_edits import NoteEdits
 from core.review_edit.store import EDITS_BROKEN
@@ -489,6 +490,7 @@ def _rewrite_one(
         staged = Path(temporary) / output.name
         result = CadTranslationPipeline(
             converter=converter,
+            recorded_pairs=RecordedPairs.from_manifest(manifest),
             translator=translator,
             language_translator=language_translator,
             dxf_cache=dxf_cache,

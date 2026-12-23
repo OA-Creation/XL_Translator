@@ -66,6 +66,7 @@ from core.formats.cad.cad_multiline_attribute import (
 from core.formats.cad.cad_pair_check import apply_pair_check_result, checks_for
 from core.formats.cad.cad_text_merge import MergeGroup, find_layout_merges, find_text_merges, write_text_merges
 from core.drawing import FitSettings
+from core.formats.cad.cad_pair_check import PAIR_UNKNOWN_REVIEW, RecordedPairs
 from core.formats.cad.cad_layout import (
     fit_added_lines,
     fit_cell_mtext,
@@ -196,6 +197,7 @@ _UNIT_STATUS_LABELS = {"translated": "已翻译", "unresolved": "未译出", "ke
 _RESIDUAL_PROBLEM = REASON_RESIDUAL  # 与另外几种格式同一句（core.translation_core.wording）
 #: 补齐的质量工序标需复核时，报告「问题」一栏写什么。
 _QUALITY_PROBLEMS = {
+    "pair_unknown": "旧记录里看不出这一处上次翻没翻",
     "residual": _RESIDUAL_PROBLEM, "key_info": KEY_INFO_PROBLEM,
     "wrong_language": REASON_WRONG_LANGUAGE,
     "deterministic_qa": "单位、括号或条款号与原文对不上",
@@ -3170,6 +3172,7 @@ class CadTranslationPipeline:
         dxf_cache: CadDxfCache | None = None,
         profile_requester: Callable[..., str] | None = None,
         term_memory: Any = None,
+        recorded_pairs: RecordedPairs | None = None,
         trust_translations: bool = False,
         reviewed_sources: Collection[str] = (),
         note_edits: Callable[[V3NoteBlockContext], None] | None = None,
@@ -3184,6 +3187,8 @@ class CadTranslationPipeline:
         # 译文对照表重新写回时为 True：译文是用户亲手改的（或第一次已核对过的），
         # 照写，不再按「数字和原文一致」检查，否则「两根立柱 → 2 posts」会被丢掉。
         self.trust_translations = trust_translations
+        # 重新写回时：上次认定原图已有译文、不翻的那些（没有记录时为 None，照规则判断）。
+        self.recorded_pairs = recorded_pairs
         # 对照表里列着的原文（重新写回时）：照对照表写，是尺寸公式也不跳过。
         self.reviewed_sources = frozenset(reviewed_sources)
         # 重新写回时：说明块里改了一行的，和整句的译文对一下（cad_note_edits）。
@@ -3816,6 +3821,8 @@ class CadTranslationPipeline:
             existing_ids: set[str] = set()
             existing_model_check: dict[str, object] | None = None
             existing_skipped: list[str] = []
+            existing_units: list[dict[str, object]] = []
+            pairs_unknown: set[str] = set()
             shared_geometry: (
                 tuple[
                     dict[tuple[str, str], list[tuple[float, float, float, float]]],
@@ -3843,11 +3850,21 @@ class CadTranslationPipeline:
                 flow.select(job)
                 pair_check = job.pair_check_result
                 existing = apply_pair_check_result(existing, unsure_existing, pair_check)
+                if self.recorded_pairs is not None:
+                    existing, pairs_unknown = self.recorded_pairs.settle(
+                        existing, unsure_existing, {unit.unit_id: unit.plain_text for unit in candidates},
+                    )
                 if pair_check is not None:
                     existing_model_check = pair_check.report()
                 if existing:
                     existing_ids = set(existing)
                     existing_skipped = [item.source for item in existing.values()]
+                    drawn = {unit.unit_id: unit.plain_text for unit in candidates}
+                    existing_units = [
+                        # text 是图上原样的字（老编码中文是乱码），source 是还原后的。
+                        {"unit_id": item.unit_id, "text": drawn[item.unit_id], "source": item.source, "translation": item.partner, "confident": item.confident}
+                        for item in existing.values()
+                    ]
                     candidates = [unit for unit in candidates if unit.unit_id not in existing]
                     stats.existing_translation = len(existing)
                     existing_review = [
@@ -4015,6 +4032,8 @@ class CadTranslationPipeline:
             review_accepted = job.review_accepted
             review_drafts = job.review_drafts
             quality_review = job.quality_review
+            for text in pairs_unknown:
+                quality_review.setdefault(folded_from.get(text, text), ("pair_unknown", PAIR_UNKNOWN_REVIEW))
             term_review = job.term_review
             # 写一遍，逐句核对字都在；有哪句会丢字，就去掉它从原图重写（见 cad_write_check）。
             untouched, all_candidates, first_handles = list(records), candidates, copy.copy(handles)
@@ -4323,6 +4342,8 @@ class CadTranslationPipeline:
                 "existing_translation_model_check": existing_model_check,
                 # 认作原图已有译文、没再翻的原文（全部；上面 review 是其中拿不准的）。
                 "existing_translation_skipped": existing_skipped,
+                # 同上，逐处记：重新写回时照它来，不再判断一遍。
+                "existing_translation_units": existing_units,
                 # 原图存成西文乱码、已改写成还原出来的中文的：句柄、乱码原样、改成的中文。
                 "legacy_text_repaired": legacy_repaired,
                 # 原文缩小了的：表格格内优先时整格原文（`` / `` 隔开）同比缩小，或缩字时原文跟着缩；缩到的比例。
