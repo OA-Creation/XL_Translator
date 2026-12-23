@@ -200,22 +200,26 @@ class ProviderSwitchKeyTests(IsolatedAppDataTestCase):
             self._put(A)
             self.assertEqual(self._key(), "sk-a-new")
 
-    def test_provider_and_address_are_merged_as_one(self) -> None:
-        other = self.client.post(POOL, json={**A, "api_key": "sk-a"}).json()["connections"][-1]["id"]
-        for connection in (FIRST, other):
-            with self.subTest(connection):
-                self._put(A, connection)
-                switching, moving = load_settings(), load_settings()
-                update_role_connection(switching, ROLE_TRANSLATION, connection, **B)
-                update_role_connection(moving, ROLE_TRANSLATION, connection, base_url="https://a2.example/v1")
-                settings_module.save_settings(switching, key_updates={connection_key_scope(connection): "sk-b"})
+    def test_moving_the_old_primary_leaves_the_new_primary_alone(self) -> None:
+        """一边把乙设为主用或删掉主用甲，一边改甲的地址：乙的服务商、地址和密钥都不变。"""
+        for change in ("reorder", "delete"):
+            with self.subTest(change):
+                first = load_settings().engine.connections[0].id
+                self._put(A, first, api_key="sk-a")
+                other = self.client.post(POOL, json={**B, "api_key": "sk-b"}).json()["connections"][-1]["id"]
+                moving = load_settings()
+                update_role_connection(moving, ROLE_TRANSLATION, first, base_url="https://a2.example/v1")
+                if change == "reorder":
+                    order = [other, *(conn.id for conn in moving.engine.connections if conn.id != other)]
+                    response = self.client.post(f"{POOL}/reorder", json={"ordered_ids": order})
+                else:
+                    response = self.client.delete(f"{POOL}/{first}")
+                self.assertEqual(response.status_code, 200, response.text)
                 settings_module.save_settings(moving)
                 config = resolve_effective_model_config(
-                    load_settings(), ROLE_TRANSLATION, connection_id=connection, check_capability=False
+                    load_settings(), ROLE_TRANSLATION, connection_id=other, check_capability=False
                 )
-                self.assertEqual(
-                    (config.provider, config.base_url, config.api_key), ("deepseek", "https://a2.example/v1", "sk-a")
-                )
+                self.assertEqual((config.provider, config.base_url, config.api_key), ("openai", B["base_url"], "sk-b"))
 
     def test_a_blocked_file_changes_nothing(self) -> None:
         real = os.replace

@@ -3219,10 +3219,6 @@ def _settings_delta(baseline: dict, updated: dict) -> dict:
     for key in baseline:
         if key not in updated:
             delta[key] = (_SETTINGS_FIELD_DELETED, None)
-    # 服务商和地址是一组：只合并其中一个，会让一家的密钥发到另一家的地址。
-    for pair in (("provider", "base_url"), ("cloud_provider", "cloud_base_url")):
-        if any(key in delta for key in pair) and all(key in baseline and key in updated for key in pair):
-            delta.update({key: (_SETTINGS_FIELD_SET, updated[key]) for key in pair})
     return delta
 
 
