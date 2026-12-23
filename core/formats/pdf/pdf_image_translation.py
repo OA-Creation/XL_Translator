@@ -141,7 +141,17 @@ from core.parse_cache import task_scope
 from core.formats.pdf.pdf_output_publish import publish_pdf_set
 from core.output_guard import DeliveredOutputs, replace_output
 from core.formats.pdf.pdf_bilingual import BILINGUAL_VARIANT_LABEL, bilingual_page_pairs, build_side_by_side_pdf
-from core.formats.pdf.pdf_layers import prepare_source, restore_file, restore_then, visible_text_lines
+from core.formats.pdf.pdf_layers import (
+    OLD_LAYERS_WARNING,
+    has_layers,
+    is_marked,
+    layer_states,
+    marked_source,
+    prepare_source,
+    restore_file,
+    restore_then,
+    visible_text_lines,
+)
 from core.formats.pdf.pdf_parse_cache import render_page_png
 from core.formats.pdf.pdf_shared_objects import merge_identical_objects
 
@@ -1426,10 +1436,14 @@ def pdf_resume_source_matches(
     source_path: Path,
     *,
     current_digest: str | None = None,
+    current_size: int | None = None,
 ) -> bool:
-    """扫描和实际续译共用同一判定。旧清单只信过程目录内的源文件副本。"""
+    """扫描和实际续译共用同一判定。旧清单只信过程目录内的源文件副本。
+
+    ``source_path`` 的图层加过记号（pdf_layers）时，用 ``current_*`` 传加记号之前的大小和摘要。"""
     previous_size = _resume_int(entry.get("source_pdf_size_bytes"))
-    current_size = _safe_file_size(source_path)
+    if current_size is None:
+        current_size = _safe_file_size(source_path)
     if previous_size and current_size and previous_size != current_size:
         return False
     if entry.get("source_type") == SOURCE_TYPE_IMAGE:
@@ -3301,6 +3315,7 @@ class PdfImageTranslationRunner(
                 record.error = _pdf_read_error_message(exc)
             if record.status != PDF_OUTPUT_STATE_FAILED:
                 closed = self._prepare_layers(record)
+            if record.status != PDF_OUTPUT_STATE_FAILED:
                 self._classify_for_route(item, record, closed)
             if (
                 record.status != PDF_OUTPUT_STATE_FAILED
@@ -3335,10 +3350,12 @@ class PdfImageTranslationRunner(
         """原文副本里默认关着的图层记下开关（core/pdf_layers.py）；返回有这种图层的页。"""
         try:
             closed = prepare_source(Path(record.source_copy_path), _append_page_picture)
-        except Exception as exc:  # noqa: BLE001 - the file is still translated; the user is told to look
+        except Exception as exc:  # noqa: BLE001 - 没有图层的文件照常翻译，其余这一份记失败
             logger.opt(exception=exc).warning("[PDF] 检查图层出错")
-            self._log("WARN", f"[{record.name}] 没能检查这份 PDF 的图层。如果原文里有关着的图层，"
-                              "请看看译文里有没有多出内容。")
+            if has_layers(Path(record.source_copy_path)):
+                record.status = PDF_OUTPUT_STATE_FAILED
+                record.error = ("没能检查这份 PDF 的图层。原文里可能有关着的图层，继续翻译会把藏着的内容显示出来，"
+                                "所以没有翻译。请用 PDF 阅读器打开原文，另存一份再翻译。")
             return set()
         if closed:
             self._log("INFO", f"[{record.name}] 第 {'、'.join(map(str, sorted(closed)))} 页有默认关着的图层："
@@ -3527,7 +3544,7 @@ class PdfImageTranslationRunner(
                 continue
             if not pdf_resume_source_matches(
                 entry, resume_archive_path, Path(record.source_copy_path),
-                current_digest=record.source_pdf_sha256,
+                current_digest=record.source_pdf_sha256, current_size=record.source_pdf_size_bytes,
             ):
                 self._log(
                     "WARN",
@@ -4637,11 +4654,12 @@ class PdfImageTranslationRunner(
                     page_map.get("segment_output_ranges") or {},
                 )
                 source_pdf = Path(record.source_copy_path or record.source_path)
-                page_count = build_side_by_side_pdf(
-                    source_pdf, prepared.translated_pdf_path, pairs, target,
-                    replace=restore_then(
-                        partial(replace_output, self._outputs, metadata=self._output_metadata(record))),
-                )
+                with marked_source(source_pdf, _append_page_picture) as (marked, _closed):
+                    page_count = build_side_by_side_pdf(
+                        marked, prepared.translated_pdf_path, pairs, target,
+                        replace=restore_then(
+                            partial(replace_output, self._outputs, metadata=self._output_metadata(record))),
+                    )
                 record.bilingual_pdf_path = str(target)
                 return page_count
             except Exception as exc:  # noqa: BLE001 - bilingual output is optional.
@@ -5262,7 +5280,9 @@ class PdfImageTranslationRunner(
         # 缺失、磁盘写满、模型不可用导致的重生成半途而废）时，上一次已经交付的
         # 高清/压缩 PDF 必须原样留在磁盘上：单页重新生成不该有机会把整份 PDF 弄丢，
         # 也不该在原地留下一个写了一半的坏文件。
-        with staged_output(output_pdf.parent, ".building") as temp_pdf:
+        source_copy = Path(record.source_copy_path)
+        with (staged_output(output_pdf.parent, ".building") as temp_pdf,
+              marked_source(source_copy, _append_page_picture) as (marked, closed)):
             out_doc = pdfium.PdfDocument.new()
             # 大幅面页矢量直传要从「复制到输出目录的源 PDF」按需打开一次，而不是
             # 每页都开一次；大多数文件根本没有大幅面页，绝大多数情况下这个文档
@@ -5335,7 +5355,7 @@ class PdfImageTranslationRunner(
                             # 顺序处理，输出页序就和原文档一致，不需要额外记录
                             # 插入位置。压缩版也走这条分支：大幅面页不能被有损压缩。
                             if source_doc is None:
-                                source_doc = _open_pdf_document(Path(record.source_copy_path))
+                                source_doc = _open_pdf_document(marked)
                             out_doc.import_pages(source_doc, pages=[page.page_number - 1])
                             page_output_indices[int(page.page_number)] = output_page_count
                             output_page_count += 1
@@ -5381,8 +5401,10 @@ class PdfImageTranslationRunner(
                 out_doc.close()
                 out_doc = None
                 if vector_imported:
-                    restore_file(temp_pdf)
                     merge_identical_objects(temp_pdf)
+                    restore_file(temp_pdf, layer_states(marked) if closed else None)
+                    if closed and not compressed and not is_marked(source_copy):
+                        self._log("WARN", f"[{record.name}] {OLD_LAYERS_WARNING}")
                 image_review_info: dict[str, Any] | None = None
                 page_reviews = self._record_page_reviews_for_output(record)
                 if page_reviews:
