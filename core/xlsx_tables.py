@@ -11,8 +11,10 @@ Excel 对列名的两条规则：同一张表格里不能重名（不分大小�
 from __future__ import annotations
 
 import re
+import zipfile
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, field
+from pathlib import Path
 
 from lxml import etree  # pyright: ignore[reportAttributeAccessIssue]
 from openpyxl.utils.cell import range_boundaries
@@ -181,6 +183,22 @@ def _read_table(part: str, data: bytes) -> _Table | None:
     )
 
 
+def column_positions(path: str | Path) -> dict[str, dict[str, str]]:
+    """工作簿里各张表格的列名 → 第几列，形状和 ``rewrite_structured_references`` 的 ``renames`` 一样。
+
+    续译核对时把公式里的列名换成列的位置再比：上次的成品里列名跟着标题格译过，原文件里没有。
+    """
+    positions: dict[str, dict[str, str]] = {}
+    with zipfile.ZipFile(path) as archive:
+        for part in archive.namelist():
+            if "/tables/" not in part or not part.endswith(".xml"):
+                continue
+            if (table := _read_table(part, archive.read(part))) is not None:
+                columns = {_key(str(column.get("name") or "")): f"\0{at}" for at, column in enumerate(table.columns)}
+                positions.update(dict.fromkeys(table.names, columns))
+    return positions
+
+
 def _rewrite_elements(root, tags: frozenset[str], renames: dict[str, dict[str, str]]) -> bool:
     changed = False
     for element in root.iter(etree.Element):
@@ -275,4 +293,4 @@ def _unescape(name: str) -> str:
     return re.sub(r"'(.)", r"\1", name, flags=re.DOTALL)
 
 
-__all__ = ["MAX_COLUMN_NAME_LEN", "TableSync", "rewrite_structured_references"]
+__all__ = ["MAX_COLUMN_NAME_LEN", "TableSync", "column_positions", "rewrite_structured_references"]

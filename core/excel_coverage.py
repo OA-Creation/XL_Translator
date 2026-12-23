@@ -68,16 +68,16 @@ def build_excel_coverage_plan(
     在底稿里找不到同名母表，单靠底稿自己的分表名认不出它是副本——整张原文表
     就被当成待译内容重翻一遍。
     """
-    from core.openpyxl_compat import load_workbook
+    from core import openpyxl_compat, xlsx_tables
 
     source_path = Path(path)
-    wb = load_workbook(str(source_path), read_only=True, data_only=False)
+    wb = openpyxl_compat.load_workbook(str(source_path), read_only=True, data_only=False)
     # 第二次 load 也会失败（同一个文件损坏、内存不够、被别的进程锁住），失败时
     # 第一个工作簿还开着——read_only 的 openpyxl 抱着 zip 文件句柄不放，异常一路
     # 抛出去就再没人关得掉它。Windows 上这个句柄还会让后续的改名/删除直接失败。
     try:
         wb_values = (
-            load_workbook(str(source_path), read_only=True, data_only=True)
+            openpyxl_compat.load_workbook(str(source_path), read_only=True, data_only=True)
             if formula_display_value_backfill
             else None
         )
@@ -93,6 +93,7 @@ def build_excel_coverage_plan(
         clone_parent_names = workbook_sheet_names | set(original_sheet_names)
         planned_sheet_names: list[str] = []
         values = hashlib.sha256()
+        table_columns: dict[str, dict[str, str]] | None = None
         for ws in wb.worksheets:
             if _is_generated_original_sheet(ws.title, clone_parent_names):
                 continue
@@ -107,7 +108,13 @@ def build_excel_coverage_plan(
                 for cell in row:
                     if cell.value is not None and cell.data_type not in ("s", "inlineStr", "str"):
                         # 按参与计划的表序定位，允许上次翻译过表名、另存了原文副本。
-                        entry = (len(planned_sheet_names), cell.coordinate, cell.data_type, cell.value)
+                        value = cell.value
+                        if cell.data_type == "f" and isinstance(value, str) and "[" in value:
+                            # 上次的成品里「表格」的列名跟着标题格译过，按第几列比，不按列名比。
+                            if table_columns is None:
+                                table_columns = xlsx_tables.column_positions(source_path)
+                            value = xlsx_tables.rewrite_structured_references(value, table_columns)
+                        entry = (len(planned_sheet_names), cell.coordinate, cell.data_type, value)
                         values.update(repr(entry).encode("utf-8"))
                     raw = _resolve_cell_text(
                         cell, values_by_coordinate, formula_display_value_backfill

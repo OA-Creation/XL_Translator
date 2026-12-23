@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+import shutil
 import zipfile
 from pathlib import Path
 
@@ -11,6 +12,8 @@ import pytest
 from openpyxl.workbook.defined_name import DefinedName
 from openpyxl.worksheet.table import Table, TableFormula
 
+from core.excel_coverage import build_excel_coverage_plan
+from core.resume_detection import baseline_missing_source_texts
 from core.xlsx_patcher import write_bilingual_workbook
 from core.xlsx_tables import rewrite_structured_references
 
@@ -117,3 +120,28 @@ def test_untouched_headers_leave_table_and_formula_parts_alone(tmp_path: Path, s
     _book, after, _logs = _write(path, {source: "Translated"})
     assert sorted(name for name in before if before[name] != after[name]) == ["xl/styles.xml", "xl/worksheets/sheet1.xml"]
     assert re.search(rb"<f>Items\[\[#This Row\],\[.+?\]\]\*2</f>", after["xl/worksheets/sheet1.xml"])
+
+
+@pytest.mark.parametrize("translation_only", [False, True])
+def test_unfinished_output_can_still_be_resumed(tmp_path: Path, translation_only: bool) -> None:
+    """列名跟着译过、还有一格没译：公式里的列名不同，不算原文件有变化。"""
+    source = _workbook(tmp_path / "源.xlsx")
+    output = tmp_path / "成品.xlsx"
+    translations = {"名称": "Name", "数量": "Quantity", "合价": "Amount", "水泵": "Pump"}
+    shutil.copyfile(source, output)
+    write_bilingual_workbook(output, translations=translations, target_lang="en", output_translation_only=translation_only)
+    book = openpyxl.load_workbook(output)
+    assert "Quantity]" in book["汇总"]["A1"].value
+
+    def plan(path: Path):
+        return build_excel_coverage_plan(path, target_lang="en", source_lang="zh")
+
+    assert plan(source).value_digest == plan(output).value_digest
+    if not translation_only:
+        assert baseline_missing_source_texts(source, output, surface="excel", target_lang="en", source_lang="zh") == []
+    # 公式真的改了（换了函数，或换了一列）仍然认得出
+    for changed in ("=AVERAGE(Items[数量])", "=SUM(Items[合价])"):
+        book = openpyxl.load_workbook(source)
+        book["汇总"]["A1"] = changed
+        book.save(tmp_path / "改过.xlsx")
+        assert plan(tmp_path / "改过.xlsx").value_digest != plan(output).value_digest
