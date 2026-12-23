@@ -779,6 +779,7 @@ def _render_vector_route_pages(ctx: PageRenderContext, *, route: str) -> dict[in
     from core.formats.pdf.pdf_vector import qa, writeback
     from core.formats.pdf.pdf_vector.common import fitz, write_json
     from core.formats.pdf.pdf_vector.runner import _qa_reason, _rows_that_removed_graphics
+    from core.formats.pdf.pdf_vector.user_unit import modernize_manifest, put_user_unit, take_user_unit
 
     is_screenshot = route == ROUTE_SCREENSHOT
     source_path = Path(str(ctx.replay_file.get("source_path") or ctx.ledger_file.get("path") or ""))
@@ -830,6 +831,8 @@ def _render_vector_route_pages(ctx: PageRenderContext, *, route: str) -> dict[in
         report_path = page_work / "writeback.json"
         qa_path = page_work / "qa.json"
         ledger_csv = page_work / "ledger.csv"
+        user_unit = 1.0 if is_screenshot else take_user_unit(page_pdf)
+        modernize_manifest(manifest_data, user_unit)
         paint_raster = bool(page_meta.get("paint_raster", is_screenshot))
         dpi = float(manifest_data.get("dpi", 200))
 
@@ -875,6 +878,7 @@ def _render_vector_route_pages(ctx: PageRenderContext, *, route: str) -> dict[in
             raise RewriteError(
                 f"{page_label}重渲染自检未通过（{reason}），为保护文件安全已取消更新，输出文件未改动。"
             )
+        put_user_unit(out_pdf, user_unit)
 
         rendered_png: Path | None = None
         out_w, out_h = 0, 0
