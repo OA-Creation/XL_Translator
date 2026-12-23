@@ -211,6 +211,14 @@ class PdfPageActionsMixin:
         if relative_path in self._busy_files:
             raise _pit.PdfPageActionError(INTERRUPTED)
 
+    def can_regenerate(self: PdfImageTranslationRunner, source_path: Path) -> bool:
+        """Some page of this file could be regenerated now. Ask a loaded runner: after a restart only its numbers can change."""
+        return self.can_rerun_pages() and any(
+            page.status in _pit._PDF_PAGE_REGENERABLE_STATUSES
+            for prepared in self._prepared_files
+            if Path(prepared.record.source_path) == source_path and prepared.record.relative_path not in self._busy_files
+            for page in prepared.record.pages)
+
     def _bilingual_settled(self, record: Any) -> None:
         if self._bilingual_written and record.bilingual_pdf_path:
             self._bilingual_written(Path(record.bilingual_pdf_path))

@@ -130,20 +130,79 @@ def test_a_rewrite_follows_comparison_pages_that_come_go_and_return(task, tracke
     check(task, 6, 3, "防火墙丙")
 
 
-def test_an_old_record_that_is_out_of_step_is_refused_and_a_rerun_repairs_it(task):
+def as_made_by_v11_4_2(task):
+    """No digests, no record of what was written, and nothing left to regenerate a page with."""
+    path = output_slots.replay_path(TASK)
+    replay = json.loads(path.read_text(encoding="utf-8"))
+    for entry in replay["files"].values():
+        del entry["output_digest"], entry["compressed_digest"]
+    store.write_json(path, replay)
+    store.delivered_path(TASK).unlink()
+    pdf_reopen.forget(TASK)
+    task.manager.live_pdf_runner = lambda _task: None
+
+
+@pytest.mark.parametrize("old_version", [False, True])
+def test_a_record_that_is_out_of_step_is_refused_with_what_can_still_be_done(task, old_version):
     assert rerun(task, 2, doubts=True) == ""
     old = output_slots.replay_path(TASK).read_bytes()
     rerun(task, 2, doubts=False)
     rerun(task, 4, doubts=True)
     output_slots.replay_path(TASK).write_bytes(old)  # same number of pages: only the text can tell
+    if old_version:
+        as_made_by_v11_4_2(task)
     before = [path.read_bytes() for path in outputs(task)]
     for source in ("Mur coupe feu", "Plan de toiture"):
-        with pytest.raises(RewriteError, match="第 3 页的译文不在记录的位置.*旧版软件.*没有改动"):
+        with pytest.raises(RewriteError, match="第 3 页的译文不在记录的位置.*旧版软件.*重新翻译这个文件.*导出 Excel.*没有改动") as refused:
             edit(task, "改过", source)
+        assert "手动改过" not in str(refused.value)
+        assert ("重新生成一次再试" in str(refused.value)) is not old_version
     assert [path.read_bytes() for path in outputs(task)] == before
-    assert rerun(task, 4, doubts=True) == ""
-    edit(task, "防火墙甲")
-    check(task, 5, 2, "防火墙甲")
+    if not old_version:
+        assert rerun(task, 4, doubts=True) == ""
+        edit(task, "防火墙甲")
+        check(task, 5, 2, "防火墙甲")
+
+
+def test_a_healthy_old_task_is_rewritten_by_its_text_every_time(task):
+    as_made_by_v11_4_2(task)
+    for text in ("防火墙甲", "防火墙乙"):
+        edit(task, text)
+        check(task, 4, 2, text)
+        entry, = json.loads(output_slots.replay_path(TASK).read_text(encoding="utf-8"))["files"].values()
+        assert not {"output_digest", "compressed_digest"} & set(entry)
+
+
+@pytest.mark.parametrize("copy", [0, 1])
+def test_a_file_let_through_by_its_text_is_not_trusted_afterwards(task, copy):
+    """An earlier version is put back. The page that is out of place has no text to compare, so it must stay refused."""
+    rerun(task, 2, doubts=True)
+    earlier = task.case.root / "earlier.pdf"
+    shutil.copy2(outputs(task)[copy], earlier)
+    rerun(task, 2, doubts=False)
+    rerun(task, 4, doubts=True)
+    ledger = store.load_ledger(TASK)
+    for row in ledger["files"][0]["rows"]:
+        if row["page"] == 3:
+            row["origin"], row["kept"] = "ocr", True
+    store.update_ledger(TASK, ledger)
+    shutil.copy2(earlier, outputs(task)[copy])  # with its time, so it is known as written here
+    edit(task, "屋面甲", "Plan de toiture")
+    before = pages(outputs(task)[copy])
+    assert "屋面甲" in before[0]
+    if copy == 0:
+        with pytest.raises(RewriteError, match="第 3 页"):
+            edit(task, "防火墙甲")
+    else:
+        assert any("压缩版" in line and "没有更新" in line for line in edit(task, "防火墙甲").log_lines)
+        assert "防火墙甲" in pages(outputs(task)[0])[2]
+    assert pages(outputs(task)[copy]) == before
+
+
+def test_an_unreadable_compressed_copy_does_not_hold_up_the_other(task):
+    outputs(task)[1].write_bytes(b"broken")
+    assert any("压缩版" in line and "没有更新" in line for line in edit(task, "防火墙甲").log_lines)
+    assert outputs(task)[1].read_bytes() == b"broken" and "防火墙甲" in pages(outputs(task)[0])[2]
 
 
 def test_a_record_that_cannot_be_updated_ends_rewrites_not_the_rerun(task):
@@ -187,8 +246,9 @@ def test_killed_around_the_update_of_the_record(task, tracked, after):
         edit(task, "防火墙甲")
         check(task, 4 if tracked else 5, 2 if tracked else 3, "防火墙甲")
     else:
-        with pytest.raises(RewriteError, match="现在有 5 页，记录是 4 页.*中断"):
+        with pytest.raises(RewriteError, match="现在有 5 页，记录是 4 页.*中断") as refused:
             edit(task, "防火墙甲")
+        assert "重新生成一次再试" not in str(refused.value)
 
 
 def test_a_task_opened_again_keeps_its_record_in_step(task):
@@ -256,7 +316,7 @@ def test_a_page_order_changed_by_hand_is_refused_and_named(task):
         doc.move_page(2, 0)
         moved = doc.tobytes()
     outputs(task)[0].write_bytes(moved)
-    with pytest.raises(RewriteError, match="手动改过.*没有改动"):
+    with pytest.raises(RewriteError, match="手动改过.*放回原处.*重新翻译这个文件.*没有改动"):
         edit(task, "防火墙甲")
     assert outputs(task)[0].read_bytes() == moved
 

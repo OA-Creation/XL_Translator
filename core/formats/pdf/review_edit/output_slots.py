@@ -1,7 +1,7 @@
 """单页重新生成或换回上一版以后，译文 PDF 的页序可能变（对照页增减），「复核译文」的写回记录要跟着变。"""
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Container, Iterable, Mapping
 import json
 from itertools import pairwise
 from pathlib import Path
@@ -29,14 +29,23 @@ def digests(outputs: DeliveredOutputs, record: Any) -> dict[str, str | None]:
             "compressed_digest": outputs.digest(Path(compressed)) if compressed else None}
 
 
-def rewritten(task_id: str, outputs: DeliveredOutputs, files: Mapping[str, tuple[Path, Path | None]]) -> None:
-    """After a text rewrite. Without this the next one compares the text, so a failure costs nothing."""
+def rewritten(task_id: str, outputs: DeliveredOutputs, files: Mapping[str, tuple[Path, Path | None]],
+              compared: Container[Path]) -> None:
+    """After a text rewrite. Without this the next one compares the text, so a failure costs nothing.
+
+    The files in ``compared`` were let through by their text, which proves the places of the rewritten pages only.
+    They get no digest: it would make the next rewrite trust the places of all pages."""
     path = replay_path(task_id)
     try:
         replay = json.loads(path.read_text(encoding="utf-8"))
         for key, (output, compressed) in files.items():
-            replay["files"][key].update(
-                output_digest=outputs.digest(output), compressed_digest=outputs.digest(compressed) if compressed else None)
+            entry = replay["files"][key]
+            if output not in compared:
+                entry["output_digest"] = outputs.digest(output)
+            if compressed is None:  # not written, so it holds older text from now on
+                entry["compressed_digest"] = None
+            elif compressed not in compared:
+                entry["compressed_digest"] = outputs.digest(compressed)
         write_json(path, replay)
     except Exception as exc:  # noqa: BLE001 - see above.
         logger.warning(f"[复核译文] 成品的摘要没存下，下次写回前改为核对文字：{exc!r}")
