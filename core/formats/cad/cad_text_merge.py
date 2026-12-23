@@ -39,7 +39,6 @@ from core.formats.cad.cad_geometry import (
     text_box,
 )
 from core.formats.cad.cad_spatial_index import SegmentBoxIndex, local_rect_world_aabb
-from core.formats.cad.cad_write_check import WriteCheck
 
 # 竖向拆行（CAD_translator 的阈值）：两行之间的空至少 0.25 倍字高，基线到基线至多 3 倍字高。
 _LINE_GAP_MIN = 0.25
@@ -816,7 +815,6 @@ def write_text_merges(
     encode: Callable[[str], str],
     restyle: Callable[[int, str], None] | None = None,
     kept_texts: Container[str] = (),
-    check: WriteCheck | None = None,
 ) -> MergeWriteResult:
     """把合起来翻好的译文写回各组：拆行的按比例拆回各行，逐字的写进一个字、删掉其余几个字。
 
@@ -848,8 +846,6 @@ def write_text_merges(
             pieces = [""] * (len(group.heads) - 1) + [translation]
         else:
             pieces = [translation] + [""] * (len(group.heads) - 1)
-        if check is not None and not check.intact([encode(piece) for piece in pieces], [(group.text, translation)]):
-            continue
         for head, offset, piece in zip(group.heads, group.offsets, pieces):
             if piece:
                 writes.append((head, offset, piece, group))

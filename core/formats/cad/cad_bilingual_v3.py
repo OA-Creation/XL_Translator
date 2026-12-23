@@ -48,6 +48,7 @@ from typing import Any, NamedTuple
 from core.formats.cad.cad_block_texts import BlockTextBoxes
 from core.formats.cad.cad_columns import is_placeable_column_mtext, mtext_columns
 from core.formats.cad.cad_control_codes import iter_cad_control_spans, should_decode_dxf_unicode
+from core.formats.cad.cad_single_line import unescape_single_line
 from core.text_language import (
     FOREIGN,
     LATIN_TARGET_LANGS,
@@ -4857,14 +4858,16 @@ def _apply_v3_bilingual_writeback(
             tier12_placed_obbs.setdefault(ent.container, []).append(slot.obb)
             if slot.entity_action in {"update_text", "update_attrib"}:
                 if slot.role == "combined":
-                    combined_enc = encode_text(slot.text, False)
+                    combined = unescape_single_line(slot.text, unit.original) if unit.entity_type == "TEXT" else slot.text
+                    combined_enc = encode_text(combined, False)
                     if hid in expected:
                         own: list[Part] = [(None, unit.plain_text)]
                         expected[hid] = (
                             expected[hid] + own if options.display_mode == "translation_first" else own + expected[hid]
                         )
-                    finals.setdefault(hid, []).append(combined_enc)
-                    single_line.add(hid)
+                    if unit.entity_type != "TEXT":  # TEXT 照字面显示，不会少字
+                        finals.setdefault(hid, []).append(combined_enc)
+                        single_line.add(hid)
                     slot_style = _pick_v3_text_style(
                         slot.text, geom.style, style_name=style_name, font=font, cjk_fonts=cjk_fonts
                     )

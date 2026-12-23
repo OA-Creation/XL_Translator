@@ -26,6 +26,7 @@ import unicodedata
 from collections import Counter
 from dataclasses import dataclass
 
+from core.formats.cad.cad_single_line import scan_field_end as scan_field_end
 from core.text_language import NON_LATIN_SCRIPT_RE
 from core.translation_review import number_problem
 
@@ -115,25 +116,6 @@ class FrozenCadText:
     @property
     def has_tokens(self) -> bool:
         return bool(self.tokens)
-
-
-def scan_field_end(text: str, start: int) -> int | None:
-    """从 ``start``（必须是 ``%<\\``）配对扫描嵌套 CAD 字段 ``%<...>%`` 的结束下标。"""
-    if not text.startswith("%<\\", start):
-        return None
-    depth = 1
-    pos = start + 2
-    length = len(text)
-    while pos < length and depth > 0:
-        if text.startswith("%<", pos):
-            depth += 1
-            pos += 2
-        elif text.startswith(">%", pos):
-            depth -= 1
-            pos += 2
-        else:
-            pos += 1
-    return pos if depth == 0 else None
 
 
 def should_decode_dxf_unicode(codepoint: int, text: str, end: int) -> bool:

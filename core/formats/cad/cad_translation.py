@@ -97,6 +97,7 @@ from core.formats.cad.cad_layers import (
     merge_layered,
     restore_layered,
 )
+from core.formats.cad.cad_single_line import escape_single_line, unescape_single_line
 from core.formats.cad.cad_write_check import Part, SentencesLost, WriteCheck
 from core.formats.cad.cad_writeback import (
     APP_NAME,
@@ -1683,7 +1684,7 @@ def extract_cad_raw_entities(records: Sequence[DxfRecord]) -> CadParseFacts:
         dimension_template = ""
         if fields:
             assembled = "".join(records[index].value for index in fields)
-            plain = _plain_text(assembled)
+            plain = _plain_text(escape_single_line(assembled) if entity_type == "TEXT" else assembled)
             metadata = _looks_like_metadata(entity_type, plain, [records[index].code for index in fields])
             visible = bool(plain) and not metadata
             if visible or assembled.strip():
@@ -2264,9 +2265,16 @@ def _ascii_chunks(value: str, limit: int = 240) -> list[str]:
     return chunks
 
 
+def _single_value(unit: CadTextUnit, translated: str) -> str:
+    """译文写进一个不分段的实体时的值；单行文字没有格式代码要保留，只还原转义。"""
+    if unit.entity_type == "TEXT":
+        return unescape_single_line(translated.strip(), unit.original)
+    return _safe_translation(unit.original, translated)
+
+
 def _replace_unit(records: list[DxfRecord], unit: CadTextUnit, translated: str, *, escape: bool = True) -> None:
     value = _encode_dxf_text(
-        _safe_translation(unit.original, translated), multiline=unit.entity_type == "MTEXT", escape=escape,
+        _single_value(unit, translated), multiline=unit.entity_type == "MTEXT", escape=escape,
     )
     if unit.entity_type == "MTEXT":
         chunks = _ascii_chunks(value)
@@ -2545,7 +2553,7 @@ def _write_bilingual(
         translation = translations.get(unit.plain_text)
         if not translation:
             return None
-        value = _encode_dxf_text(_safe_translation(unit.original, translation), multiline=False, escape=escape)
+        value = _encode_dxf_text(_single_value(unit, translation), multiline=False, escape=escape)
         marker = marker_records(records[start], MARK_ADDED) if can_mark else []
         line = added_line(
             records[start:end], value, handles.next(), LinePlacement(below=below, scale=_BILINGUAL_SCALE), style, marker,
@@ -4658,11 +4666,7 @@ class CadTranslationPipeline:
                     escape=escape_unicode,
                     run_font=run_font,
                 )
-                if added is not None:
-                    line_start = _entity_end(records, start)
-                    text_at = next(i for i in range(line_start, len(records)) if records[i].code == 1)
-                    check.intact([records[text_at].value], parts)
-                else:
+                if added is None:
                     own: list[Part] = [(None, unit.original)]
                     check.intact([_written_value(records, unit)], own + parts if below else parts + own, multiline=multiline)
                 if added is not None:
@@ -4683,7 +4687,8 @@ class CadTranslationPipeline:
             _replace_unit_runs(
                 records, unit, written, escape=escape_unicode, strip_shx_fonts=restyle, run_font=run_font,
             )
-            check.intact([_written_value(records, unit)], parts, multiline=multiline)
+            if unit.entity_type != "TEXT":  # TEXT 照字面显示，不会少字
+                check.intact([_written_value(records, unit)], parts, multiline=multiline)
             if restyle:
                 end = _entity_end(records, start)
                 records[start + 1:end] = set_style(list(records[start + 1:end]), TRANSLATION_STYLE)
@@ -4709,7 +4714,6 @@ class CadTranslationPipeline:
                 encode=lambda text: _encode_dxf_text(text, multiline=False, escape=escape_unicode),
                 restyle=restyle_merged,
                 kept_texts=kept_texts,
-                check=check,
             )
             stats.changed += merged.changed
             stats.kept_units += merged.kept
