@@ -4078,7 +4078,7 @@ def _prepend_paragraph_text(paragraph: Paragraph, label: str, *, separator: str 
     first_run = runs[0]
     direction = leading_direction_mark(first_run._r)
     if direction is not None:  # 编号不属于原文那截书写方向，写在记号前面
-        label_run = deepcopy(first_run._r)
+        label_run = deepcopy(first_run._r) if first_run._r.getparent() is paragraph._p else OxmlElement("w:r")
         direction.addprevious(label_run)
         Run(label_run, paragraph).text = prefix
         return True

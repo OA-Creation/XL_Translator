@@ -7,7 +7,6 @@
 
 from __future__ import annotations
 
-import re
 import time
 import unittest
 import zipfile
@@ -82,7 +81,6 @@ def _changed_copy(source: Path, target: Path, change) -> None:
 
 
 def _wrap_everything(name: str, root) -> None:
-    """每个 run 都套上智能标记，正文里的段落和表格再套上自定义 XML。"""
     for run in list(root.iter(qn("w:r"))):
         _wrap(run, "smartTag")
     if name == "word/document.xml":
@@ -95,6 +93,10 @@ def _bdo_everything(_name: str, root) -> None:
         shell = parse_xml(f'<w:bdo {nsdecls("w")} w:val="rtl"/>')
         run.addprevious(shell)
         shell.append(run)
+
+
+def _text(root) -> str:
+    return "".join(node.text or "" for node in root.iter(qn("w:t")))
 
 
 def _translations(path: Path) -> dict[str, str]:
@@ -169,24 +171,22 @@ class WrapperTagTests(unittest.TestCase):
         )
         path = self.root / "d.docx"
         doc.save(str(path))
-        source = "安装在1234号门旁边。"
-        shown = "安装在\u202b\u202e1234\u202c号门\u202c旁边。"
+        source, shown = "安装在1234号门旁边。", "安装在\u202b\u202e1234\u202c号门\u202c旁边。"
         sources = [item.source for item in extract_word_segments(path, target_lang="en")]
         self.assertIn(source, sources)
-        self.assertFalse([text for text in sources if set(text) & set(CONTROLS)])
+        self.assertFalse(set("".join(sources)) & set(CONTROLS))
         for only in (False, True):
             output = write_bilingual_docx(
                 source_path=path, output_dir=self.root / f"out{only}", target_lang="en", output_translation_only=only,
                 translations={source: "Next to the gate.", "栏杆高度要求": "Handrail height"},
             )
-            root = Document(str(output)).element.body
-            texts = ["".join(node.text or "" for node in p.iter(qn("w:t"))) for p in root.iter(qn("w:p"))]
+            texts = [_text(p) for p in Document(str(output)).element.body.iter(qn("w:p"))]
             self.assertEqual(texts.count("Next to the gate."), 1)
             self.assertIn("Handrail height", texts)
             self.assertEqual(shown in texts, not only)
             self.assertEqual("\u202b栏杆高度要求\u202c" in texts, not only)
-            again = [item.source for item in extract_word_segments(output, target_lang="en")]
-            self.assertFalse([text for text in again if set(text) & set(CONTROLS)])
+            again = extract_word_segments(output, target_lang="en")
+            self.assertFalse(set("".join(item.source for item in again)) & set(CONTROLS))
             self.assertFalse(output_may_miss_text(output))
 
     def test_direction_with_local_format_note_header_and_number(self) -> None:
@@ -202,16 +202,18 @@ class WrapperTagTests(unittest.TestCase):
             )
             with zipfile.ZipFile(output) as package:
                 for name in ("word/document.xml", "word/header1.xml", "word/footnotes.xml"):
-                    text = "".join(node.text or "" for node in parse_xml(package.read(name)).iter(qn("w:t")))
+                    text = _text(parse_xml(package.read(name)))
                     self.assertEqual("\u202e" in text, not only, name)
-                    inside = re.findall("\u202e([^\u202c]*)\u202c", text)
-                    self.assertFalse([part for part in inside if re.search("Text|Works", part)], name)
+                    self.assertNotRegex(text, "\u202e[^\u202c]*(Text|Works)")
                     self.assertEqual(text.count("\u202e"), text.count("\u202c"))
-        paragraph = parse_xml(f'<w:p {nsdecls("w")}><w:bdo w:val="rtl">{RUN("甲乙")}</w:bdo></w:p>')
-        unwrap_root(paragraph)
-        self.assertTrue(_prepend_paragraph_text(Paragraph(paragraph, None), "1."))
-        fill_direction_marks(paragraph)
-        self.assertEqual([node.text for node in paragraph.iter(qn("w:t"))], ["1. ", "\u202e", "甲乙", "\u202c"])
+        bdo, link = '<w:bdo w:val="rtl">{}</w:bdo>'.format, "<w:hyperlink>{}</w:hyperlink>".format
+        for inner in (bdo(RUN("甲乙")), bdo(link(RUN("甲乙"))), link(bdo(RUN("甲乙")))):
+            paragraph = parse_xml(f'<w:p {nsdecls("w")}>{inner}</w:p>')
+            unwrap_root(paragraph)
+            self.assertTrue(_prepend_paragraph_text(Paragraph(paragraph, None), "1."))
+            fill_direction_marks(paragraph)
+            self.assertEqual([node.text for node in paragraph.iter(qn("w:t"))], ["1. ", "\u202e", "甲乙", "\u202c"])
+            self.assertEqual(paragraph[0].tag, qn("w:r"))
 
     def test_direction_characters_stay_outside_fields_textboxes_and_revisions(self) -> None:
         """控制字符写在外壳原来的首尾，不写进域的结果、文本框、修订里的字；半截的域不动。"""
@@ -235,12 +237,10 @@ class WrapperTagTests(unittest.TestCase):
         # 域跨段落时，每一段里的外壳都只有半截
         for inner in (begin, mark("end") + RUN("中") + begin, field + mark("separate") + RUN("中") + mark("end")):
             half = parse_xml(paragraph(f'<w:dir w:val="rtl">{inner}</w:dir>'))
-            before = etree.tostring(half)
             unwrap_root(half)
-            self.assertEqual(etree.tostring(half), before)
-        empty = parse_xml(paragraph('<w:dir w:val="rtl"/><w:smartTag w:element="x"/>'))
-        unwrap_root(empty)
-        self.assertEqual(len(empty), 0)
+            self.assertEqual(etree.tostring(half), etree.tostring(parse_xml(paragraph(f'<w:dir w:val="rtl">{inner}</w:dir>'))))
+        unwrap_root(empty := parse_xml(paragraph('<w:dir w:val="rtl"/><w:smartTag w:element="x"/>')))
+        self.assertFalse(len(empty))
 
     def test_only_outputs_that_may_miss_text_are_translated_again(self) -> None:
         def inline(root) -> None:
@@ -249,6 +249,10 @@ class WrapperTagTests(unittest.TestCase):
             next(root.iter(qn("w:p"))).append(parse_xml(f'<w:smartTag {nsdecls("w")} w:element="x"/>'))
         def block(root) -> None:  # 旧版本整段没翻，原文还在，补译会补上
             _wrap(next(root.iter(qn("w:p"))), "customXml")
+        def in_cell(root) -> None:  # 单元格整格判断，漏了其中一段看不出来
+            cell = next(root.iter(qn("w:tc")))
+            cell.append(parse_xml(f'<w:p {nsdecls("w")}>{RUN("乙段")}</w:p>'))
+            _wrap(cell[-1], "customXml")
 
         target = self.root / "one.docx"
         for part in ("word/document.xml", "word/footnotes.xml", "word/header1.xml"):
@@ -259,12 +263,13 @@ class WrapperTagTests(unittest.TestCase):
                         shell = f'<w:smartTag w:element="x">{RUN("甲")}</w:smartTag>'
                         package.writestr("word/glossary/document.xml", f'<w:p {nsdecls("w")}>{shell}</w:p>')
                     self.assertEqual(output_may_miss_text(target), expected)
+        _changed_copy(self.plain, target, lambda name, root: in_cell(root) if name == "word/document.xml" else None)
+        self.assertTrue(output_may_miss_text(target))
 
     def test_document_without_wrappers_is_not_touched(self) -> None:
         doc = Document(str(self.plain))
         before = etree.tostring(doc.element)
-        self.assertIs(unwrap_wrapper_tags(doc), doc)
-        self.assertEqual(etree.tostring(doc.element), before)
+        self.assertEqual(etree.tostring(unwrap_wrapper_tags(doc).element), before)
 
 
 class WrapperTagTaskTests(ReviewEditHarness):
@@ -299,11 +304,9 @@ class WrapperTagTaskTests(ReviewEditHarness):
 
     def test_continuing_an_older_output_translates_the_whole_sentence_again(self) -> None:
         """旧版本的成品译文缺字又看不出来：继续上次翻译时不拿它当底稿，整份重新翻。"""
-        path = self.root / "a.docx"
-        _plain_document(path)
-        doc = Document(str(path))
-        _wrap(next(p for p in doc.paragraphs if p.text == DATED).runs[1]._r, "smartTag")
-        doc.save(str(path))
+        path, plain = self.root / "a.docx", self.root / "plain.docx"
+        _plain_document(plain)
+        _changed_copy(plain, path, _wrap_everything)
         first = self._run_as_older_version(path)
         self._clear_memory()
         CALLS.clear()
@@ -315,7 +318,7 @@ class WrapperTagTaskTests(ReviewEditHarness):
             self.assertLess(time.monotonic(), deadline)
             time.sleep(0.05)
         self.assertTrue(any("译文可能缺字。本次将完整翻译" in line["message"] for line in status["logs"]), status["logs"])
-        self.assertTrue(any("2008年5月1日" in text for text in CALLS), CALLS)
+        self.assertIn("2008年5月1日", "".join(CALLS))
 
     def test_task_from_an_older_version_is_refused_and_the_output_is_kept(self) -> None:
         """旧版读不到智能标记里的字，记录里是缺字的原文：写回要拒绝，不能把那一段退回原文。"""

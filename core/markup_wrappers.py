@@ -25,7 +25,6 @@ from lxml import etree  # pyright: ignore[reportAttributeAccessIssue] lxml 没�
 _W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
 _DIRECTIONS = (f"{_W}dir", f"{_W}bdo")
 _ANNOTATIONS = (f"{_W}smartTag", f"{_W}customXml")
-#: 外壳自己的属性节点，跟外壳一起去掉
 _WRAPPER_PROPERTIES = (f"{_W}smartTagPr", f"{_W}customXmlPr")
 
 #: 方向记号：带这个 uri 的智能标记；w:element 是名字，对应写盘时的控制字符
@@ -74,7 +73,6 @@ def _unwrap_direction(shell) -> None:
 
 
 def unwrap_root(root) -> bool:
-    """拆掉 root 里的外壳，返回有没有动过。"""
     nodes = list(root.iter(*_ANNOTATIONS, *_DIRECTIONS))
     for node in nodes:
         if _is_mark(node):
@@ -95,16 +93,15 @@ def drop_direction_marks(paragraph) -> None:
 
 
 def leading_direction_mark(run):
-    """紧挨在 run 前面的开头记号（有几个取最外层的）；没有返回 None。"""
-    found = None
-    node = run.getprevious()
+    """紧挨在 run（或它所在的超链接）前面的开头记号（有几个取最外层的）；没有返回 None。"""
+    found, holder = None, run.getparent()
+    node = (holder if holder.tag == f"{_W}hyperlink" else run).getprevious()
     while node is not None and _is_mark(node) and node.get(f"{_W}element") != "end":
         found, node = node, node.getprevious()
     return found
 
 
 def fill_direction_marks(root) -> None:
-    """写盘前把控制字符填进方向记号。"""
     for mark in root.iter(_MARK):
         if _is_mark(mark) and len(mark) == 0:
             run = etree.SubElement(mark, f"{_W}r")
@@ -112,14 +109,14 @@ def fill_direction_marks(root) -> None:
 
 
 def _loses_text(shell) -> bool:
-    """旧版本读不到这个外壳里的字，而且从成品上看不出来：外壳在段落里面、里面有字、现在会拆。
+    """旧版本读不到这个外壳里的字，而且从成品上看不出来：外壳里有字、现在会拆、在段落或单元格里面。
 
-    套住整段、整张表的不算：旧版本整段没翻，原文还在成品里，补译会补上。
+    单元格整格判断有没有译文，漏了其中一段看不出来。别处套住整段、整张表的不算：旧版本整段没翻，补译会补上。
     """
     if _cuts_a_field(shell) or not any((node.text or "").strip() for node in shell.iter(f"{_W}t")):
         return False
     holder = next(shell.iterancestors(f"{_W}p", *_BLOCKS), None)
-    return holder is not None and holder.tag == f"{_W}p"
+    return holder is not None and holder.tag in (f"{_W}p", f"{_W}tc")
 
 
 def output_may_miss_text(path) -> bool:
