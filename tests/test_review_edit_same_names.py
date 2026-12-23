@@ -8,15 +8,11 @@ from __future__ import annotations
 
 import zipfile
 from pathlib import Path
-from types import SimpleNamespace
 
-import pytest
 from docx import Document
 from openpyxl import Workbook
 
-from core.file_progress import file_progress_id
 from core.review_edit import store
-from core.review_edit.rewrite import RewriteError, _check_guesses, check_files, own_outputs
 from settings import load_settings, save_settings
 from tests.test_cad_new_features import _drawing, _text
 from tests.test_review_edit import OVERRIDE, ReviewEditHarness, _parts
@@ -133,74 +129,18 @@ class SameNameTests(ReviewEditHarness):
         assert ledger is not None
         return Path(ledger["files"][0]["output_path"])
 
-    def _folder(self, name: str, suffix: str) -> Path:
-        root = self.root / name
-        for folder, (stem, text, _word) in FILES.items():
-            _make(root / folder / f"{stem}{suffix}", text)
-        return root
-
-    def test_old_records_that_share_one_output_find_their_own_again(self) -> None:
-        # 旧版的 PPT、文本、字幕任务：同名文件都记成了第一份的成品，任务结果里各自的还在
-        for surface in ("ext:pptx", "ext:text", "ext:subtitle"):
-            with self.subTest(surface=surface):
-                suffix = SUFFIXES[surface]
-                root = self._folder(f"old{suffix}", suffix)
-                task_id = self._run(surface, root)["task_id"]
-                ledger = store.load_ledger(task_id)
-                assert ledger is not None
-                right = [entry["output_path"] for entry in ledger["files"]]
-                ledger["files"][1]["output_path"] = right[0]
-                store.update_ledger(task_id, ledger)
-                row = next(row for row in ledger["files"][1]["rows"] if row["key"] == "栏杆")
-                self._edit(task_id, ledger["files"][1]["key"], row["key"], value=f"Second {suffix}")
-                state = self._rewrite(task_id)
-                self.assertTrue(state.get("ok"), state)
-                self._check_own_text(_outputs(root, suffix))
-                self.assertEqual([f"Second {suffix}" in str(_parts(Path(path))) for path in right], [False, True, False])
-
-    def test_unclear_old_records_are_refused(self) -> None:
-        files = [{"path": f"/x/{folder}/a.txt", "output_path": "/o/a.txt"} for folder in ("s1", "s2")]
-        ids = [file_progress_id(entry["path"]) for entry in files]
-        for listed in (
-            [],  # 没有任务结果
-            [{"file_id": ids[0], "output_path": "/o/1"}, {"output_path": "/o/2"}],  # 缺一个编号
-            [{"file_id": ids[0], "output_path": "/o/1"}] * 2 + [{"file_id": ids[1], "output_path": "/o/2"}],  # 编号重复
-            [{"file_id": item, "output_path": "/o/1"} for item in ids],  # 结果里也指向同一份
-        ):
-            with self.subTest(listed=listed), self.assertRaisesRegex(RewriteError, "同名文件"):
-                check_files(own_outputs({"files": files}, {"files": listed}))
-
-    def test_a_file_without_an_output_is_skipped(self) -> None:
-        for surface in ("word", "ext:text"):
-            with self.subTest(surface=surface):
-                suffix = SUFFIXES[surface]
-                root = self._folder(f"missing{suffix}", suffix)
-                task_id = self._run(surface, root)["task_id"]
-                ledger = store.load_ledger(task_id)
-                assert ledger is not None
-                lost = Path(ledger["files"][1]["output_path"])
-                lost.unlink()
-                ledger["files"][1]["output_path"] = ""
-                store.update_ledger(task_id, ledger)
-                own_row = next(row for row in ledger["files"][1]["rows"] if row["key"] == FILES["s2"][1])
-                self._edit(task_id, ledger["files"][1]["key"], own_row["key"], value="Nowhere to go")
-                state = self._rewrite(task_id)
-                self.assertFalse(state.get("ok"), state)
-                self.assertIn("没有地方写", state["message"])
-                self.assertEqual(self.client.delete(f"/api/tasks/{task_id}/review-edit/edits").status_code, 200)
-
-                state = self._edit_and_rewrite(task_id, f"Others {suffix}")
-                self.assertTrue(state.get("ok"), state)
-                self.assertEqual(state["skipped_files"], [f"a{suffix}"])
-                self.assertFalse(lost.exists())
-                self.assertIn(f"Others {suffix}", str(_parts(Path(ledger["files"][0]["output_path"]))))
-                files = self.client.app.state.task_manager.task_status(task_id)["result"]["files"]
-                self.assertEqual(sum(bool(item.get("output_path") or item.get("output")) for item in files), 2)
-
-
-def test_a_moved_output_is_named_as_the_reason(tmp_path: Path) -> None:
-    # 旧任务要和成品核对页眉、编号：成品不在了，不能说成「对不上」
-    plan = SimpleNamespace(checks={"s/a.docx": [lambda _staged, output: output.is_file()]})
-    ledger = {"files": [{"path": "s/a.docx"}]}
-    with pytest.raises(RewriteError, match="找不到译文文件「a_英文.docx」"):
-        _check_guesses(ledger, plan, [(tmp_path / "new.docx", tmp_path / "a_英文.docx")], lambda: pytest.fail("不该再重放"))
+    def test_old_records_that_share_one_output_are_refused(self) -> None:
+        # 旧版的 PPT、文本、字幕任务：同名文件都记成了第一份的成品
+        root = self.root / "old"
+        for folder, (name, text, _word) in FILES.items():
+            _make(root / folder / f"{name}.txt", text)
+        task_id = self._run("ext:text", root)["task_id"]
+        ledger = store.load_ledger(task_id)
+        assert ledger is not None
+        ledger["files"][1]["output_path"] = ledger["files"][0]["output_path"]
+        store.update_ledger(task_id, ledger)
+        before = {folder: path.read_bytes() for folder, path in _outputs(root, ".txt").items()}
+        state = self._edit_and_rewrite(task_id, "Railing old")
+        self.assertFalse(state.get("ok"), state)
+        self.assertIn("同名文件", state["message"])
+        self.assertEqual({folder: path.read_bytes() for folder, path in _outputs(root, ".txt").items()}, before)

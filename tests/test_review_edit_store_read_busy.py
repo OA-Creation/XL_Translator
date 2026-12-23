@@ -123,18 +123,17 @@ def test_update_says_the_records_are_busy(monkeypatch):
     assert "占用" in editor._rewrites[TASK]["message"]
 
 
-def test_page_and_summary_say_busy_instead_of_no_record(monkeypatch):
+def test_page_and_summary_answer_busy_instead_of_no_record(monkeypatch):
     from api.app import create_app
 
     app = create_app()
     app.state.review_edit = service()
     lock(monkeypatch, store.LEDGER_NAME)
     with TestClient(app) as client:
-        page = client.get(f"/api/tasks/{TASK}/review-edit")
-        summary = client.get(f"/api/tasks/{TASK}/review-edit/summary").json()
-    assert (page.status_code, page.json()["reason"]) == (409, "review_record_busy")
-    assert "占用" in page.json()["detail"]
-    assert not summary["available"] and "占用" in summary["reason"]
+        answers = [client.get(f"/api/tasks/{TASK}/review-edit{tail}") for tail in ("", "/summary")]
+    for answer in answers:  # 摘要也要报忙：答成「打不开」的话，界面记住后按钮就不见了
+        assert (answer.status_code, answer.json()["reason"]) == (409, "review_record_busy")
+        assert "占用" in answer.json()["detail"]
 
 
 @pytest.mark.timeout(60)

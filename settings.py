@@ -3667,6 +3667,22 @@ KEY_ORIGIN_IMPORTED = "imported"
 _KEY_ORIGINS_VERSION = 1
 
 
+def remove_leftover_key_files() -> None:
+    """启动时删掉保存密钥中途被杀留下的临时文件，里面是明文密钥。
+
+    写密钥的都先拿这把锁（别的窗口、命令行版也一样）：拿到锁就说明没有谁正在写。
+    拿不到、删不掉就留到下次启动。恢复用的 .rollback 不动。
+    """
+    try:
+        if not any(KEYS_PATH.parent.glob(f".{KEYS_PATH.name}.*.tmp")):
+            return
+        with _exclusive_file_lock(_keys_lock_path()):
+            for leftover in KEYS_PATH.parent.glob(f".{KEYS_PATH.name}.*.tmp"):
+                unlink_file(leftover)
+    except OSError as exc:
+        logger.warning(f"密钥的临时文件没能清理，下次启动再试：{type(exc).__name__}")
+
+
 def key_origins_path() -> Path:
     """标记文件的位置：始终跟着 keys.json 走，和它同目录、同权限。
 
