@@ -22,7 +22,7 @@ from __future__ import annotations
 from typing import Any
 
 from app_meta import APP_NAME, APP_VERSION
-from settings import AppSettings, migrate_prompt_layers
+from settings import AppSettings, fill_pdf_review_level, migrate_prompt_layers
 
 DOCUMENT_CONFIG_EXPORT_TYPE = "translator_document_config"
 # v2：领域 Prompt 覆盖曾升级为按目标语言分层；v3 收敛为每个预设一份 `_base`
@@ -283,7 +283,7 @@ def apply_document_config_import(
     keeps the importing machine's own value.  The caller owns persistence.
     """
     payload = settings.model_dump(mode="json")
-    for key, value in imported.items():
+    for key, value in fill_pdf_review_level(payload, imported).items():
         if key in ("rate", "extensions") and isinstance(value, dict):
             # 按文件类型逐项合并：包里没带的文件类型、没带的项，保持本机原样。
             current = dict(payload.get(key) or {})

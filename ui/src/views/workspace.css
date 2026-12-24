@@ -1186,6 +1186,20 @@ tr.hid {
   flex-direction: column;
   gap: 8px;
 }
+/* PDF「审核档位」：分段控件下面一行说明选中的档位。 */
+.field.review-level {
+  margin-top: 12px;
+}
+.review-level .seg button {
+  padding-left: 3px;
+  padding-right: 3px;
+}
+.review-level-note {
+  margin-top: 6px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--ink-3);
+}
 .cad-order > .field {
   margin-bottom: 0;
 }

@@ -339,11 +339,11 @@ test("C-05 + C-13 ②: PDF route renders 1 plain-language summary without module
   const pdfRouteSrc = readFileSync(resolvePath(UI_SRC, "views/workspace-pdf-route.ts"), "utf8");
   assert.ok(!pdfRouteSrc.includes("route-plan-head"), "PDF first screen should no longer render complex .route-plan matrix");
 
-  // 「生成压缩 PDF」完整保留在 PDF 高级折叠区，「逐页审核」已前置到 PDF 首屏。
+  // 「生成压缩 PDF」完整保留在 PDF 高级折叠区，「审核档位」在 PDF 首屏。
   const pdfFold = workspace.buildAdvancedFold("pdf", workspace.stateOf("pdf"), false);
   assert.ok(pdfFold);
   assert.ok(pdfFold.textContent.includes("生成压缩 PDF"), "生成压缩 PDF must stay inside PDF 高级");
-  assert.ok(!pdfFold.textContent.includes("逐页审核"), "逐页审核 should be hoisted out of PDF 高级 onto first screen");
+  assert.ok(!pdfFold.textContent.includes("审核档位"), "审核档位 belongs on the first screen, not inside PDF 高级");
 });
 
 test("C-13 ③: Excel 高级 houses review-mark custom color swatches and toggles visibility with reviewMark switch", async () => {

@@ -84,7 +84,7 @@ import { FIT_CLIP, fitPlaceholder } from "../text-fit";
 import { buildResumeInlineBar, canAutoResume } from "./workspace-resume-modal";
 import { showRevisionModal } from "./workspace-revision-modal";
 import { showStartBlockedModal } from "./workspace-start-blocked";
-import { buildPdfRouteSection, markPdfRouteCapsStale } from "./workspace-pdf-route";
+import { buildPdfReviewLevel, buildPdfRouteSection, pdfReviewLevelOf, markPdfRouteCapsStale } from "./workspace-pdf-route";
 import { buildConnectModelBanner, onModelRoles } from "../model-missing";
 import { buildOutputLocation } from "./workspace-output-location";
 import { buildSourceCountBar, cancelSourceInspection, countsPending, ensureCountedBeforeStart, inspectPendingAfterScan, pendingCountText } from "./workspace-source-stats";
@@ -261,7 +261,6 @@ const WORD_TOGGLES: ToggleDef[] = localized(() => ([
 
 const PDF_TOGGLES: ToggleDef[] = localized(() => ([
   { key: "translateOutputFilename", label: t("翻译文件名"), hint: t("将输出文件名翻译为目标语言；关闭时沿用原文件名。"), default: false, pathKind: "output", path: "translate_output_filename" },
-  { key: "pdfReview", label: t("逐页审核"), hint: t("每页翻译完成后由统一与复核模型检查版式和文字是否完整，并提示复核有问题的页面。每页将额外调用一次模型，产生额外费用。"), default: false, pathKind: "flat", path: "pdf.review_enabled" },
   { key: "pdfCompressed", label: t("生成压缩 PDF"), hint: t("在常规输出之外，另生成一份体积更小的 PDF。全部是矢量页（如原位替换、重新排版）时压不小，不另生成。"), default: true, pathKind: "flat", path: "pdf.generate_compressed_pdf" },
   { key: "pdfBilingual", label: t("生成双语对照 PDF"), hint: t("另生成一份原文和译文并排的 PDF：每页左边原文、右边译文，便于逐页核对。各种翻译方式都适用。"), default: false, pathKind: "flat", path: "pdf.generate_bilingual_pdf" },
   { key: "pdfImages", label: t("也翻译图片文件"), hint: t("开启后，扫描时将 PNG、JPG、WebP、BMP、TIFF 图片一并纳入翻译；关闭时仅处理 PDF。"), default: true, pathKind: "flat", path: "pdf.include_images" },
@@ -606,6 +605,8 @@ export interface SurfaceState {
   pdfRoute: PdfRoute;
   /** 整份文件都转 Word 翻译时，除了 PDF 另存一份 Word。 */
   pdfAlsoSaveWord: boolean;
+  /** 审核档位：关闭、简略（只在本机核对）、标准、严格（再请模型审核）。 */
+  pdfReviewLevel: PdfReviewLevel;
   /** Word 未接受的修订怎么处理：skip（默认，保持原文）/ translate（连修订一起翻，标记保留）。
    *  每次点「开始翻译」弹一次窗，选择对整批生效（样张②/④）。 */
   revisionMode: RevisionMode;
@@ -666,6 +667,7 @@ function freshState(surface: Surface): SurfaceState {
     cadResumeDir: "",
     pdfRoute: "auto",
     pdfAlsoSaveWord: false,
+    pdfReviewLevel: "brief",
     revisionMode: "skip",
   };
 }
@@ -943,6 +945,7 @@ function applySettingsToStates(): void {
       st.targetLang = text(pdf.target_lang, "zh");
       applyPdfRouteSettings(st, pdf);
       st.pdfAlsoSaveWord = pdf.also_save_word === true;
+      st.pdfReviewLevel = pdfReviewLevelOf(pdf.review_level);
     } else {
       const fallbackTarget = surface === "word" ? "fr" : surface === "cad" ? "zh" : text(settings.target_lang, "en");
       st.targetLang = text(settings[`${surface}_target_lang`], fallbackTarget);
@@ -1146,6 +1149,7 @@ setGuideFactsProvider((key): GuideFacts | null => {
       return { label: choice.label, value: choice.choices.find((item) => item.value === value)?.label ?? value };
     }),
     pdfRoute: st.pdfRoute === "image" ? "image" : "auto",
+    pdfReviewLevel: st.pdfReviewLevel,
     cadDisplay: cadChoice("display_mode", CAD_DISPLAY_MODES, "source_first"),
     cadLocked: surface === "cad" ? cadLockNames("blocks").length + cadLockNames("layers").length : 0,
   };
@@ -3632,18 +3636,9 @@ function buildColRight(surface: Surface, st: SurfaceState, active: boolean): HTM
   scroll.append(targetField.root);
 
   if (surface === "pdf") {
-    // PDF 首屏：翻译方式 + 1 句人话概况 + 2 个主开关（同时输出 Word / 跳过大幅面 + 逐页审核）。
+    // PDF 首屏：翻译方式 + 1 句人话概况 + 同时输出 Word / 跳过大幅面 + 审核档位。
     scroll.append(buildPdfRouteSection(st, active));
-    const pdfReviewToggle = PDF_TOGGLES.find((toggle) => toggle.key === "pdfReview");
-    if (pdfReviewToggle) {
-      scroll.append(createSwitchRow({
-        label: pdfReviewToggle.label,
-        hint: pdfReviewToggle.hint,
-        checked: Boolean(st.toggles.get(pdfReviewToggle.key)),
-        disabled: active,
-        onChange: (checked) => void handleToggleChange("pdf", st, pdfReviewToggle, checked),
-      }));
-    }
+    scroll.append(buildPdfReviewLevel(st, active));
     if (st.pdfRoute === "image") {
       const skipOversizedToggle = PDF_TOGGLES.find((toggle) => toggle.key === "skipOversizedPages");
       if (skipOversizedToggle) {
@@ -3983,8 +3978,8 @@ export function buildAdvancedFold(surface: Surface, st: SurfaceState, active: bo
     if (toggle.key === "translationOnly") continue;
     // CAD V3 引擎自动接管字号自适应与工作 DXF，高级区仅保留专业核心方向盘。
     if (surface === "cad" && (toggle.key === "cadFitLayout" || toggle.key === "cadKeepWorkDxf")) continue;
-    // PDF「逐页审核」与图像路由的「跳过 A3+」已前置为首屏主开关；「生成压缩 PDF」完整保留在此处。
-    if (surface === "pdf" && (toggle.key === "pdfReview" || toggle.key === "skipOversizedPages")) continue;
+    // PDF 图像路由的「跳过 A3+」已前置为首屏主开关；「生成压缩 PDF」完整保留在此处。
+    if (surface === "pdf" && toggle.key === "skipOversizedPages") continue;
     if (!extOptionShown(surface, st, toggle.key)) continue;
     // 「断点续译」时补译是这次任务的定义，不是一个可选项：payload 无论如何都按补译发
     // （见 buildPayload），锁住开关并提示，想全译点文件表上方内联续译条的「重新完整翻译」。
@@ -4135,6 +4130,7 @@ function domainOptionsFor(surface: Exclude<Surface, "pdf">, current: string): st
 // ---------------------------------------------------------------------------
 
 export type PdfRoute = "image" | "auto";
+export type PdfReviewLevel = "off" | "brief" | "standard" | "strict";
 
 function oneOf<T extends string>(value: string, allowed: readonly T[], fallback: T): T {
   return (allowed as readonly string[]).includes(value) ? (value as T) : fallback;
@@ -4147,11 +4143,12 @@ function pdfUsesInplace(st: SurfaceState): boolean {
 
 /** 翻译方式下拉和「同时输出 Word」共用的落盘：先改界面，PUT 失败再改回去（和其它开关同一套规矩，
  *  见 persistSettingsOrRevert 顶部的说明）。 */
-export async function handlePdfRouteChange<K extends "pdfRoute" | "pdfAlsoSaveWord">(
+export async function handlePdfRouteChange<K extends "pdfRoute" | "pdfAlsoSaveWord" | "pdfReviewLevel">(
   st: SurfaceState,
   stateKey: K,
   settingPath: string,
   value: SurfaceState[K],
+  label = t("翻译方式"),
 ): Promise<void> {
   const prev = st[stateKey];
   st[stateKey] = value;
@@ -4160,7 +4157,7 @@ export async function handlePdfRouteChange<K extends "pdfRoute" | "pdfAlsoSaveWo
     "pdf",
     nestedPatch(settingPath, value),
     () => { st[stateKey] = prev; },
-    t("翻译方式"),
+    label,
   );
 }
 

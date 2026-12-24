@@ -15,6 +15,7 @@ import os
 from typing import TYPE_CHECKING, Any
 
 from core.formats.pdf.pdf_inplace_pool import PageWriters
+from core.formats.pdf.pdf_review_levels import LEVEL_OFF, PDF_QC_REVIEW_LABEL_UNCLEAR, with_label_notice, with_model_items
 from core.formats.pdf.pdf_vector.runner import PageWrite, prepare_page_write
 from core.raw_error_digest import with_raw_digest
 
@@ -464,6 +465,9 @@ class PdfInplacePagesMixin:
             return _finalize()
         hooks = self._inplace_hooks or self._page_text_hooks
         ocr_reader = getattr(hooks, "ocr_reader", None) if hooks is not None else None
+        if self._settings.pdf.review_level == LEVEL_OFF:
+            # 审核档位「关闭」：不再读译图、不核对数字。
+            return _finalize()
 
         repaired_set: set[tuple[str, int, str]] = self.__dict__.setdefault("_ocr_repaired_images", set())
         out_dir = _pit.Path(prepared.translated_pages_dir)
@@ -517,10 +521,13 @@ class PdfInplacePagesMixin:
                     repaired_set.add((str(record.source_path), int(page.page_number), mark_res.patched_image_path))
                     page.ocr_patch_review_items = [sp.to_dict() for sp in mark_res.review_spots]
                     if mark_res.page_review is not None:
-                        reviews_map[(str(record.source_path), int(page.page_number))] = mark_res.page_review
+                        mark_key = (str(record.source_path), int(page.page_number))
+                        kept_review = with_model_items(reviews_map.get(mark_key), mark_res.page_review)
+                        if kept_review is not None:
+                            reviews_map[mark_key] = kept_review
                     if PDF_QC_NUMBER_MISMATCH not in page.quality_flags:
                         page.quality_flags.append(PDF_QC_NUMBER_MISMATCH)
-                    page.quality_message = mark_res.message
+                    page.quality_message = with_label_notice(page.quality_message, mark_res.message)
                     self._log(
                         "WARN",
                         f"[{record.name}] 第 {page.page_number} 页：{mark_res.message}",
@@ -603,23 +610,25 @@ class PdfInplacePagesMixin:
                 # 但比例修正兜底页必须保留兜底复核项与复核页，不得清除。
                 cleared_flags = {PDF_QC_NUMBER_MISMATCH, PDF_QC_UNIT_MISMATCH, PDF_QC_INVENTED_TEXT}
                 page.quality_flags = [f for f in page.quality_flags if f not in cleared_flags]
-                if not page.quality_flags:
-                    page.quality_message = ""
+                if set(page.quality_flags) <= {PDF_QC_REVIEW_LABEL_UNCLEAR}:
+                    page.quality_message = with_label_notice(page.quality_message, "")
                 if not page.emergency_ratio_normalized:
                     page.ocr_patch_review_items = []
                     page.route_review = False
-                    reviews_map.pop(key, None)
+                    model_review = with_model_items(reviews_map.pop(key, None), None)
+                    if model_review is not None:
+                        reviews_map[key] = {**model_review, "dst_image": page.translated_image_path}
                 self._log(
                     "OK",
                     f"[{record.name}] 第 {page.page_number} 页：{patch_res.message}，已清除需复核标记。",
                 )
             else:
                 # 仍有问题：译图保持干净无标注，记录 PageReview 供输出阶段使用
-                reviews_map[key] = clean_res.page_review
+                reviews_map[key] = with_model_items(reviews_map.get(key), clean_res.page_review) or clean_res.page_review
                 page.ocr_patch_review_items = [sp.to_dict() for sp in patch_res.review_spots]
                 if PDF_QC_NUMBER_MISMATCH not in page.quality_flags and PDF_QC_UNIT_MISMATCH not in page.quality_flags:
                     page.quality_flags.append(PDF_QC_NUMBER_MISMATCH)
-                page.quality_message = patch_res.message
+                page.quality_message = with_label_notice(page.quality_message, patch_res.message)
                 self._log(
                     "WARN",
                     f"[{record.name}] 第 {page.page_number} 页：{patch_res.message}",

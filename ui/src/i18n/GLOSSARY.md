@@ -83,6 +83,7 @@
 | 高级模式 | Advanced mode | Mode avancé |
 | 清洗记忆库 | Clean up memory | Nettoyer la mémoire |
 | 统一与复核（模型用途，旧称记忆库清洗；含逐页审核） | Consistency & review | Cohérence et vérification |
+| 审核档位：关闭 / 简略 / 标准 / 严格 | Review level: Off / Quick / Standard / Strict | Niveau de contrôle : Désactivé / Rapide / Standard / Strict |
 | 补译 | Fill in missing translations | Compléter les traductions |
 | 双语 | Bilingual | Bilingue |
 | 原文 / 译文 | Source text / Translation | Texte source / Traduction |

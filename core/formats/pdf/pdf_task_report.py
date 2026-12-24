@@ -35,6 +35,7 @@ from core.formats.pdf.pdf_models import (
     TRANSLATED_PAGES_DIRNAME,
 )
 from core.formats.pdf.pdf_review import PdfPageReviewResult
+from core.formats.pdf.pdf_review_levels import review_level_label
 from core.formats.pdf.pdf_review_positions import page_position
 from core.internal_switches import PAGE_KEY_INFO, is_enabled
 from core.safe_filename import safe_relative_path
@@ -862,6 +863,7 @@ def _summary_to_report(
         f"- 按设置原样保留的页（未翻译）：{summary.skipped_oversize_page_count}",
         f"- 自动修正比例的页：{summary.emergency_ratio_normalized_count}",
         f"- 重试次数：{summary.retry_count}",
+        *([f"- 审核档位：{review_level_label(summary.review_level)}"] if summary.review_level else []),
         f"- 逐页审核：{'开启' if summary.review_enabled else '关闭'}",
         *([f"- 审核中途停止：{summary.review_switched_off}"] if summary.review_switched_off else []),
         f"- 审核通过页：{summary.review_passed_page_count}",

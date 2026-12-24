@@ -79,9 +79,9 @@
     "en": "Page review is on, but the last test of whether the Consistency & review model can read images failed on this computer. If you start now, pages will be translated normally, but the review step will likely fail on every page.",
     "fr": "Le contrôle des pages est activé, mais le dernier test de lecture d’images du modèle de cohérence et vérification a échoué sur cet ordinateur. Si vous démarrez maintenant, les pages seront traduites normalement, mais le contrôle échouera probablement sur chaque page."
   },
-  "建议先在「设置 → 模型服务 → 统一与复核」中重新测试，或关闭逐页审核后再开始。": {
-    "en": "We suggest testing again in Settings → Model services → Consistency & review, or turning off page review before you start.",
-    "fr": "Nous vous conseillons de refaire le test dans Paramètres → Services de modèles → Cohérence et vérification, ou de désactiver le contrôle des pages avant de démarrer."
+  "建议先在「设置 → 模型服务 → 统一与复核」中重新测试，或将审核档位改为「简略」后再开始。": {
+    "en": "We suggest testing again in Settings → Model services → Consistency & review, or changing the review level to “Quick” before you start.",
+    "fr": "Nous vous conseillons de refaire le test dans Paramètres → Services de modèles → Cohérence et vérification, ou de passer le niveau de contrôle à « Rapide » avant de démarrer."
   },
   "开启「自动识别场景」且内容较多时，再找出文中反复出现的词，由统一与复核模型（不可用时由文本翻译模型）结合文档说明定下统一译法，每份文件一次。": {
     "en": "With Auto-detect scenario on and enough content, recurring terms are found and the Consistency & review model (or the text translation model if it is unavailable) settles one translation for each, using the document notes, once per file.",

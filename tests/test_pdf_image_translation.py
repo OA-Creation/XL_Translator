@@ -1772,7 +1772,7 @@ class PdfImageTranslationTests(unittest.TestCase):
                 self.assertNotIn("api_error", text)
                 self.assertNotIn("For more information check", text)
 
-    def test_review_exhaustion_uses_placeholder_and_marks_file_failed(self) -> None:
+    def test_review_exhaustion_delivers_the_page_and_marks_it_for_review(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             source_pdf = root / "source.pdf"
@@ -1813,16 +1813,16 @@ class PdfImageTranslationTests(unittest.TestCase):
                     ),
                 )
 
+            # maple 2026-12-24：审核一直没过也交画好的译图、标需复核，不换成失败占位页。
             page = record.pages[0]
-            self.assertEqual(record.status, PDF_OUTPUT_STATE_FAILED)
-            self.assertEqual(record.translated_pdf_path, "")
-            self.assertEqual(record.compressed_pdf_path, "")
-            self.assertEqual(record.placeholder_page_count, 1)
+            self.assertEqual(page.status, "success")
+            self.assertFalse(page.placeholder)
+            self.assertTrue(Path(page.translated_image_path).is_file())
+            self.assertEqual(record.placeholder_page_count, 0)
             self.assertEqual(record.review_failed_page_count, 1)
+            self.assertEqual(record.suspect_adopted_page_count, 1)
             self.assertEqual(page.review_status, "failed")
-            self.assertTrue(page.placeholder)
-            self.assertIn("审核未通过", page.error)
-            self.assertIn("未生成译文 PDF", record.error)
+            self.assertEqual(page.review_issues[0]["problem"], "仍有漏译")
             candidate_dir = output_dir / "_pdf_pages" / "review_candidates" / "source" / "page_001"
             self.assertTrue((candidate_dir / "attempt_04.png").exists())
 
