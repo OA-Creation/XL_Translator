@@ -122,9 +122,9 @@ CAD_LAYER_CONTEXT = "cad_layer_context"
 #: 第六/七/八次全量图纸复测通过，2026-12-15 由 cola 代 maple 拍板于 11.4.0 默认开。
 CAD_LAYOUT_UNITS = "cad_layout_units"
 #: Excel 和 Word：模型明显译错语种的自然句重译一次，没改好或句子带数字就保留初稿、标需复核、不进记忆库。
-#: 只有出问题的句子多一次请求。假模型和合成样本测过，2026-12-22 默认开。
+#: 只有出问题的句子多一次请求。2026-12-24 用 Claude Haiku 测过（自编样本），结果见 docs/VERIFICATION_BATCHES.md。
 TASK_TARGET_LANGUAGE_CHECK = "task_target_language_check"
-#: 同上，用于文件流程（PPT、文本、字幕、扩展格式）和 PDF 段落重排。2026-12-22 默认开。
+#: 同上，用于文件流程（PPT、文本、字幕、扩展格式）和 PDF 段落重排。
 FILE_TARGET_LANGUAGE_CHECK = "file_target_language_check"
 #: 文件流程给同一块里的可靠邻文和已定译法，待批测。没有块元数据时不附上下文。
 FILE_CONTEXT_PACK = "file_context_pack"
@@ -166,7 +166,7 @@ PAGE_REVIEW_CONTEXT = "page_review_context"
 #: 智能模式下，按图纸页为可信文字层里的重复词定译法。
 PAGE_DOCUMENT_TERMS = "page_document_terms"
 
-#: 同上，用于 PDF 原位替换，只看可信的文字层，识别出来的字不重译。2026-12-22 默认开。
+#: 同上，用于 PDF 原位替换，只看可信的文字层，识别出来的字不重译。
 PAGE_TARGET_LANGUAGE_CHECK = "page_target_language_check"
 
 _DEFAULTS: dict[str, bool] = {
