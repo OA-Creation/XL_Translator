@@ -158,6 +158,8 @@ def cancel_all_requests() -> None:
 
 
 _BUDGET: ContextVar[RequestBudget | None] = ContextVar("text_request_budget", default=None)
+
+
 @contextmanager
 def request_budget(*, seconds=TOTAL_TIMEOUT, should_stop=None):
     existing = _BUDGET.get()

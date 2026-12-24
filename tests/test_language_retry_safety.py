@@ -384,6 +384,7 @@ def _page_service(monkeypatch, translate_batch):
 @pytest.mark.parametrize("error,calls", [(ConnectionError("offline"), BREAKER_THRESHOLD), (TextTransportError("bad"), 9)])
 def test_page_breaker_sees_failures_the_service_swallows(monkeypatch, error, calls):
     """断网 4 次就停；答得不合格式只影响这一句。"""
+    monkeypatch.setenv(env_name(PAGE_TARGET_LANGUAGE_CHECK), "1")
     retries = []
 
     def translate(texts, target, prompt, source_lang="zh"):
@@ -401,6 +402,7 @@ def test_page_breaker_sees_failures_the_service_swallows(monkeypatch, error, cal
 @pytest.mark.parametrize("limited_for", [30, 10**6])
 def test_pages_of_one_file_share_the_limit_budget(monkeypatch, clock, memory, limited_for):  # noqa: F811
     """真实服务里限流：短的等过去，每页都重译成功；一直限流的，后面几页不再各等一轮。"""
+    monkeypatch.setenv(env_name(PAGE_TARGET_LANGUAGE_CHECK), "1")
     recovers = clock[0] + limited_for
     retries = []
 
@@ -426,7 +428,8 @@ def test_pages_of_one_file_share_the_limit_budget(monkeypatch, clock, memory, li
         assert clock[0] - began <= 260
 
 
-def test_page_stop_is_not_reported_as_a_failure():
+def test_page_stop_is_not_reported_as_a_failure(monkeypatch):
+    monkeypatch.setenv(env_name(PAGE_TARGET_LANGUAGE_CHECK), "1")
     stop, retries = threading.Event(), []
 
     def translate(texts, prompt, **kwargs):
