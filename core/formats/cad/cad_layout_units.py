@@ -4,11 +4,11 @@
 这里放三样与排版核心无关、只看原图就能判断的东西：
 
 - **原图已有译文**（:func:`find_existing_translations`）：一段源语言文字旁边紧贴着一段目标语言文字、内容对得上，
-  就是原图自带的对照，不再翻一遍（截图里橙色法文下面又加一遍蓝色法文；A1 结构图重复 224 处，BAT 6 有 938 处）。
+  就是原图自带的对照，不再翻一遍（截图里橙色法文下面又加一遍蓝色法文；图 A 重复 224 处，图 B 有 938 处）。
   两个方向都认：中文原文旁边的法文、法文原文旁边的中文。只跳过这一处，不进全图共用的「保留原文」表。
 - **老编码中文**（:func:`restore_legacy_text`）：原图把 GBK 字节当西文存了（读出来是 ``»ù¡¢`` 这样的串），
   换回正确编码能无损还原。还原后的中文送去翻译，原文实体一个字不动（原图在带大字体的 CAD 里可能本来就显示正常）。
-- **译文不是目标语言**（:func:`wrong_target_language`）：4# 给排水图签有几条译成了英文，目标语言是法文。
+- **译文不是目标语言**（:func:`wrong_target_language`）：图 C 的图签有几条译成了英文，目标语言是法文。
   译后检查用，见 ``core.translation_core.rules_drawing.check_target_language``。
 
 合并拆开的文字（同一行左右相邻、上下续行、逐字）在 ``core.cad_text_merge.find_layout_merges``。
@@ -186,7 +186,7 @@ def _boxes(records: Sequence[Any], units: Sequence[Any], plain_text: Callable[[s
         if height <= 1e-9 or not all(math.isfinite(v) for v in (left, bottom, right, top)):
             continue
         boxes.append(_Box(
-            # 老编码乱码按还原出来的中文认（A1 那列：乱码不像中文，以前连原文都算不上，旁边的法文对不上）。
+            # 老编码乱码按还原出来的中文认（图 A 那列：乱码不像中文，以前连原文都算不上，旁边的法文对不上）。
             unit_id=unit.unit_id, text=restore_legacy_text(unit.plain_text) or unit.plain_text, container=entity.container,
             rotation=geometry.rotation_deg % 360.0, height=height,
             left=left, bottom=bottom, right=right, top=top,
@@ -334,7 +334,7 @@ def find_existing_translations(
     """待翻译里原图已经带着目标语言对照的那些：``unit_id → ExistingTranslation``。
 
     上下紧贴、对齐的一对：一段对一段（离得最近的先配，一段已有译文只算一次），数字和长度也对得上才算，
-    把握高，直接跳过。一整段目标语言文字旁边的一行行原文（BAT 6 中文一行一条、法文一整段）：
+    把握高，直接跳过。一整段目标语言文字旁边的一行行原文（图 B 中文一行一条、法文一整段）：
     整块比对，把握中等，跳过并列复核。
 
     ``unsure`` 给了列表时，另外放进位置像一对（上下紧贴、对齐）、但数字或长度对不上的那些（照样翻译），
@@ -404,8 +404,8 @@ def find_existing_translations(
         found[source.unit_id] = ExistingTranslation(source.unit_id, source.text, partner_text[p_id], True)
 
     # 编号说明整块对照：中文「说明 1.–7.」下面（或旁边）已有一整块「Notes : 1.–7.」，按编号对上就整块跳过，
-    # 连「说明」标题和各条的续行一起（BAT 6 说明页，以前一条条拿去比，上下隔太远、对不上，整块重翻了一遍）。
-    # 先于下面的整段对照：旁边法文只译了前几条时（A1），按编号只跳过那几条，不把整列都跳过。
+    # 连「说明」标题和各条的续行一起（图 B 说明页，以前一条条拿去比，上下隔太远、对不上，整块重翻了一遍）。
+    # 先于下面的整段对照：旁边法文只译了前几条时（图 A），按编号只跳过那几条，不把整列都跳过。
     partner_lists_cache: list[_NumberedList] | None = None
     for source_list in _numbered_lists([box for box in sources if box.unit_id not in found]):
         if check_stop is not None:
@@ -424,7 +424,7 @@ def find_existing_translations(
             found.setdefault(source.unit_id, ExistingTranslation(source.unit_id, source.text, partner_joined, whole))
     open_sources = [box for box in sources if box.unit_id not in found]
     # 整段对照：一块多行文字旁边一列一行一条的另一种语言，至少两行才算（一行旁边碰巧有段字不算）。
-    # 目标语言是那一块（中译法，BAT 6 法文成段）：旁边那列原文都跳过；原文是那一块（法译中）：这块跳过。
+    # 目标语言是那一块（中译法，图 B 法文成段）：旁边那列原文都跳过；原文是那一块（法译中）：这块跳过。
     open_by_y: dict[tuple[str, str], tuple[list[float], list[tuple[int, _Box]]]] = {}
     for idx, box in enumerate(open_sources):
         open_by_y.setdefault(box.container, ([], []))[1].append((idx, box))
@@ -575,7 +575,7 @@ def _numbered_lists(boxes: Sequence[_Box]) -> list[_NumberedList]:
 
 def _matching_list(source: _NumberedList, candidates: Sequence[_NumberedList]) -> _NumberedList | None:
     """编号对得上、紧挨在上下或旁边的另一种语言那块：编号至少八成（至少两条）对得上；或者那块只译了前几条
-    （A1：中文 1–12 条，旁边法文只有 1–5 条），它的编号全在原文里、至少三条，也算（只跳过对上的那几条）。"""
+    （图 A：中文 1–12 条，旁边法文只有 1–5 条），它的编号全在原文里、至少三条，也算（只跳过对上的那几条）。"""
     container = source.members[0].container
     h = source.height
     numbers = set(source.numbers)

@@ -531,7 +531,7 @@ REGISTRY: tuple[Rule, ...] = (
     Rule(
         "R6.10", "target_language_check", "译文明显不是目标语言的（中译法译成了英文），带着「必须译成目标语言」重译一次；还不是就列需复核",
         Position.FIX, D.check_target_language, When(switch=CAD_TARGET_LANGUAGE_CHECK),
-        origin="CAD 排版方案 2026-12-14 第 8.1 节（4# 图签译成英文）",
+        origin="CAD 排版方案 2026-12-14 第 8.1 节（图 C 的图签译成英文）",
         tests=("test_cad_layout_units",), scope=DedupScope.DRAWING,
     ),
     Rule(

@@ -522,7 +522,7 @@ class LayoutCore:
         最小字号），列复核。不推远、不拉引线。
 
         以前兜底只试最小字号四个位置、带着保护垫判断，挤的地方只差一点点的也当压字放在第一个位置并列复核：
-        真图复测请复核从个位数涨到 86–220 条，合成密排样图 19 条里实际一条都没压到字。"""
+        图纸复测请复核从个位数涨到 86–220 条，合成密排样图 19 条里实际一条都没压到字。"""
         if bounds is None:
             bounds = self._source_bounds(item)
         if wrap_width is None:
@@ -605,7 +605,7 @@ class LayoutCore:
                     found.slot = slot
                     return self._note_placement(item, found, "")
         # 附近空处：从右侧、下方两个位置往右、往下挪，步长 2 个字高，各方向最远一个块宽 / 块高，近的先试
-        # （以前只试右侧往下、下方往右两串：右边紧挨着一段已有的法文说明时（A1），绕过它的位置试不到）。
+        # （以前只试右侧往下、下方往右两串：右边紧挨着一段已有的法文说明时（图 A），绕过它的位置试不到）。
         smallest = layouts[-1]
         step = 2.0 * h
         block_w, block_h = right - left, top - bottom

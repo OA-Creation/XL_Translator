@@ -119,7 +119,7 @@ CAD_LAYER_CONTEXT = "cad_layer_context"
 #: 上下拆行的、逐字的），译文按整组的位置排；原图已经带着目标语言对照的（中文旁的法文、法文旁的中文）不再翻一遍；
 #: GBK 字节被当西文存的老编码中文还原后翻译，原文乱码改写成还原的中文；规则拿不准的已有译文成对批量问
 #: 「统一与复核」的模型核对（core.cad_pair_check，一般每张图 1–2 次请求）。会改译文；批测第 7 批 7b 不变差、
-#: 第六/七/八次全量真图复测通过，2026-12-15 由 cola 代 maple 拍板于 11.4.0 默认开。
+#: 第六/七/八次全量图纸复测通过，2026-12-15 由 cola 代 maple 拍板于 11.4.0 默认开。
 CAD_LAYOUT_UNITS = "cad_layout_units"
 #: Excel 和 Word 只重试模型明显译错语种的自然句，待批测。
 TASK_TARGET_LANGUAGE_CHECK = "task_target_language_check"
@@ -130,7 +130,7 @@ FILE_CONTEXT_PACK = "file_context_pack"
 #: PPTX text bodies and explicit text paragraphs supply same-block metadata, pending verification.
 FILE_ADAPTER_BLOCKS = "file_adapter_blocks"
 #: 译文必须是目标语言（R6.10）：中译法译成了英文这类，带着「必须译成目标语言」重译一次，还不是就列需复核。
-#: 多一次模型请求（只有出问题的那几条）；批测第 7 批 7b 不变差、第六/七/八次全量真图复测通过，
+#: 多一次模型请求（只有出问题的那几条）；批测第 7 批 7b 不变差、第六/七/八次全量图纸复测通过，
 #: 2026-12-15 由 cola 代 maple 拍板于 11.4.0 默认开。
 CAD_TARGET_LANGUAGE_CHECK = "cad_target_language_check"
 
@@ -140,7 +140,7 @@ CAD_DETERMINISTIC_QA = "cad_deterministic_qa"
 #: （core/cad_layout_core.py）：译文默认在原文下方、字高 0.8 倍、太宽按词换行（2 倍原文宽）、只硬性不压字和不出格，
 #: 一格一段的原文和译文格内上下排，引线标注的译文贴肩线下。第 4 步：大段说明整块放原文块右侧并排或下方，
 #: 表格里的译文先排进同一格（格里原文同比缩小，最小 0.7 倍），排不下而旁边有空白才另画一张并排译文表。
-#: 会改排版；批测第 7 批 7b 不变差、第六/七/八次全量真图复测通过，2026-12-15 由 cola 代 maple 拍板于 11.4.0 默认开。
+#: 会改排版；批测第 7 批 7b 不变差、第六/七/八次全量图纸复测通过，2026-12-15 由 cola 代 maple 拍板于 11.4.0 默认开。
 CAD_LAYOUT_CORE = "cad_layout_core"
 #: 记忆库整段复用（一格、一个标签单独就是这条词条）时首字母按习惯大写（core.tm_case.fit_standalone_case）：
 #: 记忆库里存的「système aéraulique」单独成行时写成「Système aéraulique」；缩写、单位、带数字的不改，原文本身

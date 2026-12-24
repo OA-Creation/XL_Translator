@@ -761,7 +761,7 @@ def test_find_layout_merges_world_index_matches_obstacle_index(tmp_path: Path, m
     assert [(g.kind, g.unit_ids, g.text) for g in fast] == [(g.kind, g.unit_ids, g.text) for g in slow]
 
 
-# ── 6. 超大/退化包围盒与 NaN/inf 防护（v11.4.0 4# 卡死回归） ─────────────────────────
+# ── 6. 超大/退化包围盒与 NaN/inf 防护（v11.4.0 图 C 卡死回归） ─────────────────────────
 
 
 def test_spatial_grid_huge_bbox_matches_brute_force_and_stays_fast():

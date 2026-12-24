@@ -148,7 +148,7 @@ def check_target_language(job: DrawingJob) -> None:
     """R6.10：译文明显不是目标语言的（中译法译成了英文），带着「必须译成目标语言」重译一次（开关
     cad_target_language_check）。重译的是目标语言就用新的；还不是就照旧写回、列需复核，不进记忆库。
 
-    记忆库、术语表套用的也查：4# 给排水图签译成英文的原因没查实，记忆库里存了英文译法是怀疑点之一。
+    记忆库、术语表套用的也查：图 C 的图签译成英文的原因没查实，记忆库里存了英文译法是怀疑点之一。
     """
     shell = job.shell
     target = job.options.target_lang

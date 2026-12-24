@@ -9,7 +9,7 @@
     # 1) 合成样图 + 仓库里的测试图，用假模型跑应用默认的双语对照，结果写到 --out
     ./.venv/bin/python3 agent/testing/cad_layout_bench.py run --out .runtime/self-tests/cad-layout-bench
 
-    # 2) 量一张已经翻好的真图（Mac 上命令行用）：原图 DXF、译图 DXF
+    # 2) 量一张已经翻好的图纸（Mac 上命令行用）：原图 DXF、译图 DXF
     ./.venv/bin/python3 agent/testing/cad_layout_bench.py measure 原图.dxf 译图.dxf --source-lang zh --target-lang fr
 
 指标（模型空间和图纸空间里的文字，含 INSERT 引用的图块及嵌套块里的文字）：
@@ -41,7 +41,7 @@
   这些是「已有译文跳过」本该认出来的；其余多半只是挨得近的别的文字；
 - ``overflow_reasons``：报告里 layout_overflow 按原因分的条数；``existing_translation``：报告里认出已有译文跳过的条数。
 
-真图各张语言不同时，``--drawing 图::fr>zh`` 给这张图单独指定方向（不写用 --source-lang/--target-lang）。
+图纸各张语言不同时，``--drawing 图::fr>zh`` 给这张图单独指定方向（不写用 --source-lang/--target-lang）。
 
 外框按应用里同一套字宽估算（``core.cad_bilingual_v3.resolve_dxf_text_geometry``），旋转文字用外接
 矩形近似，对数字的影响只在旋转文字多的图上明显。
@@ -989,7 +989,7 @@ def measure(
     existing: Iterable[str] = (),
     truth: Mapping[str, str] | None = None,
 ) -> Metrics:
-    """``translations`` 是送去翻译的原文 → 译文（假模型跑时有）；没有时按语言和就近配对（真图）。
+    """``translations`` 是送去翻译的原文 → 译文（假模型跑时有）；没有时按语言和就近配对（图纸）。
 
     ``flagged`` 是报告里列进「请复核」（layout_overflow）的那些译文，用来分开压字里哪些已经报了。
     ``existing`` 是报告里认作「旁边已有译文、没再翻译」的原文，老编码漏译不算它们。
@@ -1053,7 +1053,7 @@ def measure(
     output_areas = [_area(t.box) for t in output.texts]
 
     def _match_translation_keys(raw_text: str) -> list[str]:
-        """从一段变更后的文字里认出命中的译文（返回原文键）；真图模式按语言判断。"""
+        """从一段变更后的文字里认出命中的译文（返回原文键）；图纸模式按语言判断。"""
         if translations is None:
             return ["?"] if _classify_lang(raw_text, target_lang) == TARGET else []
         text = _norm(raw_text)
@@ -1094,7 +1094,7 @@ def measure(
         return keys
 
     def is_translation(item: TextItem) -> list[str]:
-        """这段新文字里含哪些译文（返回原文键）；真图模式按语言判断。"""
+        """这段新文字里含哪些译文（返回原文键）；图纸模式按语言判断。"""
         return _match_translation_keys(item.text)
 
     def sources_for(item: TextItem, keys: list[str]) -> list[TextItem]:
@@ -1281,7 +1281,7 @@ def measure(
             overlap_y = min(item.box[3], other.box[3]) - max(item.box[1], other.box[1])
             dx = max(0.0, max(item.box[0], other.box[0]) - min(item.box[2], other.box[2]))
             dy = max(0.0, max(item.box[1], other.box[1]) - min(item.box[3], other.box[3]))
-            # 上下紧挨（标签、表头），或左右并排的说明块（BAT 6 那种中文一列、法文一列）。
+            # 上下紧挨（标签、表头），或左右并排的说明块（图 B 那种中文一列、法文一列）。
             stacked = overlap_x > 0 and dy <= 2.5 * h
             side_by_side = overlap_y > 0 and dx <= 6.0 * h and max(item.line_count, other.line_count) >= 2
             if stacked or side_by_side:
@@ -1623,7 +1623,7 @@ def main(argv: list[str] | None = None) -> int:
     run.add_argument("--out", type=Path, default=ROOT / ".runtime" / "self-tests" / "cad-layout-bench")
     run.add_argument("--mode", default="source_first")
     run.add_argument("--drawing", action="append", default=[],
-                     help="只跑这几张图（真图，DXF 或 DWG；可写多次），不跑合成样图；"
+                     help="只跑这几张图（图纸，DXF 或 DWG；可写多次），不跑合成样图；"
                           "「图::fr>zh」给这张图单独指定翻译方向")
     run.add_argument("--source-lang", default="zh")
     run.add_argument("--target-lang", default="fr")
