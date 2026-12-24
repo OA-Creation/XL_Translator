@@ -36,6 +36,7 @@ from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageFont
 
 from core.formats.pdf.pdf_scan_numbers import remember_output
 from core.formats.pdf.pdf_image_metric_check import check_metric_lines
+from core.formats.pdf.pdf_number_forms import comma_page_readers, rows_as_printed, space_groups
 from core.formats.pdf.pdf_image_number_guard import (
     COMMA_PAIR_RE,
     DIGITS_ONLY_RE,
@@ -2850,6 +2851,7 @@ def _classify_spot_severity(
     spot: ReviewSpot,
     *,
     source_num_keys: set[str],
+    source_group_keys: set[str] | frozenset[str] = frozenset(),
     recheck_num_keys: set[str],
     recheck_items: Sequence[OcrItem],
 ) -> str:
@@ -2865,7 +2867,8 @@ def _classify_spot_severity(
         tok = spot.source_value
         if _is_pure_zero_token(tok):
             return "cosmetic"
-        if any(_is_truncated_token_of(tok, rk) for rk in recheck_num_keys):
+        # 更长的数字本身就是原文里的另一个数（38 000 与 38 000 000）时，不是这个数的截断读法
+        if any(_is_truncated_token_of(tok, rk) and rk not in source_num_keys and rk not in source_group_keys for rk in recheck_num_keys):
             return "cosmetic"
         # 译图对应行存在 OCR 易混字母（如 (+98S) 实为 (+985)），还原后正好命中缺失数字
         tok_key = strict_num_key(tok)
@@ -3114,7 +3117,7 @@ def _collect_source_number_baseline(
         # 相邻由空格或连字符隔开的整数拼接（如 +986 512340987 → 986512340987）
         for m in re.finditer(r"(?<!\d)(\d+)(?:[\s\-–—]+(\d+)){1,3}(?!\d)", norm):
             joined = "".join(DIGITS_ONLY_RE.findall(m.group(0)))
-            if len(joined) >= 5:
+            if len(joined) >= 4:
                 multi_keys.add(strict_num_key(joined))
         # 日期组件（兼容 11/10/2026 ↔ 2026年10月11日、05/03/2026 ↔ 5月3日、二〇二四年三月十四日 ↔ March 14, 2024）
         for dm in _DATE_PARTS_RE.finditer(norm):
@@ -4353,6 +4356,16 @@ def _find_missing_under_table_rows(
     )]
 
 
+def _top_left_row_count(items: Sequence[OcrItem], size: tuple[int, int], cap: float) -> int:
+    """页头左上有几行字：两个字母或一个汉字起算，电话、编号行也算。"""
+    w, h = size
+    return len(_group_horizontal_rows([
+        it for it in items
+        if (it.box[1] + it.box[3]) * 0.5 / h < cap and (it.box[0] + it.box[2]) * 0.5 / w < 0.48 and it.box[0] / w < 0.40
+        and re.search(r"[^\W\d_]{2}|[\u3400-\u9fff]", it.text)
+    ], h))
+
+
 def _find_missing_side_and_block_defects(
     src_horiz: Sequence[OcrItem],
     dst_horiz: Sequence[OcrItem],
@@ -4446,8 +4459,9 @@ def _find_missing_side_and_block_defects(
             dst_tl = [it for it in dst_top_text if (it.box[0] + it.box[2]) * 0.5 / dst_w < 0.48 and it.box[0] / dst_w < 0.40]
             dst_same_cap = [it for it in dst_top_text if (it.box[1] + it.box[3]) * 0.5 / dst_h < top_cap]
             # 抬头行数变少（如公司名整行丢失、副标题顶到公司名位置）：原文左上 >=2 行文字，译图左上仍有字但行数更少
-            s_tl_rows, d_tl_rows = len(_group_horizontal_rows(src_tl, src_h)), len(_group_horizontal_rows(dst_tl, dst_h))
-            lost_line = s_tl_rows >= 2 and 0 < d_tl_rows < s_tl_rows
+            # 译文比原文短（Tronçon → 管段），两边都按「有字的行」数，不然会凭空「少一行」
+            s_tl_rows, d_tl_rows = _top_left_row_count(src_norm, source_size, top_cap), _top_left_row_count(dst_norm, redrawn_size, top_cap + 0.02)
+            lost_line = len(_group_horizontal_rows(src_tl, src_h)) >= 2 and 0 < d_tl_rows < s_tl_rows
             if (
                 src_tr
                 and (
@@ -5511,9 +5525,11 @@ def replace_mismatched_regions_by_ocr(
     approved_targets = list(getattr(check_ctx, "approved_targets", ()) or ()) if check_ctx is not None else []
     translation_pairs = list(getattr(check_ctx, "translation_pairs", ()) or ()) if check_ctx is not None else []
 
+    printed_decimals: dict[str, str] = {}
+    source_reader, drawn_reader = comma_page_readers(ocr_reader, check_ctx, printed_decimals)
     source_items = extract_ocr_items(
         source_im,
-        ocr_reader,
+        source_reader,
         packs=src_packs,
         own="",
         extra_rows=extra_rows,
@@ -5524,7 +5540,7 @@ def replace_mismatched_regions_by_ocr(
     src_has_watermark = _has_faint_watermark(source_im.convert("L"), source_items)
     redrawn_items = extract_ocr_items(
         redrawn_im,
-        ocr_reader,
+        drawn_reader,
         packs=red_packs,
         own=red_packs[0] if red_packs else "",
         approved_targets=approved_targets,
@@ -5663,7 +5679,7 @@ def replace_mismatched_regions_by_ocr(
     recheck_packs = tuple(sorted(set(red_packs) | set(src_packs))) if ops else red_packs
     recheck_items = extract_ocr_items(
         patched_im,
-        ocr_reader,
+        drawn_reader,
         packs=recheck_packs,
         own=red_packs[0] if red_packs else "",
         approved_targets=approved_targets,
@@ -5677,7 +5693,7 @@ def replace_mismatched_regions_by_ocr(
         for it in recheck_items
         if not it.is_watermark
     ]
-    remember_output(check_ctx, patched_im, recheck_raw_rows)
+    remember_output(check_ctx, patched_im, rows_as_printed(recheck_raw_rows, printed_decimals))
     recheck_logical = _build_logical_sentence_lines(recheck_items, patched_im.size[0])
     recheck_lines = merge_ocr_rows_to_lines(recheck_raw_rows)
     recheck_verdict = verify_redrawn_page(
@@ -5887,6 +5903,7 @@ def replace_mismatched_regions_by_ocr(
         if not s.is_watermark
         for t in _item_raw_number_tokens(s)
     }
+    source_group_keys = {re.sub(r"\D", "", g) for stxt in source_texts for g in space_groups(normalize_for_numbers(stxt))}
     recheck_num_keys_all = {
         strict_num_key(t)
         for r in recheck_items
@@ -5908,6 +5925,7 @@ def replace_mismatched_regions_by_ocr(
             severity=_classify_spot_severity(
                 sp,
                 source_num_keys=source_num_keys_all,
+                source_group_keys=source_group_keys,
                 recheck_num_keys=recheck_num_keys_all,
                 recheck_items=recheck_items,
             ),

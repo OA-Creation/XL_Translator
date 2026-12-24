@@ -23,6 +23,7 @@ from PIL import Image
 from core.network_wait import READY, NetworkWaitLeft
 from core.formats.pdf.pdf_network_wait import KeptImage, service_url
 from core.formats.pdf.pdf_scan_numbers import remember_output, redraw_instructions
+from core.formats.pdf.pdf_number_forms import drawn_rows_with_points
 from core.formats.pdf.pdf_image_number_guard import (
     PDF_QC_INVENTED_TEXT,
     PDF_QC_NUMBER_MISMATCH,
@@ -1268,6 +1269,7 @@ class PdfImageGenerationMixin:
         else:
             rows, orig_size = ocr_res
             remember_output(check_ctx, image_bytes, rows)
+            rows = drawn_rows_with_points(rows, check_ctx)
             if cache_key is not None:
                 cache_map: dict[tuple[str, int], tuple[list[dict[str, Any]], tuple[int, int]]] = (
                     self.__dict__.setdefault("_redrawn_ocr_cache", {})

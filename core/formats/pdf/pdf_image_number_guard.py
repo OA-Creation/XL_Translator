@@ -20,6 +20,7 @@ from dataclasses import dataclass, field
 from difflib import SequenceMatcher
 from typing import Any
 
+from core.formats.pdf.pdf_number_forms import drop_list_pairs, join_space_groups, same_value_form
 from core.formats.pdf.pdf_vector.common import MONTHS, _ARABIC_DIGITS, normalize_cn_dates, normalize_dates
 from core.residual_classifier import chinese_numeral_values, missing_number_tokens
 
@@ -58,10 +59,12 @@ def cn_amount_values(text: str) -> list[int]:
     return chinese_numeral_values(str(text or "").translate(_CN_CAPITAL_NUM_TABLE))
 
 
-def normalize_for_numbers(text: str) -> str:
-    """将全角/阿拉伯-印度数字与常见日期写法规整为便于比对的形式。"""
+def normalize_for_numbers(text: str, *, same_values: bool = True) -> str:
+    """将全角/阿拉伯-印度数字与常见日期写法规整为便于比对的形式；``same_values`` 时同一数值的不同写法也统一。"""
     normalized = unicodedata.normalize("NFKC", str(text or "")).translate(_ARABIC_DIGITS)
     normalized = _SPACED_DATE_SEP_RE.sub(r"\1", normalized)
+    if same_values:
+        normalized = same_value_form(normalized)
     return normalize_dates(normalized)
 
 
@@ -275,6 +278,7 @@ def compare_numbers(
     target_text: str,
     *,
     page_level: bool = False,
+    same_values: bool = True,
 ) -> tuple[list[str], list[str]]:
     """双向比对原文与译文数字，返回 ``(missing_from_target, invented_in_target)``。
 
@@ -283,8 +287,12 @@ def compare_numbers(
     - ``page_level=True``（全页重绘 OCR 核对）：跳过孤立 1 位整数以防表格线/序号误报，
       对所有 >=2 位数字与小数严格双向把关（3916482057 vs 391648205、36415 vs 36418、9042700385 等必抓）。
     """
-    src = normalize_for_numbers(source_text)
-    dst = normalize_for_numbers(target_text)
+    src = normalize_for_numbers(source_text, same_values=same_values)
+    dst = normalize_for_numbers(target_text, same_values=same_values)
+    src_forms: dict[str, str] = {}
+    dst_forms: dict[str, str] = {}
+    if page_level and same_values:
+        (src, src_forms), (dst, dst_forms) = join_space_groups(src, dst), join_space_groups(dst, src)
     # 全页核对时译图的中文大写金额（叁佰玖拾）与汉字小写数（三百九十）一样抵掉同值原文数字
     missing = missing_number_tokens(src, dst.translate(_CN_CAPITAL_NUM_TABLE) if page_level else dst)
     extra = missing_number_tokens(dst, src)
@@ -306,6 +314,11 @@ def compare_numbers(
             ]
         return missing, extra
 
+    if same_values:
+        src_raw = normalize_for_numbers(source_text, same_values=False)
+        dst_raw = normalize_for_numbers(target_text, same_values=False)
+        missing = drop_list_pairs(missing, src_raw, dst_raw)
+        extra = drop_list_pairs(extra, dst_raw, src_raw)
     missing_sig = _filter_page_significant_numbers(missing, min_digits=2)
     extra_sig = _filter_page_significant_numbers(extra, min_digits=2)
     # 全页重绘 OCR 核对按「去重集合」比对：同一个原文数字在页中出现多次（如发票总价 1,468.390
@@ -323,7 +336,7 @@ def compare_numbers(
             for tok in extra_sig
             if _is_decimal_token(tok) or len(_digits_only(tok)) >= 5
         ]
-    return missing_sig, extra_sig
+    return [src_forms.get(tok, tok) for tok in missing_sig], [dst_forms.get(tok, tok) for tok in extra_sig]
 
 
 # ── 重量单位把关（吨 / طن / ton ↔ 公斤 / kg / 千克）─────────────────────────────
@@ -931,7 +944,8 @@ def check_translation_row(
         return RowGuardIssue(reason="invented_text", detail=note_err)
 
     if not allow_review_accepted_digits:
-        missing, extra = compare_numbers(source, target, page_level=False)
+        # 能不能进清单决定图像模型照不照这句画，会改变译文：这里不认「写法不同、数值相同」
+        missing, extra = compare_numbers(source, target, page_level=False, same_values=False)
         if missing or extra:
             parts: list[str] = []
             if missing:
@@ -950,7 +964,7 @@ def has_ocr_vision_digit_conflict(ocr_text: str, vision_text: str, *, ocr_score:
     只含部分数字），看图模型清晰读出（unsure=False）属于正常补全而非冲突；只有当本地高置信度
     OCR 已经明确读出的 >=4 位数字或小数在看图模型结果里消失或被改动时，才判定为冲突。
     """
-    missing, extra = compare_numbers(ocr_text, vision_text, page_level=True)
+    missing, extra = compare_numbers(ocr_text, vision_text, page_level=True, same_values=False)
     if not (missing or extra):
         return False
     if unsure:
@@ -1058,6 +1072,8 @@ class PageTextCheckContext:
     pre_read_issues: list[str] = field(default_factory=list)
     unlisted_prose_count: int = 0
     has_ocr_source: bool = False
+    # 原文页的小数用逗号写（31,64）：source_texts 与 source_boxes 里已换成小数点
+    decimal_comma: bool = False
     translation_pairs: list[tuple[str, str]] = field(default_factory=list)
     source_boxes: list[dict[str, Any]] = field(default_factory=list)
     source_box_page_size: tuple[float, float] = (0.0, 0.0)
@@ -1335,7 +1351,8 @@ def _group_horiz_lines(items: Sequence[Any], img_h: int, max_h_ratio: float = 0.
 
 def extract_unit_number_tokens(text: str) -> list[tuple[str, str, str]]:
     """提取文本中所有带物理单位的数值 ``(num_key, unit_family, display)``。"""
-    norm = _OCR_ZERO_DEC_SPACE_RE.sub("0.", unicodedata.normalize("NFKC", str(text or "")).translate(_ARABIC_DIGITS))
+    norm = same_value_form(unicodedata.normalize("NFKC", str(text or "")).translate(_ARABIC_DIGITS))
+    norm = _OCR_ZERO_DEC_SPACE_RE.sub("0.", norm)
     found: list[tuple[int, str, str, str]] = []
     used: list[tuple[int, int]] = []
     for pat in (_UNIT_NUM_CI_RE, _UNIT_NUM_CS_RE):
