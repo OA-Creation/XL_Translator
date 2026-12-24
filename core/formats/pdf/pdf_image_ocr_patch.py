@@ -37,6 +37,7 @@ from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageFont
 from core.formats.pdf.pdf_scan_numbers import remember_output
 from core.formats.pdf.pdf_image_metric_check import check_metric_lines
 from core.formats.pdf.pdf_number_forms import comma_page_readers, rows_as_printed, space_groups
+from core.formats.pdf.pdf_repair_wording import carries_wording
 from core.formats.pdf.pdf_image_number_guard import (
     COMMA_PAIR_RE,
     DIGITS_ONLY_RE,
@@ -91,6 +92,7 @@ PRE_READ_REVIEW_DST_TEXT = "请对照原文核对"
 RESIDUAL_SOURCE_SPOT_KIND = "residual_source_text"
 RESIDUAL_SOURCE_REVIEW_SRC_TEXT = "残留原文未翻译"
 RESIDUAL_SOURCE_REASON = "译图正文区域残留未译源语言文字，建议单页重译"
+
 
 # ── 整页未翻译硬拦截常量（依据反馈 #43 复测与多语脚本密度） ──────────────────
 # 原页有效可译文字量下限（CJK 计 2，其余字母计 1；约 ≥12 汉字或 ≥24 字母），纯数字/纯图/短代码页免误报。
@@ -5101,7 +5103,7 @@ def candidate_rank_score(
             elif sp.kind in _LAYOUT_SEVERE_KINDS or sp.kind in {"invented_sentence", RESIDUAL_SOURCE_SPOT_KIND}:
                 severe_cnt += 1
                 crit_weight += 3
-            elif sp.kind == "missing_number":
+            elif sp.kind in {"missing_number", "number"}:
                 severe_cnt += 1 if sp.reason == _PATCH_FAILED_REASON else 0
                 crit_weight += 3 if (len(_digits_only(sp.source_value)) >= 5 or "." in strict_num_key(sp.source_value)) else 1
             else:
@@ -5664,6 +5666,10 @@ def replace_mismatched_regions_by_ocr(
         extra_source_boxes=scaled_extra_body_boxes,
     )
 
+    refused = [op for op in ops if op.kind in {"number", "unit"}
+               and carries_wording(source_items, op.src_box, redrawn_items, op.dst_box)]
+    ops = [op for op in ops if op not in refused]
+
     # 3. 裁剪、缩放并柔化边缘贴回（先贴水印再贴数字/单位/缺失值，避免水印贴片盖掉刚修好的数字）
     ordered_ops = sorted(ops, key=lambda item: 0 if item.kind == "watermark" else 1)
     patched_im = redrawn_im.copy()
@@ -5746,11 +5752,11 @@ def replace_mismatched_regions_by_ocr(
     for tok in remaining_missing:
         if any(strict_num_key(sp.source_value) == strict_num_key(tok) for sp in final_spots):
             continue
-        op_match = next((op for op in ops if strict_num_key(op.source_value) == strict_num_key(tok)), None)
+        op_match = next((op for op in [*ops, *refused] if strict_num_key(op.source_value) == strict_num_key(tok)), None)
         if op_match is not None:
             box = op_match.dst_box
             src_box: tuple[float, float, float, float] | None = op_match.src_box
-            reason = "局部替换后二次 OCR 复检仍未检出正确数字"
+            reason = "局部替换后二次 OCR 复检仍未检出正确数字" if op_match in ops else "数字和整句原文连在一起，没有自动改，请核对"
             printed = op_match.printed_value
         else:
             src_item = next((it for it in source_items if not it.is_watermark and _item_has_token(it, tok)), None)
@@ -5774,7 +5780,7 @@ def replace_mismatched_regions_by_ocr(
                 printed_value=printed,
                 reason=reason,
                 box_px=box,
-                kind="missing_number",
+                kind="number" if op_match in refused else "missing_number",
                 src_box_px=src_box,
                 src_uncertain=src_box is None,
             )
@@ -5785,7 +5791,7 @@ def replace_mismatched_regions_by_ocr(
         if any(strict_num_key(sp.printed_value) == strict_num_key(tok) for sp in final_spots):
             continue
         rec_item = next((it for it in recheck_items if not it.is_watermark and _item_has_token(it, tok)), None)
-        op_match = next((op for op in ops if strict_num_key(op.printed_value) == strict_num_key(tok)), None)
+        op_match = next((op for op in [*ops, *refused] if strict_num_key(op.printed_value) == strict_num_key(tok)), None)
         box = (
             _compute_value_box(rec_item.text, rec_item.box, rec_item.parts, None, tok)
             if rec_item is not None
