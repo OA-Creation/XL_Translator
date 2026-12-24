@@ -13,7 +13,12 @@ published old installer is installed unchanged, made-up data is put in, and the 
 | `driver_macos.py` | one version inside a disposable macOS machine |
 | `mac_host.sh` | makes, runs and deletes those machines on the Mac |
 
-## macOS part: exact steps
+## macOS part on a GitHub machine
+
+This is how it was run on 2026-12-24 (all passed): the `macos` jobs in `update-e2e-throwaway.yml`. If a job stops with
+`RATE LIMITED before the test`, run the failed jobs again. The steps below are the reserve way and have never been run.
+
+## macOS part on the Mac, reserve way: exact steps
 
 Do not start before the coordinator says that the Mac is free. Everything runs in Tart machines called
 `e2e-translator-*`. The Mac itself gets no certificate, no app and no window. `driver_macos.py` refuses to run on real
