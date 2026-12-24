@@ -21,7 +21,6 @@ import {
   refreshMaintenance,
   refreshSettings,
   renderBody,
-  reRenderAfter,
   tmPairCatalog,
   tmPairLabel,
 } from "./settings";
@@ -70,6 +69,8 @@ function selectedNow(): CleanupId[] {
 export interface CleanupHost {
   /** 当前这次挂载和子页；读取途中变了，就不再弹确认框。 */
   viewKey: () => string;
+  /** 重画「数据与维护」。用户已经切到别的子页时不动它，那里可能有没保存的字；设置被重置过（everyPage）才等他填完再画。 */
+  redraw: (everyPage: boolean) => Promise<void>;
   /** 清完以后让顶部的数据横幅和后端对齐。 */
   refreshHealth: () => void;
 }
@@ -225,15 +226,18 @@ function confirmCleanup(host: CleanupHost, ids: CleanupId[]): void {
 
 async function clean(host: CleanupHost, ids: CleanupId[], langPair: string): Promise<void> {
   try {
-    await reRenderAfter(async () => undefined); // 按钮换成「清理中…」，勾选先锁住
+    await host.redraw(false); // 按钮换成「清理中…」，勾选先锁住
     report(await runCleanup(ids, langPair), langPair);
   } finally {
     running = false;
-    await reRenderAfter(async () => {
+    host.refreshHealth();
+    try {
       if (ids.includes("settings")) await refreshSettings();
       await Promise.all([refreshMaintenance(), refreshActiveTaskCount()]);
-    }, { rerenderOnError: true });
-    host.refreshHealth();
+    } catch (error) {
+      showToast({ message: errorMessage(error), error: true });
+    }
+    await host.redraw(ids.includes("settings"));
   }
 }
 

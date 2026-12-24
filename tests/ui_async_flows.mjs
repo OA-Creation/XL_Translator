@@ -1956,6 +1956,22 @@ async function cleanup_ticks_clear_only_what_was_confirmed() {
   await settle();
   assert.deepEqual(ticked(), ["任务记录", "运行日志", "诊断记录"]);
 
+  // 清的途中切到别的子页：清完不能重画那一页，里面可能有没保存的字。
+  release = null;
+  await press(named(host, "清理所选"));
+  await press(named(modals().at(-1), "清理"));
+  view.openSettingsPage("about");
+  await settle();
+  const typing = new FakeNode("textarea");
+  findAll(host, (node) => node.className === "set-body")[0].append(typing);
+  release();
+  await settle();
+  assert.equal(cleared.splice(4).length, 3);
+  assert.ok(findAll(host, (node) => node === typing).length, "正在填的那一页没有被重画");
+  view.openSettingsPage("data");
+  await settle();
+  assert.equal(named(host, "清理所选").disabled, false, "清完回来又能用");
+
   // 点下去才发现有任务在跑：不弹确认框，页面上只剩「设置」能勾。
   const before = modals().length;
   active = [{ task_id: "t1" }];

@@ -1101,6 +1101,16 @@ function whenNotEditing(): Promise<void> {
   });
 }
 
+async function redrawForCleanup(everyPage: boolean): Promise<void> {
+  const token = mountToken;
+  if (currentPage !== "data") {
+    if (!everyPage) return;
+    await whenNotEditing();
+    if (token !== mountToken) return;
+  }
+  await reRenderAfter(async () => undefined);
+}
+
 const REVALIDATE_ATTEMPTS = 3;
 
 async function revalidateInBackground(token: number, what: { page: SettingsPage | null; shared: boolean }): Promise<void> {
@@ -3112,6 +3122,7 @@ function renderDataPage(host: HTMLElement): void {
   } else {
     location.body.append(...cleanupRows({
       viewKey: () => `${mountToken}:${currentPage}`,
+      redraw: redrawForCleanup,
       refreshHealth: () => void refreshDataHealth(mountToken),
     }));
   }
