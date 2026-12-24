@@ -17,7 +17,6 @@ import dataclasses
 import io
 import os
 from typing import TYPE_CHECKING, Any
-from urllib.parse import urlsplit
 
 from PIL import Image
 
@@ -293,7 +292,7 @@ class PdfImageGenerationMixin:
                         **optional,
                     )
                     if kept is not None:
-                        del self._unreviewed_images[page_key]
+                        self._unreviewed_images.pop(page_key, None)
                         kept = None
                     if instructions:
                         total_call_cap = 0
@@ -509,7 +508,7 @@ class PdfImageGenerationMixin:
                     review_request_error: Exception | None = None
                     try:
                         review_result = self._request_page_review(
-                            page_record, candidate_path, target_language, review_scheduler, review_model_config)
+                            page_record, candidate_path, target_language, review_scheduler, review_model_config, page_key)
                     except _pit.ApiSchedulerAcquireCancelled:
                         self._finish_page_review()
                         break
@@ -574,6 +573,7 @@ class PdfImageGenerationMixin:
                         if review_best is not None and not instructions:
                             # 这一版没审成，不知道有没有更大的问题：交前面审过的那一版。
                             break
+                        self._keep_for_another_review(page_key, image_bytes, counts)
                         page_record.review_status = "failed"
                         page_record.review_issues = [
                             issue.__dict__ for issue in review_result.blocking_issues
@@ -940,12 +940,19 @@ class PdfImageGenerationMixin:
 
     def _request_page_review(
         self: PdfImageTranslationRunner, page_record: PdfPageRecord, candidate_path: Path,
-        target_language: str, review_scheduler: Any, review_model_config: Any,
+        target_language: str, review_scheduler: Any, review_model_config: Any, page_key: tuple[str, int],
     ) -> Any:
-        """Ask the review model about one page image; waits while the service limits requests or the network is down."""
+        """Ask the review model about one page image; waits while the service limits requests or the network is down.
+
+        A review that broke off after it was sent may be paid already: it is sent again once per page and task.
+        When a stop or a pause comes before that, the page is delivered as if the review had just failed."""
         url = service_url(review_model_config)
+        broke_off: Exception | None = None
         while True:
             if self._wait_for_service(page_record, url) != READY:
+                if broke_off is not None and not self._retry_withdrawn(page_record):
+                    self._note_review_not_resent(page_key)
+                    raise broke_off
                 raise NetworkWaitLeft("网络断开，任务已暂停或停止，这一页还没审核。")
             generation: int | None = None
             try:
@@ -955,7 +962,7 @@ class PdfImageGenerationMixin:
                     should_stop=self._stop_event.is_set,
                 ) as review_lease:
                     generation = review_lease.generation
-                    if self._network_down() and url and urlsplit(url).netloc == self._network_host:
+                    if self._network_down() and self._waits_with_network(url):
                         continue  # 排队时断了网：让出名额，回去等
                     self._record_review_api_call()
                     result = self._review_client.review_page(
@@ -968,6 +975,8 @@ class PdfImageGenerationMixin:
                 self._service_answered(url)
                 return result
             except _pit.ApiSchedulerAcquireCancelled:
+                if broke_off is not None:
+                    raise broke_off from None
                 raise
             except Exception as exc:
                 if (
@@ -977,6 +986,10 @@ class PdfImageGenerationMixin:
                 ):
                     raise
                 if self._note_service_fault(exc, url):
+                    continue
+                if self._may_resend_review(exc, url, page_key):
+                    self._log("WARN", f"{self._page_log_prefix(page_record)}审核时网络断开，恢复后重发一次审核。")
+                    broke_off = exc
                     continue
                 decision = _pit.handle_api_concurrency_limit(
                     exc,

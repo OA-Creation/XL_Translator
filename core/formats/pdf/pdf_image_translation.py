@@ -1906,6 +1906,9 @@ class PdfImageTranslationRunner(
         self._page_text_requests: dict[tuple[str, int], PageRequests] = {}
         # 画好了、等着审核时断网暂停的页：图已付费，留着，继续翻译时接着审。
         self._unreviewed_images: dict[tuple[str, int], KeptImage] = {}
+        # 审核发出后断网、已经自动重发过一次的页：整个任务里每页只重发一次（可能多收一次审核的钱）。
+        self._reviews_resent: set[tuple[str, int]] = set()
+        self._reviews_put_off: set[tuple[str, int]] = set()  # 还没重发就暂停了：继续翻译时再发
         self._stop_reason = ""
         self._task_logger = TaskLogger(enabled=task_logger_enabled)
         # 这三个计数器由每个页面工作线程自增，`+=` 不是原子操作（读—加—写三步），
@@ -2629,6 +2632,8 @@ class PdfImageTranslationRunner(
                 self._network = None  # a page regenerated after the task ended does not wait
                 self._page_text_requests.clear()
                 self._unreviewed_images.clear()
+                self._reviews_resent.clear()
+                self._reviews_put_off.clear()
 
     def _run_pdf_task(self) -> None:
         started = datetime.now()
@@ -3953,7 +3958,7 @@ class PdfImageTranslationRunner(
                             continue
                         self._record_page_completed(page_record)
                         self._retry_answered(prepared, page_record)
-                        self._page_finished(str(prepared.record.source_path), page_record)
+                        self._page_delivered(prepared, page_record)
                         self._emit_file_page_progress(
                             prepared,
                             outstanding=self._file_outstanding_future_count(prepared, futures),
