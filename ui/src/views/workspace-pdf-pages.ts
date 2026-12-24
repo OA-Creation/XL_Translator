@@ -26,7 +26,7 @@ import { icon } from "../icons";
 import { getClient, refreshTerminalTask, rerender, stateOf, surfaceLabel, type LocalTask, type Surface } from "./workspace";
 import { el, redactedText } from "./workspace-util";
 import { hasNumbers, loadNumbers, numberBadge, numberNotices, numberPanel, numbersChecked } from "./workspace-pdf-numbers";
-import { pageActionButtons, pageActionSending, pageActionsNote, pageQueued, requestPdfPageAction } from "./workspace-pdf-page-actions";
+import { pageActionButtons, pageActionItems, pageActionsNote, pageQueued, requestPdfPageAction } from "./workspace-pdf-page-actions";
 import { FIT_CLIP } from "../text-fit";
 import { openReviewEditor, type ReviewEditHandle } from "./tasks-review-edit";
 import { positionLines } from "./tasks-review-position";
@@ -1237,6 +1237,7 @@ function buildReviewRow(
   noteCell.style.color = "var(--ink-2)";
   noteCell.textContent = rerunning ? t("正在重新生成该页，完成后将更新输出文件")
     : snapshot.state === "running" && pageQueued(page) === "regenerate" ? t("已排队，有空位就重新生成。")
+    : snapshot.state === "running" && pageQueued(page) === "skip" ? t("第 {0} 页将跳过。", page.page_number)
     : pageNote(page, taskStopped, snapshot.review_enabled);
   if (!rerunning && numbersChecked(page)) noteCell.append(" " + t("你已核对本页数字。"));
   row.append(noteCell);
@@ -1244,9 +1245,7 @@ function buildReviewRow(
   const actionsCell = el("td");
   // 三个链接挤在一格里，窄一点的窗口就会折成两行；不许折行，标签也压短（见下面「跳过」）。
   actionsCell.style.whiteSpace = "nowrap";
-  const actionable = snapshot.actionable && !page.retry_active && !pageActionSending(taskId, file, page);
   const notFinished = page.status === "pending";
-  const needsSkip = page.status === "failed" || page.placeholder;
 
   // 按幅面跳过的页既没有原页图也没有译文页图（压根没渲染过），重新生成也只会按同一条尺寸
   // 规则再跳一次。两个入口都关掉并说明原因，比让人点进一个空白对比框强。
@@ -1380,18 +1379,17 @@ function buildReviewRow(
     return row;
   }
 
-  const regenDisabled = !actionable || notFinished || oversizeSkipped;
-  const regenReason = oversizeSkipped
-    ? oversizeReason
-    : actionable && notFinished
-      ? t("该页尚未处理完成，暂时无法重新生成。")
-      : undefined;
-  actionsCell.append(buildActionLink(t("重新生成"), regenDisabled, regenReason, () => requestPdfPageAction(surface, taskId, snapshot, file, page, "regenerate")));
-
-  if (needsSkip) {
-    actionsCell.append(document.createTextNode(" · "));
-    actionsCell.append(buildActionLink(t("跳过"), !actionable, t("跳过这一页，输出文件里保留占位图"), () => requestPdfPageAction(surface, taskId, snapshot, file, page, "skip")));
+  const items = oversizeSkipped ? [] : pageActionItems(taskId, snapshot, file, page);
+  if (!items.length) {
+    const reason = oversizeSkipped ? oversizeReason : t("该页尚未处理完成，暂时无法重新生成。");
+    actionsCell.append(buildActionLink(t("重新生成"), true, reason, () => undefined));
   }
+  items.forEach(({ action, label, disabled }, index) => {
+    if (index) actionsCell.append(document.createTextNode(" · "));
+    const short = action === "regenerate" ? t("重新生成") : action === "skip" ? t("跳过") : label;
+    const title = action === "skip" ? t("跳过这一页，输出文件里保留占位图") : undefined;
+    actionsCell.append(buildActionLink(short, disabled, title, () => requestPdfPageAction(surface, taskId, snapshot, file, page, action)));
+  });
   row.append(actionsCell);
   return row;
 }

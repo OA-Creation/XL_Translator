@@ -477,7 +477,7 @@ async function running_page_retry_is_sent_once() {
   const failed = { status: "placeholder_pending", placeholder: true };
   const file = { relative_path: "a.pdf", name: "a.pdf", source_type: "pdf", pages: [] };
   const snapshot = { task_id: "retry", state: "running", terminal: false, actionable: true, files: [file] };
-  const { pageActionButtons, pageActionsNote } = await import(pathToFileURL(resolvePath(UI, "views/workspace-pdf-page-actions.ts")).href);
+  const { pageActionButtons, pageActionItems, pageActionsNote } = await import(pathToFileURL(resolvePath(UI, "views/workspace-pdf-page-actions.ts")).href);
   const buttons = (value, shot = snapshot) => pageActionButtons("pdf", "retry", shot, file, value);
   const labels = (value, shot) => buttons(value, shot).map(textOf);
 
@@ -506,6 +506,25 @@ async function running_page_retry_is_sent_once() {
   buttons(page(2))[0].click();
   await sleep(0);
   assert.equal(posts.length, 1, "确认前不发请求");
+
+  // 逐页审核表走同一套规则：没跑完的页不能点，已经排队的只能取消，不说「继续翻译后执行」。
+  const { buildPdfReviewCard } = await import(pathToFileURL(resolvePath(UI, "views/workspace-pdf-pages.ts")).href);
+  const { stateOf } = await import(pathToFileURL(resolvePath(UI, "views/workspace.ts")).href);
+  const table = (...pages) => {
+    stateOf("pdf").task = {
+      task: { task_id: "retry", surface: "pdf", state: "running", terminal: false },
+      logs: [], stageNames: new Map(), fileProgress: new Map(),
+      pdfPagesSnapshot: { ...snapshot, review_enabled: true, rerun: { active: false }, files: [{ ...file, page_count: pages.length, pages }] },
+    };
+    return textOf(buildPdfReviewCard("pdf", stateOf("pdf").task));
+  };
+  const queuedText = table(page(1, { ...failed, pending_action: "regenerate" }));
+  assert.ok(queuedText.includes("取消重试") && queuedText.includes("已排队"));
+  const skipText = table(page(1, { ...failed, pending_action: "skip" }));
+  assert.ok(skipText.includes("取消跳过") && skipText.includes("第 1 页将跳过。") && !skipText.includes("继续翻译后执行"));
+  const items = (value) => pageActionItems("retry", snapshot, file, value);
+  assert.deepEqual(items(page(1, { status: "rendered" })), []);
+  assert.ok(table(page(1, { status: "rendered" })).includes("重新生成"), "按钮还在，只是按不动");
 }
 
 // ---------------------------------------------------------------------------

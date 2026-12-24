@@ -39,27 +39,32 @@ export function pageActionsNote(snapshot: PdfPagesSnapshot): string {
     : t("正在生成输出文件，暂时无法操作单页；任务结束后可以重新生成。");
 }
 
-/** 没结束的任务里，这一页现在能按的按钮；没有合适的操作时为空。 */
-export function pageActionButtons(surface: Surface, taskId: string, snapshot: PdfPagesSnapshot, file: PdfPageFile, page: PdfPage): HTMLElement[] {
+export interface PageActionItem { action: PageAction; label: string; disabled: boolean }
+
+/** 没结束的任务里，这一页现在有哪些操作；没有合适的操作时为空。已经排队的操作只能取消，不会再发一次。 */
+export function pageActionItems(taskId: string, snapshot: PdfPagesSnapshot, file: PdfPageFile, page: PdfPage): PageActionItem[] {
   if (snapshot.terminal || page.skipped_oversize) return [];
   const failed = page.status === "failed" || page.placeholder;
   const queued = pageQueued(page);
   const finished = failed || page.status === "success" || page.status === "emergency_normalized";
   if (!finished && !queued && !page.retry_active) return [];
   const disabled = !snapshot.actionable || page.retry_active || pageActionSending(taskId, file, page);
-  const button = (label: string, action: PageAction): HTMLElement => createButton({
+  const items: PageActionItem[] = [queued === "regenerate"
+    ? { action: "cancel", label: t("取消重试"), disabled }
+    : { action: "regenerate", label: failed || page.retry_active ? t("立即重试") : t("重新生成"), disabled }];
+  // 图片任务不生成占位页，后端不接跳过。
+  if (queued === "skip") items.push({ action: "cancel", label: t("取消跳过"), disabled });
+  else if ((failed || page.retry_active) && file.source_type !== "image") items.push({ action: "skip", label: t("跳过该页"), disabled });
+  return items;
+}
+
+export function pageActionButtons(surface: Surface, taskId: string, snapshot: PdfPagesSnapshot, file: PdfPageFile, page: PdfPage): HTMLElement[] {
+  return pageActionItems(taskId, snapshot, file, page).map(({ action, label, disabled }) => createButton({
     label,
     size: "mini",
     disabled,
     onClick: () => requestPdfPageAction(surface, taskId, snapshot, file, page, action),
-  });
-  const buttons = [queued === "regenerate"
-    ? button(t("取消重试"), "cancel")
-    : button(failed || page.retry_active ? t("立即重试") : t("重新生成"), "regenerate")];
-  // 图片任务不生成占位页，后端不接跳过。
-  if (queued === "skip") buttons.push(button(t("取消跳过"), "cancel"));
-  else if ((failed || page.retry_active) && file.source_type !== "image") buttons.push(button(t("跳过该页"), "skip"));
-  return buttons;
+  }));
 }
 
 /** 按下按钮。已经译好的页在运行中点重新生成会马上计费、换掉现有译文，先确认一次；失败的页直接排队。 */
@@ -95,7 +100,7 @@ export async function runPdfPageAction(surface: Surface, taskId: string, file: P
     } else {
       const send = action === "regenerate" ? c.regeneratePdfPage : c.skipPdfPage;
       const { accepted } = await send.call(c, taskId, file.relative_path, page.page_number);
-      showToast({ message: acceptedToast(action, page, accepted.applies_on === "resume") });
+      showToast({ message: accepted.applies_on === "running" ? t("正在重新生成该页") : acceptedToast(action, page, accepted.applies_on === "resume") });
     }
   } catch (error) {
     showToast({ message: tx(redactedText((error as Error)?.message, t("操作失败。"))), error: true });
