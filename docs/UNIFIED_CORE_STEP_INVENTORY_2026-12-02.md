@@ -150,7 +150,7 @@
 | R5.6 | 模型报原文已是目标语言：不重试、不标复核 | ◐ | ◐ | — | ◐ | Word already_in_target_language；Excel _already_in_target_language；CAD language_translator | `test_auto_source_unknown`、`test_excel_resume` 等 8 个 | 首次 2026-10-11 |
 | R5.7 | 目标是拼音文字、译文却冒出汉字：退回重试 | ◐ | — | — | — | word_task_runner._translation_in_unexpected_cjk | `test_audit_word_stop_write`、`test_phase5_word_contracts` 等 14 个 | 首次 2026-10-11 |
 | R5.8 | 模型原样还回要翻的原文：算没拿到译文、需复核 | ◐ | ◐ | ◐ | ◐ | Word 恢复池；Excel 未译标记；adapter_runner._echoes_source；CAD _same_as_source | `test_adapter_runner`、`test_pptx_legacy` 等 9 个 | 首次 2026-10-14 #127 |
-| R5.9 | 数字要对上（2.5 与 2,5 算同一个数）、不能有乱码 | ● | ● | ● | ● | translation_review.number_problem；CAD 额外 cad_rule_problem + _valid_translation | `test_cad_translation`、`test_cad_frame_fit` 等 18 个 | 反馈 #23；首次 2026-10-31 #258 |
+| R5.9 | 数字要对上（2.5 与 2,5 算同一个数）、不能有乱码 | ● | ● | ● | ● | translation_review.number_problem；CAD 额外 cad_rule_problem + _valid_translation；CAD 只有数字对不上的照写、标需复核并列出两边的数（2026-12-24） | `test_cad_translation`、`test_cad_frame_fit` 等 18 个 | 反馈 #23；首次 2026-10-31 #258 |
 | R5.10 | 受保护片段没原样回来：保留原文、需复核 | — | — | ◐ | — | adapter_runner._process_file REASON_PROTECTED | `test_adapter_runner` | 首次 2026-10-14 #115 |
 | R5.11 | 「始终采用」的词条没采用：重译 2 次，仍不采用标需复核 | ● | ● | ● | ● | term_engine / term_session.not_applied_texts；Word _mark_terms_not_applied | `term_session` 自身有测；Word 落账这段 **本次补** `test_step_inventory_gaps` | 首次 2026-10-13 #67 |
 | R5.12 | 关键信息核对（证件号、日期、人名）：对不上只标需复核 | ● | ● | ● | ● | core/key_info_check.py check_key_info | `test_adapter_runner`、`test_pptx_legacy` 等 44 个 | CAD 原来没有；已拉齐 2026-12-02（PR #423，内部开关 align_cad_key_info）；首次 2026-10-18 #172 |

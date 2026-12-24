@@ -126,6 +126,7 @@ class DrawingCoreFlow:
                 shell._drawing_send(job)  # S9
                 self._hold_reviewed(job, writer=writer)
             self._run(sheet, Position.RECEIVE, job)
+            self._hold(job, job.number_review, writer=writer)
         shell._drawing_translated(job)  # S9 收尾
         shell._drawing_quality_scope(job)
         self._run(sheet, Position.FIX, job)
@@ -205,11 +206,20 @@ class DrawingCoreFlow:
         stop_requested = getattr(job.shell, "stop_requested", None)
         if stop_requested is not None and stop_requested():
             held.update(text for text, value in dict(results).items() if length_anomaly(text, value))
+        self._hold(job, held, writer=writer)
+
+    @staticmethod
+    def _hold(job: DrawingJob, held: set[str], *, writer: resume_ledger.LedgerWriter | None) -> None:
+        if writer is None or not held:
+            return
         # 定稿按图纸里的原文记；回答按真正发出去的写法记：控制码冻结过，「我的规则」的保护片段也遮过。都记。
         rules = ACTIVE_RULES.get()
-        originals = {text for text, frozen in job.frozen_plain.items() if frozen.masked in held}
-        sent = {_rule_masked(rules, text)[0] for text in held} if rules else set()
-        writer.hold(job.resume_fp, sorted(held | originals | sent))
+        both = set(held)
+        for masked, originals in job.masked_to_originals.items():
+            if masked in held or not held.isdisjoint(originals):
+                both.update((masked, *originals))
+        sent = {_rule_masked(rules, text)[0] for text in both} if rules else set()
+        writer.hold(job.resume_fp, sorted(both | sent))
 
     @contextmanager
     def _wrap_translators(
@@ -298,6 +308,7 @@ class DrawingCoreFlow:
                 review_accepted=dict(getattr(answered, "review_accepted", {}) or {}),
                 rejected=dict(getattr(answered, "rejected", {}) or {}),
                 drafts=dict(getattr(answered, "drafts", {}) or {}),
+                number_rejects=dict(getattr(answered, "number_rejects", {}) or {}),
             )
 
         return wrapped

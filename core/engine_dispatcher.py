@@ -216,6 +216,8 @@ class TranslationBatchRunStats:
     # 规则没过、复查也没采用、最后恢复成原文的全部原文 → 原因（规则的问题或模型的理由）。
     # quality_reset_items 是限量采样，判断「这条是不是被退回的」要用这一份全集。
     quality_reset_reasons: dict[str, str] = field(default_factory=dict)
+    #: 恢复成原文的里面，只有数字对不上、别的检查都通过的：{原文: 没用上的译文}。图纸照样写进去、标需复核。
+    number_only_resets: dict[str, str] = field(default_factory=dict)
     # 规则没过、模型复查判「意思一致」而采用的译文：原文 → 模型的理由（core/translation_review）。
     # 不涂复核底色，报告里列一行，不存进记忆库。
     review_accepted: dict[str, str] = field(default_factory=dict)
@@ -2297,6 +2299,21 @@ def _retranslate_one(
     return str(value) if value else None
 
 
+def _only_numbers_differ(
+    source: str, translation: str, target_lang: str, *, source_lang: str, user_rules: RuleSession | None,
+) -> bool:
+    """公共规则里只有数字没过，也没违反「我的规则」（格式自己的检查由格式再看）。"""
+    result = validate_translation(
+        source, translation, target_lang=target_lang, source_lang=source_lang, profile=VALIDATION_PROFILE_STRICT,
+    )
+    if hard_failure(translation, source) or any(issue.code != "missing_number" for issue in result.issues):
+        return False
+    return not user_rules or (
+        not user_rules.check(source, translation)
+        and all(fragment in translation for fragment in user_rules.protected_fragments(source))
+    )
+
+
 def _apply_quality_filter(
     results: dict[str, str],
     target_lang: str,
@@ -2323,8 +2340,10 @@ def _apply_quality_filter(
     failures: list[RuleFailure] = []
     reset_count = 0
 
-    def reset(src: str, reason: str) -> None:
+    def reset(src: str, reason: str, value: str) -> None:
         nonlocal reset_count
+        if _only_numbers_differ(src, value, target_lang, source_lang=source_lang, user_rules=rules):
+            stats.number_only_resets[src] = value
         results[src] = src
         reset_count += 1
         stats.record_quality_reset(src, reason)
@@ -2359,7 +2378,7 @@ def _apply_quality_filter(
         if not problem:
             continue
         if not can_review or hard_failure(results[src], src):
-            reset(src, problem)
+            reset(src, problem, results[src])
             continue
         failures.append(RuleFailure(src, results[src], problem))
 
@@ -2408,7 +2427,7 @@ def _apply_quality_filter(
                     stats.record_review_draft(failure.source, outcome.reason or failure.problem)
                 continue
             if outcome is None:
-                reset(failure.source, failure.problem)
+                reset(failure.source, failure.problem, failure.translation)
             elif outcome.status == OUTCOME_ACCEPTED:
                 results[failure.source] = outcome.translation
                 stats.record_review_accepted(failure.source, outcome.reason)
@@ -2422,7 +2441,7 @@ def _apply_quality_filter(
                 stats.record_review_draft(failure.source, outcome.reason or failure.problem)
                 note_rejected([failure.source], REASON_RULE_FAILED)
             else:
-                reset(failure.source, outcome.reason or failure.problem)
+                reset(failure.source, outcome.reason or failure.problem, outcome.translation)
         accepted, fixed, rejected = summarize_outcomes(outcomes)
         drafts = sum(1 for o in outcomes.values() if o.status not in {OUTCOME_ACCEPTED, OUTCOME_FIXED} and o.draft)
         logger.info(

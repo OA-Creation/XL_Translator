@@ -511,7 +511,7 @@ REGISTRY: tuple[Rule, ...] = (
     ),
     # ── ⑤ 收下、核对 ──
     Rule(
-        "R5.9", "drawing_receive", "逐条收下：数字对不上、有乱码的不用；复查没确认的、接口放弃的记原因；复查看过的只查硬伤",
+        "R5.9", "drawing_receive", "逐条收下：有乱码的不用，数字对不上的照写、标需复核；复查没确认的、接口放弃的记原因；复查看过的只查硬伤",
         Position.RECEIVE, D.receive,
         origin="反馈 #23；复查 2026-10-31 #258；「未获得译文」2026-12-03 #440",
         tests=("test_cad_translation", "test_drawing_core_cad"), scope=DedupScope.DRAWING,

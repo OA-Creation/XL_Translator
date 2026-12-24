@@ -234,13 +234,16 @@ def test_mtext_translates_plain_runs_without_sending_format_controls(tmp_path):
     assert r"\U+4E0B\U+4E00\U+9879" in text
 
 
-def test_invalid_numeric_translation_is_kept_out_of_output(tmp_path):
+def test_translation_with_a_different_number_is_written_and_flagged(tmp_path):
     source = tmp_path / "number.dxf"
     source.write_text(_dxf((0, "TEXT"), (1, "Bolt 12")), encoding="utf-8")
     output = tmp_path / "number_zh.dxf"
     result = CadTranslationPipeline(converter=None, translator=lambda texts, glossary: {"Bolt 12": "螺栓 13"}).translate_file(source, output)
-    assert "Bolt 12" in output.read_text(encoding="utf-8")
-    assert result.unresolved[0]["reason"] == "译文中的数字与原文不一致"
+    assert r"\U+87BA\U+6813 13" in output.read_text(encoding="utf-8")
+    assert not result.unresolved and result.stats.untranslated == 0
+    [entry] = result.quality_review
+    assert (entry["kind"], entry["translation"]) == ("number", "螺栓 13")
+    assert entry["reason"] == "译文中的数字与原文不一致：原文 12，译文 13"
 
 
 def test_roundtrip_false_does_not_read_back_dwg(tmp_path):

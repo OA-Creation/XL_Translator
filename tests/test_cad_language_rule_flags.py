@@ -104,18 +104,21 @@ def test_rejected_is_reported_unresolved(translate):
     assert [item["source"] for item in result.unresolved] == [SOURCE]
 
 
-@pytest.mark.parametrize("verdict", ["not_equivalent", "equivalent"], ids=["draft", "accepted"])
-def test_wrong_number_keeps_source_and_is_reported(translate, verdict):
-    """复查过的译文仍要过 CAD 的数字检查：对不上的保留原文、列进未译出，不改图纸里的数字。
+DETAIL = "译文中的数字与原文不一致：原文 25，译文 30"
 
-    普通翻译那一路（``_drawing_receive``）对复查过的不再查数字，会写入；两路的这个差别是有意留着的。
-    """
+
+@pytest.mark.parametrize("verdict", ["not_equivalent", "equivalent"], ids=["draft", "accepted"])
+def test_wrong_number_is_written_and_names_both_numbers(translate, verdict):
+    """数字对不上的照样写进图纸，标需复核，列出两边的数（maple 2026-12-24）。"""
     result, unit = translate(verdict, WRONG_NUMBER)
+    assert (unit["translation"], unit["status"]) == (WRONG_NUMBER, "review")
+    assert unit["reason"].endswith(DETAIL)
+    assert not result.review_accepted and not result.unresolved
+    assert bool(result.review_drafts) == (verdict == "not_equivalent")
+    assert WRONG_NUMBER in result.output.read_text(encoding="utf-8")
+
+
+def test_wrong_number_without_a_review_answer(translate):
+    """复查没答上、又不符合「我的规则」：不只是数字的问题，照旧保留原文。"""
+    _result, unit = translate(None, WRONG_NUMBER)
     assert (unit["translation"], unit["status"]) == ("", "unresolved")
-    assert "数字" in unit["reason"]
-    assert not result.review_drafts and not result.review_accepted
-    drawing = result.output.read_text(encoding="utf-8")
-    assert SOURCE in drawing and WRONG_NUMBER not in drawing
-    report = json.loads(result.report.read_text(encoding="utf-8"))
-    assert report["unresolved"] == [{"source": SOURCE, "reason": unit["reason"]}]
-    assert report["unresolved_count"] == 1

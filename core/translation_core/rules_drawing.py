@@ -100,7 +100,7 @@ def review_neighbours(job: DrawingJob) -> None:
 
 
 def receive(job: DrawingJob) -> None:
-    """R5.9：逐条收下，数字对不上、有乱码的不用；复查看过的只查硬伤。"""
+    """R5.9：逐条收下，有乱码的不用，数字对不上的照写并标需复核；复查看过的只查硬伤。"""
     job.shell._drawing_receive(job)
 
 
@@ -178,6 +178,9 @@ def check_target_language(job: DrawingJob) -> None:
             job.translations[text] = value
             job.memory_hits.pop(text, None)
             job.glossary_hits.pop(text, None)
+            if text in job.number_review:  # 新译文的数字已经核对过
+                job.number_review.discard(text)
+                job.quality_review.pop(text, None)
         else:
             job.quality_review[text] = (WRONG_LANGUAGE, REASON_WRONG_LANGUAGE)
 

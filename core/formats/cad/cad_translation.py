@@ -177,6 +177,7 @@ from core.formats.cad.cad_dimension_formula import is_dimension_formula
 from core.formats.cad.cad_control_codes import (
     CAD_PROTECT_HINT,
     REASON_CAD_CONTROL_BROKEN,
+    cad_number_detail,
     FrozenCadText,
     _find_stack_separator,
     cad_control_problem,
@@ -195,12 +196,14 @@ from core.language_registry import get_target_lang_display
 # 摘要表格给人看；manifest / report 里仍存内部状态码。
 _UNIT_STATUS_LABELS = {"translated": "已翻译", "unresolved": "未译出", "kept": "已是目标语言", "review": "需复核"}
 _RESIDUAL_PROBLEM = REASON_RESIDUAL  # 与另外几种格式同一句（core.translation_core.wording）
+REASON_NUMBER = "译文中的数字与原文不一致"
 #: 补齐的质量工序标需复核时，报告「问题」一栏写什么。
 _QUALITY_PROBLEMS = {
     "pair_unknown": "记录里看不出这一处上次翻没翻",
     "residual": _RESIDUAL_PROBLEM, "key_info": KEY_INFO_PROBLEM,
     "wrong_language": REASON_WRONG_LANGUAGE,
     "deterministic_qa": "单位、括号或条款号与原文对不上",
+    "number": REASON_NUMBER,
     "format_code": "译文里的反斜杠可能被当成格式代码，图上可能少字",
 }
 
@@ -2151,7 +2154,7 @@ def _valid_translation(source: str, target: str, *, check_rules: bool = True) ->
     if check_rules:
         problem = cad_rule_problem(source, value)
         if problem:
-            return False, problem if "CAD 控制码" in problem else "译文中的数字与原文不一致"
+            return False, problem if "CAD 控制码" in problem else REASON_NUMBER
     return True, ""
 
 
@@ -4387,6 +4390,11 @@ class CadTranslationPipeline:
                     else []
                 ),
                 *(
+                    [f"- {REASON_NUMBER}：{_count_kind(quality_review, 'number')} 处"]
+                    if _count_kind(quality_review, "number")
+                    else []
+                ),
+                *(
                     [f"- {_QUALITY_PROBLEMS['deterministic_qa']}：{_count_kind(quality_review, 'deterministic_qa')} 处"]
                     if _count_kind(quality_review, "deterministic_qa")
                     else []
@@ -5155,7 +5163,8 @@ class CadTranslationPipeline:
         job.translate_seconds += self.last_translate_seconds
 
     def _drawing_receive(self, job: DrawingJob) -> None:
-        """R5.9：逐条还原控制码并收下。复查没确认的、接口放弃的、控制码损坏的记原因；数字对不上、有乱码的不用。"""
+        """R5.9：逐条还原控制码并收下。复查没确认的、接口放弃的、控制码损坏的记原因；有乱码的不用；
+        数字对不上的照写、标需复核。"""
         raw_results = job.raw_results
         if raw_results is None:
             return
@@ -5165,14 +5174,19 @@ class CadTranslationPipeline:
         accepted = dict(getattr(raw_results, "review_accepted", {}) or {})
         rejected = dict(getattr(raw_results, "rejected", {}) or {})
         drafts = dict(getattr(raw_results, "drafts", {}) or {})
+        number_rejects = dict(getattr(raw_results, "number_rejects", {}) or {})
         for text in job.plain:
             frozen: FrozenCadText = job.frozen_plain.get(text) or FrozenCadText(text, text, ())
             masked = frozen.masked
             raw_value = str(ai_results.get(masked, "") or "").strip()
+            number_rejected = False
             if not raw_value and masked in rejected:
-                job.invalid_reasons[text] = rejected[masked] or "译文未通过自动检查"
-                continue
-            if masked not in ai_results:
+                raw_value = str(number_rejects.get(masked, "") or "").strip()
+                number_rejected = bool(raw_value)
+                if not number_rejected:
+                    job.invalid_reasons[text] = rejected[masked] or "译文未通过自动检查"
+                    continue
+            elif masked not in ai_results:
                 # 接口放弃的批次（重发后仍失败）：服务已把它们摘掉。记「未获得译文」，
                 # 不是「译文为空」——模型没交回空译文，是请求没成功。
                 job.invalid_reasons[text] = "未获得译文"
@@ -5189,7 +5203,9 @@ class CadTranslationPipeline:
             valid, _reason = self._check_translation(
                 text, value, check_rules=masked not in accepted and masked not in drafts
             )
-            if valid:
+            if number_rejected if valid else _reason == REASON_NUMBER:
+                self._write_number_mismatch(job, text, value)
+            elif valid:
                 job.translations[text] = value
                 if masked in accepted:
                     job.review_accepted[text] = accepted[masked]
@@ -5197,6 +5213,33 @@ class CadTranslationPipeline:
                     job.review_drafts[text] = drafts[masked]
             else:
                 job.invalid_reasons[text] = _reason
+
+    @staticmethod
+    def _write_number_mismatch(job: DrawingJob, text: str, value: str) -> None:
+        """只有数字对不上的译文照样写进图纸，标需复核、列出两边的数（maple 2026-12-24）。"""
+        detail = cad_number_detail(text, value)
+        job.translations[text] = value
+        job.number_review.add(text)
+        job.quality_review[text] = ("number", f"{REASON_NUMBER}：{detail}" if detail else REASON_NUMBER)
+
+    def _name_numbers(self, job: DrawingJob) -> None:
+        """因别的原因标了需复核、数字也对不上的，原因后面补上两边的数。"""
+        if self.trust_translations:
+            return
+
+        def named(text: str, reason: str) -> str:
+            detail = cad_number_detail(text, job.translations.get(text, ""))
+            return "；".join(part for part in (reason, f"{REASON_NUMBER}：{detail}" if detail else "") if part)
+
+        for text in job.review_drafts:
+            if text in job.translations:
+                job.review_drafts[text] = named(text, job.review_drafts[text])
+        for text in job.number_review:
+            kind, reason = job.quality_review[text]
+            if kind != "number":
+                job.quality_review[text] = (kind, named(text, reason))
+            if text in job.term_review:
+                job.term_review[text] = named(text, job.term_review[text])
 
     def _drawing_confirm_language(self, job: DrawingJob) -> None:
         """R5.6：拿不准语种的请模型翻译并回报语种；回报的就是目标语言时保留原文，不算翻译、不标复核。"""
@@ -5234,7 +5277,10 @@ class CadTranslationPipeline:
                 continue
             # 「我的规则」的复查结果和普通翻译那一路一样处理（_drawing_receive）。
             rejected = getattr(answer, "rejected", None)
-            if rejected is not None:
+            number_rejected = str(getattr(answer, "number_reject", None) or "").strip()
+            if number_rejected:
+                raw_value = number_rejected
+            elif rejected is not None:
                 job.invalid_reasons[text] = rejected or "译文未通过自动检查"
                 continue
             if frozen.has_tokens:
@@ -5245,12 +5291,16 @@ class CadTranslationPipeline:
                 value = restored
             else:
                 value = raw_value
-            # 和 _drawing_receive 不同：复查过的也照查数字，对不上的保留原文、列进未译出。
+            accepted = getattr(answer, "accepted", None)
+            draft = getattr(answer, "draft", None)
+            # 和 _drawing_receive 不同：这一路的复查只看「我的规则」，判意思一致的也照查数字。
             valid, _reason = self._check_translation(text, value)
-            if valid:
+            if draft is not None and _reason == REASON_NUMBER:
+                valid = True  # 写最后一版的本来就标需复核，数字在原因里补上（_name_numbers）
+            if number_rejected if valid else _reason == REASON_NUMBER:
+                self._write_number_mismatch(job, text, value)
+            elif valid:
                 translations[text] = value
-                accepted = getattr(answer, "accepted", None)
-                draft = getattr(answer, "draft", None)
                 if accepted is not None:
                     job.review_accepted[text] = accepted
                 elif draft is not None:
@@ -5322,13 +5372,21 @@ class CadTranslationPipeline:
         """修复和定稿检查的范围在修复之前定下，几道工序用同一份。"""
         translations = job.translations
         job.model_texts = [
-            text for text in job.remaining if text in translations and text not in job.review_drafts
+            text for text in job.remaining
+            if text in translations and text not in job.review_drafts and text not in job.number_review
         ]
         job.checked_texts = [
             text for text in job.texts if text in translations and text not in job.glossary_hits
         ]
 
     def _drawing_done(self, job: DrawingJob) -> None:
+        self._name_numbers(job)
+        if job.number_review:
+            self._emit(
+                "translate", 1, 1,
+                f"有 {len(job.number_review)} 处译文中的数字与原文不一致，已写入图纸并在译文对照表中标记需复核",
+                fraction=1.0, level="WARN",
+            )
         timings = job.timings
         timings["translate"] = round(time.perf_counter() - job.started_at - timings["scan"] - timings["match"], 4)
 

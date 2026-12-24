@@ -298,6 +298,17 @@ def number_problem(source: str, translation: str) -> str:
     return "原文中的数字在译文里没找到：" + "、".join(shown[:6])
 
 
+def number_difference(source: str, translation: str) -> tuple[list[str], list[str]]:
+    """两边对不上的数：``(只在原文里的, 只在译文里的)``，判断和 :func:`number_problem` 相同。"""
+    from core.translation_filter import missing_number_tokens
+
+    def only_in(text: str, other: str) -> list[str]:
+        values = (token.token.strip() for token in missing_number_tokens(str(text or ""), str(other or "")))
+        return list(dict.fromkeys(value for value in values if value))
+
+    return only_in(source, translation), only_in(translation, source)
+
+
 # ── 复查请求 ──────────────────────────────────────────────────────────────
 
 
