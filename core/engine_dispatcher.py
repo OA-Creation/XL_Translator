@@ -239,10 +239,11 @@ class TranslationBatchRunStats:
     _lock: threading.Lock = field(default_factory=threading.Lock, init=False, repr=False)
 
     def __post_init__(self) -> None:
-        # 最近一次放弃的请求错误、限流时一共等了多久：只重译一句的调用方据此分清断网、限流和答得不能用。
+        # 最近一次放弃的请求错误：只重译一句的调用方据此分清断网、限流和答得不能用。
+        # ``limits_wait_outside``：这样的调用方自己等限流，这里遇到就交回。
         # 不写成字段：CAD 用 ``asdict`` 把这份统计写进报告，不能带异常对象。
         self.request_error: BaseException | None = None
-        self.limit_wait_seconds = 0.0
+        self.limits_wait_outside = False
 
     def record_request_weight(self, request_weight: int) -> None:
         with self._lock:
@@ -1277,7 +1278,12 @@ def _translate_batch_with_fallback(
                     context_label=context_label,
                 )
                 return {**kept, **more}
-        limit_started = time.monotonic()
+        if stats.limits_wait_outside and is_api_concurrency_limit_error(exc):
+            if api_scheduler is not None:
+                api_scheduler.register_concurrency_limit_hit(request_generation)  # 照样降速，只是不在这里等
+            stats.request_error = exc
+            stats.record_untranslated(batch, str(exc))
+            return {text: text for text in batch}
         decision = handle_api_concurrency_limit(
             exc,
             scheduler=limit_scheduler_for(api_scheduler, engine),
@@ -1310,7 +1316,6 @@ def _translate_batch_with_fallback(
                 should_stop=should_stop,
                 exc=exc,
             )
-            stats.limit_wait_seconds += time.monotonic() - limit_started
             if should_stop and should_stop():
                 stats.record_stopped(batch)
                 return {text: text for text in batch}
@@ -2459,7 +2464,7 @@ def translate_texts(
     """见 ``_translate_texts_plain``。``user_rules``：这次任务的「我的规则」（不给时看当前线程的）。"""
     if prepared_retry:
         # 调用方已遮盖正文、过滤用户要求并负责还原核对。不能再附加未遮盖的规则，
-        # 也不对已返回的答案发起复查、改稿或原样重发。429 没有答案，仍按调度器要求退避后重送。
+        # 也不对已返回的答案发起复查、改稿或原样重发。429 没有答案：``stats.limits_wait_outside`` 时交回调用方去等，否则按调度器要求退避后重送。
         kwargs.update(review=False, resend_unchanged=None, strong_retry=None, item_retries=0, transient_retries=0)
         return _translate_texts_plain(*args, **kwargs)
     session = user_rules if user_rules is not None else current_rules()

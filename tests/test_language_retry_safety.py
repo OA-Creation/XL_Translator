@@ -11,7 +11,7 @@ from core.api_concurrency_control import ApiKeyTemporarilyUnavailableError
 from core.api_scheduler import WeightedApiScheduler
 from core.formats.pdf.pdf_vector.classify import classify_and_translate
 from core.internal_switches import FILE_TARGET_LANGUAGE_CHECK, PAGE_TARGET_LANGUAGE_CHECK, env_name
-from core.language_retry_guard import BREAKER_THRESHOLD, LIMIT_WAIT_SECONDS, MAX_RETRIES, LanguageRetryGuard
+from core.language_retry_guard import BREAKER_THRESHOLD, LIMIT_WAIT_SECONDS, MAX_RETRIES, LanguageRetryGuard, RetryBudget
 from core.target_language_check import has_quantity, retry_target_language
 from core.request_stop import _SHOULD_STOP
 from core.text_transport import TextTransportError, clear_protocol_cache, request_text
@@ -263,8 +263,7 @@ def clock(monkeypatch):
     """假时钟：等待不真睡，只把时间往前拨；调度器、降档和退避都是真的。"""
     now = [1000.0]
     fake = SimpleNamespace(monotonic=lambda: now[0], sleep=lambda seconds: now.__setitem__(0, now[0] + seconds))
-    for module in ("core.language_retry_guard", "core.api_concurrency_control", "core.engine_dispatcher",
-                   "core.translation_core.rules_page"):
+    for module in ("core.language_retry_guard", "core.api_concurrency_control", "core.engine_dispatcher"):
         monkeypatch.setattr(f"{module}.time", fake)
     return now
 
@@ -288,7 +287,7 @@ def test_rate_limit_is_waited_out_once_per_file(tmp_path, route, capacity, limit
     ends = limited_for <= 60
     assert set(job.translations.values()) == {FRENCH if ends else DRAFT}
     assert len(_flagged(job, route)) == (0 if ends else 9) and len(set(sent)) == (9 if ends else 1)
-    assert len(sent) - len(set(sent)) <= 15 and clock[0] - began <= LIMIT_WAIT_SECONDS + 40
+    assert len(sent) - len(set(sent)) <= 15 and clock[0] - began <= LIMIT_WAIT_SECONDS + 1
 
 
 def test_repeated_short_limits_share_one_budget(clock):
@@ -424,8 +423,69 @@ def test_pages_of_one_file_share_the_limit_budget(monkeypatch, clock, memory, li
         after_first = after_first or len(retries)
         assert {row["translation"] for row in rows} == {FRENCH if limited_for == 30 else DRAFT}
     if limited_for != 30:
-        assert len(retries) == after_first <= 30
-        assert clock[0] - began <= 260
+        assert len(retries) == after_first <= 15
+        assert clock[0] - began <= LIMIT_WAIT_SECONDS + 1
+
+
+def test_pages_with_one_limit_after_another_stay_within_the_file_budget(monkeypatch, clock, memory):  # noqa: F811
+    """第一页限流 60 秒后恢复，后面又一直限流：第二页只能用剩下的额度，不会再等一整轮。"""
+    monkeypatch.setenv(env_name(PAGE_TARGET_LANGUAGE_CHECK), "1")
+    began, answered = clock[0], []
+
+    def translate(texts, target, prompt, source_lang="zh"):
+        if "wrong language" not in prompt:
+            return dict.fromkeys(texts, DRAFT)
+        if answered or clock[0] - began < 60:
+            raise _RateLimited("429")
+        answered.append(texts)
+        return dict.fromkeys(texts, FRENCH)
+
+    hook = _page_service(monkeypatch, translate)
+    terms = flow._service(Mock(), "pdf").term_memory(target_lang="fr", lang_pairs=())
+    got = []
+    for page in range(3):
+        rows = [_row(0, "管道" * (page + 1) + ENGLISH)]
+        classify_and_translate(rows, translate=hook, source_lang="zh", target_lang="fr",
+                               memory=terms, memory_file="a.pdf")
+        got.append(rows[0]["translation"])
+    assert got == [FRENCH, DRAFT, DRAFT]
+    assert clock[0] - began <= LIMIT_WAIT_SECONDS + 1
+
+
+@pytest.mark.parametrize("error,calls", [(None, MAX_RETRIES), (ConnectionError("offline"), BREAKER_THRESHOLD)])
+def test_pages_of_one_file_share_the_count_and_the_breaker(monkeypatch, memory, error, calls):  # noqa: F811
+    """120 句和连续 4 次都按整份文件算；换一份文件重新算。"""
+    monkeypatch.setenv(env_name(PAGE_TARGET_LANGUAGE_CHECK), "1")
+    retries = []
+
+    def translate(texts, target, prompt, source_lang="zh"):
+        if "wrong language" not in prompt:
+            return dict.fromkeys(texts, DRAFT)
+        retries.append(texts)
+        if error:
+            raise error
+        return dict.fromkeys(texts, DRAFT)
+
+    hook = _page_service(monkeypatch, translate)
+    terms = flow._service(Mock(), "pdf").term_memory(target_lang="fr", lang_pairs=())
+    for name, total in (("a.pdf", calls), ("b.pdf", calls + 1)):
+        for page in range(3 if name == "a.pdf" else 1):
+            count = 50 if name == "a.pdf" else 1
+            rows = [_row(i, "管道" * (page * 50 + i + 1) + ENGLISH) for i in range(count)]
+            classify_and_translate(rows, translate=hook, source_lang="zh", target_lang="fr",
+                                   memory=terms, memory_file=name)
+            assert all(row["language_review"] and row["translation"] == DRAFT for row in rows)
+        assert len(retries) == total
+
+
+def test_overlapping_waits_count_once(clock):
+    """甲页等 0–100 秒，乙页等 50–60 秒且先结束：一共算 100 秒。"""
+    budget, began = RetryBudget(), clock[0]
+    clock[0] = began + 60
+    budget.spend(began + 50)
+    clock[0] = began + 100
+    budget.spend(began)
+    assert budget.left == LIMIT_WAIT_SECONDS - 100
 
 
 def test_page_stop_is_not_reported_as_a_failure(monkeypatch):

@@ -1061,8 +1061,8 @@ class DocumentTermMemory:
         term_picker: TermPicker | None = None,
         batch_context: BatchTermContext | None = None,
     ) -> None:
-        #: 错语重译的限流等待额度，按文件（PDF 各页共用，``core.translation_core.rules_page``）。
-        self.language_limit_budgets: dict[str, Any] = {}
+        #: 错语重译的额度，按文件（PDF 各页共用，``core.translation_core.rules_page``）。
+        self.language_retry_budgets: dict[str, Any] = {}
         self._tm = tm_settings
         self._term_picker = term_picker
         self._batch_context = batch_context

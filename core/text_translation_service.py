@@ -67,9 +67,8 @@ class TranslationResults(dict):
         self.review_accepted: dict[str, str] = dict(review_accepted or {})
         self.rejected: dict[str, str] = dict(rejected or {})
         self.drafts: dict[str, str] = dict(drafts or {})
-        #: 有条目因请求失败没拿到译文时的错误；限流一共等了几秒。
+        #: 有条目因请求失败没拿到译文时的错误。
         self.request_error: BaseException | None = None
-        self.limit_wait_seconds = 0.0
 
 
 class LanguageAnswer(tuple):
@@ -262,8 +261,9 @@ class TextTranslationService:
         ``context_pack`` 是文件流程的可选同块上下文，只附参考文字，不改变组批或写回位置。
         """
         # ``stats`` 给了就记在调用方的那份里（PDF 任务据此统计批次重试和降速次数）。
-        # single_attempt 用于调用方已处理用户规则的单次补译。限流等待不消耗补译次数。
+        # single_attempt 用于调用方已处理用户规则的单次补译。遇到限流不在这里等，错误交回调用方，由它决定等多久。
         stats = stats if stats is not None else engine_dispatcher.TranslationBatchRunStats()
+        stats.limits_wait_outside = single_attempt
         context_options: dict[str, Any] = {}
         if context_pack is not None:
             context_options["context_pack"] = context_pack
@@ -320,7 +320,6 @@ class TextTranslationService:
             drafts={k: v for k, v in stats.review_drafts.items() if k in results},
         )
         answer.request_error = stats.request_error
-        answer.limit_wait_seconds = stats.limit_wait_seconds
         return answer
 
     def translate_with_sources(

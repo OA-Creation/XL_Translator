@@ -11,14 +11,13 @@
 from __future__ import annotations
 
 import re
-import time
 from collections import Counter
 from collections.abc import Callable
 from typing import Any
 
 from core.key_info_check import FixedNameIndex, find_key_info_issues, review_detail
 from core.internal_switches import is_enabled, PAGE_REVIEW_CONTEXT
-from core.language_retry_guard import LanguageRetryGuard, LimitBudget
+from core.language_retry_guard import LanguageRetryGuard, RetryBudget
 from core.literal_rules import LITERAL_RULES
 from core.residual_classifier import NUMBER_TOKEN_PATTERN
 from core.target_language_check import has_quantity, obvious_wrong_sentence, retry_target_language
@@ -254,19 +253,16 @@ def _stop_signal(job: PageJob) -> Callable[[], bool]:
     return lambda: callable(signal) and signal() is True
 
 
-def _answering(job: PageJob, guard: LanguageRetryGuard) -> Callable[..., Any]:
+def _answering(job: PageJob) -> Callable[..., Any]:
     """逐句重译用的发送：页面的翻译服务断网、报错时不抛异常，只是结果里没有这一句。
 
     这里把那次的错误抛出来，护栏才分得清断网和答得不能用。复查退回的（``rejected``）是有答复，不算。
-    限流在服务里已经等过，等了多久记进这份文件的额度。"""
+    限流也一样抛出来（``single_attempt`` 时服务自己不等），由护栏按整份文件的额度等。"""
     sender = job.translate
     assert sender is not None
 
     def send(texts: list[str], prompt: str, **extra: Any) -> Any:
         result = sender(texts, prompt, **extra)
-        waited = getattr(result, "limit_wait_seconds", 0.0)
-        if waited:
-            guard.budget.spend(time.monotonic() - waited)
         rejected = getattr(result, "rejected", None) or {}
         if any(text not in (result or {}) and text not in rejected for text in texts):
             raise getattr(result, "request_error", None) or RuntimeError("重译请求没有拿到译文。")
@@ -322,7 +318,7 @@ def _retry_sentence(
         try:
             token = single_attempt.set(True)
             try:
-                result = guard.run(lambda: _answering(job, guard)([masked], prompt, **extra))
+                result = guard.run(lambda: _answering(job)([masked], prompt, **extra))
             finally:
                 single_attempt.reset(token)
             if guard.last_error is not None:
@@ -384,9 +380,9 @@ def retry_wrong_language(job: PageJob, *, mask: Mask, unmask: Unmask) -> None:
                 and not row.get("term_review") and not row.get("key_info_review")
                 and row["model_input"] not in job.review_rejected):
             groups.setdefault(row["model_input"], []).append(row)
-    # 每页一个护栏，限流的等待额度整份文件共用。
-    budgets = getattr(job.memory, "language_limit_budgets", {})
-    budget = budgets.setdefault(str(job.memory_file), LimitBudget())
+    # 每页一个护栏，条数、连续失败次数和限流等待整份文件共用。
+    budgets = getattr(job.memory, "language_retry_budgets", {})
+    budget = budgets.setdefault(str(job.memory_file), RetryBudget())
     guard = LanguageRetryGuard(should_stop=_stop_signal(job), budget=budget)
     for source, rows in groups.items():
         # 分数线不是网址。仅排除原文中已有的数字算式。
