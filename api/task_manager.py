@@ -1999,24 +1999,37 @@ class TranslationTaskManager:
         self, task_id: str, *, relative_path: str, page_number: int, checked: bool, version: str
     ) -> dict[str, Any]:
         """用户看过一页、点了「没问题」（或撤回）：和单页操作共用一把锁，不调用模型，做完才返回。"""
+        return self._run_page_note(
+            task_id, relative_path, "check",
+            lambda runner: runner.check_page(
+                relative_path=relative_path, page_number=page_number, checked=checked, version=version))
+
+    def sync_pdf_review_pages(self, task_id: str, *, relative_path: str) -> dict[str, Any]:
+        """复核窗口关掉时：点过「没问题」的页，附在输出 PDF 里的复核页去掉；撤回的放回来。不调用模型。"""
+        return self._run_page_note(
+            task_id, relative_path, "review_pages",
+            lambda runner: runner.sync_review_pages(relative_path=relative_path))
+
+    def _run_page_note(
+        self, task_id: str, relative_path: str, kind: str, act: Callable[[Any], dict[str, Any]],
+    ) -> dict[str, Any]:
         task = self._reopened_pdf_task(task_id, relative_path)
         runner = self._pdf_review_runner(task)
         if not callable(getattr(runner, "check_page", None)):
-            raise TaskInputError("此任务的逐页记录已释放，无法再标记。")
+            raise TaskInputError("此任务的逐页记录已释放，无法再操作。")
         with task.condition:
             if self._shutdown.is_set():
                 raise TaskConflictError("应用正在关闭，请重新打开后再操作。", reason="shutting_down")
             if not task.terminal:
-                raise TaskConflictError("任务还没有结束，请等它结束后再标记。", reason="task_not_terminal")
+                raise TaskConflictError("任务还没有结束，请等它结束后再操作。", reason="task_not_terminal")
             if task.rerun_active:
-                raise TaskConflictError("此任务有一页正在处理，请等它完成后再标记。", reason="page_rerun_active")
+                raise TaskConflictError("此任务有一页正在处理，请等它完成后再操作。", reason="page_rerun_active")
             with self._lock:
                 self._claim_page_operation(task)
-            task.rerun_kind = "check"
+            task.rerun_kind = kind
         done: dict[str, Any] | None = None
         try:
-            done = runner.check_page(
-                relative_path=relative_path, page_number=page_number, checked=checked, version=version)
+            done = act(runner)
         except PdfPageActionError as exc:
             raise TaskInputError(str(exc)) from exc
         finally:

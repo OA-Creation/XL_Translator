@@ -30,6 +30,7 @@ from api.schemas import (
     ScanRequest,
     PdfPageActionRequest,
     PdfPageCheckRequest,
+    PdfReviewPagesRequest,
     PdfNumberCheckRequest,
     PdfNumberChoiceRequest,
     TaskStartRequest,
@@ -438,6 +439,11 @@ def register(app: FastAPI) -> None:
             task_id, relative_path=request.file, page_number=request.page,
             checked=request.checked, version=request.version,
         )
+
+    @app.post("/api/tasks/{task_id}/pdf-pages/review-pages")
+    def sync_pdf_review_pages(task_id: str, request: PdfReviewPagesRequest) -> dict[str, Any]:
+        # 终态任务专用：关掉复核窗口时，让输出 PDF 里附的复核页跟上「没问题」标记。不调用模型。
+        return app.state.task_manager.sync_pdf_review_pages(task_id, relative_path=request.file)
 
     @app.post("/api/tasks/{task_id}/pdf-pages/skip")
     def skip_pdf_page(task_id: str, request: PdfPageActionRequest) -> dict[str, Any]:

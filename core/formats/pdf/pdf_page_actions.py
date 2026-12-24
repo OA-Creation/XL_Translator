@@ -24,6 +24,7 @@ from core import call_ledger
 from core.formats.pdf.pdf_layers import copy_page
 from core.formats.pdf.pdf_models import INTERRUPTED, PAGES_BEHIND
 from core.formats.pdf.pdf_page_checks import check_page
+from core.formats.pdf.pdf_review_page_sync import sync_review_pages
 from core.formats.pdf.pdf_scan_numbers import number_page, verify_readings
 from core.formats.pdf.pdf_vector.common import fitz
 from core.internal_switches import SCAN_NUMBER_CONFIRM, is_enabled
@@ -475,6 +476,10 @@ class PdfPageActionsMixin:
     def check_page(self: PdfImageTranslationRunner, **request: Any) -> dict[str, Any]:
         """「没问题」：见 core/formats/pdf/pdf_page_checks.py。"""
         return check_page(self, _pit._record_needs_review, **request)
+
+    def sync_review_pages(self: PdfImageTranslationRunner, *, relative_path: str) -> dict[str, Any]:
+        """输出里附的复核页跟上「没问题」标记：见 core/formats/pdf/pdf_review_page_sync.py。"""
+        return sync_review_pages(self, _pit.user_facing_reason, relative_path=relative_path)
 
     def cancel_page_action(self: PdfImageTranslationRunner, *, relative_path: str, page_number: int) -> dict[str, Any]:
         """Withdraw a queued page action before the resume sends any request.
@@ -1398,6 +1403,8 @@ class PdfPageActionsMixin:
             raise _pit.PdfPageActionError(
                 f"第 {active[1]} 页正在重新生成，完成后才能操作其他页。"
             )
+        if restoring is not None and restoring[1] == 0:
+            raise _pit.PdfPageActionError("正在更新输出文件里附的复核页，请稍候再操作。")
         if restoring is not None:
             raise _pit.PdfPageActionError(
                 f"第 {restoring[1]} 页正在换回上一版，完成后才能操作其他页。"

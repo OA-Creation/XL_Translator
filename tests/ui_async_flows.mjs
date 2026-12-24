@@ -1680,12 +1680,20 @@ async function pdf_review_window_marks_pages_and_moves_on() {
       if (refuse) throw new Error("这一页刚刚变过，请看过新的一版再标记。");
       posts.push([number, checked, version]);
       pages[number - 1].checked = checked;
+      shot.files[0].review_pages_out_of_step = true;
+    },
+    syncPdfReviewPages: async (_task, file) => {
+      if (offline) throw new Error("offline");
+      synced.push(file);
+      shot.files[0].review_pages_out_of_step = false;
+      return { changed: true };
     },
     rerunPdfPage: async (_task, _file, number) => {
       posts.push(["rerun", number]);
       shot.rerun = { active: true, relative_path: "a.pdf", page_number: number, error: "" };
     },
   };
+  const synced = [];
   const notified = [];
   const stop = onReviewRewriteComplete((id) => notified.push(id));
   const handle = openPdfReviewWindow({ client, taskId: "w", title: "a.pdf", editText: noop }, structuredClone(shot));
@@ -1753,7 +1761,15 @@ async function pdf_review_window_marks_pages_and_moves_on() {
   handle.close();
   assert.deepEqual(notified, ["w"], "关窗后外面的计数和报告跟着刷新");
   await settle();
-  assert.deepEqual([posts.at(-1), notified], [[2, true, "v2"], ["w", "w"]], "关窗时还没标完：标好以后再刷新一次");
+  await settle();
+  assert.deepEqual([posts.at(-1), notified, synced], [[2, true, "v2"], ["w", "w", "w"], ["a.pdf"]], "关窗时还没标完：标好以后再更新输出文件，再刷新");
+  openPdfReviewWindow({ client, taskId: "w", title: "a.pdf", editText: noop }, structuredClone(shot)).close();
+  await settle();
+  assert.equal(synced.length, 1, "没有要更新的，关窗不动输出文件");
+  shot.files[0].review_pages_out_of_step = true;
+  openPdfReviewWindow({ client, taskId: "w", title: "a.pdf", editText: noop }, structuredClone(shot)).close();
+  await settle();
+  assert.equal(synced.length, 2, "上次没更新成的，下次关窗再试");
   openPdfReviewWindow({ client, taskId: "w", title: "a.pdf", editText: noop }, structuredClone(shot)).close();
   assert.ok(textOf(documentStub.body.children.at(-1)).includes("没有返回页图"), "关窗期间没重画成的，再打开也看得到原因");
   stop();

@@ -110,6 +110,8 @@ export function openPdfReviewWindow(options: PdfReviewWindowOptions, first: PdfP
   let lastStop: string | undefined;
   /** 在这个窗口里重新生成的那一页；没成时把原因写在它那里。 */
   let redrawn = "";
+  /** 在这个窗口里标记过或撤回过。 */
+  let touched = false;
   let texts: ReviewEditSummary | null = null;
 
   const backdrop = el("div", "rvw-backdrop");
@@ -210,7 +212,7 @@ export function openPdfReviewWindow(options: PdfReviewWindowOptions, first: PdfP
       await reload();
     }
     // 等的时候窗口关了：关窗那次通知取到的还是旧结果，再通知一次。
-    else if (ok) notifyReviewRewriteComplete(taskId);
+    else if (ok) void settleOutput();
   }
 
   async function mark({ key, file, page }: Entry, checked: boolean): Promise<void> {
@@ -219,6 +221,7 @@ export function openPdfReviewWindow(options: PdfReviewWindowOptions, first: PdfP
       await client.checkPdfPage(taskId, file.relative_path, page.page_number, checked, page.version ?? "");
       // 等的时候列表可能换成了新取的那份，记在现在这份上。
       (entries.find((entry) => entry.key === key)?.page ?? page).checked = checked;
+      touched = true;
       // 等的时候用户自己换了页，就不再替他换。
       if (next && selected === key) goTo(next.key);
     }, t("标记失败。"));
@@ -670,8 +673,26 @@ export function openPdfReviewWindow(options: PdfReviewWindowOptions, first: PdfP
     if (options.opener?.isConnected) options.opener.focus();
     stopListening();
     stopNavigating();
-    // 外面的计数、报告、逐页表跟着刷新，和改完文字写回后是同一条路。
+    // 还有请求没回来时，等它回来再收尾（见 run）；外面先照现在的刷新一次。
+    if (busy) notifyReviewRewriteComplete(taskId);
+    else void settleOutput();
+  }
+
+  /** 关窗以后：输出文件里附的复核页跟上标记，外面的计数、报告、逐页表也刷新，和改完文字写回后是同一条路。 */
+  async function settleOutput(): Promise<void> {
     notifyReviewRewriteComplete(taskId);
+    if (!touched && !snapshot.files.some((file) => file.review_pages_out_of_step)) return;
+    try {
+      const now = await client.getPdfPages(taskId);
+      // 有页正在重画时不用管：画完重新合成，复核页自然是对的。
+      const behind = now.rerun.active ? [] : now.files.filter((file) => file.review_pages_out_of_step);
+      for (const file of behind) await client.syncPdfReviewPages(taskId, file.relative_path);
+      if (!behind.length) return;
+      showToast({ message: t("输出文件里附的复核页已更新。") });
+      notifyReviewRewriteComplete(taskId);
+    } catch (error) {
+      showToast({ message: tx(redactedText((error as Error)?.message, t("输出文件里附的复核页没有更新。"))), error: true });
+    }
   }
 
   const stopListening = onReviewRewriteComplete((id) => {

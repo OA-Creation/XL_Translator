@@ -250,6 +250,7 @@ from core.network_wait import NetworkGate
 from core.formats.pdf.pdf_network_wait import KeptImage, PageRequests, PdfNetworkWaitMixin
 from core.formats.pdf.pdf_page_checks import check_entry
 from core.formats.pdf.pdf_reader_rest import ReaderRest
+from core.formats.pdf.pdf_review_page_sync import LEFT_OUT, out_of_step, split_reviews
 from core.formats.pdf.pdf_page_actions import (
     RETRY_STARTED,
     RETRY_WAITING,
@@ -2150,7 +2151,7 @@ class PdfImageTranslationRunner(
                         retry_active=self._retry_active(record, page_number, page),
                     )
                 )
-            files.append(pdf_file_snapshot_entry(record, pages))
+            files.append({**pdf_file_snapshot_entry(record, pages), "review_pages_out_of_step": out_of_step(self, record)})
         # 审核开关要跟着快照一起交出去：关着的时候，逐页审核卡片那句「审核模型逐页检查版式
         # 与译文完整性」跟同一张表里 14 行「未审核」是自相矛盾的，界面得知道该改口。
         return {
@@ -5523,7 +5524,7 @@ class PdfImageTranslationRunner(
                 if not carry(temp_pdf, [(marked, placements)], getattr(record, "bookmark_titles", None)) and not compressed:
                     self._log("WARN", f"[{record.name}] {NAVIGATION_FAILED_NOTE}")
                 image_review_info: dict[str, Any] | None = None
-                page_reviews = self._record_page_reviews_for_output(record)
+                page_reviews, reviews_left_out = split_reviews(record, self._record_page_reviews_for_output(record))
                 if page_reviews:
                     image_review_info, output_page_count = self._apply_image_review_pages(
                         temp_pdf,
@@ -5548,6 +5549,7 @@ class PdfImageTranslationRunner(
                     "output_page_count": output_page_count,
                     "page_output_indices": page_output_indices,
                     "segment_output_ranges": segment_output_ranges,
+                    LEFT_OUT: reviews_left_out,
                 }
 
     def _resolve_pdf_concurrency(self, auto_concurrency: int | None = None) -> int:
