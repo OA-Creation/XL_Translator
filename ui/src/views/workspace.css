@@ -510,18 +510,12 @@
   min-height: 76px;
   max-height: 300px;
 }
-.log-body.shares .log {
-  max-height: 150px;
-}
 .log-files {
   max-height: 184px;
   overflow-y: auto;
   margin-top: 8px;
   border: 1px solid var(--line);
   border-radius: var(--r-md);
-}
-.log-body.shares .log-files {
-  max-height: 120px;
 }
 .log-files .filerow:first-child {
   border-top: 0;
@@ -906,7 +900,7 @@ input.ws-swatch-input::-webkit-color-swatch {
 }
 
 /*
- * PDF 逐页面板（页恢复 / 逐页审核）专属样式：
+ * PDF 逐页审核卡片专属样式：
  *   .linklike.disabled     —— actionable=false 时的操作链接，保留常驻但不可点。
  *   .pdf-file-group        —— 逐页审核表按 relative_path 分组的文件小标题行（多文件时才出现）。
  *   .pdf-compare*          —— 对比模态里原文/译文页图并排的两栏布局。

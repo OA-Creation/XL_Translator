@@ -1,0 +1,26 @@
+{
+  "要处理 {0} 页": {
+    "en": "{0} {0|page needs|pages need} attention",
+    "fr": "{0} {0|page|pages} à traiter"
+  },
+  "已安排 {0} 页": {
+    "en": "{0} {0|page|pages} queued or skipped",
+    "fr": "{0} {0|page|pages} en file ou {0|ignorée|ignorées}"
+  },
+  "其余 {0} 页": {
+    "en": "{0} other {0|page|pages}",
+    "fr": "{0} {0|autre page|autres pages}"
+  },
+  "共 {0} 页": {
+    "en": "{0} {0|page|pages}",
+    "fr": "{0} {0|page|pages}"
+  },
+  "要处理的第 {0} / {1} 页": {
+    "en": "{0} of {1}",
+    "fr": "{0} sur {1}"
+  },
+  "译文（点图放大）": {
+    "en": "Translation (click to enlarge)",
+    "fr": "Traduction (cliquer pour agrandir)"
+  }
+}

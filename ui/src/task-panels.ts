@@ -26,6 +26,8 @@ export interface TaskRunBoxOptions {
   note?: string;
   /** 进度条下面的折叠块（运行日志），由调用方建好放进来。 */
   footer?: HTMLElement;
+  /** 压成一条：不画流水线，监控芯片和标题、百分比同一行（下面要给别的面板让出高度时）。 */
+  compact?: boolean;
 }
 
 /** .runbox：进行中的状态区。流水线、阶段文字 + 百分比、进度条、监控芯片，最后是运行日志。 */
@@ -33,7 +35,8 @@ export function createTaskRunBox(options: TaskRunBoxOptions): HTMLElement {
   const box = markMorphBoundary(document.createElement("div"));
   const paused = options.state === "paused" || options.state === "pausing";
   box.className = paused ? "runbox paused" : "runbox";
-  if (options.steps?.length) box.append(createPipeline(options.steps));
+  if (options.compact) box.classList.add("compact");
+  if (options.steps?.length && !options.compact) box.append(createPipeline(options.steps));
 
   const head = document.createElement("div");
   head.className = "prog";
@@ -66,7 +69,8 @@ export function createTaskRunBox(options: TaskRunBoxOptions): HTMLElement {
     const monitor = document.createElement("div");
     monitor.className = "mon";
     monitor.append(...options.monitor);
-    box.append(monitor);
+    if (options.compact) title.after(monitor);
+    else box.append(monitor);
   }
   if (options.footer) box.append(options.footer);
   return box;

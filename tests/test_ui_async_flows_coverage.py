@@ -79,6 +79,16 @@ class PdfBatchRerunFailureTests(unittest.TestCase):
         _run_scenario("running_page_retry_is_sent_once")
 
 
+class PdfPageGridTests(unittest.TestCase):
+    """PDF 任务进行中的页码格子：要处理的页排最前、所有页都在、选中的页不乱跳。"""
+
+    def test_problem_pages_come_first(self) -> None:
+        _run_scenario("pdf_page_grid_puts_problem_pages_first")
+
+    def test_page_images_follow_a_redraw_and_a_failed_download(self) -> None:
+        _run_scenario("pdf_page_grid_refreshes_page_images")
+
+
 class WatchTaskReconnectTests(unittest.TestCase):
     """② 任务事件流：单轮 7 次封顶之后，catch 里还会再开一轮，整场会话不封顶。"""
 
