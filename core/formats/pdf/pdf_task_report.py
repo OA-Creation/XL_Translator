@@ -34,6 +34,7 @@ from core.formats.pdf.pdf_models import (
     SOURCE_TYPE_IMAGE,
     TRANSLATED_PAGES_DIRNAME,
 )
+from core.formats.pdf.pdf_page_checks import open_record
 from core.formats.pdf.pdf_review import PdfPageReviewResult
 from core.formats.pdf.pdf_review_levels import review_level_label
 from core.formats.pdf.pdf_review_positions import page_position
@@ -496,6 +497,7 @@ def is_inplace_count_problem(problem: Any) -> bool:
 def record_review_reasons(record: PdfFileRecord) -> list[str]:
     """这份文件为什么要复核，一条一句；空列表就是不用复核。文件、任务的「需复核」状态就看它有没有。"""
     reasons: list[str] = []
+    record = open_record(record)
 
     def pages_line(pages: list[Any], text: str) -> None:
         if pages:
@@ -620,6 +622,11 @@ def _ocr_patch_review_lines(
                 detail = f"（{reason}）" if reason else ""
                 lines.append(f"  - #{num_lbl} 原文「{src_val}」 vs 译图「{printed}」{detail}")
     return lines
+
+
+def _checked_page_lines(record: PdfFileRecord) -> list[str]:
+    checked = [page.page_number for page in record.pages if page.checked]
+    return [f"- 你看过并确认没问题的页：第 {_page_ranges(checked)} 页"] if checked else []
 
 
 def _route_report_lines(record: PdfFileRecord) -> list[str]:
@@ -919,7 +926,8 @@ def _summary_to_report(
                 f"{max(0, file_record.page_count - file_record.skipped_oversize_page_count)} 页参与翻译",
                 *_kept_by_setting_lines(file_record),
                 *_inplace_report_lines(file_record),
-                *_ocr_patch_review_lines(file_record, image_review_pages=record_review_pages),
+                *_ocr_patch_review_lines(open_record(file_record), image_review_pages=record_review_pages),
+                *_checked_page_lines(file_record),
                 *_route_report_lines(file_record),
                 f"- 自动修正比例的页：{file_record.emergency_ratio_normalized_count}",
                 f"- 自动检查发现问题、待复核的页：{file_record.quality_flagged_page_count}",
@@ -940,7 +948,7 @@ def _summary_to_report(
             lines.append(f"- 压缩提示：{file_record.compression_error}")
         review_pages = [
             page
-            for page in file_record.pages
+            for page in open_record(file_record).pages
             if page.placeholder
             or page.emergency_ratio_normalized
             or page.error
@@ -1162,7 +1170,7 @@ def _done_kpi(summary: PdfTaskSummary) -> dict[str, Any]:
 
 def _summary_issues(file_records: list[PdfFileRecord]) -> list[dict[str, Any]]:
     issues: list[dict[str, Any]] = []
-    for file_record in file_records:
+    for file_record in map(open_record, file_records):
         first_issue = len(issues)
         if file_record.word_issue_count:
             issues.append(

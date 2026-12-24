@@ -247,6 +247,7 @@ from core.formats.pdf.pdf_page_text_list import PdfPageTextListMixin
 from core.formats.pdf.pdf_scan_scene import SCENE_PAGES, PdfScanSceneMixin
 from core.network_wait import NetworkGate
 from core.formats.pdf.pdf_network_wait import PdfNetworkWaitMixin
+from core.formats.pdf.pdf_page_checks import check_entry, open_page, open_record
 from core.formats.pdf.pdf_page_actions import (
     RETRY_STARTED,
     RETRY_WAITING,
@@ -1782,6 +1783,7 @@ def pdf_page_snapshot_entry(
         # 这一页留着上一版译文（上一次重生成把旧译图顶下来时留的）。对比弹窗
         # 靠它决定要不要出「当前版／上一版」切换和「换回这一版」。
         "has_previous_image": has_previous_image,
+        **check_entry(page),
     }
 
 
@@ -4481,7 +4483,7 @@ class PdfImageTranslationRunner(
             record.status = (
                 PDF_OUTPUT_STATE_NEEDS_REVIEW
                 if (record.review_failed_page_count or record.quality_flagged_page_count
-                    or any(i.get("kind") == "key_info" for i in visible_review_items(source_page)))
+                    or any(i.get("kind") == "key_info" for i in visible_review_items(open_page(source_page))))
                 else PDF_OUTPUT_STATE_COMPLETED
             )
             # 模型换了输出格式时新译图落在另一个后缀下（xxx_en.png → xxx_en.jpg），
@@ -4534,14 +4536,16 @@ class PdfImageTranslationRunner(
             if page.status in {"success", "emergency_normalized", "placeholder"}
         )
         record.placeholder_page_count = sum(1 for page in record.pages if page.placeholder)
+        # 用户点过「没问题」的页在这几个「要复核」的数里不再算。
+        unseen = open_record(record).pages
         record.emergency_ratio_normalized_count = sum(
-            1 for page in record.pages if page.emergency_ratio_normalized
+            1 for page in unseen if page.emergency_ratio_normalized
         )
         record.ratio_letterboxed_page_count = sum(
             1 for page in record.pages if page.ratio_letterboxed
         )
         record.quality_flagged_page_count = sum(
-            1 for page in record.pages if page.quality_flags
+            1 for page in unseen if page.quality_flags
         )
         record.render_downscaled_page_count = sum(
             1
@@ -4582,7 +4586,7 @@ class PdfImageTranslationRunner(
             )
         )
         record.review_failed_page_count = sum(
-            1 for page in record.pages if page.review_status == "failed"
+            1 for page in unseen if page.review_status == "failed"
         )
         # 「仍然采用」要认真正采用了的状态，不能只写 `not page.placeholder`：独立图片
         # 走的失败分支把 status 置成 failed 却把 placeholder 置成 False（没有占位图这回事），
@@ -4590,7 +4594,7 @@ class PdfImageTranslationRunner(
         # 写着「未生成」，同一屏的指标格却橙着一句「有疑点仍采用 1」。
         record.suspect_adopted_page_count = sum(
             1
-            for page in record.pages
+            for page in unseen
             if page.status in {"success", "emergency_normalized"}
             and (
                 page.review_status == "failed"
@@ -6178,6 +6182,7 @@ _PAGE_VERSION_FIELDS = (
     "candidate_artifacts",
     "final_candidate_attempt",
     "page_text_pairs",
+    "checked",
 )
 
 
@@ -6188,6 +6193,7 @@ def _page_version_state(page: PdfPageRecord) -> dict[str, Any]:
 
 def _apply_page_version_state(page: PdfPageRecord, state: dict[str, Any]) -> None:
     """把一份版本结论写回页记录；不认识的键一律忽略（旧数据可能少字段）。"""
+    page.checked = False  # 旧数据没记，那一版就是没看过
     for name in _PAGE_VERSION_FIELDS:
         if name in state:
             setattr(page, name, copy.deepcopy(state[name]))

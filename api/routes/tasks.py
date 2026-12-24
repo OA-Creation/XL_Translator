@@ -29,6 +29,7 @@ from api.schemas import (
     InspectSourceRequest,
     ScanRequest,
     PdfPageActionRequest,
+    PdfPageCheckRequest,
     PdfNumberCheckRequest,
     PdfNumberChoiceRequest,
     TaskStartRequest,
@@ -428,6 +429,14 @@ def register(app: FastAPI) -> None:
             task_id,
             relative_path=request.file,
             page_number=request.page,
+        )
+
+    @app.post("/api/tasks/{task_id}/pdf-pages/check")
+    def check_pdf_page(task_id: str, request: PdfPageCheckRequest) -> dict[str, Any]:
+        # 终态任务专用：用户看过这一页，点了「没问题」（或撤回）。不调用模型，计数和报告当场改好。
+        return app.state.task_manager.check_pdf_page(
+            task_id, relative_path=request.file, page_number=request.page,
+            checked=request.checked, version=request.version,
         )
 
     @app.post("/api/tasks/{task_id}/pdf-pages/skip")

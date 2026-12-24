@@ -616,7 +616,8 @@ class PdfReviewLedgerTests(IsolatedAppDataTestCase):
         self.assertEqual(loaded_manifest["rows"][6]["decision_reason"], "graphics_nearby")
 
         # 严禁复制源 PDF 或整页 PNG 到 review-edits/<task_id>/
-        saved_files = [p.name for p in store.task_dir(task_id).rglob("*") if p.is_file()]
+        # （scan-runner.pickle 是重建任务用的页记录，每个结束的 PDF 任务都有，不含文件和页图。）
+        saved_files = [p.name for p in store.task_dir(task_id).rglob("*") if p.is_file() and p.name != "scan-runner.pickle"]
         self.assertFalse(any(name.lower().endswith((".pdf", ".png", ".jpg", ".pickle")) for name in saved_files), saved_files)
 
     # ── 3. 截图原位替换测试 ────────────────────────────────────────────
@@ -761,7 +762,9 @@ class PdfReviewLedgerTests(IsolatedAppDataTestCase):
         self.assertIsNone(saved)
         self.assertIsNone(store.load_ledger(task_id))
         self.assertIsNone(pdf_ledger.load_pdf_replay(task_id))
-        self.assertFalse(store.task_dir(task_id).exists())
+        # 只留重开后标「没问题」、重画单页要用的状态，没有可编辑的译文记录。
+        self.assertLessEqual({path.name for path in store.task_dir(task_id).iterdir()},
+                             {"scan-runner.pickle", "delivered-outputs.json"})
 
     @unittest.skipUnless(find_cjk_font(), "no CJK font on this machine")
     def test_stopped_state_marks_ledger_non_rewritable_and_skips_replay(self) -> None:

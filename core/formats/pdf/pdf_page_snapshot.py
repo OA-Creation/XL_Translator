@@ -33,6 +33,7 @@ from core.formats.pdf.pdf_models import (
     PdfFileRecord,
     PdfPageRecord,
 )
+from core.formats.pdf.pdf_reopen import state_path
 from core.formats.pdf.pdf_task_report import page_archive_dir
 
 # 清单里的键可能比这个版本多、也可能比它少（用户可写的数据、前后版本都会写）：
@@ -253,6 +254,13 @@ def restored_page_image_path(
     return None
 
 
+def _saved_run_exists(task_id: str) -> bool:
+    try:
+        return state_path(task_id).is_file()
+    except (OSError, ValueError):
+        return False
+
+
 def restored_pdf_page_review(record: dict[str, Any] | None) -> dict[str, Any] | None:
     """一个重启前就结束了的历史任务的逐页快照，或 ``None``。
 
@@ -293,6 +301,8 @@ def restored_pdf_page_review(record: dict[str, Any] | None) -> dict[str, Any] | 
         "actionable": False,
         "review_enabled": bool(manifest.get("review_enabled")),
         "rerun_actionable": False,
+        # 「没问题」不用模型：存着这次任务的状态就能把它重建出来记下。
+        "check_actionable": _saved_run_exists(_text((record or {}).get("task_id"))),
         "rerun": {"active": False, "relative_path": "", "page_number": 0, "error": ""},
         "files": payload_files,
     }

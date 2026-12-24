@@ -1680,6 +1680,7 @@ class TranslationTaskManager:
             "rerun_actionable": bool(
                 terminal and snapshot.get("can_rerun") and not rerun["active"]
             ),
+            "check_actionable": bool(terminal and snapshot.get("can_rerun") and not rerun["active"]),
             "rerun": _json_safe(rerun),
             "files": _json_safe(snapshot.get("files") or []),
         }
@@ -1993,6 +1994,34 @@ class TranslationTaskManager:
         if task.state in {"done", "completed_with_issues"}:
             task.state = "completed_with_issues" if task.result.get("issues") else "done"
         task.result = self._complete_file_progress(task, task.result, task.state)
+
+    def check_pdf_page(
+        self, task_id: str, *, relative_path: str, page_number: int, checked: bool, version: str
+    ) -> dict[str, Any]:
+        """用户看过一页、点了「没问题」（或撤回）：和单页操作共用一把锁，不调用模型，做完才返回。"""
+        task = self._reopened_pdf_task(task_id, relative_path)
+        runner = self._pdf_review_runner(task)
+        if not callable(getattr(runner, "check_page", None)):
+            raise TaskInputError("此任务的逐页记录已释放，无法再标记。")
+        with task.condition:
+            if self._shutdown.is_set():
+                raise TaskConflictError("应用正在关闭，请重新打开后再操作。", reason="shutting_down")
+            if not task.terminal:
+                raise TaskConflictError("任务还没有结束，请等它结束后再标记。", reason="task_not_terminal")
+            if task.rerun_active:
+                raise TaskConflictError("此任务有一页正在处理，请等它完成后再标记。", reason="page_rerun_active")
+            with self._lock:
+                self._claim_page_operation(task)
+            task.rerun_kind = "check"
+        done: dict[str, Any] | None = None
+        try:
+            done = runner.check_page(
+                relative_path=relative_path, page_number=page_number, checked=checked, version=version)
+        except PdfPageActionError as exc:
+            raise TaskInputError(str(exc)) from exc
+        finally:
+            self._settle_page_restore(task, runner, apply_patch=done is not None)
+        return {"task_id": task.task_id, "state": task.state, **(done or {})}
 
     def _pump_page_rerun(
         self,
