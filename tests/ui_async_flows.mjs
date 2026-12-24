@@ -1937,12 +1937,25 @@ async function pdf_review_window_redraws_with_corrections() {
   button("按 1 处改正重画这一页").click();
   await settle();
   assert.equal(inputs().length, 0, "换了一版：照旧版写的改正不算了");
-  page.doubts = [{ ...doubt, kind: "untranslated", source: "Couche de 20 cm", printed: "" }];
+  page.doubts = [
+    { ...doubt, kind: "untranslated", source: "Couche de 20 cm", printed: "" },
+    { ...doubt, id: 2, kind: "unit_mismatch", source: "20 在译图中同时出现吨与公斤/kg，单位不一致", printed: "20 kg" },
+  ];
   page.version = "v3";
   notifyReviewRewriteComplete("w");
   await settle();
   button("改正").click();
-  assert.equal(inputs()[0].value, "", "没翻译的整句外文不能抄进译文");
+  button("改正").click();
+  assert.deepEqual(inputs().map((node) => node.value), ["", "20 kg"], "整句外文和软件写的说明都不能抄进译文");
+  // 别的页没重画成：这一页显示的没变，正在写的那一格不换。
+  Object.assign(shot.rerun, { active: true, relative_path: "b.pdf", page_number: 4, error: "" });
+  notifyReviewRewriteComplete("w");
+  await settle();
+  const half = inputs()[0];
+  Object.assign(shot.rerun, { active: false, relative_path: "", page_number: 0, error: "模型不可用" });
+  notifyReviewRewriteComplete("w");
+  await settle();
+  assert.ok(inputs()[0] === half);
   type(0, "20 cm 厚的层");
   // 从搜索面板去别的页面：窗口关掉，写的留着，再打开还在。
   opened.close();

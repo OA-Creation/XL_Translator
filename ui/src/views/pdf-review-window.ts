@@ -96,12 +96,14 @@ function canCorrect(doubt: PdfPageDoubt): boolean {
   return doubt.kind !== "page" && doubt.kind !== "review" && Boolean(shownValue(doubt, doubt.source) || shownValue(doubt, doubt.printed));
 }
 
-/** 这几种疑点的原文是一个数字，照抄就对；「改正的内容没找到」列的是他上次写的。其余的原文是整句外文，不能抄进译文。 */
-const COPIED = new Set(["number", "missing_number", "missing_value", "unit", "unit_mismatch", "correction"]);
+/** 一个数值，可以带单位。只有它照抄就对：别的原文是外文，或是软件写的说明，不能抄进译文。 */
+const PLAIN_VALUE = /^[-+±~≈<>≤≥]?\s*\d[\d\s.,:/×-]*(%|‰|°C?|[kMGmcdµ]?(m|g|N|Pa|W|V|A|Hz|J|L|l|t)[²³]?(\/[a-z]{1,3}[²³]?)?)?$/;
 
 /** 能照抄的先替他填好；要翻译的，先放现在的译文。 */
 function firstGuess(doubt: PdfPageDoubt): string {
-  return (COPIED.has(doubt.kind) && shownValue(doubt, doubt.source)) || shownValue(doubt, doubt.printed);
+  const source = shownValue(doubt, doubt.source);
+  // 「改正的内容没找到」列的是他上次自己写的。
+  return doubt.kind === "correction" || PLAIN_VALUE.test(source) ? source : shownValue(doubt, doubt.printed);
 }
 
 /** 重画后靠这个名字认出同一个按钮。 */
@@ -435,8 +437,10 @@ export function openPdfReviewWindow(options: PdfReviewWindowOptions, first: PdfP
     const draft = draftOf(entry);
     const foot = buildFoot(entry);
     // 列表没变就不动它：正在打字（输入法正在组字）时，每两秒一次的刷新不能把输入框换掉。
+    // 关窗期间没重画成的，后端不再记得是哪一页：哪一页都写。
+    const failure = (!redrawn || redrawn === entry.key) && !redrawing(entry) ? snapshot.rerun.error : "";
     const now = JSON.stringify([entry.key, page.version, page.checked, page.doubts, canFix(entry), draft && [...draft.doubts.keys()], draft?.others.length,
-      redrawing(entry), redrawn, snapshot.rerun.error, snapshot.review_enabled]);
+      redrawing(entry), failure, snapshot.review_enabled]);
     const before = side.querySelector(".rvw-doubts");
     if (before && now === listed) {
       side.querySelector(".rvw-side-head")?.replaceWith(bar);
@@ -448,9 +452,8 @@ export function openPdfReviewWindow(options: PdfReviewWindowOptions, first: PdfP
 
     const list = el("div", "rvw-doubts");
     if (snapshot.files.length > 1) list.append(paragraph(file.name));
-    // 关窗期间没重画成的，后端不再记得是哪一页：哪一页都写。
-    if ((!redrawn || redrawn === entry.key) && !redrawing(entry) && snapshot.rerun.error) {
-      list.append(paragraph(t("上次重新生成未成功：{0}", tx(redactedText(snapshot.rerun.error))), "rvw-error"));
+    if (failure) {
+      list.append(paragraph(t("上次重新生成未成功：{0}", tx(redactedText(failure))), "rvw-error"));
     }
     if (page.checked) list.append(paragraph(t("你看过这一页，点了「没问题」。")));
     const doubts = page.doubts ?? [];
