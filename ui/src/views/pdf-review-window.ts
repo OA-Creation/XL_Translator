@@ -585,12 +585,13 @@ export function openPdfReviewWindow(options: PdfReviewWindowOptions, first: PdfP
       foot.append(named(createBusyButton({ label, busyLabel: label, disabled, title, onClick }), label));
     };
     const redrawReason = wait || (snapshot.rerun_actionable ? "" : t("该任务的逐页记录已清理，无法再重新生成单页。"));
+    const lookingBack = previous ? t("现在看的是上一版，请先切回当前版。") : "";
     const draft = draftOf(entry);
     if (draft) {
       const ready = corrections(entry, draft);
       foot.append(paragraph(t("只重画这一页，请图像模型画 1 张图。旧的一版留着，可以换回。")));
       main(ready.length ? t("按 {0} 处改正重画这一页", fmtNum(ready.length)) : t("写好改成什么，再重画这一页"), () => redrawFixed(entry, ready),
-        locked || !ready.length || !snapshot.rerun_actionable, redrawReason);
+        locked || previous || !ready.length || !snapshot.rerun_actionable, wait || lookingBack || redrawReason);
       extra(t("改别的地方"), () => addOther(entry), locked, wait);
       extra(t("取消改正"), () => editDraft(entry, ({ doubts, others }) => { doubts.clear(); others.length = 0; }, t("改别的地方")));
       return foot;
@@ -601,7 +602,7 @@ export function openPdfReviewWindow(options: PdfReviewWindowOptions, first: PdfP
     if (redrawFirst) main(t("重新生成"), () => confirmRedraw(entry), locked || !snapshot.rerun_actionable, redrawReason);
     else if (needsLook && hasTranslation(page)) {
       main(next ? t("没问题，看下一页") : t("没问题"), () => mark(entry, true), locked || !markable || previous,
-        wait || (previous ? t("现在看的是上一版，请先切回当前版。") : "") || (markable ? "" : t("该任务的逐页记录已清理，只能查看，不能标记。")));
+        wait || lookingBack || (markable ? "" : t("该任务的逐页记录已清理，只能查看，不能标记。")));
     } else if (next) main(t("看下一处要处理的页"), () => select(next.key));
     else main(t("完成"), leave);
 
