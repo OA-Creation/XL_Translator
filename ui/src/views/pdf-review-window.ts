@@ -30,7 +30,11 @@ export interface PdfReviewWindowOptions {
 }
 
 const POLL_MS = 2000;
+/** 每个任务最近一次开的窗口：关窗后还在等着收尾时又打开了，就由新窗口关掉时收尾。 */
+const opened = new Map<string, object>();
 const ZOOM = 2.5;
+/** 说过的「复核页没有更新」：任务和原因。 */
+const toldReasons = new Set<string>();
 
 const pageKey = (file: PdfPageFile, page: PdfPage): string => JSON.stringify([file.relative_path, page.page_number]);
 const hasTranslation = (page: PdfPage): boolean => Boolean(page.can_check);
@@ -90,6 +94,8 @@ function named<T extends HTMLElement>(button: T, stop: string): T {
 /** 打开窗口。快照由调用方先取好（要靠它决定开不开这个窗口）。 */
 export function openPdfReviewWindow(options: PdfReviewWindowOptions, first: PdfPagesSnapshot): { close(): void } {
   const { client, taskId } = options;
+  const turn = {};
+  opened.set(taskId, turn);
   let snapshot = first;
   let entries: Entry[] = [];
   let selected = "";
@@ -110,6 +116,8 @@ export function openPdfReviewWindow(options: PdfReviewWindowOptions, first: PdfP
   let lastStop: string | undefined;
   /** 在这个窗口里重新生成的那一页；没成时把原因写在它那里。 */
   let redrawn = "";
+  /** 在这个窗口里标记过或撤回过。 */
+  let touched = false;
   let texts: ReviewEditSummary | null = null;
 
   const backdrop = el("div", "rvw-backdrop");
@@ -193,14 +201,12 @@ export function openPdfReviewWindow(options: PdfReviewWindowOptions, first: PdfP
   async function run(action: () => Promise<void>, failed: string, lock = false): Promise<void> {
     if (busy) return;
     busy = true;
-    let ok = true;
     // 从确认框里发起的，窗口里的按钮要马上锁住；其余由按钮自己转圈。
     if (lock) render();
     try {
       await action();
       stale = true;
     } catch (error) {
-      ok = false;
       showToast({ message: tx(redactedText((error as Error)?.message, failed)), error: true });
     }
     busy = false;
@@ -209,8 +215,8 @@ export function openPdfReviewWindow(options: PdfReviewWindowOptions, first: PdfP
       render();
       await reload();
     }
-    // 等的时候窗口关了：关窗那次通知取到的还是旧结果，再通知一次。
-    else if (ok) notifyReviewRewriteComplete(taskId);
+    // 等的时候窗口关了：关窗那次通知取到的还是旧结果，再收尾一次；这次没成的，前面标记过的页也要更新。
+    else void settleOutput();
   }
 
   async function mark({ key, file, page }: Entry, checked: boolean): Promise<void> {
@@ -219,6 +225,7 @@ export function openPdfReviewWindow(options: PdfReviewWindowOptions, first: PdfP
       await client.checkPdfPage(taskId, file.relative_path, page.page_number, checked, page.version ?? "");
       // 等的时候列表可能换成了新取的那份，记在现在这份上。
       (entries.find((entry) => entry.key === key)?.page ?? page).checked = checked;
+      touched = true;
       // 等的时候用户自己换了页，就不再替他换。
       if (next && selected === key) goTo(next.key);
     }, t("标记失败。"));
@@ -670,8 +677,55 @@ export function openPdfReviewWindow(options: PdfReviewWindowOptions, first: PdfP
     if (options.opener?.isConnected) options.opener.focus();
     stopListening();
     stopNavigating();
-    // 外面的计数、报告、逐页表跟着刷新，和改完文字写回后是同一条路。
+    // 还有请求没回来时，等它回来再收尾（见 run）；外面先照现在的刷新一次。
+    if (busy) notifyReviewRewriteComplete(taskId);
+    else void settleOutput();
+  }
+
+  /** 有页在重画、在写回文字时等它结束：它只管自己那一份文件，也可能没成。窗口又打开了就不等了。 */
+  async function whenIdle(): Promise<PdfPagesSnapshot | null> {
+    let missed = 0;
+    while (opened.get(taskId) === turn) {
+      try {
+        const now = await client.getPdfPages(taskId);
+        if (!now.rerun.active) return opened.get(taskId) === turn ? now : null;
+        missed = 0;
+      } catch (error) {
+        missed += 1;
+        if (missed >= 5) throw error;
+      }
+      await new Promise((resolve) => window.setTimeout(resolve, POLL_MS));
+    }
+    return null;
+  }
+
+  /** 关窗以后：输出文件里附的复核页跟上标记，外面的计数、报告、逐页表也刷新，和改完文字写回后是同一条路。 */
+  async function settleOutput(): Promise<void> {
     notifyReviewRewriteComplete(taskId);
+    if (!touched && !snapshot.files.some((file) => file.review_pages_out_of_step)) return;
+    try {
+      const now = await whenIdle();
+      if (!now) return;
+      const behind = now.files.filter((file) => file.review_pages_out_of_step);
+      let changed = false;
+      let failed: unknown;
+      for (const file of behind) {
+        try {
+          changed = (await client.syncPdfReviewPages(taskId, file.relative_path)).changed || changed;
+        } catch (error) {
+          failed ??= error;
+        }
+      }
+      if (changed) notifyReviewRewriteComplete(taskId);
+      if (failed) throw failed;
+      if (changed) showToast({ message: t("输出文件里附的复核页已更新。") });
+    } catch (error) {
+      const message = tx(redactedText((error as Error)?.message, t("输出文件里附的复核页没有更新。")));
+      // 这次打开软件后已经说过的原因，只是打开看看再关掉时不重复提示。
+      const reason = JSON.stringify([taskId, message]);
+      if (touched || !toldReasons.has(reason)) showToast({ message, error: true });
+      toldReasons.add(reason);
+    }
   }
 
   const stopListening = onReviewRewriteComplete((id) => {

@@ -419,6 +419,8 @@ export type PdfPageFile = {
   /** 翻译方式（Beta 分支）：读文件时的判断 text / drawing / scan / mixed（整页图像翻译时为空）。 */
   document_kind?: string;
   translated_docx_path?: string;
+  /** 输出 PDF 里附的复核页和「没问题」标记对不上：关掉复核窗口时更新。 */
+  review_pages_out_of_step?: boolean;
   pages: PdfPage[];
 };
 
@@ -1256,6 +1258,14 @@ export class ApiClient {
     await this.request(`/api/tasks/${taskId}/pdf-pages/check`, {
       method: "POST",
       body: JSON.stringify({ file, page, checked, version }),
+    });
+  }
+
+  /** 关掉复核窗口时：点过「没问题」的页，附在输出 PDF 里的复核页去掉，撤回的放回来。不调用模型。 */
+  async syncPdfReviewPages(taskId: string, file: string): Promise<{ changed: boolean }> {
+    return this.request<{ changed: boolean }>(`/api/tasks/${taskId}/pdf-pages/review-pages`, {
+      method: "POST",
+      body: JSON.stringify({ file }),
     });
   }
 

@@ -1680,12 +1680,20 @@ async function pdf_review_window_marks_pages_and_moves_on() {
       if (refuse) throw new Error("这一页刚刚变过，请看过新的一版再标记。");
       posts.push([number, checked, version]);
       pages[number - 1].checked = checked;
+      shot.files[0].review_pages_out_of_step = true;
+    },
+    syncPdfReviewPages: async (_task, file) => {
+      if (offline) throw new Error("offline");
+      synced.push(file);
+      shot.files[0].review_pages_out_of_step = false;
+      return { changed: true };
     },
     rerunPdfPage: async (_task, _file, number) => {
       posts.push(["rerun", number]);
       shot.rerun = { active: true, relative_path: "a.pdf", page_number: number, error: "" };
     },
   };
+  const synced = [];
   const notified = [];
   const stop = onReviewRewriteComplete((id) => notified.push(id));
   const handle = openPdfReviewWindow({ client, taskId: "w", title: "a.pdf", editText: noop }, structuredClone(shot));
@@ -1753,7 +1761,65 @@ async function pdf_review_window_marks_pages_and_moves_on() {
   handle.close();
   assert.deepEqual(notified, ["w"], "关窗后外面的计数和报告跟着刷新");
   await settle();
-  assert.deepEqual([posts.at(-1), notified], [[2, true, "v2"], ["w", "w"]], "关窗时还没标完：标好以后再刷新一次");
+  await settle();
+  assert.deepEqual([posts.at(-1), notified, synced], [[2, true, "v2"], ["w", "w", "w"], ["a.pdf"]], "关窗时还没标完：标好以后再更新输出文件，再刷新");
+  openPdfReviewWindow({ client, taskId: "w", title: "a.pdf", editText: noop }, structuredClone(shot)).close();
+  await settle();
+  assert.equal(synced.length, 1, "没有要更新的，关窗不动输出文件");
+  shot.files[0].review_pages_out_of_step = true;
+  openPdfReviewWindow({ client, taskId: "w", title: "a.pdf", editText: noop }, structuredClone(shot)).close();
+  await settle();
+  assert.equal(synced.length, 2, "上次没更新成的，下次关窗再试");
+  // 关窗时另一份文件在重画，或文字正在写回：等它结束再更新；又打开了窗口，就留给新窗口。
+  const reopen = () => openPdfReviewWindow({ client, taskId: "w", title: "a.pdf", editText: noop }, structuredClone(shot));
+  shot.files[0].review_pages_out_of_step = true;
+  shot.rerun = { ...shot.rerun, active: true, relative_path: "b.pdf" };
+  timers.length = 0;
+  reopen().close();
+  await settle();
+  assert.deepEqual([synced.length, timers.length], [2, 1], "还在跑：不更新，过一会儿再问");
+  const again = reopen();
+  timers.length = 1;
+  await runTimer();
+  await settle();
+  assert.deepEqual([synced.length, timers.length], [2, 0], "窗口又开着，旧的不再等");
+  again.close();
+  await settle();
+  shot.rerun = { ...shot.rerun, active: false };
+  await runTimer();
+  await settle();
+  assert.equal(synced.length, 3, "结束后补上");
+  // 两份文件，第一份更新不了：第二份照样更新，外面也刷新。最后一次标记没成，前面标好的照样收尾。
+  const two = structuredClone(shot);
+  two.files.push({ ...structuredClone(two.files[0]), relative_path: "b.pdf", name: "b.pdf" });
+  const tried = [];
+  const both = {
+    ...client,
+    getPdfPages: async () => structuredClone(two),
+    checkPdfPage: async (_task, _file, number) => {
+      if (tried.length) throw new Error("断线");
+      tried.push(number);
+      two.files.forEach((file) => { file.review_pages_out_of_step = true; });
+    },
+    syncPdfReviewPages: async (_task, file) => {
+      tried.push(file);
+      if (file === "a.pdf") throw new Error("a.pdf 在交付后改动过。");
+      return { changed: true };
+    },
+  };
+  const before = notified.length;
+  const last = openPdfReviewWindow({ client: both, taskId: "w", title: "两份", editText: noop }, structuredClone(two));
+  const window2 = documentStub.body.children.at(-1);
+  const good = () => buttonsIn(window2).find((node) => textOf(node) === "没问题，看下一页");
+  buttonsIn(window2).filter((node) => node.className.startsWith("pdf-cell")).find((node) => textOf(node) === "4").click();
+  good().click();
+  await settle();
+  buttonsIn(window2).filter((node) => node.className.startsWith("pdf-cell")).find((node) => textOf(node) === "4").click();
+  good().click();
+  last.close();
+  await settle();
+  await settle();
+  assert.deepEqual([tried, notified.length - before], [[4, "a.pdf", "b.pdf"], 3]);
   openPdfReviewWindow({ client, taskId: "w", title: "a.pdf", editText: noop }, structuredClone(shot)).close();
   assert.ok(textOf(documentStub.body.children.at(-1)).includes("没有返回页图"), "关窗期间没重画成的，再打开也看得到原因");
   stop();

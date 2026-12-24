@@ -189,6 +189,10 @@ class CadInspectRequest(BaseModel):
         return normalize_user_path(value)
 
 
+class PdfReviewPagesRequest(BaseModel):
+    file: str = Field(min_length=1, max_length=1_024)
+
+
 class PdfPageActionRequest(BaseModel):
     file: str = Field(min_length=1, max_length=1_024)
     page: int = Field(ge=1)

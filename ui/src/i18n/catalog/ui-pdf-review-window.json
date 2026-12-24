@@ -183,10 +183,6 @@
     "en": "The task is still running. Please mark pages after it ends.",
     "fr": "La tâche est en cours. Marquez les pages quand elle sera terminée."
   },
-  "任务还没有结束，请等它结束后再标记。": {
-    "en": "The task has not ended. Please mark pages after it ends.",
-    "fr": "La tâche n’est pas terminée. Marquez les pages ensuite."
-  },
   "该任务没有这一页的记录。": {
     "en": "This task has no record of this page.",
     "fr": "Cette tâche n’a pas de données pour cette page."
@@ -203,16 +199,52 @@
     "en": "The report could not be updated, so the mark was not saved. Check the disk space and folder permissions, then try again.",
     "fr": "Le rapport n’a pas pu être mis à jour et la marque n’est pas enregistrée. Vérifiez l’espace disque et les droits du dossier, puis réessayez."
   },
-  "此任务有一页正在处理，请等它完成后再标记。": {
-    "en": "A page of this task is being processed. Please mark pages after it finishes.",
-    "fr": "Une page est en cours de traitement. Marquez les pages ensuite."
-  },
-  "此任务的逐页记录已释放，无法再标记。": {
-    "en": "The page records of this task were released, so pages cannot be marked.",
-    "fr": "Les données par page de cette tâche ne sont plus disponibles : marquage impossible."
-  },
   "暂时读不到这次任务的逐页记录，请稍后再试。": {
     "en": "The page records of this task cannot be read right now. Please try again later.",
     "fr": "Les données par page de cette tâche sont illisibles pour le moment. Réessayez plus tard."
+  },
+  "任务还没有结束，请等它结束后再操作。": {
+    "en": "The task has not finished. Please try again after it finishes.",
+    "fr": "La tâche n’est pas terminée. Réessayez ensuite."
+  },
+  "此任务有一页正在处理，请等它完成后再操作。": {
+    "en": "A page of this task is being processed. Please try again after it finishes.",
+    "fr": "Une page est en cours de traitement. Réessayez ensuite."
+  },
+  "此任务的逐页记录已释放，无法再操作。": {
+    "en": "The page records of this task were released, so this is no longer possible.",
+    "fr": "Les données par page de cette tâche ne sont plus disponibles : action impossible."
+  },
+  "正在更新输出文件里附的复核页，请稍候再操作。": {
+    "en": "The review pages in the output file are being updated. Please wait a moment.",
+    "fr": "Les pages de contrôle du fichier de sortie sont en cours de mise à jour. Patientez un instant."
+  },
+  "输出文件里附的复核页已更新。": {
+    "en": "Review pages in the output file updated.",
+    "fr": "Pages de contrôle du fichier de sortie mises à jour."
+  },
+  "输出文件里附的复核页没有更新。": {
+    "en": "The review pages in the output file were not updated.",
+    "fr": "Les pages de contrôle du fichier de sortie n’ont pas été mises à jour."
+  },
+  "{0}文件里附的复核页没有更新，输出文件保持原样。": {
+    "en": "{0} The review pages were not updated; the output file is unchanged.",
+    "fr": "{0} Le fichier de sortie est inchangé ; ses pages de contrôle n’ont pas été mises à jour."
+  },
+  "{0} 在交付后改动过。为了不动你的改动，文件里附的复核页没有更新。": {
+    "en": "{0} was changed after delivery. To keep your changes, its review pages were not updated.",
+    "fr": "{0} a été modifié après la livraison. Pour garder vos modifications, ses pages de contrôle n’ont pas été mises à jour."
+  },
+  "[{0}] 输出文件里附的复核页已按「没问题」标记更新。": {
+    "en": "[{0}] The review pages in the output file now follow the “Looks fine” marks.",
+    "fr": "[{0}] Les pages de contrôle du fichier de sortie suivent maintenant les marques « C’est correct »."
+  },
+  "双语对照 PDF 未能重新生成，可能正被其他程序打开，或磁盘空间不够。": {
+    "en": "The bilingual PDF could not be rebuilt. It may be open in another program, or the disk may be full.",
+    "fr": "Le PDF bilingue n’a pas pu être recréé. Il est peut-être ouvert dans un autre programme, ou le disque est plein."
+  },
+  "{0} 已不在原来的位置，文件里附的复核页没有更新。": {
+    "en": "{0} is no longer where it was, so its review pages were not updated.",
+    "fr": "{0} n’est plus à son emplacement d’origine : ses pages de contrôle n’ont pas été mises à jour."
   }
 }
