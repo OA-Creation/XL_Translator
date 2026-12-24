@@ -11,13 +11,18 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from typing import Any
 
 from loguru import logger
 
-from config import REVIEW_MARK_TERM_NOT_APPLIED
+from config import (
+    REVIEW_MARK_KEY_INFO,
+    REVIEW_MARK_LANGUAGE_RETRIED,
+    REVIEW_MARK_LANGUAGE_RETRIED_KEY_INFO,
+    REVIEW_MARK_TERM_NOT_APPLIED,
+)
 from core.context_pack import with_context_note
 from core.document_terms import make_term_picker
 from core.key_info_check import KeyInfoIssue
@@ -37,6 +42,12 @@ from core.target_language_check import (
 )
 from core.translation_core.rules_qa import deterministic_qa_issues
 from core.translation_core.task_job import TaskJob
+from core.translation_core.wording import (
+    PROBLEM_LANGUAGE_FAILED,
+    PROBLEM_LANGUAGE_RETRIED,
+    REASON_LANGUAGE_FAILED,
+    REASON_LANGUAGE_RETRIED,
+)
 from core.unit_order import with_order_note
 from core.user_rules.session import MAX_SCAN_CHARS, PROTECT_HINT, current as current_rules
 from engines.base_engine import engine_supports_chat
@@ -375,8 +386,8 @@ def retry_wrong_language(job: TaskJob) -> None:
     skip.update(getattr(shell, "identity_fallback_sources", ()))
     skip.update(job.term_session.not_applied_texts())
     skip.update(job.term_session.key_info_review)
-    failed: dict[str, list[KeyInfoIssue]] = {}
-    reason = "译文不是目标语言，未获得通过检查的新译文"
+    retried: list[str] = []
+    failed: list[str] = []
     guard = LanguageRetryGuard(
         should_stop=shell.stop_event.is_set, scheduler=getattr(shell, "scheduler", None), log=shell.log,
     )
@@ -395,18 +406,33 @@ def retry_wrong_language(job: TaskJob) -> None:
         fixed = None if blocked else _retry_sentence(job, source, guard)
         if fixed:
             job.translations[source] = fixed
+            retried.append(source)
         else:
-            failed[source] = [KeyInfoIssue("wrong_language", reason)]
-    if failed:
-        # 同时拦下整句、场景短词和续译定稿。沿用格子汇总和逐段定位，替换默认的证件号提示。
-        job.term_session.key_info_review.update(failed)
-        start = len(job.issues)
-        shell.record_key_info(job, failed)
-        for issue in job.issues[start:]:
-            if "problem" in issue:
-                issue["problem"] = "译文不是目标语言"
-            if "message" in issue:
-                issue["message"] = f"{len(failed)} 条{reason}，请对照原文核对。"
+            failed.append(source)
+    # 重译成功的先拦下复用，等 R5.12 核对完再写进清单：同一句还有编号、日期对不上的，两条原因写在一起。
+    job.language_retried.update(retried)
+    job.term_session.key_info_review.update({source: _language_issue(REASON_LANGUAGE_RETRIED) for source in retried})
+    _flag_language(job, failed, PROBLEM_LANGUAGE_FAILED, REASON_LANGUAGE_FAILED)
+
+
+def _language_issue(reason: str) -> list[KeyInfoIssue]:
+    return [KeyInfoIssue("wrong_language", reason)]
+
+
+def _flag_language(job: TaskJob, sources: list[str], problem: str, reason: str) -> None:
+    """标需复核，并拦下整句、场景短词和续译定稿。沿用格子汇总和逐段定位，替换默认的证件号提示。"""
+    if not sources:
+        return
+    found = {source: _language_issue(reason) for source in sources}
+    job.term_session.key_info_review.update(found)
+    start = len(job.issues)
+    job.shell.record_key_info(job, found)
+    for issue in job.issues[start:]:
+        if "problem" in issue:
+            issue["problem"] = problem
+        if "message" in issue:
+            subject = "" if reason.startswith("译文") else "译文"
+            issue["message"] = f"{len(found)} 条{subject}{reason}，请对照原文核对。"
 
 
 def key_info(job: TaskJob) -> None:
@@ -417,8 +443,33 @@ def key_info(job: TaskJob) -> None:
     """
     deterministic_qa(job)
     found = job.term_session.check_key_info(job.translations, source_lang=job.shell.source_lang)
+    both = {source: _language_issue(REASON_LANGUAGE_RETRIED) + found.pop(source)
+            for source in list(found) if source in job.language_retried}
     if found:
         job.shell.record_key_info(job, found)
+    if both:
+        job.term_session.key_info_review.update(both)
+        start = len(job.issues)
+        job.shell.record_key_info(job, both)
+        for issue in job.issues[start:]:
+            if "problem" in issue:
+                issue["problem"] = f"{PROBLEM_LANGUAGE_RETRIED}；{issue['problem']}"
+        _retype_marks(job, both, start, REVIEW_MARK_LANGUAGE_RETRIED_KEY_INFO)
+    retried = [source for source in job.misses if source in job.language_retried and source not in both]
+    start = len(job.issues)
+    _flag_language(job, retried, PROBLEM_LANGUAGE_RETRIED, REASON_LANGUAGE_RETRIED)
+    _retype_marks(job, retried, start, REVIEW_MARK_LANGUAGE_RETRIED)
+
+
+def _retype_marks(job: TaskJob, sources: Iterable[str], start: int, mark: str) -> None:
+    """Excel 的格子按标记类型显示原因，不能只写「关键信息需核对」。Word 用的是另一种标记，不受影响。"""
+    for source in sources:
+        key = source.strip()
+        if job.marks.get(key) == REVIEW_MARK_KEY_INFO:
+            job.marks[key] = mark
+    for issue in job.issues[start:]:
+        if issue.get("type") == REVIEW_MARK_KEY_INFO:
+            issue["type"] = mark
 
 
 def deterministic_qa(job: TaskJob) -> None:

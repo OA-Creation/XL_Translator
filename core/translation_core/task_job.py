@@ -144,6 +144,8 @@ class TaskJob:
     marks: dict[str, str] = field(default_factory=dict)
     #: 质量报告的条目。和执行器共用同一个列表。
     issues: list[dict] = field(default_factory=list)
+    #: 译错语言、已重译成功的：R5.12 核对时写进需复核清单。
+    language_retried: set[str] = field(default_factory=set)
     #: 接口持续限流时记下的那次错误（有就不再为修复、补标记发请求）。和执行器共用。
     rate_limited: list = field(default_factory=list)
 

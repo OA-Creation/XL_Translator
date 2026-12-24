@@ -62,6 +62,8 @@ from core.translation_core.wording import (
     PROTECT_HINT,
     REASON_CHECK_FAILED,
     REASON_KEY_INFO,
+    REASON_LANGUAGE_FAILED,
+    REASON_LANGUAGE_RETRIED,
     REASON_MIXED_KEPT,
     REASON_MIXED_LEFTOVER,
     REASON_MIXED_NOISE,
@@ -565,11 +567,11 @@ def retry_wrong_language(job: FileJob) -> None:
         fixed = None if quantity or not guard.open else _retry_sentence(job, source, guard)
         if fixed:
             job.translations[source] = fixed
+            job.language_retried.add(source)
         else:
             # 沿用草稿排除路径，整句入库、短词学习、跨文件和续译定稿都不能收下。
-            reason = "译文不是目标语言，未获得通过检查的新译文"
-            job.add_reason(source, reason)
-            job.review_drafts[source] = reason
+            job.add_reason(source, REASON_LANGUAGE_FAILED)
+            job.review_drafts[source] = REASON_LANGUAGE_FAILED
             job.local_marks_only.add(source)
 
 
@@ -695,6 +697,8 @@ def terms_not_applied(job: FileJob) -> None:
 def key_info(job: FileJob) -> None:
     """R5.12：证件号、日期、人名与原文对不上的：保留译文、计入需复核，不改、不重译；并执行统一确定性 QA 自愈。"""
     deterministic_qa(job)
+    for text in job.language_retried:
+        job.add_reason(text, REASON_LANGUAGE_RETRIED)
     session = job.session
     if session is None:
         return

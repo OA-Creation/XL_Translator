@@ -324,7 +324,8 @@ def _build_manifest_rows(
         if effectively_written:
             if item.get("key_info_review"):
                 _append_review_flag(
-                    reasons, kinds, details, "key_info", _reason_text("key_info"), item["key_info_review"]
+                    reasons, kinds, details, "key_info",
+                    str(item.get("key_info_problem") or _reason_text("key_info")), item["key_info_review"]
                 )
             if term_review:
                 _append_review_flag(reasons, kinds, details, "term", _reason_text("term_not_applied"), term_review)

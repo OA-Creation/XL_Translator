@@ -210,7 +210,7 @@ class ReviewEditEndToEndTests(ReviewEditHarness):
         return task_id
 
     def test_word_rewrite_matches_direct_translation(self) -> None:
-        self._check_format("word", "a.docx", _make_docx, LONG, "Modules are galvanized steel pipes.")
+        self._check_format("word", "a.docx", _make_docx, LONG, "Les modules sont des tubes en acier galvanisé.")
 
     def test_excel_rewrite_matches_direct_translation(self) -> None:
         task_id = self._check_format("excel", "b.xlsx", _make_xlsx, "栏杆", "Railing")

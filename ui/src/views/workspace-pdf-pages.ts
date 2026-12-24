@@ -954,11 +954,15 @@ function hasVisibleKeyInfoReview(page: PdfPage): boolean {
     && Boolean(page.inplace_review_items?.some((item) => item.kind === "key_info"));
 }
 
+/** 和 core/translation_core/wording.py 的 PROBLEM_LANGUAGE_RETRIED 一致。 */
+const LANGUAGE_RETRIED = "已自动重译，请核对意思"; // i18n-ignore 用来比较，显示时用下面的 t()
+
 export function reviewResultChip(page: PdfPage, taskStopped: boolean, reviewEnabled = true): HTMLElement {
   // 按尺寸跳过的页必须排在最前面判断，而且不能落到「待复核」上：它没有译文也没有页图，
   // 但那是按设定不翻，不是翻译失败。混进复核队列会让人挨个点开看一堆没必要看的页。
   if (hasVisibleKeyInfoReview(page)) {
-    return createChip({ label: t("关键信息需核对"), tone: "warn" });
+    const retriedOnly = page.inplace_review_items?.every((item) => item.kind !== "key_info" || item.reason === LANGUAGE_RETRIED);
+    return createChip({ label: retriedOnly ? t("待复核") : t("关键信息需核对"), tone: "warn" });
   }
   if (page.inplace_status === "done") {
     const review = Number(page.inplace_review ?? 0);
@@ -1074,9 +1078,11 @@ export function pageNote(page: PdfPage, taskStopped: boolean, reviewEnabled: boo
   const keyItems = hasVisibleKeyInfoReview(page)
     ? page.inplace_review_items?.filter((item) => item.kind === "key_info") ?? []
     : [];
-  if (keyItems.length) {
-    const list = keyItems.slice(0, 5).map((item) => item.text).join(t("、"));
-    const note = t("关键信息需核对：{0}", list + (keyItems.length > 5 ? t("等") : ""));
+  for (const retried of [false, true]) {
+    const items = keyItems.filter((item) => (item.reason === LANGUAGE_RETRIED) === retried);
+    if (!items.length) continue;
+    const list = items.slice(0, 5).map((item) => item.text).join(t("、")) + (items.length > 5 ? t("等") : "");
+    const note = retried ? t("第一次译成了别的语言，已自动重译，请核对意思：{0}", list) : t("关键信息需核对：{0}", list);
     base = base ? t("{0}。{1}", base.replace(/[。.]+\s*$/, ""), note) : note;
   }
   if (!page.route_note) return base;

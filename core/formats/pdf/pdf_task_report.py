@@ -39,6 +39,7 @@ from core.formats.pdf.pdf_review_levels import review_level_label
 from core.formats.pdf.pdf_review_positions import page_position
 from core.internal_switches import PAGE_KEY_INFO, is_enabled
 from core.safe_filename import safe_relative_path
+from core.translation_core.wording import PROBLEM_LANGUAGE_RETRIED
 
 
 def _record_is_fully_skipped_oversize(record: PdfFileRecord) -> bool:
@@ -517,7 +518,10 @@ def record_review_reasons(record: PdfFileRecord) -> list[str]:
     pages_line([page for page in record.pages
                 if page.inplace_requested and page.inplace_status in {"kept_original", "stopped"}],
                "原位替换没成功，输出里是原页")
-    pages_line([page for page in record.pages if _key_info_items(page)], "关键信息需核对")
+    key_pages = [(page, [item.get("reason") == PROBLEM_LANGUAGE_RETRIED for item in _key_info_items(page)])
+                 for page in record.pages]
+    pages_line([page for page, retried in key_pages if not all(retried)], "关键信息需核对")
+    pages_line([page for page, retried in key_pages if any(retried)], f"有译文{PROBLEM_LANGUAGE_RETRIED}")
     # 接口放弃、没拿到译文的文字（与 CAD「未获得译文」一样要复核）；整份一处都没译成时上面那条已说明
     nothing = _record_translated_nothing(record)
     for page in record.pages:
@@ -686,7 +690,8 @@ def _inplace_report_lines(record: PdfFileRecord) -> list[str]:
         ordered_items = visible_review_items(page)
         for item in ordered_items[:30]:
             if item.get("kind") == "key_info":
-                lines.append(f"    - 关键信息需核对「{item.get('text', '')}」：{item.get('detail', '')}")
+                title = PROBLEM_LANGUAGE_RETRIED if item.get("reason") == PROBLEM_LANGUAGE_RETRIED else "关键信息需核对"
+                lines.append(f"    - {title}「{item.get('text', '')}」：{item.get('detail', '')}")
             elif item.get("kind") == "term":
                 lines.append(f"    - 需复核「{item.get('text', '')}」：{item.get('detail') or item.get('reason', '')}")
             elif item.get("kind") == "untranslated":

@@ -402,7 +402,7 @@ def test_task_rows_follow_the_old_excel_order() -> None:
     ids = _excel_sheet_ids()
     # 旧流程的先后：分流 → 记忆库 → 上下文/提示词 → 统一译法 → 送模型 → 未采用词条、原样还回
     # → 残留修复 → 全文审校 → 标题归一 → 排印 → 关键信息 → 存记忆库 → 补标记。
-    expected = ["R1.4", "R3.5", "R4.9", "R4.10", "R7.1", "R5.11", "R5.8", "R6.2", "R7.7", "R7.5", "Q7", "R5.12", "R9.1", "R9.5", "R2.2"]
+    expected = ["R1.4", "R3.5", "R4.9", "R4.10", "R7.1", "R5.11", "R5.8", "R6.2", "R7.7", "R7.5", "Q7", "R6.12", "R5.12", "R9.1", "R9.5", "R2.2"]
     assert ids == expected
     key_info = next(rule for rule in _task_rules() if rule.id == "R5.12")
     assert key_info.hook is Hook.CHECK

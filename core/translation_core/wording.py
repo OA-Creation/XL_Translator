@@ -24,6 +24,11 @@ REASON_REVIEW_DRAFT = "复查未通过，已写入最后一版译文"
 REASON_RESIDUAL = "译文中仍有原文"
 #: 译文明显不是目标语言、带着提示重译一次后还不是的（R6.10，core.cad_layout_units.wrong_target_language）。
 REASON_WRONG_LANGUAGE = "译文不是目标语言（重译一次后仍是别的语言）"
+#: 整句译成了别的语言（R6.11–R6.13）：重译成功的也标需复核，单独重译一句看不到前后文，偶尔会译错意思。
+PROBLEM_LANGUAGE_RETRIED = "已自动重译，请核对意思"
+REASON_LANGUAGE_RETRIED = "第一次译成了别的语言，已自动重译"
+PROBLEM_LANGUAGE_FAILED = "译文不是目标语言"
+REASON_LANGUAGE_FAILED = "译文不是目标语言，未获得通过检查的新译文"
 REASON_PROTECTED = "译文未原样保留代码或链接等内容，已保留原文"
 REASON_TERM = "未采用设定译法"
 REASON_KEY_INFO = KEY_INFO_PROBLEM

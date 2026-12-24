@@ -1092,8 +1092,8 @@ class WordTaskResultContractTests(IsolatedAppDataTestCase):
             source = root / "source.docx"
             Document().save(source)
             src = "（四）安全文明施工措施。"
-            raw = "（四） Mesures de sécurité et de civilité du chantier."
-            fixed = "(IV) Mesures de sécurité et de civilité du chantier."
+            raw = "（四） Measures for safe and orderly work on the site."
+            fixed = "(IV) Measures for safe and orderly work on the site."
             prepared = SimpleNamespace(
                 path=source,
                 method="编号预处理：Python 兜底",

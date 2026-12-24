@@ -282,9 +282,9 @@ STAGES: tuple[Stage, ...] = (
                    "Quand la traduction d'un plan n'est manifestement pas dans la langue cible (p. ex. de l'anglais au lieu "
                    "du français), retraduire une fois ; la signaler si elle ne l'est toujours pas"),
                  ids=("R6.10",)),
-            Step(T("模型明显译错语种的句子重译一次，新译文未通过检查时保留原译文并标为需复核",
-                   "Retry sentences clearly translated into the wrong language once. If checks fail, keep the first translation and flag it for review",
-                   "Retraduire une fois les phrases manifestement traduites dans la mauvaise langue. En cas d’échec des contrôles, conserver la première traduction et la signaler pour révision"),
+            Step(T("模型明显译错语种的句子重译一次，重译过的标为需复核；带数字的不重译，或新译文未通过检查时，保留原译文并标为需复核",
+                   "Retry sentences clearly translated into the wrong language once and flag them for review. If the sentence contains numbers (no retry) or checks fail, keep the first translation and flag it for review",
+                   "Retraduire une fois les phrases manifestement traduites dans la mauvaise langue et les signaler pour révision. Si la phrase contient des nombres (pas de nouvel essai) ou en cas d’échec des contrôles, conserver la première traduction et la signaler pour révision"),
                  ids=("R6.11", "R6.12", "R6.13"), conditions={"pdf_page": T(
                      "仅限未经复查的可信文字层译文", "Only unreviewed translations from reliable text layers",
                      "Traductions non vérifiées issues d’une couche de texte fiable uniquement")}),

@@ -29,3 +29,13 @@ test("image notes use one separator", () => {
   assert.match(note, /关键信息需核对/);
   assert.doesNotMatch(note, /。。/);
 });
+test("a sentence translated again says so instead of key information", () => {
+  const retried = {kind: "key_info", text: "ED", reason: "已自动重译，请核对意思"};
+  const page = {status: "success", inplace_review_items: [retried]};
+  assert.equal(reviewResultChip(page, false).label, "待复核");
+  assert.match(pageNote(page, false, false), /已自动重译，请核对意思：ED/);
+  assert.doesNotMatch(pageNote(page, false, false), /关键信息/);
+  const both = {...page, inplace_review_items: [retried, {kind: "key_info", text: "N1"}]};
+  assert.equal(reviewResultChip(both, false).label, "关键信息需核对");
+  assert.match(pageNote(both, false, false), /关键信息需核对：N1。.*已自动重译，请核对意思：ED/);
+});

@@ -1,5 +1,6 @@
 """PDF 图纸重译只处理可信、尚未复查的模型译句。"""
 
+from types import SimpleNamespace
 from unittest.mock import Mock
 
 import pytest
@@ -8,7 +9,8 @@ from api.surfaces.pdf import _inplace_hooks
 from core import tm_manager, typography_step
 from core.api_scheduler import WeightedApiScheduler
 from core.formats.pdf import pdf_page_text_list
-from core.formats.pdf.pdf_models import PdfPageRecord, SOURCE_TYPE_PDF
+from core.formats.pdf.pdf_models import PdfFileRecord, PdfPageRecord, SOURCE_TYPE_PDF
+from core.formats.pdf.pdf_task_report import _inplace_report_lines, record_review_reasons
 from core.formats.pdf.pdf_vector import InplaceHooks
 from core.user_rules.model import KIND_REQUIRE, KIND_PROTECT
 from tests.test_engine_dispatcher import _transport_http_error
@@ -17,11 +19,15 @@ from tests.test_user_rules import rule, session
 from core.formats.pdf.pdf_image_translation import _with_stop
 from core.translation_core import resume_ledger
 from core.translation_core.page_job import single_attempt
+from core.translation_core.wording import PROBLEM_LANGUAGE_RETRIED, REASON_LANGUAGE_FAILED, REASON_LANGUAGE_RETRIED
 from engines.base_engine import TranslationEngine
 from settings import AppSettings
 
 from core.formats.pdf.pdf_vector.classify import classify_and_translate
 from core.formats.pdf.pdf_vector.runner import key_info_item
+from core.formats.pdf.review_edit.pdf_ledger import _build_manifest_rows
+from core.key_info_check import REVIEW_PROBLEM
+from core.translation_core.rules_page import key_info
 from core.internal_switches import PAGE_TARGET_LANGUAGE_CHECK, env_name
 from core.target_language_check import has_quantity
 from core.text_translation_service import TranslationResults
@@ -157,7 +163,7 @@ def test_retry_masks_and_restores(retry):
     assert "ACME Corp" not in str(model.call_args)
     valid = retry.count("⟦R1⟧") == 1
     assert rows[0]["translation"] == ("ACME Corp " + FRENCH if valid else first)
-    assert ("key_info_review" in rows[0]) != valid
+    assert rows[0]["key_info_review"] == (REASON_LANGUAGE_RETRIED if valid else REASON_LANGUAGE_FAILED)
 
 
 @pytest.mark.parametrize("term", ["PVC", "pvc", ""])
@@ -280,7 +286,10 @@ def test_corrected_native_wins_over_untrusted_duplicate_in_resume():
     run(rows, model, resume_writer=writer)
     assert rows[0]["translation"] == FRENCH
     assert rows[1]["translation"] == ANSWERS[ENGLISH]
-    assert writer.finals.call_args.args[1] == {ENGLISH: FRENCH}
+    assert rows[0]["key_info_review"] == REASON_LANGUAGE_RETRIED
+    # 识别出来的那份没换，仍是英文：标出来。
+    assert rows[1]["key_info_review"] == REASON_LANGUAGE_FAILED
+    assert not writer.finals.call_args or ENGLISH not in writer.finals.call_args.args[1]
 
 
 @pytest.mark.parametrize(
@@ -362,7 +371,8 @@ def test_inplace_service_checks_retry_before_reuse(
         if attack is None:
             expected = f"{FRENCH} {payload}"
             assert rows[0]["translation"] == expected
-            assert next(iter(replay.finals.values()))[source][0] == expected
+            assert rows[0]["key_info_review"] == REASON_LANGUAGE_RETRIED and not replay.finals
+            assert not tm_manager.lookup_batch([source], "zh-fr").get(source)
             return
         assert rows[0]["translation"] == typography_step.normalize_one(
             first, "fr", source_text=source
@@ -427,8 +437,9 @@ def test_only_payload_without_quantity_is_retried(payload, tmp_path):
         return
     assert len(calls) == 2 and payload not in str(calls[1])
     assert rows[0]["translation"] == f"{FRENCH} {payload}"
-    assert not rows[0].get("key_info_review")
-    assert next(iter(replay.finals.values()))[source][0] == rows[0]["translation"]
+    item = key_info_item(rows[0])
+    assert (item["reason"], item["detail"]) == (PROBLEM_LANGUAGE_RETRIED, REASON_LANGUAGE_RETRIED)
+    assert not replay.finals
 
 
 @pytest.mark.parametrize(
@@ -492,7 +503,8 @@ def test_redraw_retries_flagged_page_without_reusing_bad_pair(
         assert not runner._page_text_cache and not runner._page_text_review_cache
         assert pairs() == corrected and len(calls) == 3
         return
-    assert len(calls) == 4 and not page.inplace_review_items
+    # 重译过的照样交给图像模型，只多一条待复核。
+    assert len(calls) == 4 and [item["reason"] for item in page.inplace_review_items] == [PROBLEM_LANGUAGE_RETRIED]
     assert (text, f"{FRENCH} {payload}") in corrected
     assert pairs() == corrected and len(calls) == 4
 
@@ -533,3 +545,33 @@ def test_service_waits_after_429_but_never_revises(monkeypatch):
     assert attempts[1] == attempts[2] and "wrong language" in attempts[1][1]
     assert scheduler.snapshot().capacity < 8
     assert rows[0]["translation"] == FRENCH
+
+
+@pytest.mark.parametrize("both", [False, True])
+def test_ledger_and_report_say_it_was_retried(both):
+    """台账、报告都写「已自动重译」；同一处还有日期对不上的，用原来的标题，两条原因都写。"""
+    row = _row(1, ENGLISH)
+    run([row], Mock(side_effect=[ANSWERS, {ENGLISH: FRENCH}]))
+    if both:
+        row = {**row, "source_text": "Le 5 mai 2031", "ocr_text_original": "", "translation": "2031年5月6日",
+               "model_output": "2031年5月6日", "decision": "write"}
+        key_info(SimpleNamespace(to_model=[row], session=None, source_lang="fr", target_lang="zh"))
+    title = REVIEW_PROBLEM if both else PROBLEM_LANGUAGE_RETRIED
+    item = key_info_item(row)
+    assert item["reason"] == title and item["detail"].startswith(REASON_LANGUAGE_RETRIED)
+    assert ("日期与原文不符" in item["detail"]) == both
+    (listed,) = _build_manifest_rows({"rows": [row]}, {}, page_number=1, route="", location="第 1 页", position={})
+    assert listed["review"] and title in listed["reason"]
+    page = PdfPageRecord(page_number=1, source_image_path="", inplace_requested=True, inplace_status="done",
+                         inplace_review_items=[item])
+    record = PdfFileRecord(source_path="a.pdf", relative_path="a.pdf", name="a.pdf", source_type=SOURCE_TYPE_PDF, pages=[page])
+    assert f"{title}「{item['text']}」：{REASON_LANGUAGE_RETRIED}" in "\n".join(_inplace_report_lines(record))
+    assert record_review_reasons(record) == ["第 1 页" + (title if both else f"有译文{title}")]
+
+
+def test_redraw_uses_the_new_translation_when_an_ocr_copy_comes_first():
+    rows = [_row(1, ENGLISH, origin="ocr", engine="ppocr", ocr_score=1), _row(2, ENGLISH)]
+    model = Mock(side_effect=[ANSWERS, {ENGLISH: FRENCH}])
+    pairs = pdf_page_text_list.translate_rows(rows, translate=model, profile=None, source_lang="zh", target_lang="fr")
+    assert pairs == [(ENGLISH, FRENCH)]
+    assert rows[1]["key_info_review"] == REASON_LANGUAGE_RETRIED
