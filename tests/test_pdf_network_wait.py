@@ -144,7 +144,7 @@ def test_a_retry_caught_by_an_outage_keeps_its_old_page_and_stays_queued(tmp_pat
         _until(lambda: not _page(runner, 1)["retry_active"])  # nothing was sent, so it can still be cancelled
         assert _page(runner, 1)["pending_action"] == "regenerate"
         runner.pause()
-        _until(lambda: not runner._requeued_pages)
+        _until(lambda: not runner._requeued_pages and runner._pending_page_actions)
         page = _page(runner, 1)
         assert page["placeholder"] and page["pending_action"] == "regenerate"
         network.kind = ""
