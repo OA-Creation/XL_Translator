@@ -36,7 +36,7 @@ import { t, tx, fmtNum, localized, currentLocale } from "../i18n";
 import { consumePendingRestartWarning } from "../update-controller";
 import { openRestartBeforeTaskModal } from "../update-toast";
 import { saveJsonFile, saveTextFile } from "../save-file";
-import { type TmSwitchDef, tmSwitchDefs } from "./tm-switches";
+import { saveTmSwitch, type TmSwitchDef, tmSwitchDefs, tmSwitchSavesSettled } from "./tm-switches";
 import "./library.css";
 import { confirmCheckup, fetchCheckupFindings, openCheckupReview, type CheckupHost } from "./library-checkup";
 import { fitPlaceholder } from "../text-fit";
@@ -315,6 +315,7 @@ function pairAllowsReverse(): boolean {
 
 async function refreshLanguagePairs(): Promise<void> {
   const generation = mountGeneration;
+  await tmSwitchSavesSettled();
   const client = await getClient();
   const payload = await client.request<{
     source_options: LanguageOption[];
@@ -578,7 +579,8 @@ function renderTopbarStatus(): void {
 
 /** 切换高级模式：存进设置（tm.advanced_mode），任务详情和设置页读同一项。 */
 async function setAdvancedMode(next: boolean): Promise<void> {
-  const previous = advancedMode;
+  // 先排上保存再重查词条：等查询回来才存的话，马上再点一次就会先存后一次、把顺序弄反。
+  const saving = saveTmSwitch("advanced_mode", advancedMode, next, persistSettings);
   advancedMode = next;
   if (!next && ADVANCED_FILTERS.includes(entryFilter)) {
     await applyTmQueryChange(() => {
@@ -590,15 +592,13 @@ async function setAdvancedMode(next: boolean): Promise<void> {
   rebuildToolbar();
   renderFilterRow();
   renderTable();
-  try {
-    await persistSettings({ tm: { advanced_mode: next } });
-  } catch (error) {
-    advancedMode = previous;
-    rebuildToolbar();
-    renderFilterRow();
-    renderTable();
-    showToast({ message: t("保存失败：{0}", errorMessage(error)), error: true });
-  }
+  const failed = await saving;
+  if (!failed) return;
+  advancedMode = failed.saved;
+  rebuildToolbar();
+  renderFilterRow();
+  renderTable();
+  showToast({ message: t("保存失败：{0}", errorMessage(failed.error)), error: true });
 }
 
 // ---------------------------------------------------------------------------
@@ -623,6 +623,7 @@ async function toggleTmSettings(): Promise<void> {
   const generation = mountGeneration;
   let tm: JsonObject;
   try {
+    await tmSwitchSavesSettled();
     const client = await getClient();
     tm = record((await client.request<JsonObject>("/api/settings")).tm);
   } catch (error) {
@@ -641,16 +642,14 @@ async function toggleTmSettings(): Promise<void> {
   const place = () => {
     if (tmSettingsBtn?.isConnected) placePopover(pop, tmSettingsBtn);
   };
-  const saveSwitch = async (key: string, next: boolean): Promise<void> => {
-    const previous = tm[key];
-    tm[key] = next;
-    try {
-      await persistSettings({ tm: { [key]: next } });
-    } catch (error) {
-      tm[key] = previous;
-      render();
-      showToast({ message: t("保存失败：{0}", errorMessage(error)), error: true });
-    }
+  const saveSwitch = async (def: TmSwitchDef, next: boolean): Promise<void> => {
+    const saving = saveTmSwitch(def.key, switchOn(def), next, persistSettings);
+    tm[def.key] = next;
+    const failed = await saving;
+    if (!failed) return;
+    tm[def.key] = failed.saved;
+    render();
+    showToast({ message: t("保存失败：{0}", errorMessage(failed.error)), error: true });
   };
   const switchOn = (def: TmSwitchDef): boolean =>
     typeof tm[def.key] === "boolean" ? Boolean(tm[def.key]) : def.fallback;
@@ -687,7 +686,7 @@ async function toggleTmSettings(): Promise<void> {
         label: def.label,
         hint: def.hint,
         checked: switchOn(def),
-        onChange: (next) => void saveSwitch(def.key, next),
+        onChange: (next) => void saveSwitch(def, next),
       }));
     }
     pop.append(group);
