@@ -51,6 +51,7 @@ from core.formats.pdf.pdf_layers import copy_page
 from core.formats.pdf.pdf_unseen_text import text_layer_is_invisible
 from core.formats.pdf.pdf_scan_numbers import corrected_lines, remember_numbers
 from core.formats.pdf.pdf_image_list_prompt import one_line
+from core.formats.pdf.pdf_number_forms import comma_decimals_to_points, uses_decimal_comma
 from core.formats.pdf.pdf_network_wait import PageRequests, service_url
 from core.formats.pdf.pdf_parse_cache import get_or_build_pdf_page_extract
 
@@ -633,6 +634,16 @@ def _page_has_faint_watermark(page_pdf: Path, work_dir: Path, source_image_path:
     return False
 
 
+def _same_numbers_in_model_output(source: str, row: dict, compare: Callable[..., Any]) -> bool:
+    """这一行没进清单，但模型的译文里数字其实都对，只是写法不同（58 000 000 / 5800万）：不算数字不一致。"""
+    output = one_line(row.get("model_output", ""))
+    if not output:
+        return False
+    # m2、m3 的上标不是数值
+    plain = re.sub(r"(?<=[a-z])[23](?![\dA-Za-z])", "", unicodedata.normalize("NFKC", source))
+    return compare(plain, output) == ([], [])
+
+
 def _build_check_context(
     rows: list[dict],
     *,
@@ -641,7 +652,7 @@ def _build_check_context(
     watermark_fallback: bool = False,
 ) -> Any:
     """把预读与预翻结果整理成重绘后核对用的基线（可靠原文、定稿句、预检疑点、未列清单的正文行数与源框）。"""
-    from core.formats.pdf.pdf_image_number_guard import PageTextCheckContext
+    from core.formats.pdf.pdf_image_number_guard import PageTextCheckContext, compare_numbers
 
     source_texts: list[str] = []
     approved_targets: list[str] = []
@@ -694,7 +705,7 @@ def _build_check_context(
 
         if decision == "review":
             if reason == "numeric_mismatch":
-                num_bad += 1
+                num_bad += not _same_numbers_in_model_output(source, row, compare_numbers)
             elif reason == "unit_mismatch":
                 unit_bad += 1
             elif reason == "invented_text":
@@ -718,6 +729,12 @@ def _build_check_context(
     if watermark_fallback and _WATERMARK_FALLBACK_ISSUE not in pre_issues:
         pre_issues.append(_WATERMARK_FALLBACK_ISSUE)
 
+    decimal_comma = uses_decimal_comma(source_texts + [box["source_text"] for box in source_boxes])
+    if decimal_comma:
+        source_texts = [comma_decimals_to_points(text) for text in source_texts]
+        for box in source_boxes:
+            box["source_text"] = comma_decimals_to_points(box["source_text"])
+
     ocr_like = sum(1 for r in rows if r.get("origin") in {"ocr", "model_read"})
     native_like = sum(1 for r in rows if r.get("origin") == "native")
 
@@ -730,6 +747,7 @@ def _build_check_context(
         translation_pairs=list(translation_pairs or ()),
         source_boxes=source_boxes,
         source_box_page_size=page_box_size,
+        decimal_comma=decimal_comma,
         review_sources=[one_line(r.get("source_text", "")) for r in rows if r.get("key_info_review")
                         or r.get("term_review") or r.get("decision_reason") == "model_review_draft"],
     )
