@@ -1777,6 +1777,8 @@ class TranslationTaskManager:
         relative_path: str,
         page_number: int,
         number_redraw: Redraw | None = None,
+        corrections: list[dict[str, Any]] | None = None,
+        version: str = "",
     ) -> dict[str, Any]:
         """Regenerate one page of a task that already ended, output file included.
 
@@ -1784,7 +1786,7 @@ class TranslationTaskManager:
         again — it is a bounded piece of extra work on an archived task, and
         every "is anything active?" query in this file keys off ``terminal``.
         """
-        task = self._get_task(task_id) if number_redraw is None else self._reopened_pdf_task(task_id, relative_path)
+        task = self._reopened_pdf_task(task_id, relative_path)
         runner = self._pdf_review_runner(task)
         if not callable(getattr(runner, "rerun_page", None)):
             raise TaskInputError("此任务的逐页记录已释放，无法再重新生成单页。")
@@ -1841,6 +1843,7 @@ class TranslationTaskManager:
                     api_scheduler=api_schedulers.get("image"),
                     review_api_scheduler=api_schedulers.get("pdf_review"),
                     **({"number_redraw": number_redraw} if number_redraw is not None else {}),
+                    **({"corrections": corrections, "version": version} if corrections else {}),
                 )
             except PdfPageActionError as exc:
                 raise TaskInputError(str(exc)) from exc
@@ -1897,7 +1900,7 @@ class TranslationTaskManager:
         组（``reserve_task``），也不需要后台线程＋轮询——同步做完就回，界面拿到
         响应时输出文件已经换好了。
         """
-        task = self._get_task(task_id)
+        task = self._reopened_pdf_task(task_id, relative_path)
         runner = self._pdf_review_runner(task)
         if not callable(getattr(runner, "restore_previous_page", None)):
             raise TaskInputError("此任务的逐页记录已释放，无法再切换回上一版。")
