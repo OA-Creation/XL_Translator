@@ -87,7 +87,7 @@ class InplaceTaskTests(unittest.TestCase):
         source_pdf = root / "source.pdf"
         _write_pdf(source_pdf, list(sizes), with_text=list(text), blank=blank, scan=scan)
         settings = AppSettings(target_lang=target)
-        settings.pdf = PdfSettings.model_validate({"target_lang": target, "translation_route": route,
+        settings.pdf = PdfSettings.model_validate({"target_lang": target, "translation_route": route, "review_level": "off",
                                                    **(extra or {})})
         settings.image_model_role.source_role = SOURCE_INDEPENDENT
         settings.image_model_role.cloud_provider = "custom_openai"
@@ -607,7 +607,7 @@ class WordRouteTaskTests(unittest.TestCase):
         src = root / "source.pdf"
         _write_pdf(src, list(sizes), with_text=list(text))
         settings = AppSettings(target_lang="zh")
-        settings.pdf = PdfSettings.model_validate({"target_lang": "zh", "translation_route": route,
+        settings.pdf = PdfSettings.model_validate({"target_lang": "zh", "translation_route": route, "review_level": "off",
                                                    "oversized_page_threshold": threshold})
         settings.image_model_role.source_role = SOURCE_INDEPENDENT
         settings.image_model_role.cloud_provider = "custom_openai"
@@ -1078,7 +1078,7 @@ class InplaceApiGaveUpTests(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         settings = AppSettings(target_lang="zh")
-        settings.pdf = PdfSettings.model_validate({"target_lang": "zh"})
+        settings.pdf = PdfSettings.model_validate({"target_lang": "zh", "review_level": "off"})
         settings.rate.pdf_text.batch_items = 10
         settings.rate.pdf_text.concurrency = 1
         for patcher in (
@@ -1175,7 +1175,7 @@ class InplaceProgressTests(unittest.TestCase):
         source_pdf = root / "drawing.pdf"
         _write_pdf(source_pdf, [A2], with_text=[True])
         settings = AppSettings(target_lang="zh")
-        settings.pdf = PdfSettings.model_validate({"target_lang": "zh", "translation_route": "auto"})
+        settings.pdf = PdfSettings.model_validate({"target_lang": "zh", "translation_route": "auto", "review_level": "off"})
         settings.output.use_custom_output_dir = True
         settings.output.custom_output_dir = str(root / "out")
         runner = PdfImageTranslationRunner(
@@ -1221,7 +1221,7 @@ class InplaceProgressTests(unittest.TestCase):
         source_pdf = root / "notice.pdf"
         _write_pdf(source_pdf, [A4, A4, A4], with_text=[True, True, True])
         settings = AppSettings(target_lang="zh")
-        settings.pdf = PdfSettings.model_validate({"target_lang": "zh", "translation_route": "auto"})
+        settings.pdf = PdfSettings.model_validate({"target_lang": "zh", "translation_route": "auto", "review_level": "off"})
         settings.output.use_custom_output_dir = True
         settings.output.custom_output_dir = str(root / "out")
         settings.rate.pdf_text.request_retry = 0
@@ -1266,7 +1266,7 @@ class InplaceProgressTests(unittest.TestCase):
         source_pdf = root / "drawing.pdf"
         _write_pdf(source_pdf, [A4, A1], with_text=[False, True], scan=(0,))
         settings = AppSettings(target_lang="zh")
-        settings.pdf = PdfSettings.model_validate({"target_lang": "zh", "translation_route": "auto"})
+        settings.pdf = PdfSettings.model_validate({"target_lang": "zh", "translation_route": "auto", "review_level": "off"})
         settings.output.use_custom_output_dir = True
         settings.output.custom_output_dir = str(root / "out")
         settings.image_model_role.source_role = SOURCE_INDEPENDENT
@@ -1396,7 +1396,7 @@ class InplaceStopTests(unittest.TestCase):
         source_pdf = root / "drawing.pdf"
         _write_pdf(source_pdf, [A2] * pages, with_text=[True] * pages)
         settings = AppSettings(target_lang="zh")
-        settings.pdf = PdfSettings.model_validate({"target_lang": "zh", "translation_route": "auto"})
+        settings.pdf = PdfSettings.model_validate({"target_lang": "zh", "translation_route": "auto", "review_level": "off"})
         settings.output.use_custom_output_dir = True
         settings.output.custom_output_dir = str(root / "out")
         runner = None

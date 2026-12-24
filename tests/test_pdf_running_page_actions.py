@@ -9,6 +9,8 @@ import threading
 import time
 from unittest.mock import patch
 
+import pymupdf
+import pypdfium2
 import pytest
 
 from core.api_scheduler import WeightedApiScheduler
@@ -369,6 +371,39 @@ def test_a_paid_retry_is_kept_when_its_own_review_ends_the_task(tmp_path):
         assert _page(runner, 1)["status"] == "success"
         assert Path(runner._prepared_files[0].record.pages[0].translated_image_path).is_file()
         assert (runner._submitted_page_count, runner._completed_page_count) == (2, 2)
+
+
+class _WrongShapeThenGone(_GatedClient):
+    """The third drawing has the wrong shape; after it the model is gone."""
+
+    def generate_page(self, **kwargs):
+        image = super().generate_page(**kwargs)
+        if len(self.pages) > 3:
+            raise ImageModelUnavailableError("made-up: no credit")
+        return _png_bytes(1600, 1200) if len(self.pages) == 3 else image
+
+
+@pytest.mark.parametrize("finished", [False, True])
+def test_a_retry_keeps_its_paid_drawing_when_the_next_one_finds_no_model(tmp_path, finished):
+    client = _WrongShapeThenGone(fail={1}, gated={2})
+    with _running(tmp_path, client, 2) as (runner, thread):
+        assert client.started[2].wait(5)
+        if finished:
+            _finish(client, thread)
+            with pymupdf.open() as source:  # the output shows the original of a page with a doubt
+                source.new_page(), source.new_page()
+                source.save(runner._prepared_files[0].record.source_copy_path)
+            with patch.dict(sys.modules, {"pypdfium2": pypdfium2}):
+                runner.rerun_page(**KEY, page_number=1)
+                _until(lambda: not runner.page_rerun_state()["active"])
+            assert not runner.page_rerun_state()["error"]
+        else:
+            runner.request_page_regenerate(**KEY, page_number=1)
+            _finish(client, thread)
+        assert client.pages == [1, 2, 1, 1]
+        page = next(page for page in runner._prepared_files[0].record.pages if page.page_number == 1)
+        assert page.status == "emergency_normalized" and not page.placeholder and page.quality_message
+        assert Path(page.translated_image_path).is_file()
 
 
 def test_a_page_is_never_missing_while_its_old_result_comes_back(tmp_path):

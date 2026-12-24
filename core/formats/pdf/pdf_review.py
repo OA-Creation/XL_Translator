@@ -37,7 +37,6 @@ from core.formats.pdf.pdf_review_levels import (
     EFFECT_LABEL,
     EFFECT_MEANING,
     ISSUE_TEXT_KEYS,
-    LEVEL_STANDARD,
     LEVEL_STRICT,
     PDF_PAGE_REVIEW_STANDARD_PROMPT,
     issue_effect,
@@ -201,7 +200,7 @@ class OpenAICompatiblePdfReviewClient:
             text = self.read_images(
                 model_config=model_config,
                 instructions=(
-                    PDF_PAGE_REVIEW_STANDARD_PROMPT if level == LEVEL_STANDARD else PDF_PAGE_REVIEW_PROMPT
+                    PDF_PAGE_REVIEW_PROMPT if level == LEVEL_STRICT else PDF_PAGE_REVIEW_STANDARD_PROMPT
                 ),
                 user_text=user_text,
                 images=[source_image_path, translated_image_path],
@@ -403,8 +402,16 @@ def parse_pdf_review_result(text: str, *, level: str = LEVEL_STRICT) -> PdfPageR
             raw_text=raw_text,
         )
 
-    if level == LEVEL_STANDARD and isinstance(payload.get("issues"), list):
+    if level != LEVEL_STRICT and payload.get("issues") is not None and not isinstance(payload["issues"], list):
+        # 只写了一个条目或一句话，也是一个问题；明说「没有」、或判了通过只附一句话的除外
+        passed = str(payload.get("pass")).strip().upper() in {"Y", "YES", "TRUE", "PASS"}
+        nothing = _says_nothing(payload["issues"]) or (passed and isinstance(payload["issues"], str))
+        payload = {**payload, "issues": [] if nothing else [payload["issues"]]}
+    if level != LEVEL_STRICT and isinstance(payload.get("issues"), list):
         return _standard_review_result(payload, raw_text)
+    if payload.get("pass") is None and not payload.get("blocking_issues") and not payload.get("issues"):
+        # 既没有问题清单，也没说过不过：读不出结论，和格式有误一样
+        return parse_pdf_review_result("", level=level)
 
     # 审核模型有时把逐条问题写成一串文字而不是对象；这些也是问题，不能丢，
     # 否则重试时图像模型和任务报告只剩一句笼统的总结（反馈 #36 实测）。
@@ -438,6 +445,10 @@ def parse_pdf_review_result(text: str, *, level: str = LEVEL_STRICT) -> PdfPageR
     )
 
 
+def _says_nothing(value: Any) -> bool:
+    return not value or str(value).strip().lower() in {"", "none", "no", "n/a", "null", "false", "无", "没有"}
+
+
 def _standard_review_result(payload: dict[str, Any], raw_text: str) -> PdfPageReviewResult:
     """「标准」档：按每个问题的影响分开放，过不过由程序定（见 pdf_review_levels）。"""
     by_effect: dict[str, list[PdfReviewIssue]] = {EFFECT_MEANING: [], EFFECT_LABEL: [], EFFECT_COSMETIC: []}
@@ -449,8 +460,7 @@ def _standard_review_result(payload: dict[str, Any], raw_text: str) -> PdfPageRe
     blocking = payload.get("blocking_issues")
     if not isinstance(blocking, list):
         # 只写了一句话或一个条目也算一个问题；明说「没有」的除外。
-        nothing = not blocking or str(blocking).strip().lower() in {"", "none", "no", "n/a", "null", "false", "无", "没有"}
-        blocking = [] if nothing else [blocking]
+        blocking = [] if _says_nothing(blocking) else [blocking]
     by_effect[EFFECT_MEANING] += [_normalize_issue(item) or PdfReviewIssue(problem=str(item)) for item in blocking if item]
     verdict = str(payload.get("pass", "Y")).strip().upper()
     if verdict not in {"Y", "YES", "TRUE", "PASS"} and not by_effect[EFFECT_MEANING]:

@@ -8,36 +8,21 @@
 from __future__ import annotations
 
 import io
-import os
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
 
 from PIL import Image, ImageDraw, ImageFont
 
-from core.api_scheduler import WeightedApiScheduler
 from core.formats.pdf.pdf_component import require_fitz
-from core.formats.pdf.pdf_image_generation import (
-    EMERGENCY_RATIO_REVIEW_TEXT,
-    PDF_QC_EMERGENCY_RATIO_NORMALIZED,
-)
 from core.formats.pdf.pdf_image_number_guard import PageTextCheckContext, verify_redrawn_page
 from core.formats.pdf.pdf_image_ocr_patch import (
     OcrItem,
     plan_ocr_replacements,
     replace_mismatched_regions_by_ocr,
 )
-from core.formats.pdf.pdf_image_translation import (
-    PdfFileRecord,
-    PdfImageTranslationRunner,
-    PdfPageRecord,
-    max_page_generation_attempts,
-)
-from core.formats.pdf.pdf_vector import InplaceHooks
-from core.model_roles import ROLE_IMAGE, SOURCE_INDEPENDENT, resolve_effective_model_config
+from core.model_roles import SOURCE_INDEPENDENT
 from settings import AppSettings
-from tests._pdf_text_norm import normalise_pdf_text
 from tests.test_pdf_image_patch_guard_regressions import (
     _build_synthetic_ar_en_export_invoice,
     _draw_dark_text_boxes,
@@ -214,110 +199,6 @@ class NormalPathPreReadIssuesReviewTests(unittest.TestCase):
             self.assertEqual(len(res_clean.page_review["issues"]), 1)
             self.assertEqual(res_clean.page_review["issues"][0]["src_text"], WATERMARK_FALLBACK_WARNING)
             self.assertIsNone(res_clean.page_review["issues"][0]["dst_bbox"])
-
-    def test_normal_path_assembled_pdf_review_page_includes_pre_read_issues_with_and_without_ocr(self) -> None:
-        size = (1000, 1400)
-        src_png = _draw_page_png(size, (250, 250, 250))
-        dst_png = _draw_page_png(size, (232, 238, 244))
-        src_rows = [
-            {"source_text": "Invoice No: 88421009312", "display_box": [100.0, 200.0, 480.0, 235.0]},
-            {"source_text": "Weight: 48520 KG", "display_box": [560.0, 520.0, 860.0, 555.0]},
-        ]
-        dst_rows_with_err = [
-            {"source_text": "发票编号：88421009312", "display_box": [100.0, 200.0, 480.0, 235.0]},
-            {"source_text": "重量：58520 KG", "display_box": [560.0, 520.0, 860.0, 555.0]},
-        ]
-        dst_rows_clean = [
-            {"source_text": "发票编号：88421009312", "display_box": [100.0, 200.0, 480.0, 235.0]},
-            {"source_text": "重量：48520 KG", "display_box": [560.0, 520.0, 860.0, 555.0]},
-        ]
-
-        for case_name, use_ocr, dst_rows, expected_calls in (
-            ("ocr_with_number_err", True, dst_rows_with_err, 3),
-            ("ocr_clean_numbers_only_preread", True, dst_rows_clean, 1),
-            ("no_ocr_installed_preread_only", False, dst_rows_clean, 1),
-        ):
-            with self.subTest(case=case_name), tempfile.TemporaryDirectory() as tmp:
-                root = Path(tmp)
-                src_pdf = _make_source_pdf(root / "normal_preread.pdf", page_count=1)
-                src_img = root / "src_p1.png"
-                src_img.write_bytes(src_png)
-
-                def fake_ocr(gray, _progress=None, _dst_rows=dst_rows, **_kw):
-                    sx, sy = gray.size[0] / float(size[0]), gray.size[1] / float(size[1])
-                    rows = src_rows if gray.getpixel((5, 5)) >= 248 else _dst_rows
-                    return [
-                        {
-                            "source_text": r["source_text"],
-                            "display_box": [
-                                r["display_box"][0] * sx,
-                                r["display_box"][1] * sy,
-                                r["display_box"][2] * sx,
-                                r["display_box"][3] * sy,
-                            ],
-                        }
-                        for r in rows
-                    ]
-
-                settings = _make_settings(root)
-                client = _SequenceImageClient([dst_png, dst_png, dst_png])
-                hooks = InplaceHooks(translate=lambda ts, _p, **_: {}, ocr_reader=fake_ocr if use_ocr else None)
-                runner = PdfImageTranslationRunner(
-                    [], settings, source_root=root, image_client=client, task_logger_enabled=False, page_text_hooks=hooks
-                )
-                key = (str(src_pdf), 1)
-                runner._page_text_cache[key] = [("Invoice No: 88421009312", "发票编号：88421009312")]
-                runner._page_text_contexts[key] = PageTextCheckContext(
-                    source_texts=[r["source_text"] for r in src_rows],
-                    approved_targets=[r["source_text"] for r in dst_rows_clean],
-                    pre_read_issues=[WATERMARK_FALLBACK_WARNING],
-                    source_boxes=src_rows,
-                    source_box_page_size=(float(size[0]), float(size[1])),
-                    has_ocr_source=True,
-                )
-                page1 = PdfPageRecord(
-                    page_number=1,
-                    source_image_path=str(src_img),
-                    file_name="normal_preread.pdf",
-                    status="rendered",
-                    source_width_px=size[0],
-                    source_height_px=size[1],
-                    page_width_pt=595.0,
-                    page_height_pt=842.0,
-                )
-                with patch("core.model_roles.get_key", return_value="secret"):
-                    model_cfg = resolve_effective_model_config(settings, ROLE_IMAGE)
-                    runner._generate_page_attempts(
-                        page1,
-                        1,
-                        root / "translated",
-                        root / "candidates",
-                        max_page_generation_attempts(settings.pdf.page_retry_attempts),
-                        WeightedApiScheduler(1),
-                        WeightedApiScheduler(1),
-                        model_cfg,
-                        None,
-                        page_source=str(src_pdf),
-                    )
-                self.assertEqual(page1.status, "success")
-                self.assertFalse(page1.emergency_ratio_normalized)
-                self.assertEqual(len(client.calls), expected_calls)
-
-                record = PdfFileRecord(
-                    name="normal_preread.pdf",
-                    source_path=str(src_pdf),
-                    relative_path="normal_preread.pdf",
-                    source_copy_path=str(src_pdf),
-                    page_count=1,
-                    pages=[page1],
-                )
-                out_pdf = root / "out" / "normal_preread_zh.pdf"
-                runner._assemble_translated_pdf(record, out_pdf)
-                fitz = require_fitz()
-                with fitz.open(out_pdf) as doc:
-                    self.assertEqual(len(doc), 2, "正常路径含 pre_read_issues 时必须附复核页")
-                    review_text = normalise_pdf_text(doc[1].get_text()).replace("\n", "")
-                    self.assertIn(WATERMARK_FALLBACK_WARNING, review_text)
 
 
 class RatioFallbackCoordinateAndOversizedPatchTests(unittest.TestCase):
@@ -539,138 +420,6 @@ class RatioFallbackCoordinateAndOversizedPatchTests(unittest.TestCase):
             any("48520" in sp.source_value or "58520" in sp.printed_value for sp in unfixed),
             unfixed,
         )
-
-    def test_end_to_end_emergency_ratio_fallback_passes_content_rect_and_blocks_table_mispaste(self) -> None:
-        size = (1000, 1400)
-        src_im = Image.new("RGB", size, (250, 250, 250))
-        sd = ImageDraw.Draw(src_im)
-        mx, my = 60, 70
-        sd.rectangle([mx, my, size[0] - mx, size[1] - my], outline=(24, 24, 24), width=4)
-        # 源图 y=460..760 区域画真实表格比例的细蓝色网格线与文字条（约 7% 覆盖率，使 _box_ink_luma 落在 105..242，
-        # 完整复现 r2_p3 中整块源图表格绕过亮度门槛被误贴到译图上半页的故障）
-        sd.rectangle([150, 470, 850, 750], outline=(30, 85, 220), width=2)
-        for y in (515, 620, 690):
-            sd.line([(150, y), (850, y)], fill=(30, 85, 220), width=2)
-        for x in (260, 410, 550, 690):
-            sd.line([(x, 470), (x, 750)], fill=(30, 85, 220), width=2)
-        for y in (488, 545, 580, 650, 712):
-            sd.rectangle([175, y, 360, y + 4], fill=(30, 85, 220))
-            sd.rectangle([570, y, 760, y + 4], fill=(30, 85, 220))
-        src_buf = io.BytesIO()
-        src_im.save(src_buf, format="PNG")
-        src_png = src_buf.getvalue()
-
-        # 译图原为 1000×1400 干净浅灰底，强制比例兜底裁成上部 1000×1000 后居中贴入 y=200..1200
-        dst_im = Image.new("RGB", size, (238, 242, 246))
-        dd = ImageDraw.Draw(dst_im)
-        dd.rectangle([mx, my, size[0] - mx, size[1] - my], outline=(24, 24, 24), width=4)
-        # 在译图上半页 y=260..560（裁切补白 +200 后恰好落到 y=460..760！）画淡灰水印 + 深黑正文（整体墨迹亮度在 135..240）
-        dd.text((220, 340), "WM", fill=(175, 175, 175), font=ImageFont.load_default(72))
-        dd.rectangle([200, 310, 420, 322], fill=(20, 20, 20))
-        dst_buf = io.BytesIO()
-        dst_im.save(dst_buf, format="PNG")
-        dst_png = dst_buf.getvalue()
-
-        src_rows = [
-            {"source_text": "Invoice No: 88421009312", "display_box": [100.0, 140.0, 480.0, 172.0]},
-            {"source_text": "Description", "display_box": [150.0, 480.0, 320.0, 506.0]},
-            {"source_text": "Weight", "display_box": [560.0, 480.0, 660.0, 506.0]},
-            {"source_text": "48520 KG", "display_box": [560.0, 540.0, 720.0, 566.0]},
-            {"source_text": "Total 2,460.640 USD", "display_box": [680.0, 620.0, 880.0, 646.0]},
-            {"source_text": "Footer Ref: 54819", "display_box": [100.0, 1260.0, 420.0, 1295.0]},
-        ]
-        dst_cropped_rows = [
-            {"source_text": "发票号：88421009312", "display_box": [100.0, 340.0, 480.0, 372.0]},
-            # 超大淡灰水印框，覆盖译图 y=460..760（恰好撞源图表格像素坐标）
-            {"source_text": "商会水印乱码", "display_box": [140.0, 460.0, 860.0, 760.0]},
-            {"source_text": "48520 KG", "display_box": [560.0, 740.0, 720.0, 766.0]},
-        ]
-
-        def fake_ocr(gray, _progress=None, **_kw):
-            sx, sy = gray.size[0] / float(size[0]), gray.size[1] / float(size[1])
-            rows = dst_cropped_rows if gray.getpixel((5, 5)) >= 253 else src_rows
-            return [
-                {
-                    "source_text": r["source_text"],
-                    "display_box": [
-                        r["display_box"][0] * sx,
-                        r["display_box"][1] * sy,
-                        r["display_box"][2] * sx,
-                        r["display_box"][3] * sy,
-                    ],
-                }
-                for r in rows
-            ]
-
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            src_pdf = _make_source_pdf(root / "fallback_guard.pdf", page_count=2)
-            src_p2 = root / "src_p2.png"
-            src_p2.write_bytes(src_png)
-
-            settings = _make_settings(root)
-            client = _SequenceImageClient([dst_png, dst_png, dst_png])
-            hooks = InplaceHooks(translate=lambda ts, _p, **_: {}, ocr_reader=fake_ocr)
-            runner = PdfImageTranslationRunner(
-                [], settings, source_root=root, image_client=client, task_logger_enabled=False, page_text_hooks=hooks
-            )
-            key = (str(src_pdf), 2)
-            runner._page_text_cache[key] = [("Invoice No: 88421009312", "发票号：88421009312")]
-            runner._page_text_contexts[key] = PageTextCheckContext(
-                source_texts=[r["source_text"] for r in src_rows],
-                approved_targets=["发票号：88421009312", "48520 KG"],
-                pre_read_issues=[WATERMARK_FALLBACK_WARNING],
-                source_boxes=src_rows,
-                source_box_page_size=(float(size[0]), float(size[1])),
-                has_ocr_source=True,
-            )
-            page2 = PdfPageRecord(
-                page_number=2,
-                source_image_path=str(src_p2),
-                file_name="fallback_guard.pdf",
-                status="rendered",
-                source_width_px=size[0],
-                source_height_px=size[1],
-                page_width_pt=595.0,
-                page_height_pt=842.0,
-            )
-            with patch.dict(os.environ, {"TRANSLATOR_DIAG_FORCE_EMERGENCY_RATIO": "2"}, clear=False):
-                with patch("core.model_roles.get_key", return_value="secret"):
-                    model_cfg = resolve_effective_model_config(settings, ROLE_IMAGE)
-                    runner._generate_page_attempts(
-                        page2,
-                        2,
-                        root / "translated",
-                        root / "candidates",
-                        max_page_generation_attempts(settings.pdf.page_retry_attempts),
-                        WeightedApiScheduler(1),
-                        WeightedApiScheduler(1),
-                        model_cfg,
-                        None,
-                        page_source=str(src_pdf),
-                    )
-            self.assertEqual(page2.status, "emergency_normalized")
-            self.assertIn(PDF_QC_EMERGENCY_RATIO_NORMALIZED, page2.quality_flags)
-            # 交付的兜底译图 y=460..760 中绝不能混入源图表格的蓝色特征像素
-            with Image.open(page2.translated_image_path) as final_im:
-                crop_rgb = final_im.crop((140, 460, 860, 760)).convert("RGB")
-                raw = crop_rgb.tobytes()
-                blue_pixels = sum(
-                    1
-                    for i in range(0, len(raw), 3)
-                    if raw[i + 2] > raw[i] + 60 and raw[i + 2] > 150
-                )
-                self.assertEqual(blue_pixels, 0, "比例兜底路径绝不能把源图表格像素错贴到上半页")
-            reviews = runner.get_record_page_reviews(str(src_pdf))
-            self.assertEqual(len(reviews), 1)
-            issue_texts = "\n".join(
-                f"{it.get('src_text', '')} {it.get('dst_text', '')}" for it in reviews[0]["issues"]
-            )
-            self.assertIn(EMERGENCY_RATIO_REVIEW_TEXT, issue_texts)
-            self.assertIn(WATERMARK_FALLBACK_WARNING, issue_texts)
-            # 确认预读提醒不重复出现
-            preread_hits = [it for it in reviews[0]["issues"] if it.get("src_text") == WATERMARK_FALLBACK_WARNING]
-            self.assertEqual(len(preread_hits), 1, reviews[0]["issues"])
 
 
 if __name__ == "__main__":

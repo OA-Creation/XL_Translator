@@ -60,7 +60,7 @@ class ModelRoleTests(unittest.TestCase):
         self.assertEqual(settings.pdf.page_retry_attempts, 1)
         self.assertEqual(settings.pdf.target_lang, "zh")
         self.assertIsNone(settings.pdf.page_generation_concurrency)
-        self.assertFalse(settings.pdf.review_enabled)
+        self.assertTrue(settings.pdf.review_enabled)
         self.assertFalse(settings.update.notifications_paused)
         self.assertEqual(settings.update.ignored_release_version, "")
         self.assertEqual(settings.update.last_background_check_at, "")

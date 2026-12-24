@@ -233,7 +233,7 @@ class PdfSurface(Surface):
         """Validate PDF/image-specific settings before allocating a task lease."""
         if options.allow_skip_pdf_review and settings.pdf.review_enabled:
             # 「本次不审核，直接开始」：只改这次任务自己的设置副本，设置里的开关不动。
-            settings.pdf.review_enabled = False
+            settings.pdf.review_level = "off"
         if options.pdf_image_route_once:
             # 缺「PDF 处理组件」时点了「用图像翻译继续」：只改这次任务自己的设置副本，
             # 设置里的翻译方式不动。下面按「全部用图像翻译」照常检查（图像模型必须可用）。
@@ -276,6 +276,7 @@ class PdfSurface(Surface):
             raise TaskInputError(
                 f"统一与复核模型的设置不可用：{_model_config_reason(exc)}",
                 reason=REASON_PDF_REVIEW_MODEL_MISSING,
+                accept={"allow_skip_pdf_review": True},
             ) from exc
         if review_model.mode != "cloud" or not provider_supports_capability(
             review_model.provider, "vision_text"
@@ -295,11 +296,13 @@ class PdfSurface(Surface):
             raise TaskInputError(
                 "已开启逐页审核，请先填写统一与复核模型的名称。",
                 reason=REASON_PDF_REVIEW_MODEL_MISSING,
+                accept={"allow_skip_pdf_review": True},
             )
         if not review_model.api_key:
             raise TaskInputError(
                 "已开启逐页审核，请先给统一与复核模型填写 API 密钥。",
                 reason=REASON_PDF_REVIEW_MODEL_MISSING,
+                accept={"allow_skip_pdf_review": True},
             )
         # 发用户的页面之前，先确认审核模型能识别图片。没确认过（没测过，或换了模型、密钥、
         # 地址）就当场发一张小测试图，几秒钟；用户已经说了「仍用它审核」就不再测。
@@ -333,9 +336,9 @@ class PdfSurface(Surface):
             raise TaskInputError(
                 "统一与复核模型上次的看图审核测试未通过；请重新测试、关闭审核，或确认继续。",
                 # 界面认这个 reason 开弹窗，所以不改成通用的 needs_confirmation；
-                # 命令行和 MCP 看 accept。
+                # 命令行和 MCP 看 accept：跳过审核，不拿没通过测试的模型去审。
                 reason="pdf_review_model_unavailable",
-                accept={"allow_known_review_failure": True},
+                accept={"allow_skip_pdf_review": True},
             )
 
     def snapshot(

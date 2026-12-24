@@ -1,21 +1,29 @@
-"""「审核档位」四档，和审核一直没过时交问题最少的一版。样例都是编的。"""
+"""「审核档位」三档，和审核一直没过时交问题最少的一版。样例都是编的。"""
 
 from __future__ import annotations
 
+import dataclasses
 import io
 import json
 from dataclasses import asdict
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import pytest
 from PIL import Image
 
+import settings as settings_module
 from core.document_config import apply_document_config_import
 from core.image_generation import ImageModelUnavailableError
 from core.formats.pdf.pdf_image_number_guard import PageTextCheckContext
+from core.formats.pdf import pdf_image_translation as _pit
 from core.formats.pdf.pdf_image_translation import PdfImageTranslationRunner, _resume_page_is_reusable
 from core.formats.pdf.pdf_models import PdfFileItem, PdfPageRecord
+from core.api_scheduler import ApiSchedulerAcquireCancelled
+from core.formats.pdf.pdf_page_check_notes import check_state
+from core.network_wait import NetworkWaitLeft
+from core.formats.pdf.pdf_page_checks import page_doubts
 from core.formats.pdf.pdf_review import (
     PDF_PAGE_REVIEW_PROMPT,
     PdfReviewModelUnavailableError,
@@ -89,16 +97,69 @@ def test_each_level_sends_its_own_prompt(level: str, prompt: str) -> None:
     assert send.call_args.kwargs["instructions"] == prompt
 
 
-def test_old_settings_keep_what_they_did_before() -> None:
-    assert PdfSettings().review_level == "brief" and not PdfSettings().review_enabled
+def test_old_settings_never_start_paying_for_a_review() -> None:
+    assert PdfSettings().review_level == "standard" and PdfSettings().review_enabled
     assert PdfSettings.model_validate({"review_enabled": True}).review_level == "standard"
-    assert PdfSettings.model_validate({"review_enabled": False}).review_level == "brief"
+    assert PdfSettings.model_validate({"review_enabled": False}).review_level == "off"
     for value in ("", None, "future"):
-        assert PdfSettings.model_validate({"review_level": value}).review_level == "brief"
+        assert PdfSettings.model_validate({"review_level": value}).review_level == "off"
         assert PdfSettings.model_validate({"review_level": value, "review_enabled": True}).review_level == "standard"
+    for enabled in (False, True):   # 「简略」只在没发布的版本里有过
+        assert PdfSettings.model_validate({"review_level": "brief", "review_enabled": enabled}).review_level == "off"
 
 
-@pytest.mark.parametrize(("level", "enabled"), [("off", False), ("brief", False), ("standard", True), ("strict", True)])
+@pytest.mark.parametrize(("stored", "level"), [
+    (None, "standard"), ({}, "off"), ({"pdf": {"target_lang": "fr"}}, "off"), ({"pdf": None}, "off"),
+    ({"pdf": {"review_enabled": False}}, "off"), ({"pdf": {"review_enabled": True}}, "standard"),
+    ({"pdf": {"review_level": "brief", "review_enabled": False}}, "off"),
+    ({"pdf": {"review_level": "strict", "review_enabled": True}}, "strict"),
+])
+@pytest.mark.parametrize("version", [30, settings_module.SETTINGS_SCHEMA_VERSION])
+def test_only_a_fresh_install_starts_with_a_review(tmp_path: Path, monkeypatch, stored, level: str, version: int) -> None:
+    path = tmp_path / "settings.json"
+    monkeypatch.setattr(settings_module, "APP_DATA_DIR", tmp_path)
+    monkeypatch.setattr(settings_module, "SETTINGS_PATH", path)
+    if stored is not None:
+        path.write_text(json.dumps({"settings_version": version, "ui_language": "fr", **stored}), encoding="utf-8")
+    loaded = settings_module.load_settings()
+    assert loaded.pdf.review_level == level
+    loaded.pdf.target_lang = "en"
+    settings_module.save_settings(loaded)
+    saved = json.loads(path.read_text(encoding="utf-8"))["pdf"]
+    # 旧版软件只认 review_enabled：读回去是同一个开关
+    assert (saved["review_level"], saved["review_enabled"]) == (level, level != "off")
+    assert settings_module.load_settings().pdf.review_level == level
+
+
+@pytest.mark.parametrize("text", [
+    json.dumps({"settings_version": settings_module.SETTINGS_SCHEMA_VERSION + 1, "pdf": {"review_enabled": False}}),
+    json.dumps({"settings_version": settings_module.SETTINGS_SCHEMA_VERSION, "pdf": {"page_retry_attempts": "?"}}), "{",
+], ids=["newer version", "damaged value", "damaged file"])
+@pytest.mark.parametrize("save", [False, True])
+def test_a_settings_file_that_is_replaced_does_not_turn_the_review_on(tmp_path: Path, monkeypatch, text: str, save: bool) -> None:
+    path = tmp_path / "settings.json"
+    monkeypatch.setattr(settings_module, "APP_DATA_DIR", tmp_path)
+    monkeypatch.setattr(settings_module, "SETTINGS_PATH", path)
+    monkeypatch.setattr(settings_module, "BACKUPS_DIR", tmp_path / "backups")
+    path.write_text(text, encoding="utf-8")
+    loaded = settings_module.load_settings()
+    assert loaded.pdf.review_level == "off"
+    if save:
+        settings_module.save_settings(loaded)
+    else:
+        settings_module.recover_settings_file_if_needed()
+    assert json.loads(path.read_text(encoding="utf-8"))["pdf"]["review_level"] == "off"
+
+
+@pytest.mark.parametrize("level", ["off", "standard", "strict"])
+def test_an_imported_file_without_a_level_leaves_this_machine_as_it_is(level: str) -> None:
+    settings = AppSettings()
+    settings.pdf.review_level = level  # type: ignore[assignment]
+    for imported in ({"target_lang": "fr"}, {"pdf": {"target_lang": "fr"}}):
+        assert apply_document_config_import(settings, imported).pdf.review_level == level
+
+
+@pytest.mark.parametrize(("level", "enabled"), [("off", False), ("standard", True), ("strict", True)])
 def test_level_decides_whether_the_model_reviews(level: str, enabled: bool) -> None:
     stale = PdfSettings.model_validate({"review_level": level, "review_enabled": not enabled})
     assert (stale.review_level, stale.review_enabled) == (level, enabled)
@@ -108,12 +169,12 @@ def test_level_decides_whether_the_model_reviews(level: str, enabled: bool) -> N
     changed.review_enabled = enabled
     assert changed.review_level == level  # 没有矛盾就不换档
     changed.review_enabled = not enabled
-    assert changed.review_level == ("brief" if enabled else "standard")
+    assert changed.review_level == ("off" if enabled else "standard")
     assert PdfSettings.model_validate(changed.model_dump()) == changed
 
 
 @pytest.mark.parametrize(("now", "asked", "expected"), [
-    ("brief", True, "standard"), ("strict", True, "strict"), ("strict", False, "brief"), ("off", False, "off"),
+    ("off", True, "standard"), ("strict", True, "strict"), ("strict", False, "off"), ("off", False, "off"),
 ])
 def test_old_files_that_only_say_on_or_off_still_work(now: str, asked: bool, expected: str) -> None:
     settings = AppSettings()
@@ -181,19 +242,38 @@ def _check_context() -> PageTextCheckContext:
     return PageTextCheckContext(source_texts=["Total 12"], approved_targets=["合计 12"], pre_read_issues=[])
 
 
-@pytest.mark.parametrize(("level", "draws"), [("off", 1), ("brief", 3)])
-def test_off_uses_the_first_drawing_without_any_check(tmp_path: Path, level: str, draws: int) -> None:
-    images = _Images(100, 110, 120, 130)
+@pytest.mark.parametrize("level", ["off", "standard", "strict"])
+def test_the_local_reader_marks_and_redraws_nothing(tmp_path: Path, level: str) -> None:
+    images, reviews = _Images(100, 110), _Reviews('{"pass": true, "issues": []}')
+    context = _check_context()
+    if level != "off":
+        context.pre_read_issues.append("有 1 处识别存疑的数字")
     wrong = ([{"source_text": "合计 99", "display_box": [10, 10, 200, 40]}], (1200, 1600))
-    with patch.object(PdfImageTranslationRunner, "_page_text_check_context", return_value=_check_context()), \
+    with patch.object(PdfImageTranslationRunner, "_page_text_check_context", return_value=context), \
             patch.object(PdfImageTranslationRunner, "_read_redrawn_image_ocr", return_value=wrong) as read:
-        runner, page = _generate(tmp_path, images, _Reviews(), level=level)
-    assert len(images.feedback) == draws
-    assert page.status == "success" and page.review_attempts == 0
-    assert bool(page.quality_flags) is (level == "brief")
-    assert read.called is (level == "brief")
-    if level == "off":
-        assert _shade(page) == 100 and not runner.__dict__.get("_image_page_reviews")
+        runner, page = _generate(tmp_path, images, reviews, level=level)
+    assert len(images.feedback) == 1 and page.status == "success" and _shade(page) == 100
+    assert not page.quality_flags and not page.quality_message and not page.ocr_patch_review_items
+    assert not read.called and not runner.__dict__.get("_image_page_reviews")
+    assert reviews.levels == ([] if level == "off" else [level])
+
+
+def test_the_box_stands_where_the_model_says(tmp_path: Path) -> None:
+    def read(self, image: bytes, *, lang: str = ""):
+        text = "Total 12" if lang == "auto" else "合计 21"
+        return [{"source_text": text, "display_box": [10, 10, 200, 40]}], (1200, 1600)
+
+    found = {"effect": "meaning", "location": "合计", "problem": "12 变成 21", "source_text": "Total 12", "translated_text": "合计 21"}
+    lost = {"effect": "meaning", "location": "页脚", "problem": "漏了一段", "source_text": "Fin de page", "translated_text": ""}
+    with patch.object(PdfImageTranslationRunner, "_read_redrawn_image_ocr", read):
+        runner, page = _generate(tmp_path, _Images(100), _Reviews(json.dumps({"issues": [found, lost]})))
+    first, second = page_doubts(page)
+    assert (first["source_box"], first["box"]) == ([10.0, 10.0, 200.0, 40.0], [10.0, 10.0, 200.0, 40.0])
+    assert (first["source"], first["printed"]) == ("Total 12", "合计 21")
+    # 找不到位置：标记和模型的说明照样在，只是没有框
+    assert (second["source_box"], second["box"], second["note"]) == (None, None, "页脚；漏了一段")
+    items = runner._image_page_reviews[(str(tmp_path / "source.pdf"), 1)]["issues"]
+    assert [(item["src_bbox"], item["src_uncertain"]) for item in items] == [([10.0, 10.0, 200.0, 40.0], False), (None, True)]
 
 
 @pytest.mark.parametrize("source_type", ["pdf", "image"])
@@ -250,7 +330,7 @@ def test_best_reviewed_page_is_delivered(tmp_path: Path, first, second, expected
 
 
 def test_unreadable_review_never_beats_a_readable_one(tmp_path: Path) -> None:
-    _runner, page = _generate(tmp_path, _Images(100, 200), _Reviews(_reply(SERIOUS, SERIOUS), "???"))
+    _runner, page = _generate(tmp_path, _Images(100, 200), _Reviews(_reply(SERIOUS, SERIOUS), "???", "???"))
     assert _shade(page) == 100
 
 
@@ -260,16 +340,17 @@ def test_page_is_kept_when_the_redraw_itself_fails(tmp_path: Path) -> None:
     assert page.review_status == "failed"
 
 
-def _generate_until_fatal(tmp_path: Path, images: _Images, reviews: _Reviews, error: type[Exception]) -> PdfPageRecord:
+def _generate_until_fatal(tmp_path: Path, images: _Images, reviews: _Reviews, error: type[Exception], *,
+                          accepts: str = "_accept_quality_fallback") -> PdfPageRecord:
     """任务照样因为模型不可用停下，但这一页已经画好的译图留着。"""
     kept: list[PdfPageRecord] = []
-    original = PdfImageTranslationRunner._accept_quality_fallback
+    original = getattr(PdfImageTranslationRunner, accepts)
 
     def accept(self, page_record, *args, **kwargs):
         kept.append(original(self, page_record, *args, **kwargs))
         return kept[-1]
 
-    with patch.object(PdfImageTranslationRunner, "_accept_quality_fallback", accept), pytest.raises(error):
+    with patch.object(PdfImageTranslationRunner, accepts, accept), pytest.raises(error):
         _generate(tmp_path, images, reviews)
     return kept[0]
 
@@ -284,6 +365,82 @@ def test_page_is_kept_when_the_review_model_becomes_unavailable(tmp_path: Path) 
     reviews = _Reviews(_reply(SERIOUS), PdfReviewModelUnavailableError("余额不足"))
     page = _generate_until_fatal(tmp_path, _Images(100, 200), reviews, PdfReviewModelUnavailableError)
     assert page.status == "success" and _shade(page) == 100
+
+
+@pytest.mark.parametrize("level", ["standard", "strict"])
+def test_a_drawing_paid_for_is_kept_when_its_first_review_ends_the_task(tmp_path: Path, level: str) -> None:
+    kept: list[PdfPageRecord] = []
+    with patch.object(PdfImageTranslationRunner, "_record_page_recovered", lambda _self, page: kept.append(page)), \
+            pytest.raises(PdfReviewModelUnavailableError):
+        _generate(tmp_path, _Images(100), _Reviews(PdfReviewModelUnavailableError("余额不足")), level=level)
+    assert kept[0].status == "success" and _shade(kept[0]) == 100
+    assert check_state(kept[0]) == "not_run" and not page_doubts(kept[0])
+
+
+@pytest.mark.parametrize("second", ["fatal", "damaged", "rejected"])
+def test_a_usable_small_drawing_is_kept_when_the_next_one_goes_wrong(tmp_path: Path, second: str) -> None:
+    small, good = _png(100), _pit.check_page_quality
+    images = _Images(100, error=ImageModelUnavailableError("余额不足"))
+    if second == "damaged":
+        images = SimpleNamespace(calls=[])
+        images.generate_page = lambda **kwargs: (images.calls.append(kwargs), small if len(images.calls) == 1 else b"no image")[1]
+
+    def quality(image, **kwargs):
+        found = good(image, **kwargs)
+        return dataclasses.replace(found, review_reasons=[_pit.PDF_QC_CONTENT_SHRUNK]) if image == small else found
+
+    kept: list[PdfPageRecord] = []
+    accept = PdfImageTranslationRunner._accept_shrunk_fallback
+    with patch.object(_pit, "check_page_quality", quality), \
+            patch.object(PdfImageTranslationRunner, "_accept_shrunk_fallback",
+                         lambda self, *args, **kwargs: (kept.append(accept(self, *args, **kwargs)), kept[-1])[1]):
+        if second == "fatal":
+            with pytest.raises(ImageModelUnavailableError):
+                _generate(tmp_path, images, _Reviews())
+        elif second == "damaged":
+            _generate(tmp_path, images, _Reviews())
+        else:
+            with patch.object(PdfImageTranslationRunner, "_record_page_retrying",
+                              lambda self, *_args: setattr(self, "_image_model_rejected", "生成不了图")):
+                _generate(tmp_path, images, _Reviews())
+    assert kept[0].status == "success" and _shade(kept[0]) == 100
+
+
+def test_a_drawing_of_the_wrong_shape_is_kept_when_the_next_one_ends_the_task(tmp_path: Path) -> None:
+    images = _Images(100, error=ImageModelUnavailableError("余额不足"))
+    draw = images.generate_page
+
+    def generate_page(**kwargs):
+        buffer = io.BytesIO()
+        Image.open(io.BytesIO(draw(**kwargs))).resize((1600, 1200)).save(buffer, format="PNG")
+        return buffer.getvalue()
+
+    images.generate_page = generate_page
+    page = _generate_until_fatal(tmp_path, images, _Reviews(), ImageModelUnavailableError,
+                                 accepts="_finalize_emergency_ratio_fallback")
+    assert page.status == "emergency_normalized" and page.emergency_ratio_normalized
+
+
+@pytest.mark.parametrize("left", [ApiSchedulerAcquireCancelled("stopped"), NetworkWaitLeft("stopped")])
+def test_a_drawing_waiting_for_its_review_is_kept_when_the_task_stops(tmp_path: Path, left: Exception) -> None:
+    """The user stops, or another page finds out that the review model has no credit left."""
+    def stop(self, *_args, **_kwargs):
+        self._stop_event.set()
+        raise left
+
+    with patch.object(PdfImageTranslationRunner, "_ask_page_review", stop):
+        _runner, page = _generate(tmp_path, _Images(100), _Reviews())
+    assert page.status == "success" and _shade(page) == 100
+    assert check_state(page) == "not_run" and not page_doubts(page)
+
+
+def test_a_reviewed_drawing_is_delivered_when_the_review_is_switched_off_meanwhile(tmp_path: Path) -> None:
+    def switch_off(self, *_args):
+        self._review_switched_off = "看不了图"
+
+    with patch.object(PdfImageTranslationRunner, "_record_page_retrying", switch_off):
+        _runner, page = _generate(tmp_path, _Images(100, 200), _Reviews(_reply(SERIOUS)))
+    assert _shade(page) == 100 and page.review_status == "failed" and check_state(page) == ""
 
 
 def test_page_is_kept_when_the_image_model_is_rejected_meanwhile(tmp_path: Path) -> None:
@@ -310,8 +467,9 @@ def test_unclear_label_is_marked_without_a_redraw(tmp_path: Path) -> None:
     _runner, page = _generate(tmp_path, images, _Reviews(_reply(("label", "地名认不出"))))
     assert len(images.feedback) == 1 and page.review_status == "passed"
     assert page.quality_flags == [PDF_QC_REVIEW_LABEL_UNCLEAR]
-    # 逐页表先看 review_issues：留空才不会盖住数字核对写在 quality_message 里的提示。
-    assert "地名认不出" in page.quality_message and not page.review_issues
+    assert "地名认不出" in page.quality_message
+    # 只列一条：有位置的那条，不再加一条说整页的
+    assert [doubt["note"] for doubt in page_doubts(page)] == ["页眉；地名认不出"]
 
 
 def test_later_number_check_keeps_the_review_findings() -> None:

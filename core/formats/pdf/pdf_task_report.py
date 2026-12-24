@@ -34,6 +34,7 @@ from core.formats.pdf.pdf_models import (
     SOURCE_TYPE_IMAGE,
     TRANSLATED_PAGES_DIRNAME,
 )
+from core.formats.pdf.pdf_page_check_notes import unchecked_pages
 from core.formats.pdf.pdf_page_checks import (  # noqa: F401 - names other modules take from here
     ROUTE_USED_LABELS,
     open_page,
@@ -901,6 +902,8 @@ def _summary_to_report(
                 f"- 审核轻微建议：{file_record.review_minor_suggestion_count}",
             ]
         )
+        if unchecked := unchecked_pages(file_record.pages):
+            lines.append(f"- 未审核的页，请自己对照看一眼：{'、'.join(str(page.page_number) for page in unchecked)}")
         if summary.review_enabled or file_record.review_enabled:
             lines.append(f"- 审核候选图：{material_paths['review_candidates']}")
         if file_record.error:
@@ -1077,6 +1080,7 @@ def _file_record_to_result(record: PdfFileRecord) -> dict[str, Any]:
         "skipped_oversize_page_count": record.skipped_oversize_page_count,
         "emergency_ratio_normalized_count": record.emergency_ratio_normalized_count,
         "review_enabled": record.review_enabled,
+        "not_checked_page_count": len(unchecked_pages(record.pages)),
         "reviewed_page_count": record.reviewed_page_count,
         "review_passed_page_count": record.review_passed_page_count,
         "review_repaired_page_count": record.review_repaired_page_count,

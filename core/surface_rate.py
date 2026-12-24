@@ -449,7 +449,7 @@ def resolve_pdf_page_workers(
     if settings.pdf.page_generation_concurrency is not None:
         return max(1, int(page_concurrency))
     workers = max(1, int(page_concurrency))
-    if review_concurrency is not None and bool(settings.pdf.review_enabled):
+    if review_concurrency is not None and settings.pdf.review_enabled:
         workers += max(0, int(review_concurrency))
     return max(1, min(workers, max(PDF_IMAGE_AUTO_WORKERS_MAX, int(page_concurrency))))
 

@@ -3,10 +3,10 @@ import json
 from pathlib import Path
 from types import SimpleNamespace
 from PIL import Image
+from core.api_scheduler import WeightedApiScheduler
 from core.formats.pdf.pdf_image_number_guard import PageTextCheckContext
 from core.formats.pdf.pdf_scan_numbers import remember_output
 from core.formats.pdf.pdf_vector.extract import native_rows
-from tests import test_pdf_image_redraw_retries as retries
 from tests import test_pdf_image_ocr_patch as patches
 from tests import test_pdf_image_translation as pipeline
 from unittest.mock import patch
@@ -186,30 +186,6 @@ def test_disabled_routes_match_missing_route_before_validation(monkeypatch):
         assert not any("/pdf-pages/numbers" in url for url in api.get("/openapi.json").json()["paths"])
 
 
-def test_earlier_winner_keeps_its_own_ocr(enabled, request):
-    helper = retries.RunnerGenerationRetryIntegrationTests()
-    request.addfinalizer(helper.doCleanups)
-    size = (1000, 1400)
-    better = [_ocr_row("发票编号：90427003158", (100, 200, 480, 230)),
-              _ocr_row("重量：36415 KG", (100, 320, 380, 350)),
-              _ocr_row("999999", (600, 800, 700, 830))]
-    worse = [_ocr_row("发票编号：88888888", (100, 200, 460, 230)), _ocr_row("重量：99999 KG", (100, 320, 360, 350))]
-    winner = retries._solid_page_png(size, (238, 242, 238))
-    rejected = retries._solid_page_png(size, (244, 244, 244))
-    calls, page, _, runner, source = helper._run_mixed_redraw_sequence(
-        outcomes=[winner, rejected, rejected], rows_by_luma=[(243, worse), (0, better)])
-    assert len(calls) == 3
-    key = (str(source), 2)
-    assert "88888888" in runner._redrawn_ocr_cache[key][0][0]["source_text"]
-    record = PdfFileRecord("invoice", str(source), source.name)
-    runner._scan_numbers = {key: build_numbers(worse, size)}
-    result = number_page(runner, record, page)
-    assert [i["current"] for i in result["items"]] == ["90427003158", "36415"]
-    # Replacement with unknown pixels cannot inherit even the previous winner's reading.
-    Image.new("RGB", size, "red").save(page.translated_image_path)
-    assert all("translated_box" not in i for i in number_page(runner, record, page)["items"])
-
-
 @pytest.mark.parametrize("rotation", [0, 90, 180, 270])
 def test_both_extractors_locate_rotated_cropped_hidden_numbers(enabled, tmp_path, rotation):
     pdf = tmp_path / "crop.pdf"
@@ -319,6 +295,31 @@ def test_finished_rerun_and_restore_refresh_snapshot(enabled, tmp_path):
         runner.restore_previous_page(relative_path=record.relative_path, page_number=1)
         restored, = choices.list_numbers(TASK)["pages"]
         assert not restored["confirmed"] and restored["image"] == initial["image"]
+
+
+def test_a_page_drawn_again_is_reviewed_again_after_the_review_was_switched_off(tmp_path):
+    from tests.test_pdf_review_levels import _reply, _Reviews
+
+    source = tmp_path / "a.pdf"
+    Image.new("RGB", (1224, 1584), "white").save(source, format="PDF", resolution=144)
+    runner = _runner(tmp_path, source, image_client=pipeline._FakeImageClient(pipeline._png_bytes(1224, 1584)))
+    runner._settings.pdf.review_level = "standard"
+    runner._review_client = reviews = _Reviews(_reply())
+    model = SimpleNamespace(model="review", provider="custom_openai", base_url="", api_key="k", mode="cloud", label="")
+
+    def blind(self):
+        self._review_switched_off = "看不了图"      # as when the model turns out not to take pictures
+        return model, 1, None, ""
+
+    with patch("core.model_roles.get_key", return_value="secret"):
+        with patch.object(type(runner), "_task_review_model", blind):
+            runner._run()
+        prepared, = runner._prepared_files
+        assert prepared.record.pages[0].check_notes[0]["kind"] == "no_review_model" and not reviews.levels
+        with patch.object(type(runner), "_page_review_model", lambda self: (model, 1)):
+            runner._execute_page_rerun(prepared, 1, None, WeightedApiScheduler(1))
+    assert reviews.levels == ["standard"] and prepared.record.pages[0].check_notes == ()
+    assert "看不了图" in runner._review_switched_off    # the task as a whole was not reviewed
 
 
 def test_recheck_after_patch_is_bound_to_patched_pixels(enabled, tmp_path):

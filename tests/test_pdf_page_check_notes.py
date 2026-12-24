@@ -1,13 +1,12 @@
 """A page whose check did not run, or not for every line, says so. All texts are made up."""
 from dataclasses import replace
-from types import SimpleNamespace
 from unittest.mock import patch
 
 import pytest
 
 from core.formats.pdf import pdf_page_check_notes as notes
 from core.formats.pdf.pdf_image_number_guard import PageTextCheckContext
-from core.formats.pdf.pdf_image_translation import PdfImageTranslationRunner, _apply_page_version_state, _page_version_state
+from core.formats.pdf.pdf_image_translation import _apply_page_version_state, _page_version_state
 from core.formats.pdf.pdf_models import PdfPageRecord
 from core.formats.pdf.pdf_page_checks import check_entry
 from core.formats.pdf.pdf_page_text_list import _build_check_context
@@ -15,17 +14,17 @@ from tests.test_pdf_review_levels import SERIOUS, _generate, _Images, _reply, _R
 
 
 def page(**fields):
-    return PdfPageRecord(page_number=1, source_image_path="", status="success",
-                         **{"translated_image_path": "page.png", **fields})
+    return PdfPageRecord(source_image_path="", status="success",
+                         **{"page_number": 1, "translated_image_path": "page.png", **fields})
 
 
 def ctx(**fields):
     return PageTextCheckContext(source_texts=["Couche A 20 cm"], **fields)
 
 
-def started(check_ctx, *, has_reader=True, checks_off=False):
+def started(check_ctx, *, has_reader=True, checks_off=False, by_model=False):
     record = page()
-    notes.start_notes(record, check_ctx, has_reader=has_reader, checks_off=checks_off)
+    notes.start_notes(record, check_ctx, has_reader=has_reader, checks_off=checks_off, by_model=by_model)
     return record
 
 
@@ -111,72 +110,88 @@ def test_a_record_saved_before_notes_existed():
     assert check_entry(record)["check_notes"] == []
 
 
-CLEAN = ([{"source_text": "合计 12", "display_box": [10, 10, 200, 40]}], (1200, 1600))
-MATCHING = PageTextCheckContext(source_texts=["Total 12"], approved_targets=["合计 12"])
-NOT_READ = "译文图没有核对成。请自己对照看一眼。"
+NOT_REVIEWED = "没能请模型审核这一页。请自己对照看一眼。"
 
 
-def drawn(tmp_path, images, answers, reads, contexts=None, **fields):
-    """Draw one page. ``reads`` is what the local reader gives for each drawing, ``contexts`` for each reading of the source."""
-    contexts = contexts or [MATCHING]
-
-    def read_source(self, *_args):
-        self._page_text_hooks = SimpleNamespace(ocr_reader=lambda *_args, **_kwargs: [], translate=None)
-        return []
-
-    with patch.object(PdfImageTranslationRunner, "_page_text_after_outage", read_source), \
-            patch.object(PdfImageTranslationRunner, "_page_text_check_context",
-                         side_effect=lambda *_args: contexts.pop(0) if len(contexts) > 1 else contexts[0]), \
-            patch.object(PdfImageTranslationRunner, "_read_redrawn_image_ocr", side_effect=list(reads)):
-        return _generate(tmp_path, images, _Reviews(*answers), **fields)[1]
+def test_a_page_the_model_looks_at_says_nothing_about_the_local_reader():
+    record = started(None, has_reader=False, by_model=True)
+    assert (notes.check_state(record), notes.note_texts(record)) == ("not_run", [NOT_REVIEWED])
+    notes.model_checked(record)
+    assert (notes.check_state(record), notes.note_texts(record)) == ("", [])
 
 
-@pytest.mark.parametrize(("read", "state"), [(CLEAN, ""), (None, "not_run"), (([], (1200, 1600)), "not_run")])
-def test_a_drawn_page_that_could_not_be_read_says_so(tmp_path, read, state):
-    record = drawn(tmp_path, _Images(100), [], [read], level="brief")
-    assert record.status == "success" and notes.check_state(record) == state
-    assert notes.note_texts(record) == ([NOT_READ] if state else [])
+@pytest.mark.parametrize("level", ["standard", "strict"])
+@pytest.mark.parametrize(("answers", "state", "asked"), [
+    ([_reply()], "", 1),
+    ([TimeoutError("offline")], "not_run", 1),
+    (["???", _reply()], "", 2),             # an answer nobody can read is asked for once more, with the same drawing
+    (["???", "???"], "not_run", 2),
+])
+def test_a_page_says_when_the_model_did_not_look_at_it(tmp_path, level, answers, state, asked):
+    if level == "strict":
+        answers = ['{"pass": true}' if answer == _reply() else answer for answer in answers]
+    images, reviews = _Images(100, 200), _Reviews(*answers)
+    record = _generate(tmp_path, images, reviews, level=level)[1]
+    assert record.status == "success" and _shade(record) == 100 and len(images.feedback) == 1
+    assert len(reviews.levels) == asked and notes.check_state(record) == state
+    assert notes.note_texts(record) == ([NOT_REVIEWED] if state else [])
+    # not looked at is not the same as wrong: no doubt, no 待复核
+    assert check_entry(record)["doubts"] == [] and not record.error and not record.quality_flags
 
 
-@pytest.mark.parametrize(("reads", "state"), [((None, CLEAN), "not_run"), ((CLEAN, None), "")])
-def test_the_note_belongs_to_the_drawing_that_is_delivered(tmp_path, reads, state):
-    # the second drawing has more problems, so the first one is delivered
-    record = drawn(tmp_path, _Images(100, 200), [_reply(SERIOUS), _reply(SERIOUS, SERIOUS)], reads)
-    assert _shade(record) == 100 and notes.check_state(record) == state
+def test_the_best_of_the_reviewed_drawings_was_looked_at(tmp_path):
+    record = _generate(tmp_path, _Images(100, 200), _Reviews(_reply(SERIOUS), _reply(SERIOUS, SERIOUS)))[1]
+    assert _shade(record) == 100 and notes.check_state(record) == ""
 
 
-def test_a_shrunk_drawing_that_is_delivered_after_all_was_not_checked(tmp_path):
+def test_a_shrunk_drawing_that_is_delivered_without_a_review_was_not_checked(tmp_path):
     from core.formats.pdf import pdf_image_translation as pit
 
-    qualities, check_quality = iter([False, True]), pit.check_page_quality
+    check_quality = pit.check_page_quality
 
     def quality(*args, **kwargs):
-        result = check_quality(*args, **kwargs)
-        return replace(result, review_reasons=[pit.PDF_QC_CONTENT_SHRUNK]) if next(qualities) else result
+        return replace(check_quality(*args, **kwargs), review_reasons=[pit.PDF_QC_CONTENT_SHRUNK])
 
-    wrong = ([{"source_text": "合计 99", "display_box": [10, 10, 200, 40]}], (1200, 1600))
     with patch.object(pit, "check_page_quality", quality):
-        record = drawn(tmp_path, _Images(100, 200), [], [wrong], level="brief")
-    assert _shade(record) == 200 and notes.check_state(record) == "not_run"
+        record = _generate(tmp_path, _Images(100), _Reviews())[1]    # no second drawing arrives
+    assert _shade(record) == 100 and notes.check_state(record) == "not_run"
 
 
 def test_a_page_without_a_drawing_has_no_note(tmp_path):
-    record = drawn(tmp_path, _Images(), [], [])
+    record = _generate(tmp_path, _Images(), _Reviews())[1]
     assert record.placeholder
     assert (notes.check_state(record), notes.note_texts(record)) == ("", [])
 
 
-def test_a_source_read_after_an_outage_counts(tmp_path):
+@pytest.mark.parametrize("level", ["standard", "strict"])
+@pytest.mark.parametrize("answer", ['{"summary": "No problems found."}', '{"issues": null, "summary": "ok"}'])
+def test_an_answer_without_a_verdict_is_asked_for_again(tmp_path, answer, level):
+    images, reviews = _Images(100, 200), _Reviews(answer, '{"pass": true, "issues": []}')
+    record = _generate(tmp_path, images, reviews, level=level)[1]
+    assert len(reviews.levels) == 2 and len(images.feedback) == 1 and record.review_status == "passed"
 
-    images, draw = _Images(100), _Images.generate_page
 
-    def generate_page(**kwargs):
-        if not images.feedback:
-            images.feedback.append(None)
-            raise TimeoutError("offline")
-        return draw(images, **kwargs)
+@pytest.mark.parametrize(("answer", "status"), [
+    ('{"issues": {"problem": "漏了一段"}}', "failed"), ('{"issues": "漏了一段"}', "failed"), ('{"issues": "none"}', "passed"),
+    ('{"pass": "Y", "issues": "没有问题"}', "passed"),
+])
+def test_one_problem_not_written_as_a_list_is_still_a_problem(tmp_path, answer, status):
+    record = _generate(tmp_path, _Images(100), _Reviews(answer))[1]
+    assert record.review_status == status
 
-    images.generate_page = generate_page
-    with patch.object(PdfImageTranslationRunner, "_note_network_fault", side_effect=[True]):
-        record = drawn(tmp_path, images, [], [CLEAN], [None, MATCHING], level="brief")
-    assert record.status == "success" and (notes.check_state(record), notes.note_texts(record)) == ("", [])
+
+def test_a_stop_while_waiting_to_ask_again_keeps_the_drawing(tmp_path):
+    from core.api_scheduler import ApiSchedulerAcquireCancelled
+
+    record = _generate(tmp_path, _Images(100), _Reviews("???", ApiSchedulerAcquireCancelled("stopped")))[1]
+    assert record.status == "success" and _shade(record) == 100 and notes.note_texts(record) == [NOT_REVIEWED]
+
+
+def test_the_count_names_every_unreviewed_page_once():
+    left = {"check_notes": ({"kind": notes.NOT_REVIEWED},), "review_status": "skipped"}
+    blind = {**left, "check_notes": ({"kind": notes.NO_REVIEW_MODEL},)}
+    pages = [page(page_number=1, **left), page(page_number=2, **blind), page(page_number=3),
+             page(page_number=4, **left, checked=True), page(page_number=5, **left, emergency_ratio_normalized=True),
+             page(page_number=6, **left, quality_flags=["number_mismatch"]), page(page_number=7, **{**left, "review_status": "passed"})]
+    assert [item.page_number for item in notes.unchecked_pages(pages)] == [1, 2]
+    assert notes.model_notes_dropped([*left["check_notes"], {"kind": notes.READ_LOCALLY}]) == ({"kind": notes.READ_LOCALLY},)

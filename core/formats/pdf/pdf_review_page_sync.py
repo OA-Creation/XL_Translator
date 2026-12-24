@@ -13,7 +13,7 @@ from typing import Any
 from loguru import logger
 
 from core.formats.pdf.pdf_image_ocr_patch import ReviewSpot, build_review_issues, build_page_review
-from core.formats.pdf.pdf_review_levels import model_review_items
+from core.formats.pdf.pdf_review_marks import review_page_items
 from core.formats.pdf.pdf_models import (
     PDF_OUTPUT_STATE_COMPLETED,
     PDF_OUTPUT_STATE_FAILED,
@@ -50,8 +50,9 @@ def review_of_reused_page(page: PdfPageRecord) -> dict[str, Any] | None:
     _spots, issues = build_review_issues(
         spots, source_items=(), redrawn_items=(), ops=(), source_size=(page.source_width_px, page.source_height_px),
         dst_size=(page.output_width_px, page.output_height_px))
-    asked = [issue for issue in page.review_issues if issue.get("type") != "review_request_failed"]
-    issues += [{**item, "id": number} for number, item in enumerate(model_review_items(asked), len(issues) + 1)]
+    asked = [{**issue, **{key: issue[key] if is_box(issue.get(key)) else None for key in ("source_box", "box")}}
+             for issue in page.review_issues if issue.get("type") != "review_request_failed"]
+    issues += [{**item, "id": number} for number, item in enumerate(review_page_items(asked), len(issues) + 1)]
     return build_page_review(source_page=page.page_number, label="", src_image=page.source_image_path,
                              dst_image=page.translated_image_path, issues=issues, attempts=1)
 

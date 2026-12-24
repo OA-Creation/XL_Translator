@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import tempfile
 import unittest
+from dataclasses import replace
 from pathlib import Path
 from unittest.mock import patch
 
@@ -15,6 +16,7 @@ from fastapi.testclient import TestClient
 
 from api.app import create_app
 from api.surfaces import get_surface
+from api.surfaces import pdf as pdf_surface
 from api.task_contracts import (
     REASON_IMAGE_MODEL_MISSING,
     REASON_PDF_REVIEW_MODEL_MISSING,
@@ -24,6 +26,7 @@ from api.task_contracts import (
 )
 from api.task_manager import TranslationTaskManager
 from core.file_scanner import FileItem
+from core.model_roles import ROLE_PDF_REVIEW, ModelRoleConfigError
 from settings import AppSettings, set_cloud_provider_config
 from tests.app_data_isolation import IsolatedAppDataTestCase
 
@@ -74,6 +77,42 @@ class StartBlockedModelReasonTests(IsolatedAppDataTestCase):
                 files=[object()], settings=settings, options=TaskOptions()
             )
         self.assertEqual(caught.exception.reason, REASON_PDF_REVIEW_MODEL_MISSING)
+        self.assertEqual(caught.exception.accept, {"allow_skip_pdf_review": True})
+
+    def test_new_user_without_a_review_model_can_start_this_task_without_review(self) -> None:
+        """新装默认「标准」：没设审核模型时能跳过审核开始，缺图像模型照旧拦下。"""
+        def start(settings: AppSettings, **options: bool) -> None:
+            get_surface("pdf").validate_preflight(files=[object()], settings=settings, options=TaskOptions(**options))
+
+        for missing in ("name", "key", "connection"):
+            settings = AppSettings()
+            self.assertTrue(settings.pdf.review_enabled)
+            settings.pdf.translation_route = "image"
+            settings.pdf.target_lang = "en"
+            with self.assertRaises(TaskInputError) as caught:
+                start(settings, allow_skip_pdf_review=True)
+            self.assertEqual(caught.exception.reason, REASON_IMAGE_MODEL_MISSING)
+            settings.pdf.review_level = "standard"
+            set_cloud_provider_config(settings.image_model_role, "custom_openai",
+                                      cloud_model="mock-image-model", cloud_base_url="https://image.example/v1")
+            real = pdf_surface.resolve_effective_model_config
+
+            def review_role(current, role, *, missing=missing, real=real, **kwargs):
+                config = real(current, role, **kwargs)
+                if role != ROLE_PDF_REVIEW:
+                    return config
+                if missing == "connection":
+                    raise ModelRoleConfigError("没有可用的连接")
+                return replace(config, model="" if missing == "name" else "m", api_key="" if missing == "key" else "k")
+
+            with self.subTest(missing=missing), patch("core.model_roles.get_key", return_value="secret"), \
+                    patch.object(pdf_surface, "resolve_effective_model_config", review_role):
+                with self.assertRaises(TaskInputError) as caught:
+                    start(settings)
+                self.assertEqual(caught.exception.reason, REASON_PDF_REVIEW_MODEL_MISSING)
+                self.assertEqual(caught.exception.accept, {"allow_skip_pdf_review": True})
+                start(settings, allow_skip_pdf_review=True)
+                self.assertEqual(settings.pdf.review_level, "off")
 
     def test_start_route_returns_reason_to_the_page(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:

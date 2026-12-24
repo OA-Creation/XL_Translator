@@ -24,6 +24,7 @@ from core.formats.pdf.pdf_models import (
     PdfPageActionError,
     PdfPageRecord,
 )
+from core.formats.pdf.pdf_review_levels import PDF_QC_REVIEW_LABEL_UNCLEAR
 from core.formats.pdf.pdf_review_page_sync import is_box, remember_attached
 
 
@@ -139,10 +140,14 @@ def page_doubts(page: PdfPageRecord) -> list[dict[str, Any]]:
     for issue in page.review_issues:
         if isinstance(issue, dict):
             parts = [str(issue.get(name) or "").strip() for name in ("location", "problem", "suggestion")]
-            if any(parts):
-                add("error" if page.review_status == "failed" else "check", "review", note="；".join(filter(None, parts)))
+            copied = str(issue.get("source_text") or issue.get("translated_text") or "").strip()
+            if any(parts) or copied:
+                add("error" if page.review_status == "failed" else "check", "review", issue.get("source_text"),
+                    issue.get("translated_text"), "；".join(filter(None, parts)), issue.get("source_box"), issue.get("box"))
     # What is said about the page as a whole. A wrong number listed above is not repeated.
     listed = {PDF_QC_NUMBER_MISMATCH, PDF_QC_UNIT_MISMATCH} if page.ocr_patch_review_items else set()
+    if any(item["kind"] == "review" for item in found):
+        listed.add(PDF_QC_REVIEW_LABEL_UNCLEAR)
     if any(item.get("kind") == "key_info" for item in page.inplace_review_items):
         listed.add("key_info")
     if set(page.quality_flags) - listed or (page.quality_message and not found):

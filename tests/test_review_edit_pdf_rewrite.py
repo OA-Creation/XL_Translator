@@ -77,7 +77,7 @@ fitz = pytest.importorskip("fitz")
 
 def _make_settings(*, route: str = "auto", target: str = "zh", extra: dict | None = None) -> AppSettings:
     settings = AppSettings(target_lang=target)
-    settings.pdf = PdfSettings.model_validate({"target_lang": target, "translation_route": route, **(extra or {})})
+    settings.pdf = PdfSettings.model_validate({"target_lang": target, "translation_route": route, "review_level": "off", **(extra or {})})
     settings.image_model_role.source_role = SOURCE_INDEPENDENT
     settings.image_model_role.cloud_provider = "custom_openai"
     settings.image_model_role.cloud_model = "image-model"

@@ -284,6 +284,8 @@ class PdfPageRecord:
     page_text_pairs: int = 0
     review_enabled: bool = False
     review_status: str = "skipped"
+    # 接着翻时沿用的页：上一次任务里审核过。这次没有送审，所以 review_status 仍是 skipped。旧记录没有，按没审核过算。
+    reviewed: bool = False
     # 这一页真正送审的轮数（每送审一次 +1），与生成/质检共用的 attempts 无关。
     # 报告里的「审核重试次数」＝ review_attempts - 1：生成失败或质检不过导致的重跑
     # 不算审核的轮次，用户才不会把图像模型的弯路记到审核模型头上。
