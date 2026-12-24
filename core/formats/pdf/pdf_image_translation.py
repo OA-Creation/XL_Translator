@@ -147,6 +147,7 @@ from core.formats.pdf import pdf_component
 from core.formats.pdf.pdf_annot_overlay import NAVIGATION_FAILED_NOTE, AnnotationGaps, drawn_pages
 from core.formats.pdf.pdf_bilingual import BILINGUAL_VARIANT_LABEL, bilingual_page_pairs, build_side_by_side_pdf
 from core.formats.pdf.pdf_navigation import Placement, carry, segment_placements
+from core.formats.pdf.pdf_bookmark_titles import PdfBookmarkTitlesMixin
 from core.formats.pdf.pdf_layers import (
     OLD_LAYERS_WARNING,
     has_layers,
@@ -1815,6 +1816,7 @@ class PdfImageTranslationRunner(
     PdfPageTextListMixin,
     PdfScanSceneMixin,
     PdfNetworkWaitMixin,
+    PdfBookmarkTitlesMixin,
     BaseTaskRunner,
 ):
     """Background runner for PDF image-layout translation."""
@@ -2955,6 +2957,7 @@ class PdfImageTranslationRunner(
                         self._layout_pages_fallback(prepared_files)
                     if self._requeue_failed_word_inplace_pages(prepared_files):
                         continue  # 原位替换也没成功的页回到页面循环，按保底方式翻译
+                    self._translate_bookmark_titles(prepared_files)
                 # 最后几页跑完、原位替换那段时间里点的单页操作：先做完，再生成文件。
                 if self._settle_page_actions(prepared_files, ending=bool(fatal_error)):
                     continue
@@ -3588,6 +3591,7 @@ class PdfImageTranslationRunner(
                 continue
             reused = self._adopt_resume_pages(prepared, pages)
             if reused:
+                record.bookmark_titles = dict(entry.get("bookmark_titles") or {})
                 total_reused += reused
                 self._log(
                     "INFO",
@@ -4226,6 +4230,7 @@ class PdfImageTranslationRunner(
         self._refresh_file_record_counts(record)
         if self._failed_because_text_requests_all_failed(record):
             return
+        self._reuse_heading_titles(prepared)
         try:
             had_compressed = bool(record.compressed_pdf_path)
             existing_set = bool(record.translated_pdf_path or had_compressed or record.bilingual_pdf_path)
@@ -4701,6 +4706,11 @@ class PdfImageTranslationRunner(
         """停止时这份文件能不能装配：每页都跑完了，原位替换的页也都做过了。"""
         return self._record_has_all_pages_finished(record) and not _pending_inplace_page_count(record)
 
+    def _worth_translating_titles(self, record: PdfFileRecord) -> bool:
+        """整份保留原样的文件不翻书签标题：正文是原文，目录也留原文。"""
+        return (self._record_complete(record) and _record_has_usable_translated_pages(record)
+                and not _record_translated_nothing(record))
+
     def _write_bilingual_pdf(self, record: PdfFileRecord, prepared: _PreparedPdfFile) -> int:
         """双语对照：高清版装配好之后，原文页和译文页并排拼成一页另存一份。
 
@@ -4725,7 +4735,7 @@ class PdfImageTranslationRunner(
                         marked, prepared.translated_pdf_path, pairs, target,
                         replace=restore_then(
                             partial(replace_output, self._outputs, metadata=self._output_metadata(record))),
-                        gaps=gaps, drawn_pages=drawn_pages(record),
+                        gaps=gaps, drawn_pages=drawn_pages(record), titles=record.bookmark_titles,
                     )
                 record.bilingual_notes = gaps.notes()
                 for note in record.bilingual_notes:
@@ -5482,7 +5492,7 @@ class PdfImageTranslationRunner(
                 for segment, (start, count) in segment_output_ranges.items():
                     info = done_segments[segment]
                     placements += segment_placements(int(info["first_page"]), int(info["last_page"]), start, count)
-                if not carry(temp_pdf, [(marked, placements)]) and not compressed:
+                if not carry(temp_pdf, [(marked, placements)], getattr(record, "bookmark_titles", None)) and not compressed:
                     self._log("WARN", f"[{record.name}] {NAVIGATION_FAILED_NOTE}")
                 image_review_info: dict[str, Any] | None = None
                 page_reviews = self._record_page_reviews_for_output(record)
@@ -6137,6 +6147,7 @@ _FILE_ARTIFACT_FIELDS = (
     "compressed_pdf_path",
     "bilingual_pdf_path",
     "bilingual_notes",
+    "bookmark_titles",
     "translated_image_path",
     "translated_image_format",
     "compression_error",

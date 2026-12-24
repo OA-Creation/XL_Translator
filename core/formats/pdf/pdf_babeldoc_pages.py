@@ -21,6 +21,7 @@ from typing import Any
 
 from loguru import logger
 
+from core.formats.pdf import pdf_reflow_core
 from core.formats.pdf.pdf_models import PDF_OUTPUT_STATE_FAILED, SOURCE_TYPE_IMAGE, _PreparedPdfFile
 from core.formats.pdf.pdf_route_pick import joined_list, problem_cost
 from core.formats.pdf.pdf_routes import KIND_TEXT, ROUTE_BABELDOC, inplace_target_supported, page_route
@@ -32,6 +33,7 @@ BABELDOC_CHECK_FAILED = "段落重排没通过检查"
 BABELDOC_DONE_NOTE = "这一页在原 PDF 上重新排版（段落重排组件），公式、图和表格线原样保留"
 #: 接统一核心时，一份文件段落重排的进度里核心翻译占的份额（取段很快，余下是排版）。
 _CORE_SHARE = 0.6
+_TITLE_RULES = "这些是 PDF 的书签标题。只译成简短的标题，不加标点和说明；编号、页码、代号和数字照抄，仍用阿拉伯数字。"
 # 原文语言认不出时告诉 BabelDOC 的（只影响它提示词里的「从……译成」）
 _FALLBACK_SOURCE = "en"
 
@@ -44,6 +46,8 @@ class PdfBabelDocPagesMixin:
     _pretranslated_pages: int
     _document_kinds: dict[str, Any]
     _inplace_hooks: Any
+    _page_text_hooks: Any
+    _document_contexts: dict[str, str]
     _stop_event: Any
     _queue: Any
     _log: Any
@@ -407,7 +411,6 @@ class PdfBabelDocPagesMixin:
             RuledFallback,
             load_collected_paragraphs,
             locate_pages,
-            translate_paragraphs,
         )
         from core.translation_core.pipeline import Failure, translate_late_unit
 
@@ -446,7 +449,7 @@ class PdfBabelDocPagesMixin:
 
         located_pages = locate_pages(source, pages, paragraphs)
         try:
-            outcome = translate_paragraphs(
+            outcome = pdf_reflow_core.translate_paragraphs(
                 paragraphs, name=record.name, source_path=Path(record.source_path), work_dir=work / "core",
                 service=service, term_memory=self._reflow_term_memory(), target_lang=target,
                 source_lang=str(getattr(self._settings, "source_lang", "") or "auto"), extra_rules=reflow_rules(),
@@ -494,6 +497,31 @@ class PdfBabelDocPagesMixin:
         if ruled is not None:
             ruled.listed = lookup._review_by_source  # type: ignore[attr-defined]
         return lookup
+
+    def _translate_titles(self, prepared: _PreparedPdfFile, titles: list[str]) -> Any:
+        """书签标题（pdf_bookmark_titles）整份一批走统一核心；停止了、没有文本翻译服务时是 None。"""
+        record = prepared.record
+        hooks = self._inplace_hooks or self._page_text_hooks
+        service = getattr(hooks, "text_service", None)
+        if service is None:
+            return None
+        self._log("INFO", f"[{record.name}] 正在翻译 {len(titles)} 个书签标题。")
+
+        def add_calls(count: int) -> None:
+            for _ in range(max(0, int(count))):
+                self._record_api_call()
+
+        outcome = pdf_reflow_core.translate_paragraphs(
+            titles, name=record.name, source_path=Path(record.source_path),
+            work_dir=Path(prepared.translated_pages_dir) / "bookmarks", service=service,
+            term_memory=getattr(hooks, "memory", None), target_lang=str(self._settings.pdf.target_lang or "zh"),
+            source_lang=str(getattr(self._settings, "source_lang", "") or "auto"), extra_rules=_TITLE_RULES,
+            stop_event=self._stop_event, log=lambda level, message: self._log(level, f"书签标题：{message}"),
+            progress=lambda _share: None, wait_if_paused=self._wait_while_paused, add_api_calls=add_calls,
+            document_profile=self._document_contexts.get(str(record.source_path), ""),
+            resume_writer=getattr(self, "_resume_writer", None), resume_replay=getattr(self, "_resume_replay", None),
+        )
+        return None if outcome.stopped else outcome
 
     def _record_babeldoc_batch(
         self,

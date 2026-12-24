@@ -1,7 +1,8 @@
 """书签和链接：译文 PDF、双语版和「更新译文」后的 PDF 里照样能点。
 
 拼 PDF 时逐页导入，文件级的书签不会跟来；原位替换和整页图像翻译的页也没有原来的链接。所以拼好以后从原来那份里
-读出来，按「原来第几页 → 现在第几页、占哪一块」（``Placement``）补上。书签标题保留原文。
+读出来，按「原来第几页 → 现在第几页、占哪一块」（``Placement``）补上。书签标题换成 ``titles`` 里的译文（怎么来的见
+``pdf_bookmark_titles``），没有的保留原文。
 
 只补跳到本文件某一页的和打开网址的；打开别的文件、运行程序、脚本的不带。没有书签和链接的文件，一个字节都不动。
 """
@@ -93,8 +94,10 @@ def segment_placements(first_page: int, last_page: int, start: int, count: int) 
             for offset in range(pages)]
 
 
-def carry(target: Path, parts: Sequence[tuple[Path, Sequence[Placement]]]) -> bool:
-    """给拼好的 ``target`` 补上书签和链接。书签取自第一份有书签的，链接每份都补。补不成返回 False，文件原样不动。"""
+def carry(target: Path, parts: Sequence[tuple[Path, Sequence[Placement]]], titles: Mapping[str, str] | None = None) -> bool:
+    """给拼好的 ``target`` 补上书签和链接。书签取自第一份有书签的，链接每份都补。补不成返回 False，文件原样不动。
+
+    ``titles``：书签原来的标题 → 要写的标题。"""
     staged = target.with_name(f"{target.name}.links")
     try:
         found = [(_read(path), placements) for path, placements in parts]
@@ -107,6 +110,8 @@ def carry(target: Path, parts: Sequence[tuple[Path, Sequence[Placement]]]) -> bo
                 _write_links(doc, navigation, placements, frames)
             for navigation, placements in found:
                 if navigation.bookmarks:
+                    for item in navigation.bookmarks:
+                        item.title = (titles or {}).get(item.title, item.title)
                     _write_bookmarks(doc, navigation.bookmarks, _destinations(placements), frames)
                     break
             doc.save(str(staged))
@@ -123,6 +128,14 @@ def carry(target: Path, parts: Sequence[tuple[Path, Sequence[Placement]]]) -> bo
 
 
 # ── 读 ─────────────────────────────────────────────
+
+
+def read_bookmark_pages(document: Any) -> dict[str, int]:
+    """每个书签标题跳去第几页（从 1 数），去别处的是 0。标题相同的算第一个。"""
+    pages: dict[str, int] = {}
+    for item in _read_bookmarks(document, {}):
+        pages.setdefault(item.title, item.goal.page + 1 if item.goal else 0)
+    return pages
 
 
 def _frame(document: Any, index: int) -> _Frame:

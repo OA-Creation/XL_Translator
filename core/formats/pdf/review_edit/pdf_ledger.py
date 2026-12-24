@@ -1013,6 +1013,7 @@ def _save(
                     getattr(record, "source_copy_path", "") or source_path
                 )
                 rfile_entry["bilingual_drawn_pages"] = drawn_pages(record)
+                rfile_entry["bookmark_titles"] = dict(getattr(record, "bookmark_titles", None) or {})
                 rfile_entry["bilingual_page_pairs"] = [
                     list(pair)
                     for pair in bilingual_page_pairs(

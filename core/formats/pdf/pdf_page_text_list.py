@@ -727,6 +727,8 @@ def _build_check_context(
         translation_pairs=list(translation_pairs or ()),
         source_boxes=source_boxes,
         source_box_page_size=page_box_size,
+        review_sources=[one_line(r.get("source_text", "")) for r in rows if r.get("key_info_review")
+                        or r.get("term_review") or r.get("decision_reason") == "model_review_draft"],
     )
 
 
