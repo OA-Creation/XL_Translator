@@ -279,34 +279,26 @@ def describe_validation(result) -> str:
     return "；".join(parts)
 
 
+def _missing_numbers(source: str, translation: str) -> list[str]:
+    from core.translation_filter import missing_number_tokens
+
+    values = (token.token.strip() for token in missing_number_tokens(str(source or ""), str(translation or "")))
+    return list(dict.fromkeys(value for value in values if value))
+
+
 def number_problem(source: str, translation: str) -> str:
     """公共数字规则（不分语种）：原文里的每个数在译文里都要找得到。
 
     按「数值」比：2.5 与 2,5、1500 与 1 500 是同一个数，换了位置也算；月份写成月份名
     也算。CAD、PDF 原位替换用它代替以前各自按顺序逐字比的写法。
     """
-    from core.translation_filter import missing_number_tokens
-
-    missing = missing_number_tokens(str(source or ""), str(translation or ""))
-    if not missing:
-        return ""
-    shown: list[str] = []
-    for token in missing:
-        value = token.token.strip()
-        if value and value not in shown:
-            shown.append(value)
-    return "原文中的数字在译文里没找到：" + "、".join(shown[:6])
+    missing = _missing_numbers(source, translation)
+    return "原文中的数字在译文里没找到：" + "、".join(missing[:6]) if missing else ""
 
 
 def number_difference(source: str, translation: str) -> tuple[list[str], list[str]]:
     """两边对不上的数：``(只在原文里的, 只在译文里的)``，判断和 :func:`number_problem` 相同。"""
-    from core.translation_filter import missing_number_tokens
-
-    def only_in(text: str, other: str) -> list[str]:
-        values = (token.token.strip() for token in missing_number_tokens(str(text or ""), str(other or "")))
-        return list(dict.fromkeys(value for value in values if value))
-
-    return only_in(source, translation), only_in(translation, source)
+    return _missing_numbers(source, translation), _missing_numbers(translation, source)
 
 
 # ── 复查请求 ──────────────────────────────────────────────────────────────
