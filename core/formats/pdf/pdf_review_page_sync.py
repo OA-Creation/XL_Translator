@@ -83,6 +83,9 @@ def _assemble_again(runner: Any, explain: Callable[..., str], prepared: Any) -> 
     changed = [Path(path).name for path in outputs if Path(path).is_file() and not runner._outputs.digest(Path(path))]
     if changed:
         raise PdfPageActionError(f"{changed[0]} 在交付后改动过。为了不动你的改动，文件里附的复核页没有更新。")
+    # Also where a file may be made that was not there before: it goes again when this fails.
+    places = dict.fromkeys(outputs + [
+        str(path) for path in (prepared.translated_pdf_path, prepared.compressed_pdf_path, prepared.bilingual_pdf_path) if path])
     runner._refresh_page_copies(record)
     before = dict(vars(record))
     page_map = runner._assembled_page_maps.get(source)
@@ -90,7 +93,7 @@ def _assemble_again(runner: Any, explain: Callable[..., str], prepared: Any) -> 
     backups: dict[str, Path | None] = {}
     committed = False
     try:
-        for path in outputs:
+        for path in places:
             backups[path] = runner._backup_output_file(path)
         runner._begin_untracked(record.relative_path)
         runner._assemble_scan_version(prepared)

@@ -140,6 +140,45 @@ def test_everything_stays_when_it_fails_half_way(reviewed, step):
     assert sync(api).json()["changed"] and page_count(record) == 3
 
 
+def test_a_failed_compressed_file_puts_everything_back(reviewed):
+    api, _, _, record, _ = reviewed
+    check(api, 1)
+    compressed = Path(record.compressed_pdf_path)
+    before = [*outputs(record), compressed.read_bytes()]
+    real = pdf_image_translation.replace_output
+
+    def full(delivered, staged, target, *args, **kwargs):
+        if target == compressed:
+            raise OSError("full")
+        return real(delivered, staged, target, *args, **kwargs)
+
+    with patch.object(pdf_image_translation, "replace_output", full), pytest.raises(TaskInputError, match="保持原样"):
+        sync(api)
+    assert [*outputs(record), compressed.read_bytes()] == before and Path(record.compressed_pdf_path) == compressed
+    assert behind(api) and sync(api).json()["changed"]
+    with fitz.open(compressed) as document:
+        assert len(document) == 3
+
+
+def test_files_that_were_not_there_before_do_not_stay_after_a_failure(reviewed):
+    api, task, _, record, _ = reviewed
+    check(api, 1)
+    record.compressed_pdf_path = ""  # none was delivered, as after a failed compression
+    task.runner._prepared_files[0].compressed_pdf_path.unlink()
+    assert task.runner._settings.pdf.generate_compressed_pdf
+    folder = Path(record.translated_pdf_path).parent
+    files = sorted(folder.iterdir())
+    built = []
+
+    def full(*_args, **_kwargs):
+        built.append(task.runner._prepared_files[0].compressed_pdf_path.is_file())
+        raise OSError("full")
+
+    with patch.object(pdf_image_translation, "build_side_by_side_pdf", full), pytest.raises(TaskInputError):
+        sync(api)
+    assert built == [True] and sorted(folder.iterdir()) == files and not record.compressed_pdf_path
+
+
 def test_a_moved_file_is_not_made_again(reviewed):
     api, _, _, record, _ = reviewed
     check(api, 1)
