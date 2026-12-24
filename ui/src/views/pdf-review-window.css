@@ -1,0 +1,74 @@
+/* PDF 翻译完的复核窗口（pdf-review-window.ts）。页码格子的样子在 workspace-pdf-grid.css。 */
+.rvw-backdrop { z-index: 60; align-items: stretch; padding: 22px; }
+.rvw {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r-xl, 16px);
+  box-shadow: var(--sh-lg);
+  animation: modal-in var(--t-base) var(--ease-out);
+}
+.rvw:focus { outline: none; }
+.rvw-head { flex: none; display: flex; align-items: center; gap: 12px; padding: 12px 20px; border-bottom: 1px solid var(--line); }
+.rvw-head b { font-size: 16px; font-weight: var(--fw-650); white-space: nowrap; }
+.rvw-name { flex: 1; min-width: 0; color: var(--ink-3); }
+.rvw-count { color: var(--ink-3); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.rvw-map { flex: none; max-height: 26%; min-height: 0; padding: 10px 20px 12px; }
+/* 几份文件一起看时，每份另起一行。 */
+.rvw-map .pdf-map-file { flex: 1 0 100%; max-width: none; margin: 2px 0 0; }
+.rvw-body { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 350px; }
+.rvw-pane { min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 6px; padding: 10px 8px 14px 20px; }
+.rvw-pane + .rvw-pane { padding: 10px 20px 14px 8px; }
+.rvw-pane-head { flex: none; display: flex; align-items: center; gap: 10px; height: 26px; font-size: 12px; color: var(--ink-3); }
+.rvw-frame { flex: 1; min-height: 0; display: flex; padding: 12px; overflow: hidden; background: var(--surface-3); border-radius: 10px; }
+.rvw-stage { position: relative; flex: none; margin: auto; visibility: hidden; }
+.rvw-stage img { display: block; width: 100%; }
+.rvw-empty { margin: auto; padding: 0 16px; color: var(--ink-3); text-align: center; overflow-wrap: anywhere; }
+.rvw-plain { grid-column: span 2; margin: 14px 20px; padding: 24px; display: flex; align-items: center; justify-content: center; text-align: center; color: var(--ink-3); background: var(--surface-3); border-radius: 10px; }
+.rvw-box { position: absolute; pointer-events: none; outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 2px; }
+.rvw-box.error { outline-color: var(--danger); }
+.rvw-box.seen { opacity: .45; }
+.rvw-box.on { outline-width: 3px; opacity: 1; }
+.rvw-box u { position: absolute; right: -12px; top: -12px; }
+.rvw-box u, .rvw-doubt i {
+  flex: none;
+  min-width: 17px;
+  height: 17px;
+  padding: 0 4px;
+  border-radius: 9px;
+  background: var(--accent);
+  color: var(--on-accent);
+  font: var(--fw-600) 11px/17px var(--font);
+  text-align: center;
+  text-decoration: none;
+}
+.rvw-box.error u, .rvw-doubt.error i { background: var(--danger); }
+/* 页图缩得很小时，编号跟着变小，不盖住旁边的字。 */
+.rvw-stage.small .rvw-box { outline-width: 1.5px; outline-offset: 1px; }
+.rvw-stage.small .rvw-box u { right: -11px; top: -6px; min-width: 12px; height: 12px; padding: 0 2px; font-size: 8px; line-height: 12px; }
+.rvw-side { min-height: 0; display: flex; flex-direction: column; border-left: 1px solid var(--line); }
+.rvw-side-head { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; padding: 12px 18px 8px; }
+.rvw-side-head b { font-size: 16px; font-weight: var(--fw-650); white-space: nowrap; }
+.rvw-steps { display: flex; gap: 8px; margin-left: auto; }
+.rvw-doubts { flex: 1; min-height: 0; overflow-y: auto; padding: 2px 18px 10px; }
+.rvw-note { margin: 0 0 10px; font-size: 13px; line-height: 1.6; color: var(--ink-2); overflow-wrap: anywhere; }
+.rvw-error { color: var(--danger); }
+.rvw-doubt { margin-bottom: 10px; padding: 9px 12px; border: 1px solid var(--line); border-radius: 10px; cursor: pointer; }
+.rvw-doubt:hover { border-color: var(--line-3); }
+.rvw-doubt.on { border-color: var(--accent); }
+.rvw-doubt-head { display: flex; align-items: center; gap: 7px; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.rvw-doubt-head b { font-weight: var(--fw-600); }
+.rvw-value { display: flex; gap: 10px; margin-top: 4px; }
+.rvw-value span { flex: none; color: var(--ink-3); }
+.rvw-value div { min-width: 0; overflow-wrap: anywhere; }
+.rvw-doubt .rvw-note { margin: 5px 0 0; font-size: 12px; color: var(--ink-3); }
+.rvw-foot { flex: none; display: flex; flex-wrap: wrap; gap: 8px; padding: 12px 18px; border-top: 1px solid var(--line); }
+.rvw-foot .btn { flex: 1 1 0; }
+.rvw-foot .btn.pri { flex: 1 1 100%; }
+@media (max-width: 1240px) {
+  .rvw-body { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 310px; }
+}

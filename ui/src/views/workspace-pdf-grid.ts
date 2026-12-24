@@ -40,7 +40,7 @@ function groupOf(page: PdfPage): Group {
   return page.status === "failed" || page.placeholder || pageIsProblem(page, false) ? "todo" : "rest";
 }
 
-function cellOf(page: PdfPage): Cell {
+export function cellOf(page: PdfPage): Cell {
   if (page.retry_active) return "run";
   if (pageQueued(page)) return "queued";
   if (page.user_skipped) return "mute";

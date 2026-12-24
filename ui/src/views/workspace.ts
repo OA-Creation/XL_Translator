@@ -73,6 +73,7 @@ import { buildPdfRunPanel, releasePdfThumbs } from "./workspace-pdf-grid";
 import {
   buildPdfReviewCard,
   fetchPdfPagesSnapshot,
+  openPdfTaskReview,
   schedulePdfSnapshotRefresh,
   stopPdfRerunTicker,
 } from "./workspace-pdf-pages";
@@ -1504,6 +1505,16 @@ function targetLabel(st: SurfaceState): string {
 // 完成横幅
 // ---------------------------------------------------------------------------
 
+/** PDF 直接打开复核窗口；没有能在窗口里处理的页（以前的任务）、其他格式照旧去任务详情。 */
+async function openReview(surface: Surface, st: SurfaceState, opener: HTMLElement): Promise<void> {
+  const taskId = st.lastTaskId;
+  if (surface === "pdf" && taskId) {
+    const label = text(record(st.task?.task).source_label);
+    if (await openPdfTaskReview(taskId, label ? tx(label) : surfacePageTitle(surface), opener)) return;
+  }
+  navigate("tasks", { taskId });
+}
+
 function buildResultCard(surface: Surface, st: SurfaceState): HTMLElement {
   const info = st.bannerInfo!;
   const actions: HTMLElement[] = [];
@@ -1547,7 +1558,7 @@ function buildResultCard(surface: Surface, st: SurfaceState): HTMLElement {
       icon: "check",
       variant: "primary",
       size: "mini",
-      onClick: () => navigate("tasks", { taskId: st.lastTaskId }),
+      onClick: (event) => void openReview(surface, st, event.currentTarget as HTMLElement),
     }));
   }
   // 一个文件都没产出时不给「打开输出文件夹」：点进去只有空目录，等于骗他跑一趟。

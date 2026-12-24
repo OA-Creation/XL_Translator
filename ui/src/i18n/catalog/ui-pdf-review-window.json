@@ -1,0 +1,198 @@
+{
+  "数字不一样": {
+    "en": "Number differs",
+    "fr": "Nombre différent"
+  },
+  "单位不一样": {
+    "en": "Unit differs",
+    "fr": "Unité différente"
+  },
+  "译文里没找到": {
+    "en": "Not found in the translation",
+    "fr": "Absent de la traduction"
+  },
+  "原文里没有": {
+    "en": "Not in the original",
+    "fr": "Absent de l’original"
+  },
+  "没有翻译": {
+    "en": "Not translated",
+    "fr": "Non traduit"
+  },
+  "超出原位": {
+    "en": "Does not fit its place",
+    "fr": "Dépasse son emplacement"
+  },
+  "没用记忆库里的译法": {
+    "en": "Library translation not used",
+    "fr": "Traduction de la mémoire non utilisée"
+  },
+  "整页": {
+    "en": "Whole page",
+    "fr": "Page entière"
+  },
+  "请对照原文看一眼": {
+    "en": "Please compare with the original",
+    "fr": "À comparer avec l’original"
+  },
+  "标记失败。": {
+    "en": "Could not save the mark.",
+    "fr": "Impossible d’enregistrer la marque."
+  },
+  "已看 {0} 页，还有 {1} 页": {
+    "en": "{0} checked, {1} left",
+    "fr": "{0} vues, {1} restantes"
+  },
+  "要处理的页都看完了": {
+    "en": "All pages are checked",
+    "fr": "Toutes les pages sont vues"
+  },
+  "红：没有译文　橙：有疑点": {
+    "en": "Red: no translation · Orange: has doubts",
+    "fr": "Rouge : pas de traduction · Orange : doutes"
+  },
+  "绿：通过，或你点过「没问题」": {
+    "en": "Green: passed, or you marked it “Looks fine”",
+    "fr": "Vert : validée, ou marquée « C’est correct »"
+  },
+  "{0} 处疑点": {
+    "en": "{0} {0|doubt|doubts}",
+    "fr": "{0} {0|doute|doutes}"
+  },
+  "你看过这一页，点了「没问题」。": {
+    "en": "You looked at this page and marked it “Looks fine”.",
+    "fr": "Vous avez vu cette page et l’avez marquée « C’est correct »."
+  },
+  "没问题，看下一页": {
+    "en": "Looks fine, next page",
+    "fr": "C’est correct, page suivante"
+  },
+  "该任务的逐页记录已清理，只能查看，不能标记。": {
+    "en": "The page records of this task were cleared. You can look, but not mark pages.",
+    "fr": "Les données par page de cette tâche ont été effacées : consultation possible, marquage impossible."
+  },
+  "看下一处要处理的页": {
+    "en": "Go to the next page to check",
+    "fr": "Page suivante à vérifier"
+  },
+  "撤回「没问题」": {
+    "en": "Undo “Looks fine”",
+    "fr": "Annuler « C’est correct »"
+  },
+  "已看过 · 没问题": {
+    "en": "Checked · fine",
+    "fr": "Vue · correcte"
+  },
+  "替换区域过大，已拒绝自动贴回，请人工核对": {
+    "en": "The area to replace is too large, so it was not corrected automatically. Please check it.",
+    "fr": "Zone à remplacer trop grande : pas de correction automatique. À vérifier."
+  },
+  "译图正文区域残留未译源语言文字，建议单页重译": {
+    "en": "Some text on the page is still in the source language. Regenerating the page is recommended.",
+    "fr": "Du texte est resté dans la langue d’origine. Il est conseillé de régénérer la page."
+  },
+  "局部替换后二次 OCR 复检仍未检出正确数字": {
+    "en": "The right number was still not found after the correction.",
+    "fr": "Le bon nombre reste introuvable après la correction."
+  },
+  "译图重量单位与原文不一致": {
+    "en": "The weight unit differs from the original",
+    "fr": "L’unité de poids diffère de l’original"
+  },
+  "译图缺失该原文数字": {
+    "en": "This number is missing in the translation",
+    "fr": "Ce nombre manque dans la traduction"
+  },
+  "译图多出或改动数字": {
+    "en": "The translation has an added or changed number",
+    "fr": "La traduction contient un nombre ajouté ou modifié"
+  },
+  "译图印出的数字在原文中未找到": {
+    "en": "This number was not found in the original",
+    "fr": "Ce nombre est introuvable dans l’original"
+  },
+  "译图「{0}」栏印出的数字在原文中未找到": {
+    "en": "A number in the column “{0}” was not found in the original",
+    "fr": "Un nombre de la colonne « {0} » est introuvable dans l’original"
+  },
+  "逐页审核没通过。": {
+    "en": "The page did not pass the review.",
+    "fr": "La page n’a pas passé la vérification."
+  },
+  "自动检查发现问题，请对照原页看一遍。": {
+    "en": "The automatic check found a problem. Please compare with the original page.",
+    "fr": "Le contrôle automatique a trouvé un problème. Comparez avec la page d’origine."
+  },
+  "已自动修正页面比例，请对照原页看有没有缺内容。": {
+    "en": "The page proportions were corrected automatically. Please check that nothing is missing.",
+    "fr": "Les proportions de la page ont été corrigées. Vérifiez qu’il ne manque rien."
+  },
+  "二次 OCR 复检数字与原文仍不一致": {
+    "en": "The number still differs from the original after a second check",
+    "fr": "Le nombre diffère encore de l’original après un second contrôle"
+  },
+  "二次 OCR 复检重量单位与原文仍不一致": {
+    "en": "The weight unit still differs from the original after a second check",
+    "fr": "L’unité de poids diffère encore de l’original après un second contrôle"
+  },
+  "译图多出或重复原文没有的句子": {
+    "en": "The translation has a sentence that is added or repeated",
+    "fr": "La traduction contient une phrase ajoutée ou répétée"
+  },
+  "译图已有近似错数，避免跨位错贴，请人工核对": {
+    "en": "A similar but wrong number is on the page. It was not corrected automatically, please check it.",
+    "fr": "Un nombre proche mais faux figure sur la page. Pas de correction automatique, à vérifier."
+  },
+  "译图找到标签但周围无足够空白放置缺失数字": {
+    "en": "There is not enough free space to add the missing number",
+    "fr": "Pas assez de place pour ajouter le nombre manquant"
+  },
+  "译图数字在源图未找到可配对的原值": {
+    "en": "No matching value was found in the original",
+    "fr": "Aucune valeur correspondante dans l’original"
+  },
+  "译图缺失该数字且未找到对应标签": {
+    "en": "The number is missing, and its place was not found",
+    "fr": "Le nombre manque et son emplacement est introuvable"
+  },
+  "译图缺失该数字且源图 OCR 未定位到其边界框": {
+    "en": "The number is missing, and its place in the original was not found",
+    "fr": "Le nombre manque et son emplacement dans l’original est introuvable"
+  },
+  "译图该数字出现 {0} 次，多于原文的 {1} 次": {
+    "en": "This number appears {0} times, more than the {1} in the original",
+    "fr": "Ce nombre apparaît {0} fois, contre {1} dans l’original"
+  },
+  "任务还在运行，请等它结束后再标记。": {
+    "en": "The task is still running. Please mark pages after it ends.",
+    "fr": "La tâche est en cours. Marquez les pages quand elle sera terminée."
+  },
+  "任务还没有结束，请等它结束后再标记。": {
+    "en": "The task has not ended. Please mark pages after it ends.",
+    "fr": "La tâche n’est pas terminée. Marquez les pages ensuite."
+  },
+  "该任务没有这一页的记录。": {
+    "en": "This task has no record of this page.",
+    "fr": "Cette tâche n’a pas de données pour cette page."
+  },
+  "这一页刚刚变过，请看过新的一版再标记。": {
+    "en": "This page has just changed. Please look at the new version first.",
+    "fr": "Cette page vient de changer. Regardez d’abord la nouvelle version."
+  },
+  "这一页没有译文，不能标记为没问题；请重新生成此页。": {
+    "en": "This page has no translation, so it cannot be marked. Please regenerate it.",
+    "fr": "Cette page n’a pas de traduction et ne peut pas être marquée. Régénérez-la."
+  },
+  "没能更新翻译报告，标记没有存下。请检查磁盘空间和文件夹权限后再试。": {
+    "en": "The report could not be updated, so the mark was not saved. Check the disk space and folder permissions, then try again.",
+    "fr": "Le rapport n’a pas pu être mis à jour et la marque n’est pas enregistrée. Vérifiez l’espace disque et les droits du dossier, puis réessayez."
+  },
+  "此任务有一页正在处理，请等它完成后再标记。": {
+    "en": "A page of this task is being processed. Please mark pages after it finishes.",
+    "fr": "Une page est en cours de traitement. Marquez les pages ensuite."
+  },
+  "此任务的逐页记录已释放，无法再标记。": {
+    "en": "The page records of this task were released, so pages cannot be marked.",
+    "fr": "Les données par page de cette tâche ne sont plus disponibles : marquage impossible."
+  }
+}
