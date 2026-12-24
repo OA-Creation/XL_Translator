@@ -17,7 +17,7 @@
 - `cad_layout_bench.py`
   - CAD 双语排版体检（maple 2026-12-14 确认的排版重构方案用它量前后对比）：按「一条译文对一段原文」配对，出压字率、出格率、单行超宽、重复翻译原图已有译文、同一句被拆开各翻、离原文距离、字高比、多段并成一行、老编码中文漏译。
   - `run`：把 `tests/fixtures/cad/layout_bench/` 的合成样图（密集房间、图例表、引线标注、多行说明、原图已有译文、法文说明旁已有中文、老编码中文；生成脚本 `make_samples.py`）和仓库里的测试图用假模型按应用默认的双语对照跑一遍，结果写进输出目录的 metrics.json 和 metrics.md：`./.venv/bin/python3 agent/testing/cad_layout_bench.py run --out .runtime/self-tests/cad-layout-bench`。
-  - `measure`：量一张已经翻好的真图（Mac 上命令行用，不占屏幕）：`./.venv/bin/python3 agent/testing/cad_layout_bench.py measure 原图.dxf 译图.dxf --source-lang zh --target-lang fr --json 结果.json`。没有假模型的对照表时，按语言认译文、就近配对原文。
+  - `measure`：量一张已经翻好的图纸（Mac 上命令行用，不占屏幕）：`./.venv/bin/python3 agent/testing/cad_layout_bench.py measure 原图.dxf 译图.dxf --source-lang zh --target-lang fr --json 结果.json`。没有假模型的对照表时，按语言认译文、就近配对原文。
 
 ## 推荐用法
 

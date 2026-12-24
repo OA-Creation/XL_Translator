@@ -137,7 +137,7 @@ def test_bench_runs_on_a_synthetic_sample(tmp_path):
 
 
 def test_run_takes_given_drawings_only(tmp_path, capsys):
-    """Mac 复测真图时用：``run --drawing 图``只跑给的图，不跑合成样图；DWG 没给转换工具就停下说明。"""
+    """Mac 复测图纸时用：``run --drawing 图``只跑给的图，不跑合成样图；DWG 没给转换工具就停下说明。"""
     drawing = ROOT / "tests" / "fixtures" / "cad" / "layout_bench" / "dense_rooms.dxf"
     assert bench.main(["run", "--drawing", str(drawing), "--out", str(tmp_path / "out")]) == 0
     names = [item["name"] for item in __import__("json").loads((tmp_path / "out" / "metrics.json").read_text("utf-8"))]
@@ -154,11 +154,11 @@ def test_run_takes_given_drawings_only(tmp_path, capsys):
 
 
 def test_drawing_can_carry_its_own_direction():
-    """真图方向不同（BAT 6 是法文原图）：``图::fr>zh`` 给这张单独指定，不写的用默认方向。"""
-    path, src, tgt = bench._parse_drawing("~/a/BAT 6.dwg::fr>zh", "zh", "fr")
-    assert path.endswith("BAT 6.dwg") and (src, tgt) == ("fr", "zh")
-    path, src, tgt = bench._parse_drawing("/x/4#图.dwg", "zh", "fr")
-    assert path.endswith("4#图.dwg") and (src, tgt) == ("zh", "fr")
+    """图纸方向不同（图 B 是法文原图）：``图::fr>zh`` 给这张单独指定，不写的用默认方向。"""
+    path, src, tgt = bench._parse_drawing("~/a/B 6.dwg::fr>zh", "zh", "fr")
+    assert path.endswith("B 6.dwg") and (src, tgt) == ("fr", "zh")
+    path, src, tgt = bench._parse_drawing("/x/C#图.dwg", "zh", "fr")
+    assert path.endswith("C#图.dwg") and (src, tgt) == ("zh", "fr")
 
 
 def test_run_writes_diagnosis_with_breakdowns(tmp_path):
@@ -243,14 +243,14 @@ def test_block_translation_prefers_same_insert_prefix():
     ).summary()
     assert m_map["gap_median_h"] == 3.25
     assert m_map["gap_max_h"] == 3.5
-    # 2) 真图 CLI 模式（translations=None）
+    # 2) 图纸 CLI 模式（translations=None）
     m_cli = bench.measure("blk_cli", source, output, source_lang="zh", target_lang="fr").summary()
     assert m_cli["gap_median_h"] == 3.25
     assert m_cli["gap_max_h"] == 3.5
 
 
 def test_is_translation_rejects_cross_seam_overlap():
-    """相邻两段译文已占满整条文字时，跨接缝撞上的短译文不算匹配（BAT 6 最大字高比 112.5 回归）。"""
+    """相邻两段译文已占满整条文字时，跨接缝撞上的短译文不算匹配（图 B 最大字高比 112.5 回归）。"""
     source = bench.Drawing(texts=[
         _item("E1", "Structure principale", 1000, 1000, 1500, height=180.0),
         _item("E2", "Detail coupe", 1000, 800, 900, height=180.0),

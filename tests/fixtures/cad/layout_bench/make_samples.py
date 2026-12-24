@@ -150,7 +150,7 @@ def leader_callouts(path: Path) -> None:
 
 
 def notes_mtext(path: Path) -> None:
-    """多行说明：一整块多行文字说明 + 一个两行的标签，像暖通总说明那张。"""
+    """多行说明：一整块多行文字说明 + 一个两行的标签，说明图常见的写法。"""
     doc = _new()
     msp = doc.modelspace()
     _frame(msp, 42000, 29700)
@@ -174,7 +174,7 @@ def notes_mtext(path: Path) -> None:
 
 
 def existing_bilingual(path: Path) -> None:
-    """原图已有译文：中文下方已有法文（设计院自己写的），另有几条只有中文，像 A1 结构图那张。"""
+    """原图已有译文：中文下方已有法文（原图自带），另有几条只有中文，像图 A。"""
     doc = _new()
     msp = doc.modelspace()
     _frame(msp, 24000, 14000)
@@ -200,7 +200,7 @@ def existing_bilingual(path: Path) -> None:
 
 
 def bilingual_notes_fr_source(path: Path) -> None:
-    """译成中文时：法文说明旁边已有中文（中文一行一条，法文按段落），像 BAT 6 说明页。"""
+    """译成中文时：法文说明旁边已有中文（中文一行一条，法文按段落），像图 B 说明页。"""
     doc = _new()
     msp = doc.modelspace()
     _frame(msp, 42000, 29700)
@@ -235,7 +235,7 @@ def _cp1252_char(byte: int) -> str:
 
 
 def legacy_gbk_codepage(path: Path) -> None:
-    """老编码：中文按 GBK 字节存、图却声明 ANSI_1252，读出来是 »ù´¡ 这类西文乱码（A1 紫色那列）。"""
+    """老编码：中文按 GBK 字节存、图却声明 ANSI_1252，读出来是 »ù´¡ 这类西文乱码（图 A 紫色那列）。"""
     doc = _new(codepage="ANSI_1252")
     msp = doc.modelspace()
     _frame(msp, 24000, 14000)
@@ -281,7 +281,7 @@ _FOOTING_FR = (
 
 
 def legacy_notes_bilingual(path: Path) -> None:
-    """A1 那种：独立基础说明 12 条存成了西文乱码（GBK 字节、图声明 ANSI_1252），右边已有一段法文
+    """图 A 那种：独立基础说明 12 条存成了西文乱码（GBK 字节、图声明 ANSI_1252），右边已有一段法文
     「Notes de calcul des fondations 1.–5.」只译了前 5 条；说明下面是配筋表。"""
     doc = _new(codepage="ANSI_1252")
     msp = doc.modelspace()
@@ -390,7 +390,7 @@ def section_table(path: Path) -> None:
 
 
 def dense_structure(path: Path) -> None:
-    """挤的结构平面：轴网、梁边上一串构件名，上下只隔 1.6–2 个字高、左右错开，像 A1 服装车间结构图。
+    """挤的结构平面：轴网、梁边上一串构件名，上下只隔 1.6–2 个字高、左右错开，像图 A。
 
     正下方常被下一条挡住，旁边错开处有空：用来量「挤的地方压不压字」。"""
     doc = _new()
@@ -416,7 +416,7 @@ def dense_structure(path: Path) -> None:
 
 
 def title_block(path: Path) -> None:
-    """图签（像 BAT 6 的图签栏）：每格左上一行中文标签、下面一行英文（P. MANAGER 这种），右边几格空着签字；
+    """图签（像图 B 的图签栏）：每格左上一行中文标签、下面一行英文（P. MANAGER 这种），右边几格空着签字；
     图签旁边一大片空白。另有一张小表，每格上下两段中文（用来看并排表一格几段字排不排得开）。"""
     doc = _new()
     msp = doc.modelspace()
@@ -499,7 +499,7 @@ def _numbered_notes(msp, x0: float, top: float) -> float:
 
 
 def numbered_notes(path: Path) -> None:
-    """编号说明（像 BAT 6 说明页）：左边一份下面已有法文「Notes : 1.–7.」整块对照，不该再翻；
+    """编号说明（像图 B 说明页）：左边一份下面已有法文「Notes : 1.–7.」整块对照，不该再翻；
     右边一份只有中文，要整条翻、编号留在译文开头、第 1、7 条跨行的要合成一条。"""
     doc = _new()
     msp = doc.modelspace()

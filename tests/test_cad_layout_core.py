@@ -145,7 +145,7 @@ def test_crowded_label_falls_back_to_min_size_and_review_without_overlap_when_po
 def test_crowded_label_slides_sideways_before_overlapping():
     """正下方被别的字挡住、旁边有空：先左右滑一点（加起来不超过 2 个字高），不压字、不列复核。
 
-    A1 真图复测压字 11%→24%：原来只试「缩字不挪」和「原字号上下挪」，左右滑一点的位置没试。"""
+    图 A 复测压字 11%→24%：原来只试「缩字不挪」和「原字号上下挪」，左右滑一点的位置没试。"""
     source = _box(0, 0, 60, 10)
     blockers = [
         _box(-5, -40, 15, -2),  # 正下方偏左有字
@@ -448,7 +448,7 @@ def test_side_table_is_removed_when_translated_again(tmp_path, layout_on, monkey
 
 
 def test_garbled_notes_with_partial_french_translate_only_the_rest(tmp_path, layout_on):
-    """A1：12 条说明存成乱码，旁边法文「Notes de calcul des fondations 1.–5.」只译了前 5 条。"""
+    """图 A：12 条说明存成乱码，旁边法文「Notes de calcul des fondations 1.–5.」只译了前 5 条。"""
     sample = ("tests/fixtures/cad/layout_bench/legacy_notes_bilingual.dxf", "zh", "fr")
     bench.run_samples(tmp_path, [sample])
     out = tmp_path / "legacy_notes_bilingual_source_first.dxf"
@@ -1097,7 +1097,7 @@ def test_single_column_dynamic_and_unhandled_column_mtext_not_dropped(tmp_path, 
         (0, "ENDBLK"), (5, nh()), (330, "1F"), (100, "AcDbEntity"), (8, "0"), (100, "AcDbBlockEnd"),
     ]
     entities = [
-        # 1) 模型空间单栏动态自动高度（BAT 6 中 93 个静默丢弃实体的精确形态：71=2, 72=1, 41=0.0）
+        # 1) 模型空间单栏动态自动高度（图 B 中 93 个静默丢弃实体的精确形态：71=2, 72=1, 41=0.0）
         *col_mtext(0.0, 10000.0, "Semelle isolée en béton armé"),
         # 2) 非左上对齐（71=5）定高分栏 MTEXT
         *col_mtext(0.0, 6000.0, "Poutre de liaison transversale", att=5, col_kind=1, col_count=2, col_h=1200.0),
@@ -1400,7 +1400,7 @@ def test_single_column_dynamic_mtext_embedded_wrap_width_and_extents(tmp_path, l
     assert geom_on.obb.width <= 3000.0 + 1e-6
     assert geom_on.obb.height > geom_off.obb.height * 2.5
 
-    # 2) 单栏动态 MTEXT 含 \H1.5x; + ^J 换行 + 101/43 实排高（BAT 6 底部说明形态）：
+    # 2) 单栏动态 MTEXT 含 \H1.5x; + ^J 换行 + 101/43 实排高（图 B 底部说明形态）：
     #    两行短标签保持 line_count==2（不当说明块）；长说明按 101/43 真实高度排在整段原文下方，不压第 2 行。
     recs_two_line = ct._parse_dxf(
         "\n".join(

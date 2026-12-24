@@ -1,6 +1,6 @@
-"""用真实历史译文实测关键信息核对（core/key_info_check.py）会报多少处（只读、只统计，不改任何数据）。
+"""用一份记忆库实测关键信息核对（core/key_info_check.py）会报多少处（只读、只统计，不改任何数据）。
 
-上线新的核对规则之前，先用这个脚本在用户自己的记忆库和文件上量一遍误报。
+上线新的核对规则之前，先用这个脚本在本机的记忆库和文件上量一遍误报。
 
 用法（在仓库根目录）：
     ./.venv/bin/python3 scripts/keyfield_shadow/keyfield_shadow_run.py \

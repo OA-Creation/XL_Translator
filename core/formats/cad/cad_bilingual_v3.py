@@ -2898,7 +2898,7 @@ def detect_v3_note_blocks(
     """译前阶段识别单行 ``TEXT`` 设计说明块与续行，合并自然断行供模型整句翻译。
 
     ``check_stop`` 在聚类各组之间定期调用（抛异常即中止），大图上这一步可能要几十秒。``exclude_units`` 是原图
-    已有译文、不再翻的那些：不进说明块（A1：前 5 条旁边已有法文，以前还是整块 12 条一起重翻）。
+    已有译文、不再翻的那些：不进说明块（图 A：前 5 条旁边已有法文，以前还是整块 12 条一起重翻）。
     """
     from core.formats.cad.cad_notes_layout import cluster_note_blocks, note_items_from_text_entities
 
