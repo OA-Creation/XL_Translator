@@ -12,10 +12,10 @@ from decimal import Decimal
 from typing import Any
 
 _SPACES = " \u00a0\u202f"
-_GROUPED_DECIMAL_RE = re.compile(rf"(?<!\d)(?<!\d[.,])(\d{{1,3}}(?:[{_SPACES}]\d{{3}})+),(\d+)(?![\d,])")
+_GROUPED_DECIMAL_RE = re.compile(rf"(?<!\d)(?<!\d[.,])(\d{{1,3}}(?:[{_SPACES}]\d{{3}})+),(\d+)(?!\d|,\d)")
 # 逗号后正好 3 位（129,071）看不出是小数还是千分位，不在这里换；「{1,2}」是集合，也不换
-_COMMA_DECIMAL_RE = re.compile(r"(?<![\d{])(?<!\d[.,])(\d+),(\d{1,2}|\d{4,})(?![\d,}])(?!\.\d)")
-_COMMA_THREE_RE = re.compile(r"(?<!\d)(?<!\d[.,])(\d{1,3}),(\d{3})(?![\d,])(?!\.\d)")
+_COMMA_DECIMAL_RE = re.compile(r"(?<![\d{])(?<!\d[.,])(\d+),(\d{1,2}|\d{4,})(?!\d|,\d|})(?!\.\d)")
+_COMMA_THREE_RE = re.compile(r"(?<!\d)(?<!\d[.,])(\d{1,3}),(\d{3})(?!\d|[.,]\d)")
 _SPACE_GROUP_RE = re.compile(rf"(?<!\d)(?<!\d[.,])\d{{1,3}}(?:[{_SPACES}]\d{{3}})+(?!\d|[.,]\d)")
 # 简体、繁体、日文、韩文都认，两边才换算得一样；「12 万向轮」的「万」不是数量级
 _MAGNITUDES = {"万": 10_000, "萬": 10_000, "만": 10_000, "亿": 100_000_000, "億": 100_000_000, "억": 100_000_000}
