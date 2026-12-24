@@ -398,6 +398,8 @@ class PdfTaskSummary:
     image_review_pages: bool = True
     # 审核模型中途确认不能识别图片、后面的页不再送审时的说明（core/image_input_check.py）。
     review_switched_off: str = ""
+    # 审核档位（standard / strict）；旧记录没有，是空串。
+    review_level: str = ""
     reviewed_page_count: int = 0
     review_passed_page_count: int = 0
     review_repaired_page_count: int = 0

@@ -32,6 +32,15 @@ from core.image_requests import (
     vision_routes,
 )
 from core.user_facing_errors import MODEL_NOT_FOUND_MESSAGE, humanize_error
+from core.formats.pdf.pdf_review_levels import (
+    EFFECT_COSMETIC,
+    EFFECT_LABEL,
+    EFFECT_MEANING,
+    LEVEL_STANDARD,
+    LEVEL_STRICT,
+    PDF_PAGE_REVIEW_STANDARD_PROMPT,
+    issue_effect,
+)
 from core.model_roles import (
     EffectiveModelConfig,
     ROLE_PDF_REVIEW,
@@ -110,11 +119,14 @@ class PdfPageReviewResult:
     minor_suggestions: list[str] = field(default_factory=list)
     summary: str = ""
     raw_text: str = ""
+    # 「标准」档：名称、标题认不出但不影响正文的问题，不重画，标「待复核」。
+    flagged_issues: list[PdfReviewIssue] = field(default_factory=list)
 
     def to_manifest(self) -> dict[str, Any]:
         return {
             "pass": self.passed,
             "blocking_issues": [issue.__dict__ for issue in self.blocking_issues],
+            "flagged_issues": [issue.__dict__ for issue in self.flagged_issues],
             "minor_suggestions": list(self.minor_suggestions),
             "summary": self.summary,
             "raw_text": self.raw_text,
@@ -137,6 +149,7 @@ class PdfPageReviewClient(Protocol):
         translated_image_path: Path,
         target_language: str,
         model_config: EffectiveModelConfig,
+        level: str = LEVEL_STRICT,
     ) -> PdfPageReviewResult:
         """Return a pass/fail review for one translated page candidate."""
 
@@ -165,6 +178,7 @@ class OpenAICompatiblePdfReviewClient:
         translated_image_path: Path,
         target_language: str,
         model_config: EffectiveModelConfig,
+        level: str = LEVEL_STRICT,
     ) -> PdfPageReviewResult:
         user_text = (
             f"Target language: {target_language}. "
@@ -177,12 +191,14 @@ class OpenAICompatiblePdfReviewClient:
         ):
             text = self.read_images(
                 model_config=model_config,
-                instructions=PDF_PAGE_REVIEW_PROMPT,
+                instructions=(
+                    PDF_PAGE_REVIEW_STANDARD_PROMPT if level == LEVEL_STANDARD else PDF_PAGE_REVIEW_PROMPT
+                ),
                 user_text=user_text,
                 images=[source_image_path, translated_image_path],
             )
         with call_ledger.parsing_answer():
-            return parse_pdf_review_result(text)
+            return parse_pdf_review_result(text, level=level)
 
     def read_images(
         self,
@@ -346,7 +362,7 @@ class OpenAICompatiblePdfReviewClient:
         raise PdfReviewModelUnavailableError("统一与复核模型没有可用的看图接口")
 
 
-def parse_pdf_review_result(text: str) -> PdfPageReviewResult:
+def parse_pdf_review_result(text: str, *, level: str = LEVEL_STRICT) -> PdfPageReviewResult:
     raw_text = str(text or "").strip()
     payload = _extract_json_object(raw_text)
     if payload is None:
@@ -378,6 +394,9 @@ def parse_pdf_review_result(text: str) -> PdfPageReviewResult:
             raw_text=raw_text,
         )
 
+    if level == LEVEL_STANDARD and isinstance(payload.get("issues"), list):
+        return _standard_review_result(payload, raw_text)
+
     # 审核模型有时把逐条问题写成一串文字而不是对象；这些也是问题，不能丢，
     # 否则重试时图像模型和任务报告只剩一句笼统的总结（反馈 #36 实测）。
     blocking_issues = [
@@ -405,6 +424,26 @@ def parse_pdf_review_result(text: str) -> PdfPageReviewResult:
         passed=passed,
         blocking_issues=blocking_issues,
         minor_suggestions=minor_suggestions,
+        summary=str(payload.get("summary") or "").strip(),
+        raw_text=raw_text,
+    )
+
+
+def _standard_review_result(payload: dict[str, Any], raw_text: str) -> PdfPageReviewResult:
+    """「标准」档：按每个问题的影响分开放，过不过由程序定（见 pdf_review_levels）。"""
+    by_effect: dict[str, list[PdfReviewIssue]] = {EFFECT_MEANING: [], EFFECT_LABEL: [], EFFECT_COSMETIC: []}
+    for item in payload["issues"]:
+        issue = _normalize_issue(item)
+        if issue is not None:
+            by_effect[issue_effect(item)].append(issue)
+    return PdfPageReviewResult(
+        passed=not by_effect[EFFECT_MEANING],
+        blocking_issues=by_effect[EFFECT_MEANING],
+        flagged_issues=by_effect[EFFECT_LABEL],
+        minor_suggestions=[
+            "：".join(part for part in (issue.location, issue.problem) if part)
+            for issue in by_effect[EFFECT_COSMETIC]
+        ],
         summary=str(payload.get("summary") or "").strip(),
         raw_text=raw_text,
     )

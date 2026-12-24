@@ -1522,6 +1522,9 @@ class PdfSettings(BaseModel):
         le=2**31 - 1,
     )
     review_enabled: bool = False
+    # 审核档位（core.formats.pdf.pdf_review_levels，maple 2026-12-24）：standard 标准，看得懂、没译错就过；
+    # strict 严格，以前的要求。加法字段，旧设置缺失时用标准，不升版本号。
+    review_level: Literal["standard", "strict"] = "standard"
     generate_compressed_pdf: bool = True
     # 「生成双语对照 PDF」：另存一份原文页和译文页并排的 PDF，方便审图核对（maple 2026-12-12）。
     # 在最终装配之后做，和走哪种翻译方式无关，见 core/pdf_bilingual.py。默认关。
@@ -1615,6 +1618,7 @@ class PdfSettings(BaseModel):
 
 _PDF_ROUTE_CHOICES: dict[str, tuple[str, ...]] = {
     "translation_route": ("image", "auto"),
+    "review_level": ("standard", "strict"),
     "oversized_page_threshold": ("A3", "A2", "A1", "A0"),
     "inplace_font": ("sans", "original"),
     "inplace_overflow_policy": ("write_translation", "preserve_original"),

@@ -1186,6 +1186,10 @@ tr.hid {
   flex-direction: column;
   gap: 8px;
 }
+/* PDF「审核档位」：后面紧跟「我的规则」，和它隔开。 */
+.cad-order.review-level {
+  margin-bottom: 14px;
+}
 .cad-order > .field {
   margin-bottom: 0;
 }

@@ -1,0 +1,59 @@
+"""逐页审核的两个档位：「标准」和「严格」（maple 2026-12-24）。
+
+严格：审核模型自己判过不过，要求见 pdf_review.PDF_PAGE_REVIEW_PROMPT，和以前一样。
+标准：审核模型只给每个问题标影响，过不过由这里决定——
+    meaning   意思错了、数字变了、内容缺了：不通过，重画；
+    label     名称、标题认不出，但不影响正文和数字：不重画，标「待复核」；
+    cosmetic  字形略歪、位置略偏，仍看得懂：放过，只记一笔。
+没标影响或标了不认识的值，一律按 meaning 处理：宁可多画一次，不放过译错。
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+LEVEL_STANDARD = "standard"
+LEVEL_STRICT = "strict"
+REVIEW_LEVEL_LABELS = {LEVEL_STANDARD: "标准", LEVEL_STRICT: "严格"}
+
+EFFECT_MEANING = "meaning"
+EFFECT_LABEL = "label"
+EFFECT_COSMETIC = "cosmetic"
+
+# 「标准」档放行、但有名称或标题认不出的页带这个质检标记，走「建议复核」那一套显示。
+PDF_QC_REVIEW_LABEL_UNCLEAR = "review_label_unclear"
+
+PDF_PAGE_REVIEW_STANDARD_PROMPT = (
+    "You are auditing a PDF page image translation. Compare the source page image and "
+    "the translated page image. The page was drawn by an image model, so small drawing flaws are "
+    "expected; what matters is whether a reader gets the right information. "
+    "List every real problem and label each one with its effect. "
+    'effect "meaning": a reader would get wrong information or miss information. This covers '
+    "mistranslation, reversed meaning or lost negation; any changed, missing or invented number, "
+    "date, unit, reference code or contact; a changed material, quantity or condition; a body "
+    "sentence that cannot be understood; missing text, untranslated source-language sentences, or "
+    "source and target text printed over each other; missing, added or misaligned table rows, "
+    "columns or blocks; and a cropped page or a summary replacing the full text. "
+    'effect "label": a name, place name, title or header is so garbled or cut off that it cannot be '
+    "recognised, but no body statement and no number is affected. "
+    'effect "cosmetic": the text can still be read and understood without doubt. This covers '
+    "slightly distorted characters, one dropped character whose meaning stays clear, small position "
+    "shifts, and uneven font size. "
+    "If you are unsure between two effects, choose the more serious one. "
+    "Do not list these at all: localized date formats with the same calendar date, page-number word "
+    "order, natural synonyms, accepted spellings or transliterations of a name, line wraps, taller "
+    "rows, and seals, watermarks, standard numbers or signatures left unchanged. "
+    "Translation accuracy comes first: never ask to shorten, summarize, or drop translated text "
+    "to fit layout. "
+    "Return strict JSON only with keys: issues (array of objects with keys effect, type, location, "
+    "problem, suggestion; empty when there is no problem), summary (string)."
+)
+
+
+def issue_effect(item: Any) -> str:
+    effect = str(item.get("effect") or "").strip().lower() if isinstance(item, dict) else ""
+    return effect if effect in {EFFECT_LABEL, EFFECT_COSMETIC} else EFFECT_MEANING
+
+
+def review_level_label(level: str) -> str:
+    return REVIEW_LEVEL_LABELS.get(level, REVIEW_LEVEL_LABELS[LEVEL_STANDARD])

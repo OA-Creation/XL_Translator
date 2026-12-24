@@ -2,7 +2,7 @@
  * 工作台：PDF 页的「翻译方式」区（按页自动选择 / 整页图像翻译）和本机条件、所选文件页面类型的查询。
  */
 import { type PdfPageKindCounts, type PdfRouteCapabilities } from "../api-client";
-import { createDropdown, createHintBadge, createSwitchRow, type SelectFieldOption } from "../components";
+import { createDropdown, createField, createHintBadge, createSegmented, createSwitchRow, type SelectFieldOption } from "../components";
 import { openGuide } from "../guide";
 import { t } from "../i18n";
 import { goConnectModel, textModelMissing } from "../model-missing";
@@ -194,6 +194,28 @@ export function summarizePdfRoutePlan(input: {
     return { text: t("共 {0} 页正文与表格，已就绪。", total), warn: false };
   }
   return { text: t("自动区分正文、图纸与扫描页，按页匹配最佳排版方式。"), warn: false };
+}
+
+/** 「逐页审核」打开后才出现的「审核档位」。 */
+export function buildPdfReviewLevel(st: SurfaceState, active: boolean): HTMLElement {
+  const seg = createSegmented({
+    options: [
+      { value: "standard", label: t("标准") },
+      { value: "strict", label: t("严格") },
+    ],
+    value: st.pdfReviewLevel,
+    disabled: active,
+    ariaLabel: t("审核档位"),
+    motionKey: "pdf-review-level",
+    onChange: (value) => void handlePdfRouteChange(
+      st, "pdfReviewLevel", "pdf.review_level", value === "strict" ? "strict" : "standard", t("审核档位"),
+    ),
+  });
+  const field = createField(t("审核档位"), seg);
+  field.querySelector("label")?.append(createHintBadge(t("标准：看得懂的小瑕疵放过，译错、漏译和数字不对的页重新生成。严格：专有名词、版式有出入也重新生成，用时和费用更多。两档重新生成后仍有问题的页，都采用问题最少的一版并标记待复核。")));
+  const sub = el("div", "cad-order review-level");
+  sub.append(field);
+  return sub;
 }
 
 export function buildPdfRouteSection(st: SurfaceState, active: boolean): HTMLElement {
