@@ -885,17 +885,19 @@ class PdfPageTextListMixin:
                 row["origin"] = "ocr"
             had_ocr_rows = any(r.get("origin") == "ocr" for r in rows)
             had_readers = bool(self._page_text_readers())
+            # 前面的页上报过不收图的模型已经停用：后面的页同样是退回本地识别，照样要说。
+            wanted_model = had_readers or bool(self._page_text_reader_configs)
             read_by = self._read_scanned_rows(rows, page_pdf, work_dir, log_prefix=prefix, requests=requests)
             if read_by:
                 self._cache_page_reread_rows(str(source), int(page.page_number), rows)
             elif had_ocr_rows and had_readers and not (requests and requests.left):
                 self._mark_page_reread_failed(str(source), int(page.page_number))
+            read_locally = not read_by and had_ocr_rows and wanted_model and not self._stop_event.is_set()
             for row in hidden:
                 if row.get("origin") == "ocr":
                     # 没有看图模型读：扫描仪认的字仍比让图像模型自己看准（实验里整页自己读错 12–26%）
                     row["origin"] = "native"
             if not read_by and had_ocr_rows and any(r.get("origin") == "ocr" for r in rows) and not self._stop_event.is_set():
-                read_locally = had_readers
                 src_img = Path(page.source_image_path) if page.source_image_path else None
                 watermark_fallback = _page_has_faint_watermark(page_pdf, work_dir, src_img, fitz_mod=fitz_mod)
         elif not image_source:

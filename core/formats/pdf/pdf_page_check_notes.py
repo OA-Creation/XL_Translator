@@ -23,9 +23,9 @@ _UNIT_POWER_RE = re.compile(r"(?<![A-Za-z])(?:mm|cm|dm|km|m)[23]\b")   # m2、m3
 _TEXTS = {
     NO_READER: "没有安装本地文字识别，这页没有核对。请自己对照看一眼。",
     SOURCE_UNREAD: "原文里的字没读出来，这页没有核对。请自己对照看一眼。",
-    DRAWN_UNREAD: "译文图里的字没读出来，这页没有核对。请自己对照看一眼。",
+    DRAWN_UNREAD: "译文图没有核对成。请自己对照看一眼。",
     ROWS_LEFT_OUT: "原文有 {count} 行带数字的字没看清，这 {count} 行没有核对。",
-    READ_LOCALLY: "看图模型没读成，这页的原文是电脑本地识别的，可能漏字。",
+    READ_LOCALLY: "看图模型没读成，这页的原文用的是文字识别的结果，可能有错漏。",
 }
 
 
@@ -44,6 +44,13 @@ def start_notes(page: Any, check_ctx: Any, *, has_reader: bool, checks_off: bool
     if check_ctx is not None and check_ctx.read_locally:
         notes.append({"kind": READ_LOCALLY})
     page.check_notes = tuple(notes)
+
+
+def saved_notes(value: Any) -> tuple[dict[str, Any], ...]:
+    """上一次任务存下的说明；旧记录没有，写坏的不要。"""
+    notes = value if isinstance(value, (list, tuple)) else ()
+    return tuple({"kind": note["kind"], **({"count": note["count"]} if isinstance(note.get("count"), int) else {})}
+                 for note in notes if isinstance(note, dict) and note.get("kind") in list(_TEXTS))
 
 
 def drawn_checked(page: Any, done: bool) -> None:

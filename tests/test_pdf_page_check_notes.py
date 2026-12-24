@@ -41,7 +41,7 @@ def test_a_page_counts_as_checked_only_after_the_drawn_page_was_read():
     assert (notes.check_state(record), notes.note_texts(record)) == ("", [])
     record = started(ctx())
     notes.drawn_checked(record, False)
-    assert notes.note_texts(record) == ["译文图里的字没读出来，这页没有核对。请自己对照看一眼。"]
+    assert notes.note_texts(record) == ["译文图没有核对成。请自己对照看一眼。"]
 
 
 @pytest.mark.parametrize(("check_ctx", "has_reader", "start"), [
@@ -60,7 +60,7 @@ def test_why_no_check_was_possible_is_not_replaced(check_ctx, has_reader, start)
 def test_with_checks_off_only_the_local_reading_is_mentioned():
     record = started(ctx(rows_left_out=2, read_locally=True), checks_off=True)
     assert notes.check_state(record) == ""
-    assert notes.note_texts(record) == ["看图模型没读成，这页的原文是电脑本地识别的，可能漏字。"]
+    assert notes.note_texts(record) == ["看图模型没读成，这页的原文用的是文字识别的结果，可能有错漏。"]
 
 
 def test_lines_left_out_are_counted_when_they_have_numbers():
@@ -82,7 +82,7 @@ def test_lines_left_out_are_counted_when_they_have_numbers():
     assert notes.check_state(record) == "partial"
     assert notes.note_texts(record) == [
         "原文有 3 行带数字的字没看清，这 3 行没有核对。",
-        "看图模型没读成，这页的原文是电脑本地识别的，可能漏字。",
+        "看图模型没读成，这页的原文用的是文字识别的结果，可能有错漏。",
     ]
 
 
@@ -113,7 +113,7 @@ def test_a_record_saved_before_notes_existed():
 
 CLEAN = ([{"source_text": "合计 12", "display_box": [10, 10, 200, 40]}], (1200, 1600))
 MATCHING = PageTextCheckContext(source_texts=["Total 12"], approved_targets=["合计 12"])
-NOT_READ = "译文图里的字没读出来，这页没有核对。请自己对照看一眼。"
+NOT_READ = "译文图没有核对成。请自己对照看一眼。"
 
 
 def drawn(tmp_path, images, answers, reads, contexts=None, **fields):

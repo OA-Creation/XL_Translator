@@ -285,6 +285,19 @@ class ResumeArchiveReadingTests(unittest.TestCase):
             picked = reusable_pdf_pages(manifest, history)[_RELATIVE_PDF][0]
             self.assertEqual(picked.translated_image_path, archived)
 
+    def test_a_reused_page_keeps_what_was_not_checked(self) -> None:
+        saved = {1: [{"kind": "drawn_unread"}, {"kind": "rows_left_out", "count": 2}], 2: None, 3: "x",
+                 4: [None, {"kind": ["x"]}, {"kind": "unknown"}, {"count": 1}]}
+        with tempfile.TemporaryDirectory() as tmp:
+            pages = [_history_page(number) for number in saved]
+            for page in pages:
+                page.check_notes = saved[page.page_number]
+            history = _write_history_package(Path(tmp), page_count=4, pages=pages)
+            for number in saved:
+                _place_history_page(history, number, 4)
+            reused = reusable_pdf_pages(read_pdf_resume_manifest(history), history)[_RELATIVE_PDF]
+        self.assertEqual([page.check_notes for page in reused], [tuple(saved[1]), (), (), ()])
+
     def test_pdf_page_without_geometry_is_not_reusable(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -369,10 +382,11 @@ class PdfResumeRunTests(unittest.TestCase):
             )
             runner = object.__new__(PdfImageTranslationRunner)
             source = ResumePageSource(1, translated, None, 432, 576, 1200, 1600, 1200, 1600, 200, False,
-                                      (issue,))
+                                      (issue,), ({"kind": "drawn_unread"},))
             self.assertEqual(runner._adopt_resume_pages(prepared, [source]), 1)
             adopted = record.pages[0]
             self.assertEqual(adopted.inplace_review_items, [issue])
+            self.assertEqual(adopted.check_notes, ({"kind": "drawn_unread"},))
             self.assertNotIn("key_info", adopted.quality_flags)
             self.assertEqual(adopted.status, "success")
 

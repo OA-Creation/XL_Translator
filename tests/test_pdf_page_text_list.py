@@ -800,6 +800,23 @@ class ScannedPageTests(unittest.TestCase):
         self.runner._page_text_readers_off.clear()
         self.assertEqual(self._pairs({"luna", "terra"}), [("Porte coupe-feu", "防火门")])
 
+    def _read_locally(self) -> bool:
+        self._pairs({"luna", "terra"})
+        return self.runner._page_text_contexts[(str(self.image), 1)].read_locally
+
+    def test_every_page_says_that_no_model_read_it(self) -> None:
+        for row in self.rows:
+            row["ocr_score"] = 0.97
+        self.assertTrue(self._read_locally())
+        self.asked.clear()
+        self.assertTrue(self._read_locally())   # 两个都已停用，这一页没有再问
+        self.assertEqual(self.asked, [])
+
+    def test_a_hidden_text_layer_no_model_read_says_so_too(self) -> None:
+        for row in self.rows:
+            row.update(invisible_text=True, origin="native")
+        self.assertTrue(self._read_locally())
+
     def test_an_image_without_the_pdf_component_gets_no_list(self) -> None:
         self.runner._page_text_component_ok = False
         self.assertEqual(self.runner._build_page_text_pairs(self.page, self.image, SOURCE_TYPE_IMAGE,

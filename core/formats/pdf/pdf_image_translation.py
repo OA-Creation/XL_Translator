@@ -248,6 +248,7 @@ from core.formats.pdf.pdf_page_text_list import PdfPageTextListMixin
 from core.formats.pdf.pdf_scan_scene import SCENE_PAGES, PdfScanSceneMixin
 from core.network_wait import NetworkGate
 from core.formats.pdf.pdf_network_wait import KeptImage, PageRequests, PdfNetworkWaitMixin
+from core.formats.pdf.pdf_page_check_notes import saved_notes
 from core.formats.pdf.pdf_page_checks import check_entry
 from core.formats.pdf.pdf_reader_rest import ReaderRest
 from core.formats.pdf.pdf_page_actions import (
@@ -1434,6 +1435,7 @@ class ResumePageSource:
     render_dpi: float
     ratio_letterboxed: bool
     review_items: tuple[dict[str, Any], ...] = ()
+    check_notes: tuple[dict[str, Any], ...] = ()
 
 
 def _resume_int(value: Any) -> int:
@@ -1716,6 +1718,7 @@ def reusable_pdf_pages(
                         dict(item) for item in (page.get("inplace_review_items") or ())
                         if isinstance(item, dict) and item.get("kind") == "key_info"
                     ),
+                    check_notes=saved_notes(page.get("check_notes")),
                 )
             )
             seen_numbers.add(page_number)
@@ -3684,6 +3687,7 @@ class PdfImageTranslationRunner(
                     page_width_pt=source.page_width_pt,
                     page_height_pt=source.page_height_pt,
                     inplace_review_items=list(source.review_items),
+                    check_notes=source.check_notes,
                 )
             )
             existing.add(source.page_number)
