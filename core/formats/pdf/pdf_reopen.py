@@ -14,6 +14,7 @@ from loguru import logger
 from core.file_progress import file_progress_id
 from core.formats.pdf.pdf_models import INTERRUPTED, SOURCE_TYPE_IMAGE, PdfPageActionError
 from core.formats.pdf.review_edit import output_slots
+from core.internal_switches import SCAN_NUMBER_CONFIRM, is_enabled
 from core.review_edit import number_choices
 from core.review_edit.store import RecordBusyError, _atomic_write_bytes, _read_bytes, delivered_path, rebuilt, task_dir
 
@@ -170,7 +171,8 @@ class SavedRun:
         for prepared in self._prepared:
             runner._refresh_file_record_counts(prepared.record)
         runner._outputs.bind(delivered_path(self.task_id))
-        runner._save_number_pages = partial(number_choices.save_numbers, self.task_id)
+        if is_enabled(SCAN_NUMBER_CONFIRM):
+            runner._save_number_pages = partial(number_choices.save_numbers, self.task_id)
         connect(runner, self.task_id)
         connect_slots(runner, self.task_id)
         runner._bilingual_written = partial(rebuilt, self.task_id)

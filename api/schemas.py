@@ -194,6 +194,12 @@ class PdfPageActionRequest(BaseModel):
     page: int = Field(ge=1)
 
 
+class PdfPageCheckRequest(PdfPageActionRequest):
+    checked: bool
+    # What the person was looking at. A page that changed since then is refused.
+    version: str = Field(max_length=64)
+
+
 class PdfNumberChoiceRequest(PdfPageActionRequest):
     item_id: int = Field(ge=1)
     kind: Literal["pick", "typed", "unsure", "clear"]

@@ -34,6 +34,13 @@ from core.formats.pdf.pdf_models import (
     SOURCE_TYPE_IMAGE,
     TRANSLATED_PAGES_DIRNAME,
 )
+from core.formats.pdf.pdf_page_checks import (  # noqa: F401 - names other modules take from here
+    ROUTE_USED_LABELS,
+    open_page,
+    open_record,
+    page_route_used,
+    route_needs_review,
+)
 from core.formats.pdf.pdf_review import PdfPageReviewResult
 from core.formats.pdf.pdf_review_levels import review_level_label
 from core.formats.pdf.pdf_review_positions import page_position
@@ -416,56 +423,6 @@ def _no_usable_translated_pages_error(record: PdfFileRecord) -> str:
 _DOCUMENT_KIND_TEXT = {"text": "文字文档", "drawing": "图纸", "scan": "扫描件", "mixed": "图文混合"}
 
 
-# 「每页用的方式」里各方式的叫法和先后。段落重排组件和经 Word 对用户都是「重新排版」，括号里写走的是哪一条，
-# 方便对照日志查问题。
-ROUTE_USED_LABELS = (
-    "重新排版（段落重排组件）",
-    "重新排版（经 Word）",
-    "原位替换",
-    "图像翻译",
-    "图像翻译没有成功（失败占位页）",
-    "原样保留",
-    "没有处理完",
-)
-
-
-def page_route_used(page: PdfPageRecord) -> str:
-    """按页自动选择时，这一页最后是用哪种方式放进输出的（ROUTE_USED_LABELS 之一）。"""
-    reflow, word, inplace, image, placeholder, kept, unfinished = ROUTE_USED_LABELS
-    if getattr(page, "babeldoc_status", "") == "done":
-        return reflow
-    if getattr(page, "word_requested", False):
-        return word
-    if getattr(page, "inplace_requested", False):
-        status = getattr(page, "inplace_status", "")
-        return inplace if status == "done" else kept if status == "kept_original" else unfinished
-    if page.skipped_oversize:
-        return kept
-    if page.placeholder:
-        return placeholder
-    if page.status in {"success", "emergency_normalized"}:
-        return image
-    return unfinished
-
-
-def route_needs_review(page: PdfPageRecord) -> bool:
-    """这一页没按首选方式翻译、又因此要复核吗。
-
-    换了方式、新方式通过了逐页检查（段落重排没过改经 Word、Word 没过改原位替换……）不算：软件自己挑了
-    更好的那份，复核反而让人以为哪里出了错（maple 12-07）。要复核的只有两种：改用的方式没通过检查（几种都没过、
-    用了问题最少的那一份）或没查成（route_review，core/pdf_route_pick.py），和文字页最后落到了整页图像翻译
-    （字是画出来的）。
-    截图先试的原位替换成功了、没成功交给图像模型，都和图片本来的走法一样，也不算。"""
-    note = str(getattr(page, "route_note", "") or "")
-    if not note:
-        return False
-    if getattr(page, "route_review", False):
-        return True
-    if note.startswith(SCREENSHOT_INPLACE_NOTE) or note.endswith("，改用图像翻译模型"):
-        return False
-    return page_route_used(page) == ROUTE_USED_LABELS[3]
-
-
 def busy_background_count(page: Any) -> int:
     """扫描页识别后原位覆盖时没盖住的行数（开关 pdf_scan_overlay_fallback）：原文还在，要人看一眼。"""
     return sum(1 for item in page.inplace_review_items if item.get("kind") == "busy_background")
@@ -497,6 +454,7 @@ def is_inplace_count_problem(problem: Any) -> bool:
 def record_review_reasons(record: PdfFileRecord) -> list[str]:
     """这份文件为什么要复核，一条一句；空列表就是不用复核。文件、任务的「需复核」状态就看它有没有。"""
     reasons: list[str] = []
+    record = open_record(record)
 
     def pages_line(pages: list[Any], text: str) -> None:
         if pages:
@@ -624,6 +582,11 @@ def _ocr_patch_review_lines(
                 detail = f"（{reason}）" if reason else ""
                 lines.append(f"  - #{num_lbl} 原文「{src_val}」 vs 译图「{printed}」{detail}")
     return lines
+
+
+def _checked_page_lines(record: PdfFileRecord) -> list[str]:
+    checked = [page.page_number for page in record.pages if page.checked]
+    return [f"- 你看过并确认没问题的页：第 {_page_ranges(checked)} 页"] if checked else []
 
 
 def _route_report_lines(record: PdfFileRecord) -> list[str]:
@@ -923,8 +886,9 @@ def _summary_to_report(
                 f"- 按设置原样保留：本文件 {file_record.skipped_oversize_page_count} 页未翻译、原样保留；"
                 f"{max(0, file_record.page_count - file_record.skipped_oversize_page_count)} 页参与翻译",
                 *_kept_by_setting_lines(file_record),
-                *_inplace_report_lines(file_record),
-                *_ocr_patch_review_lines(file_record, image_review_pages=record_review_pages),
+                *_inplace_report_lines(open_record(file_record)),
+                *_ocr_patch_review_lines(open_record(file_record), image_review_pages=record_review_pages),
+                *_checked_page_lines(file_record),
                 *_route_report_lines(file_record),
                 f"- 自动修正比例的页：{file_record.emergency_ratio_normalized_count}",
                 f"- 自动检查发现问题、待复核的页：{file_record.quality_flagged_page_count}",
@@ -945,7 +909,7 @@ def _summary_to_report(
             lines.append(f"- 压缩提示：{file_record.compression_error}")
         review_pages = [
             page
-            for page in file_record.pages
+            for page in open_record(file_record).pages
             if page.placeholder
             or page.emergency_ratio_normalized
             or page.error
@@ -1167,7 +1131,7 @@ def _done_kpi(summary: PdfTaskSummary) -> dict[str, Any]:
 
 def _summary_issues(file_records: list[PdfFileRecord]) -> list[dict[str, Any]]:
     issues: list[dict[str, Any]] = []
-    for file_record in file_records:
+    for file_record in map(open_record, file_records):
         first_issue = len(issues)
         if file_record.word_issue_count:
             issues.append(
@@ -1327,6 +1291,8 @@ def _summary_issues(file_records: list[PdfFileRecord]) -> list[dict[str, Any]]:
         _attach_page_positions(file_issues, file_record)
     return issues
 
+
+summary_issues = _summary_issues  # the same list for the text rewrite of a task that is not loaded
 
 _PAGE_LABEL_RE = re.compile(r"^第 (\d+) 页$")
 

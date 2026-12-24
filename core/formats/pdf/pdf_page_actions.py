@@ -23,6 +23,7 @@ from typing import NamedTuple, TYPE_CHECKING
 from core import call_ledger
 from core.formats.pdf.pdf_layers import copy_page
 from core.formats.pdf.pdf_models import INTERRUPTED, PAGES_BEHIND
+from core.formats.pdf.pdf_page_checks import check_page
 from core.formats.pdf.pdf_scan_numbers import number_page, verify_readings
 from core.formats.pdf.pdf_vector.common import fitz
 from core.internal_switches import SCAN_NUMBER_CONFIRM, is_enabled
@@ -470,6 +471,10 @@ class PdfPageActionsMixin:
             "name": record.name,
             "page_number": page_number,
         }
+
+    def check_page(self: PdfImageTranslationRunner, **request: Any) -> dict[str, Any]:
+        """「没问题」：见 core/formats/pdf/pdf_page_checks.py。"""
+        return check_page(self, _pit._record_needs_review, **request)
 
     def cancel_page_action(self: PdfImageTranslationRunner, *, relative_path: str, page_number: int) -> dict[str, Any]:
         """Withdraw a queued page action before the resume sends any request.

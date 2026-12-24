@@ -1026,17 +1026,17 @@ def _save(
             replay_files[fkey] = rfile_entry
 
     can_edit = editable_pages > 0 and bool(ledger_files)
-    if (collect_numbers or can_edit) and (outputs := getattr(runner, "_outputs", None)):
+    if outputs := getattr(runner, "_outputs", None):
         # The files may be changed again after a restart. What was written is known; do not look at the disk now.
         outputs.bind(delivered_path(task_id))
     try:
         if collect_numbers:
             runner._save_number_pages = partial(save_numbers, task_id)
             save_numbers(task_id, number_pages)
-            # Also without numbers so far: a failed page gets its numbers when it is generated again.
-            pdf_reopen.track(runner, task_id)
     except (OSError, ValueError) as exc:
         logger.warning(f"[PDF] 数字确认记录保存失败：{exc!r}")
+    # Every finished task: its pages can still be checked, and generated again, after a restart.
+    pdf_reopen.track(runner, task_id)
 
     # 0 页可编辑文字页（例如纯图像 PDF / 全部原位失败）不产出可编辑台账
     if not can_edit:
