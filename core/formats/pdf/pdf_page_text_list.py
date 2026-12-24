@@ -40,13 +40,15 @@ from contextlib import nullcontext
 from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
+from urllib.parse import urlsplit
 
 import httpx
 from loguru import logger
 from PIL import Image, ImageDraw, ImageFont
 
+from config import normalize_cloud_base_url
 from core.internal_switches import PAGE_KEY_INFO, PAGE_TARGET_LANGUAGE_CHECK, SCAN_NUMBER_CONFIRM, is_enabled
-from core.network_wait import engines_wait
+from core.network_wait import engines_wait, network_fault
 from core.formats.pdf.pdf_layers import copy_page
 from core.formats.pdf.pdf_unseen_text import text_layer_is_invisible
 from core.formats.pdf.pdf_scan_numbers import corrected_lines, remember_numbers
@@ -81,6 +83,8 @@ READ_RETRY_TIMEOUT_SECONDS = 240.0
 # - 首次遇快速 5xx/断连并重试 1 次时，总视觉预读严格封顶 260s（加预翻最坏 ~272–310s，仅多 ~20s）。
 READ_TOTAL_BUDGET_SECONDS = 260.0
 _READ_MIN_REMAINING_SECONDS = 15.0
+# read_boxes_with_model 读好一行后写上的几项
+_READING_FIELDS = ("ocr_text", "source_text", "origin", "model_read_unsure", "unsure_numeric", "ocr_vision_digit_conflict")
 _WATERMARK_INK_LUMA_CUTOFF = 155
 _FAINT_WATERMARK_PIXEL_RATIO = 0.14
 _WATERMARK_FALLBACK_ISSUE = "视觉预读未成功已退回本地文字识别，水印遮挡处数字可能不准，请人工核对"
@@ -1044,7 +1048,25 @@ class PdfPageTextListMixin:
 
     def _read_scanned_rows(self: PdfImageTranslationRunner, rows: list[dict], page_pdf: Path,
                            work_dir: Path, *, log_prefix: str = "", requests: PageRequests | None = None) -> str:
-        """识别出来的行请看图模型逐框再读：先文本翻译模型，不收图就换统一与复核模型。返回读字的模型；
+        """``_ask_readers``；断网暂停后重来的页，上次读好的框（已付费）直接用，只问还没读的。"""
+        if requests is None:
+            return self._ask_readers(rows, page_pdf, work_dir, log_prefix, None)
+        for row in rows:
+            if row.get("origin") == "ocr":
+                row.update(requests.readings.get(_box_key(row, "source_text"), {}))
+        if not requests.read_by:
+            try:
+                requests.read_by = self._ask_readers(rows, page_pdf, work_dir, log_prefix, requests)
+            finally:
+                requests.readings.update(
+                    (_box_key(row, "ocr_text"), {name: row[name] for name in _READING_FIELDS if name in row})
+                    for row in rows if row.get("origin") == "model_read")
+        return requests.read_by
+
+    def _ask_readers(self: PdfImageTranslationRunner, rows: list[dict], page_pdf: Path,
+                     work_dir: Path, log_prefix: str, requests: PageRequests | None) -> str:
+        """识别出来的行请看图模型逐框再读：先文本翻译模型，不收图或连不上就换下一个（见 ``_reader_configs``），
+        连不上的地址，这一页不再问同一地址的下一个。返回读字的模型；
         首次请求给足等待时间（超时不再用更短时间重试同一慢模型），仅对 5xx/连接中断等瞬态失败重试一次，
         都用不了时记 WARN 并留本地识别读到的字。"""
         if not any(r.get("origin") == "ocr" for r in rows):
@@ -1054,9 +1076,13 @@ class PdfPageTextListMixin:
             return ""
         deadline = time.monotonic() + READ_TOTAL_BUDGET_SECONDS
         last_failure: tuple[str, str] | None = None
+        dead: set[str] = set()
         for reader_idx, (label, config) in enumerate(readers):
             if self._stop_event.is_set():
                 return ""
+            host = _reader_host((label, config))
+            if host and host in dead:
+                continue
             attempts = (
                 (READ_IMAGE_LONG_SIDE, READ_TIMEOUT_SECONDS, work_dir / "read1"),
                 (READ_IMAGE_LONG_SIDE, READ_RETRY_TIMEOUT_SECONDS, work_dir / "read2"),
@@ -1108,6 +1134,8 @@ class PdfPageTextListMixin:
                     last_failure = (label, reason)
                     if (attempt_idx > 0 or not _is_retryable_read_error(exc)
                             or self._stop_event.is_set() or (deadline - time.monotonic()) < _READ_MIN_REMAINING_SECONDS):
+                        if network_fault(exc):
+                            dead.add(host)
                         break
                     self._log("INFO", f"{log_prefix}{label}看图读字{reason}，重试一次……", visible=False)
         if last_failure is not None and not self._stop_event.is_set():
@@ -1123,7 +1151,7 @@ class PdfPageTextListMixin:
         return isinstance(exc, PdfReviewModelUnavailableError) or looks_like_no_image_input(exc)
 
     def _page_text_readers(self: PdfImageTranslationRunner) -> list[tuple[str, Any]]:
-        """能看图读字的模型，按先后：文本翻译模型（一般便宜、量大）→ 统一与复核模型。
+        """能看图读字的模型，按先后：文本翻译模型（一般便宜、量大）→ 统一与复核模型 → 这两个用途的备用连接。
 
         不支持看图的服务商、设置里测出「不能识别图片」的、这次任务里报过不收图的都跳过。"""
         with self._page_text_lock:
@@ -1143,35 +1171,56 @@ class PdfPageTextListMixin:
 
 
 def _reader_configs(settings: Any) -> list[tuple[str, Any]]:
+    """两个用途的主连接在前，用户给它们设的备用连接在后：主连接读不成才用备用。
+
+    不想用备用连接时，``entries`` 只留前两项。"""
     from core.image_input_check import IMAGE_INPUT_NO, IMAGE_INPUT_UNSEEN, image_input_verdict
     from core.model_roles import (
         ROLE_PDF_REVIEW,
         ROLE_TRANSLATION,
+        list_effective_role_connections,
         provider_supports_capability,
         resolve_effective_model_config,
     )
 
+    roles = ((ROLE_TRANSLATION, "文本翻译模型"), (ROLE_PDF_REVIEW, "统一与复核模型"))
+    entries = [(role, label, "") for role, label in roles]
+    entries += [(role, f"{label}备用连接 {number}", connection.id) for role, label in roles
+                for number, connection in enumerate(list_effective_role_connections(settings, role)[1:], start=1)]
     configs: list[tuple[str, Any]] = []
     seen: set[tuple[str, str, str]] = set()
-    for role, label in ((ROLE_TRANSLATION, "文本翻译模型"), (ROLE_PDF_REVIEW, "统一与复核模型")):
+    for role, label, connection_id in entries:
         try:
-            config = resolve_effective_model_config(settings, role)
-        except Exception as exc:  # noqa: BLE001 - this role is simply not available for reading
+            config = resolve_effective_model_config(settings, role, connection_id=connection_id)
+        except Exception as exc:  # noqa: BLE001 - this connection is simply not available for reading
             logger.debug(f"[PDF] 看图读字：{label}的设置不可用：{exc!r}")
             continue
+        mode = getattr(config, "mode", "cloud")
         if not config.model or not provider_supports_capability(config.provider, "vision_text"):
             continue
-        if getattr(config, "mode", "cloud") == "cloud" and not config.api_key:
+        if (mode == "cloud" and not config.api_key) or (connection_id and mode != "cloud"):
             continue
         if image_input_verdict(settings, config) in (IMAGE_INPUT_NO, IMAGE_INPUT_UNSEEN):
             continue
-        same = (str(config.base_url or ""), str(config.model or ""), str(config.api_key or ""))
+        # 地址留空和写全服务商默认地址是同一个；本机的地址照原样比。
+        address = str(config.base_url or "")
+        if mode == "cloud":
+            address = normalize_cloud_base_url(config.provider, address)
+        same = (address, str(config.model or ""), str(config.api_key or ""))
         if same in seen:
             # 审核模型跟随文本翻译模型时是同一个，不必再试一遍
             continue
         seen.add(same)
         configs.append((label, config))
     return configs
+
+
+def _box_key(row: dict, text: str) -> tuple[str, str]:
+    return str(row.get(text) or ""), repr(row.get("display_box"))
+
+
+def _reader_host(reader: tuple[str, Any]) -> str:
+    return urlsplit(service_url(reader[1])).netloc
 
 
 import core.formats.pdf.pdf_image_translation as _pit  # noqa: E402  (mixin 读宿主模块的名字，与其它 mixin 相同)
