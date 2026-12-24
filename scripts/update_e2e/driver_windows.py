@@ -326,7 +326,7 @@ def main() -> int:
     threading.Thread(target=server.serve_forever, daemon=True).start()
 
     env = {**os.environ, "E2E_LOG": str(log), "E2E_MODE_FILE": str(mode_file)}
-    proxy = subprocess.Popen([str(Path(sys.executable).with_name("mitmdump.exe")), "-q", "-s", str(Path(__file__).with_name("proxy_addon.py")),
+    proxy = subprocess.Popen([sys.executable, "-c", "from mitmproxy.tools.main import mitmdump; mitmdump()", "-q", "-s", str(Path(__file__).with_name("proxy_addon.py")),
                               "--listen-host", "127.0.0.1", "-p", str(PROXY), "--set", "stream_large_bodies=1m"],
                              env=env, stdout=(out / "mitmdump.txt").open("w"), stderr=subprocess.STDOUT)
     authority = Path.home() / ".mitmproxy" / "mitmproxy-ca-cert.pem"
