@@ -72,10 +72,13 @@ function doubtTitle(doubt: PdfPageDoubt): string {
   }
 }
 
-/** 图像页的疑点总有两边，没有值的一边后端用「（缺失）」这类整句括号占住：标题已经说了，不当成文件里的字来显示。
- *  只有一边的是文字页的原文，照原样显示。 */
+/** 后端在没有值的一边填的占位字和固定说明：标题已经说了，不当成文件里的字来显示。
+ *  只认这几句，不按括号猜：漏在译图里的原文也可能整句带括号。 */
+const PLACEHOLDER = /^（(缺失|缺失或已改动|未知|单位不一致|原文无此[^（）]*|原文待核对|整页|日期字段|原文金额|签发日期(，原文被印章遮挡)?|原图水印)）$|^(请对照原文核对|残留原文未翻译)$/;
+
+/** 只有一边的是文字页的原文，照原样显示。 */
 function shownValue(doubt: PdfPageDoubt, value: string): string {
-  return doubt.printed.trim() && /^（.*）$/.test(value.trim()) ? "" : value.trim();
+  return doubt.printed.trim() && PLACEHOLDER.test(value.trim()) ? "" : value.trim();
 }
 
 /** 重画后靠这个名字认出同一个按钮。 */
@@ -214,7 +217,8 @@ export function openPdfReviewWindow(options: PdfReviewWindowOptions, first: PdfP
     const next = checked ? nextTodo(key) : undefined;
     await run(async () => {
       await client.checkPdfPage(taskId, file.relative_path, page.page_number, checked, page.version ?? "");
-      page.checked = checked;
+      // 等的时候列表可能换成了新取的那份，记在现在这份上。
+      (entries.find((entry) => entry.key === key)?.page ?? page).checked = checked;
       // 等的时候用户自己换了页，就不再替他换。
       if (next && selected === key) goTo(next.key);
     }, t("标记失败。"));

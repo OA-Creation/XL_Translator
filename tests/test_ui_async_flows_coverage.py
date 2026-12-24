@@ -91,6 +91,9 @@ class PdfPageGridTests(unittest.TestCase):
     def test_review_window_marks_a_page_and_moves_on(self) -> None:
         _run_scenario("pdf_review_window_marks_pages_and_moves_on")
 
+    def test_text_editor_opened_from_the_review_window_closes_on_navigation(self) -> None:
+        _run_scenario("pdf_review_text_editor_closes_on_navigation")
+
 
 class WatchTaskReconnectTests(unittest.TestCase):
     """② 任务事件流：单轮 7 次封顶之后，catch 里还会再开一轮，整场会话不封顶。"""

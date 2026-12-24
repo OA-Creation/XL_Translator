@@ -23,6 +23,7 @@ import {
 import { createButton, createChip, openModal, showToast, type ModalHandle } from "../components";
 import { t, tx } from "../i18n";
 import { icon } from "../icons";
+import { onNavigate } from "../router";
 import { getClient, refreshTerminalTask, rerender, stateOf, surfaceLabel, type LocalTask, type Surface } from "./workspace";
 import { el, redactedText } from "./workspace-util";
 import { hasNumbers, loadNumbers, numberBadge, numberNotices, numberPanel, numbersChecked } from "./workspace-pdf-numbers";
@@ -302,6 +303,8 @@ function openPdfWorkspaceReviewEdit(surface: Surface, taskId: string, file: PdfP
   const isShot = isScreenshotInplacePage(file, page);
   const fallbackTaskName = t("任务 {0}", taskId.slice(0, 8));
   const titleText = `${surfaceLabel(surface)} · ${file.name || fallbackTaskName}`;
+  // 从任务中心打开时，离开那一页没有别处会关它：去了别的页面，编辑框不留在上面。
+  const stopNavigating = onNavigate(() => pdfWorkspaceReviewEditor?.close());
   pdfWorkspaceReviewEditor = openReviewEditor({
     client: getClient,
     taskId,
@@ -319,6 +322,7 @@ function openPdfWorkspaceReviewEdit(surface: Surface, taskId: string, file: PdfP
       void fetchPdfPagesSnapshot(surface, taskId, { silent: true });
     },
     onClose: () => {
+      stopNavigating();
       pdfWorkspaceReviewEditor = null;
     },
   });
