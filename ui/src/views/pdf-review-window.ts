@@ -30,6 +30,8 @@ export interface PdfReviewWindowOptions {
 }
 
 const POLL_MS = 2000;
+/** 每个任务最近一次开的窗口：关窗后还在等着收尾时又打开了，就由新窗口关掉时收尾。 */
+const opened = new Map<string, object>();
 const ZOOM = 2.5;
 /** 说过的「复核页没有更新」：任务和原因。 */
 const toldReasons = new Set<string>();
@@ -92,6 +94,8 @@ function named<T extends HTMLElement>(button: T, stop: string): T {
 /** 打开窗口。快照由调用方先取好（要靠它决定开不开这个窗口）。 */
 export function openPdfReviewWindow(options: PdfReviewWindowOptions, first: PdfPagesSnapshot): { close(): void } {
   const { client, taskId } = options;
+  const turn = {};
+  opened.set(taskId, turn);
   let snapshot = first;
   let entries: Entry[] = [];
   let selected = "";
@@ -678,14 +682,31 @@ export function openPdfReviewWindow(options: PdfReviewWindowOptions, first: PdfP
     else void settleOutput();
   }
 
+  /** 有页在重画、在写回文字时等它结束：它只管自己那一份文件，也可能没成。窗口又打开了就不等了。 */
+  async function whenIdle(): Promise<PdfPagesSnapshot | null> {
+    let missed = 0;
+    while (opened.get(taskId) === turn) {
+      try {
+        const now = await client.getPdfPages(taskId);
+        if (!now.rerun.active) return opened.get(taskId) === turn ? now : null;
+        missed = 0;
+      } catch (error) {
+        missed += 1;
+        if (missed >= 5) throw error;
+      }
+      await new Promise((resolve) => window.setTimeout(resolve, POLL_MS));
+    }
+    return null;
+  }
+
   /** 关窗以后：输出文件里附的复核页跟上标记，外面的计数、报告、逐页表也刷新，和改完文字写回后是同一条路。 */
   async function settleOutput(): Promise<void> {
     notifyReviewRewriteComplete(taskId);
     if (!touched && !snapshot.files.some((file) => file.review_pages_out_of_step)) return;
     try {
-      const now = await client.getPdfPages(taskId);
-      // 有页正在重画时不用管：画完重新合成，复核页自然是对的。
-      const behind = now.rerun.active ? [] : now.files.filter((file) => file.review_pages_out_of_step);
+      const now = await whenIdle();
+      if (!now) return;
+      const behind = now.files.filter((file) => file.review_pages_out_of_step);
       let changed = false;
       let failed: unknown;
       for (const file of behind) {

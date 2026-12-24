@@ -1770,6 +1770,25 @@ async function pdf_review_window_marks_pages_and_moves_on() {
   openPdfReviewWindow({ client, taskId: "w", title: "a.pdf", editText: noop }, structuredClone(shot)).close();
   await settle();
   assert.equal(synced.length, 2, "上次没更新成的，下次关窗再试");
+  // 关窗时另一份文件在重画，或文字正在写回：等它结束再更新；又打开了窗口，就留给新窗口。
+  const reopen = () => openPdfReviewWindow({ client, taskId: "w", title: "a.pdf", editText: noop }, structuredClone(shot));
+  shot.files[0].review_pages_out_of_step = true;
+  shot.rerun = { ...shot.rerun, active: true, relative_path: "b.pdf" };
+  timers.length = 0;
+  reopen().close();
+  await settle();
+  assert.deepEqual([synced.length, timers.length], [2, 1], "还在跑：不更新，过一会儿再问");
+  const again = reopen();
+  timers.length = 1;
+  await runTimer();
+  await settle();
+  assert.deepEqual([synced.length, timers.length], [2, 0], "窗口又开着，旧的不再等");
+  again.close();
+  await settle();
+  shot.rerun = { ...shot.rerun, active: false };
+  await runTimer();
+  await settle();
+  assert.equal(synced.length, 3, "结束后补上");
   // 两份文件，第一份更新不了：第二份照样更新，外面也刷新。最后一次标记没成，前面标好的照样收尾。
   const two = structuredClone(shot);
   two.files.push({ ...structuredClone(two.files[0]), relative_path: "b.pdf", name: "b.pdf" });

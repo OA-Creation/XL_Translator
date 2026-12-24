@@ -112,8 +112,9 @@ def _assemble_again(runner: Any, explain: Callable[..., str], prepared: Any) -> 
         raise PdfPageActionError(_failed(explain(exc, fallback="未能重新合成输出文件。"))) from exc
     finally:
         if not committed:
-            vars(record).clear()
-            vars(record).update(before)
+            vars(record).update(before)  # never empty: the page list may be read at this moment
+            for name in vars(record).keys() - before.keys():
+                delattr(record, name)
             runner._assembled_page_maps[source] = page_map
             runner._restore_page_counters(counters)
         for path, backup in backups.items():
