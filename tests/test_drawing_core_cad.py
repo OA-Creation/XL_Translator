@@ -98,7 +98,7 @@ class LanguageModel:
 
 ANSWERS_FR_ZH = {
     "Mur en béton armé": "加筋混凝土墙",             # 没采用「钢筋混凝土」→ 需复核
-    "Poutre 30x60": "梁 30x50",                     # 数字对不上 → 未译出
+    "Poutre 30x60": "梁 30x50",                     # 数字对不上 → 照写、需复核
     "Escalier de secours": "疏散楼梯",                # 复查采用
     "Local technique": "技术用房",                   # 写最后一版
     "Gaine technique": "",                          # 复查没确认
@@ -249,7 +249,9 @@ class DrawingFlowEquivalenceTests(unittest.TestCase):
         # 场景真的走到了各个分支（防止假模型写错、没走到）
         self.assertEqual(units["Coupe A-A"]["translation"], "A-A 剖面")                      # 记忆库
         self.assertEqual(units["Niveau R+1"]["translation"], "R+1 楼层")                         # 术语表
-        self.assertEqual(units["Poutre 30x60"]["status"], "unresolved")
+        self.assertEqual(units["Poutre 30x60"]["status"], "review")
+        self.assertEqual(units["Poutre 30x60"]["reason"], "译文中的数字与原文不一致：原文 60，译文 50")
+        self.assertNotIn("Poutre 30x60", out["stored_sentences"])
         self.assertEqual(units["Gaine technique"]["reason"], "数字对不上")
         self.assertEqual(units["Sortie de secours"]["reason"], "未获得译文")
         self.assertIn("经复查意思一致", units["Escalier de secours"]["reason"])

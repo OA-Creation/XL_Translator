@@ -28,7 +28,7 @@ from dataclasses import dataclass
 
 from core.formats.cad.cad_single_line import scan_field_end as scan_field_end
 from core.text_language import NON_LATIN_SCRIPT_RE
-from core.translation_review import number_problem
+from core.translation_review import number_difference, number_problem
 
 #: 送给模型时附在上下文末尾的占位保护说明（只在批内实际含冻结标记时附上）。
 CAD_PROTECT_HINT = (
@@ -532,6 +532,21 @@ def cad_control_problem(source: str, translation: str) -> str:
             missing = [tok for tok, count in src_controls.items() if tgt_controls.get(tok, 0) < count]
             if missing:
                 return "译文未原样保留 CAD 控制码：" + "、".join(missing[:6])
+    return number_problem(*_visible_texts(src, tgt))
+
+
+def _visible_texts(src: str, tgt: str) -> tuple[str, str]:
+    """核对数字用的两边文字：去掉控制码。"""
     # 单行文字照字面写的「\\H0.7x;」是图上看得见的字，里面的数字也要对。
     plain = any(span.kind == "literal" for span in iter_cad_control_spans(src, plain=True))
-    return number_problem(strip_cad_controls(src, plain=plain), strip_cad_controls(tgt, plain=plain))
+    return strip_cad_controls(src, plain=plain), strip_cad_controls(tgt, plain=plain)
+
+
+def cad_number_detail(source: str, translation: str) -> str:
+    """数字对不上时给用户看的两边的数：「原文 12.5，译文 125」；对得上时为空串。"""
+    in_source, in_translation = number_difference(*_visible_texts(str(source or ""), str(translation or "")))
+    if not in_source:
+        return ""
+    if not in_translation:
+        return f"原文 {'、'.join(in_source)}，译文里没有对应的数字"
+    return f"原文 {'、'.join(in_source)}，译文 {'、'.join(in_translation)}"

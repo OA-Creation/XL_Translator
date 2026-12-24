@@ -112,7 +112,7 @@ _BATCH_PROGRESS_SCALE = 10000
 # 译文对照表里补齐的质量工序（quality_review 的 kind）→ 结果报告里的问题类型。
 _QUALITY_REASONS = {
     "key_info": "key_info", "residual": "residual_foreign_text",
-    "wrong_language": "wrong_target_language",
+    "wrong_language": "wrong_target_language", "number": "number_mismatch",
     "deterministic_qa": "deterministic_qa", "format_code": "deterministic_qa",
 }
 

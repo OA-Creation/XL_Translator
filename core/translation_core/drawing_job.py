@@ -69,6 +69,8 @@ class DrawingJob:
     review_accepted: dict[str, str] = field(default_factory=dict)
     #: 复查几轮仍没通过、写入最后一版译文的 → 复查意见。
     review_drafts: dict[str, str] = field(default_factory=dict)
+    #: 数字和原文对不上、照样写进图纸的原文（``quality_review`` 里标需复核，列出两边的数）。
+    number_review: set[str] = field(default_factory=set)
     #: 补齐的质量工序（残留、关键信息）要标需复核的 → (kind, 原因)。
     quality_review: dict[str, tuple[str, str]] = field(default_factory=dict)
     #: 没采用「始终采用」词条设定译法的 → 说明。

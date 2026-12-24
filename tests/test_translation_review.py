@@ -399,7 +399,10 @@ def test_cad_writes_the_last_draft_and_lists_it_for_review(tmp_path):
     result = CadTranslationPipeline(converter=None, translator=translator).translate_file(source, output)
     assert "Room 101" not in output.read_text(encoding="utf-8")
     assert result.unresolved == []
-    assert result.review_drafts == [{"source": "Room 101", "translation": "房间 102", "reason": "数字 101 改成了 102"}]
+    assert result.review_drafts == [{
+        "source": "Room 101", "translation": "房间 102",
+        "reason": "数字 101 改成了 102；译文中的数字与原文不一致：原文 101，译文 102",
+    }]
 
 
 def test_pdf_inplace_writes_the_last_draft_and_lists_it_for_review():

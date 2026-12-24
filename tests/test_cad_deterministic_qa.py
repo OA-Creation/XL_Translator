@@ -55,8 +55,8 @@ def test_drawing_qa_only_flags_and_excludes_from_learning_and_finals(tmp_path, m
     before = _translate(tmp_path, monkeypatch, answers, enabled=False, accepted=accepted)
     after = _translate(tmp_path, monkeypatch, answers, enabled=True, accepted=accepted)
     assert before[:2] == after[:2]
-    assert not before[2].quality_review
-    reviews = {item["source"]: item for item in after[2].quality_review}
+    assert {item["kind"] for item in before[2].quality_review} == {"number"}
+    reviews = {item["source"]: item for item in after[2].quality_review if item["kind"] != "number"}
     assert set(reviews) == {"Épaisseur 25 mm", "Porte (acier)", "Article 12 Sécurité"}
     for text, entry in reviews.items():
         assert entry["kind"] == "deterministic_qa"
@@ -68,7 +68,9 @@ def test_drawing_qa_only_flags_and_excludes_from_learning_and_finals(tmp_path, m
     assert "条款" in reviews["Article 12 Sécurité"]["reason"]
     for text in ("Article 14 Isolation", "Poutre 30 mm"):
         assert before[3][text] == after[3][text]
-        assert after[3][text]["status"] == "unresolved"
+        assert after[3][text]["status"] == "review"
+        assert after[3][text]["translation"] == answers[text]
+        assert after[3][text]["reason"].startswith("译文中的数字与原文不一致：原文 ")
     for original, filtered in zip(before[4:], after[4:]):
         assert "Épaisseur 25 mm" in original
         assert filtered == {"Mur extérieur": "外墙"}

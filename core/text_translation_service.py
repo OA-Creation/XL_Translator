@@ -59,14 +59,18 @@ class TranslationResults(dict):
       「译文 = 原文」表示，页面分不清是退回还是模型有意保留），调用方按「未获得译文」处理；
     * ``drafts``：重译轮数用完、复查仍没通过，但有一版复查看过的真正译文的原文 → 最后一条
       复查意见（含修改建议）。这一版**在**字典里：调用方写入它、标需复核、意见进报告、
-      不存进记忆库（maple 2026-12-01：往往只差一个词，写回原文等于让人从零开始译）。
+      不存进记忆库（maple 2026-12-01：往往只差一个词，写回原文等于让人从零开始译）；
+    * ``number_rejects``：``rejected`` 里只有数字对不上的原文 → 没用上的那版译文（图纸照样写、标需复核）。
     """
 
-    def __init__(self, *args, review_accepted=None, rejected=None, drafts=None, **kwargs) -> None:
+    def __init__(
+        self, *args, review_accepted=None, rejected=None, drafts=None, number_rejects=None, **kwargs
+    ) -> None:
         super().__init__(*args, **kwargs)
         self.review_accepted: dict[str, str] = dict(review_accepted or {})
         self.rejected: dict[str, str] = dict(rejected or {})
         self.drafts: dict[str, str] = dict(drafts or {})
+        self.number_rejects: dict[str, str] = dict(number_rejects or {})
         #: 有条目因请求失败没拿到译文时的错误。
         self.request_error: BaseException | None = None
         #: 那个错误是限流时：按哪个调度器的规则等、请求是哪一代发的（``LanguageRetryGuard``）。
@@ -82,12 +86,16 @@ class LanguageAnswer(tuple):
     accepted: str | None
     draft: str | None
     rejected: str | None
+    number_reject: str | None
 
-    def __new__(cls, translation: str, source_lang: str, *, accepted=None, draft=None, rejected=None):
+    def __new__(
+        cls, translation: str, source_lang: str, *, accepted=None, draft=None, rejected=None, number_reject=None
+    ):
         answer = super().__new__(cls, (translation, source_lang))
         answer.accepted = accepted
         answer.draft = draft
         answer.rejected = rejected
+        answer.number_reject = number_reject
         return answer
 
 
@@ -320,6 +328,7 @@ class TextTranslationService:
             review_accepted={k: v for k, v in stats.review_accepted.items() if k in results},
             rejected=rejected,
             drafts={k: v for k, v in stats.review_drafts.items() if k in results},
+            number_rejects={k: v for k, v in stats.number_only_resets.items() if k in rejected},
         )
         answer.request_error = stats.request_error
         answer.request_limit = stats.request_limit
@@ -373,6 +382,7 @@ class TextTranslationService:
                 accepted=stats.review_accepted.get(text),
                 draft=stats.review_drafts.get(text),
                 rejected=stats.quality_reset_reasons.get(text),
+                number_reject=stats.number_only_resets.get(text),
             )
             for text, item in results.items()
             if text not in failed
