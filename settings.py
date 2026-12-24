@@ -1503,6 +1503,25 @@ class ModelRoleSettings(TextProtocolSettings):
         return self
 
 
+PDF_MODEL_REVIEW_LEVELS = ("standard", "strict")
+
+
+def pdf_review_level_for(enabled: bool, current: str) -> str:
+    """只说了开不开模型审核时该用哪一档：和现在这一档不矛盾就不动，否则开＝标准、关＝简略。"""
+    if current and enabled == (current in PDF_MODEL_REVIEW_LEVELS):
+        return current
+    return "standard" if enabled else "brief"
+
+
+def fill_pdf_review_level(current: dict, update: dict) -> dict:
+    """旧配置文件、旧调用方只写 ``pdf.review_enabled``：合并到现有设置前补上对应的档位。"""
+    pdf = update.get("pdf")
+    if not isinstance(pdf, dict) or "review_enabled" not in pdf or "review_level" in pdf:
+        return update
+    now = str((current.get("pdf") or {}).get("review_level") or "")
+    return {**update, "pdf": {**pdf, "review_level": pdf_review_level_for(pdf["review_enabled"] is True, now)}}
+
+
 class PdfSettings(BaseModel):
     target_lang: str = "zh"
     page_retry_attempts: int = Field(
@@ -1521,10 +1540,13 @@ class PdfSettings(BaseModel):
         ge=1,
         le=2**31 - 1,
     )
+    # 「审核档位」（core.formats.pdf.pdf_review_levels，maple 2026-12-24）只管图像翻译的页：off 关闭，画完
+    # 直接用；brief 简略，只在本机核对；standard 标准、strict 严格，核对后再请模型审核。加法字段，不升版本号：
+    # 旧设置只有 review_enabled，开着的换成标准，关着的换成简略（和以前关着时一样）。
+    review_level: Literal["off", "brief", "standard", "strict"] = "brief"
+    # 要不要请模型审核。由档位决定，两个字段改哪个另一个都跟着变（见 __setattr__）；
+    # 留着给只认这个字段的旧版软件和旧配置文件。
     review_enabled: bool = False
-    # 审核档位（core.formats.pdf.pdf_review_levels，maple 2026-12-24）：standard 标准，看得懂、没译错就过；
-    # strict 严格，以前的要求。加法字段，旧设置缺失时用标准，不升版本号。
-    review_level: Literal["standard", "strict"] = "standard"
     generate_compressed_pdf: bool = True
     # 「生成双语对照 PDF」：另存一份原文页和译文页并排的 PDF，方便审图核对（maple 2026-12-12）。
     # 在最终装配之后做，和走哪种翻译方式无关，见 core/pdf_bilingual.py。默认关。
@@ -1577,6 +1599,13 @@ class PdfSettings(BaseModel):
             return FitSettings(self.inplace_fit_default_scale_zh, self.inplace_fit_min_scale_zh).normalized()
         return FitSettings(self.inplace_fit_default_scale, self.inplace_fit_min_scale).normalized()
 
+    def __setattr__(self, name: str, value) -> None:
+        super().__setattr__(name, value)
+        if name == "review_level":
+            super().__setattr__("review_enabled", value in PDF_MODEL_REVIEW_LEVELS)
+        elif name == "review_enabled":
+            super().__setattr__("review_level", pdf_review_level_for(bool(value), self.review_level))
+
     @model_validator(mode="after")
     def _normalize_inplace_layout(self):
         fit = FitSettings(self.inplace_fit_default_scale, self.inplace_fit_min_scale).normalized()
@@ -1601,6 +1630,10 @@ class PdfSettings(BaseModel):
         for key, allowed in _PDF_ROUTE_CHOICES.items():
             if key in migrated and migrated[key] not in allowed:
                 migrated.pop(key)
+        enabled = migrated.get("review_enabled")
+        if "review_level" not in migrated:
+            migrated["review_level"] = pdf_review_level_for(enabled in (True, 1, "true", "True"), "")
+        migrated["review_enabled"] = migrated["review_level"] in PDF_MODEL_REVIEW_LEVELS
         # A-09：旧配置中若出现空值，平滑回落到后端最优工程默认值。
         for key in (
             "skip_oversized_pages",
@@ -1618,7 +1651,7 @@ class PdfSettings(BaseModel):
 
 _PDF_ROUTE_CHOICES: dict[str, tuple[str, ...]] = {
     "translation_route": ("image", "auto"),
-    "review_level": ("standard", "strict"),
+    "review_level": ("off", "brief", "standard", "strict"),
     "oversized_page_threshold": ("A3", "A2", "A1", "A0"),
     "inplace_font": ("sans", "original"),
     "inplace_overflow_policy": ("write_translation", "preserve_original"),

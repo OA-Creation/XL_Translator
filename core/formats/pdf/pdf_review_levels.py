@@ -1,4 +1,8 @@
-"""逐页审核的两个档位：「标准」和「严格」（maple 2026-12-24）。
+"""「审核档位」四档，只管图像翻译的页（maple 2026-12-24）。
+
+关闭：画完直接用，只看图能不能打开、长宽比对不对；不核对数字，也不请模型审核。
+简略：在本机核对数字、单位和漏译（pdf_image_number_guard 等），不请模型审核。
+标准、严格：本机核对之后再请模型看一遍，两档的区别：
 
 严格：审核模型自己判过不过，要求见 pdf_review.PDF_PAGE_REVIEW_PROMPT，和以前一样。
 标准：审核模型只给每个问题标影响，过不过由这里决定——
@@ -13,9 +17,11 @@ from __future__ import annotations
 import re
 from typing import Any
 
+LEVEL_OFF = "off"
+LEVEL_BRIEF = "brief"
 LEVEL_STANDARD = "standard"
 LEVEL_STRICT = "strict"
-REVIEW_LEVEL_LABELS = {LEVEL_STANDARD: "标准", LEVEL_STRICT: "严格"}
+REVIEW_LEVEL_LABELS = {LEVEL_OFF: "关闭", LEVEL_BRIEF: "简略", LEVEL_STANDARD: "标准", LEVEL_STRICT: "严格"}
 
 EFFECT_MEANING = "meaning"
 EFFECT_LABEL = "label"

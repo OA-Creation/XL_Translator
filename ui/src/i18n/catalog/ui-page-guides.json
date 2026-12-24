@@ -347,9 +347,9 @@
     "en": "This screen reflects your current settings; it changes when you change them in the right panel.",
     "fr": "Cet écran reflète vos réglages actuels ; il change quand vous les modifiez dans le panneau de droite."
   },
-  "逐页审核默认关闭：开启后每页多调用一次模型": {
-    "en": "Page review is off by default: turning it on calls the model once more per page",
-    "fr": "Le contrôle page par page est désactivé par défaut : l'activer appelle le modèle une fois de plus par page"
+  "审核档位默认为「简略」：只在本机核对，不调用审核模型": {
+    "en": "The review level is “Quick” by default: checks run on this computer only, without the review model",
+    "fr": "Le niveau de contrôle est « Rapide » par défaut : vérification sur cet ordinateur seulement, sans modèle de contrôle"
   },
   "需复核的单元格加底色": {
     "en": "Cells to review are highlighted",

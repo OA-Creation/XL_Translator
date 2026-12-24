@@ -39,6 +39,7 @@ from settings import (
     AppSettings,
     ExtensionSettings,
     carry_settings_baseline,
+    fill_pdf_review_level,
     load_settings,
     refuse_unread_settings,
     save_settings,
@@ -241,7 +242,7 @@ def register(app: FastAPI) -> None:
                 logger.debug(f"读取保存前的模型配置签名失败，已忽略：{exc!r}")
                 continue
         current = before_settings.model_dump(mode="json")
-        merged = _deep_merge(current, payload)
+        merged = _deep_merge(current, fill_pdf_review_level(current, payload))
         try:
             settings = AppSettings.model_validate(merged)
         except Exception as exc:

@@ -11,20 +11,52 @@
     "en": "Strict",
     "fr": "Strict"
   },
-  "标准：看得懂的小瑕疵放过，译错、漏译和数字不对的页重新生成。严格：专有名词、版式有出入也重新生成，用时和费用更多。两档重新生成后仍有问题的页，都采用问题最少的一版并标记待复核。": {
-    "en": "Standard: small flaws that can still be understood are accepted; pages with wrong or missing translation or wrong numbers are generated again. Strict: differences in proper names or layout also cause a new generation, which takes more time and costs more. If a page still has problems after that, both levels keep the version with the fewest problems and mark it as needing review.",
-    "fr": "Standard : les petits défauts qui n'empêchent pas de comprendre sont acceptés ; les pages avec une traduction fausse ou manquante ou des nombres erronés sont générées à nouveau. Strict : un écart dans un nom propre ou la mise en page entraîne aussi une nouvelle génération, plus longue et plus coûteuse. Si une page a encore des problèmes ensuite, les deux niveaux gardent la version qui en a le moins et la marquent à vérifier."
-  },
   "- 审核档位：{0}": {
     "en": "- Review level: {0}",
-    "fr": "- Niveau de contrôle : {0}"
+    "fr": "- Niveau de contrôle : {0}"
   },
   "[{0}] 第 {1} 页 审核仍未通过，已采用问题最少的一版（第 {2} 次生成），并标记为需人工复核。": {
     "en": "[{0}] Page {1}: still did not pass review. The version with the fewest problems was kept (generation {2}) and marked as needing review.",
-    "fr": "[{0}] Page {1} : toujours non conforme au contrôle. La version avec le moins de problèmes a été gardée (génération {2}) et marquée à vérifier."
+    "fr": "[{0}] Page {1} : toujours non conforme au contrôle. La version avec le moins de problèmes a été gardée (génération {2}) et marquée à vérifier."
   },
   "审核发现有名称或标题认不出（{0}），请对照原文": {
     "en": "The review found a name or title that cannot be recognised ({0}); check it against the source",
-    "fr": "Le contrôle a trouvé un nom ou un titre illisible ({0}) ; comparez avec le texte source"
+    "fr": "Le contrôle a trouvé un nom ou un titre illisible ({0}) ; comparez avec le texte source"
+  },
+  "简略": {
+    "en": "Quick",
+    "fr": "Rapide"
+  },
+  "画完直接用，不核对。数字画错也不会提示。": {
+    "en": "Pages are used as drawn, without checks. Wrong numbers are not reported.",
+    "fr": "Pages utilisées telles quelles, sans vérification. Un nombre erroné n'est pas signalé."
+  },
+  "在本机核对数字、单位和漏译，不请模型审核。": {
+    "en": "Numbers, units and missing text are checked on this computer, without a model.",
+    "fr": "Nombres, unités et oublis vérifiés sur cet ordinateur, sans modèle."
+  },
+  "核对后再请模型看一遍，看得懂的小瑕疵放过。": {
+    "en": "A model also reviews each page; small flaws that can be understood are accepted.",
+    "fr": "Un modèle relit aussi chaque page ; les petits défauts lisibles sont acceptés."
+  },
+  "核对后再请模型看一遍，小瑕疵也重新生成。": {
+    "en": "A model also reviews each page; small flaws are generated again too.",
+    "fr": "Un modèle relit aussi chaque page ; même un petit défaut la fait régénérer."
+  },
+  "只用于图像翻译的页，文字页和图纸有自己的检查。简略用本机的文字识别组件，没安装时大部分数字核对做不了。标准和严格还会请统一与复核模型逐页审核，另有费用。重新生成后仍有问题的页，采用问题最少的一版并标记待复核。": {
+    "en": "Applies only to image translation pages; text pages and drawings have their own checks. Quick uses the text recognition component on this computer; without it, most number checks cannot run. Standard and Strict also ask the Consistency & review model to review each page, at extra cost. If a page still has problems after being generated again, the version with the fewest problems is kept and marked as needing review.",
+    "fr": "Concerne seulement les pages en traduction d'image ; les pages de texte et les plans ont leurs propres vérifications. Rapide utilise le composant de reconnaissance de texte de cet ordinateur ; sans lui, la plupart des nombres ne peuvent pas être vérifiés. Standard et Strict font aussi relire chaque page par le modèle Cohérence et vérification, avec un coût supplémentaire. Si une page a encore des problèmes après une nouvelle génération, la version qui en a le moins est gardée et marquée à vérifier."
+  },
+  "- 审核档位：关闭": {
+    "en": "- Review level: Off",
+    "fr": "- Niveau de contrôle : Désactivé"
+  },
+  "审核档位为「关闭」：图像翻译的页画完直接用，不核对数字和漏译。": {
+    "en": "The review level is “Off”: image translation pages are used as drawn, without checking numbers or missing text.",
+    "fr": "Le niveau de contrôle est « Désactivé » : les pages en traduction d'image sont utilisées telles quelles, sans vérifier les nombres ni les oublis."
+  },
+  "[{0}] 第 {1} 页 已自动修正页面比例（共 {2} 项待复核）{3}": {
+    "en": "[{0}] Page {1}: the page proportions were corrected automatically ({2} {2|item|items} to review){3}",
+    "fr": "[{0}] Page {1} : proportions de la page corrigées automatiquement ({2} {2|élément|éléments} à vérifier){3}"
   }
 }

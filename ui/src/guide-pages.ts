@@ -62,6 +62,8 @@ export interface GuideFacts {
   /** 运行时注册的类型的多选一：名字和现在选的那一项。 */
   choices: { label: string; value: string }[];
   pdfRoute: "auto" | "image";
+  /** PDF「审核档位」：off / brief / standard / strict。 */
+  pdfReviewLevel: string;
   cadDisplay: string;
   /** CAD「锁定不翻译」里填了几个图块名、图层名。 */
   cadLocked: number;
@@ -74,7 +76,7 @@ export function setGuideFactsProvider(provider: (surface: string) => GuideFacts 
 }
 
 function facts(surface: string): GuideFacts {
-  return factsProvider?.(surface) ?? { toggles: [], choices: [], pdfRoute: "auto", cadDisplay: "translation", cadLocked: 0 };
+  return factsProvider?.(surface) ?? { toggles: [], choices: [], pdfRoute: "auto", pdfReviewLevel: "brief", cadDisplay: "translation", cadLocked: 0 };
 }
 
 // ---------------------------------------------------------------------------
@@ -318,10 +320,12 @@ function pdfDefaults(pane: HTMLElement, f: GuideFacts): void {
   const output: Item[] = [{ text: t("合成一份 PDF，页序和原文一致"), art: "pdf-merge" }];
   if (toggleOn(f, "pdfCompressed")) output.push({ text: t("另生成一份体积更小的压缩 PDF"), where: advanced(toggleLabel(f, "pdfCompressed")), art: "pdf-compress" });
   if (toggleOn(f, "pdfBilingual")) output.push({ text: t("另生成一份原文和译文并排的双语对照 PDF"), where: advanced(toggleLabel(f, "pdfBilingual")), art: "pdf-bilingual" });
-  const review = Boolean(toggleOn(f, "pdfReview"));
+  const review = f.pdfReviewLevel === "standard" || f.pdfReviewLevel === "strict";
   output.push({
-    text: review ? t("每页由统一与复核模型检查一遍（另有费用）") : t("逐页审核默认关闭：开启后每页多调用一次模型"),
-    where: advanced(toggleLabel(f, "pdfReview")),
+    text: review ? t("每页由统一与复核模型检查一遍（另有费用）")
+      : f.pdfReviewLevel === "off" ? t("画完直接用，不核对。数字画错也不会提示。")
+      : t("审核档位默认为「简略」：只在本机核对，不调用审核模型"),
+    where: rightField(t("审核档位")),
     art: "pdf-review",
     shows: review,
   });

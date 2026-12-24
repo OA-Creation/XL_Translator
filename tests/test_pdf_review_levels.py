@@ -1,4 +1,4 @@
-"""逐页审核的「标准 / 严格」两档，和审核一直没过时交问题最少的一版。样例都是编的。"""
+"""「审核档位」四档，和审核一直没过时交问题最少的一版。样例都是编的。"""
 
 from __future__ import annotations
 
@@ -10,7 +10,9 @@ from unittest.mock import patch
 import pytest
 from PIL import Image
 
+from core.document_config import apply_document_config_import
 from core.image_generation import ImageModelUnavailableError
+from core.formats.pdf.pdf_image_number_guard import PageTextCheckContext
 from core.formats.pdf.pdf_image_translation import PdfImageTranslationRunner
 from core.formats.pdf.pdf_models import PdfFileItem, PdfPageRecord
 from core.formats.pdf.pdf_review import (
@@ -27,7 +29,7 @@ from core.formats.pdf.pdf_review_levels import (
     with_label_notice,
     with_model_items,
 )
-from settings import AppSettings, PdfSettings
+from settings import AppSettings, PdfSettings, fill_pdf_review_level
 
 
 def _reply(*issues: tuple[str, str], summary: str = "总结") -> str:
@@ -86,12 +88,38 @@ def test_each_level_sends_its_own_prompt(level: str, prompt: str) -> None:
     assert send.call_args.kwargs["instructions"] == prompt
 
 
-def test_setting_defaults_to_standard_and_survives_unknown_values() -> None:
-    assert PdfSettings().review_level == "standard"
+def test_old_settings_keep_what_they_did_before() -> None:
+    assert PdfSettings().review_level == "brief" and not PdfSettings().review_enabled
     assert PdfSettings.model_validate({"review_enabled": True}).review_level == "standard"
-    assert PdfSettings.model_validate({"review_level": "strict"}).review_level == "strict"
+    assert PdfSettings.model_validate({"review_enabled": False}).review_level == "brief"
     for value in ("", None, "future"):
-        assert PdfSettings.model_validate({"review_level": value}).review_level == "standard"
+        assert PdfSettings.model_validate({"review_level": value}).review_level == "brief"
+        assert PdfSettings.model_validate({"review_level": value, "review_enabled": True}).review_level == "standard"
+
+
+@pytest.mark.parametrize(("level", "enabled"), [("off", False), ("brief", False), ("standard", True), ("strict", True)])
+def test_level_decides_whether_the_model_reviews(level: str, enabled: bool) -> None:
+    stale = PdfSettings.model_validate({"review_level": level, "review_enabled": not enabled})
+    assert (stale.review_level, stale.review_enabled) == (level, enabled)
+    changed = PdfSettings()
+    changed.review_level = level  # type: ignore[assignment]
+    assert changed.review_enabled is enabled
+    changed.review_enabled = enabled
+    assert changed.review_level == level  # 没有矛盾就不换档
+    changed.review_enabled = not enabled
+    assert changed.review_level == ("brief" if enabled else "standard")
+    assert PdfSettings.model_validate(changed.model_dump()) == changed
+
+
+@pytest.mark.parametrize(("now", "asked", "expected"), [
+    ("brief", True, "standard"), ("strict", True, "strict"), ("strict", False, "brief"), ("off", False, "off"),
+])
+def test_old_files_that_only_say_on_or_off_still_work(now: str, asked: bool, expected: str) -> None:
+    settings = AppSettings()
+    settings.pdf.review_level = now  # type: ignore[assignment]
+    merged = apply_document_config_import(settings, {"pdf": {"review_enabled": asked}})
+    assert merged.pdf.review_level == expected
+    assert fill_pdf_review_level({}, {"pdf": {"review_level": "off", "review_enabled": True}})["pdf"]["review_level"] == "off"
 
 
 def _png(shade: int) -> bytes:
@@ -128,7 +156,6 @@ class _Reviews:
 
 def _generate(tmp_path: Path, images: _Images, reviews: _Reviews, *, level: str = "standard", source_type: str = "pdf"):
     settings = AppSettings()
-    settings.pdf.review_enabled = True
     settings.pdf.review_level = level
     source = tmp_path / "source.png"
     source.write_bytes(_png(255))
@@ -147,6 +174,42 @@ def _generate(tmp_path: Path, images: _Images, reviews: _Reviews, *, level: str 
         source_type=source_type, page_source=str(tmp_path / "source.pdf"),
     )
     return runner, page
+
+
+def _check_context() -> PageTextCheckContext:
+    return PageTextCheckContext(source_texts=["Total 12"], approved_targets=["合计 12"], pre_read_issues=[])
+
+
+@pytest.mark.parametrize(("level", "draws"), [("off", 1), ("brief", 3)])
+def test_off_uses_the_first_drawing_without_any_check(tmp_path: Path, level: str, draws: int) -> None:
+    images = _Images(100, 110, 120, 130)
+    wrong = ([{"source_text": "合计 99", "display_box": [10, 10, 200, 40]}], (1200, 1600))
+    with patch.object(PdfImageTranslationRunner, "_page_text_check_context", return_value=_check_context()), \
+            patch.object(PdfImageTranslationRunner, "_read_redrawn_image_ocr", return_value=wrong) as read:
+        runner, page = _generate(tmp_path, images, _Reviews(), level=level)
+    assert len(images.feedback) == draws
+    assert page.status == "success" and page.review_attempts == 0
+    assert bool(page.quality_flags) is (level == "brief")
+    assert read.called is (level == "brief")
+    if level == "off":
+        assert _shade(page) == 100 and not runner.__dict__.get("_image_page_reviews")
+
+
+def test_off_still_redraws_a_page_with_the_wrong_shape(tmp_path: Path) -> None:
+    images = _Images(100, 110)
+    draw = images.generate_page
+
+    def generate_page(**kwargs):
+        image = draw(**kwargs)
+        if len(images.feedback) > 1:
+            return image
+        buffer = io.BytesIO()
+        Image.new("RGB", (1600, 1200), "white").save(buffer, format="PNG")
+        return buffer.getvalue()
+
+    images.generate_page = generate_page  # type: ignore[method-assign]
+    _runner, page = _generate(tmp_path, images, _Reviews(), level="off")
+    assert page.status == "success" and _shade(page) == 110
 
 
 def _shade(page: PdfPageRecord) -> int:

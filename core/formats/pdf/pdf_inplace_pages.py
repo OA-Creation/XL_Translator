@@ -15,7 +15,7 @@ import os
 from typing import TYPE_CHECKING, Any
 
 from core.formats.pdf.pdf_inplace_pool import PageWriters
-from core.formats.pdf.pdf_review_levels import PDF_QC_REVIEW_LABEL_UNCLEAR, with_label_notice, with_model_items
+from core.formats.pdf.pdf_review_levels import LEVEL_OFF, PDF_QC_REVIEW_LABEL_UNCLEAR, with_label_notice, with_model_items
 from core.formats.pdf.pdf_vector.runner import PageWrite, prepare_page_write
 from core.raw_error_digest import with_raw_digest
 
@@ -465,6 +465,9 @@ class PdfInplacePagesMixin:
             return _finalize()
         hooks = self._inplace_hooks or self._page_text_hooks
         ocr_reader = getattr(hooks, "ocr_reader", None) if hooks is not None else None
+        if self._settings.pdf.review_level == LEVEL_OFF:
+            # 审核档位「关闭」：不再读译图、不核对数字。
+            return _finalize()
 
         repaired_set: set[tuple[str, int, str]] = self.__dict__.setdefault("_ocr_repaired_images", set())
         out_dir = _pit.Path(prepared.translated_pages_dir)

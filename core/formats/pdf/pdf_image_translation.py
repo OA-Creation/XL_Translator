@@ -116,6 +116,7 @@ from core.surface_rate import (
 )
 from core.image_generation import exception_text
 from core.user_facing_errors import QUOTA_EXHAUSTED_SENTENCE, is_quota_problem
+from core.formats.pdf.pdf_review_levels import LEVEL_OFF
 from core.formats.pdf.pdf_review import (
     OpenAICompatiblePdfReviewClient,
     PdfPageReviewClient,
@@ -2854,6 +2855,8 @@ class PdfImageTranslationRunner(
             if review_enabled:
                 self._log("INFO", "已开启逐页审核：每页译图先经统一与复核模型检查，通过后再采用。")
                 self._emit_review_status()
+            elif self._settings.pdf.review_level == LEVEL_OFF:
+                self._log("INFO", "审核档位为「关闭」：图像翻译的页画完直接用，不核对数字和漏译。")
 
             prepared_files = self._prepare_pdf_files(
                 output_dir=output_dir,
@@ -5584,7 +5587,7 @@ class PdfImageTranslationRunner(
             review_enabled=review_enabled,
             image_review_pages=bool(getattr(self._settings.pdf, "image_review_pages", True)),
             review_switched_off=self._review_switched_off if review_enabled else "",
-            review_level=self._settings.pdf.review_level if review_enabled else "",
+            review_level=self._settings.pdf.review_level,
             reviewed_page_count=reviewed_page_count,
             review_passed_page_count=review_passed_page_count,
             review_repaired_page_count=review_repaired_page_count,

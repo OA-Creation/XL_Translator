@@ -45,7 +45,7 @@ from core.formats.pdf.pdf_image_ocr_patch import (
     review_issue_score,
 )
 from core.formats.pdf.pdf_models import SOURCE_TYPE_PDF
-from core.formats.pdf.pdf_review_levels import PDF_QC_REVIEW_LABEL_UNCLEAR, label_notice
+from core.formats.pdf.pdf_review_levels import LEVEL_OFF, PDF_QC_REVIEW_LABEL_UNCLEAR, label_notice
 from core.raw_error_digest import with_raw_digest
 
 PDF_QC_EMERGENCY_RATIO_NORMALIZED = "emergency_ratio_normalized"
@@ -185,6 +185,8 @@ class PdfImageGenerationMixin:
             optional["page_translations"] = page_translations
         review_enabled = bool(self._settings.pdf.review_enabled and review_model_config is not None)
         page_record.review_enabled = review_enabled
+        # 审核档位「关闭」：画完直接用。按确认过的数字重画时照样核对，那是用户点名要写对的数字。
+        checks_off = self._settings.pdf.review_level == LEVEL_OFF and not instructions
         if review_enabled and self._review_switched_off:
             # 审核模型在这次任务里已经确认不收图：这一页不再送审，按「未审核」交付。
             review_enabled = False
@@ -340,6 +342,8 @@ class PdfImageGenerationMixin:
                 ratio_tolerance=ratio_tolerance,
                 source_image_path=page_record.source_image_path or None,
             )
+            if checks_off and quality.ok:
+                quality = dataclasses.replace(quality, review_reasons=[], review_message="")
             page_record.attempts = attempt
             last_quality = quality
             page_content_score = (0, 0, 0, 0, 0)
@@ -362,7 +366,7 @@ class PdfImageGenerationMixin:
             elif shrunk_fallback is not None:
                 # 重做后内容大小正常了：上一张缩小的图作废。
                 shrunk_fallback = None
-            if quality.ok and check_ctx is not None:
+            if quality.ok and check_ctx is not None and not checks_off:
                 if page_source:
                     doc_ctx_map = getattr(self, "_page_doc_contexts", None)
                     if isinstance(doc_ctx_map, dict):
@@ -870,6 +874,7 @@ class PdfImageGenerationMixin:
                 initial_quality_flags=initial_quality_flags,
                 initial_quality_message=initial_quality_message,
                 initial_review_items=initial_review_items,
+                checks_off=checks_off,
             )
 
         if self._stopping_page_attempts():
@@ -929,6 +934,7 @@ class PdfImageGenerationMixin:
         initial_quality_flags: list[str],
         initial_quality_message: str,
         initial_review_items: list[dict[str, Any]],
+        checks_off: bool = False,
     ) -> PdfPageRecord:
         """重绘次数用尽后走自动修正页面比例兜底：补跑完整数字校验/贴回/复检，保留已有复核项并强制附复核页。"""
         width, height = _pit.normalize_image_to_source_ratio(
@@ -960,12 +966,12 @@ class PdfImageGenerationMixin:
                 document_context=document_context,
                 cache_key=cache_key,
             )
-            if check_ctx is not None
+            if check_ctx is not None and not checks_off
             else None
         )
 
         hooks = self._inplace_hooks or self._page_text_hooks
-        ocr_reader = getattr(hooks, "ocr_reader", None) if hooks is not None else None
+        ocr_reader = getattr(hooks, "ocr_reader", None) if hooks is not None and not checks_off else None
         src_img_path = _pit.Path(page_record.source_image_path) if page_record.source_image_path else None
         patch_res: Any = None
         if ocr_reader is not None and src_img_path is not None and src_img_path.is_file():
@@ -1017,7 +1023,7 @@ class PdfImageGenerationMixin:
         flags: list[str] = list(dict.fromkeys(initial_quality_flags))
         if PDF_QC_EMERGENCY_RATIO_NORMALIZED not in flags:
             flags.append(PDF_QC_EMERGENCY_RATIO_NORMALIZED)
-        norm_extra_flags = [r for r in norm_qc.review_reasons if r != _pit.PDF_QC_CONTENT_SHRUNK]
+        norm_extra_flags = [] if checks_off else [r for r in norm_qc.review_reasons if r != _pit.PDF_QC_CONTENT_SHRUNK]
         for flag in norm_extra_flags:
             if flag not in flags:
                 flags.append(flag)
@@ -1085,7 +1091,7 @@ class PdfImageGenerationMixin:
         self._record_page_recovered(page_record)
         self._log(
             "WARN",
-            f"{self._page_log_prefix(page_record)}已自动修正页面比例并完成内容核对"
+            f"{self._page_log_prefix(page_record)}{'已自动修正页面比例' if checks_off else '已自动修正页面比例并完成内容核对'}"
             f"（共 {len(numbered_issues)} 项待复核）{self._page_elapsed_text(page_record)}",
         )
         return page_record

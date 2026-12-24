@@ -1535,17 +1535,17 @@
     "en": "Image translation · sent to the image model",
     "fr": "Traduction d'image pleine page · envoyé au modèle d'image"
   },
-  "图像翻译的页：每页转成图片发送给图像模型；开启「逐页审核」时，未通过的页面附上审核意见重新生成。": {
-    "en": "Image translation pages: each page is converted to an image and sent to the image model; with Page review on, pages that fail review are regenerated with the review comments.",
-    "fr": "Pages en traduction d'image : chaque page est convertie en image et envoyée au modèle d'image ; avec le contrôle des pages activé, une page refusée est régénérée avec les remarques du contrôle."
+  "图像翻译的页：每页转成图片发送给图像模型；审核档位为「标准」或「严格」时，未通过的页面附上审核意见重新生成。": {
+    "en": "Image translation pages: each page is converted to an image and sent to the image model; with the review level at Standard or Strict, pages that fail review are regenerated with the review comments.",
+    "fr": "Pages en traduction d'image : chaque page est convertie en image et envoyée au modèle d'image ; au niveau de contrôle Standard ou Strict, une page refusée est régénérée avec les remarques du contrôle."
   },
-  "每页转成图片发送给图像模型，生成翻译后的页面；开启「逐页审核」时，未通过的页面附上审核意见重新生成。": {
-    "en": "Each page is converted to an image and sent to the image model, which generates the translated page; with Page review on, pages that fail review are regenerated with the review comments.",
-    "fr": "Chaque page est convertie en image et envoyée au modèle d'image, qui génère la page traduite ; avec le contrôle des pages activé, une page refusée est régénérée avec les remarques du contrôle."
+  "每页转成图片发送给图像模型，生成翻译后的页面；审核档位为「标准」或「严格」时，未通过的页面附上审核意见重新生成。": {
+    "en": "Each page is converted to an image and sent to the image model, which generates the translated page; with the review level at Standard or Strict, pages that fail review are regenerated with the review comments.",
+    "fr": "Chaque page est convertie en image et envoyée au modèle d'image, qui génère la page traduite ; au niveau de contrôle Standard ou Strict, une page refusée est régénérée avec les remarques du contrôle."
   },
-  "未开启逐页审核，不发送": {
-    "en": "Page review off, not sent",
-    "fr": "Contrôle des pages inactif, non envoyé"
+  "未使用模型审核，不发送": {
+    "en": "No model review, not sent",
+    "fr": "Pas de contrôle par modèle, non envoyé"
   },
   "本批涉及的词条": {
     "en": "Entries in this batch",

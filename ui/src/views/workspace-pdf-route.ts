@@ -4,11 +4,11 @@
 import { type PdfPageKindCounts, type PdfRouteCapabilities } from "../api-client";
 import { createDropdown, createField, createHintBadge, createSegmented, createSwitchRow, type SelectFieldOption } from "../components";
 import { openGuide } from "../guide";
-import { t } from "../i18n";
+import { isChineseLocale, localized, t } from "../i18n";
 import { goConnectModel, textModelMissing } from "../model-missing";
 import { navigate } from "../router";
 import { el } from "./workspace-util";
-import { type FileItem, type PdfRoute, type SurfaceState, client, handlePdfRouteChange, rerender } from "./workspace";
+import { type FileItem, type PdfReviewLevel, type PdfRoute, type SurfaceState, client, handlePdfRouteChange, rerender } from "./workspace";
 
 /** 本机条件：后端 /api/pdf/route-capabilities 给；查不到时不提示。每次进 PDF 页重查一次
  *  （在插件页装好组件、在设置里配好图像模型再回来，提示要跟着消失），重查期间沿用旧值。 */
@@ -196,30 +196,45 @@ export function summarizePdfRoutePlan(input: {
   return { text: t("自动区分正文、图纸与扫描页，按页匹配最佳排版方式。"), warn: false };
 }
 
-/** 「逐页审核」打开后才出现的「审核档位」。 */
+/** 「关闭」在英法界面里是「关上窗口」的意思，这里要的是「不开」。 */
+function offLabel(): string {
+  if (isChineseLocale()) return t("关闭");
+  const off = t("已关闭");
+  return off.charAt(0).toUpperCase() + off.slice(1);
+}
+
+/** 「审核档位」四档，只管图像翻译的页（maple 2026-12-24）；选中哪档，下面用一行话说明它做什么。 */
+const PDF_REVIEW_LEVELS: Array<{ value: PdfReviewLevel; label: string; note: string }> = localized(() => ([
+  { value: "off", label: offLabel(), note: t("画完直接用，不核对。数字画错也不会提示。") },
+  { value: "brief", label: t("简略"), note: t("在本机核对数字、单位和漏译，不请模型审核。") },
+  { value: "standard", label: t("标准"), note: t("核对后再请模型看一遍，看得懂的小瑕疵放过。") },
+  { value: "strict", label: t("严格"), note: t("核对后再请模型看一遍，小瑕疵也重新生成。") },
+]));
+
+export function pdfReviewLevelOf(value: unknown): PdfReviewLevel {
+  return PDF_REVIEW_LEVELS.find((level) => level.value === value)?.value ?? "brief";
+}
+
 export function buildPdfReviewLevel(st: SurfaceState, active: boolean): HTMLElement {
   const seg = createSegmented({
-    options: [
-      { value: "standard", label: t("标准") },
-      { value: "strict", label: t("严格") },
-    ],
+    options: PDF_REVIEW_LEVELS.map(({ value, label }) => ({ value, label })),
     value: st.pdfReviewLevel,
     disabled: active,
     ariaLabel: t("审核档位"),
     motionKey: "pdf-review-level",
-    onChange: (value) => void handlePdfRouteChange(
-      st, "pdfReviewLevel", "pdf.review_level", value === "strict" ? "strict" : "standard", t("审核档位"),
-    ),
+    onChange: (value) => void handlePdfRouteChange(st, "pdfReviewLevel", "pdf.review_level", pdfReviewLevelOf(value), t("审核档位")),
   });
   const field = createField(t("审核档位"), seg);
-  field.querySelector("label")?.append(createHintBadge(t("标准：看得懂的小瑕疵放过，译错、漏译和数字不对的页重新生成。严格：专有名词、版式有出入也重新生成，用时和费用更多。两档重新生成后仍有问题的页，都采用问题最少的一版并标记待复核。")));
-  const sub = el("div", "cad-order review-level");
-  sub.append(field);
-  return sub;
+  field.classList.add("review-level");
+  field.querySelector("label")?.append(createHintBadge(t("只用于图像翻译的页，文字页和图纸有自己的检查。简略用本机的文字识别组件，没安装时大部分数字核对做不了。标准和严格还会请统一与复核模型逐页审核，另有费用。重新生成后仍有问题的页，采用问题最少的一版并标记待复核。")));
+  const note = el("div", "review-level-note");
+  note.textContent = PDF_REVIEW_LEVELS.find((level) => level.value === st.pdfReviewLevel)?.note ?? "";
+  field.append(note);
+  return field;
 }
 
 export function buildPdfRouteSection(st: SurfaceState, active: boolean): HTMLElement {
-  // 右栏首屏收敛为：翻译方式 + 1 句人话概况 + 同时输出 Word（与下方「逐页审核」共 2 个主开关）。
+  // 右栏首屏收敛为：翻译方式 + 1 句人话概况 + 同时输出 Word。
   const wrap = el("div", "route-block");
   wrap.append(buildRouteRow({
     label: t("翻译方式"),

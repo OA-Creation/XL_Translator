@@ -162,8 +162,8 @@ export function pdfPromptAnatomy(input: PdfAnatomyInput): PromptAnatomy {
     steps.push(t("程序按页面类型选方式：文字和表格页重新排版，图纸和大图原位替换，扫描页用图像翻译；某页用不了时程序自动换一种。"));
   }
   steps.push(auto
-    ? t("图像翻译的页：每页转成图片发送给图像模型；开启「逐页审核」时，未通过的页面附上审核意见重新生成。")
-    : t("每页转成图片发送给图像模型，生成翻译后的页面；开启「逐页审核」时，未通过的页面附上审核意见重新生成。"));
+    ? t("图像翻译的页：每页转成图片发送给图像模型；审核档位为「标准」或「严格」时，未通过的页面附上审核意见重新生成。")
+    : t("每页转成图片发送给图像模型，生成翻译后的页面；审核档位为「标准」或「严格」时，未通过的页面附上审核意见重新生成。"));
   steps.push(t("单页生成失败或审核未通过时，最多按「单页重试次数」重新生成。"));
   if (auto) {
     steps.push(t("段落重排的页：由段落重排组件按段落整理文字，发送给文本翻译模型，译文排回原 PDF；没通过逐页检查的页改为转成 Word 翻译。"));
@@ -184,7 +184,7 @@ export function pdfPromptAnatomy(input: PdfAnatomyInput): PromptAnatomy {
         { title: t("原页面图片"), state: t("每页一张"), sent: true, content: t("当前页面的图片。") },
         {
           title: t("审核意见"),
-          state: input.reviewEnabled ? t("仅在审核未通过、重新生成时发送") : t("未开启逐页审核，不发送"),
+          state: input.reviewEnabled ? t("仅在审核未通过、重新生成时发送") : t("未使用模型审核，不发送"),
           sent: input.reviewEnabled,
           content: t("审核模型指出的问题，要求只改正这些问题，其余保持不变。"),
         },
