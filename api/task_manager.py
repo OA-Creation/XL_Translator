@@ -2021,6 +2021,7 @@ class TranslationTaskManager:
             raise TaskInputError(str(exc)) from exc
         finally:
             self._settle_page_restore(task, runner, apply_patch=done is not None)
+            self._retire_terminal_task(task)
         return {"task_id": task.task_id, "state": task.state, **(done or {})}
 
     def _pump_page_rerun(

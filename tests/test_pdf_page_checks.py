@@ -8,9 +8,10 @@ from api.task_contracts import TaskConflictError, TaskInputError, TaskNotFoundEr
 from api.task_manager import TranslationTaskManager
 from core.formats.pdf import pdf_reopen
 from core.formats.pdf.pdf_models import PdfFileRecord, PdfPageRecord
-from core.formats.pdf.pdf_page_checks import can_check, page_doubts
-from core.formats.pdf.pdf_task_report import _summary_issues, record_review_reasons
+from core.formats.pdf.pdf_page_checks import can_check, page_doubts, page_version
+from core.formats.pdf.pdf_task_report import _inplace_report_lines, _summary_issues, open_record, record_review_reasons
 from core.formats.pdf.review_edit.pdf_ledger import save as save_ledger
+from core.formats.pdf.review_edit.pdf_rewrite import _apply_page_stats_to_record
 from core.internal_switches import SCAN_NUMBER_CONFIRM, env_name
 from core.task_history import TaskHistoryStore
 from tests import test_pdf_scan_numbers_redraw as redraw
@@ -105,13 +106,14 @@ def test_a_page_that_changed_or_has_no_translation_is_refused(finished):
 def test_a_redrawn_page_is_open_again_and_the_old_version_comes_back_checked(finished):
     api, task, images, _, _ = finished
     images.finish.set()
+    old = pages(api)[1]["doubts"]
     check(api, 2)
     manager = api.app.state.task_manager
     assert manager.rerun_pdf_page(TASK, relative_path=FILE, page_number=2)
     wait(task)
-    assert not pages(api)[1]["checked"]
+    assert not pages(api)[1]["checked"] and pages(api)[1]["doubts"] != old
     assert api.post(URL + "/restore-previous", json=PAGE).status_code == 200
-    assert pages(api)[1]["checked"]
+    assert pages(api)[1]["checked"] and pages(api)[1]["doubts"] == old
 
 
 def test_after_a_restart(finished):
@@ -145,9 +147,34 @@ def test_records_and_doubts_of_other_kinds_of_pages():
     kept = PdfPageRecord(2, "", status="skipped_oversize", kept_reason="没有图像模型")
     ratio = PdfPageRecord(3, "", status="emergency_normalized", emergency_ratio_normalized=True)
     assert [can_check(page) for page in (text, kept, ratio)] == [True, False, True]
-    assert [d["severity"] for page in (text, ratio) for d in page_doubts(page)] == ["error", "check"]
+    assert [d["severity"] for page in (text, ratio) for d in page_doubts(page)] == ["error", "error"]
     record = PdfFileRecord("a.pdf", "/a.pdf", "a.pdf", page_count=3, pages=[text, kept, ratio])
     before = len(record_review_reasons(record)), len(_summary_issues([record]))
     text.checked = True
     assert (len(record_review_reasons(record)), len(_summary_issues([record]))) == (before[0] - 1, before[1] - 1)
     assert text.inplace_untranslated == 1
+    assert "需复核" in "".join(_inplace_report_lines(record)) and "需复核" not in "".join(
+        _inplace_report_lines(open_record(record)))
+
+
+def test_every_reason_is_listed_before_it_can_be_cleared():
+    page = PdfPageRecord(1, "", status="emergency_normalized", emergency_ratio_normalized=True, route_note="转成 Word 失败，改用图像翻译",
+                         quality_flags=["near_blank"], quality_message="译图几乎为空白",
+                         ocr_patch_review_items=[dict(SPOT, severity="cosmetic")])
+    record = PdfFileRecord("a.pdf", "/a.pdf", "a.pdf", page_count=1, pages=[page])
+    assert [d["note"][:4] for d in page_doubts(page)] == ["数字不一", "译图几乎", "转成 W", "已自动修"]
+    assert record_review_reasons(record)
+    page.checked = True
+    assert not record_review_reasons(record) and not _summary_issues([record])
+
+
+def test_changed_text_has_to_be_looked_at_again(tmp_path):
+    single = tmp_path / "page.pdf"
+    single.write_bytes(b"one")
+    page = PdfPageRecord(1, "", status="skipped_oversize", inplace_requested=True, inplace_status="done",
+                         inplace_pdf_path=str(single), checked=True)
+    before = page_version(page)
+    single.write_bytes(b"other")
+    assert page_version(page) != before
+    _apply_page_stats_to_record(page, {"inplace_overflow": 1})
+    assert not page.checked and page.inplace_overflow == 1

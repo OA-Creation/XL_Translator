@@ -1379,6 +1379,7 @@ def _atomic_copy_if_parent_exists(src: Path, dst_text: str) -> bool:
 
 
 def _apply_page_stats_to_record(page: Any, stats: Mapping[str, Any]) -> None:
+    page.checked = False  # 「没问题」说的是改之前的那一页
     if str(stats.get("route") or "") == ROUTE_BABELDOC:
         if "babeldoc_message" in stats:
             page.babeldoc_message = str(stats["babeldoc_message"])
@@ -1550,6 +1551,7 @@ def _sync_detached_manifest(
             stats = stats_map.get(pnum)
             if stats is None:
                 continue
+            changed = bool(page_entry.pop("checked", False)) or changed
             if str(stats.get("route") or "") == ROUTE_BABELDOC:
                 if "babeldoc_message" in stats:
                     page_entry["babeldoc_message"] = stats["babeldoc_message"]

@@ -247,7 +247,7 @@ from core.formats.pdf.pdf_page_text_list import PdfPageTextListMixin
 from core.formats.pdf.pdf_scan_scene import SCENE_PAGES, PdfScanSceneMixin
 from core.network_wait import NetworkGate
 from core.formats.pdf.pdf_network_wait import PdfNetworkWaitMixin
-from core.formats.pdf.pdf_page_checks import check_entry, open_page, open_record
+from core.formats.pdf.pdf_page_checks import check_entry
 from core.formats.pdf.pdf_page_actions import (
     RETRY_STARTED,
     RETRY_WAITING,
@@ -298,6 +298,8 @@ from core.formats.pdf.pdf_task_report import (  # noqa: F401
     _file_record_to_result,
     _done_kpi,
     _summary_issues,
+    open_page,
+    open_record,
     _task_image_review,
 )
 
@@ -6182,6 +6184,7 @@ _PAGE_VERSION_FIELDS = (
     "candidate_artifacts",
     "final_candidate_attempt",
     "page_text_pairs",
+    "ocr_patch_review_items",
     "checked",
 )
 
