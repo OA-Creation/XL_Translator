@@ -69,8 +69,8 @@ import { createTaskFeedbackButton } from "../task-feedback";
 import { normalizeUserPath, showPathWithMiddleEllipsis } from "../path-input";
 import { dispatchPaths, ownerSurfaceOf } from "../drop-dispatch";
 
+import { buildPdfRunPanel, releasePdfThumbs } from "./workspace-pdf-grid";
 import {
-  buildPdfRecoveryCard,
   buildPdfReviewCard,
   fetchPdfPagesSnapshot,
   schedulePdfSnapshotRefresh,
@@ -1193,6 +1193,7 @@ export function unmountWorkspace(surface: Surface): void {
   // 快照——拉失败时那条报错 toast 会跟着用户跨页面弹，直到应用重启（高-10）。回到这一屏
   // 时 fetchPdfPagesSnapshot 看到 snapshot.rerun.active 仍会自己把计时器重新起起来。
   stopPdfRerunTicker(surface);
+  if (surface === "pdf") releasePdfThumbs();
   // 提示气泡、语言选择器浮层、「浏览」按钮的锚定菜单都挂在 document.body 上，不随 container
   // 一起被清掉。不主动关就会留下一个悬在半空的面板，而且模块级的「当前展开项」指针还指着已死的闭包。
   hideHint();
@@ -1337,7 +1338,7 @@ function stickLogToBottom(log: HTMLElement): void {
 /** 整页重建前记下各滚动区的位置，重建后放回去。
  *
  *  每来一个任务事件页面都会整体重画一次；没有这一步，用户往下翻到第 30 页的逐页表、
- *  页恢复列表、右栏设置，下一个事件一到就被弹回顶部。要保位置的滚动区在创建时打上
+ *  页码格子、右栏设置，下一个事件一到就被弹回顶部。要保位置的滚动区在创建时打上
  *  `data-keep-scroll="<名字>"`，名字在页面内唯一即可。日志区另有「贴底跟随」的规则，
  *  由 captureLogScroll / restoreLogScroll 单独处理。 */
 function captureKeptScrolls(container: HTMLElement): Map<string, number> {
@@ -1604,15 +1605,10 @@ function buildColLeft(surface: Surface, st: SurfaceState, active: boolean): HTML
       const recoveryCard = buildWordRecoveryCard(local);
       if (recoveryCard) cards.push(recoveryCard);
     }
-    let sharesHeight = false;
-    if (surface === "pdf") {
-      const recoveryCard = buildPdfRecoveryCard(surface, local);
-      if (recoveryCard) cards.push(recoveryCard);
-      const reviewCard = buildPdfReviewCard(surface, local);
-      if (reviewCard) cards.push(reviewCard);
-      sharesHeight = Boolean(reviewCard);
-    }
-    col.append(buildRunBox(surface, st, local, sharesHeight), ...cards);
+    // PDF 有逐页结果后，进度压成一条，日志收进逐页面板的标签里。
+    const pagePanel = surface === "pdf" ? buildPdfRunPanel(surface, local, () => buildLogBody(local)) : null;
+    if (pagePanel) cards.push(pagePanel);
+    col.append(buildRunBox(surface, st, local, Boolean(pagePanel)), ...cards);
     return col;
   }
   if (st.historyOnly) {
@@ -3153,7 +3149,7 @@ function showSkipReportModal(surface: Surface, st: SurfaceState): void {
 // 左栏 · 运行中：进度卡 / 恢复卡（聚合数据，PDF 见下方数据缺口说明）/ 日志+逐文件卡
 // ---------------------------------------------------------------------------
 
-function buildRunBox(surface: Surface, st: SurfaceState, local: LocalTask, sharesHeight: boolean): HTMLElement {
+function buildRunBox(surface: Surface, st: SurfaceState, local: LocalTask, compact: boolean): HTMLElement {
   let note: string | undefined;
   if (local.streamState === "reconnecting") {
     note = t("与后台服务的连接暂时中断，正在自动重新连接；已有进度不会丢失，也不会重复处理。");
@@ -3175,15 +3171,16 @@ function buildRunBox(surface: Surface, st: SurfaceState, local: LocalTask, share
           : t("已等待 {0} 秒：此批内容已发送至模型，正在等待返回译文，程序仍在正常运行。", silence);
     }
   }
-  const log = createFold({
+  const log = compact ? undefined : createFold({
     title: t("运行日志"),
     meta: t("实时"),
-    content: buildLogBody(local, sharesHeight),
+    content: buildLogBody(local),
     open: st.logOpen,
     onToggle: (open) => { st.logOpen = open; },
   });
-  log.root.classList.add("log-fold");
+  log?.root.classList.add("log-fold");
   return createTaskRunBox({
+    compact,
     steps: pipelineSteps(surface, local),
     stage: local.stageName,
     phase: redactedText(local.phaseName, ""),
@@ -3191,7 +3188,7 @@ function buildRunBox(surface: Surface, st: SurfaceState, local: LocalTask, share
     state: local.task.state,
     monitor: buildMonChips(surface, local),
     note,
-    footer: log.root,
+    footer: log?.root,
   });
 }
 
@@ -3389,10 +3386,9 @@ const LOG_VIEW_LIMIT = 200;
 /** 日志行号发号器（模块级、跨 surface 共用，只要不重号就够用）。 */
 let nextLogSeq = 1;
 
-/** 运行日志折叠块里的内容：日志行 + 每个文件一行状态。`sharesHeight`：同一栏里还有逐页
- *  审核表（PDF 运行中），日志区压矮一些，把高度让给逐页表。 */
-function buildLogBody(local: LocalTask, sharesHeight = false): HTMLElement {
-  const body = el("div", sharesHeight ? "log-body shares" : "log-body");
+/** 运行日志的内容：日志行 + 每个文件一行状态。放在折叠块里，或 PDF 逐页面板的标签里。 */
+function buildLogBody(local: LocalTask): HTMLElement {
+  const body = el("div", "log-body");
   body.append(createTaskLogLines({
     entries: local.logs.map((entry) => ({ seq: entry.seq, time: entry.time, message: entry.message, level: entry.level })),
     limit: LOG_VIEW_LIMIT,

@@ -218,6 +218,8 @@ const documentStub = {
   activeElement: null,
 };
 globalThis.document = documentStub;
+// morph.ts 加载时就取走 EventTarget 的原版 addEventListener，绑「能沿用的点击」也走它。
+globalThis.EventTarget = globalThis.Element = FakeNode;
 globalThis.window = globalThis;
 window.addEventListener = noop;
 window.removeEventListener = noop;
@@ -507,24 +509,22 @@ async function running_page_retry_is_sent_once() {
   await sleep(0);
   assert.equal(posts.length, 1, "确认前不发请求");
 
-  // 逐页审核表走同一套规则：没跑完的页不能点，已经排队的只能取消，不说「继续翻译后执行」。
-  const { buildPdfReviewCard } = await import(pathToFileURL(resolvePath(UI, "views/workspace-pdf-pages.ts")).href);
-  const { stateOf } = await import(pathToFileURL(resolvePath(UI, "views/workspace.ts")).href);
-  const table = (...pages) => {
-    stateOf("pdf").task = {
+  // 逐页面板走同一套规则：没跑完的页没有按钮，已经排队的只能取消，不说「继续翻译后执行」。
+  const { buildPdfRunPanel } = await import(pathToFileURL(resolvePath(UI, "views/workspace-pdf-grid.ts")).href);
+  const panel = (...pages) => {
+    const local = {
       task: { task_id: "retry", surface: "pdf", state: "running", terminal: false },
-      logs: [], stageNames: new Map(), fileProgress: new Map(),
       pdfPagesSnapshot: { ...snapshot, review_enabled: true, rerun: { active: false }, files: [{ ...file, page_count: pages.length, pages }] },
     };
-    return textOf(buildPdfReviewCard("pdf", stateOf("pdf").task));
+    return textOf(buildPdfRunPanel("pdf", local, () => new FakeNode("div")));
   };
-  const queuedText = table(page(1, { ...failed, pending_action: "regenerate" }));
+  const queuedText = panel(page(1, { ...failed, pending_action: "regenerate" }));
   assert.ok(queuedText.includes("取消重试") && queuedText.includes("已排队"));
-  const skipText = table(page(1, { ...failed, pending_action: "skip" }));
+  const skipText = panel(page(1, { ...failed, pending_action: "skip" }));
   assert.ok(skipText.includes("取消跳过") && skipText.includes("第 1 页将跳过。") && !skipText.includes("继续翻译后执行"));
   const items = (value) => pageActionItems("retry", snapshot, file, value);
   assert.deepEqual(items(page(1, { status: "rendered" })), []);
-  assert.ok(table(page(1, { status: "rendered" })).includes("重新生成"), "按钮还在，只是按不动");
+  assert.ok(!panel(page(1, { status: "rendered" })).includes("重新生成"));
 }
 
 // ---------------------------------------------------------------------------
@@ -1556,7 +1556,153 @@ async function review_typed_text_is_never_dropped() {
   assert.deepEqual([...store.keys()], ["theme"], "清空数据只删草稿");
 }
 
+// ---------------------------------------------------------------------------
+// 场景：PDF 任务进行中的页码格子——要处理的页排最前、所有页都在、自动换页只发生一次
+// ---------------------------------------------------------------------------
+async function pdf_page_grid_puts_problem_pages_first() {
+  globalThis.fetch = async () => okResponse({});
+  const { buildPdfRunPanel } = await import(pathToFileURL(resolvePath(UI, "views/workspace-pdf-grid.ts")).href);
+  const page = (number, extra = {}) => ({
+    page_number: number, status: "success", review_status: "passed", attempts: 1, placeholder: false, error: "",
+    review_summary: "", pending_action: "", user_skipped: false, skipped_oversize: false, quality_flagged: false, ...extra,
+  });
+  const pages = [1, 2, 3, 4, 5, 6].map((number) => page(number));
+  const local = {
+    task: { task_id: "grid-1", surface: "pdf", state: "running", terminal: false },
+    pdfPagesSnapshot: {
+      task_id: "grid-1", state: "running", terminal: false, actionable: true, review_enabled: true, rerun_actionable: false,
+      rerun: { active: false, relative_path: "", page_number: 0, error: "" },
+      files: [{ relative_path: "a.pdf", name: "a.pdf", page_count: 6, status: "running", error: "", pages }],
+    },
+  };
+  let card;
+  const draw = () => (card = buildPdfRunPanel("pdf", local, () => new FakeNode("div")));
+  const cells = () => buttonsIn(card).filter((node) => node.className.startsWith("pdf-cell"));
+  const order = () => cells().map((node) => Number(textOf(node)));
+  const selected = () => cells().filter((node) => node.getAttribute("aria-pressed") === "true").map((node) => Number(textOf(node)));
+  const kind = (number) => cells().find((node) => Number(textOf(node)) === number).className.split(" ")[1];
+  const press = (label) => {
+    buttonsIn(card).find((node) => textOf(node) === label).click();
+    draw();
+  };
+
+  const files = local.pdfPagesSnapshot.files;
+  local.pdfPagesSnapshot.files = [];
+  assert.equal(draw(), null, "一页都没有时不画面板");
+  local.pdfPagesSnapshot.files = files;
+
+  draw();
+  assert.deepEqual([order(), selected()], [[1, 2, 3, 4, 5, 6], [1]]);
+  pages[2] = page(3, { status: "failed" });
+  pages[4] = page(5, { status: "failed" });
+  draw();
+  assert.deepEqual([order(), selected()], [[3, 5, 1, 2, 4, 6], [3]], "第一处问题一出现就先显示它，其余页都还在");
+
+  // 第 3 页排上重试：还停在这一页，「下一页」去下一处问题。
+  pages[2] = page(3, { status: "failed", pending_action: "regenerate" });
+  draw();
+  assert.deepEqual([order(), selected(), kind(3)], [[5, 3, 1, 2, 4, 6], [3], "queued"]);
+  press("下一页");
+  assert.deepEqual(selected(), [5]);
+
+  // 正在重试时后端的 status 可能是 pending，也可能还是 failed：都不算「要处理」。
+  for (const status of ["pending", "rendered", "failed"]) {
+    pages[2] = page(3, { status, retry_active: true });
+    draw();
+    assert.deepEqual([order()[0], order()[1], kind(3)], [5, 3, "run"]);
+  }
+
+  // 记下的那一处先自己好了，就去再后面一处，不跳过。
+  pages[2] = page(3, { status: "failed" });
+  pages[5] = page(6, { status: "failed" });
+  cells().find((node) => textOf(node) === "3").click();
+  draw();
+  pages[2] = page(3, { status: "failed", pending_action: "regenerate" });
+  pages[4] = page(5);
+  draw();
+  press("下一页");
+  assert.deepEqual(selected(), [6]);
+
+  // 走进其余的页以后按顺序往下翻，不再跳回问题页。
+  pages[2] = page(3);
+  draw();
+  for (const number of [1, 2, 3, 4, 5]) {
+    press("下一页");
+    assert.deepEqual(selected(), [number]);
+  }
+  pages[2] = page(3, { retry_active: true });
+  pages[4] = page(5, { status: "failed" });
+  pages[5] = page(6);
+  draw();
+
+  // 用户自己点过的页，后来再出问题也不跳走；换任务从头来。
+  cells().find((node) => textOf(node) === "6").click();
+  pages[0] = page(1, { status: "failed" });
+  draw();
+  assert.deepEqual([order(), selected()], [[1, 5, 3, 2, 4, 6], [6]]);
+  local.task.task_id = "grid-2";
+  draw();
+  assert.deepEqual(selected(), [1]);
+}
+
+/** 页图：重画后要换成新的（次数、状态可能一模一样）；取图失败要说出来，过一会儿再取。 */
+async function pdf_page_grid_refreshes_page_images() {
+  let fetched = 0;
+  let offline = false;
+  globalThis.fetch = async (url) => {
+    if (!String(url).includes("pdf-pages/image")) return okResponse({});
+    if (offline) throw new TypeError("network down");
+    fetched += 1;
+    return new Response(new Blob([`image ${fetched}`]), { status: 200 });
+  };
+  const { buildPdfRunPanel } = await import(pathToFileURL(resolvePath(UI, "views/workspace-pdf-grid.ts")).href);
+  const page = (extra = {}) => ({
+    page_number: 1, status: "success", review_status: "passed", attempts: 1, placeholder: false, error: "",
+    review_summary: "", pending_action: "", has_source_image: false, has_translated_image: true, ...extra,
+  });
+  const file = { relative_path: "a.pdf", name: "a.pdf", page_count: 1, status: "running", error: "", pages: [page()] };
+  const local = {
+    task: { task_id: "grid-images", surface: "pdf", state: "running", terminal: false },
+    pdfPagesSnapshot: { task_id: "grid-images", state: "running", terminal: false, actionable: true, review_enabled: true, files: [file] },
+  };
+  const images = (node) => [...(node.tagName === "IMG" ? [node.src] : []), ...(node.children ?? []).flatMap(images)];
+  let card;
+  const draw = async (extra) => {
+    if (extra) file.pages = [page(extra)];
+    buildPdfRunPanel("pdf", local, () => new FakeNode("div"));
+    await sleep(20);
+    card = buildPdfRunPanel("pdf", local, () => new FakeNode("div"));
+    return images(card)[0];
+  };
+  const realNow = Date.now;
+
+  const first = await draw();
+  assert.ok(first);
+  assert.equal(await draw(), first, "没变就沿用同一张");
+  assert.equal(fetched, 1);
+
+  assert.equal(await draw({ retry_active: true }), undefined, "正在重画时不再显示旧译文");
+  const second = await draw({});
+  assert.ok(second && second !== first);
+  assert.equal(await draw({ has_translated_image: false, status: "pending" }), undefined);
+  const third = await draw({});
+  assert.ok(third && third !== second);
+
+  offline = true;
+  assert.equal(await draw({ attempts: 2 }), undefined, "新的一版没取到，不能拿旧图顶替");
+  offline = false;
+  assert.equal(await draw(), undefined, "刚失败，不能每次重画都去取");
+  try {
+    Date.now = () => realNow() + 60_000;
+    assert.ok(await draw(), "过一会儿自己重取");
+  } finally {
+    Date.now = realNow;
+  }
+}
+
 const SCENARIOS = {
+  pdf_page_grid_refreshes_page_images,
+  pdf_page_grid_puts_problem_pages_first,
   review_typed_text_is_never_dropped,
   review_fine_button_saves_typed_text,
   review_buttons_come_back_after_a_failed_summary,

@@ -1,0 +1,129 @@
+/* PDF 任务进行中的逐页面板（workspace-pdf-grid.ts）：页码格子 + 当前页。 */
+.ws-main > .pdf-run {
+  flex: 1 1 0;
+  min-height: 380px;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.pdf-run-tabs {
+  flex: none;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--line);
+}
+/* 两格都按较长的那个标签等宽，滑块（宽度按格数平分）才对得上。 */
+.pdf-run-tabs .seg { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; width: max-content; }
+.pdf-run-tabs .seg button { padding: 4px 16px; white-space: nowrap; }
+.pdf-run > .log-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 12px 14px;
+}
+.pdf-run > .log-body .log { flex: 1; max-height: none; }
+.pdf-run > .log-body .log-files { flex: none; }
+.pdf-run-dead {
+  flex: none;
+  margin: 0;
+  padding: 8px 16px;
+  font-size: 12.5px;
+  color: var(--danger);
+  overflow-wrap: anywhere;
+}
+/* 几百页时格子自己滚，不把下面的当前页挤没。 */
+.pdf-map {
+  flex: 0 1 auto;
+  min-height: 84px;
+  max-height: 45%;
+  overflow-y: auto;
+  padding: 10px 16px 12px;
+  border-bottom: 1px solid var(--line);
+}
+.pdf-map-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 14px;
+  margin: 8px 0 6px;
+  font-size: 12px;
+  color: var(--ink-2);
+}
+.pdf-map-head:first-child { margin-top: 0; }
+.pdf-map-head b { font-weight: var(--fw-600); }
+.pdf-map-legend { display: inline-flex; flex-wrap: wrap; gap: 4px 12px; font-size: 11.5px; color: var(--ink-3); }
+.pdf-map-legend span { display: inline-flex; align-items: center; gap: 5px; }
+.pdf-map-legend i { width: 10px; height: 10px; border-radius: 3px; }
+.pdf-map-cells { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.pdf-map-file { max-width: 180px; font-size: 11.5px; color: var(--ink-2); margin: 0 4px; }
+.pdf-cell {
+  min-width: calc(11px + var(--digits, 2) * 7px);
+  height: 22px;
+  padding: 0 4px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  font: inherit;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+.pdf-cell:hover { border-color: var(--line-3); }
+.pdf-cell[aria-pressed="true"] { outline: 2px solid var(--accent); outline-offset: 1px; }
+.pdf-cell.dgr { background: var(--danger-t); color: var(--danger); border-color: var(--danger-l); font-weight: var(--fw-650); }
+.pdf-cell.warn { background: var(--warn-t); color: var(--warn); border-color: var(--warn-l); font-weight: var(--fw-650); }
+.pdf-cell.queued { background: var(--surface); color: var(--tint-ink); border: 1px dashed var(--accent); }
+.pdf-cell.run, .pdf-map-legend .run { background: var(--tint); color: var(--tint-ink); }
+.pdf-cell.ok, .pdf-map-legend .ok { background: var(--ok-t); color: var(--ok); }
+.pdf-cell.mute { background: var(--surface); color: var(--ink-3); border-color: var(--line-2); }
+.pdf-cell.idle, .pdf-map-legend .idle { background: var(--surface-3); color: var(--ink-3); }
+
+.pdf-now {
+  flex: 1 1 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 16px;
+}
+.pdf-now-head, .pdf-now-foot { flex: none; display: flex; align-items: center; gap: 8px; }
+.pdf-now-head b { font-size: 15px; font-weight: var(--fw-650); white-space: nowrap; }
+.pdf-now-where, .pdf-now-note { flex: 1; min-width: 0; font-size: 12px; color: var(--ink-3); }
+.pdf-now-why {
+  flex: 0 1 auto;
+  min-height: 22px;
+  max-height: 110px;
+  overflow-y: auto;
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.pdf-now-pair { flex: 1 1 0; min-height: 0; display: flex; gap: 12px; }
+.pdf-thumb { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 5px; font-size: 12px; color: var(--ink-3); }
+.pdf-thumb-frame {
+  flex: 1;
+  min-height: 0;
+  padding: 6px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  background: var(--ground-2);
+  color: var(--ink-3);
+  font: inherit;
+  cursor: zoom-in;
+}
+.pdf-thumb-frame:hover { border-color: var(--line-3); }
+.pdf-thumb-frame img { display: block; width: 100%; height: 100%; min-height: 0; object-fit: contain; }
+/* 窗口矮时两张页图只剩一条缝，收起来，用「查看对比」看大图。 */
+@media (max-height: 819px) {
+  .pdf-now-pair { visibility: hidden; }
+  .pdf-map { max-height: 60%; }
+}
+
+/* 有逐页面板时进度区压成一条：标题、计数、百分比在一行。 */
+.runbox.compact { padding: 12px 16px 14px; }
+.runbox.compact .prog { align-items: center; flex-wrap: wrap; }
+.runbox.compact .prog .pct { font-size: 18px; }
+.runbox.compact .mon { margin: 0; }

@@ -8,7 +8,7 @@ const src = readFileSync(new URL("../src/views/workspace-pdf-pages.ts", import.m
 const body = src.slice(src.indexOf("function hasVisibleKeyInfoReview"), src.indexOf("function buildReviewRow"));
 const { reviewResultChip, pageNote } = Function(
   "createChip", "inplacePending", "t", "tx",
-  stripTypeScriptTypes(body) + "\nreturn {reviewResultChip, pageNote}"
+  stripTypeScriptTypes(body).replace(/^export /gm, "") + "\nreturn {reviewResultChip, pageNote}"
 )(x => x, p => p.inplace_requested && !p.inplace_status,
   (text, ...args) => text.replace(/\{(\d+)\}/g, (_, i) => args[i]), x => x);
 
