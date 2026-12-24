@@ -1766,5 +1766,13 @@
   "任务运行期间，除「设置」外，其他各项都不能清理，也不能完整重置。请待任务结束后操作。": {
     "en": "While a task is running, only “Settings” can be cleared, and a full reset is not possible. Wait until the task finishes.",
     "fr": "Pendant l'exécution d'une tâche, seuls les « Paramètres » peuvent être effacés, et la réinitialisation complète est impossible. Attendez la fin de la tâche."
+  },
+  "清理中…": {
+    "en": "Clearing…",
+    "fr": "Effacement…"
+  },
+  "连同复核数据，最多再删 {0}": {
+    "en": "with review data, up to {0} more",
+    "fr": "avec les données de révision, jusqu'à {0} de plus"
   }
 }

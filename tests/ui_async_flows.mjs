@@ -1860,7 +1860,7 @@ async function cleanup_ticks_clear_only_what_was_confirmed() {
     app_data_dir: "/tmp/demo", activity_guarded_categories: guarded,
     categories: [
       { id: "task_history", size_bytes: 2048 }, { id: "review_data", size_bytes: 4096, count: 2, kept_versions: 1 },
-      { id: "logs", size_bytes: 1024 }, { id: "diagnostics", size_bytes: 999999, count: 6 },
+      { id: "logs", size_bytes: 1024 }, { id: "diagnostics", size_bytes: 3072, count: 6 },
       { id: "tm", size_bytes: 61440, entry_count: 12 }, { id: "settings", size_bytes: 100 }, { id: "keys", key_count: 1 },
     ],
   };
@@ -1879,7 +1879,7 @@ async function cleanup_ticks_clear_only_what_was_confirmed() {
       return okResponse({ kept_versions: body.category === "review_data" ? 1 : undefined });
     }
     if (path === "/api/maintenance/overview") return okResponse(structuredClone(overview));
-    if (path === "/api/diagnostics") return okResponse({ records: [], overview: { count: 2, total_size_bytes: 3072 } });
+    if (path === "/api/diagnostics") return okResponse({ records: [], overview: { count: 0, total_size_bytes: 0 } });
     if (path === "/api/tasks") return okResponse({ active });
     if (path === "/api/tm/language-pairs") return okResponse({ source_options: [], target_options: [], recent: ["zh-fr"] });
     return okResponse({});
@@ -1907,7 +1907,7 @@ async function cleanup_ticks_clear_only_what_was_confirmed() {
   const words = textOf(modal);
   assert.match(words, /清理这 4 项/);
   assert.match(words, /没写回的修改会丢/);
-  assert.match(words, /2 条记录/, "诊断按真会删的记录数，不按文件夹里的文件数");
+  assert.match(words, /诊断记录3\.0 KiB/, "读不出来的旧记录也会删，按整个记录文件夹的大小");
   assert.match(words, /记忆库12 条/);
   assert.doesNotMatch(words, /API 密钥|任务记录/, "没勾的不出现");
   assert.equal(cleared.length, 0, "确认之前什么都不删");
@@ -1918,6 +1918,8 @@ async function cleanup_ticks_clear_only_what_was_confirmed() {
   confirm.click();
   await settle();
   assert.equal(cleared.length, 1, "连点两下只跑一遍");
+  assert.equal(named(host, "清理中…").disabled, true, "清的途中不能再点");
+  assert.ok(Object.values(boxes()).every((box) => box.disabled));
   release();
   await settle();
   assert.deepEqual(cleared.map((body) => body.category), ["review_data", "tm", "diagnostics", "logs"]);
@@ -1934,11 +1936,17 @@ async function cleanup_ticks_clear_only_what_was_confirmed() {
   tick("记忆库");
   await press(named(host, "清理所选"));
   modal = modals().at(-1);
-  findAll(modal, (node) => node.className === "dropdown-value")[0].dispatchEvent({ type: "focus" });
-  findAll(document.body, (node) => node.className === "menu-item" && textOf(node) === "zh → fr").at(-1).click();
+  findAll(modal, (node) => node.type === "radio")[1].dispatchEvent({ type: "change" });
   await press(named(modal, "清理"));
   assert.deepEqual(cleared.splice(4), [{ category: "tm", confirmation: true, lang_pair: "zh-fr" }]);
   assert.match(toasts().at(-1), /已清理：记忆库（zh → fr）。/);
+
+  // 任务记录会带走复核数据，大小也要写上；复核数据自己勾了就不写两遍。
+  tick("任务记录");
+  await press(named(host, "清理所选"));
+  assert.match(textOf(modals().at(-1)), /任务记录2\.0 KiB · 连同复核数据，最多再删 4\.0 KiB/);
+  await press(named(modals().at(-1), "取消"));
+  assert.equal(cleared.length, 4, "取消就什么都不删");
 
   // 换到别的子页再回来：又是默认的三项。
   tick("API 密钥");

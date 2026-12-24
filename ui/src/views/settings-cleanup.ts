@@ -3,13 +3,12 @@
 // 每一项仍各发一次 POST /api/maintenance/clear：后端对每一项各自检查有没有任务在跑，
 // 其中一项没清成，别的照清，最后逐项说明清了哪些、没清哪些。
 
-import { createBusyButton, createSelectField, openModal, type ModalHandle, showToast } from "../components";
+import { createBusyButton, openModal, type ModalHandle, showToast } from "../components";
 import { fmtNum, t } from "../i18n";
 import { forgetReviewDrafts } from "../review-edit/drafts";
 import {
   activeTaskCount,
   client,
-  diagnosticsOverview,
   errorMessage,
   formatBytes,
   type JsonObject,
@@ -57,8 +56,9 @@ function cleanupLabel(id: CleanupId): string {
   }
 }
 
-/** 有任务在跑时不能清的那几项。 */
+/** 正在清，或有任务在跑时不能清的那几项。 */
 function blockedNow(id: CleanupId): boolean {
+  if (running) return true;
   const guarded = maintenanceOverview?.activity_guarded_categories;
   return activeTaskCount > 0 && Array.isArray(guarded) && guarded.includes(id);
 }
@@ -76,7 +76,7 @@ export interface CleanupHost {
 
 export function cleanupRows(host: CleanupHost): HTMLElement[] {
   const button = createBusyButton({
-    label: t("清理所选"), busyLabel: t("读取中…"), busyKey: "cleanup:prepare", size: "mini", variant: "danger",
+    label: running ? t("清理中…") : t("清理所选"), busyLabel: t("读取中…"), busyKey: "cleanup:prepare", size: "mini", variant: "danger",
     disabled: !selectedNow().length,
     onClick: () => prepare(host),
   });
@@ -125,19 +125,20 @@ async function prepare(host: CleanupHost): Promise<void> {
   if (wanted.length) confirmCleanup(host, wanted);
 }
 
-function amountText(id: CleanupId): string {
+function amountText(id: CleanupId, ids: CleanupId[]): string {
   const info = record(maintenanceCategory(id));
   const size = formatBytes(info.size_bytes);
   switch (id) {
     case "review_data": return [size, t("{0} 个任务", num(info.count, 0))].join(" · ");
-    case "diagnostics": {
-      const overview = record(diagnosticsOverview);
-      return [formatBytes(overview.total_size_bytes), t("{0} 条记录", num(overview.count, 0))].join(" · ");
-    }
     // 清空记忆库删的是词条，文件本身还在；数不出条数（文件打不开）时才显示文件大小。
     case "tm": return num(info.entry_count, 0) > 0 ? t("{0} 条", fmtNum(num(info.entry_count, 0))) : size;
     case "keys": return t("{0} 项", num(info.key_count, 0) + num(info.subscription_auth_count, 0));
     case "settings": return "";
+    // 清任务记录会连同这些任务的复核数据一起删；复核数据自己也勾了就不重复算。
+    case "task_history": {
+      const review = num(maintenanceCategory("review_data")?.size_bytes, 0);
+      return review && !ids.includes("review_data") ? [size, t("连同复核数据，最多再删 {0}", formatBytes(review))].join(" · ") : size;
+    }
     default: return size;
   }
 }
@@ -169,22 +170,34 @@ function confirmCleanup(host: CleanupHost, ids: CleanupId[]): void {
     const name = document.createElement("b");
     name.textContent = cleanupLabel(id);
     const amount = document.createElement("span");
-    amount.textContent = amountText(id);
+    amount.textContent = amountText(id, ids);
     head.append(name, amount);
     const effect = document.createElement("small");
     effect.textContent = effectText(id);
     row.append(head, effect);
     const pairs = id === "tm" ? tmPairCatalog?.recent ?? [] : [];
     if (pairs.length) {
-      row.append(createSelectField({
-        label: t("清空范围"),
-        options: [{ value: "", label: t("全部语言对") }, ...pairs.map((pair) => ({ value: pair, label: tmPairLabel(pair) }))],
-        value: "",
-        onChange: (value) => {
+      // 单选而不用下拉框：下拉框里打了字没选定就点「清理」，会退回「全部语言对」。
+      const scope = document.createElement("div");
+      scope.className = "radio-row clean-scope";
+      scope.setAttribute("role", "radiogroup");
+      scope.setAttribute("aria-label", t("清空范围"));
+      for (const value of ["", ...pairs]) {
+        const option = document.createElement("label");
+        const radio = document.createElement("input");
+        radio.type = "radio";
+        radio.name = "clean-scope";
+        radio.checked = !value;
+        radio.addEventListener("change", () => {
           langPair = value;
-          amount.textContent = value ? tmPairLabel(value) : amountText("tm"); // 单个语言对有几条，后端没有给
-        },
-      }).root);
+          amount.textContent = value ? tmPairLabel(value) : amountText("tm", ids); // 单个语言对有几条，后端没有给
+        });
+        const name = document.createElement("span");
+        name.textContent = value ? tmPairLabel(value) : t("全部语言对");
+        option.append(radio, name);
+        scope.append(option);
+      }
+      row.append(scope);
     }
     list.append(row);
   }
@@ -198,25 +211,30 @@ function confirmCleanup(host: CleanupHost, ids: CleanupId[]): void {
       { label: t("取消") },
       {
         label: t("清理"), variant: "danger-solid", keepOpen: true,
-        onClick: async () => {
+        onClick: () => {
           if (running) return;
           running = true;
-          try {
-            const outcome = await runCleanup(ids, langPair);
-            handle.close();
-            report(outcome, langPair);
-            await reRenderAfter(async () => {
-              if (outcome.done.includes("settings")) await refreshSettings();
-              await Promise.all([refreshMaintenance(), refreshActiveTaskCount()]);
-            });
-            host.refreshHealth();
-          } finally {
-            running = false;
-          }
+          // 开始清就关掉确认框：留着的话，中途点「取消」看着像停了，其实还在往下清。
+          handle.close();
+          void clean(host, ids, langPair);
         },
       },
     ],
   });
+}
+
+async function clean(host: CleanupHost, ids: CleanupId[], langPair: string): Promise<void> {
+  try {
+    await reRenderAfter(async () => undefined); // 按钮换成「清理中…」，勾选先锁住
+    report(await runCleanup(ids, langPair), langPair);
+  } finally {
+    running = false;
+    await reRenderAfter(async () => {
+      if (ids.includes("settings")) await refreshSettings();
+      await Promise.all([refreshMaintenance(), refreshActiveTaskCount()]);
+    }, { rerenderOnError: true });
+    host.refreshHealth();
+  }
 }
 
 interface CleanupOutcome {

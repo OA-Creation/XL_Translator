@@ -287,7 +287,7 @@
 .clean-list li > div:first-child { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; }
 .clean-list b { font-weight: var(--fw-600); color: var(--ink); }
 .clean-list small { display: block; font-size: 12px; line-height: 1.5; color: var(--ink-3); }
-.clean-list .field { margin-top: 6px; }
+.clean-scope { flex-wrap: wrap; margin-top: 6px; }
 
 .set-body .seg.seg-narrow { max-width: 360px; }
 .set-body .seg.seg-motion { width: 180px; }

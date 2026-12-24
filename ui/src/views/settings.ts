@@ -543,7 +543,7 @@ let unsubscribeUpdates: (() => void) | null = null;
 
 export let maintenanceOverview: JsonObject | null = null;
 let diagnostics: JsonObject[] = [];
-export let diagnosticsOverview: JsonObject | null = null;
+let diagnosticsOverview: JsonObject | null = null;
 let maintenanceLoaded = false;
 export let activeTaskCount = 0;
 let activeTaskCountLoaded = false;
