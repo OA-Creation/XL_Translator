@@ -281,6 +281,19 @@ def stop_app() -> None:
         report["forced_close"] = True
 
 
+def diagnose(out: Path) -> None:
+    print("processes:\n" + shell("Get-CimInstance Win32_Process | Where-Object { $_.Name -match 'Translator|translator|msedgewebview2|setup' } | ForEach-Object { $_.Name + ' ' + $_.CommandLine }")[:6000])
+    print("webview2:", shell("(Get-ItemProperty 'HKLM:\\SOFTWARE\\WOW6432Node\\Microsoft\\EdgeUpdate\\Clients\\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}').pv"))
+    print("ports:", shell(f"Get-NetTCPConnection -LocalPort {CDP} -ErrorAction SilentlyContinue | Out-String"))
+    try:
+        print("targets:", direct(f"http://127.0.0.1:{CDP}/json").read().decode()[:1500])
+    except OSError as error:
+        print("targets:", error)
+    shell("Add-Type -AssemblyName System.Windows.Forms,System.Drawing; $b=[System.Windows.Forms.Screen]::PrimaryScreen.Bounds; "
+          "$i=New-Object System.Drawing.Bitmap $b.Width,$b.Height; [System.Drawing.Graphics]::FromImage($i).CopyFromScreen($b.Location,[System.Drawing.Point]::Empty,$b.Size); "
+          f"$i.Save('{out / 'desktop.png'}')")
+
+
 def read_log(path: Path) -> list[dict]:
     return [json.loads(line) for line in path.read_text("utf-8").splitlines()] if path.exists() else []
 
@@ -345,6 +358,10 @@ def main() -> int:
     }
     for name, value in app_env.items():  # the installer reopens the app through the desktop shell, which reads these
         shell(f"[Environment]::SetEnvironmentVariable('{name}', '{value}', 'User')")
+    arguments = app_env["WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS"]
+    for hive in ("HKLM", "HKCU"):  # an elevated app ignores the environment variable, not the machine policy
+        subprocess.run(["reg", "add", rf"{hive}\\Software\\Policies\\Microsoft\\Edge\\WebView2\\AdditionalBrowserArguments",
+                        "/v", "Translator.exe", "/t", "REG_SZ", "/d", arguments, "/f"], capture_output=True)
     os.environ["SSL_CERT_FILE"] = str(bundle)
 
     old_url = f"https://github.com/{REPO}/releases/download/v{args.version}/Translator_Windows_x64_{args.version}_Setup.exe"
@@ -361,7 +378,11 @@ def main() -> int:
 
     def start() -> App:
         subprocess.Popen([str(EXE)], env={**os.environ, **app_env}, cwd=str(INSTALL_DIR))
-        return App()
+        try:
+            return App(75)
+        except TimeoutError:
+            diagnose(out)
+            raise
 
     app = start()
     step("old version starts", True, app.api("GET", "/api/updates/state"))
