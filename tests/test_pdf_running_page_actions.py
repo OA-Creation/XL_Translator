@@ -11,6 +11,7 @@ from unittest.mock import patch
 
 import pytest
 
+from core.api_scheduler import WeightedApiScheduler
 from core.formats.pdf.pdf_image_translation import (
     PDF_PAGE_IMAGE_STASH_PREFIX,
     ImageModelUnavailableError,
@@ -51,14 +52,17 @@ class _GatedClient:
 
 
 @contextmanager
-def _running(tmp_path: Path, client: _GatedClient, pages: int, runner_type=PdfImageTranslationRunner, ahead: int = 0):
+def _running(tmp_path: Path, client: _GatedClient, pages: int, runner_type=PdfImageTranslationRunner, ahead: int = 0,
+             workers: int = 1, places: int = 1, first: PdfFileItem | None = None):
     (tmp_path / "source.pdf").write_bytes(b"%PDF-1.4\n")
     settings = _page_review_settings(tmp_path)
     settings.pdf.page_retry_attempts = 0
-    settings.pdf.page_generation_concurrency = 1
+    settings.pdf.page_generation_concurrency = workers
     runner = runner_type(
-        [PdfFileItem(path=tmp_path / "source.pdf", name="source", size_kb=1.0, page_count=pages)],
+        ([first] if first else [])
+        + [PdfFileItem(path=tmp_path / "source.pdf", name="source", size_kb=1.0, page_count=pages)],
         settings, source_root=tmp_path, image_client=client, task_logger_enabled=False,
+        **({"api_scheduler": WeightedApiScheduler(places)} if workers > places else {}),
     )
     with patch.dict(sys.modules, {"pypdfium2": _fake_pdfium_module_by_page_count({"source.pdf": pages})}), \
             patch("core.model_roles.get_key", return_value="secret"), \
@@ -305,3 +309,35 @@ def test_with_pages_rendered_ahead_a_waiting_retry_can_still_be_cancelled(tmp_pa
         runner.request_page_regenerate(**KEY, page_number=1)
         _finish(client, thread)
         assert client.pages == [1, 2, 3, 4, 1, 5, 6]
+
+
+def test_a_retry_waits_in_the_queue_while_the_model_admits_no_more_pages(tmp_path):
+    """Automatic concurrency: more workers than places at the model, so a free worker is not a free place."""
+    client = _GatedClient(fail={1}, gated={2, 3, 4})
+    with _running(tmp_path, client, 6, workers=3, places=1) as (runner, thread):
+        assert client.started[2].wait(5)
+        _until(lambda: runner._submitted_page_count == 4)  # one page at the model, two wait for the place
+        runner.request_page_regenerate(**KEY, page_number=1)
+        client.gates[2].set()
+        assert client.started[3].wait(5)
+        time.sleep(0.3)
+        assert runner.cancel_page_action(**KEY, page_number=1)["cancelled"] == "regenerate"
+        runner.request_page_regenerate(**KEY, page_number=1)
+        _finish(client, thread)
+        assert sorted(client.pages[:4]) == [1, 2, 3, 4] and client.pages[4] == 1
+        assert sorted(client.pages[5:]) == [5, 6]
+
+
+def test_an_image_file_that_fails_again_is_counted_once(tmp_path):
+    client = _GatedClient(fail={1, 3}, gated={2})
+    (tmp_path / "photo.png").write_bytes(_png_bytes(1200, 1600))
+    photo = PdfFileItem(path=tmp_path / "photo.png", name="photo", size_kb=1.0, page_count=1, source_type="image")
+    with _running(tmp_path, client, 2, first=photo) as (runner, thread):
+        assert client.started[2].wait(5)
+        assert _page(runner, 1)["status"] == "failed"
+        runner.request_page_regenerate(relative_path="photo.png", page_number=1)
+        client.gates[2].set()
+        _finish(client, thread)
+        assert len(client.pages) == 4
+        assert (runner._submitted_page_count, runner._completed_page_count) == (3, 3)
+        assert _page(runner, 1)["status"] == "failed" and not _page(runner, 1)["retry_active"]

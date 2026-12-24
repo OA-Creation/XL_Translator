@@ -1946,7 +1946,7 @@ class PdfImageTranslationRunner(
         # False once the output files are being written: nothing would apply an action any more.
         self._page_actions_open = True
         # Pages taken off the queue to run again, with the old result to go back to if the
-        # task stops before a new one exists; see ``_retry_active`` and ``_settle_retries``.
+        # task stops before a new one exists; see ``_retry_answered`` and ``_restore_unanswered_retries``.
         self._requeued_pages: dict[tuple[str, int], PageBeforeRetry] = {}
         self._user_skipped_pages: set[tuple[str, int]] = set()
         # Single-page rerun of a task that already ended (see ``rerun_page``).
@@ -3666,10 +3666,10 @@ class PdfImageTranslationRunner(
                     while (
                         not self._stop_event.is_set()
                         and not self._pause_event.is_set()
-                        and len(futures) < self._page_slots(concurrency, max_pending)
+                        and len(futures) < self._page_slots(scheduler, concurrency, max_pending)
                     ):
                         # 用户点了「立即重试」的页先跑，再接着往后翻。
-                        requeued = self._next_requeued_page(prepared_files, futures.values(), concurrency)
+                        requeued = self._next_requeued_page(prepared_files, futures.values(), scheduler, concurrency)
                         if requeued is None and producer_done:
                             break
                         try:
@@ -3738,6 +3738,7 @@ class PdfImageTranslationRunner(
                                 )
                             self._record_page_submitted()
                             self._record_page_completed(page_record)
+                            self._retry_answered(prepared, page_record)
                             self._emit_file_page_progress(
                                 prepared,
                                 outstanding=self._file_outstanding_future_count(prepared, futures),
@@ -3750,6 +3751,7 @@ class PdfImageTranslationRunner(
                             self._record_page_submitted()
                             self._record_page_placeholder(page_record)
                             self._record_page_completed(page_record)
+                            self._retry_answered(prepared, page_record)
                             self._emit_file_page_progress(
                                 prepared,
                                 outstanding=self._file_outstanding_future_count(prepared, futures),
@@ -3881,6 +3883,7 @@ class PdfImageTranslationRunner(
                             self._push_translation_progress(total_pages)
                             continue
                         self._record_page_completed(page_record)
+                        self._retry_answered(prepared, page_record)
                         self._emit_file_page_progress(
                             prepared,
                             outstanding=self._file_outstanding_future_count(prepared, futures),
@@ -3912,7 +3915,7 @@ class PdfImageTranslationRunner(
                 # 会把一张连译文图都没有的页显示成「已跑完·未审核」，报告的「未开始页面」
                 # 也漏计。所以不论从哪条路离开，都在这里统一撤干净。
                 self._discard_stopped_pages(prepared_files)
-                self._settle_retries(prepared_files)
+                self._restore_unanswered_retries(prepared_files)
                 wait_notice.stop()
         return False
 
