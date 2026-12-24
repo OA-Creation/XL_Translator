@@ -2621,6 +2621,8 @@ class PdfImageTranslationRunner(
                 self._run_pdf_task()
             finally:
                 self._network = None  # a page regenerated after the task ended does not wait
+                self._page_text_requests.clear()
+                self._unreviewed_images.clear()
 
     def _run_pdf_task(self) -> None:
         started = datetime.now()
@@ -3827,7 +3829,8 @@ class PdfImageTranslationRunner(
                             extra["screenshot_name"] = prepared.record.name
                             extra["screenshot_source_path"] = prepared.record.source_path
                         elif requeued is None:
-                            self._scan_scene_gate_for_submit(prepared.record.source_path, concurrency)
+                            self._scan_scene_gate_for_submit(
+                                prepared.record.source_path, concurrency, page_record.page_number)
                         future = executor.submit(
                             carry_meter(generate),
                             page_record,

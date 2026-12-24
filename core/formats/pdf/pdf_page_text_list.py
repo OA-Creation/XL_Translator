@@ -758,7 +758,7 @@ class PdfPageTextListMixin:
         work_dir = Path(work_root) / "page_text" / f"p{int(page.page_number):04d}"
         requests = self._text_requests_of(page, str(page_source))
         try:
-            with engines_wait(requests.engine) if requests else nullcontext():
+            with engines_wait(requests) if requests else nullcontext():
                 pairs = self._build_page_text_pairs(page, Path(page_source), source_type, work_dir, requests)
         except Exception as exc:  # noqa: BLE001 - the page still goes to the image model with the plain request
             if requests is not None and requests.left:

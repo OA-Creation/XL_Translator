@@ -3,15 +3,20 @@
 from __future__ import annotations
 
 import re
+import threading
+import time
 from types import SimpleNamespace
 from unittest.mock import patch
 
 import httpx
+import pytest
 
-from api.surfaces.pdf import _inplace_hooks
+from api.surfaces.pdf import _document_profile_requester, _inplace_hooks
+from core.batch_errors import PartialBatchError
 from core.formats.pdf.pdf_image_translation import PdfImageTranslationRunner
 from core.formats.pdf.pdf_network_wait import NETWORK_PAUSED, SERVICE_FAULT_LIMIT, PageRequests
 from core.formats.pdf.pdf_review import PdfPageReviewResult
+from core.formats.pdf.pdf_scan_scene import ScanSceneGate
 from core.model_roles import SOURCE_INDEPENDENT
 from core.network_wait import FAULT_DROPPED, FAULT_UNSENT, network_fault
 from core.text_transport import TextTransportError
@@ -133,6 +138,7 @@ class _Engine(TranslationEngine):
         self.tries = 0
         self.paid = []
         self.cut_after = 0
+        self.chats = 0
 
     def translate_batch(self, texts, target_lang, system_prompt, source_lang="zh"):
         self.tries += 1
@@ -144,15 +150,24 @@ class _Engine(TranslationEngine):
         return {text: "Made-up line " + " of page ".join(re.findall(r"\d+", text)) for text in texts}
 
 
+    def chat(self, system, user):
+        self.chats += 1
+        if self.network.kind:
+            raise TextTransportError("made-up", kind="unreachable") from httpx.ConnectError("made-up")
+        return "A made-up site report."
+
+
 LINES = [f"编的第{n:02d}行文字说明" for n in range(1, 41)]
 
 
-def _translating(engine):
+def _translating(engine, smart=False):
     class Runner(PdfImageTranslationRunner):
         def __init__(self, files, settings, **kwargs) -> None:
             settings.pdf.review_level = "off"
             settings.pdf.target_lang = "en"
-            super().__init__(files, settings, page_text_hooks=_inplace_hooks(settings, ()), **kwargs)
+            settings.pdf.smart_context = smart
+            requester = {"profile_requester": _document_profile_requester(settings, ())} if smart else {}
+            super().__init__(files, settings, page_text_hooks=_inplace_hooks(settings, ()), **requester, **kwargs)
 
         def _page_text_component_ready(self):
             return False
@@ -213,6 +228,82 @@ def test_a_dead_text_service_does_not_hold_up_the_task(tmp_path):
         assert client.pages == [1] and lists == [[]]
         assert runner._service_faults["text.example"] > SERVICE_FAULT_LIMIT
         assert not runner.paused_itself()
+
+
+def test_a_text_service_that_answers_does_not_wait_for_the_image_service(tmp_path):
+    network = _Network(FAULT_UNSENT)
+    client, engine = _Client(network), _Engine(_Network(), "https://text.example/v1")
+    engines, runner_type = _translating(engine)
+    with engines, _task(tmp_path, client, 2, runner_type=runner_type, workers=2) as (runner, thread):
+        _until(lambda: runner._network and runner._network.closed)
+        _until(lambda: len({text[-1] for batch in engine.paid for text in batch}) == 2)
+        assert network.kind
+        network.kind = ""
+        _finish(client, thread)
+
+
+def test_the_shared_description_waits_and_survives_a_pause(tmp_path):
+    network = _Network(FAULT_UNSENT)
+    client, engine = _Client(network), _Engine(network, "https://model.example/v1")
+    engines, runner_type = _translating(engine, smart=True)
+    with engines, _task(tmp_path, client, 2, limit=0.3, workers=2, runner_type=runner_type) as (runner, thread):
+        _wait_for_own_pause(runner, NETWORK_PAUSED)
+        _until(lambda: not runner._submitted_page_count)
+        network.kind = ""
+        runner.resume()
+        _finish(client, thread)
+        assert list(runner._document_contexts.values()) == ["A made-up site report."]
+        assert sorted(client.pages) == [1, 2]
+
+
+def test_a_page_that_comes_back_is_counted_once_in_the_scan_gate():
+    gate = ScanSceneGate(3)
+    gate.expect(1)
+    gate.offer(1, [])
+    gate.expect(1)
+    gate.close()
+    started = time.monotonic()
+    assert gate.contribute(1, ["x"], write=lambda pages: str(pages), should_stop=lambda: False, timeout=5) == "[(1, ['x'])]"
+    assert time.monotonic() - started < 2
+
+
+def test_a_page_made_again_after_the_task_never_loops(tmp_path):
+    network = _Network()
+    client, engine = _Client(network), _Engine(network, "https://model.example/v1")
+    engines, runner_type = _translating(engine)
+    with engines, _task(tmp_path, client, 1, runner_type=runner_type) as (runner, thread):
+        _finish(client, thread)
+        assert not runner._page_text_requests and not runner._unreviewed_images
+        page = runner._prepared_files[0].record.pages[0]
+        source = str(tmp_path / "source.pdf")
+        stale = runner._page_text_requests[(source, 1)] = PageRequests(runner, page)
+        stale.left = True
+        found = []
+        threading.Thread(target=lambda: found.append(
+            runner._page_text_after_outage(page, source, "pdf", tmp_path)), daemon=True).start()
+        _until(lambda: found)
+        assert engine.paid
+
+
+def test_kept_answers_come_back_in_order_and_only_once(tmp_path):
+    client = _Client(_Network())
+    with _task(tmp_path, client, 1) as (runner, thread):
+        requests = PageRequests(runner, SimpleNamespace(page_number=1))
+        partial = PartialBatchError("made-up", partial={"a": "b"}, missing=["c"])
+
+        def fail():
+            raise partial
+
+        assert [requests.call("k", "", lambda n=n: n) for n in (1, 2)] == [1, 2]
+        with pytest.raises(PartialBatchError):
+            requests.call("p", "", fail)
+        assert requests.claim("page", lambda _key: True)
+        requests.begin(requests._page)
+        assert [requests.call("k", "", lambda: 9) for _ in range(3)] == [1, 2, 9]
+        with pytest.raises(PartialBatchError):
+            requests.call("p", "", lambda: "asked again")
+        assert requests.claim("page", lambda _key: False) and not requests.claim("other", lambda _key: False)
+        _finish(client, thread)
 
 
 def test_reading_a_scan_waits_and_the_wait_is_not_counted(tmp_path):

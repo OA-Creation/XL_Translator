@@ -31,6 +31,7 @@ from core.network_wait import (
     network_fault,
     probe,
 )
+from core.batch_errors import PartialBatchError
 from core.task_runner_messages import PausedMsg, StatusMsg
 
 if TYPE_CHECKING:
@@ -77,6 +78,7 @@ class PageRequests:
         self._lock = threading.Lock()
         self._kept: dict[Any, list[Any]] = {}
         self._answers: dict[Any, list[Any]] = {}
+        self._claimed: set[Any] = set()
         self.left = False  # a request was given up while waiting: what the page has now is incomplete
 
     def begin(self, page: PdfPageRecord) -> None:
@@ -90,13 +92,16 @@ class PageRequests:
     def call(self, key: Any, url: str, send: Callable[[], Any], *, lost: list[float] | None = None) -> Any:
         """``lost`` collects the seconds that went by before the request got out."""
         with self._lock:
-            if self._kept.get(key):
-                answer = self._kept[key].pop(0)
+            answer = self._kept[key].pop(0) if self._kept.get(key) else None
+            if answer is not None:
                 self._answers.setdefault(key, []).append(answer)
-                return copy.deepcopy(answer)
+        if answer is not None:
+            if isinstance(answer[0], Exception):
+                raise answer[0]
+            return copy.deepcopy(answer[0])
         started = time.monotonic()
         while True:
-            if url and self._runner._wait_for_network(self._page) != READY:
+            if self._runner._wait_for_service(self._page, url) != READY:
                 self.left = True
                 raise NetworkWaitLeft("网络断开，任务已暂停或停止，这个请求没有发出。")
             if lost is not None:
@@ -106,11 +111,23 @@ class PageRequests:
             except Exception as exc:
                 if self._runner._note_service_fault(exc, url):
                     continue
+                if isinstance(exc, PartialBatchError) or network_fault(exc) == FAULT_DROPPED:
+                    self._keep(key, exc)  # paid, or maybe paid: the next run gets the same outcome
                 raise
             self._runner._service_answered(url)
-            with self._lock:
-                self._answers.setdefault(key, []).append(copy.deepcopy(answer))
+            self._keep(key, copy.deepcopy(answer))
             return answer
+
+    def _keep(self, key: Any, outcome: Any) -> None:
+        with self._lock:
+            self._answers.setdefault(key, []).append((outcome,))
+
+    def claim(self, key: Any, claim: Callable[[Any], bool]) -> bool:
+        """Terms are picked once per page. The next run of the same page picks them again, from the kept answer."""
+        if key not in self._claimed and not claim(key):
+            return False
+        self._claimed.add(key)
+        return True
 
     def engine(self, inner: Any) -> _WaitingEngine:
         return _WaitingEngine(inner, self)
@@ -203,6 +220,13 @@ class PdfNetworkWaitMixin:
             self._unclaim_retry(page)
         return True
 
+    def _wait_for_service(self: PdfImageTranslationRunner, page: PdfPageRecord, url: str) -> str:
+        """A service of its own that answers does not wait because the image service cannot be reached."""
+        host = urlsplit(url).netloc
+        if not host or (self._network is not None and host != self._network_host and host not in self._service_faults):
+            return READY
+        return self._wait_for_network(page)
+
     def _note_service_fault(self: PdfImageTranslationRunner, exc: BaseException, url: str) -> bool:
         """The same for a review or text request. A request that broke off is not sent again here: the limits
         those requests have always had decide that, and the next one waits first."""
@@ -251,7 +275,7 @@ class PdfNetworkWaitMixin:
         while True:
             pairs = self._page_text_pairs(page, *args)
             requests = self._page_text_requests.get((str(args[0]), page.page_number))
-            if requests is None or not requests.left:
+            if self._network is None or requests is None or not requests.left:
                 return pairs
             if (self._stopping_page_attempts() or self._retry_withdrawn(page)
                     or self._wait_for_network(page) != READY):
@@ -262,6 +286,8 @@ class PdfNetworkWaitMixin:
         unless it was cancelled or the task stops."""
         ending = self._stopping_page_attempts()
         withdrawn = self._retry_withdrawn(page)
+        if withdrawn:
+            self._page_finished(str(prepared.record.source_path), page)
         if self._restore_retry(prepared, page.page_number):
             if not ending and not withdrawn:
                 self._queue_retry_again(prepared.record.relative_path, page.page_number)

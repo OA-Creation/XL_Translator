@@ -17,6 +17,7 @@ import dataclasses
 import io
 import os
 from typing import TYPE_CHECKING, Any
+from urllib.parse import urlsplit
 
 from PIL import Image
 
@@ -944,7 +945,7 @@ class PdfImageGenerationMixin:
         """Ask the review model about one page image; waits while the service limits requests or the network is down."""
         url = service_url(review_model_config)
         while True:
-            if url and self._wait_for_network(page_record) != READY:
+            if self._wait_for_service(page_record, url) != READY:
                 raise NetworkWaitLeft("网络断开，任务已暂停或停止，这一页还没审核。")
             generation: int | None = None
             try:
@@ -954,7 +955,7 @@ class PdfImageGenerationMixin:
                     should_stop=self._stop_event.is_set,
                 ) as review_lease:
                     generation = review_lease.generation
-                    if url and self._network_down():
+                    if self._network_down() and url and urlsplit(url).netloc == self._network_host:
                         continue  # 排队时断了网：让出名额，回去等
                     self._record_review_api_call()
                     result = self._review_client.review_page(

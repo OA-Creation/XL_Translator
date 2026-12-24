@@ -53,22 +53,26 @@ class NetworkWaitLeft(RuntimeError):
     kind = "cancelled"
 
 
-_ENGINE_WRAP: ContextVar[Callable[[Any], Any] | None] = ContextVar("network_wait_engine", default=None)
+_WAITING: ContextVar[Any] = ContextVar("network_waiting_requests", default=None)
 
 
 @contextmanager
-def engines_wait(wrap: Callable[[Any], Any]) -> Iterator[None]:
-    """Text engines handed out in this thread meanwhile go through ``wrap`` (see ``waiting_engine``)."""
-    token = _ENGINE_WRAP.set(wrap)
+def engines_wait(requests: Any) -> Iterator[None]:
+    """Text engines handed out in this thread meanwhile go through ``requests.engine`` (see ``waiting_engine``)."""
+    token = _WAITING.set(requests)
     try:
         yield
     finally:
-        _ENGINE_WRAP.reset(token)
+        _WAITING.reset(token)
+
+
+def waiting_requests() -> Any:
+    return _WAITING.get()
 
 
 def waiting_engine(engine: Any) -> Any:
-    wrap = _ENGINE_WRAP.get()
-    return engine if wrap is None else wrap(engine)
+    requests = _WAITING.get()
+    return engine if requests is None else requests.engine(engine)
 
 
 def network_fault(exc: BaseException) -> str:
