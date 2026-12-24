@@ -65,6 +65,15 @@ def _full_review_only_when_marked(request: pytest.FixtureRequest, monkeypatch: p
         monkeypatch.setattr("core.full_review_step.run_step", lambda **_kwargs: None)
 
 
+@pytest.fixture(autouse=True)
+def _tests_run_as_on_a_free_machine(monkeypatch: pytest.MonkeyPatch) -> None:
+    """跑测试的机器忙不忙，不能改变同时处理几页、用几个线程。"""
+    from core import machine_load
+
+    monkeypatch.setattr(machine_load, "_MONITOR", machine_load.LoadMonitor(
+        memory_room=lambda: machine_load.ROOM_FULL, cpu_seconds=lambda: None))
+
+
 # Windows 上开着的文件删不掉：用例结束、TemporaryDirectory 清理时，任务日志（app.log）的
 # 写入句柄还挂在 logging 上，没被回收的 sqlite 连接还占着 tm.db，整个用例就报 WinError 32。
 # 这是测试自己收尾的问题（应用运行时数据目录不会被删），所以在这里统一处理：清理失败时先关掉

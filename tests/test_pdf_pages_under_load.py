@@ -46,20 +46,23 @@ def _run(tmp_path: Path, monkeypatch, limits, work, concurrency: int = 6) -> lis
 
 
 def test_new_pages_wait_while_memory_is_tight_and_none_is_lost(tmp_path, monkeypatch):
-    lock, running, most = threading.Lock(), set(), {"start": 0, "tight": 0}
+    first_six = threading.Barrier(6)  # 开头内存宽裕：6 页同时在做，才一起放行
+    lock, running, most_when_tight = threading.Lock(), set(), []
 
     def work(number: int) -> None:
         with lock:
             running.add(number)
-            # 开头 6 页在内存宽裕时就开了，之后变紧
-            most["start" if number <= 6 else "tight"] = max(most["start" if number <= 6 else "tight"], len(running))
-        time.sleep(0.05)
+            if number > 6:
+                most_when_tight.append(len(running))
+        if number <= 6:
+            first_six.wait(20)
+        time.sleep(0.02)
         with lock:
             running.discard(number)
 
     done = _run(tmp_path, monkeypatch, lambda finished: 6 if finished == 0 else 3, work)
     assert sorted(done) == list(range(1, PAGES + 1))
-    assert most["tight"] <= 3 < most["start"]
+    assert max(most_when_tight) <= 3
 
 
 @pytest.mark.parametrize("concurrency", [1, 2, 6])
