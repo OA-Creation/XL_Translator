@@ -19,7 +19,7 @@ import {
   closeMenu,
   createBanner,
   createChip,
-  createButton,
+  createBusyButton, createButton,
   createEmptyState,
   createProgressBar,
   flashCopied,
@@ -2468,19 +2468,44 @@ function renderReviewHead(task: TaskStatus, reviewTotal: number, summary: Review
   const pending = editable && summary?.available ? summary.totals.pending : 0;
   countEl.textContent = pending ? t("{0} 处 · 已改 {1}", reviewTotal, pending) : t("{0} 处", reviewTotal);
   head.append(titleEl, countEl);
+  // PDF：有页图的页也能看了，先开逐页的复核窗口；以前的任务没有逐页记录，照旧开改文字的那个。
+  const openReview = async (opener: HTMLElement): Promise<void> => {
+    if (task.surface === "pdf") {
+      const { openPdfTaskReview } = await import("./workspace-pdf-pages");
+      const result = await openPdfTaskReview(task.task_id, titleText, opener, () => mounted && selectedId === task.task_id);
+      if (result === "opened") return;
+      if (result === "failed" || !editable) {
+        showToast(result === "failed"
+          ? { message: t("暂时读不到这次任务的逐页记录，请稍后再试。"), error: true }
+          : { message: t("这次任务没有留下逐页记录，请打开输出文件对照查看。") });
+        return;
+      }
+    }
+    openReviewEdit(task, titleText, null, opener);
+  };
+  if (!editable && task.surface === "pdf" && reviewTotal > 0 && taskHasGeneratedOutput(task)) {
+    const btns = document.createElement("div");
+    btns.className = "rv-btns";
+    btns.append(createBusyButton({ label: t("复核译文"), busyLabel: t("复核译文"), busyKey: `review:${task.task_id}`, size: "mini", variant: "primary", onClick: (event) => openReview(event.currentTarget as HTMLElement) }));
+    head.append(btns);
+  }
   if (editable && summary?.available) {
     const rewriting = Boolean(summary.rewrite?.active);
     const btns = document.createElement("div");
     btns.className = "rv-btns";
-    const openBtn = createButton({
+    const openBtn = createBusyButton({
       label: t("复核译文"),
+      busyLabel: t("复核译文"),
+      busyKey: `review:${task.task_id}`,
       size: "mini",
       variant: pending ? "default" : reviewTotal > 0 ? "primary" : "default",
-      onClick: (event) => openReviewEdit(task, titleText, null, event.currentTarget as HTMLElement),
+      onClick: (event) => openReview(event.currentTarget as HTMLElement),
     });
     openBtn.dataset.reviewEditTrigger = "1";
     btns.append(
       openBtn,
+      // 复核窗口只管要看的页；整份文字页的译文仍然从这里逐条改。
+      ...(task.surface === "pdf" ? [createButton({ label: t("改文字"), size: "mini", onClick: (event) => openReviewEdit(task, titleText, null, event.currentTarget as HTMLElement) })] : []),
       // 导出 / 导入 Excel 外面也放一份（maple 12-05）：不用先打开小窗。
       createButton({
         label: t("导出 Excel"),

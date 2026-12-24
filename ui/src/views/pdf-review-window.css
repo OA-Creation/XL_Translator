@@ -25,8 +25,12 @@
 .rvw-pane { flex: 1 1 0; min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 6px; padding: 10px 8px 14px 20px; }
 .rvw-pane + .rvw-pane { padding: 10px 20px 14px 8px; }
 .rvw-pane-head { flex: none; display: flex; align-items: center; gap: 10px; height: 26px; font-size: 12px; color: var(--ink-3); }
+.rvw-pane-head .seg button { padding: 2px 10px; white-space: nowrap; }
 .rvw-frame { flex: 1; min-height: 0; display: flex; padding: 12px; overflow: hidden; background: var(--surface-3); border-radius: 10px; }
-.rvw-stage { position: relative; flex: none; margin: auto; visibility: hidden; }
+.rvw-frame.zoomed { overflow: auto; }
+/* margin:auto 居中：放大后比框大时，左上角仍然滚得到。 */
+.rvw-stage { position: relative; flex: none; margin: auto; visibility: hidden; cursor: zoom-in; }
+.rvw-frame.zoomed .rvw-stage { cursor: zoom-out; }
 .rvw-stage img { display: block; width: 100%; }
 .rvw-empty { margin: auto; padding: 0 16px; color: var(--ink-3); text-align: center; overflow-wrap: anywhere; }
 .rvw-plain { flex: 1; margin: 14px 20px; padding: 24px; display: flex; align-items: center; justify-content: center; text-align: center; color: var(--ink-3); background: var(--surface-3); border-radius: 10px; }

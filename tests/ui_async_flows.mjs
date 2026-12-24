@@ -1681,6 +1681,10 @@ async function pdf_review_window_marks_pages_and_moves_on() {
       posts.push([number, checked, version]);
       pages[number - 1].checked = checked;
     },
+    rerunPdfPage: async (_task, _file, number) => {
+      posts.push(["rerun", number]);
+      shot.rerun = { active: true, relative_path: "a.pdf", page_number: number, error: "" };
+    },
   };
   const notified = [];
   const stop = onReviewRewriteComplete((id) => notified.push(id));
@@ -1694,8 +1698,27 @@ async function pdf_review_window_marks_pages_and_moves_on() {
 
   assert.deepEqual([order(), selected()], [[5, 2, 4, 1, 3], 5], "没有译文的最前，只是「请看一眼」的不算要处理");
   assert.equal(button("没问题，看下一页"), undefined, "没有译文的页不能标没问题");
+  // 没有译文：主按钮是「重新生成」，确认后才发；跑着时锁住，跑完自己变。
+  button("重新生成").click();
+  assert.deepEqual(posts, [], "先问一次，不直接花钱");
+  const confirm = buttonsIn(documentStub.body.children.at(-1)).filter((node) => textOf(node) === "重新生成").at(-1);
+  timers.length = 0;
+  offline = true;
+  confirm.click();
+  await settle();
+  assert.deepEqual([posts.pop(), button("重新生成").disabled], [["rerun", 5], true]);
+  assert.ok(textOf(root).includes("重新生成中") && timers.length > 0, "已经发出去了：刷新取不到也显示正在重画，并接着问");
+  offline = false;
+  shot.rerun = { active: true, relative_path: "", page_number: 0, error: "没有返回页图" };
+  await runTimer();
+  await settle();
+  shot.rerun = { ...shot.rerun, active: false };
+  while (await runTimer()) await settle();
+  assert.equal(button("重新生成").disabled, false);
+  assert.ok(textOf(root).includes("没有返回页图"), "没重画成要说出来");
   button("下一页").click();
   assert.equal(selected(), 2);
+  assert.ok(!textOf(root).includes("没有返回页图"), "只写在那一页");
   assert.ok(!textOf(root).includes("（缺失）"), "占位字不当成译文显示");
   pages[1].doubts = [{ ...wrong, kind: "untranslated", source: "（见附表）", printed: "" }];
 
@@ -1704,6 +1727,10 @@ async function pdf_review_window_marks_pages_and_moves_on() {
   await settle();
   assert.deepEqual([selected(), order()[1]], [2, 2], "没标成就留在这一页");
   assert.ok(textOf(root).includes("（见附表）"), "文件里本来就在括号里的原文照样显示");
+  pages[1].doubts = [{ ...wrong, kind: "residual_source_text", source: "残留原文未翻译", printed: "（以下内容为空白）" }];
+  button("没问题，看下一页").click();
+  await settle();
+  assert.ok(textOf(root).includes("（以下内容为空白）") && !textOf(root).includes("残留原文未翻译"), "漏在译图里的原文整句带括号，也要显示");
   refuse = false;
   button("没问题，看下一页").click();
   await settle();
@@ -1727,7 +1754,43 @@ async function pdf_review_window_marks_pages_and_moves_on() {
   assert.deepEqual(notified, ["w"], "关窗后外面的计数和报告跟着刷新");
   await settle();
   assert.deepEqual([posts.at(-1), notified], [[2, true, "v2"], ["w", "w"]], "关窗时还没标完：标好以后再刷新一次");
+  openPdfReviewWindow({ client, taskId: "w", title: "a.pdf", editText: noop }, structuredClone(shot)).close();
+  assert.ok(textOf(documentStub.body.children.at(-1)).includes("没有返回页图"), "关窗期间没重画成的，再打开也看得到原因");
   stop();
+}
+
+/** 任务中心打开的复核窗口里点「改文字」，再去别的页面：窗口和编辑框都不留在上面。 */
+async function pdf_review_text_editor_closes_on_navigation() {
+  const { openPdfTaskReview } = await loadUi("views/workspace-pdf-pages.ts");
+  const { mountRouter, navigate, registerView } = await loadUi("router.ts");
+  Object.assign(globalThis, { requestAnimationFrame: noop, ResizeObserver: undefined });
+  const page = {
+    page_number: 1, status: "skipped_oversize", review_status: "", attempts: 0, placeholder: false, error: "", review_summary: "",
+    pending_action: "", skipped_oversize: true, inplace_status: "done", inplace_overflow: 1, has_source_image: false,
+    has_translated_image: false, checked: false, can_check: true, version: "v1", doubts: [],
+  };
+  const files = [{ relative_path: "a.pdf", name: "a.pdf", page_count: 1, status: "needs_review", error: "", pages: [page] }];
+  globalThis.fetch = async (url) => okResponse(new URL(url).pathname.endsWith("/pdf-pages") ? {
+    task_id: "nav", state: "done", terminal: true, actionable: false, check_actionable: true, review_enabled: true, rerun_actionable: true,
+    rerun: { active: false, relative_path: "", page_number: 0, error: "" }, files,
+  } : {
+    available: true, kind: "pdf", rewritable: true, reason: "", editable_pages: 1, max_len: 25, target_lang: "",
+    totals: { rows: 0, review: 0, pending: 0, applied: 0 }, rewrite: { active: false }, files: [],
+  });
+  documentStub.body.children = [];
+  registerView("tasks", { mount: noop });
+  mountRouter(documentStub.createElement("div"));
+  assert.equal(await openPdfTaskReview("nav", "a.pdf", null, () => true), "opened");
+  await sleep(10);
+  buttonsIn(documentStub.body).find((node) => textOf(node) === "改文字").click();
+  await sleep(10);
+  const layers = [...documentStub.body.children];
+  assert.equal(layers.length, 2, "编辑框开在复核窗口上面");
+  // 退场动画在这里跑不了：只看有没有去撤这两层（撤之前先问还在不在页面上）。
+  const closing = new Set();
+  layers.forEach((node) => Object.defineProperty(node, "isConnected", { get: () => { closing.add(node); return false; } }));
+  navigate("tasks");
+  assert.equal(closing.size, 2);
 }
 
 /** 页图：重画后要换成新的（次数、状态可能一模一样）；取图失败要说出来，过一会儿再取。 */
@@ -1792,6 +1855,7 @@ async function pdf_page_grid_refreshes_page_images() {
 const SCENARIOS = {
   pdf_page_grid_refreshes_page_images,
   pdf_review_window_marks_pages_and_moves_on,
+  pdf_review_text_editor_closes_on_navigation,
   pdf_page_grid_puts_problem_pages_first,
   review_typed_text_is_never_dropped,
   review_fine_button_saves_typed_text,
