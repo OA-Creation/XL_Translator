@@ -16,6 +16,8 @@
 from __future__ import annotations
 
 import os
+import re
+import unicodedata
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from contextlib import closing
 from itertools import zip_longest
@@ -43,6 +45,29 @@ DIVIDER_WIDTH_PT = 0.75
 PAGES_PER_BLOCK = 1
 
 PagePair = tuple[int | None, int | None]
+
+#: 双语版一个书签里「译文 / 原文」最多这么宽（汉字算 2）：阅读器的书签栏再宽就看不全，只写译文。
+TITLE_WIDTH = 40
+_NUMBER = re.compile(
+    r"(?:\(?(?:\d+|[A-Za-z]|[IVXLC]+|[ivxlc]+)(?:[.\-]\d+)*[.):、]|\d+(?:[.\-]\d+)*|[A-Z](?:[.\-]\d+)+)\s+(?=\S)")
+
+
+def split_number(title: str) -> tuple[str, str]:
+    """标题前面的编号（连同空格）和后面的文字。"""
+    match = _NUMBER.match(title)
+    return (title[:match.end()], title[match.end():]) if match else ("", title)
+
+
+def bilingual_titles(titles: Mapping[str, str]) -> dict[str, str]:
+    """双语版的书签标题：「译文 / 原文」，两边相同的编号只写一次；太宽时只写译文。"""
+    both = {}
+    for source, translation in titles.items():
+        plain = " ".join(source.split())
+        number, rest = split_number(plain)
+        joined = f"{translation} / {rest if translation.startswith(number) else plain}"
+        wide = sum(2 if unicodedata.east_asian_width(char) in "WF" else 1 for char in joined) > TITLE_WIDTH
+        both[source] = translation if wide or " ".join(translation.split()) == plain else joined
+    return both
 
 
 def bilingual_page_pairs(
@@ -177,11 +202,13 @@ def build_side_by_side_pdf(
     replace: Callable[[Path, Path], None] = os.replace,
     gaps: AnnotationGaps | None = None,
     drawn_pages: Collection[int] | None = None,
+    titles: Mapping[str, str] | None = None,
 ) -> int:
     """把 ``pairs`` 里的每一对拼成一页写到 ``output_pdf``，返回页数。
 
     没放上去的表单内容和批注记进 ``gaps``，调用方要告诉用户。
     ``drawn_pages`` 见 ``pdf_annot_overlay.drawn_pages``；是 None 时不放表单和批注。
+    ``titles``：原文书签的标题 → 译文；写成什么样见 ``bilingual_titles``。
 
     先写同目录的临时文件，整份写成了再用 ``replace`` 原子替换：拼到一半出错时，上一份双语版原样留着。
     """
@@ -296,7 +323,7 @@ def build_side_by_side_pdf(
     except Exception as exc:  # noqa: BLE001 - 合并只为省体积，失败不影响结果。
         logger.debug(f"[PDF 双语] 合并相同对象失败，保留未合并版：{exc!r}")
     # 书签照原文的：旧任务的译文 PDF 里可能只有复核说明页的书签
-    gaps.navigation_lost = not carry(temp_pdf, [(source_pdf, lefts), (translated_pdf, rights)])
+    gaps.navigation_lost = not carry(temp_pdf, [(source_pdf, lefts), (translated_pdf, rights)], bilingual_titles(titles or {}))
     try:
         replace(temp_pdf, output_pdf)
     except BaseException:

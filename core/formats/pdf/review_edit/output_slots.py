@@ -68,6 +68,7 @@ def update(task_id: str, outputs: DeliveredOutputs, record: Any, page_map: Mappi
             page["output_page_index"] = slots[int(number)]
         if "bilingual_page_pairs" in entry:
             entry["bilingual_drawn_pages"] = drawn_pages(record)
+            entry["bookmark_titles"] = record.bookmark_titles
             entry["bilingual_page_pairs"] = [
                 list(pair) for pair in bilingual_page_pairs(record.pages, slots, page_map["segment_output_ranges"])]
         entry.update(digests(outputs, record))
