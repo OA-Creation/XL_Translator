@@ -276,8 +276,8 @@
     "fr": "Abandonner et fermer"
   },
   "按 {0} 处改正重画这一页": {
-    "en": "Redraw this page with {0} corrections",
-    "fr": "Redessiner la page avec {0} corrections"
+    "en": "Redraw this page with {0} {0|correction|corrections}",
+    "fr": "Redessiner la page avec {0} {0|correction|corrections}"
   },
   "写好改成什么，再重画这一页": {
     "en": "Write the correction first",
@@ -316,8 +316,8 @@
     "fr": "La correction est incomplète. Indiquez quoi corriger et le bon texte. Aucun modèle appelé."
   },
   "一处改正最多写 {0} 个字。本次没有调用模型。": {
-    "en": "A correction can have at most {0} characters. No model was called.",
-    "fr": "Une correction peut contenir au plus {0} caractères. Aucun modèle appelé."
+    "en": "A correction can have at most {0} {0|character|characters}. No model was called.",
+    "fr": "Une correction peut contenir au plus {0} {0|caractère|caractères}. Aucun modèle appelé."
   },
   "{0}没能按改正重画，已保留上一版译文。": {
     "en": "{0} The page could not be redrawn with the corrections. The previous translation was kept.",
