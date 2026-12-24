@@ -121,6 +121,27 @@ def test_a_redrawn_page_is_open_again_and_the_old_version_comes_back_checked(fin
     assert pages(api)[1]["checked"] and pages(api)[1]["doubts"] == old
 
 
+def test_findings_go_back_with_a_page_redrawn_from_confirmed_numbers(completed):
+    """With the switch on, a second place swaps the same two lists: they must not end up exchanged twice."""
+    api, task, images, record = completed
+    first = {"kind": "language_review", "text": "Valve", "reason": "语言需核对"}
+    record.pages[1].ocr_patch_review_items, record.pages[1].inplace_review_items = [dict(SPOT)], [first]
+    redraw.choose(api)
+    images.finish.set()
+    assert api.post(URL + "/numbers/confirm", json=PAGE).json()["redrawing"]
+    wait(task)
+
+    def lists():
+        page = record.pages[1]
+        return page.ocr_patch_review_items, page.inplace_review_items
+
+    second = lists()
+    assert (FILE, 2) in task.runner._number_versions and second != ([SPOT], [first])
+    for expected in (([SPOT], [first]), second, ([SPOT], [first])):
+        assert api.post(URL + "/restore-previous", json=PAGE).status_code == 200
+        assert lists() == expected
+
+
 def test_after_a_restart(finished):
     first, _, images, _, restart = finished
     check(first, 1)
