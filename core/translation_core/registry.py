@@ -230,7 +230,7 @@ REGISTRY: tuple[Rule, ...] = (
         tests=("test_aligned_quality_steps", "test_residual_repair"),
     ),
     Rule(
-        "R6.11", "retry_wrong_language", "模型译错语种的自然句重译一次，未通过检查则保留原译文并标复核",
+        "R6.11", "retry_wrong_language", "模型译错语种的自然句重译一次并标复核，未通过检查则保留原译文",
         Position.FIX, T.retry_wrong_language, When(switch=FILE_TARGET_LANGUAGE_CHECK),
         origin="流程通用化 08", tests=("test_flow_target_language",),
     ),
@@ -393,7 +393,7 @@ REGISTRY: tuple[Rule, ...] = (
     ),
     # ── ⑤ 定稿后的检查（必须在所有改写之后） ──
     Rule(
-        "R6.12", "task_retry_wrong_language", "模型译错语种的自然句重译一次，未通过检查则保留原译文并标复核",
+        "R6.12", "task_retry_wrong_language", "模型译错语种的自然句重译一次并标复核，未通过检查则保留原译文",
         Position.FINAL_CHECK, K.retry_wrong_language, When(switch=TASK_TARGET_LANGUAGE_CHECK),
         origin="流程通用化 09", tests=("test_flow_target_language",), scope=DedupScope.TASK,
     ),
@@ -467,7 +467,7 @@ REGISTRY: tuple[Rule, ...] = (
     ),
     # ── ⑥ 修复 ──
     Rule(
-        "R6.13", "page_target_language", "可信文字层明显译错语种时重译一次，失败保留译文并列复核",
+        "R6.13", "page_target_language", "可信文字层明显译错语种时重译一次并列复核，失败保留原译文",
         Position.FIX, lambda job: P.retry_wrong_language(job, mask=U.mask_protected, unmask=U.unmask_protected),
         When(switch=PAGE_TARGET_LANGUAGE_CHECK),
         origin="流程通用化 10", tests=("test_page_target_language",), scope=DedupScope.PAGE,

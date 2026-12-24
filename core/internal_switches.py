@@ -121,7 +121,8 @@ CAD_LAYER_CONTEXT = "cad_layer_context"
 #: 「统一与复核」的模型核对（core.cad_pair_check，一般每张图 1–2 次请求）。会改译文；批测第 7 批 7b 不变差、
 #: 第六/七/八次全量图纸复测通过，2026-12-15 由 cola 代 maple 拍板于 11.4.0 默认开。
 CAD_LAYOUT_UNITS = "cad_layout_units"
-#: Excel 和 Word：模型明显译错语种的自然句重译一次，没改好或句子带数字就保留初稿、标需复核、不进记忆库。
+#: Excel 和 Word：模型明显译错语种的自然句重译一次，没改好或句子带数字就保留初稿；
+#: 这些句子（重译成功的也算）都标需复核、不进记忆库。
 #: 只有出问题的句子多一次请求。2026-12-24 用 Claude Haiku 测过（自编样本），结果见 docs/VERIFICATION_BATCHES.md。
 TASK_TARGET_LANGUAGE_CHECK = "task_target_language_check"
 #: 同上，用于文件流程（PPT、文本、字幕、扩展格式）和 PDF 段落重排。

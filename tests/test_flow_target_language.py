@@ -30,6 +30,7 @@ from core.translation_core.rules_task import (
 )
 from core.translation_core.task_flow import TaskCoreFlow
 from core.translation_core.task_job import TaskJob
+from core.translation_core.wording import REASON_LANGUAGE_FAILED, REASON_LANGUAGE_RETRIED
 from core.word_inline_marks import InlineMarkEngine
 from settings import AppSettings
 from tests import test_drawing_core_cad as cad
@@ -328,6 +329,8 @@ def test_file(memory, tmp_path, adapter, monkeypatch, enabled):
     output = Path(done.file_results[0]["output_path"])
     expected = {**ANSWERS, ENGLISH: FRENCH} if enabled else ANSWERS
     assert set(expected.values()) <= {u.text for u in host.extract(output)}
+    assert (REASON_LANGUAGE_RETRIED in str(vars(done))) == enabled
+    assert not enabled or not tm_manager.lookup_batch([ENGLISH], "zh-fr").get(ENGLISH)
 
 
 @pytest.mark.parametrize("source", list(ANSWERS))
@@ -365,6 +368,7 @@ def test_replayed_answer_is_retried_but_final_is_reused(memory, tmp_path, monkey
     )
     assert engine.sent == [ENGLISH]
     assert result.answers == {ENGLISH: FRENCH, final: ANSWERS[ENGLISH]}
+    assert result.review_by_source == {ENGLISH: [REASON_LANGUAGE_RETRIED]}
 
 
 @pytest.mark.parametrize("answer", [
@@ -431,6 +435,8 @@ def test_inline_marks_are_committed_only_with_the_new_answer(valid, tmp_path):
     assert job.translations[ENGLISH] == (FRENCH if valid else ANSWERS[ENGLISH])
     assert job.mark_engine.marked_translations[ENGLISH] == ((marked, new) if valid else old)
     assert bool(job.reasons) != valid
+    # 重译成功的到定稿检查才标，这之前全文审校照常看它。
+    assert job.language_retried == ({ENGLISH} if valid else set())
 
 
 @pytest.mark.parametrize("origin", ["memory", "task", "resume", "reviewed", "stop"])
@@ -476,7 +482,7 @@ def _review_run(tmp_path, monkeypatch, source, first, second, *, src="de", targe
         )
     saved = tm_manager.lookup_batch([source], f"{src}-{target}").get(source)
     finals = [rows[source][0] for rows in resume_ledger.load([ledger]).finals.values() if source in rows]
-    return engine.sent, prompts, result.answers[source], source in result.review_by_source, saved, finals
+    return engine.sent, prompts, result.answers[source], "；".join(result.review_by_source.get(source, ())), saved, finals
 
 
 @pytest.mark.parametrize("restore", [False, True])
@@ -522,10 +528,9 @@ def test_review_acronym(memory, tmp_path, monkeypatch, term):
     second = (FRENCH + " " + term).strip()
     sent, _, written, review, saved, finals = _review_run(tmp_path, monkeypatch, source, first, second, src="zh")
     assert sent == [source, source]
-    if term == "PVC":
-        assert not review and written == saved == second and finals == [second]
-    else:
-        assert review and written == first and saved is None and not finals
+    assert written == (second if term == "PVC" else first)
+    assert (review == REASON_LANGUAGE_RETRIED) == (term == "PVC")
+    assert review and saved is None and not finals
 
 
 @pytest.mark.parametrize("source,answer", [
@@ -578,11 +583,8 @@ def test_r2_protected_inline_retry(memory, tmp_path, monkeypatch):
         reflow.deactivate(token)
     assert sent == ["⟦R1⟧ Bauplan", "⟦R1⟧ <g1>Bauplan</g1>"]
     assert all("ACME Corp" not in prompt for prompt in prompts)
-    assert not review and written == f"ACME Corp <style id='1'>{FRENCH}</style>"
-    ledger = resume_ledger.load([tmp_path / "review.jsonl"])
-    final, = [rows["ACME Corp Bauplan"] for rows in ledger.finals.values()]
-    assert final[0] == f"ACME Corp {FRENCH}"
-    assert tuple(final[1]) == ("ACME Corp <g1>Bauplan</g1>", f"ACME Corp <g1>{FRENCH}</g1>")
+    assert review == REASON_LANGUAGE_RETRIED and written == f"ACME Corp <style id='1'>{FRENCH}</style>"
+    assert not resume_ledger.load([tmp_path / "review.jsonl"]).finals
 
 
 def test_r2_split_protected_name_skips_retry(memory, tmp_path, monkeypatch):
@@ -622,13 +624,15 @@ def test_office_language_retry(module, success, monkeypatch):
     assert [texts for texts, prompt in batches if "wrong language" in prompt] == [(ENGLISH,)]
     output = b"".join(data for files in result["outputs"].values() for data in files.values())
     assert (FRENCH if success else ANSWERS[ENGLISH]).encode() in output
-    assert [row[1] for row in result["memory"] if row[0] == ENGLISH] == ([FRENCH] if success else [])
-    reviews = [issue for issue in result["issues"] if "不是目标语言" in str(issue)]
-    assert len(reviews) == int(not success)
-    if reviews:
-        assert ENGLISH in str(reviews[0])
-        if module is word:
-            assert reviews[0]["location"].startswith("body.paragraph")
+    assert [row[1] for row in result["memory"] if row[0] == ENGLISH] == []
+    reviews = [issue for issue in result["issues"] if ENGLISH in str(issue) and issue["severity"] == "needs_review"]
+    assert len(reviews) == 1
+    assert (REASON_LANGUAGE_RETRIED if success else "译文不是目标语言") in str(reviews[0])
+    if module is word:
+        assert reviews[0]["location"].startswith("body.paragraph")
+    else:
+        assert reviews[0]["type"] == ("language_retried" if success else "key_info")
+        assert "复核标记 1 处" in str(result["logs"])
 
 
 def _office_job(source, reply):
@@ -704,7 +708,8 @@ def test_office_checks_fixed_term_and_inline_marks(term):
     job.term_session.index = TermIndex([TermEntry(1, "管材", "PVC", "zh-fr", usage=USAGE_ALWAYS, origin="manual")])
     retry_office_language(job)
     assert (job.translations[source] == FRENCH + " PVC") == (term == "PVC")
-    assert (source in job.term_session.key_info_review) == (term != "PVC")
+    (issue,) = job.term_session.key_info_review[source]
+    assert issue.message == (REASON_LANGUAGE_RETRIED if term == "PVC" else REASON_LANGUAGE_FAILED)
 
 
 @pytest.mark.parametrize(
@@ -845,8 +850,9 @@ def test_office_shared_quantity_validator(module, source, first, retry, valid, m
     batch = [(texts, prompt) for kind, (texts, prompt) in result["calls"] if kind.startswith("batch")]
     assert sum(source in texts for texts, _ in batch) == 1 + valid
     assert sum("wrong language" in prompt and source in texts for texts, prompt in batch) == valid
-    assert any(source in str(issue) for issue in result["issues"]) is (not valid)
-    assert any(row[0] == source for row in result["memory"]) is valid
+    issue, = [str(issue) for issue in result["issues"] if source in str(issue)]
+    assert (REASON_LANGUAGE_RETRIED in issue) == valid
+    assert not any(row[0] == source for row in result["memory"])
 
 
 @pytest.mark.parametrize("module", [excel, word], ids=["excel", "word"])
@@ -875,7 +881,9 @@ def test_office_short_chinese_sentences_still_retry(module, monkeypatch):
     batch = [(texts, prompt) for kind, (texts, prompt) in result["calls"] if kind.startswith("batch")]
     assert sum(source in texts for texts, _ in batch) == 2
     assert sum(source in texts and "wrong language" in prompt for texts, prompt in batch) == 1
-    assert any(row[0] == source and row[1] == "Cette porte est fermée." for row in result["memory"])
+    output = b"".join(data for files in result["outputs"].values() for data in files.values()).decode("utf-8", "ignore")
+    assert "Cette porte est fermée." in output
+    assert not any(row[0] == source for row in result["memory"])
 
 
 @pytest.mark.parametrize(
@@ -891,8 +899,6 @@ def test_office_short_chinese_sentences_still_retry(module, monkeypatch):
 def test_file_shared_quantity_validator(memory, tmp_path, monkeypatch, source, first, retry, valid):
     sent, _, written, review, saved, finals = _review_run(tmp_path, monkeypatch, source, first, retry, src="zh")
     assert sent == [source] * (1 + valid)
-    assert review is (not valid)
-    if valid:
-        assert written == saved == retry and finals == [retry]
-    else:
-        assert written == first and saved is None and not finals
+    assert written == (retry if valid else first)
+    assert review == (REASON_LANGUAGE_RETRIED if valid else REASON_LANGUAGE_FAILED)
+    assert saved is None and not finals

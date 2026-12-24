@@ -134,7 +134,7 @@ from core.document_profile import (
     is_context_sensitive,
     request_document_profile,  # noqa: F401
 )
-from config import REVIEW_MARK_KEY_INFO, REVIEW_MARK_TERM_NOT_APPLIED
+from config import REVIEW_MARK_KEY_INFO, REVIEW_MARK_LANGUAGE_RETRIED, REVIEW_MARK_TERM_NOT_APPLIED
 from core.key_info_check import KeyInfoIssue, review_summary
 from core.term_session import TaskTermSession
 from core import tm_manager
@@ -285,6 +285,7 @@ AUTOFIT_MONITOR_POLL_SECONDS = 0.5
 # 「语义校验接受」在 9.3.1 整类删除，见 MixedLanguageResult.mark_kind。
 _EXCEL_REVIEW_MARK_PRIORITY = {
     REVIEW_MARK_TERM_NOT_APPLIED: 10,
+    REVIEW_MARK_LANGUAGE_RETRIED: 12,
     REVIEW_MARK_KEY_INFO: 15,
     MIXED_MARK_UNRESOLVED: 20,
     MIXED_MARK_FOREIGN_NOISE: 30,

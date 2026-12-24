@@ -571,10 +571,13 @@ REVIEW_MARK_TERM_NOT_APPLIED = "term_not_applied"
 REVIEW_MARK_LOCKED_ROW_OVERFLOW = "locked_row_overflow"
 # 译文里的证件号、日期或人名与原文对不上（core/key_info_check.py），同样沿用「需复核」底色。
 REVIEW_MARK_KEY_INFO = "key_info"
+# 第一次译成了别的语言、已自动重译的句子，同样沿用「需复核」底色。
+REVIEW_MARK_LANGUAGE_RETRIED = "language_retried"
 REVIEW_MARK_COLOR_ALIASES = {
     REVIEW_MARK_TERM_NOT_APPLIED: REVIEW_MARK_UNRESOLVED,
     REVIEW_MARK_LOCKED_ROW_OVERFLOW: REVIEW_MARK_UNRESOLVED,
     REVIEW_MARK_KEY_INFO: REVIEW_MARK_UNRESOLVED,
+    REVIEW_MARK_LANGUAGE_RETRIED: REVIEW_MARK_UNRESOLVED,
 }
 # 分三色之前只有一个 word_review.highlight_color。这个值是当年的默认值，留在这里
 # 只当迁移哨兵用：旧配置里**没有 mark_colors**、而 highlight_color 又与它不同时，
