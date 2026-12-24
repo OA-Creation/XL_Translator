@@ -87,14 +87,31 @@ class PageRequests:
         self.readings: dict[Any, dict[str, Any]] = {}
         self.read_by = ""
         self.left = False  # a request was given up while waiting: what the page has now is incomplete
+        self.put_off = False  # the page goes back to not started, and comes again after the others
+        self.put_back_at = -1  # how many pages were done when it last did so; none since: it waits instead
+        self.readers_spent: set[str] = set()  # reading models not to ask again for this page
+        self.hosts_skipped: set[str] = set()  # reading services the last round did not ask: they rested
 
     def begin(self, page: PdfPageRecord) -> None:
         with self._lock:
-            self._page, self.left = page, False
+            if not self.left:
+                self.readers_spent.clear()
+            self._page, self.left, self.put_off = page, False, False
             # 同一句话在一次里问两遍，要的是两个回答：按顺序交回，不拿第一个顶第二个。
             for key, rest in self._kept.items():
                 self._answers.setdefault(key, []).extend(rest)
             self._kept, self._answers = self._answers, {}
+
+    @property
+    def page(self) -> PdfPageRecord:
+        return self._page
+
+    def forget_failed_reads(self) -> None:
+        """The reading service is asked anew once it is back, instead of getting its broken connection again."""
+        with self._lock:
+            for outcomes in (self._kept, self._answers):
+                for key in [key for key in outcomes if key[0] == "read"]:
+                    outcomes[key] = [item for item in outcomes[key] if not isinstance(item[0], Exception)]
 
     def call(self, key: Any, url: str, send: Callable[[], Any], *, lost: list[float] | None = None) -> Any:
         """``lost`` collects the seconds that went by before the request got out."""
@@ -324,6 +341,8 @@ class PdfNetworkWaitMixin:
             requests = self._page_text_requests.get((str(args[0]), page.page_number))
             if self._network is None or requests is None or not requests.left:
                 return pairs
+            if requests.put_off:
+                return None
             if (self._stopping_page_attempts() or self._retry_withdrawn(page)
                     or self._wait_for_network(page) != READY):
                 return None
@@ -337,6 +356,9 @@ class PdfNetworkWaitMixin:
             self._page_finished(str(prepared.record.source_path), page)
         if self._restore_retry(prepared, page.page_number):
             if not ending and not withdrawn:
+                requests = self._page_text_requests.get((str(prepared.record.source_path), page.page_number))
+                if requests is not None and requests.put_off:
+                    self._retries_for_reader.add((prepared.record.relative_path, page.page_number))
                 self._queue_retry_again(prepared.record.relative_path, page.page_number)
             return
         self._discard_stopped_page(prepared, page)
