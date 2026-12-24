@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 import copy
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import threading
 import time
 from typing import TYPE_CHECKING, Any
@@ -61,6 +61,9 @@ class KeptImage:
 
     image: bytes
     counts: tuple[int, int, int]  # attempt, content attempts, other failures: the page's limits go on from here
+    # The review broke off after it was sent: the page is delivered as 待复核 meanwhile, so that ending the task
+    # loses nothing, and queued to have its review sent again after the pause.
+    queue_again: bool = False
 
     def generate_page(self, **_options: Any) -> bytes:
         return self.image
@@ -226,10 +229,11 @@ class PdfNetworkWaitMixin:
 
     def _wait_for_service(self: PdfImageTranslationRunner, page: PdfPageRecord, url: str) -> str:
         """A service of its own that answers does not wait because the image service cannot be reached."""
+        return self._wait_for_network(page) if self._waits_with_network(url) else READY
+
+    def _waits_with_network(self: PdfImageTranslationRunner, url: str) -> bool:
         host = urlsplit(url).netloc
-        if not host or (self._network is not None and host != self._network_host and host not in self._service_faults):
-            return READY
-        return self._wait_for_network(page)
+        return bool(host) and (self._network is None or host == self._network_host or host in self._service_faults)
 
     def _note_service_fault(self: PdfImageTranslationRunner, exc: BaseException, url: str) -> bool:
         """The same for a review or text request. A request that broke off is not sent again here: the limits
@@ -249,6 +253,39 @@ class PdfNetworkWaitMixin:
                 return False
         gate.report(kind)
         return kind != FAULT_DROPPED
+
+    def _may_resend_review(self: PdfImageTranslationRunner, exc: BaseException, url: str, page_key: tuple[str, int]) -> bool:
+        """True once per page: the review broke off with the network. A pause, a retry or a new picture of the
+        page does not give it another one, so a page never costs more than one extra review."""
+        if self._network is None or not url or network_fault(exc) != FAULT_DROPPED or page_key in self._reviews_resent:
+            return False
+        if self._stopping_page_attempts():
+            return False
+        if self._service_faults.get(urlsplit(url).netloc, 0) > SERVICE_FAULT_LIMIT:
+            return False  # not the network: this service itself is broken
+        self._reviews_resent.add(page_key)
+        return True
+
+    def _note_review_not_resent(self: PdfImageTranslationRunner, page_key: tuple[str, int]) -> None:
+        """A pause or a stop came before the resend: the page is delivered as it is."""
+        if not self._stopping_page_attempts():
+            self._reviews_put_off.add(page_key)
+
+    def _keep_for_another_review(
+        self: PdfImageTranslationRunner, page_key: tuple[str, int], image: bytes, counts: tuple[int, int, int],
+    ) -> None:
+        """After a pause the picture goes to the review once more, without a new drawing."""
+        if page_key in self._reviews_put_off:
+            self._unreviewed_images[page_key] = KeptImage(image, counts, queue_again=True)
+
+    def _page_delivered(self: PdfImageTranslationRunner, prepared: _PreparedPdfFile, page: PdfPageRecord) -> None:
+        source = str(prepared.record.source_path)
+        kept = self._unreviewed_images.get((source, page.page_number))
+        self._page_finished(source, page)
+        self._reviews_put_off.discard((source, page.page_number))
+        if kept is not None and kept.queue_again and page.status == "success" and not self._stopping_page_attempts():
+            self._unreviewed_images[(source, page.page_number)] = replace(kept, queue_again=False)
+            self._queue_retry_again(prepared.record.relative_path, page.page_number)
 
     def _service_answered(self: PdfImageTranslationRunner, url: str) -> None:
         host = urlsplit(url).netloc

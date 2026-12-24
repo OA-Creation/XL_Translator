@@ -11,6 +11,10 @@
     "en": "Status: The network is back. Translation continues.",
     "fr": "Statut : réseau rétabli. La traduction reprend."
   },
+  "{0}审核时网络断开，恢复后重发一次审核。": {
+    "en": "{0}— the network dropped during the review; the review will be sent once more when it is back.",
+    "fr": "{0}— la connexion a été coupée pendant la vérification ; celle-ci sera renvoyée une fois au retour du réseau."
+  },
   "网络已恢复，继续翻译。": {
     "en": "The network is back. Translation continues.",
     "fr": "Réseau rétabli. La traduction reprend."

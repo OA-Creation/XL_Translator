@@ -119,14 +119,164 @@ def test_a_users_retry_keeps_its_picture_through_a_pause(tmp_path):
         assert _page(runner, 1)["review_status"] == "passed"
 
 
-def test_a_review_that_broke_off_is_not_paid_twice(tmp_path):
+class _BreaksOff(_Reviewer):
+    """Its first reviews break off after they were sent; ``cut``: the network is down afterwards."""
+
+    def __init__(self, network, times, cut=False) -> None:
+        super().__init__(network)
+        self.times, self.cut, self.sent = times, cut, 0
+
+    def review_page(self, **kwargs):
+        if self.network.kind:
+            return super().review_page(**kwargs)  # never gets out: free
+        self.sent += 1
+        if self.sent > self.times:
+            return super().review_page(**kwargs)
+        if self.cut:
+            self.network.kind = FAULT_UNSENT
+        raise httpx.ReadError("made-up: broke off")
+
+
+def test_a_review_that_broke_off_is_sent_once_more(tmp_path):
+    network = _Network()
+    client, reviewer = _Client(network), _BreaksOff(network, 1)
+    with _task(tmp_path, client, 1, runner_type=_reviewing(reviewer)) as (runner, thread):
+        _finish(client, thread)
+        assert reviewer.sent == 2 and client.pages == [1]
+        assert _page(runner, 1)["review_status"] == "passed"
+
+
+def test_a_review_that_breaks_off_again_is_left_to_the_user(tmp_path):
+    network = _Network()
+    client, reviewer = _Client(network), _BreaksOff(network, 9)
+    with _task(tmp_path, client, 1, runner_type=_reviewing(reviewer)) as (runner, thread):
+        _finish(client, thread)
+        assert reviewer.sent == 2 and client.pages == [1]
+        assert _page(runner, 1)["status"] == "success" and _page(runner, 1)["review_status"] == "failed"
+
+
+@pytest.mark.parametrize(("times", "status"), [(1, "passed"), (9, "failed")])
+def test_a_pause_does_not_give_a_page_another_resend(tmp_path, times, status):
+    network = _Network()
+    client, reviewer = _Client(network), _BreaksOff(network, times, cut=True)
+    with _task(tmp_path, client, 1, limit=0.3, runner_type=_reviewing(reviewer)) as (runner, thread):
+        _wait_for_own_pause(runner, NETWORK_PAUSED)
+        _until(lambda: runner._pending_page_actions)
+        # Delivered meanwhile, so that ending the task here would lose nothing.
+        assert _page(runner, 1)["status"] == "success" and _page(runner, 1)["review_status"] == "failed"
+        assert reviewer.sent == 1
+        network.kind = ""
+        runner.resume()
+        _finish(client, thread)
+        assert reviewer.sent == 2 and client.pages == [1]
+        assert _page(runner, 1)["review_status"] == status
+
+
+def _delivered_unreviewed(runner, client, reviewer):
+    assert reviewer.sent == 1 and client.pages == [1]
+    page = runner._prepared_files[0].record.pages[0]
+    assert (page.status, page.review_status) == ("success", "failed") and page.translated_image_path
+
+
+def test_a_stop_while_the_resend_waits_keeps_the_paid_picture(tmp_path):
+    network = _Network()
+    client, reviewer = _Client(network), _BreaksOff(network, 1, cut=True)
+    with _task(tmp_path, client, 1, runner_type=_reviewing(reviewer)) as (runner, thread):
+        _until(lambda: runner._reviews_resent and runner._network.closed)
+        runner.stop()
+        _finish(client, thread)
+        _delivered_unreviewed(runner, client, reviewer)
+
+
+def test_a_review_that_breaks_off_after_the_stop_keeps_the_paid_picture(tmp_path):
+    network = _Network()
+    client, reviewer = _Client(network), _BreaksOff(network, 1)
+    inner = reviewer.review_page
+    with _task(tmp_path, client, 1, runner_type=_reviewing(reviewer)) as (runner, thread):
+        reviewer.review_page = lambda **kwargs: (runner.stop(), inner(**kwargs))[1]
+        _finish(client, thread)
+        _delivered_unreviewed(runner, client, reviewer)
+
+
+def test_ending_the_paused_task_keeps_the_paid_picture(tmp_path):
+    network = _Network()
+    client, reviewer = _Client(network), _BreaksOff(network, 1, cut=True)
+    with _task(tmp_path, client, 1, limit=0.3, runner_type=_reviewing(reviewer)) as (runner, thread):
+        _wait_for_own_pause(runner, NETWORK_PAUSED)
+        _until(lambda: runner._pending_page_actions)
+        runner.stop()
+        _finish(client, thread)
+        _delivered_unreviewed(runner, client, reviewer)
+
+
+@pytest.mark.parametrize("resumed", [False, True])
+def test_a_retry_after_cancelling_the_resend_draws_a_new_picture(tmp_path, resumed):
+    network = _Network()
+    client, reviewer = _Client(network), _BreaksOff(network, 1, cut=True)
+    with _task(tmp_path, client, 1, limit=0.3, runner_type=_reviewing(reviewer)) as (runner, thread):
+        _wait_for_own_pause(runner, NETWORK_PAUSED)
+        _until(lambda: runner._pending_page_actions)
+        if resumed:  # still no network: the page comes back a second time
+            runner.resume()
+            _wait_for_own_pause(runner, NETWORK_PAUSED)
+            _until(lambda: runner._pending_page_actions)
+            assert reviewer.sent == 1 and _page(runner, 1)["review_status"] == "failed"
+        assert runner.cancel_page_action(**KEY, page_number=1)["cancelled"]
+        runner.request_page_regenerate(**KEY, page_number=1)
+        network.kind = ""
+        runner.resume()
+        _finish(client, thread)
+        assert client.pages == [1, 1] and _page(runner, 1)["review_status"] == "passed"
+
+
+@pytest.mark.parametrize("workers", [1, 2])
+def test_each_page_has_its_own_resend(tmp_path, workers):
     network = _Network()
     client, reviewer = _Client(network), _Reviewer(network)
     reviewer.drop = True
+    with _task(tmp_path, client, 2, runner_type=_reviewing(reviewer), workers=workers) as (runner, thread):
+        _finish(client, thread)
+        assert reviewer.tries == 4 and sorted(client.pages) == [1, 2]
+
+
+def test_a_retry_of_the_page_does_not_get_another_resend(tmp_path):
+    network = _Network()
+    client, reviewer = _Client(network, gated={2}), _Reviewer(network)
+    reviewer.drop = True
+    with _task(tmp_path, client, 2, runner_type=_reviewing(reviewer)) as (runner, thread):
+        assert client.started[2].wait(5)
+        assert reviewer.tries == 2
+        runner.request_page_regenerate(**KEY, page_number=1)
+        client.gates[2].set()
+        _finish(client, thread)
+        assert client.pages == [1, 2, 1] and reviewer.tries == 2 + 2 + 1
+
+
+def test_a_review_without_an_answer_in_time_is_not_sent_again(tmp_path):
+    network = _Network()
+    client, reviewer = _Client(network), _Reviewer(network)
+    sent = []
+
+    def slow(**_kwargs):
+        sent.append(1)
+        raise httpx.ReadTimeout("made-up")
+
+    reviewer.review_page = slow
     with _task(tmp_path, client, 1, runner_type=_reviewing(reviewer)) as (runner, thread):
         _finish(client, thread)
-        assert reviewer.tries == 1 and client.pages == [1]
-        assert _page(runner, 1)["status"] == "success" and _page(runner, 1)["review_status"] == "failed"
+        assert sent == [1] and _page(runner, 1)["review_status"] == "failed"
+
+
+def test_a_broken_review_service_of_its_own_is_not_asked_twice(tmp_path):
+    client = _Client(_Network(), gated={1})
+    with _task(tmp_path, client, 1) as (runner, thread):
+        assert client.started[1].wait(5)
+        url, error = "https://review.example/v1", httpx.ReadError("made-up")
+        assert runner._may_resend_review(error, url, ("a", 1)) and not runner._may_resend_review(error, url, ("a", 1))
+        runner._service_faults["review.example"] = SERVICE_FAULT_LIMIT + 1
+        assert not runner._may_resend_review(error, url, ("a", 2))
+        client.gates[1].set()
+        _finish(client, thread)
 
 
 class _Engine(TranslationEngine):

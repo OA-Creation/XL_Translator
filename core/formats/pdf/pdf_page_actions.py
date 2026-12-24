@@ -504,6 +504,10 @@ class PdfPageActionsMixin:
             if not cancelled and self._retry_active(record, page_number, page):
                 raise _pit.PdfPageActionError(f"第 {page_number} 页已经开始重新生成，无法取消。")
             self._pending_page_actions = remaining
+            page_key = (str(record.source_path), page_number)
+            if cancelled and page_key in self._reviews_resent:
+                # 取消的是断网后补审核；这张图已经交付，用户以后再点重试是要一张新的。
+                self._unreviewed_images.pop(page_key, None)
             file_name = record.name
         return {
             "action": "cancel",
