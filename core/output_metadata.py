@@ -42,9 +42,10 @@ def build_translation_metadata(
     parameters: dict[str, Any] | None = None,
     output_mode: str = "task_folder",
     fallback_used: str = "",
+    continued_from: dict[str, float] | None = None,
 ) -> dict[str, Any]:
     """Create a safe, JSON-compatible record without credentials."""
-    return {
+    record = {
         "schema_version": SCHEMA_VERSION,
         "application": "XL_Translator",
         "surface": str(surface),
@@ -57,6 +58,10 @@ def build_translation_metadata(
         "generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "parameters": _clean(parameters or {}),
     }
+    if continued_from:
+        # 接着哪几份译文翻的：文件名 → 当时的修改时间（core.resume_detection.continued_from）
+        record["continued_from"] = dict(continued_from)
+    return record
 
 
 def _payload(metadata: dict[str, Any]) -> bytes:

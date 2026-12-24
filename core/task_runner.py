@@ -383,6 +383,7 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
         self._resume_output_dir = Path(resume_output_dir) if resume_output_dir else None
         # 续译的 .xls：转换件换成底稿、删掉之前记下的分表名（xlrd 读不全有图表页的）。
         self._converted_sheet_titles: dict[str, list[str]] = {}
+        self._continued_from: dict[str, dict[str, float]] = {}
         # 补译清单照常翻的分表名（按原文件路径），写后体检用同一份。
         self._planned_sheet_titles: dict[str, list[str]] = {}
         # 同一批任务共用的输出文件夹；设了就不再新建自己的。
@@ -2263,6 +2264,7 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
         # 花——先把匹配好、验证过的底稿记下来，等预检定出源语言、重算补译
         # 清单之前再换（见 _apply_deferred_resume_baselines）。
         deferred_baseline: Path | None = None
+        chain: dict[str, float] = {}
         if self._untranslated_only and self._resume_output_dir is not None:
             rel_dir = self._source_layout().subdir(file_item.path)
             naming_source_name = (
@@ -2274,14 +2276,17 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
                 from core.resume_detection import (
                     baseline_missing_source_texts,
                     baseline_rejection_reason,
-                    match_source_folder_output,
+                    continued_from,
                     match_previous_output,
+                    pick_source_folder_baseline,
                 )
                 if excel_output.output_mode == "source_folder":
-                    candidate = match_source_folder_output(
+                    candidate = pick_source_folder_baseline(
                         process_path,
                         target_lang,
                         "excel",
+                        source_lang=source_lang,
+                        formula_display_value_backfill=excel_output.formula_display_value_backfill,
                     )
                 else:
                     candidate = match_previous_output(
@@ -2291,6 +2296,8 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
                         target_lang,
                         "excel",
                     )
+                if candidate is not None:
+                    chain = continued_from(file_item.path, candidate)
             except Exception as e:
                 candidate = None
                 logger.debug(f"续译底稿匹配失败原始错误 {file_item.name}：{e!r}")
@@ -2336,6 +2343,7 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
                     )
                 else:
                     process_path = candidate
+                    self._continued_from[str(file_item.path)] = chain
                     source_is_xls = False
                     resume_used = True
                     self._log(
@@ -2491,6 +2499,7 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
                     + user_facing_reason(e, fallback="无法读取上次的翻译结果。"),
                 )
                 process_path = file_item.path
+                self._continued_from.pop(str(file_item.path), None)
                 process_paths[-1] = process_path
                 resume_used = False
                 resume_baseline_used[-1] = False
@@ -2936,6 +2945,7 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
                 parameters=metadata_parameters(self._settings, "excel"),
                 output_mode=excel_output.output_mode,
                 fallback_used=getattr(getattr(self, "_output_resolution", None), "fallback_used", ""),
+                continued_from=self._continued_from.get(str(file_item.path)),
             )
             if not write_translation_metadata(out_path, metadata):
                 logger.debug("Excel 输出文件不支持写入 XL_Translator 文件属性：%s", out_path)
@@ -3818,6 +3828,7 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
         from core.resume_detection import (
             baseline_missing_source_texts,
             baseline_rejection_reason,
+            continued_from,
         )
 
         failed_sources = {
@@ -3830,6 +3841,7 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
             if baseline is None or str(file_item.path) in failed_sources:
                 continue
             previous = process_paths[fi]
+            chain = continued_from(file_item.path, baseline)
             missing = baseline_missing_source_texts(
                 previous,
                 baseline,
@@ -3847,6 +3859,7 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
                 )
                 continue
             process_paths[fi] = baseline
+            self._continued_from[str(file_item.path)] = chain
             if fi < len(resume_baseline_used):
                 resume_baseline_used[fi] = True
             self._log(
@@ -3985,6 +3998,7 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
                         f"{file_item.name} 无法基于上次的结果补译，本次将从头完整翻译："
                         + user_facing_reason(e, fallback="无法读取上次的翻译结果。"),
                     )
+                    self._continued_from.pop(str(file_item.path), None)
                     process_paths[fi] = file_item.path
                     resume_baseline_used[fi] = False
                     try:

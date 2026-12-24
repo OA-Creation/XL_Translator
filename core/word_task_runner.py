@@ -119,7 +119,8 @@ from core.review_context import contexts_by_file
 from core.resume_detection import (
     baseline_missing_source_texts,
     baseline_rejection_reason,
-    match_source_folder_output,
+    continued_from,
+    pick_source_folder_baseline,
     match_previous_output,
 )
 from core.task_logger import TaskLogger
@@ -419,6 +420,7 @@ class WordTaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
         revision_mode: str = "skip",
     ):
         self._files = file_items
+        self._continued_from: dict[str, dict[str, float]] = {}
         # 调用方已经写好的文档说明（PDF 转 Word：任务开始时为整份 PDF 写的那一段）。给了就
         # 直接用，不再请模型通读一遍；空字符串表示这次不用说明。None 时按「自动识别场景」自己写。
         self._preset_profile = document_profile
@@ -529,7 +531,7 @@ class WordTaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
         return layout
 
     def _resolve_resume_process_path(
-        self, file_item: WordFileItem, *, target_lang: str
+        self, file_item: WordFileItem, *, target_lang: str, source_lang: str
     ) -> Path | None:
         """续译：定位这个文件上次的双语产物，作为本次翻译链路的输入底稿。
 
@@ -544,10 +546,11 @@ class WordTaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
             # 和写译文时用的是同一个位置，根外同名文件的子文件夹也算在内。
             rel_dir = self._source_layout().subdir(file_item.path)
             if self._settings.word_output.output_mode == "source_folder":
-                candidate = match_source_folder_output(
+                candidate = pick_source_folder_baseline(
                     file_item.path,
                     target_lang,
                     "word",
+                    source_lang=source_lang,
                 )
             else:
                 candidate = match_previous_output(
@@ -2790,10 +2793,11 @@ class WordTaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
             # 不假定是中文（#283，见 translation_coverage.looks_like_source_text）。
             resume_source_lang = source_lang
             resumed_path = (
-                self._resolve_resume_process_path(file_item, target_lang=target_lang)
+                self._resolve_resume_process_path(file_item, target_lang=target_lang, source_lang=source_lang)
                 if self._untranslated_only
                 else None
             )
+            chain = continued_from(file_item.path, resumed_path) if resumed_path is not None else {}
             if resumed_path is not None:
                 try:
                     resumed_coverage_plan = build_word_coverage_plan(
@@ -2850,6 +2854,7 @@ class WordTaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
                     resumed_coverage_plan = None
             if resumed_path is not None:
                 process_path = resumed_path
+                self._continued_from[str(file_item.path)] = chain
                 self._log(
                     "INFO",
                     f"  → [继续上次翻译] {file_item.name}：在上次翻译结果的基础上补译，本次仅补译未翻译的内容。",
@@ -3923,6 +3928,7 @@ class WordTaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
                 parameters=metadata_parameters(settings, "word"),
                 output_mode=word_output.output_mode,
                 fallback_used=getattr(getattr(self, "_output_resolution", None), "fallback_used", ""),
+                continued_from=self._continued_from.get(str(file_item.path)),
             )
             if not write_translation_metadata(final_path, metadata):
                 logger.debug("Word 输出文件不支持写入 XL_Translator 文件属性：%s", final_path)
