@@ -72,3 +72,5 @@ Copy that folder to `/mnt/project-files/release-11.5.1/update-test/results-macos
 `--mode live` uses no proxy and no test certificate. The job fetches the old installer first, waits until the
 installers of that version are really deleted from GitHub (404), then installs, updates and compares as usual.
 `--mode rehearse` is the same without the wait. Start them with `[live]` or `[live-rehearse]` in the commit message.
+
+The live run of 08:19 UTC was cancelled because the deletion was refused; it was started again the same afternoon.
