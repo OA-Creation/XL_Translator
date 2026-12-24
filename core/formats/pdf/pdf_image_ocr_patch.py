@@ -36,7 +36,7 @@ from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageFont
 
 from core.formats.pdf.pdf_scan_numbers import remember_output
 from core.formats.pdf.pdf_image_metric_check import check_metric_lines
-from core.formats.pdf.pdf_number_forms import comma_page_readers, rows_as_printed, space_groups
+from core.formats.pdf.pdf_number_forms import comma_page_readers, list_of_source, rows_as_printed, space_groups
 from core.formats.pdf.pdf_repair_wording import carries_wording
 from core.formats.pdf.pdf_image_number_guard import (
     COMMA_PAIR_RE,
@@ -3367,6 +3367,7 @@ def find_unverified_printed_numbers(
         source_multi_counts,
     ) = _collect_source_number_baseline(source_texts, source_items)
     src_joined_norm = "\n".join(normalize_for_numbers(t) for t in source_texts if t)
+    src_joined_raw = "\n".join(normalize_for_numbers(t, same_values=False) for t in source_texts if t)
     redrawn_multi_boxes: list[tuple[str, tuple[float, float, float, float]]] = [
         (strict_num_key(t), it.box)
         for it in non_wm
@@ -3417,6 +3418,8 @@ def find_unverified_printed_numbers(
                 continue
             cm = COMMA_PAIR_RE.match(tok)
             if cm and src_joined_norm and re.search(rf"(?<!\d){cm.group(1)}\s*,\s*{cm.group(2)}(?!\d)", src_joined_norm):
+                continue
+            if list_of_source(tok, normalize_for_numbers(it.text, same_values=False), src_joined_raw):
                 continue
             if page_number > 0 and td == str(page_number) and _is_page_number_box(it.text, it.box, img_h):
                 continue
