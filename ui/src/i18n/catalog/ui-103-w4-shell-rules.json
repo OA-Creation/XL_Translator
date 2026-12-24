@@ -11,9 +11,17 @@
     "en": "Enter or select a local model name (no API key is needed for local services), then return here and click “Start translation”.",
     "fr": "Saisissez ou sélectionnez le nom du modèle local (aucune clé API n’est requise pour un service local), puis revenez cliquer sur «\u00a0Lancer la traduction\u00a0»."
   },
-  "开启后额外显示采用方式、使用次数与本月统计；按项目/文件夹生效与反向同步已默认开放。": {
-    "en": "When enabled, also displays how to apply, use counts, and monthly statistics. Folder/project scope and reverse sync are always available.",
-    "fr": "Affiche également le mode d’application, le nombre d’utilisations et les statistiques mensuelles. La portée par dossier/projet et la synchronisation inverse sont toujours disponibles."
+  "开启后额外显示采用方式、使用次数、本月统计和记忆库的三个开关；按项目/文件夹生效与反向同步已默认开放。": {
+    "en": "When enabled, also displays how to apply, use counts, monthly statistics and the three memory switches. Folder/project scope and reverse sync are always available.",
+    "fr": "Affiche également le mode d’application, le nombre d’utilisations, les statistiques mensuelles et les trois options de la mémoire. La portée par dossier/projet et la synchronisation inverse sont toujours disponibles."
+  },
+  "打开后，才显示采用方式、使用次数和其他细项。": {
+    "en": "Turn on to show how to apply, use counts and other details.",
+    "fr": "Activez pour afficher le mode d’application, le nombre d’utilisations et d’autres détails."
+  },
+  "有记忆库开关不是默认值，仍按您的设置生效。打开高级模式后可查看和修改。": {
+    "en": "Some memory switches are not at their default and still apply as you set them. Turn on advanced mode to view or change them.",
+    "fr": "Certaines options de la mémoire ne sont pas à leur valeur par défaut et s’appliquent selon vos réglages. Activez le mode avancé pour les voir ou les modifier."
   },
   "待配模型": {
     "en": "Model needed",

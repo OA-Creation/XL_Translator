@@ -36,7 +36,7 @@ import { t, tx, fmtNum, localized, currentLocale } from "../i18n";
 import { consumePendingRestartWarning } from "../update-controller";
 import { openRestartBeforeTaskModal } from "../update-toast";
 import { saveJsonFile, saveTextFile } from "../save-file";
-import { tmSwitchDefs } from "./tm-switches";
+import { type TmSwitchDef, tmSwitchDefs } from "./tm-switches";
 import "./library.css";
 import { confirmCheckup, fetchCheckupFindings, openCheckupReview, type CheckupHost } from "./library-checkup";
 import { fitPlaceholder } from "../text-fit";
@@ -611,9 +611,9 @@ let closeTmSettings: (() => void) | null = null;
 let repositionTmSettings: (() => void) | null = null;
 
 /**
- * 右上角「设置」：最上面是高级模式，打开后下面出现记忆库的三个开关。三个开关与
- * 「设置 · 翻译参数」的记忆库卡片是同一组设置（tm.*），数值项只在那边。每次展开都
- * 重新读一遍设置，设置页刚改过也能看到。
+ * 右上角「设置」：最上面是高级模式，打开后下面才出现记忆库的三个开关（tm.*），它们只在
+ * 这里改；重试次数等数值项在「设置 · 翻译参数」。高级模式关着时三个开关照存的值生效，
+ * 有哪个不是默认值就在底部说一句，不悄悄藏起来。每次展开都重新读一遍设置。
  */
 async function toggleTmSettings(): Promise<void> {
   if (closeTmSettings) {
@@ -652,24 +652,15 @@ async function toggleTmSettings(): Promise<void> {
       showToast({ message: t("保存失败：{0}", errorMessage(error)), error: true });
     }
   };
+  const switchOn = (def: TmSwitchDef): boolean =>
+    typeof tm[def.key] === "boolean" ? Boolean(tm[def.key]) : def.fallback;
   const render = () => {
     pop.innerHTML = "";
-    const group = document.createElement("div");
-    group.className = "tm-settings-group";
-    for (const def of tmSwitchDefs()) {
-      group.append(createSwitchRow({
-        label: def.label,
-        hint: def.hint,
-        checked: typeof tm[def.key] === "boolean" ? Boolean(tm[def.key]) : def.fallback,
-        onChange: (next) => void saveSwitch(def.key, next),
-      }));
-    }
-    pop.append(group);
     const advGroup = document.createElement("div");
     advGroup.className = "tm-settings-group";
     advGroup.append(createSwitchRow({
       label: t("高级模式"),
-      hint: t("开启后额外显示采用方式、使用次数与本月统计；按项目/文件夹生效与反向同步已默认开放。"),
+      hint: t("开启后额外显示采用方式、使用次数、本月统计和记忆库的三个开关；按项目/文件夹生效与反向同步已默认开放。"),
       checked: advancedMode,
       onChange: (next) => {
         const saving = setAdvancedMode(next);
@@ -681,6 +672,25 @@ async function toggleTmSettings(): Promise<void> {
     pop.append(advGroup);
     const foot = document.createElement("p");
     foot.className = "tm-settings-foot";
+    if (!advancedMode) {
+      foot.textContent = tmSwitchDefs().some((def) => switchOn(def) !== def.fallback)
+        ? t("有记忆库开关不是默认值，仍按您的设置生效。打开高级模式后可查看和修改。")
+        : t("打开后，才显示采用方式、使用次数和其他细项。");
+      pop.append(foot);
+      place();
+      return;
+    }
+    const group = document.createElement("div");
+    group.className = "tm-settings-group";
+    for (const def of tmSwitchDefs()) {
+      group.append(createSwitchRow({
+        label: def.label,
+        hint: def.hint,
+        checked: switchOn(def),
+        onChange: (next) => void saveSwitch(def.key, next),
+      }));
+    }
+    pop.append(group);
     foot.append(document.createTextNode(t("重试次数和每批词条上限在「翻译参数」中设置。")));
     const go = document.createElement("button");
     go.type = "button";

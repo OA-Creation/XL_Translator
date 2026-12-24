@@ -620,7 +620,7 @@ status | stop`（源码里 `./.venv/bin/python3 -m cli …`）。`scripts/launch
 | `ui/src/views/tasks-review-position.ts` | 复核表「位置」列的章节写法（后端 core/word_positions.py 给结构化的 position，这里按界面语言拼） |
 | `ui/src/views/tasks-user-rules.ts` | 任务详情「我的规则」一节：这次任务用到的每条规则命中几次、怎么处理的（result.user_rules， 由 core/user_rules/session.RuleSessio… |
 | `ui/src/views/tasks.ts` | 任务中心视图 —— 列表 + 任务详情，唯一全量任务视图（对应样张屏⑥） |
-| `ui/src/views/tm-switches.ts` | 记忆库的三个开关：「翻译参数 · 记忆库」卡片和记忆库页右上角「设置」共用这一份 定义，两处改的都是 settings.tm 里的同一项 |
+| `ui/src/views/tm-switches.ts` | 记忆库的三个开关（settings.tm）的名称、说明和默认值，只在记忆库页的「更多 · 记忆库设置」里、 打开高级模式后显示 |
 | `ui/src/views/word.ts` | Word 工作区视图 —— 薄封装 |
 | `ui/src/views/workspace-output-location.ts` | 工作台：「输出位置」区（输出到哪里、文件名怎么起）和它的设置保存 |
 | `ui/src/views/workspace-pdf-grid.ts` | PDF 任务进行中的逐页面板：上面是全部页码的格子（要处理的排最前），下面固定看一页 （原因、原文译文对照、操作按钮），运行日志在旁边的标签里 |
