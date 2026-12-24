@@ -9,9 +9,12 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
 import threading
 import time
+from typing import Any
 
 import httpx
 from loguru import logger
@@ -42,8 +45,50 @@ class ImageDownloadError(RuntimeError):
     """The picture is made and paid for, but could not be fetched. Asking again would pay again."""
 
 
+class NetworkWaitLeft(RuntimeError):
+    """The wait for the network ended without a request: the task was paused or stopped."""
+
+    # 文字翻译那层看这两样：不重发、不拆批。
+    no_replay = True
+    kind = "cancelled"
+
+
+_WAITING: ContextVar[Any] = ContextVar("network_waiting_requests", default=None)
+
+
+@contextmanager
+def engines_wait(requests: Any) -> Iterator[None]:
+    """Text engines handed out in this thread meanwhile go through ``requests.engine`` (see ``waiting_engine``)."""
+    token = _WAITING.set(requests)
+    try:
+        yield
+    finally:
+        _WAITING.reset(token)
+
+
+def waiting_requests() -> Any:
+    return _WAITING.get()
+
+
+def waiting_engine(engine: Any) -> Any:
+    requests = _WAITING.get()
+    return engine if requests is None else requests.engine(engine)
+
+
 def network_fault(exc: BaseException) -> str:
-    """What kind of network fault this is, or "" when the network is not to blame."""
+    """What kind of network fault this is, or "" when the network is not to blame.
+
+    Text requests hide the httpx error behind their own (``core.text_transport``): look at its causes too."""
+    seen: BaseException | None = exc
+    while seen is not None:
+        if isinstance(seen, (httpx.TransportError, ImageDownloadError)):
+            return _transport_fault(seen)
+        seen = seen.__cause__
+    # 刚失败 2 秒内照收上一个失败的请求：没有原因可看，但它自己没有发出去。
+    return FAULT_UNSENT if getattr(exc, "kind", "") in {"unreachable", "connect_timeout"} else ""
+
+
+def _transport_fault(exc: BaseException) -> str:
     if isinstance(exc, ImageDownloadError):
         return FAULT_DROPPED
     if isinstance(exc, (httpx.ConnectError, httpx.ConnectTimeout, httpx.ProxyError)):

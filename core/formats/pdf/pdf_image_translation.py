@@ -247,7 +247,7 @@ from core.formats.pdf.pdf_screenshot import PdfScreenshotPagesMixin
 from core.formats.pdf.pdf_page_text_list import PdfPageTextListMixin
 from core.formats.pdf.pdf_scan_scene import SCENE_PAGES, PdfScanSceneMixin
 from core.network_wait import NetworkGate
-from core.formats.pdf.pdf_network_wait import PdfNetworkWaitMixin
+from core.formats.pdf.pdf_network_wait import KeptImage, PageRequests, PdfNetworkWaitMixin
 from core.formats.pdf.pdf_page_actions import (
     RETRY_STARTED,
     RETRY_WAITING,
@@ -1899,6 +1899,9 @@ class PdfImageTranslationRunner(
         self._pause_reason = ""  # why the task paused itself, "" when the user did
         self._network: NetworkGate | None = None
         self._pages_put_back = False
+        self._page_text_requests: dict[tuple[str, int], PageRequests] = {}
+        # 画好了、等着审核时断网暂停的页：图已付费，留着，继续翻译时接着审。
+        self._unreviewed_images: dict[tuple[str, int], KeptImage] = {}
         self._stop_reason = ""
         self._task_logger = TaskLogger(enabled=task_logger_enabled)
         # 这三个计数器由每个页面工作线程自增，`+=` 不是原子操作（读—加—写三步），
@@ -2620,6 +2623,8 @@ class PdfImageTranslationRunner(
                 self._run_pdf_task()
             finally:
                 self._network = None  # a page regenerated after the task ended does not wait
+                self._page_text_requests.clear()
+                self._unreviewed_images.clear()
 
     def _run_pdf_task(self) -> None:
         started = datetime.now()
@@ -3828,7 +3833,8 @@ class PdfImageTranslationRunner(
                             extra["screenshot_name"] = prepared.record.name
                             extra["screenshot_source_path"] = prepared.record.source_path
                         elif requeued is None:
-                            self._scan_scene_gate_for_submit(prepared.record.source_path, concurrency)
+                            self._scan_scene_gate_for_submit(
+                                prepared.record.source_path, concurrency, page_record.page_number)
                         future = executor.submit(
                             carry_meter(generate),
                             page_record,
@@ -3943,6 +3949,7 @@ class PdfImageTranslationRunner(
                             continue
                         self._record_page_completed(page_record)
                         self._retry_answered(prepared, page_record)
+                        self._page_finished(str(prepared.record.source_path), page_record)
                         self._emit_file_page_progress(
                             prepared,
                             outstanding=self._file_outstanding_future_count(prepared, futures),

@@ -36,6 +36,7 @@ import time
 import unicodedata
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import nullcontext
 from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -45,10 +46,12 @@ from loguru import logger
 from PIL import Image, ImageDraw, ImageFont
 
 from core.internal_switches import PAGE_KEY_INFO, PAGE_TARGET_LANGUAGE_CHECK, SCAN_NUMBER_CONFIRM, is_enabled
+from core.network_wait import engines_wait
 from core.formats.pdf.pdf_layers import copy_page
 from core.formats.pdf.pdf_unseen_text import text_layer_is_invisible
 from core.formats.pdf.pdf_scan_numbers import corrected_lines, remember_numbers
 from core.formats.pdf.pdf_image_list_prompt import one_line
+from core.formats.pdf.pdf_network_wait import PageRequests, service_url
 from core.formats.pdf.pdf_parse_cache import get_or_build_pdf_page_extract
 
 if TYPE_CHECKING:
@@ -755,9 +758,13 @@ class PdfPageTextListMixin:
                       "交给图像模型照着画")
             return cached
         work_dir = Path(work_root) / "page_text" / f"p{int(page.page_number):04d}"
+        requests = self._text_requests_of(page, str(page_source))
         try:
-            pairs = self._build_page_text_pairs(page, Path(page_source), source_type, work_dir)
+            with engines_wait(requests) if requests else nullcontext():
+                pairs = self._build_page_text_pairs(page, Path(page_source), source_type, work_dir, requests)
         except Exception as exc:  # noqa: BLE001 - the page still goes to the image model with the plain request
+            if requests is not None and requests.left:
+                return []  # 等网络时暂停了：不是没成功，恢复后接着做（_page_text_after_outage）
             logger.debug(f"[PDF] 第 {page.page_number} 页先翻文字失败：{exc!r}")
             self._log("INFO", f"{self._page_log_prefix(page)}先读字、翻好再画没有成功，"
                       "这一页照旧只给图像模型翻译要求：" + _pit.user_facing_reason(exc, fallback="读字或翻译时出错。"))
@@ -765,9 +772,10 @@ class PdfPageTextListMixin:
         finally:
             shutil.rmtree(work_dir, ignore_errors=True)
             # 没读到字、出错的页也要交上（空的），等着写整份说明的页才不会白等（core/pdf_scan_scene.py）
-            self._scan_scene_offer(page_source, page)
+            if not (requests and requests.left):
+                self._scan_scene_offer(page_source, page)
         # 不缓存缺少错语行的半页清单，重新生成时仍可重新翻译。
-        if pairs and not self._stop_event.is_set() and not any(
+        if pairs and not self._stop_event.is_set() and not (requests and requests.left) and not any(
             item.get("language_review") for item in page.inplace_review_items
         ):
             with self._page_text_lock:
@@ -796,7 +804,8 @@ class PdfPageTextListMixin:
             self._page_text_layer_rows[key] = rows
 
     def _build_page_text_pairs(self: PdfImageTranslationRunner, page: PdfPageRecord, source: Path,
-                               source_type: str, work_dir: Path) -> list[tuple[str, str]]:
+                               source_type: str, work_dir: Path,
+                               requests: PageRequests | None = None) -> list[tuple[str, str]]:
         from core.formats.pdf.pdf_vector.runner import guess_language, key_info_item
 
         hooks = self._inplace_hooks or self._page_text_hooks
@@ -840,10 +849,10 @@ class PdfPageTextListMixin:
                 row["origin"] = "ocr"
             had_ocr_rows = any(r.get("origin") == "ocr" for r in rows)
             had_readers = bool(self._page_text_readers())
-            read_by = self._read_scanned_rows(rows, page_pdf, work_dir, log_prefix=prefix)
+            read_by = self._read_scanned_rows(rows, page_pdf, work_dir, log_prefix=prefix, requests=requests)
             if read_by:
                 self._cache_page_reread_rows(str(source), int(page.page_number), rows)
-            elif had_ocr_rows and had_readers:
+            elif had_ocr_rows and had_readers and not (requests and requests.left):
                 self._mark_page_reread_failed(str(source), int(page.page_number))
             for row in hidden:
                 if row.get("origin") == "ocr":
@@ -867,11 +876,13 @@ class PdfPageTextListMixin:
             read_by = ""
         else:
             return []
-        if not rows or self._stop_event.is_set():
+        if not rows or self._stop_event.is_set() or (requests and requests.left):
             return []
         native = sum(1 for r in rows if r.get("origin") == "native")
         # 扫描件：前几页读完字后写一份整份说明，这一页等它写好再翻（core/pdf_scan_scene.py）
         scene = self._scan_scene_after_reading(source, page, rows)
+        if requests and requests.left:
+            return []
         pairs = translate_rows(
             rows,
             translate=_pit._with_stop(hooks.translate, self._stop_event.is_set),
@@ -885,6 +896,8 @@ class PdfPageTextListMixin:
             memory_location=f"第 {page.page_number} 页",
             log=lambda level, message: self._log(level, f"{prefix}{message}", visible=False),
         )
+        if requests and requests.left:
+            return []
         remember_numbers(self, (str(source), int(page.page_number)), rows, page_box_size)
         # 只映射到复核清单，不进入生成反馈，避免改变图像请求或触发重绘。
         key_items = [dict(key_info_item(row), language_review=True) for row in rows if row.get("language_review")]
@@ -1030,7 +1043,7 @@ class PdfPageTextListMixin:
         return matched > 0 and matched >= max(1, int(len(targets) * 0.8))
 
     def _read_scanned_rows(self: PdfImageTranslationRunner, rows: list[dict], page_pdf: Path,
-                           work_dir: Path, *, log_prefix: str = "") -> str:
+                           work_dir: Path, *, log_prefix: str = "", requests: PageRequests | None = None) -> str:
         """识别出来的行请看图模型逐框再读：先文本翻译模型，不收图就换统一与复核模型。返回读字的模型；
         首次请求给足等待时间（超时不再用更短时间重试同一慢模型），仅对 5xx/连接中断等瞬态失败重试一次，
         都用不了时记 WARN 并留本地识别读到的字。"""
@@ -1054,25 +1067,36 @@ class PdfPageTextListMixin:
                         or ((attempt_idx > 0 or reader_idx > 0) and remaining < _READ_MIN_REMAINING_SECONDS)):
                     break
                 timeout_seconds = max(1.0, min(step_timeout, remaining))
+                lost: list[float] = []
 
                 def ask(instructions: str, user_text: str, images: list[Path],
-                        config: Any = config, timeout_seconds: float = timeout_seconds) -> str:
+                        config: Any = config, timeout_seconds: float = timeout_seconds,
+                        label: str = label, lost: list[float] = lost) -> str:
                     from core import call_ledger
                     from core.formats.pdf.pdf_review import OpenAICompatiblePdfReviewClient
 
                     # 预读保持非流式：第 1/2 次候选非流式 180–195s 稳定成功且 0 次断流；
                     # 第 3 次候选改用 stream=True 未提速，反而在第 2 轮第 2 页引入 32s 流式响应中断。
                     client = OpenAICompatiblePdfReviewClient(timeout_seconds=timeout_seconds, stream=False)
-                    with call_ledger.external_call(
-                        "pdf_read", model=config.model, base_url=str(getattr(config, "base_url", "") or "")
-                    ):
-                        return client.read_images(model_config=config, instructions=instructions,
-                                                  user_text=user_text, images=images)
+
+                    def send() -> str:
+                        with call_ledger.external_call(
+                            "pdf_read", model=config.model, base_url=str(getattr(config, "base_url", "") or "")
+                        ):
+                            return client.read_images(model_config=config, instructions=instructions,
+                                                      user_text=user_text, images=images)
+
+                    if requests is None:
+                        return send()
+                    return requests.call(("read", label, instructions), service_url(config), send, lost=lost)
 
                 try:
                     read_boxes_with_model(rows, page_pdf, attempt_dir, ask, long_side=long_side)
                     return label
                 except Exception as exc:  # noqa: BLE001 - retry transient error once, then try the next model
+                    if requests is not None and requests.left:
+                        return ""
+                    deadline += max(lost, default=0.0)  # 等网络的时间不算进读字的总时长
                     logger.debug(f"[PDF] {label}看图读字失败（第 {attempt_idx + 1} 次，长边 {long_side}px）：{exc!r}")
                     if self._reader_refuses_images(exc):
                         with self._page_text_lock:

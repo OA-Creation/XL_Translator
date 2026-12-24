@@ -17,10 +17,12 @@ import dataclasses
 import io
 import os
 from typing import TYPE_CHECKING, Any
+from urllib.parse import urlsplit
 
 from PIL import Image
 
-from core.network_wait import READY
+from core.network_wait import READY, NetworkWaitLeft
+from core.formats.pdf.pdf_network_wait import KeptImage, service_url
 from core.formats.pdf.pdf_scan_numbers import remember_output, redraw_instructions
 from core.formats.pdf.pdf_image_number_guard import (
     PDF_QC_INVENTED_TEXT,
@@ -172,7 +174,10 @@ class PdfImageGenerationMixin:
             instructions = redraw_instructions(redraw.snapshot)
             page_translations, check_ctx = self._confirmed_page_text((str(page_source), page_record.page_number), redraw.snapshot)
         else:
-            page_translations = self._page_text_pairs(page_record, page_source, source_type, translated_pages_dir)
+            found = self._page_text_after_outage(page_record, page_source, source_type, translated_pages_dir)
+            if found is None:
+                return self._page_not_started(page_record)
+            page_translations = found
             check_ctx = self._page_text_check_context(page_record, page_source)
         page_record.page_text_pairs = len(page_translations)
         # 扫描件读出前几页的字后才写好整份说明（core/pdf_scan_scene.py）：提交这一页时还没有，这里再取一次
@@ -228,10 +233,15 @@ class PdfImageGenerationMixin:
         non_content_failures = 0
         put_back = False
         network_failed = False
+        # 上次画好、等审核时断网暂停的图：接着审它，次数也接着算，不再画一张。
+        page_key = (str(page_source), page_record.page_number)
+        kept = None if instructions else self._unreviewed_images.get(page_key)
+        if kept is not None:
+            attempt, content_attempts, non_content_failures = kept.counts
         # A 429 carries no image. Let the scheduler wait and resend, but never
         # send another paid generation after an image has been returned.
         while attempt <= total_call_cap:
-            if self._image_model_rejected:
+            if self._image_model_rejected and kept is None:
                 if review_best is not None and not instructions:
                     break
                 return self._page_kept_after_image_model_rejected(page_record, source_type)
@@ -240,7 +250,11 @@ class PdfImageGenerationMixin:
                 break
             if not page_translations and network_failed:
                 # 断网时先翻文字那一步也没成：恢复后补上，不然这一页只能凭图像模型自己翻。
-                page_translations = self._page_text_pairs(page_record, page_source, source_type, translated_pages_dir)
+                found = self._page_text_after_outage(page_record, page_source, source_type, translated_pages_dir)
+                if found is None:
+                    put_back = True
+                    break
+                page_translations = found
                 check_ctx = self._page_text_check_context(page_record, page_source)
                 page_record.page_text_pairs = len(page_translations)
                 if page_translations:
@@ -253,6 +267,7 @@ class PdfImageGenerationMixin:
                 )
             except _pit.ApiSchedulerAcquireCancelled:
                 break
+            counts = (attempt, content_attempts, non_content_failures)
             # 用 with 而不用 finally：循环里的 finally 会让 pyright 查这个函数要 10 分钟以上，CI 会超时。
             with _released_after(scheduler, lease):
                 try:
@@ -263,7 +278,9 @@ class PdfImageGenerationMixin:
                     self._note_page_request_started(page_record)
                     # A number redraw brings the image it already paid for.
                     client: Any = redraw if instructions and redraw and redraw.has_image() else self._image_client
-                    if client is redraw:
+                    if kept is not None:
+                        client = kept
+                    if client is redraw or client is kept:
                         self._log("INFO", f"{self._page_log_prefix(page_record)}使用上次已经生成的页图，不再调用图像模型。")
                     else:
                         self._record_api_call()
@@ -275,6 +292,9 @@ class PdfImageGenerationMixin:
                         review_feedback="\n".join(filter(None, (review_feedback, instructions))) or None,
                         **optional,
                     )
+                    if kept is not None:
+                        del self._unreviewed_images[page_key]
+                        kept = None
                     if instructions:
                         total_call_cap = 0
                         if redraw and image_bytes and client is not redraw:
@@ -354,7 +374,7 @@ class PdfImageGenerationMixin:
                     attempt += 1
                     continue
             # 这一页的请求顺利回来了：让限流后降下去的并发有机会升回来。
-            if self._network is not None:
+            if self._network is not None and not isinstance(client, KeptImage):
                 self._network.connected()
             record_success = getattr(scheduler, "record_success", None)
             if record_success is not None:
@@ -488,45 +508,16 @@ class PdfImageGenerationMixin:
                     self._begin_page_review(attempt)
                     review_request_error: Exception | None = None
                     try:
-                        while True:
-                            review_generation: int | None = None
-                            try:
-                                with review_scheduler.slot(
-                                    1,
-                                    category=_pit.API_REQUEST_CATEGORY_RECOVERY,
-                                    should_stop=self._stop_event.is_set,
-                                ) as review_lease:
-                                    review_generation = review_lease.generation
-                                    self._record_review_api_call()
-                                    review_result = self._review_client.review_page(
-                                        source_image_path=_pit.Path(page_record.source_image_path),
-                                        translated_image_path=candidate_path,
-                                        target_language=target_language,
-                                        model_config=review_model_config,
-                                        level=self._settings.pdf.review_level,
-                                    )
-                                break
-                            except _pit.ApiSchedulerAcquireCancelled:
-                                raise
-                            except Exception as review_exc:
-                                if (
-                                    isinstance(review_exc, _pit.PdfReviewModelUnavailableError)
-                                    or _pit.is_model_unavailable_error(review_exc)
-                                    or _pit.looks_like_no_image_input(review_exc)
-                                ):
-                                    raise
-                                decision = _pit.handle_api_concurrency_limit(
-                                    review_exc,
-                                    scheduler=review_scheduler,
-                                    request_generation=review_generation,
-                                    context_label=f"PDF 第 {page_record.page_number} 页审核",
-                                    error_callback=lambda message: self._record_rate_limit_reduction(message),
-                                    should_stop=self._stop_event.is_set,
-                                )
-                                if decision is None or not decision.should_retry:
-                                    raise
+                        review_result = self._request_page_review(
+                            page_record, candidate_path, target_language, review_scheduler, review_model_config)
                     except _pit.ApiSchedulerAcquireCancelled:
                         self._finish_page_review()
+                        break
+                    except NetworkWaitLeft:
+                        self._finish_page_review()
+                        if review_best is None and not instructions and not self._stopping_page_attempts():
+                            self._unreviewed_images[page_key] = KeptImage(image_bytes, counts)
+                            return self._page_not_started(page_record)
                         break
                     except Exception as exc:  # noqa: BLE001 - review participates in page recovery.
                         self._finish_page_review()
@@ -916,11 +907,7 @@ class PdfImageGenerationMixin:
             # 了没成」，不该被烧成失败占位页塞进交付产物、更不该让整份文件被判成
             # 「全部页面已完成」。退回「未开始」，交给主循环撤掉这条页记录：报告如实
             # 报截断，续译时这一页还能重新排队。
-            page_record.status = _pit.PDF_PAGE_STATUS_STOPPED_UNSTARTED
-            page_record.placeholder = False
-            page_record.translated_image_path = ""
-            page_record.error = last_error or "任务已停止，此页尚未生成结果。"
-            return page_record
+            return self._page_not_started(page_record, last_error)
 
         if instructions and redraw and last_image_bytes:
             # An image came back and was not acceptable. Offering it again would only fail again.
@@ -949,6 +936,66 @@ class PdfImageGenerationMixin:
         page_record.error = last_error or "此页未能生成译图"
         self._record_page_placeholder(page_record)
         self._log_page_not_generated(page_record)
+        return page_record
+
+    def _request_page_review(
+        self: PdfImageTranslationRunner, page_record: PdfPageRecord, candidate_path: Path,
+        target_language: str, review_scheduler: Any, review_model_config: Any,
+    ) -> Any:
+        """Ask the review model about one page image; waits while the service limits requests or the network is down."""
+        url = service_url(review_model_config)
+        while True:
+            if self._wait_for_service(page_record, url) != READY:
+                raise NetworkWaitLeft("网络断开，任务已暂停或停止，这一页还没审核。")
+            generation: int | None = None
+            try:
+                with review_scheduler.slot(
+                    1,
+                    category=_pit.API_REQUEST_CATEGORY_RECOVERY,
+                    should_stop=self._stop_event.is_set,
+                ) as review_lease:
+                    generation = review_lease.generation
+                    if self._network_down() and url and urlsplit(url).netloc == self._network_host:
+                        continue  # 排队时断了网：让出名额，回去等
+                    self._record_review_api_call()
+                    result = self._review_client.review_page(
+                        source_image_path=_pit.Path(page_record.source_image_path),
+                        translated_image_path=candidate_path,
+                        target_language=target_language,
+                        model_config=review_model_config,
+                        level=self._settings.pdf.review_level,
+                    )
+                self._service_answered(url)
+                return result
+            except _pit.ApiSchedulerAcquireCancelled:
+                raise
+            except Exception as exc:
+                if (
+                    isinstance(exc, _pit.PdfReviewModelUnavailableError)
+                    or _pit.is_model_unavailable_error(exc)
+                    or _pit.looks_like_no_image_input(exc)
+                ):
+                    raise
+                if self._note_service_fault(exc, url):
+                    continue
+                decision = _pit.handle_api_concurrency_limit(
+                    exc,
+                    scheduler=review_scheduler,
+                    request_generation=generation,
+                    context_label=f"PDF 第 {page_record.page_number} 页审核",
+                    error_callback=lambda message: self._record_rate_limit_reduction(message),
+                    should_stop=self._stop_event.is_set,
+                )
+                if decision is None or not decision.should_retry:
+                    raise
+
+    def _page_not_started(
+        self: PdfImageTranslationRunner, page_record: PdfPageRecord, reason: str = "",
+    ) -> PdfPageRecord:
+        page_record.status = _pit.PDF_PAGE_STATUS_STOPPED_UNSTARTED
+        page_record.placeholder = False
+        page_record.translated_image_path = ""
+        page_record.error = reason or "任务已停止，此页尚未生成结果。"
         return page_record
 
     def _finalize_emergency_ratio_fallback(

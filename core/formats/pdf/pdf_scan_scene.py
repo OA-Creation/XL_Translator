@@ -24,6 +24,8 @@ from typing import TYPE_CHECKING
 
 from loguru import logger
 
+from core.network_wait import NetworkWaitLeft
+
 if TYPE_CHECKING:
     from core.formats.pdf.pdf_image_translation import PdfImageTranslationRunner, PdfPageRecord
 
@@ -41,16 +43,17 @@ class ScanSceneGate:
         self.quota = max(1, int(quota))
         self._clock = clock
         self._cond = threading.Condition()
-        self._expected = 0
+        self._expected: set[object] = set()
         self._closed = False
         self._texts: dict[int, list[str]] = {}
         self._state = "collecting"  # collecting → writing → done
         self.scene = ""
 
     # 任务线程：提交一页要读字的页时记一页；这份文件的页提交完了就关上
-    def expect(self) -> None:
+    def expect(self, page_number: int | None = None) -> None:
+        """断网暂停后放回去、又交一次的页还是同一页，不多算。"""
         with self._cond:
-            self._expected += 1
+            self._expected.add(object() if page_number is None else int(page_number))
 
     def close(self) -> None:
         with self._cond:
@@ -64,7 +67,7 @@ class ScanSceneGate:
             return self._state == "done"
 
     def _target(self) -> int:
-        return min(self.quota, self._expected) if self._closed else self.quota
+        return min(self.quota, len(self._expected)) if self._closed else self.quota
 
     def offer(self, page_number: int, lines: list[str]) -> None:
         """这一页读完了（或读不出字），不等。"""
@@ -79,7 +82,7 @@ class ScanSceneGate:
         with self._cond:
             if self._state == "done":
                 return self.scene
-            self._texts.setdefault(int(page_number), list(lines))
+            self._texts[int(page_number)] = list(lines)
             self._cond.notify_all()
             while self._state != "done":
                 if self._state == "collecting" and (len(self._texts) >= self._target()
@@ -87,15 +90,17 @@ class ScanSceneGate:
                     self._state = "writing"
                     pages = sorted(self._texts.items())
                     self._cond.release()
-                    scene = ""
+                    scene, state = "", "done"
                     try:
                         scene = str(write(pages) or "")
+                    except NetworkWaitLeft:
+                        state = "collecting"  # 断网等待中暂停了：继续翻译时再写
                     except Exception as exc:  # noqa: BLE001 - the description is optional
                         logger.debug(f"[PDF] 扫描件整份说明没写成：{exc!r}")
                     finally:
                         self._cond.acquire()
                         self.scene = scene
-                        self._state = "done"
+                        self._state = state
                         self._cond.notify_all()
                     break
                 if should_stop():
@@ -105,7 +110,8 @@ class ScanSceneGate:
 
 
 class PdfScanSceneMixin:
-    def _scan_scene_gate_for_submit(self: PdfImageTranslationRunner, source_path: str, concurrency: int) -> None:
+    def _scan_scene_gate_for_submit(self: PdfImageTranslationRunner, source_path: str, concurrency: int,
+                                    page_number: int | None = None) -> None:
         """任务线程提交一页去出图前调用：这份文件没有整份说明、又要先读字时，记一页。"""
         hooks = self._inplace_hooks or self._page_text_hooks
         if (self._profile_requester is None or getattr(hooks, "profile", None) is None
@@ -116,7 +122,7 @@ class PdfScanSceneMixin:
         if gate is None:
             gate = ScanSceneGate(min(SCENE_PAGES, max(1, int(concurrency))))
             self._scan_scene_gates[key] = gate
-        gate.expect()
+        gate.expect(page_number)
 
     def _scan_scene_close(self: PdfImageTranslationRunner, keep: str | None = None) -> None:
         """这些文件的页都提交完了（任务线程开始提交别的文件、或全部提交完）。"""
@@ -136,11 +142,17 @@ class PdfScanSceneMixin:
         if gate is None:
             return ""
         lines = [str(r.get("source_text") or "") for r in rows if any(ch.isalpha() for ch in str(r.get("source_text") or ""))]
-        return gate.contribute(int(page.page_number), lines,
-                               write=lambda pages: self._write_scan_scene(str(source), pages),
-                               should_stop=self._stop_event.is_set)
+        scene = gate.contribute(int(page.page_number), lines,
+                               write=lambda pages: self._write_scan_scene(str(source), pages, page.page_number),
+                               should_stop=lambda: self._stop_event.is_set()
+                               or (self._pause_event.is_set() and self._network_down()))
+        requests = self._page_text_requests.get((str(source), page.page_number))
+        if requests is not None and not gate.done and not self._stop_event.is_set():
+            requests.left = True  # 说明还没写好就因为暂停离开了：这一页恢复后重来，不能各写各的
+        return scene
 
-    def _write_scan_scene(self: PdfImageTranslationRunner, source: str, pages: list[tuple[int, list[str]]]) -> str:
+    def _write_scan_scene(self: PdfImageTranslationRunner, source: str, pages: list[tuple[int, list[str]]],
+                          page_number: int = 0) -> str:
         name = Path(source).name
         lines = [line for _number, page_lines in pages for line in page_lines]
         numbers = "、".join(str(number) for number, page_lines in pages if page_lines)
@@ -149,6 +161,9 @@ class PdfScanSceneMixin:
             return ""
         self._log("INFO", f"[{name}] 自动识别场景：读完第 {numbers} 页的字，正在写这份文件的文档说明……")
         scene = str(requester(lines, self._log) or "")
+        requests = self._page_text_requests.get((source, page_number))
+        if not scene and requests is not None and requests.left:
+            raise NetworkWaitLeft("网络断开时暂停了，文档说明还没写")
         if scene:  # 写好的说明，请求那边已经记在运行日志里了
             self._document_contexts[source] = scene
         else:
