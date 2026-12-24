@@ -192,6 +192,20 @@ class BaseTaskRunner:
         self._queue.put(LogMsg(level=level, message=message, relay=relay))
         logger.info(f"[{level}] {message}")
 
+    def _finish_process_artifacts(self, status: str) -> None:
+        """给过程目录（续译记录）记下收尾状态，要在发收尾消息之前调：
+
+        界面一收到「完成」就可能去查有没有没翻完的任务，晚记一步，刚翻完的会被当成中断。
+        记不上只写日志，不能挡住收尾消息；那份记录还算没做完，下次仍可接着翻。
+        """
+        artifacts = getattr(self, "_process_artifacts", None)
+        if artifacts is None:
+            return
+        try:
+            artifacts.finish(status)
+        except Exception as exc:  # noqa: BLE001 - bookkeeping never blocks the terminal message
+            logger.warning(f"续译记录收尾失败（{status}）：{exc!r}")
+
     def _retire_stale_terms(self) -> None:
         """本次重译的过期整段词条，在新译文入库前删掉（见 TaskTermSession.retire_stale_entries）。"""
         session = getattr(self, "_term_session", None)

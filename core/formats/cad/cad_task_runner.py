@@ -932,7 +932,7 @@ class CadTaskRunner(BaseTaskRunner):
                 else "needs_review" if pending_issues
                 else "succeeded"
             )
-            self._process_artifacts.finish(process_status)
+            self._finish_process_artifacts(process_status)
             for item in results:
                 item.update({key: value for key, value in batch_paths.items() if key in {"output_dir", "translated_dir", "review_dir"}})
             if self._stop_event.is_set():
@@ -978,7 +978,7 @@ class CadTaskRunner(BaseTaskRunner):
                 )
         except Exception as exc:  # runner-level failures still become a task result
             batch_paths = self._write_batch_artifacts(status="error", files=results, issues=issues)
-            self._process_artifacts.finish("failed")
+            self._finish_process_artifacts("failed")
             logger.opt(exception=exc).error(f"[CAD] 翻译流程失败：{exc!r}")
             self._queue.put(
                 ErrorMsg(

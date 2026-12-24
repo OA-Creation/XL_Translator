@@ -246,15 +246,17 @@ class AdapterTaskRunner(BaseTaskRunner):
         """任务包在一个过程目录里：没做完（停止、出错、软件退出）记录就留着，下次接着翻。"""
         with task_scope(should_stop=self._stop_event.is_set):
             self._open_resume()
-            status = "interrupted"
             try:
-                status = self._run_files()
-            finally:
-                if self._process_artifacts is not None:
-                    try:
-                        self._process_artifacts.finish(status)
-                    except (OSError, ValueError) as exc:
-                        logger.warning(f"[{self._label or '扩展'}] 续译记录收尾失败：{exc!r}")
+                self._run_files()
+            except BaseException:
+                # 没走到收尾消息就断了：记成中断，下次接着翻。已经记过的不会被改掉。
+                self._finish_process_artifacts("interrupted")
+                raise
+
+    def _end(self, message: DoneMsg | ErrorMsg | StoppedMsg, status: str) -> None:
+        """先给续译记录记下收尾状态（succeeded / failed / cancelled），再发收尾消息。"""
+        self._finish_process_artifacts(status)
+        self._queue.put(message)
 
     def _open_resume(self) -> None:
         from core.process_artifacts import ProcessArtifacts, latest_resumable
@@ -282,8 +284,8 @@ class AdapterTaskRunner(BaseTaskRunner):
             replay=self._resume_replay,
         )
 
-    def _run_files(self) -> str:
-        """跑完所有文件，交回过程目录的收尾状态（succeeded / failed / cancelled）。"""
+    def _run_files(self) -> None:
+        """跑完所有文件，发出收尾消息。"""
         started = time.monotonic()
         results: list[dict[str, Any]] = []
         try:
@@ -294,16 +296,16 @@ class AdapterTaskRunner(BaseTaskRunner):
                 self._wait_if_paused()
                 if self._stop_event.is_set():
                     self._stopped(results, index)
-                    return "cancelled"
+                    return
                 results.append(self._process_file(index, item))
                 if self._stop_event.is_set():
                     self._stopped(results, index + 1)
-                    return "cancelled"
+                    return
         except Exception as exc:  # noqa: BLE001 - a crash ends the task with a sentence
             logger.opt(exception=exc).error(f"[{self._label or '扩展'}] 任务出错：{exc!r}")
             message = user_facing_reason(exc, fallback="出现意外问题，任务未能完成。")
             self._log("ERROR", message)
-            self._queue.put(
+            self._end(
                 ErrorMsg(
                     message=message,
                     output_dir=str(self._output_dir),
@@ -311,12 +313,13 @@ class AdapterTaskRunner(BaseTaskRunner):
                     review=self._review_summary(),
                     terms=self._finish_terms(),
                     full_review=self._full_review_summary(),
-                )
+                ),
+                "failed",
             )
-            return "failed"
+            return
         review = self._review_summary()
         if results and not any(result.get("success") for result in results):
-            self._queue.put(
+            self._end(
                 ErrorMsg(
                     message=str(results[0].get("error") or "所有文件均未能生成。"),
                     output_dir=str(self._output_dir),
@@ -324,10 +327,11 @@ class AdapterTaskRunner(BaseTaskRunner):
                     review=review,
                     terms=self._finish_terms(),
                     full_review=self._full_review_summary(),
-                )
+                ),
+                "failed",
             )
-            return "failed"
-        self._queue.put(
+            return
+        self._end(
             DoneMsg(
                 output_dir=str(self._output_dir),
                 file_results=results,
@@ -339,17 +343,17 @@ class AdapterTaskRunner(BaseTaskRunner):
                 terms=self._finish_terms(),
                 full_review=self._full_review_summary(),
                 language={"detected": dict(self._languages)} if self._languages else {},
-            )
+            ),
+            # 有文件没做成（如额度用完）：记录留着，下次接着翻。
+            "succeeded" if all(result.get("success") for result in results) else "failed",
         )
-        # 有文件没做成（如额度用完）：记录留着，下次接着翻。
-        return "succeeded" if all(result.get("success") for result in results) else "failed"
 
     def _stopped(self, results: list[dict[str, Any]], next_index: int) -> None:
         for item in self._files[next_index:]:
             results.append(self._file_result(item, status="unstarted", success=False))
         self._file_progress.emit_many("unstarted", "not_started")
         self._log("WARN", "任务已停止")
-        self._queue.put(
+        self._end(
             StoppedMsg(
                 message="已停止",
                 output_dir=str(self._output_dir),
@@ -357,7 +361,8 @@ class AdapterTaskRunner(BaseTaskRunner):
                 review=self._review_summary(),
                 terms=self._finish_terms(),
                 full_review=self._full_review_summary(),
-            )
+            ),
+            "cancelled",
         )
 
     def _file_result(self, item: Any, *, status: str, success: bool, **extra: Any) -> dict[str, Any]:

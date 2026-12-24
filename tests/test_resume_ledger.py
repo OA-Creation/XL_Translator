@@ -21,10 +21,13 @@ from unittest.mock import patch
 import pytest
 from fastapi.testclient import TestClient
 
+from core import process_artifacts
+from core.adapter_runner import AdapterTaskRunner
 from core.api_concurrency_control import ApiKeyTemporarilyUnavailableError
 from core.api_config_check import ApiConfigCheckResult
 from core.batch_errors import PartialBatchError
 from core.language_preflight import TranslationLanguageResult
+from core.process_artifacts import ProcessArtifacts
 from core.translation_core import resume_ledger
 from core.translation_core.resume_ledger import LedgerWriter, ReplayEngine, fingerprint, load, term_signature
 from tests.app_data_isolation import IsolatedAppDataTestCase
@@ -119,8 +122,6 @@ class ResumeLedgerTaskTests(IsolatedAppDataTestCase):
         return {path.name: path.read_text(encoding="utf-8") for path in sorted(folder.rglob("*.txt"))}
 
     def _ledgers(self) -> list[Path]:
-        from core import process_artifacts
-
         root = process_artifacts._process_root(create=False)
         return sorted(root.glob(f"*/{resume_ledger.LEDGER_NAME}")) if root.is_dir() else []
 
@@ -172,6 +173,45 @@ class ResumeLedgerTaskTests(IsolatedAppDataTestCase):
         SENT.clear()
         self._run(resume_dir=self._output_dir(first))
         self.assertIn(_unique(0), SENT)
+
+    def test_record_is_closed_before_the_terminal_message(self) -> None:
+        """记录收尾慢 0.4 秒：界面看到「完成」时，刚翻完的任务也不能被当成中断。"""
+        original = ProcessArtifacts.finish
+
+        def slow(artifacts: ProcessArtifacts, status: str) -> None:
+            time.sleep(0.4)
+            original(artifacts, status)
+
+        with patch.object(ProcessArtifacts, "finish", slow):
+            status = self._run()
+            self.assertEqual(status["state"], "done")
+            self.assertIsNone(self._scan())
+
+    def test_record_that_cannot_be_closed_does_not_block_the_end(self) -> None:
+        for error in (OSError("磁盘满"), RuntimeError("意外")):
+            with self.subTest(error=error), patch.object(ProcessArtifacts, "finish", side_effect=error):
+                status = self._run()
+                self.assertEqual(status["state"], "done")
+                self.assertEqual(len(self._texts(status)), 3)
+
+    def test_stopped_task_stays_resumable(self) -> None:
+        original = AdapterTaskRunner._process_file
+
+        def stop_after_first(runner: AdapterTaskRunner, index: int, item: object) -> dict:
+            result = original(runner, index, item)
+            runner.stop()
+            return result
+
+        with patch.object(AdapterTaskRunner, "_process_file", stop_after_first):
+            status = self._run()
+        self.assertEqual(status["state"], "stopped")
+        [(_, metadata)] = process_artifacts.runs("adapter")
+        self.assertEqual((metadata["status"], metadata["resumable"]), ("cancelled", True))
+        previous = self._scan()
+        assert previous is not None
+        SENT.clear()
+        self._run(resume_dir=previous["selected_dir"])
+        self.assertEqual(sorted(SENT), sorted([_unique(1), _unique(2)]))
 
 
 # ── 记录本身 ──
