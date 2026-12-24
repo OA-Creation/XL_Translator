@@ -41,6 +41,7 @@ def _read_settings_ts() -> str:
             SETTINGS_TS_PATH,
             SETTINGS_TS_PATH.with_name("settings-models.ts"),
             SETTINGS_TS_PATH.with_name("settings-rate.ts"),
+            SETTINGS_TS_PATH.with_name("settings-cleanup.ts"),
         )
     )
 
@@ -365,7 +366,7 @@ class ThemeRealignsOnRefreshSettingsTests(unittest.TestCase):
         这是让上面那条对齐逻辑生效的前提。"""
         source = _read_settings_ts()
         match = re.search(
-            r'category === "settings"\)\s*await refreshSettings\(\);',
+            r'ids\.includes\("settings"\)\)\s*await refreshSettings\(\);',
             source,
         )
         self.assertIsNotNone(match, "重置设置的成功回调必须调用 refreshSettings()")

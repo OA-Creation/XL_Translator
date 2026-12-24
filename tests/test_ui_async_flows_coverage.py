@@ -131,6 +131,13 @@ class UnreadableSettingsTests(unittest.TestCase):
         _run_scenario("busy_settings_keep_files_in_the_list")
 
 
+class CleanupTicksTests(unittest.TestCase):
+    """「清理记录」：只清确认过的几项，风险大的四项不默认勾，没清成的逐项说明。"""
+
+    def test_only_confirmed_kinds_are_cleared(self) -> None:
+        _run_scenario("cleanup_ticks_clear_only_what_was_confirmed")
+
+
 class ArchivedTasksTests(unittest.TestCase):
     """⑤ 任务中心能看到最近 200 条以外的旧任务，点开时取整条记录。"""
 

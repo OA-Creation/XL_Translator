@@ -1091,9 +1091,9 @@
     "en": "The entry was not saved to translation memory.",
     "fr": "L'entrée n'a pas été enregistrée dans la mémoire de traduction."
   },
-  "记忆库 {0} 暂时无法读取（可能因权限不足或被其他程序占用），无法备份，因此不会被覆盖。原文件已原样保留；如确定放弃，请在「设置 → 数据与维护」中点击「清空全部记忆库」。": {
-    "en": "Translation memory {0} cannot be read at the moment (insufficient permissions, or in use by another program) and cannot be backed up, so it will not be overwritten. The original file is kept as is. If you are sure you want to discard it, click “Clear all memory” in “Settings → Data & maintenance”.",
-    "fr": "La mémoire de traduction {0} est momentanément illisible (autorisations insuffisantes ou fichier utilisé par un autre programme) et ne peut pas être sauvegardée ; elle ne sera donc pas écrasée. Le fichier d'origine est conservé tel quel. Si vous êtes sûr de vouloir l'abandonner, cliquez sur « Vider toute la mémoire » dans « Paramètres → Données et maintenance »."
+  "记忆库 {0} 暂时无法读取（可能因权限不足或被其他程序占用），无法备份，因此不会被覆盖。原文件已原样保留；如确定放弃，请在「设置 → 数据与维护」中只勾选「记忆库」，再点击「清理所选」。": {
+    "en": "Translation memory {0} cannot be read at the moment (insufficient permissions, or in use by another program) and cannot be backed up, so it will not be overwritten. The original file is kept as is. If you are sure you want to discard it, go to “Settings → Data & maintenance”, tick only “Translation memory”, then click “Clear selected”.",
+    "fr": "La mémoire de traduction {0} est momentanément illisible (autorisations insuffisantes ou fichier utilisé par un autre programme) et ne peut pas être sauvegardée ; elle ne sera donc pas écrasée. Le fichier d'origine est conservé tel quel. Si vous êtes sûr de vouloir l'abandonner, ouvrez « Paramètres → Données et maintenance », cochez uniquement « Mémoire de traduction », puis cliquez sur « Effacer la sélection »."
   },
   "无法识别的冲突处理方式，请刷新页面后重试。": {
     "en": "Unrecognized conflict resolution option. Refresh the page and try again.",
@@ -1107,9 +1107,9 @@
     "en": "Translation memory is in use by another task and was not changed. Wait until the current task finishes, then try again.",
     "fr": "La mémoire de traduction est utilisée par une autre tâche ; elle n'a pas été modifiée. Attendez la fin de la tâche en cours, puis réessayez."
   },
-  "无法打开记忆库，也未能备份到 {0}。原文件已原样保留，不会被覆盖；如确定放弃，请在「设置 → 数据与维护」中点击「清空全部记忆库」。": {
-    "en": "Translation memory cannot be opened and could not be backed up to {0}. The original file is kept as is and will not be overwritten. If you are sure you want to discard it, click “Clear all memory” in “Settings → Data & maintenance”.",
-    "fr": "Impossible d'ouvrir la mémoire de traduction ou de la sauvegarder dans {0}. Le fichier d'origine est conservé tel quel et ne sera pas écrasé. Si vous êtes sûr de vouloir l'abandonner, cliquez sur « Vider toute la mémoire » dans « Paramètres → Données et maintenance »."
+  "无法打开记忆库，也未能备份到 {0}。原文件已原样保留，不会被覆盖；如确定放弃，请在「设置 → 数据与维护」中只勾选「记忆库」，再点击「清理所选」。": {
+    "en": "Translation memory cannot be opened and could not be backed up to {0}. The original file is kept as is and will not be overwritten. If you are sure you want to discard it, go to “Settings → Data & maintenance”, tick only “Translation memory”, then click “Clear selected”.",
+    "fr": "Impossible d'ouvrir la mémoire de traduction ou de la sauvegarder dans {0}. Le fichier d'origine est conservé tel quel et ne sera pas écrasé. Si vous êtes sûr de vouloir l'abandonner, ouvrez « Paramètres → Données et maintenance », cochez uniquement « Mémoire de traduction », puis cliquez sur « Effacer la sélection »."
   },
   "写入记忆库失败：": {
     "en": "Failed to save to translation memory: ",

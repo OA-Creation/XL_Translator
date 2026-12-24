@@ -72,7 +72,7 @@ def data_overview(*, active_task_count: int = 0) -> dict[str, Any]:
         _category("tm", "记忆库", _tm_paths(), clearable=True),
         _category("task_history", "任务记录", [default_history_path(), *archive_files(default_history_path())], clearable=True),
         _category("logs", "运行日志", _log_paths(), clearable=True),
-        _category("diagnostics", "诊断记录", [diagnostics.DIAGNOSTICS_DIR], clearable=True),
+        _category("diagnostics", "诊断记录", [diagnostics.DIAGNOSTIC_RECORDS_DIR], clearable=True),
     ]
     categories[0]["schema"] = get_settings_schema_status()
     categories[1]["key_count"] = _key_count()

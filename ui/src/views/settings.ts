@@ -35,7 +35,6 @@ import {
 } from "../components";
 import { icon, type IconName } from "../icons";
 import { ApiClient, ApiError, apiErrorReason, SETTINGS_UNREADABLE } from "../api-client";
-import { forgetReviewDrafts } from "../review-edit/drafts";
 import { saveJsonFile } from "../save-file";
 import { motionAllowed, riseIn, withColorFade } from "../motion";
 import { applyModelPillFromRoles, setModelPillSettingsRole } from "../model-pill";
@@ -78,6 +77,7 @@ import { applyRateOverview, fetchRateOverview, rateOverview, rateOverviewLoaded,
 import "./settings.css";
 import { docPromptAnatomy, openPromptAnatomy, pdfPromptAnatomy, promptAnatomyButton, type PromptAnatomy } from "./prompt-anatomy";
 import { localizedLanguageOptions } from "./workspace-util";
+import { cleanupRows, resetCleanupTicks } from "./settings-cleanup";
 import { forgetClearedTasks } from "./tasks";
 import {
   extSurfaceLabel,
@@ -157,8 +157,6 @@ type MaintenanceCategoryInfo = {
   /** 「复核数据」才有：清空后还会留着的上一版译文，几份。 */
   kept_versions?: number;
 };
-
-type MaintenanceClearCategory = "task_history" | "review_data" | "logs" | "diagnostics" | "keys" | "settings" | "tm" | "full_reset";
 
 // core/config_crypto.py 的五种解封状态：unsealed=正常解开；plaintext=旧版明文文件（含「不含
 // Key」导出重新导入的边界情况，此时 sealed_key_count 恒为 0）；expired=密钥已过期；
@@ -266,7 +264,7 @@ function nestedPatch(path: string, value: unknown): JsonObject {
   return patch;
 }
 
-function formatBytes(value: unknown): string {
+export function formatBytes(value: unknown): string {
   const bytes = Math.max(0, num(value));
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KiB`;
@@ -446,24 +444,6 @@ export const LOCAL_PROVIDER_BASE_URL_DEFAULTS: Record<string, string> = {
   lm_studio: "http://localhost:1234/v1",
 };
 
-const MAINTENANCE_CONFIRM_COPY: Record<MaintenanceClearCategory, { title: string; message: string; confirm: string }> = localized(() => ({
-  task_history: { title: t("清空任务记录？"), message: t("将删除任务中心里的任务记录，不会删除任何翻译结果。"), confirm: t("清空任务记录") },
-  review_data: { title: t("清空复核数据？"), message: t("清空后，除 CAD 图纸外，已有任务都不能再查看和修改译文，没写回的修改会丢，无法恢复。任务记录、源文件和译文文件不受影响。更新译文前留的旧版，如果可能有你手改的内容，会留下。"), confirm: t("清空复核数据") },
-  logs: { title: t("清空运行日志？"), message: t("将删除 Translator 的运行日志，不会删除诊断记录、源文件或翻译结果。"), confirm: t("清空日志") },
-  diagnostics: { title: t("清空全部诊断？"), message: t("将删除所有本地诊断记录。已导出的 ZIP 文件不会被删除。"), confirm: t("清空诊断") },
-  keys: { title: t("删除全部 API 密钥？"), message: t("将删除 Translator 保存的所有服务商密钥。有任务在运行时不能执行此操作。"), confirm: t("删除全部密钥") },
-  settings: { title: t("重置设置？"), message: t("将恢复默认设置，API 密钥、记忆库和翻译结果都会保留。"), confirm: t("重置设置") },
-  tm: { title: t("清空记忆库？"), message: t("此操作不会删除翻译结果。建议先在记忆库页面导出一份完整备份。"), confirm: t("清空记忆库") },
-  full_reset: { title: t("完整重置本地数据？"), message: t("仅删除 Translator 自身保存的数据；应用本身、源文件和翻译结果均不会被删除。"), confirm: t("完整重置") },
-}));
-
-/** 按钮上的动词要和点开后弹窗的标题一致：以前列表里写「清理」，弹窗却问「重置设置？」。 */
-function maintenanceVerb(category: string): string {
-  if (category === "settings") return t("重置");
-  if (category === "keys") return t("删除");
-  return t("清空");
-}
-
 // ---------------------------------------------------------------------------
 // 模块状态（单例：设置页同一时刻只会挂载一份）
 // ---------------------------------------------------------------------------
@@ -561,19 +541,18 @@ let sourceOptions: LanguageOption[] = [];
  *  下载进度会把已经摘掉的 DOM 重画一遍。 */
 let unsubscribeUpdates: (() => void) | null = null;
 
-let maintenanceOverview: JsonObject | null = null;
+export let maintenanceOverview: JsonObject | null = null;
 let diagnostics: JsonObject[] = [];
 let diagnosticsOverview: JsonObject | null = null;
 let maintenanceLoaded = false;
-let activeTaskCount = 0;
+export let activeTaskCount = 0;
 let activeTaskCountLoaded = false;
 
 // TM 语言对候选：后端没有「列出实际存在 TM 数据的语言对」的端点，
 // /api/tm/language-pairs 的 recent 字段就是 settings.recent_tm_lang_pairs
-// （main.ts:2204 写入的同一份数据），据此复现「清空所选语言对」下拉。
-let tmPairCatalog: { source_options: LanguageOption[]; target_options: LanguageOption[]; recent: string[] } | null = null;
+// （main.ts:2204 写入的同一份数据），清理记忆库的确认框据此列出「清空范围」。
+export let tmPairCatalog: { source_options: LanguageOption[]; target_options: LanguageOption[]; recent: string[] } | null = null;
 let tmPairCatalogLoaded = false;
-let selectedTmClearPair = "";
 
 let paramsTab: ParamsSurface = "excel";
 let pendingDomainPreset: string | null = null;
@@ -639,6 +618,7 @@ export function mount(container: HTMLElement, params: ViewParams): void {
     el.addEventListener("click", () => {
       if (currentPage === item.id) return;
       currentPage = item.id;
+      resetCleanupTicks();
       setModelPillSettingsRole(currentPage === "models" ? modelRole : null);
       highlightNav();
       void loadAndRenderPage(token);
@@ -695,6 +675,7 @@ export function openSettingsPage(page: SettingsPage, surface?: ParamsSurface): v
     navigate("help", { section: "flow" });
     return;
   }
+  resetCleanupTicks();
   if (surface) paramsTab = surface;
   if (page === "rate") {
     pendingScrollSection = "rate";
@@ -720,6 +701,7 @@ export function remountParams(): ViewParams {
 
 export function unmount(): void {
   mountToken += 1; // 让任何仍在飞行中的异步回调失效
+  resetCleanupTicks();
   // 同 workspace：这些浮层挂在 document.body 上，视图切走不会自动消失。
   hideHint();
   closeLanguagePopover();
@@ -1119,6 +1101,16 @@ function whenNotEditing(): Promise<void> {
   });
 }
 
+async function redrawForCleanup(everyPage: boolean): Promise<void> {
+  const token = mountToken;
+  if (currentPage !== "data") {
+    if (!everyPage) return;
+    await whenNotEditing();
+    if (token !== mountToken) return;
+  }
+  await reRenderAfter(async () => undefined);
+}
+
 const REVALIDATE_ATTEMPTS = 3;
 
 async function revalidateInBackground(token: number, what: { page: SettingsPage | null; shared: boolean }): Promise<void> {
@@ -1476,7 +1468,7 @@ async function refreshLanguages(): Promise<void> {
   applyLanguages(await fetchLanguages());
 }
 
-async function refreshMaintenance(): Promise<void> {
+export async function refreshMaintenance(): Promise<void> {
   const [overview, diag] = await Promise.all([
     client.request<JsonObject>("/api/maintenance/overview"),
     client.request<JsonObject>("/api/diagnostics"),
@@ -1503,7 +1495,6 @@ async function refreshTmPairCatalog(): Promise<void> {
     const payload = await client.request<{
       source_options: LanguageOption[];
       target_options: LanguageOption[];
-      selected?: { source_lang?: string; target_lang?: string };
       recent?: string[];
     }>("/api/tm/language-pairs");
     tmPairCatalog = {
@@ -1511,18 +1502,13 @@ async function refreshTmPairCatalog(): Promise<void> {
       target_options: Array.isArray(payload.target_options) ? payload.target_options : [],
       recent: Array.isArray(payload.recent) ? payload.recent.filter((pair): pair is string => typeof pair === "string") : [],
     };
-    if (!selectedTmClearPair) {
-      const selected = payload.selected;
-      const defaultPair = selected?.source_lang && selected?.target_lang ? `${selected.source_lang}-${selected.target_lang}` : "";
-      selectedTmClearPair = tmPairCatalog.recent[0] ?? defaultPair;
-    }
   } catch {
     tmPairCatalog = null;
   }
   tmPairCatalogLoaded = true;
 }
 
-function tmPairLabel(pair: string): string {
+export function tmPairLabel(pair: string): string {
   const [source, ...targetParts] = pair.split("-");
   const target = targetParts.join("-");
   const sourceLabel = tx(tmPairCatalog?.source_options.find((option) => option.code === source)?.display_name ?? source);
@@ -1541,7 +1527,7 @@ async function fetchActiveTaskCount(): Promise<number | null> {
   }
 }
 
-async function refreshActiveTaskCount(): Promise<void> {
+export async function refreshActiveTaskCount(): Promise<void> {
   activeTaskCount = (await fetchActiveTaskCount()) ?? 0;
   activeTaskCountLoaded = true;
 }
@@ -3017,7 +3003,7 @@ function maintenanceCategories(): MaintenanceCategoryInfo[] {
   const categories = maintenanceOverview?.categories;
   return Array.isArray(categories) ? categories.filter((item): item is MaintenanceCategoryInfo => Boolean(item) && typeof item === "object") : [];
 }
-function maintenanceCategory(id: string): MaintenanceCategoryInfo | undefined {
+export function maintenanceCategory(id: string): MaintenanceCategoryInfo | undefined {
   return maintenanceCategories().find((item) => item.id === id);
 }
 
@@ -3106,7 +3092,7 @@ function renderDataPage(host: HTMLElement): void {
   const appDataDir = text(overview?.app_data_dir, t("正在读取本地数据目录…"));
   const limits = record(overview?.limits);
 
-  // ① 本地存储与清理：合并目录位置、占用概览与单类清理；自动保留策略（含 4 个过程文件数字框）默认折叠。
+  // ① 本地存储与清理：目录位置和「清理记录」（settings-cleanup.ts）；自动保留策略（含 4 个过程文件数字框）默认折叠。
   const location = sec({
     title: t("本地存储与清理"),
     desc: t("设置、密钥、记忆库与任务记录保存在本机应用数据目录；各项清理不会删除源文件和翻译结果。"),
@@ -3123,7 +3109,7 @@ function renderDataPage(host: HTMLElement): void {
   if (activeTaskCount > 0) {
     const warn = createBanner({
       title: t("有 {0} 个任务正在运行", activeTaskCount),
-      subtitle: t("任务运行期间，无法清空任务记录、复核数据、日志和诊断，也无法删除全部密钥或完整重置。请待任务结束后操作。"),
+      subtitle: t("任务运行期间，除「设置」外，其他各项都不能清理，也不能完整重置。请待任务结束后操作。"),
       icon: "warn",
       tone: "warn",
     });
@@ -3131,37 +3117,14 @@ function renderDataPage(host: HTMLElement): void {
     location.body.append(warn);
   }
 
-  const guarded = new Set(Array.isArray(maintenanceOverview?.activity_guarded_categories) ? maintenanceOverview.activity_guarded_categories as string[] : []);
-  const categoryNotes: Record<string, string> = {
-    settings: t("恢复默认设置，密钥和记忆库会保留"),
-    keys: t("只显示数量，不显示密钥内容"),
-  };
-  const keptVersions = num(maintenanceCategory("review_data")?.kept_versions, 0);
-  categoryNotes.review_data = keptVersions > 0
-    ? t("识别文字、译文记录和没写回的修改；另有 {0} 份更新前的旧版会留下", keptVersions)
-    : t("识别文字、译文记录和没写回的修改");
-  const categories = maintenanceCategories();
-  if (!categories.length) {
+  if (!maintenanceCategories().length) {
     location.body.append(createEmptyState({ title: t("尚未读取本地数据概览"), description: t("点击上方的「刷新」查看本地数据的位置和占用空间。"), icon: "folder" }));
   } else {
-    for (const category of categories) {
-      const count = category.id === "keys" ? record(category).key_count ?? category.count : category.count;
-      const sizeText = `${formatBytes(category.size_bytes)}${count !== undefined ? ` · ${t("{0} 项", count)}` : ""}`;
-      const action = category.contains_user_output
-        ? createChip({ label: t("受保护"), tone: "mute" })
-        : category.clearable
-          ? createButton({
-            label: maintenanceVerb(category.id), size: "mini", variant: "danger",
-            disabled: (guarded.has(category.id) && activeTaskCount > 0) || (category.id === "review_data" && !category.size_bytes && !category.count),
-            onClick: () => requestMaintenanceClear(category.id as MaintenanceClearCategory),
-          })
-          : createChip({ label: t("自动维护"), tone: "mute" });
-      location.body.append(optRow({
-        title: tx(category.label),
-        desc: categoryNotes[category.id] ? `${sizeText} · ${categoryNotes[category.id]}` : sizeText,
-        control: action,
-      }));
-    }
+    location.body.append(...cleanupRows({
+      viewKey: () => `${mountToken}:${currentPage}`,
+      redraw: redrawForCleanup,
+      refreshHealth: () => void refreshDataHealth(mountToken),
+    }));
   }
 
   // 自动保留策略（含过程文件上限数字框）：默认收起，减少日常运维噪音。
@@ -3197,13 +3160,12 @@ function renderDataPage(host: HTMLElement): void {
   }));
   host.append(location.root);
 
-  // ② 故障诊断：首屏仅留一键导出脱敏诊断包与清空；逐条明细表收进折叠区。
+  // ② 故障诊断：首屏仅留一键导出脱敏诊断包；逐条明细表收进折叠区。
   const diag = sec({
     title: t("故障诊断"),
     desc: t("诊断仅记录版本、系统、任务进度、已隐去密钥的连接信息、计数和错误代码，不会自动上传。"),
     actions: [
       createBusyButton({ label: t("导出全部诊断"), busyLabel: t("导出中…"), busyKey: "export:diagnostics", icon: "upload", size: "mini", onClick: () => exportDiagnostics("/api/diagnostics/history.zip", "translator-diagnostics.zip") }),
-      createButton({ label: t("清空诊断"), size: "mini", variant: "danger", disabled: activeTaskCount > 0, onClick: () => requestMaintenanceClear("diagnostics") }),
     ],
   });
   const tableWrap = document.createElement("div");
@@ -3267,143 +3229,63 @@ function renderDataPage(host: HTMLElement): void {
   }));
   host.append(diag.root);
 
-  // ③ 重置与危险操作：按语言对清空记忆库收进折叠区，底端保留完整本地重置。
-  const tm = maintenanceCategory("tm");
-  const tmClearBody = document.createElement("div");
-  tmClearBody.className = "data-fold-body";
-  tmClearBody.append(secNote(t("建议先导出备份再清空；此操作不会删除任何翻译结果。当前总占用：{0}。", tm ? formatBytes(tm.size_bytes) : "--")));
-  const tmPairOptions = tmPairCatalog?.recent ?? [];
-  if (tmPairOptions.length) {
-    if (!tmPairOptions.includes(selectedTmClearPair)) {
-      selectedTmClearPair = tmPairOptions[0];
-    }
-    const pairSelect = selectField(
-      t("清空所选语言对"),
-      tmPairOptions.map((pair) => ({ value: pair, label: tmPairLabel(pair) })),
-      selectedTmClearPair,
-      (value) => { selectedTmClearPair = value; renderBody(); },
-      { hint: t("候选来自最近使用过的语言对，与记忆库页面的「最近使用」一致。") },
-    );
-    const pairGrid = document.createElement("div");
-    pairGrid.className = "grid2";
-    pairGrid.append(pairSelect.root);
-    tmClearBody.append(pairGrid);
-    tmClearBody.append(fieldRow([
-      createButton({ label: t("前往记忆库导出"), size: "mini", onClick: () => navigate("library") }),
-      createButton({
-        label: t("清空 {0}", tmPairLabel(selectedTmClearPair)), size: "mini", variant: "danger",
-        disabled: activeTaskCount > 0,
-        onClick: () => requestMaintenanceClear("tm", selectedTmClearPair),
-      }),
-      createButton({ label: t("清空全部记忆库"), size: "mini", variant: "danger", disabled: activeTaskCount > 0, onClick: () => requestMaintenanceClear("tm") }),
-    ]));
-  } else {
-    tmClearBody.append(fieldRow([
-      createButton({ label: t("前往记忆库导出"), size: "mini", onClick: () => navigate("library") }),
-      createButton({ label: t("清空全部记忆库"), size: "mini", variant: "danger", disabled: activeTaskCount > 0, onClick: () => requestMaintenanceClear("tm") }),
-    ]));
-  }
-
+  // ③ 重置与危险操作：只有完整本地重置。
   const danger = sec({
     title: t("重置与危险操作"),
     desc: t("仅删除 Translator 自身保存的数据，不会删除应用本身、源文件和翻译结果。完整重置后需重新打开应用。"),
     className: "danger-sec",
   });
   danger.body.append(
-    settingsFold("data-tm-clear", {
-      title: t("清空记忆库"),
-      meta: tm ? formatBytes(tm.size_bytes) : "--",
-      content: tmClearBody,
-    }),
     fieldRow([createButton({
       label: t("完整重置"), variant: "danger-solid", size: "mini", disabled: activeTaskCount > 0,
-      onClick: () => requestMaintenanceClear("full_reset"),
+      onClick: requestFullReset,
     })]),
   );
   host.append(danger.root);
 }
 
-function requestMaintenanceClear(category: MaintenanceClearCategory, langPair?: string): void {
-  if (category !== "settings" && activeTaskCount > 0) {
+function requestFullReset(): void {
+  if (activeTaskCount > 0) {
     showToast({ message: t("有任务正在运行，暂时无法执行此操作。"), error: true });
     return;
   }
-  const copy = MAINTENANCE_CONFIRM_COPY[category];
   const memoryCount = maintenanceCategory("tm")?.count;
-  if (category === "full_reset") {
-    let handle: ModalHandle;
-    handle = openModal({
-      tone: "danger", icon: "trash",
-      sourceLabel: t("设置 · 数据与维护 · 完整本地重置"),
-      title: t("完整本地重置"),
-      body: [
-        memoryCount !== undefined
-          ? t("将永久删除所有设置、API 密钥、记忆库（{0} 条）与任务历史，应用回到首次启动状态。「我的规则」会保留，可在规则页删除；更新译文前留的旧版可能有你手改的内容，也会留下。此操作无法恢复。", fmtNum(memoryCount))
-          : t("将永久删除所有设置、API 密钥、记忆库与任务历史，应用回到首次启动状态。「我的规则」会保留，可在规则页删除；更新译文前留的旧版可能有你手改的内容，也会留下。此操作无法恢复。"),
-      ],
-      confirmInput: { placeholder: "RESET", matchValue: "RESET" },
-      actions: [
-        { label: t("取消") },
-        {
-          label: t("永久删除"), variant: "danger-solid", keepOpen: true,
-          onClick: async () => {
-            try {
-              const outcome = await client.request<JsonObject>("/api/maintenance/reset-full", {
-                method: "POST", body: JSON.stringify({ confirmation: true, phrase: "RESET" }),
-              });
-              forgetClearedTasks();
-              handle.close();
-              openModal({
-                tone: "warn", icon: "check",
-                title: t("本地数据已重置"),
-                body: num(outcome.left_count, 0) > 0
-                  ? [t("本地数据已删除，但有 {0} 个文件没有删掉，可能正被占用。请关闭并重新打开 Translator，再重置一次。", num(outcome.left_count, 0))]
-                  : outcome.review_data_pending
-                  ? [t("本地数据已删除，但复核数据还没清完。请关闭并重新打开 Translator，再到「数据与维护」清空复核数据。")]
-                  : [t("本地数据已删除。请关闭并重新打开 Translator。")],
-                actions: [{ label: t("知道了"), variant: "primary" }],
-              });
-            } catch (error) {
-              showToast({ message: errorMessage(error), error: true });
-            }
-          },
-        },
-      ],
-    });
-    return;
-  }
-  const body: (string | HTMLElement)[] = [copy.message];
-  if (category === "tm" && langPair) {
-    body.push(t("范围：仅清空语言对 {0}（{1}）。", tmPairLabel(langPair), langPair));
-  }
-  openModal({
+  let handle: ModalHandle;
+  handle = openModal({
     tone: "danger", icon: "trash",
-    sourceLabel: t("设置 · 数据与维护 · {0}", copy.title.replace(/\s*[？?]\s*$/, "")) + (langPair ? ` · ${langPair}` : ""),
-    title: copy.title,
-    body,
+    sourceLabel: t("设置 · 数据与维护 · 完整本地重置"),
+    title: t("完整本地重置"),
+    body: [
+      memoryCount !== undefined
+        ? t("将永久删除所有设置、API 密钥、记忆库（{0} 条）与任务历史，应用回到首次启动状态。「我的规则」会保留，可在规则页删除；更新译文前留的旧版可能有你手改的内容，也会留下。此操作无法恢复。", fmtNum(memoryCount))
+        : t("将永久删除所有设置、API 密钥、记忆库与任务历史，应用回到首次启动状态。「我的规则」会保留，可在规则页删除；更新译文前留的旧版可能有你手改的内容，也会留下。此操作无法恢复。"),
+    ],
+    confirmInput: { placeholder: "RESET", matchValue: "RESET" },
     actions: [
       { label: t("取消") },
       {
-        label: langPair ? t("清空 {0}", tmPairLabel(langPair)) : copy.confirm, variant: "danger-solid",
-        onClick: () => void reRenderAfter(async () => {
-          const outcome = await client.request<JsonObject>("/api/maintenance/clear", {
-            method: "POST", body: JSON.stringify({ category, lang_pair: langPair, confirmation: true }),
-          });
-          if (category === "task_history") forgetClearedTasks();
-          if (category === "review_data") forgetReviewDrafts();
-          if (category === "settings") await refreshSettings();
-          await refreshMaintenance();
-          // 维护清理可能改变数据健康状态（比如清空 Key 后旧横幅不再成立），
-          // 拉一次让横幅与后端真相对齐。
-          void refreshDataHealth(mountToken);
-          if (outcome.review_data_pending) {
-            showToast({ message: t("复核数据还没清完：有文件正被占用。重新打开 Translator 后会接着清。"), error: true });
-          } else if (num(outcome.kept_versions, 0) > 0) {
-            showToast({ message: t("复核数据已清空，留下 {0} 份更新前的旧版，里面可能有你手改的内容。", num(outcome.kept_versions, 0)) });
-          } else {
-            showToast({ message: t("已完成，翻译结果未受影响。") });
+        label: t("永久删除"), variant: "danger-solid", keepOpen: true,
+        onClick: async () => {
+          try {
+            const outcome = await client.request<JsonObject>("/api/maintenance/reset-full", {
+              method: "POST", body: JSON.stringify({ confirmation: true, phrase: "RESET" }),
+            });
+            forgetClearedTasks();
+            handle.close();
+            openModal({
+              tone: "warn", icon: "check",
+              title: t("本地数据已重置"),
+              body: num(outcome.left_count, 0) > 0
+                ? [t("本地数据已删除，但有 {0} 个文件没有删掉，可能正被占用。请关闭并重新打开 Translator，再重置一次。", num(outcome.left_count, 0))]
+                : outcome.review_data_pending
+                ? [t("本地数据已删除，但复核数据还没清完。请关闭并重新打开 Translator，再到「数据与维护」清空复核数据。")]
+                : [t("本地数据已删除。请关闭并重新打开 Translator。")],
+              actions: [{ label: t("知道了"), variant: "primary" }],
+            });
+          } catch (error) {
+            showToast({ message: errorMessage(error), error: true });
           }
-        }),
+        },
       },
     ],
   });

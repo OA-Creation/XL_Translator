@@ -348,7 +348,7 @@ def _init_db_locked() -> None:
         raise TmSchemaError(
             f"记忆库 {DB_PATH} 暂时无法读取（可能因权限不足或被其他程序占用），无法备份，"
             "因此不会被覆盖。原文件已原样保留；如确定放弃，"
-            "请在「设置 → 数据与维护」中点击「清空全部记忆库」。"
+            "请在「设置 → 数据与维护」中只勾选「记忆库」，再点击「清理所选」。"
         )
     if state == "unusable":
         _recreate_db(stored_version)
@@ -662,7 +662,7 @@ def _recreate_db(stored_version: int | None) -> None:
     except OSError as exc:
         raise TmSchemaError(
             f"无法打开记忆库，也未能备份到 {BACKUPS_DIR / 'tm'}。原文件已原样保留，不会被覆盖；"
-            "如确定放弃，请在「设置 → 数据与维护」中点击「清空全部记忆库」。"
+            "如确定放弃，请在「设置 → 数据与维护」中只勾选「记忆库」，再点击「清理所选」。"
         ) from exc
     DB_PATH.unlink(missing_ok=True)
     for sidecar in db_sidecar_paths(DB_PATH):

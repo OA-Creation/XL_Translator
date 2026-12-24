@@ -302,7 +302,9 @@ test("C-14/C-09/C-12: settings nav slimmed with deep-link compat, flow/prompt in
   // C-09: 数据页瘦身（过程文件上限与诊断明细收纳为折叠区）
   assert.ok(settingsSource.includes('settingsFold("data-retention"'));
   assert.ok(settingsSource.includes('settingsFold("data-diag-records"'));
-  assert.ok(settingsSource.includes('settingsFold("data-tm-clear"'));
+  // 清空记忆库、清空诊断并进「清理记录」的勾选（maple 2026-12-24），不再各有一个按钮
+  assert.ok(settingsSource.includes("cleanupRows("));
+  assert.ok(!settingsSource.includes('settingsFold("data-tm-clear"'));
 
   // C-12: 严禁删改外观页 12 套浅色×深色配色卡片
   assert.ok(settingsSource.includes("function renderPaletteCard("));
