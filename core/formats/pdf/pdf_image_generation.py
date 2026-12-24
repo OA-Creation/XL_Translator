@@ -1166,6 +1166,9 @@ class PdfImageGenerationMixin:
         ocr_res = self._read_redrawn_image_ocr(image_bytes)
         if ocr_res is None:
             output_texts: list[str] | None = None
+            # 这一版没认成，不能拿上一版的识别结果当它的。
+            with self._page_text_lock:
+                self.__dict__.get("_redrawn_ocr_cache", {}).pop(cache_key, None)
         else:
             rows, orig_size = ocr_res
             remember_output(check_ctx, image_bytes, rows)

@@ -65,6 +65,9 @@ def test_standard_level_passes_only_on_a_readable_answer() -> None:
         assert not _standard(json.dumps({"pass": verdict, "issues": [], "summary": "漏了一段"})).passed
     assert _standard(json.dumps({"pass": True, "issues": [], "blocking_issues": "none"})).passed
     assert not _standard(json.dumps({"issues": [], "blocking_issues": ["漏了一段"]})).passed
+    for blocking in ("漏了一段", {"problem": "漏了一段"}):
+        result = _standard(json.dumps({"pass": True, "issues": [], "blocking_issues": blocking}))
+        assert not result.passed and result.blocking_issues[0].problem == "漏了一段"
 
 
 def test_strict_level_ignores_effect_labels() -> None:
@@ -270,6 +273,17 @@ def test_delivered_page_keeps_its_own_ocr_rows(tmp_path: Path) -> None:
     with patch.object(PdfImageTranslationRunner, "_generate_page_attempts", attempts):
         runner, page = _generate(tmp_path, images, _Reviews(_reply(SERIOUS), _reply(SERIOUS, SERIOUS)))
     assert _shade(page) == 100 and runner._redrawn_ocr_cache[key] == "第 1 版"
+
+
+def test_failed_ocr_read_does_not_keep_the_previous_versions_rows(tmp_path: Path) -> None:
+    runner, _page = _generate(tmp_path, _Images(100), _Reviews(_reply()))
+    key = ("source.pdf", 1)
+    runner.__dict__["_redrawn_ocr_cache"] = {key: "上一版"}
+    context = type("Check", (), {"source_texts": [], "approved_targets": [], "unlisted_prose_count": 0, "pre_read_issues": []})()
+    with patch.object(runner, "_read_redrawn_image_ocr", return_value=None), \
+            patch("core.formats.pdf.pdf_image_number_guard.verify_redrawn_page"):
+        runner._verify_redrawn_page_content(b"", context, cache_key=key)
+    assert key not in runner._redrawn_ocr_cache
 
 
 def test_redraw_drops_the_flag_of_the_page_it_replaces(tmp_path: Path) -> None:

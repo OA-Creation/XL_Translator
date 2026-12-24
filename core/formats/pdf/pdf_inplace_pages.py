@@ -614,7 +614,7 @@ class PdfInplacePagesMixin:
                     page.route_review = False
                     model_review = with_model_items(reviews_map.pop(key, None), None)
                     if model_review is not None:
-                        reviews_map[key] = model_review
+                        reviews_map[key] = {**model_review, "dst_image": page.translated_image_path}
                 self._log(
                     "OK",
                     f"[{record.name}] 第 {page.page_number} 页：{patch_res.message}，已清除需复核标记。",
