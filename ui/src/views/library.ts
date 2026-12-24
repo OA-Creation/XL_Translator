@@ -577,10 +577,19 @@ function renderTopbarStatus(): void {
 // 条目 CRUD
 // ---------------------------------------------------------------------------
 
-/** 切换高级模式：存进设置（tm.advanced_mode），任务详情和设置页读同一项。 */
-async function setAdvancedMode(next: boolean): Promise<void> {
+/** 切换高级模式：存进设置（tm.advanced_mode），任务详情和设置页读同一项。没存成、退回后调 onReverted。 */
+async function setAdvancedMode(next: boolean, onReverted: () => void): Promise<void> {
   // 先排上保存再重查词条：等查询回来才存的话，马上再点一次就会先存后一次、把顺序弄反。
-  const saving = saveTmSwitch("advanced_mode", advancedMode, next, persistSettings);
+  // 没存成时马上退回，也不等查询：等的那段时间里界面显示的是假值，再点就会以它为准。
+  const saving = saveTmSwitch("advanced_mode", advancedMode, next, persistSettings).then((failed) => {
+    if (!failed) return;
+    advancedMode = failed.saved;
+    rebuildToolbar();
+    renderFilterRow();
+    renderTable();
+    onReverted();
+    showToast({ message: t("保存失败：{0}", errorMessage(failed.error)), error: true });
+  });
   advancedMode = next;
   if (!next && ADVANCED_FILTERS.includes(entryFilter)) {
     await applyTmQueryChange(() => {
@@ -592,13 +601,7 @@ async function setAdvancedMode(next: boolean): Promise<void> {
   rebuildToolbar();
   renderFilterRow();
   renderTable();
-  const failed = await saving;
-  if (!failed) return;
-  advancedMode = failed.saved;
-  rebuildToolbar();
-  renderFilterRow();
-  renderTable();
-  showToast({ message: t("保存失败：{0}", errorMessage(failed.error)), error: true });
+  await saving;
 }
 
 // ---------------------------------------------------------------------------
@@ -662,10 +665,8 @@ async function toggleTmSettings(): Promise<void> {
       hint: t("开启后额外显示采用方式、使用次数、本月统计和记忆库的三个开关；按项目/文件夹生效与反向同步已默认开放。"),
       checked: advancedMode,
       onChange: (next) => {
-        const saving = setAdvancedMode(next);
+        void setAdvancedMode(next, render);
         render();
-        // 保存失败时 setAdvancedMode 会把开关退回去，这里跟着重画。
-        void saving.then(render);
       },
     }));
     pop.append(advGroup);
