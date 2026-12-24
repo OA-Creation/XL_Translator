@@ -81,6 +81,7 @@
 | `core/formats/pdf/pdf_bookmark_titles.py` | 书签标题的译文：先沿用正文已翻好的，其余整份一批翻；不可靠的保留原文 |
 | `core/formats/pdf/pdf_annot_overlay.py` | 表单里填的内容和批注：单独画一层盖到双语版两边；放不上去的记下来，由任务日志、报告和复核写回说明 |
 | `core/formats/pdf/pdf_scan_scene.py` | 扫描件开始时写不出整份文档说明：读出前几页的字后写一份，整份共用（翻译和图像模型） |
+| `core/formats/pdf/pdf_reader_rest.py` | 看图读字的服务断了：先歇着，隔 1、2、5 分钟用一页真的去试；没有备用连接时扫描页整个任务最多等 10 分钟，再用本机识别的字 |
 | `core/formats/pdf/pdf_reflow_core.py` | PDF 段落重排（BabelDOC）的页接统一核心：先取段、按文件走核心、再拿定稿排版；调用在 `core/formats/pdf/pdf_babeldoc_pages.py` |
 | `core/formats/pdf/pdf_layers.py` | PDF 默认关着的图层：在图层对象上记下开关，逐页拷贝、装配后补回目录；有这种图层的文字页走原位替换 |
 | `core/formats/pdf/pdf_unseen_text.py` | PDF 里看不见的字（渲染模式 3、全透明）不送翻：画出这一页，字的位置上没有任何笔迹才算；扫描图、线条字上叠的文字层照旧用 |

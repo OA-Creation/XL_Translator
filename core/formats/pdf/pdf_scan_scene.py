@@ -55,6 +55,12 @@ class ScanSceneGate:
         with self._cond:
             self._expected.add(object() if page_number is None else int(page_number))
 
+    def withdraw(self, page_number: int) -> None:
+        """这一页先放回去、以后再来：别的页不等它。"""
+        with self._cond:
+            self._expected.discard(int(page_number))
+            self._cond.notify_all()
+
     def close(self) -> None:
         with self._cond:
             if not self._closed:
@@ -135,6 +141,11 @@ class PdfScanSceneMixin:
         if gate is not None:
             gate.offer(int(page.page_number), [])
 
+    def _scan_scene_withdraw(self: PdfImageTranslationRunner, source: Path | str, page: PdfPageRecord) -> None:
+        gate = self._scan_scene_gates.get(str(source))
+        if gate is not None:
+            gate.withdraw(int(page.page_number))
+
     def _scan_scene_after_reading(self: PdfImageTranslationRunner, source: Path | str, page: PdfPageRecord,
                                   rows: list[dict]) -> str:
         """这一页读完字：交给这份文件的说明，等写好后返回（这份文件不用等时为空）。"""
@@ -145,10 +156,11 @@ class PdfScanSceneMixin:
         scene = gate.contribute(int(page.page_number), lines,
                                write=lambda pages: self._write_scan_scene(str(source), pages, page.page_number),
                                should_stop=lambda: self._stop_event.is_set()
-                               or (self._pause_event.is_set() and self._network_down()))
+                               or (self._pause_event.is_set() and (self._network_down() or self._reader_rest.resting())))
         requests = self._page_text_requests.get((str(source), page.page_number))
         if requests is not None and not gate.done and not self._stop_event.is_set():
             requests.left = True  # 说明还没写好就因为暂停离开了：这一页恢复后重来，不能各写各的
+            requests.put_off = self._pause_event.is_set()
         return scene
 
     def _write_scan_scene(self: PdfImageTranslationRunner, source: str, pages: list[tuple[int, list[str]]],

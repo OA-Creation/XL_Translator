@@ -327,7 +327,8 @@ def test_connected_location_beats_managed_and_managed_beats_discovery(mac, monke
 def test_one_click_install_through_the_api(mac, monkeypatch):
     from api.app import create_app
 
-    monkeypatch.setattr(oda, "_http_client", lambda: _client(DMG))
+    answered = threading.Event()  # 假安装很快：等「开始」的回应拿到了再装，否则机器忙时回应里已经是装完
+    monkeypatch.setattr(oda, "_http_client", lambda: (answered.wait(10), _client(DMG))[1])
     monkeypatch.setattr(oda, "_run", FakeMac())
     own = mac / "own" / "ODAFileConverter.app"
     (own / "Contents" / "MacOS").mkdir(parents=True)
@@ -337,6 +338,7 @@ def test_one_click_install_through_the_api(mac, monkeypatch):
     assert status["source"] == "external" and status["one_click_supported"] is True
 
     started = client.post("/api/plugins/cad/one-click-install").json()
+    answered.set()
     assert started["running"] is True
     for _ in range(200):
         progress = client.get("/api/plugins/cad/install-progress").json()

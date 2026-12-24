@@ -48,7 +48,8 @@ from PIL import Image, ImageDraw, ImageFont
 
 from config import normalize_cloud_base_url
 from core.internal_switches import PAGE_KEY_INFO, PAGE_TARGET_LANGUAGE_CHECK, SCAN_NUMBER_CONFIRM, is_enabled
-from core.network_wait import engines_wait, network_fault
+from core.network_wait import LEFT, READY, engines_wait, network_fault
+from core.task_runner_messages import StatusMsg
 from core.formats.pdf.pdf_layers import copy_page
 from core.formats.pdf.pdf_unseen_text import text_layer_is_invisible
 from core.formats.pdf.pdf_scan_numbers import corrected_lines, remember_numbers
@@ -796,6 +797,8 @@ class PdfPageTextListMixin:
             # 没读到字、出错的页也要交上（空的），等着写整份说明的页才不会白等（core/pdf_scan_scene.py）
             if not (requests and requests.left):
                 self._scan_scene_offer(page_source, page)
+            elif requests.put_off:
+                self._scan_scene_withdraw(page_source, page)
         # 不缓存缺少错语行的半页清单，重新生成时仍可重新翻译。
         if pairs and not self._stop_event.is_set() and not (requests and requests.left) and not any(
             item.get("language_review") for item in page.inplace_review_items
@@ -1068,43 +1071,91 @@ class PdfPageTextListMixin:
                            work_dir: Path, *, log_prefix: str = "", requests: PageRequests | None = None) -> str:
         """``_ask_readers``；断网暂停后重来的页，上次读好的框（已付费）直接用，只问还没读的。"""
         if requests is None:
-            return self._ask_readers(rows, page_pdf, work_dir, log_prefix, None)
+            read_by, failure = self._ask_readers(self._page_text_readers(), rows, page_pdf, work_dir, log_prefix, None)
+            self._tell_reading_failed(failure, log_prefix)
+            return read_by
         for row in rows:
             if row.get("origin") == "ocr":
                 row.update(requests.readings.get(_box_key(row, "source_text"), {}))
         if not requests.read_by:
             try:
-                requests.read_by = self._ask_readers(rows, page_pdf, work_dir, log_prefix, requests)
+                requests.read_by = self._ask_readers_in_time(rows, page_pdf, work_dir, log_prefix, requests)
             finally:
                 requests.readings.update(
                     (_box_key(row, "ocr_text"), {name: row[name] for name in _READING_FIELDS if name in row})
                     for row in rows if row.get("origin") == "model_read")
         return requests.read_by
 
-    def _ask_readers(self: PdfImageTranslationRunner, rows: list[dict], page_pdf: Path,
-                     work_dir: Path, log_prefix: str, requests: PageRequests | None) -> str:
+    def _ask_readers_in_time(self: PdfImageTranslationRunner, rows: list[dict], page_pdf: Path,
+                             work_dir: Path, log_prefix: str, requests: PageRequests) -> str:
+        """读字的服务断了、又没有别的能读：这一页先放回去，让不用读字的页先翻；再轮到它时等一等，
+        等满时间才用本地识别的字（见 pdf_reader_rest.py；不想等，``HOLD_LIMIT_SECONDS`` 改成 0）。"""
+        if not any(row.get("origin") == "ocr" and str(row.get("source_text") or "").strip() and row.get("display_box")
+                   for row in rows):
+            return ""  # 没有要读的字：不等
+        failure: tuple[str, str] | None = None
+        while readers := [item for item in self._page_text_readers() if item[0] not in requests.readers_spent]:
+            read_by, failure = self._ask_readers(readers, rows, page_pdf, work_dir, log_prefix, requests)
+            if self._stop_event.is_set() or requests.left:
+                return read_by
+            if not read_by and any(not self._reader_rest.resting(host) for host in requests.hosts_skipped):
+                requests.forget_failed_reads()
+                continue  # 问备用连接的这会儿，别的页已经试通了它：回头问它
+            # 本机的模型没有地址，不歇也不等。
+            resting = {host for label, config in readers if (host := _reader_host((label, config)))
+                       and self._reader_rest.resting(host) and label not in requests.readers_spent}
+            preferred = self._preferred_reader_host()
+            if (preferred and self._reader_rest.resting(preferred)) or (resting and not read_by):
+                self._tell_reader_rests(read_by)
+            if read_by:
+                return read_by
+            if not resting or not self._reader_rest.can_hold():
+                break
+            requests.forget_failed_reads()
+            if self._pages_left and requests.put_back_at != self._completed_page_count:
+                requests.put_back_at = self._completed_page_count
+                requests.put_off = requests.left = True
+                return ""
+            outcome = self._hold_for_readers(resting, requests)
+            if outcome == LEFT:
+                requests.put_off = requests.left = True
+                return ""
+            if outcome != READY:
+                break
+        # 连接断了已经说过一次，不再逐页说。
+        self._tell_reading_failed(failure, log_prefix, visible=not self._reader_rest.resting())
+        return ""
+
+    def _ask_readers(self: PdfImageTranslationRunner, readers: list[tuple[str, Any]], rows: list[dict], page_pdf: Path,
+                     work_dir: Path, log_prefix: str, requests: PageRequests | None) -> tuple[str, tuple[str, str] | None]:
         """识别出来的行请看图模型逐框再读：先文本翻译模型，不收图或连不上就换下一个（见 ``_reader_configs``），
-        连不上的地址，这一页不再问同一地址的下一个。返回读字的模型；
+        连不上的地址，这一页不再问同一地址的下一个。返回（读字的模型，最后一次失败）；
         首次请求给足等待时间（超时不再用更短时间重试同一慢模型），仅对 5xx/连接中断等瞬态失败重试一次，
         都用不了时记 WARN 并留本地识别读到的字。"""
         if not any(r.get("origin") == "ocr" for r in rows):
-            return ""
-        readers = self._page_text_readers()
-        if not readers:
-            return ""
+            return "", None
         deadline = time.monotonic() + READ_TOTAL_BUDGET_SECONDS
         last_failure: tuple[str, str] | None = None
         dead: set[str] = set()
+        if requests is not None:
+            requests.hosts_skipped.clear()
         for reader_idx, (label, config) in enumerate(readers):
             if self._stop_event.is_set():
-                return ""
+                return "", None
             host = _reader_host((label, config))
             if host and host in dead:
+                continue
+            rests = requests is not None and bool(host) and self._reader_rest.resting(host)
+            if requests is not None and rests and not self._reader_rest.ask(host):
+                requests.hosts_skipped.add(host)
+                last_failure = last_failure or (label, "网络连接中断")
                 continue
             attempts = (
                 (READ_IMAGE_LONG_SIDE, READ_TIMEOUT_SECONDS, work_dir / "read1"),
                 (READ_IMAGE_LONG_SIDE, READ_RETRY_TIMEOUT_SECONDS, work_dir / "read2"),
             )
+            if rests:
+                attempts = attempts[:1]  # 只是试一下通没通
             for attempt_idx, (long_side, step_timeout, attempt_dir) in enumerate(attempts):
                 remaining = deadline - time.monotonic()
                 if (self._stop_event.is_set() or remaining <= 0
@@ -1136,10 +1187,15 @@ class PdfPageTextListMixin:
 
                 try:
                     read_boxes_with_model(rows, page_pdf, attempt_dir, ask, long_side=long_side)
-                    return label
+                    if requests is not None and self._reader_rest.answered(host, self._preferred_reader_host()):
+                        self._log("INFO", "读字的连接已恢复。")
+                        self._queue.put(StatusMsg("状态：读字的连接已恢复。"))
+                    return label, None
                 except Exception as exc:  # noqa: BLE001 - retry transient error once, then try the next model
                     if requests is not None and requests.left:
-                        return ""
+                        if rests:
+                            self._reader_rest.tried(host)
+                        return "", None
                     deadline += max(lost, default=0.0)  # 等网络的时间不算进读字的总时长
                     logger.debug(f"[PDF] {label}看图读字失败（第 {attempt_idx + 1} 次，长边 {long_side}px）：{exc!r}")
                     if self._reader_refuses_images(exc):
@@ -1150,16 +1206,56 @@ class PdfPageTextListMixin:
                         break
                     reason = _describe_read_failure(exc, retried=(attempt_idx > 0))
                     last_failure = (label, reason)
-                    if (attempt_idx > 0 or not _is_retryable_read_error(exc)
+                    if (attempt_idx + 1 == len(attempts) or not _is_retryable_read_error(exc)
                             or self._stop_event.is_set() or (deadline - time.monotonic()) < _READ_MIN_REMAINING_SECONDS):
-                        if network_fault(exc):
+                        cut = bool(network_fault(exc))
+                        if cut:
                             dead.add(host)
+                            # 和图像模型同一个地址的，由断网等待管；本机的模型不歇。
+                            if requests is not None and host and host != self._network_host:
+                                self._reader_rest.failed(host)
+                        if requests is not None and (not cut or "备用连接" in label):
+                            requests.readers_spent.add(label)  # 可能已收费：等别的服务恢复时，不为这一页再问它
                         break
                     self._log("INFO", f"{log_prefix}{label}看图读字{reason}，重试一次……", visible=False)
-        if last_failure is not None and not self._stop_event.is_set():
-            fail_label, fail_reason = last_failure
-            self._log("WARN", f"{log_prefix}{fail_label}看图读字未成功（{fail_reason}），已退回本地文字识别")
-        return ""
+            if rests:
+                self._reader_rest.tried(host)  # 没等到结论（超时等）也算试过了；已有结论时什么都不做
+        return "", last_failure
+
+    def _tell_reading_failed(self: PdfImageTranslationRunner, failure: tuple[str, str] | None, log_prefix: str,
+                             *, visible: bool = True) -> None:
+        if failure is not None and not self._stop_event.is_set():
+            fail_label, fail_reason = failure
+            self._log("WARN", f"{log_prefix}{fail_label}看图读字未成功（{fail_reason}），已退回本地文字识别", visible=visible)
+
+    def _hold_for_readers(self: PdfImageTranslationRunner, resting: set[str], requests: PageRequests) -> str:
+        while self._network is not None:
+            outcome = self._reader_rest.hold(
+                resting, lambda: self._leaves_reading(requests) or self._network_down(), self._network.check)
+            if outcome != LEFT or self._leaves_reading(requests):
+                return outcome
+            # 整个网络都断了：换成等网络，这段时间不算进读字等的 10 分钟。
+            if self._wait_for_network(requests.page) != READY:
+                return LEFT
+        return LEFT
+
+    def _preferred_reader_host(self: PdfImageTranslationRunner) -> str:
+        return next(map(_reader_host, self._page_text_readers()), "")
+
+    def _leaves_reading(self: PdfImageTranslationRunner, requests: PageRequests) -> bool:
+        return self._stopping_page_attempts() or self._pause_event.is_set() or self._retry_withdrawn(requests.page)
+
+    def _tell_reader_rests(self: PdfImageTranslationRunner, read_by: str) -> None:
+        """每次断开只说一次，不逐页说；备用连接后来也断了，情况变了才再说一次。"""
+        if read_by:
+            kind, text = "other", "读字的连接断了，已改用设置里的另一个连接；恢复后自动用回来。"
+        elif self._reader_rest.can_hold():
+            kind, text = "none", "读字的连接断了，扫描页最多等它 10 分钟，之后先用本机识别的字；其他页照常翻译。"
+        else:
+            kind, text = "none", "读字的连接断了，扫描页先用本机识别的字，可能不够准；恢复后自动用回来。"
+        if self._reader_rest.tell(kind):
+            self._log("WARN", text)
+            self._queue.put(StatusMsg(f"状态：{text}"))
 
     @staticmethod
     def _reader_refuses_images(exc: BaseException) -> bool:

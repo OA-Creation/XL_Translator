@@ -156,6 +156,12 @@ class NetworkGate:
             self._schedule()
         self._on_change(True)
 
+    def check(self) -> None:
+        """Try the server once, free of charge, when nobody else would notice that the network is gone."""
+        kind = self._probe()
+        if kind:
+            self.report(kind)
+
     def connected(self) -> None:
         """A server answered: the network works, and the next fault starts from the beginning."""
         with self._lock:
