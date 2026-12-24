@@ -11,28 +11,43 @@ from core.formats.pdf.pdf_image_ocr_patch import replace_mismatched_regions_by_o
 SIZE = (1200, 1600)
 
 
-def repair(tmp_path, source, drawn, target_lang="zh"):
-    """``source`` and ``drawn``: one text each. The source page is dark there, the drawing is grey."""
-    boxes = {20: (100, 300, 100 + 18 * len(source), 340), 160: (100, 300, 100 + 24 * len(drawn), 340)}
-    for name, (shade, box) in zip(("source", "drawn"), boxes.items(), strict=True):
+def repair_page(tmp_path, rows, target_lang="zh"):
+    """``rows``: source text, drawn text, right translation. The source page is dark there, the drawing is grey."""
+    def box(text, at, per_letter):
+        return (100, 300 + 200 * at, 100 + per_letter * len(text), 340 + 200 * at)
+
+    lines = {20: [(row[0], box(row[0], at, 18)) for at, row in enumerate(rows)],
+             160: [(row[1], box(row[1], at, 24)) for at, row in enumerate(rows)]}
+    for name, (shade, texts) in zip(("source", "drawn"), lines.items(), strict=True):
         page = Image.new("RGB", SIZE, "white")
-        page.paste((shade, shade, shade), box)
+        for _text, place in texts:
+            page.paste((shade, shade, shade), place)
         page.save(tmp_path / f"{name}.png")
+
+    def darkest(page, at):
+        y = round((320 + 200 * at) * page.size[1] / SIZE[1])
+        return page.convert("L").crop((0, y, page.size[0], y + 1)).getextrema()[0]
 
     def read(gray, _progress=None, **_kwargs):
         sx, sy = gray.size[0] / SIZE[0], gray.size[1] / SIZE[1]
-        shade = gray.crop((0, round(320 * sy), gray.size[0], round(320 * sy) + 1)).getextrema()[0]
-        box = boxes[20 if shade < 90 else 160]
-        return [{"source_text": source if shade < 90 else drawn,
-                 "display_box": [box[0] * sx, box[1] * sy, box[2] * sx, box[3] * sy]}]
+        found = [lines[20 if darkest(gray, at) < 90 else 160][at] for at in range(len(rows))]
+        return [{"source_text": text, "display_box": [x0 * sx, y0 * sy, x1 * sx, y1 * sy]} for text, (x0, y0, x1, y1) in found]
 
-    target = drawn.replace("47586", "47526")
-    context = PageTextCheckContext(source_texts=[source], approved_targets=[], translation_pairs=[(source, target)], has_ocr_source=True)
+    context = PageTextCheckContext(source_texts=[row[0] for row in rows], approved_targets=[],
+                                   translation_pairs=[(row[0], row[2]) for row in rows], has_ocr_source=True)
     result = replace_mismatched_regions_by_ocr(tmp_path / "source.png", tmp_path / "drawn.png", tmp_path / "out.png",
                                                ocr_reader=read, check_ctx=context, target_lang=target_lang)
     with Image.open(io.BytesIO((tmp_path / "out.png").read_bytes())) as page:
-        pasted = page.convert("L").crop((0, 320, SIZE[0], 321)).getextrema()[0] < 90
+        return result, [darkest(page, at) < 90 for at in range(len(rows))]
+
+
+def repair(tmp_path, source, drawn, target_lang="zh"):
+    result, [pasted] = repair_page(tmp_path, [(source, drawn, drawn.replace("47586", "47526"))], target_lang)
     return result, pasted
+
+
+def marks(result):
+    return sorted((spot.source_value, spot.printed_value, round((spot.box_px[1] - 300) / 200)) for spot in result.review_spots)
 
 
 @pytest.mark.parametrize(("source", "drawn", "target_lang"), [
@@ -95,3 +110,32 @@ def test_numbers_units_codes_and_names_are_still_repaired(tmp_path, source, draw
     result, pasted = repair(tmp_path, source, drawn)
     assert pasted
     assert result.recheck_passed
+
+
+def test_a_kept_wrong_number_is_marked_although_both_numbers_stand_elsewhere(tmp_path):
+    result, pasted = repair_page(tmp_path, [
+        ("Le bassin mesure 47526 mm de large", "水池宽47586毫米", "水池宽47526毫米"),
+        ("Le canal mesure 47526 mm de long", "水渠长47526毫米", "水渠长47526毫米"),
+        ("La digue mesure 47586 mm de haut", "堤坝高47586毫米", "堤坝高47586毫米"),
+    ])
+    assert not any(pasted)
+    # No repair is planned here: both numbers are on the page. Counting them finds the place.
+    assert marks(result) == [("47526 mm", "（缺失）", 0), ("（原文无此多余重复）", "47586", 0)]
+
+
+def test_the_same_wrong_number_in_two_sentences_gives_two_marks(tmp_path):
+    result, pasted = repair_page(tmp_path, [
+        ("Le bassin mesure 47526 mm de large", "水池宽47586毫米", "水池宽47526毫米"),
+        ("Le canal mesure 47526 mm de long", "水渠长47586毫米", "水渠长47526毫米"),
+    ])
+    assert not any(pasted)
+    assert marks(result)[0] == ("47526", "47586", 0)
+    assert [mark[2] for mark in marks(result)] == [0, 1, 1]
+    assert {mark[:2] for mark in marks(result)[1:]} == {("47526 mm", "（缺失）"), ("（原文无此数字或被遮挡）", "47586")}
+
+
+def test_a_kept_wrong_unit_is_marked_with_both_values(tmp_path):
+    rows = [("Le camion transporte 47526 kg de sable", "卡车运输47526吨沙子", "卡车运输47526公斤沙子")]
+    result, pasted = repair_page(tmp_path, rows)
+    assert not any(pasted)
+    assert marks(result) == [(rows[0][0], rows[0][1], 0)]

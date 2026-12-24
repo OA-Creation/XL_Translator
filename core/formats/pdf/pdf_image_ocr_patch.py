@@ -93,7 +93,6 @@ RESIDUAL_SOURCE_SPOT_KIND = "residual_source_text"
 RESIDUAL_SOURCE_REVIEW_SRC_TEXT = "残留原文未翻译"
 RESIDUAL_SOURCE_REASON = "译图正文区域残留未译源语言文字，建议单页重译"
 
-
 # ── 整页未翻译硬拦截常量（依据反馈 #43 复测与多语脚本密度） ──────────────────
 # 原页有效可译文字量下限（CJK 计 2，其余字母计 1；约 ≥12 汉字或 ≥24 字母），纯数字/纯图/短代码页免误报。
 UNTRANSLATED_MIN_SOURCE_TRANSLATABLE_UNITS = 24
@@ -5748,15 +5747,27 @@ def replace_mismatched_regions_by_ocr(
             continue
         final_spots.append(sp)
 
+    # 没有贴回的每一处都标出来，不靠复检：同一个数在页上别处也有时，复检看不出这一处还是错的
+    for op in refused:
+        if not any(sp.box_px is not None and _box_overlap_ratio(sp.box_px, op.dst_box) >= 0.45
+                   and (sp.source_value, sp.printed_value) == (op.source_value, op.printed_value) for sp in final_spots):
+            final_spots.append(ReviewSpot(op.source_value, op.printed_value, "数字或单位和整句原文连在一起，没有自动改，请核对",
+                                          op.dst_box, src_box_px=op.src_box))
+    refused_src = {op.src_box for op in refused}
+    told_missing, told_extra = ({strict_num_key(tok) for value in values for tok in _extract_number_tokens(normalize_for_numbers(value))}
+                                for values in ([op.source_value for op in refused], [op.printed_value for op in refused]))
+
     # 二次复检新发现或替换后仍不一致的缺失数字
     for tok in remaining_missing:
+        if strict_num_key(tok) in told_missing:
+            continue
         if any(strict_num_key(sp.source_value) == strict_num_key(tok) for sp in final_spots):
             continue
-        op_match = next((op for op in [*ops, *refused] if strict_num_key(op.source_value) == strict_num_key(tok)), None)
+        op_match = next((op for op in ops if strict_num_key(op.source_value) == strict_num_key(tok)), None)
         if op_match is not None:
             box = op_match.dst_box
             src_box: tuple[float, float, float, float] | None = op_match.src_box
-            reason = "局部替换后二次 OCR 复检仍未检出正确数字" if op_match in ops else "数字和整句原文连在一起，没有自动改，请核对"
+            reason = "局部替换后二次 OCR 复检仍未检出正确数字"
             printed = op_match.printed_value
         else:
             src_item = next((it for it in source_items if not it.is_watermark and _item_has_token(it, tok)), None)
@@ -5780,7 +5791,7 @@ def replace_mismatched_regions_by_ocr(
                 printed_value=printed,
                 reason=reason,
                 box_px=box,
-                kind="number" if op_match in refused else "missing_number",
+                kind="missing_number",
                 src_box_px=src_box,
                 src_uncertain=src_box is None,
             )
@@ -5788,10 +5799,13 @@ def replace_mismatched_regions_by_ocr(
 
     # 二次复检仍存在的错/多出数字
     for tok in remaining_extra:
-        if any(strict_num_key(sp.printed_value) == strict_num_key(tok) for sp in final_spots):
+        if any(strict_num_key(sp.printed_value) == strict_num_key(tok) for sp in final_spots if sp.src_box_px not in refused_src):
             continue
-        rec_item = next((it for it in recheck_items if not it.is_watermark and _item_has_token(it, tok)), None)
-        op_match = next((op for op in [*ops, *refused] if strict_num_key(op.printed_value) == strict_num_key(tok)), None)
+        rec_item = next((it for it in recheck_items if not it.is_watermark and _item_has_token(it, tok)
+                         and not (strict_num_key(tok) in told_extra and any(_box_overlap_ratio(it.box, op.dst_box) >= 0.45 for op in refused))), None)
+        if rec_item is None and strict_num_key(tok) in told_extra:
+            continue
+        op_match = next((op for op in ops if strict_num_key(op.printed_value) == strict_num_key(tok)), None)
         box = (
             _compute_value_box(rec_item.text, rec_item.box, rec_item.parts, None, tok)
             if rec_item is not None
@@ -5812,7 +5826,10 @@ def replace_mismatched_regions_by_ocr(
 
     # 二次复检仍存在的单位错换（精准匹配涉事数值与错误单位，绝不误框同页合法 36415 KG）
     for u_issue in recheck_verdict.unit_issues:
-        matched_u_items = _locate_unit_mismatch_items(u_issue, recheck_items)
+        located_u_items = _locate_unit_mismatch_items(u_issue, recheck_items)
+        matched_u_items = [it for it in located_u_items if not any(_box_overlap_ratio(it.box, op.dst_box) >= 0.45 for op in refused if op.kind == "unit")]
+        if located_u_items and not matched_u_items:
+            continue
         if not matched_u_items:
             final_spots.append(
                 ReviewSpot(
@@ -5860,7 +5877,8 @@ def replace_mismatched_regions_by_ocr(
         page_number=page_number,
         source_size=source_im.size,
     )
-    final_spots.extend(unverified_spots)
+    final_spots.extend(sp for sp in unverified_spots if sp.kind != "missing_unit_value" or sp.src_box_px not in refused_src
+                       or not {strict_num_key(tok) for tok in _extract_number_tokens(normalize_for_numbers(sp.source_value))} <= told_missing)
 
     # 版面结构完整度检测（缺列、大段区域缺失、汇总行缺失）与贴回后局部源语言残留拦截：置顶写入复核清单与重绘纠偏反馈
     layout_issues = check_layout_completeness(
