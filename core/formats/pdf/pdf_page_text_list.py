@@ -25,6 +25,7 @@ PdfPageTextListMixin 由 PdfImageTranslationRunner 用；用到的 core.pdf_imag
 
 from __future__ import annotations
 
+import copy
 import html
 import math
 import json
@@ -769,6 +770,7 @@ class PdfPageTextListMixin:
         ):
             with self._page_text_lock:
                 self._page_text_cache[key] = pairs
+                self._page_text_layer_rows.pop(key, None)
                 self._page_text_review_cache[key] = [dict(item) for item in page.inplace_review_items if item.get("kind") == "key_info"]
         return pairs
 
@@ -850,7 +852,8 @@ class PdfPageTextListMixin:
                 watermark_fallback = _page_has_faint_watermark(page_pdf, work_dir, src_img, fitz_mod=fitz_mod)
         elif not image_source:
             with self._page_text_lock:
-                rows = self._page_text_layer_rows.pop((str(source), int(page.page_number)), None) or []
+                # 留着，译好了才丢（_page_text_pairs）：断网没译成的页恢复后还要用。
+                rows = copy.deepcopy(self._page_text_layer_rows.get((str(source), int(page.page_number)))) or []
             # PDFium boxes are only for review. Layout prompts and image QA must
             # see the same unpositioned rows as when the check is disabled.
             for row in rows:

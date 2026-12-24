@@ -2349,7 +2349,7 @@ class TranslationTaskManager:
         if isinstance(message, PausedMsg):
             with task.condition:
                 # The user may have paused or resumed in the same moment; then that is what counts.
-                if not task.terminal and task.state == "running":
+                if not task.terminal and task.state == "running" and task.runner.paused_itself():  # type: ignore[attr-defined]
                     task.state = "paused"
                     self._append_event(task, "paused", {"state": "paused", "reason": str(message.reason)})
             return

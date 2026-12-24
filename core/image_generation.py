@@ -132,7 +132,10 @@ IMAGE_MODEL_ADVICE = (
 )
 
 
-DOWNLOAD_RETRY_DELAYS = (2.0, 5.0, 10.0, 20.0, 40.0)
+DOWNLOAD_RETRY_DELAYS = (2.0, 5.0, 10.0, 20.0)
+# 用户点了停止也要等下载结束，所以有个总时限；每一段收不到数据最多等 30 秒。
+DOWNLOAD_RETRY_LIMIT_SECONDS = 90.0
+DOWNLOAD_TIMEOUT_SECONDS = 30.0
 
 
 class ImageModelUnavailableError(RuntimeError):
@@ -272,9 +275,7 @@ class OpenAICompatibleImageGenerationClient:
                 raise ImageModelUnavailableError(str(exc)) from exc
             raise
 
-        image_bytes = _extract_image_bytes(response_payload) or _download_first_image(
-            response_payload, timeout_seconds=self.timeout_seconds
-        )
+        image_bytes = _extract_image_bytes(response_payload) or _download_first_image(response_payload)
         if not image_bytes:
             raise ImageResponseWithoutImage(
                 "图像生成接口已响应，但没有返回可用图片。",
@@ -351,9 +352,7 @@ def _generate_page_with_images_edit(
             raise ImageModelUnavailableError(str(exc)) from exc
         raise
 
-    image_bytes = _extract_image_bytes(response_payload) or _download_first_image(
-        response_payload, timeout_seconds=timeout_seconds
-    )
+    image_bytes = _extract_image_bytes(response_payload) or _download_first_image(response_payload)
     if not image_bytes:
         raise ImageResponseWithoutImage(
             "图像编辑接口已响应，但没有返回可用图片。",
@@ -403,7 +402,7 @@ def _generate_page_with_siliconflow(
             if not image_bytes:
                 image_url = _first_image_url(response_payload)
                 if image_url:
-                    image_bytes = _download(client, image_url)
+                    image_bytes = _download(image_url)
     except Exception as exc:  # noqa: BLE001 - caller classifies page/model errors.
         if is_model_unavailable_error(exc):
             raise ImageModelUnavailableError(str(exc)) from exc
@@ -416,22 +415,28 @@ def _generate_page_with_siliconflow(
     return image_bytes
 
 
-def _download(client: httpx.Client, image_url: str) -> bytes:
+def _download(image_url: str) -> bytes:
     """图已经画好、也计了费：网络断了只重新下载，不重新生成。"""
+    started = time.monotonic()
     for delay in (*DOWNLOAD_RETRY_DELAYS, None):
         try:
-            response = client.get(image_url)
-            response.raise_for_status()
-            return response.content
+            with system_proxy.http_client(timeout=DOWNLOAD_TIMEOUT_SECONDS) as client:
+                response = client.get(image_url)
+                response.raise_for_status()
+                return response.content
         except httpx.TransportError as exc:
-            if delay is None or not (network_fault(exc) or isinstance(exc, httpx.TimeoutException)):
+            if (
+                delay is None
+                or time.monotonic() - started + delay > DOWNLOAD_RETRY_LIMIT_SECONDS
+                or not (network_fault(exc) or isinstance(exc, httpx.TimeoutException))
+            ):
                 raise ImageDownloadError("译图已经生成，但没能下载下来，多半是网络不稳定。") from exc
             logger.debug(f"[图像生成] 下载译图失败，{delay:.0f} 秒后重新下载：{exc!r}")
             time.sleep(delay)
     raise AssertionError("unreachable")
 
 
-def _download_first_image(payload: Any, *, timeout_seconds: float) -> bytes:
+def _download_first_image(payload: Any) -> bytes:
     """接口只给了图片链接（``data[].url``）时去下载它；没有链接或下载到的不是图片就返回空。
 
     有的中转站对 ``/images/edits`` 也只回链接不回 base64，图已经画好、也已计费，
@@ -440,8 +445,7 @@ def _download_first_image(payload: Any, *, timeout_seconds: float) -> bytes:
     image_url = _first_image_url(payload)
     if not image_url:
         return b""
-    with system_proxy.http_client(timeout=request_timeout(timeout_seconds)) as client:
-        content = _download(client, image_url)
+    content = _download(image_url)
     return content if _is_image_bytes(content) else b""
 
 

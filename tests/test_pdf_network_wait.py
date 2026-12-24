@@ -9,11 +9,12 @@ import httpx
 
 from core import network_wait
 from core.formats.pdf import pdf_network_wait
+from core.formats.pdf.pdf_image_translation import PdfImageTranslationRunner
 from core.formats.pdf.pdf_network_wait import CERTIFICATE_PAUSED, NETWORK_PAUSED
 from core.network_wait import FAULT_CERTIFICATE, FAULT_UNSENT
 from core.task_runner import DoneMsg
 from core.task_runner_messages import PausedMsg, StatusMsg
-from tests.test_pdf_image_translation import _drain_all_messages
+from tests.test_pdf_image_translation import _drain_all_messages, _png_bytes
 from tests.test_pdf_running_page_actions import KEY, _finish, _GatedClient, _page, _running, _until
 
 
@@ -151,3 +152,60 @@ def test_a_retry_caught_by_an_outage_keeps_its_old_page_and_stays_queued(tmp_pat
         _finish(client, thread)
         assert client.pages == [1, 2, 1] and not _page(runner, 1)["placeholder"]
         assert (runner._submitted_page_count, runner._completed_page_count) == (2, 2)
+
+
+def test_text_that_failed_in_the_outage_is_read_again_with_its_checks(tmp_path):
+    network = _Network(FAULT_UNSENT)
+    client = _Client(network)
+    seen = []
+
+    class Runner(PdfImageTranslationRunner):
+        def _page_text_pairs(self, *_args):
+            return [] if network.kind else [("made-up", "编的")]
+
+        def _page_text_check_context(self, *_args):
+            seen.append(network.kind)
+
+    generate = client.generate_page
+    client.generate_page = lambda **kwargs: (seen.append(kwargs.get("page_translations")), generate(**kwargs))[1]
+    with _task(tmp_path, client, 1, runner_type=Runner) as (runner, thread):
+        _until(lambda: client.tries >= 1)
+        network.kind = ""
+        _finish(client, thread)
+        assert seen[:2] == [FAULT_UNSENT, None]
+        assert seen[-2:] == ["", [("made-up", "编的")]]
+
+
+def test_a_page_with_attempts_left_is_not_failed_by_a_pause_in_the_outage(tmp_path):
+    network = _Network()
+    client = _Client(network)
+    wide = _png_bytes(1600, 400)
+    answers = []
+
+    def generate(**kwargs):
+        if not answers:
+            answers.append(1)
+            network.kind = FAULT_UNSENT
+            return wide
+        return _GatedClient.generate_page(client, **kwargs) if not network.kind else _Client.generate_page(client, **kwargs)
+
+    client.generate_page = generate
+    with patch("core.formats.pdf.pdf_image_generation._is_siliconflow_ratio_reject", lambda *args: args[2].status == "ratio_error"), \
+            _task(tmp_path, client, 1, retries=1) as (runner, thread):
+        _until(lambda: runner._network is not None and runner._network.closed)
+        runner.pause()
+        _until(lambda: _page(runner, 1)["status"] == "pending")
+        network.kind = ""
+        runner.resume()
+        _finish(client, thread)
+        assert _page(runner, 1)["status"] == "success"
+
+
+def test_a_late_message_does_not_pause_a_resumed_task(tmp_path):
+    client = _Client(_Network(FAULT_UNSENT))
+    with _task(tmp_path, client, 1, limit=0.2) as (runner, _thread):
+        _wait_for_own_pause(runner, NETWORK_PAUSED)
+        assert runner.paused_itself()
+        runner.resume()
+        runner.pause()
+        assert not runner.paused_itself()

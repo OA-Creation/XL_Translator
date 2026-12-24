@@ -241,6 +241,7 @@ class PdfImageGenerationMixin:
             if not page_translations and network_failed:
                 # 断网时先翻文字那一步也没成：恢复后补上，不然这一页只能凭图像模型自己翻。
                 page_translations = self._page_text_pairs(page_record, page_source, source_type, translated_pages_dir)
+                check_ctx = self._page_text_check_context(page_record, page_source)
                 page_record.page_text_pairs = len(page_translations)
                 if page_translations:
                     optional["page_translations"] = page_translations
@@ -859,7 +860,8 @@ class PdfImageGenerationMixin:
             and (
                 ratio_fallback is not None
                 or (
-                    last_quality is not None
+                    not put_back  # 等网络时放回去的页还有次数没用，不能判成失败页
+                    and last_quality is not None
                     and last_quality.status == "ratio_error"
                     and bool(last_image_bytes)
                 )

@@ -2071,6 +2071,9 @@ class PdfImageTranslationRunner(
         return not self._stop_event.is_set()
 
     def resume(self) -> None:
+        self._pause_reason = ""
+        if self._network is not None:
+            self._network.reset()
         if self._stop_event.is_set() and self._stop_reason != "end_paused":
             # Preserve the runner-level soft-stop/resume behavior used by
             # headless callers. API end-paused is terminal and cannot take
@@ -2080,9 +2083,6 @@ class PdfImageTranslationRunner(
             self._stop_reason = ""
             self._log("INFO", "已继续翻译剩余页面。")
         elif self._pause_event.is_set() and not self._stop_event.is_set():
-            self._pause_reason = ""
-            if self._network is not None:
-                self._network.reset()
             self._pause_event.clear()
             self._log("INFO", "已继续翻译剩余页面。")
 

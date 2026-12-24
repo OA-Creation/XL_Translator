@@ -120,6 +120,11 @@ def test_only_network_faults_make_the_task_wait(error, kind):
     assert network_fault(error) == kind
 
 
+def _pictures(answer):
+    return patch.object(image_generation.system_proxy, "http_client",
+                        lambda **_: httpx.Client(transport=httpx.MockTransport(answer)))
+
+
 def test_a_broken_download_is_fetched_again_and_never_generated_again():
     calls = []
 
@@ -129,15 +134,15 @@ def test_a_broken_download_is_fetched_again_and_never_generated_again():
             raise httpx.ReadError("reset")
         return httpx.Response(200, content=b"picture")
 
-    with patch.object(image_generation.time, "sleep"), httpx.Client(transport=httpx.MockTransport(answer)) as client:
-        assert image_generation._download(client, "https://images.example/a.png") == b"picture"
+    with patch.object(image_generation.time, "sleep"), _pictures(answer):
+        assert image_generation._download("https://images.example/a.png") == b"picture"
         assert calls == ["/a.png"] * 3
 
     def broken(request: httpx.Request) -> httpx.Response:
         raise httpx.ConnectError("down")
 
     with patch.object(image_generation.time, "sleep") as slept, \
-            httpx.Client(transport=httpx.MockTransport(broken)) as client:
+            _pictures(broken):
         with pytest.raises(ImageDownloadError):
-            image_generation._download(client, "https://images.example/a.png")
+            image_generation._download("https://images.example/a.png")
         assert slept.call_count == len(image_generation.DOWNLOAD_RETRY_DELAYS)

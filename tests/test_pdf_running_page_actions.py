@@ -53,10 +53,10 @@ class _GatedClient:
 
 @contextmanager
 def _running(tmp_path: Path, client: _GatedClient, pages: int, runner_type=PdfImageTranslationRunner, ahead: int = 0,
-             workers: int = 1, places: int = 1, first: PdfFileItem | None = None):
+             workers: int = 1, places: int = 1, retries: int = 0, first: PdfFileItem | None = None):
     (tmp_path / "source.pdf").write_bytes(b"%PDF-1.4\n")
     settings = _page_review_settings(tmp_path)
-    settings.pdf.page_retry_attempts = 0
+    settings.pdf.page_retry_attempts = retries
     settings.pdf.page_generation_concurrency = workers
     runner = runner_type(
         ([first] if first else [])

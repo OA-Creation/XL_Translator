@@ -3,9 +3,15 @@
 PdfImageTranslationRunner 通过 PdfNetworkWaitMixin 用它；等待本身在 core/network_wait.py。
 """
 
+# 每个方法的 self 标成 PdfImageTranslationRunner：用到的属性和方法都在那个类里，类型检查才看得到。
+# pyright 不许 self 标成子类，所以本文件关掉这一条。
+# pyright: reportGeneralTypeIssues=false
+
 from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
+
+import httpx
 
 from config import normalize_cloud_base_url
 from core.network_wait import (
@@ -29,7 +35,8 @@ CERTIFICATE_PAUSED = "没能确认对方的安全证书，任务已自动暂停�
 
 class PdfNetworkWaitMixin:
     def _open_network_gate(self: PdfImageTranslationRunner, model_config: Any) -> None:
-        url = "" if model_config is None else normalize_cloud_base_url(model_config.provider, model_config.base_url)
+        url = "" if model_config is None else normalize_cloud_base_url(
+            model_config.provider, getattr(model_config, "base_url", ""))
         self._network = NetworkGate(lambda: probe(url), self._network_changed) if url else None
 
     def _network_changed(self: PdfImageTranslationRunner, down: bool) -> None:
@@ -39,6 +46,9 @@ class PdfNetworkWaitMixin:
         else:
             self._log("INFO", "网络已恢复，继续翻译。")
             self._queue.put(StatusMsg("状态：网络已恢复，继续翻译。"))
+
+    def paused_itself(self: PdfImageTranslationRunner) -> bool:
+        return bool(self._pause_reason) and self._pause_event.is_set()
 
     def _network_down(self: PdfImageTranslationRunner) -> bool:
         return self._network is not None and self._network.closed
@@ -69,6 +79,8 @@ class PdfNetworkWaitMixin:
         kind = network_fault(exc) if gate is not None else ""
         if gate is None:
             return False
+        if isinstance(exc, httpx.TimeoutException) and not kind:
+            return False  # no answer: says nothing about the network either way
         if not kind:
             gate.connected()  # whatever went wrong, it was not the network
             return False
