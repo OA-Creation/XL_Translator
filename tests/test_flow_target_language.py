@@ -14,8 +14,12 @@ from core import tm_manager
 from core.adapter_runner import AdapterTaskRunner
 from core.format_adapter import BUNDLED_ADAPTERS_DIR, InProcessAdapterHost
 from core.internal_switches import FILE_TARGET_LANGUAGE_CHECK, env_name, is_enabled
+from core.key_info_check import KeyInfoIssue
+from core.review_edit import core_state
+from core.review_edit.ledger import MARK_REASONS, _issue_reason
 from core.target_language_check import obvious_wrong_sentence, wrong_target_language
 from core.task_runner_messages import DoneMsg
+from core.term_session import TaskTermSession
 from core.text_translation_service import TextTranslationService
 from core.tm_terms import USAGE_ALWAYS, TermEntry, TermIndex
 from core.translation_core import resume_ledger
@@ -902,3 +906,30 @@ def test_file_shared_quantity_validator(memory, tmp_path, monkeypatch, source, f
     assert written == (retry if valid else first)
     assert review == (REASON_LANGUAGE_RETRIED if valid else REASON_LANGUAGE_FAILED)
     assert saved is None and not finals
+
+
+@pytest.mark.parametrize("module", [excel, word], ids=["excel", "word"])
+def test_office_shows_both_reasons(module, monkeypatch):
+    """重译过、人名又只是推测的：台账认的那一条要两个原因都有。"""
+    source, name = ENGLISH, KeyInfoIssue("name", "人名拼写与原文不符")
+    monkeypatch.setattr(TaskTermSession, "check_key_info", lambda self, *a, **k: {source: [name]})
+    if module is excel:
+        case = excel.ExcelCoreFlowTests()
+        monkeypatch.setattr(excel, "SHEET_A", [[source]])
+        options = {"rich": True}
+    else:
+        case = word.WordFlowHarness()
+        monkeypatch.setattr(word, "DOC_A", [(source, None)])
+        options = {}
+    replies = iter([ANSWERS[ENGLISH], FRENCH])
+    original = module._answer
+    monkeypatch.setattr(module, "_answer", lambda text: next(replies) if text == source else original(text))
+    with _isolated(case):
+        result = case._run(run="both", bilingual=False, smart=False, auto=False, target="fr", **options)
+    (issue,) = [issue for issue in result["issues"] if REASON_LANGUAGE_RETRIED in str(issue)]
+    assert "人名拼写" in str(issue) and source in str(issue)
+    if module is excel:  # Excel 的台账按标记写原因
+        reason = MARK_REASONS[issue["type"]]
+    else:
+        reason = _issue_reason(core_state.IssueIndex(result["issues"]).first(source))
+    assert "已自动重译" in reason and "关键信息" in reason

@@ -402,6 +402,12 @@ def retry_wrong_language(job: PageJob, *, mask: Mask, unmask: Unmask) -> None:
         # 不可信的同文行保留首版。只允许可信行提供定稿，失败时整组不可复用。
         job.language_finals[source] = rows[0] if fixed else None
         if fixed:
+            # 同一句还有不可信的一份（识别出来的）：它仍是第一次的错语，照样写回并标复核，不给重绘用。
+            for row in job.to_model:
+                if (row["model_input"] == source and row not in rows and row["decision"] == "write"
+                        and row["translation"] == rows[0]["translation"]):
+                    row.update(exclude_from_redraw=True, key_info_review="；".join(
+                        filter(None, (row.get("key_info_review"), REASON_LANGUAGE_FAILED))))
             for row in rows:
                 row.update(translation=fixed, model_output=job.fmt.norm_text(fixed),
                            key_info_review=REASON_LANGUAGE_RETRIED, key_info_problem=PROBLEM_LANGUAGE_RETRIED)

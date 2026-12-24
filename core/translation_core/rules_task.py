@@ -11,13 +11,18 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from typing import Any
 
 from loguru import logger
 
-from config import REVIEW_MARK_KEY_INFO, REVIEW_MARK_LANGUAGE_RETRIED, REVIEW_MARK_TERM_NOT_APPLIED
+from config import (
+    REVIEW_MARK_KEY_INFO,
+    REVIEW_MARK_LANGUAGE_RETRIED,
+    REVIEW_MARK_LANGUAGE_RETRIED_KEY_INFO,
+    REVIEW_MARK_TERM_NOT_APPLIED,
+)
 from core.context_pack import with_context_note
 from core.document_terms import make_term_picker
 from core.key_info_check import KeyInfoIssue
@@ -404,23 +409,21 @@ def retry_wrong_language(job: TaskJob) -> None:
             retried.append(source)
         else:
             failed.append(source)
-    start = len(job.issues)
-    _flag_language(job, retried, PROBLEM_LANGUAGE_RETRIED, REASON_LANGUAGE_RETRIED)
-    # Excel 的格子按标记类型显示原因，不能写成「关键信息需核对」。
-    for source in retried:
-        if job.marks.get(source) == REVIEW_MARK_KEY_INFO:
-            job.marks[source] = REVIEW_MARK_LANGUAGE_RETRIED
-    for issue in job.issues[start:]:
-        if issue.get("type") == REVIEW_MARK_KEY_INFO:
-            issue["type"] = REVIEW_MARK_LANGUAGE_RETRIED
+    # 重译成功的先拦下复用，等 R5.12 核对完再写进清单：同一句还有编号、日期对不上的，两条原因写在一起。
+    job.language_retried.update(retried)
+    job.term_session.key_info_review.update({source: _language_issue(REASON_LANGUAGE_RETRIED) for source in retried})
     _flag_language(job, failed, PROBLEM_LANGUAGE_FAILED, REASON_LANGUAGE_FAILED)
+
+
+def _language_issue(reason: str) -> list[KeyInfoIssue]:
+    return [KeyInfoIssue("wrong_language", reason)]
 
 
 def _flag_language(job: TaskJob, sources: list[str], problem: str, reason: str) -> None:
     """标需复核，并拦下整句、场景短词和续译定稿。沿用格子汇总和逐段定位，替换默认的证件号提示。"""
     if not sources:
         return
-    found = {source: [KeyInfoIssue("wrong_language", reason)] for source in sources}
+    found = {source: _language_issue(reason) for source in sources}
     job.term_session.key_info_review.update(found)
     start = len(job.issues)
     job.shell.record_key_info(job, found)
@@ -440,8 +443,33 @@ def key_info(job: TaskJob) -> None:
     """
     deterministic_qa(job)
     found = job.term_session.check_key_info(job.translations, source_lang=job.shell.source_lang)
+    both = {source: _language_issue(REASON_LANGUAGE_RETRIED) + found.pop(source)
+            for source in list(found) if source in job.language_retried}
     if found:
         job.shell.record_key_info(job, found)
+    if both:
+        job.term_session.key_info_review.update(both)
+        start = len(job.issues)
+        job.shell.record_key_info(job, both)
+        for issue in job.issues[start:]:
+            if "problem" in issue:
+                issue["problem"] = f"{PROBLEM_LANGUAGE_RETRIED}；{issue['problem']}"
+        _retype_marks(job, both, start, REVIEW_MARK_LANGUAGE_RETRIED_KEY_INFO)
+    retried = [source for source in job.misses if source in job.language_retried and source not in both]
+    start = len(job.issues)
+    _flag_language(job, retried, PROBLEM_LANGUAGE_RETRIED, REASON_LANGUAGE_RETRIED)
+    _retype_marks(job, retried, start, REVIEW_MARK_LANGUAGE_RETRIED)
+
+
+def _retype_marks(job: TaskJob, sources: Iterable[str], start: int, mark: str) -> None:
+    """Excel 的格子按标记类型显示原因，不能只写「关键信息需核对」。Word 用的是另一种标记，不受影响。"""
+    for source in sources:
+        key = source.strip()
+        if job.marks.get(key) == REVIEW_MARK_KEY_INFO:
+            job.marks[key] = mark
+    for issue in job.issues[start:]:
+        if issue.get("type") == REVIEW_MARK_KEY_INFO:
+            issue["type"] = mark
 
 
 def deterministic_qa(job: TaskJob) -> None:

@@ -21,6 +21,7 @@ MARK_REASONS = {
     "foreign_noise": "原文里夹着可疑的外文",
     "term_not_applied": "没有用记忆库里设定的译法",
     "language_retried": "已自动重译，请核对意思",
+    "language_retried_key_info": "已自动重译，请核对意思；数字、日期、人名等关键信息和原文对不上",
     "key_info": "数字、日期、人名等关键信息和原文对不上",
 }
 #: 能写回的状态：完成、有需复核的完成。停止、出错的只能看。

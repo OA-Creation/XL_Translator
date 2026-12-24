@@ -286,7 +286,9 @@ def test_corrected_native_wins_over_untrusted_duplicate_in_resume():
     run(rows, model, resume_writer=writer)
     assert rows[0]["translation"] == FRENCH
     assert rows[1]["translation"] == ANSWERS[ENGLISH]
-    assert rows[0]["key_info_review"] == REASON_LANGUAGE_RETRIED and "key_info_review" not in rows[1]
+    assert rows[0]["key_info_review"] == REASON_LANGUAGE_RETRIED
+    # 识别出来的那份没换，仍是英文：标出来。
+    assert rows[1]["key_info_review"] == REASON_LANGUAGE_FAILED
     assert not writer.finals.call_args or ENGLISH not in writer.finals.call_args.args[1]
 
 
@@ -565,3 +567,11 @@ def test_ledger_and_report_say_it_was_retried(both):
     record = PdfFileRecord(source_path="a.pdf", relative_path="a.pdf", name="a.pdf", source_type=SOURCE_TYPE_PDF, pages=[page])
     assert f"{title}「{item['text']}」：{REASON_LANGUAGE_RETRIED}" in "\n".join(_inplace_report_lines(record))
     assert record_review_reasons(record) == ["第 1 页" + (title if both else f"有译文{title}")]
+
+
+def test_redraw_uses_the_new_translation_when_an_ocr_copy_comes_first():
+    rows = [_row(1, ENGLISH, origin="ocr", engine="ppocr", ocr_score=1), _row(2, ENGLISH)]
+    model = Mock(side_effect=[ANSWERS, {ENGLISH: FRENCH}])
+    pairs = pdf_page_text_list.translate_rows(rows, translate=model, profile=None, source_lang="zh", target_lang="fr")
+    assert pairs == [(ENGLISH, FRENCH)]
+    assert rows[1]["key_info_review"] == REASON_LANGUAGE_RETRIED
