@@ -243,7 +243,13 @@ from core.formats.pdf.pdf_route_pick import PdfRoutePickMixin
 from core.formats.pdf.pdf_screenshot import PdfScreenshotPagesMixin
 from core.formats.pdf.pdf_page_text_list import PdfPageTextListMixin
 from core.formats.pdf.pdf_scan_scene import PdfScanSceneMixin
-from core.formats.pdf.pdf_page_actions import PdfPageActionsMixin, PageBeforeRetry
+from core.formats.pdf.pdf_page_actions import (
+    RETRY_STARTED,
+    RETRY_WAITING,
+    RETRY_WITHDRAWN,
+    PageBeforeRetry,
+    PdfPageActionsMixin,
+)
 from core.formats.pdf.pdf_task_report import (  # noqa: F401
     record_review_reasons,
     visible_review_items,
@@ -1946,7 +1952,7 @@ class PdfImageTranslationRunner(
         # False once the output files are being written: nothing would apply an action any more.
         self._page_actions_open = True
         # Pages taken off the queue to run again, with the old result to go back to if the
-        # task stops before a new one exists; see ``_retry_answered`` and ``_restore_unanswered_retries``.
+        # task stops before a new one exists; see ``_claim_retry`` and ``_restore_retry``.
         self._requeued_pages: dict[tuple[str, int], PageBeforeRetry] = {}
         self._user_skipped_pages: set[tuple[str, int]] = set()
         # Single-page rerun of a task that already ended (see ``rerun_page``).
@@ -2085,6 +2091,16 @@ class PdfImageTranslationRunner(
                 for action in self._pending_page_actions
             }
             skipped = set(self._user_skipped_pages)
+            # A retry no worker has claimed yet still reads as the old result, queued.
+            unclaimed: dict[tuple[str, int], PdfPageRecord] = {}
+            for key, before in self._requeued_pages.items():
+                if before.state == RETRY_STARTED:
+                    continue
+                unclaimed[key] = before.page
+                if before.state == RETRY_WAITING:
+                    pending.setdefault(key, PDF_PAGE_ACTION_REGENERATE)
+                if before.skipped:
+                    skipped.add(key)
             accepts_actions = self._page_actions_open
         files: list[dict[str, Any]] = []
         for prepared in prepared_files:
@@ -2092,8 +2108,8 @@ class PdfImageTranslationRunner(
             by_number = {page.page_number: page for page in list(record.pages)}
             pages: list[dict[str, Any]] = []
             for page_number in range(1, max(0, int(record.page_count)) + 1):
-                page = by_number.get(page_number)
                 key = (record.relative_path, page_number)
+                page = unclaimed.get(key) or by_number.get(page_number)
                 pages.append(
                     self._page_snapshot_entry(
                         prepared,
@@ -2283,6 +2299,9 @@ class PdfImageTranslationRunner(
                     "page_number": page_number,
                     "applies_on": "running",
                 }
+            before = self._requeued_pages.get((record.relative_path, page_number))
+            if before is not None and before.state != RETRY_STARTED:
+                page = before.page
             if page is None or page.status not in _PDF_PAGE_REGENERABLE_STATUSES:
                 raise PdfPageActionError(
                     f"{record.name} 第 {page_number} 页尚未处理完成，暂时无法操作。"
@@ -2294,6 +2313,11 @@ class PdfImageTranslationRunner(
                     raise PdfPageActionError(
                         f"{record.name} 第 {page_number} 页未失败，无法跳过；如需修改，请选择「重新生成」。"
                     )
+            already_waiting = False
+            if before is not None and before.state == RETRY_WAITING:
+                already_waiting = kind == PDF_PAGE_ACTION_REGENERATE
+                if not already_waiting:
+                    before.state = RETRY_WITHDRAWN  # the skip follows once the worker has let go of the page
             self._pending_page_actions = [
                 action
                 for action in self._pending_page_actions
@@ -2302,13 +2326,14 @@ class PdfImageTranslationRunner(
                     and action.page_number == page_number
                 )
             ]
-            self._pending_page_actions.append(
-                _PdfPageAction(
-                    kind=kind,
-                    relative_path=record.relative_path,
-                    page_number=page_number,
+            if not already_waiting:
+                self._pending_page_actions.append(
+                    _PdfPageAction(
+                        kind=kind,
+                        relative_path=record.relative_path,
+                        page_number=page_number,
+                    )
                 )
-            )
             file_name = record.name
         return {
             "action": kind,
@@ -3666,10 +3691,10 @@ class PdfImageTranslationRunner(
                     while (
                         not self._stop_event.is_set()
                         and not self._pause_event.is_set()
-                        and len(futures) < self._page_slots(scheduler, concurrency, max_pending)
+                        and len(futures) < self._page_slots(concurrency, max_pending)
                     ):
                         # 用户点了「立即重试」的页先跑，再接着往后翻。
-                        requeued = self._next_requeued_page(prepared_files, futures.values(), scheduler, concurrency)
+                        requeued = self._next_requeued_page(prepared_files, futures.values(), concurrency)
                         if requeued is None and producer_done:
                             break
                         try:
@@ -3875,11 +3900,16 @@ class PdfImageTranslationRunner(
                             )
                             page_record.attempts = max_attempts
                             self._record_page_placeholder(page_record)
-                        if page_record.status == PDF_PAGE_STATUS_STOPPED_UNSTARTED:
+                        if (
+                            page_record.status == PDF_PAGE_STATUS_STOPPED_UNSTARTED
+                            or self._retry_withdrawn(page_record)
+                        ):
                             # 中止时没跑出结果的页：撤掉页记录，让它回到「还没开始」。
                             # 这是「文件是否全部页面已完成」唯一的判据，也是报告里
                             # 「未开始页数」的来源。
-                            self._discard_stopped_page(prepared, page_record)
+                            # 重试的页例外：放回原来的结果。
+                            if not self._restore_retry(prepared, page_record.page_number):
+                                self._discard_stopped_page(prepared, page_record)
                             self._push_translation_progress(total_pages)
                             continue
                         self._record_page_completed(page_record)
@@ -3914,8 +3944,8 @@ class PdfImageTranslationRunner(
                 # 异常留在 record.pages 里，就会被写进清单、送进逐页面板——前端不认识它，
                 # 会把一张连译文图都没有的页显示成「已跑完·未审核」，报告的「未开始页面」
                 # 也漏计。所以不论从哪条路离开，都在这里统一撤干净。
+                self._settle_retries(prepared_files, futures)
                 self._discard_stopped_pages(prepared_files)
-                self._restore_unanswered_retries(prepared_files)
                 wait_notice.stop()
         return False
 
