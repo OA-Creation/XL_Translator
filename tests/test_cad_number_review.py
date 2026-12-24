@@ -42,7 +42,7 @@ class Engine(TranslationEngine):
 
     def translate_batch(self, texts, target_lang, system_prompt, source_lang="zh"):
         self.asked += texts
-        return {text: {THICK: self.thick, WALL: WALL_EN}[text] for text in texts}
+        return {text: WALL_EN if text == WALL else self.thick for text in texts}
 
     def chat(self, system, user):
         if self.verdict is None:
@@ -59,10 +59,10 @@ def translate(tmp_path, monkeypatch):
     monkeypatch.setattr("core.engine_dispatcher.get_system_prompt", lambda *a, **k: "CAD")
     monkeypatch.setattr("core.strong_retry.strong_retry_for", lambda _settings: None)
 
-    def run(engine, name="run", previous=None):
+    def run(engine, name="run", previous=None, texts=(THICK, WALL)):
         monkeypatch.setattr("core.engine_dispatcher.build_role_engine", lambda *a, **k: engine)
         source = tmp_path / "d.dxf"
-        source.write_text(_minimal_dxf(THICK, WALL), encoding="utf-8")
+        source.write_text(_minimal_dxf(*texts), encoding="utf-8")
         settings = AppSettings()
         runner = TranslationTaskManager(settings_loader=lambda: settings)._build_runner(
             surface="cad", files=[SimpleNamespace(path=source, name=source.name, format="dxf")],
@@ -110,6 +110,22 @@ def test_confirmed_by_the_reviewer_is_not_flagged(translate):
 def test_other_problems_still_keep_the_source(translate, answer):
     _, units, _ = translate(Engine(None, answer))
     assert (units[THICK]["translation"], units[THICK]["status"]) == ("", "unresolved")
+
+
+@pytest.mark.parametrize("answer", ["Section 1", "Section 7"], ids=["right_number", "wrong_number"])
+def test_lost_control_code_still_keeps_the_source(translate, answer):
+    """下划线标记丢了的（还原时会补回去）不只是数字的问题：照旧保留原文。"""
+    text = "%%U剖面 1"
+    result, units, _ = translate(Engine(None, answer), texts=(text, WALL))
+    assert (units[text]["translation"], units[text]["status"]) == ("", "unresolved")
+    assert not result.quality_review
+
+
+def test_control_code_kept_and_wrong_number_is_written(translate):
+    text = "%%U剖面 1"
+    _, units, _ = translate(Engine(None, "⟦1⟧Section 7"), texts=(text, WALL))
+    assert (units[text]["translation"], units[text]["status"]) == ("%%USection 7", "review")
+    assert units[text]["reason"].endswith("原文 1，译文 7")
 
 
 @pytest.mark.parametrize("mode", ["translation", "bilingual", "layered"])

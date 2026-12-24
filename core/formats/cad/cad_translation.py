@@ -2158,6 +2158,13 @@ def _valid_translation(source: str, target: str, *, check_rules: bool = True) ->
     return True, ""
 
 
+def _only_numbers_wrong(masked: str, value: str | None) -> str:
+    """被退回的译文（控制码还原之前）真的只有数字对不上时交回它，否则空串：丢了控制码标记的不算。"""
+    text = str(value or "").strip()
+    problem = cad_rule_problem(masked, text) if text else ""
+    return text if problem and "CAD 控制码" not in problem else ""
+
+
 _SAFE_CONTROL_RE = re.compile(r"\\[fFhHwWcCaAtTqQp][^;]*;|\\[LlOoKk]|\\P|[{}]")
 
 
@@ -5179,11 +5186,9 @@ class CadTranslationPipeline:
             frozen: FrozenCadText = job.frozen_plain.get(text) or FrozenCadText(text, text, ())
             masked = frozen.masked
             raw_value = str(ai_results.get(masked, "") or "").strip()
-            number_rejected = False
             if not raw_value and masked in rejected:
-                raw_value = str(number_rejects.get(masked, "") or "").strip()
-                number_rejected = bool(raw_value)
-                if not number_rejected:
+                raw_value = _only_numbers_wrong(masked, number_rejects.get(masked))
+                if not raw_value:
                     job.invalid_reasons[text] = rejected[masked] or "译文未通过自动检查"
                     continue
             elif masked not in ai_results:
@@ -5203,7 +5208,7 @@ class CadTranslationPipeline:
             valid, _reason = self._check_translation(
                 text, value, check_rules=masked not in accepted and masked not in drafts
             )
-            if number_rejected if valid else _reason == REASON_NUMBER:
+            if _reason == REASON_NUMBER:
                 self._write_number_mismatch(job, text, value)
             elif valid:
                 job.translations[text] = value
@@ -5277,7 +5282,7 @@ class CadTranslationPipeline:
                 continue
             # 「我的规则」的复查结果和普通翻译那一路一样处理（_drawing_receive）。
             rejected = getattr(answer, "rejected", None)
-            number_rejected = str(getattr(answer, "number_reject", None) or "").strip()
+            number_rejected = _only_numbers_wrong(frozen.masked, getattr(answer, "number_reject", None))
             if number_rejected:
                 raw_value = number_rejected
             elif rejected is not None:
@@ -5296,8 +5301,8 @@ class CadTranslationPipeline:
             # 和 _drawing_receive 不同：这一路的复查只看「我的规则」，判意思一致的也照查数字。
             valid, _reason = self._check_translation(text, value)
             if draft is not None and _reason == REASON_NUMBER:
-                valid = True  # 写最后一版的本来就标需复核，数字在原因里补上（_name_numbers）
-            if number_rejected if valid else _reason == REASON_NUMBER:
+                valid, _reason = True, ""  # 写最后一版的本来就标需复核，数字在原因里补上（_name_numbers）
+            if _reason == REASON_NUMBER:
                 self._write_number_mismatch(job, text, value)
             elif valid:
                 translations[text] = value
