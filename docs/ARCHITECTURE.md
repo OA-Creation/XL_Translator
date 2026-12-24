@@ -608,6 +608,7 @@ status | stop`（源码里 `./.venv/bin/python3 -m cli …`）。`scripts/launch
 | `ui/src/views/plugins.ts` | 插件管理视图 —— 管理三种可选插件的安装、检测与连接： 1. |
 | `ui/src/views/prompt-anatomy.ts` | 设置 · 翻译参数 · 提示词设置标题旁的「?」：弹窗说明提示词由哪几段组成 |
 | `ui/src/views/rules.ts` | 「我的规则」页（工作包 6.1，界面 maple 2026-12-04 定稿）：按规则包分组列出规则， 整包和单条开关、类型筛选、新建/编辑规则（带测试和范围检查）、规则包导入导出 |
+| `ui/src/views/settings-cleanup.ts` | 设置 · 数据与维护：「清理记录」——勾好要清的，点一次「清理所选」 |
 | `ui/src/views/settings-flow.ts` | 设置 · 翻译流程：给用户看的「一份文件翻译时经过哪些步骤、各格式有没有这一步」 |
 | `ui/src/views/settings-models.ts` | 设置视图 · 子页①「模型服务」：各模型角色的接入方式、连接池、模型表单（含草稿保存 与失焦自动提交）、模型列表获取与测试连接，以及模型配置和 API Key 的导入导出 |
 | `ui/src/views/settings-rate.ts` | 设置 · 翻译参数：各文件类型的「速率与重试」（v38 起），以及记忆库卡片 |

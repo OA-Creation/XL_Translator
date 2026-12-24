@@ -278,6 +278,17 @@
 .set-body .opt-row .ctl { flex: none; display: flex; align-items: center; gap: 8px; }
 .set-body .opt-row .ctl .sw { margin-left: 0; }
 
+/* 数据与维护 · 清理记录（settings-cleanup.ts）：勾选格和确认框里的清单。 */
+.clean-ticks { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px 16px; padding: 8px 0 14px; font-size: 13px; }
+.clean-tick { display: flex; align-items: flex-start; gap: 8px; min-width: 0; color: var(--ink); cursor: pointer; }
+.clean-tick .ck { flex: none; margin: 2px 0 0; }
+.clean-tick:has(.ck:disabled) { color: var(--ink-3); cursor: default; }
+.clean-list { display: flex; flex-direction: column; gap: 10px; margin: 0; padding: 0; list-style: none; }
+.clean-list li > div:first-child { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; }
+.clean-list b { font-weight: var(--fw-600); color: var(--ink); }
+.clean-list small { display: block; font-size: 12px; line-height: 1.5; color: var(--ink-3); }
+.clean-list .field { margin-top: 6px; }
+
 .set-body .seg.seg-narrow { max-width: 360px; }
 .set-body .seg.seg-motion { width: 180px; }
 

@@ -2916,7 +2916,7 @@ def _move_away_settings_dir(*, force: bool = False) -> str:
             logger.warning(f"settings.json 的占位目录无法移到备份目录：{exc}")
             raise SettingsSchemaError(
                 f"设置文件的位置被一个文件夹占住，且无法移到 {BACKUPS_DIR / 'settings'}。该文件夹已原样保留；"
-                "如确定不需要，请在「设置 → 数据与维护」中点击「重置设置」。"
+                "如确定不需要，请在「设置 → 数据与维护」中只勾选「设置」，再点击「清理所选」。"
             ) from exc
         logger.warning(f"settings.json 的占位目录无法移到备份目录，按显式重置删除：{exc}")
         shutil.rmtree(SETTINGS_PATH, ignore_errors=True)
@@ -3038,7 +3038,7 @@ def refuse_unread_settings(settings: AppSettings | None = None) -> None:
     if settings is None or settings._settings_unread:
         raise SettingsSchemaError(
             "暂时无法读取设置文件（可能被其他程序占用），设置文件没有改动，请稍后再试；"
-            "如确定放弃该文件，请在「设置 → 数据与维护」中点击「重置设置」。"
+            "如确定放弃该文件，请在「设置 → 数据与维护」中只勾选「设置」，再点击「清理所选」。"
         )
 
 
@@ -3068,7 +3068,7 @@ def _recreate_settings_file(
                 logger.warning(f"settings.json 备份失败：{exc}")
                 raise SettingsSchemaError(
                     f"无法读取设置文件，也未能备份到 {BACKUPS_DIR / 'settings'}。原文件已原样保留；如确定放弃该文件，"
-                    "请在「设置 → 数据与维护」中点击「重置设置」。"
+                    "请在「设置 → 数据与维护」中只勾选「设置」，再点击「清理所选」。"
                 ) from exc
             # An explicit reset says the old file is expendable, so a failed
             # backup is not a reason to leave the app unable to save anything.
@@ -3631,7 +3631,7 @@ def _load_keys_unlocked(*, strict: bool, force: bool = False) -> dict[str, str]:
             raise SettingsSchemaError(
                 "暂时无法读取保存 API 密钥的文件（可能被其他程序占用），为避免数据丢失，"
                 "未做任何改动；如确定放弃该文件，"
-                "请在「设置 → 数据与维护」中点击「删除全部密钥」。"
+                "请在「设置 → 数据与维护」中只勾选「API 密钥」，再点击「清理所选」。"
             ) from exc
         logger.warning(f"keys.json 暂时读取不到，按显式清空继续：{exc}")
         return {}
@@ -3663,7 +3663,7 @@ def _load_keys_unlocked(*, strict: bool, force: bool = False) -> dict[str, str]:
             logger.warning(f"keys.json 已损坏且备份失败：{backup_exc}")
             raise SettingsSchemaError(
                 "保存 API 密钥的文件已损坏且未能备份，为避免数据丢失，未做任何改动。"
-                "如确定放弃该文件，请在「设置 → 数据与维护」中点击「删除全部密钥」。"
+                "如确定放弃该文件，请在「设置 → 数据与维护」中只勾选「API 密钥」，再点击「清理所选」。"
             ) from backup_exc
         logger.warning(
             "keys.json 无法解析（{}），已备份到 {} 并按空表继续写入。",

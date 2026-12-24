@@ -43,86 +43,6 @@
     "en": "This provider does not require a Base URL",
     "fr": "Ce fournisseur ne nécessite pas de Base URL"
   },
-  "清空任务记录？": {
-    "en": "Clear task history?",
-    "fr": "Effacer l'historique des tâches ?"
-  },
-  "将删除任务中心里的任务记录，不会删除任何翻译结果。": {
-    "en": "This deletes the task history in the Task center. No translated files are deleted.",
-    "fr": "L'historique du Centre des tâches sera supprimé. Aucun fichier traduit ne sera supprimé."
-  },
-  "清空任务记录": {
-    "en": "Clear task history",
-    "fr": "Effacer l'historique"
-  },
-  "清空运行日志？": {
-    "en": "Clear activity logs?",
-    "fr": "Effacer les journaux d'activité ?"
-  },
-  "将删除 Translator 的运行日志，不会删除诊断记录、源文件或翻译结果。": {
-    "en": "This deletes Translator's activity logs. Diagnostics, source files and translated files are kept.",
-    "fr": "Les journaux d'activité de Translator seront supprimés. Les diagnostics, fichiers source et fichiers traduits sont conservés."
-  },
-  "清空日志": {
-    "en": "Clear logs",
-    "fr": "Effacer les journaux"
-  },
-  "清空全部诊断？": {
-    "en": "Clear all diagnostics?",
-    "fr": "Effacer tous les diagnostics ?"
-  },
-  "将删除所有本地诊断记录。已导出的 ZIP 文件不会被删除。": {
-    "en": "All local diagnostic records will be deleted. Exported ZIP files are kept.",
-    "fr": "Tous les diagnostics locaux seront supprimés. Les fichiers ZIP déjà exportés sont conservés."
-  },
-  "清空诊断": {
-    "en": "Clear diagnostics",
-    "fr": "Effacer les diagnostics"
-  },
-  "删除全部 API 密钥？": {
-    "en": "Delete all API keys?",
-    "fr": "Supprimer toutes les clés API ?"
-  },
-  "将删除 Translator 保存的所有服务商密钥。有任务在运行时不能执行此操作。": {
-    "en": "All provider keys saved by Translator will be deleted. This cannot be done while a task is running.",
-    "fr": "Toutes les clés de fournisseur enregistrées par Translator seront supprimées. Cette opération est impossible pendant l'exécution d'une tâche."
-  },
-  "删除全部密钥": {
-    "en": "Delete all keys",
-    "fr": "Supprimer les clés"
-  },
-  "重置设置？": {
-    "en": "Reset settings?",
-    "fr": "Réinitialiser les paramètres ?"
-  },
-  "将恢复默认设置，API 密钥、记忆库和翻译结果都会保留。": {
-    "en": "Default settings will be restored. API keys, translation memory and translated files are kept.",
-    "fr": "Les paramètres par défaut seront rétablis. Les clés API, la mémoire de traduction et les fichiers traduits sont conservés."
-  },
-  "重置设置": {
-    "en": "Reset settings",
-    "fr": "Réinitialiser"
-  },
-  "清空记忆库？": {
-    "en": "Clear translation memory?",
-    "fr": "Vider la mémoire de traduction ?"
-  },
-  "此操作不会删除翻译结果。建议先在记忆库页面导出一份完整备份。": {
-    "en": "Translated files are not affected. Exporting a full backup from the Translation memory page first is recommended.",
-    "fr": "Les fichiers traduits ne sont pas affectés. Exportez d'abord une sauvegarde complète depuis la page Mémoire de traduction."
-  },
-  "清空记忆库": {
-    "en": "Clear memory",
-    "fr": "Vider la mémoire"
-  },
-  "完整重置本地数据？": {
-    "en": "Reset all local data?",
-    "fr": "Réinitialiser toutes les données locales ?"
-  },
-  "仅删除 Translator 自身保存的数据；应用本身、源文件和翻译结果均不会被删除。": {
-    "en": "Only data saved by Translator itself is deleted. The app, source files and translated files are kept.",
-    "fr": "Seules les données enregistrées par Translator sont supprimées. L'application, les fichiers source et les fichiers traduits sont conservés."
-  },
   "完整重置": {
     "en": "Full reset",
     "fr": "Tout réinitialiser"
@@ -703,10 +623,6 @@
     "en": "{0} {0|task is|tasks are} running",
     "fr": "{0} {0|tâche en cours|tâches en cours}"
   },
-  "任务运行期间，无法清空任务记录、复核数据、日志和诊断，也无法删除全部密钥或完整重置。请待任务结束后操作。": {
-    "en": "While tasks are running, clearing task history, review data, logs and diagnostics, deleting all keys and full reset are unavailable. Wait until the tasks finish.",
-    "fr": "Pendant l'exécution des tâches, l'effacement de l'historique, des données de révision, des journaux et des diagnostics, la suppression des clés et la réinitialisation complète sont indisponibles. Attendez la fin des tâches."
-  },
   "本地数据": {
     "en": "Local data",
     "fr": "Données locales"
@@ -714,14 +630,6 @@
   "各项仅清理 Translator 自身保存的数据，不会删除源文件和翻译结果文件。": {
     "en": "Each item only clears data saved by Translator itself. Source files and translated files are never deleted.",
     "fr": "Chaque élément n'efface que les données enregistrées par Translator. Les fichiers source et les fichiers traduits ne sont jamais supprimés."
-  },
-  "恢复默认设置，密钥和记忆库会保留": {
-    "en": "Restores default settings; keys and memory are kept",
-    "fr": "Rétablit les paramètres par défaut ; clés et mémoire conservées"
-  },
-  "只显示数量，不显示密钥内容": {
-    "en": "Only the count is shown, never the keys",
-    "fr": "Seul le nombre est affiché, jamais les clés"
   },
   "尚未读取本地数据概览": {
     "en": "Local data overview not loaded yet",
@@ -738,10 +646,6 @@
   "受保护": {
     "en": "Protected",
     "fr": "Protégé"
-  },
-  "自动维护": {
-    "en": "Automatic",
-    "fr": "Automatique"
   },
   "快速开始": {
     "en": "Quick start",
@@ -831,30 +735,6 @@
     "en": "Translation memory",
     "fr": "Mémoire de traduction"
   },
-  "建议先导出备份再清空；此操作不会删除任何翻译结果。当前总占用：{0}。": {
-    "en": "Export a backup before clearing. Translated files are not deleted. Current size: {0}.",
-    "fr": "Exportez une sauvegarde avant de vider. Aucun fichier traduit n'est supprimé. Taille actuelle : {0}."
-  },
-  "前往记忆库导出": {
-    "en": "Go to memory to export",
-    "fr": "Exporter depuis la mémoire"
-  },
-  "清空所选语言对": {
-    "en": "Clear a language pair",
-    "fr": "Vider une paire de langues"
-  },
-  "候选来自最近使用过的语言对，与记忆库页面的「最近使用」一致。": {
-    "en": "Options are the recently used language pairs, the same as “Recent” on the Translation memory page.",
-    "fr": "Les options sont les paires de langues récentes, comme « Récents » sur la page Mémoire de traduction."
-  },
-  "清空 {0}": {
-    "en": "Clear {0}",
-    "fr": "Vider {0}"
-  },
-  "清空全部记忆库": {
-    "en": "Clear all memory",
-    "fr": "Vider toute la mémoire"
-  },
   "完整本地重置": {
     "en": "Full local reset",
     "fr": "Réinitialisation complète"
@@ -891,17 +771,9 @@
     "en": "Local data was deleted. Close and reopen Translator.",
     "fr": "Les données locales ont été supprimées. Fermez puis rouvrez Translator."
   },
-  "范围：仅清空语言对 {0}（{1}）。": {
-    "en": "Scope: only the language pair {0} ({1}).",
-    "fr": "Portée : uniquement la paire de langues {0} ({1})."
-  },
   "设置 · 数据与维护 · {0}": {
     "en": "Settings · Data & maintenance · {0}",
     "fr": "Paramètres · Données et maintenance · {0}"
-  },
-  "已完成，翻译结果未受影响。": {
-    "en": "Done. Translated files were not affected.",
-    "fr": "Terminé. Les fichiers traduits ne sont pas affectés."
   },
   "本地数据目录尚未加载。": {
     "en": "The local data folder has not been loaded yet.",
@@ -1763,30 +1635,6 @@
     "en": "Clear review data",
     "fr": "Effacer les données de révision"
   },
-  "清空复核数据？": {
-    "en": "Clear review data?",
-    "fr": "Effacer les données de révision ?"
-  },
-  "清空后，除 CAD 图纸外，已有任务都不能再查看和修改译文，没写回的修改会丢，无法恢复。任务记录、源文件和译文文件不受影响。更新译文前留的旧版，如果可能有你手改的内容，会留下。": {
-    "en": "You will no longer be able to view or edit the translations of existing tasks, except CAD drawings. Edits not yet applied to the files are lost and cannot be recovered. Task history, source files and translated files are not affected. Earlier versions that may contain your own edits are kept.",
-    "fr": "Vous ne pourrez plus consulter ni modifier les traductions des tâches existantes, sauf les plans CAO. Les modifications non appliquées aux fichiers seront perdues définitivement. L'historique, les fichiers source et les fichiers traduits ne sont pas touchés. Les versions précédentes pouvant contenir vos propres modifications sont conservées."
-  },
-  "识别文字、译文记录和没写回的修改": {
-    "en": "Recognized text, translation records and unapplied edits",
-    "fr": "Texte reconnu, traductions enregistrées et modifications non appliquées"
-  },
-  "识别文字、译文记录和没写回的修改；另有 {0} 份更新前的旧版会留下": {
-    "en": "Recognized text, translation records and unapplied edits; earlier versions kept: {0}",
-    "fr": "Texte reconnu, traductions enregistrées et modifications non appliquées ; versions précédentes conservées : {0}"
-  },
-  "复核数据还没清完：有文件正被占用。重新打开 Translator 后会接着清。": {
-    "en": "Review data is not fully cleared: some files are in use. Translator will finish after you reopen it.",
-    "fr": "Les données de révision ne sont pas entièrement effacées : des fichiers sont utilisés. Translator terminera après sa réouverture."
-  },
-  "复核数据已清空，留下 {0} 份更新前的旧版，里面可能有你手改的内容。": {
-    "en": "Review data cleared. Earlier versions kept because they may contain your own edits: {0}.",
-    "fr": "Données de révision effacées. Versions précédentes conservées, car elles peuvent contenir vos modifications : {0}."
-  },
   "这次任务没有留下译文记录（可能是旧版本翻译的，或复核数据已清空），请重新翻译后再复核。": {
     "en": "This task has no translation record (it may come from an older version, or its review data was cleared). Translate again to review it.",
     "fr": "Cette tâche n'a pas de relevé de traduction (ancienne version ou données de révision effacées). Relancez la traduction pour la réviser."
@@ -1814,5 +1662,109 @@
   "命令行或 MCP 正在翻译，请等它结束后再清理。": {
     "en": "The command line or MCP is translating. Clear after it finishes.",
     "fr": "La ligne de commande ou MCP traduit actuellement. Effacez une fois la traduction terminée."
+  },
+  "清理所选": {
+    "en": "Clear selected",
+    "fr": "Effacer la sélection"
+  },
+  "读取中…": {
+    "en": "Loading…",
+    "fr": "Lecture…"
+  },
+  "清理记录": {
+    "en": "Clear records",
+    "fr": "Effacer des données"
+  },
+  "选好要清的，一次清完；源文件和翻译结果不会动": {
+    "en": "Choose what to clear, then clear it all at once. Source files and translated files are not touched",
+    "fr": "Choisissez les éléments, puis effacez-les en une fois. Les fichiers source et traduits ne sont pas modifiés"
+  },
+  "正在清理，请稍候。": {
+    "en": "Clearing is in progress. Please wait.",
+    "fr": "Effacement en cours. Veuillez patienter."
+  },
+  "{0} 个任务": {
+    "en": "{0} {0|task|tasks}",
+    "fr": "{0} {0|tâche|tâches}"
+  },
+  "任务中心里的记录全部删除。这些任务的复核数据也会一起删，没写回的修改会丢。": {
+    "en": "All records in the Task center will be deleted. The review data of these tasks is deleted too, and edits not yet written back to the files will be lost.",
+    "fr": "Tout l'historique du Centre des tâches sera supprimé. Les données de révision de ces tâches seront aussi supprimées, et les modifications non encore reportées dans les fichiers seront perdues."
+  },
+  "除 CAD 图纸外，已有任务都不能再查看和修改译文，没写回的修改会丢。": {
+    "en": "Except for CAD drawings, translations of existing tasks can no longer be viewed or edited, and edits not yet written back to the files will be lost.",
+    "fr": "Sauf pour les plans CAO, les traductions des tâches existantes ne pourront plus être consultées ni modifiées, et les modifications non encore reportées dans les fichiers seront perdues."
+  },
+  "另有 {0} 份更新前的旧版可能有您手改的内容，会留下。": {
+    "en": " {0} earlier {0|version|versions} that may contain your own edits will be kept.",
+    "fr": " {0} {0|version antérieure pouvant contenir vos modifications sera conservée|versions antérieures pouvant contenir vos modifications seront conservées}."
+  },
+  "Translator 自己的运行日志。": {
+    "en": "Translator's own activity logs.",
+    "fr": "Les journaux d'activité de Translator."
+  },
+  "本机的全部诊断记录。已导出的 ZIP 文件会留下。": {
+    "en": "All diagnostic records on this computer. Exported ZIP files are kept.",
+    "fr": "Tous les diagnostics de cet ordinateur. Les fichiers ZIP déjà exportés sont conservés."
+  },
+  "固定的词条也会删除。建议先在记忆库页面导出一份备份。": {
+    "en": "Locked entries are deleted too. Export a backup from the Translation memory page first.",
+    "fr": "Les entrées verrouillées sont aussi supprimées. Exportez d'abord une sauvegarde depuis la page Mémoire de traduction."
+  },
+  "全部恢复成默认设置。": {
+    "en": "All settings return to their defaults.",
+    "fr": "Tous les paramètres reviennent à leurs valeurs par défaut."
+  },
+  "保存的所有服务商密钥都会删除，之后要重新填写。": {
+    "en": "All saved provider keys will be deleted. You will need to enter them again.",
+    "fr": "Toutes les clés de fournisseur enregistrées seront supprimées. Il faudra les saisir à nouveau."
+  },
+  "清空范围": {
+    "en": "What to clear",
+    "fr": "Étendue"
+  },
+  "全部语言对": {
+    "en": "All language pairs",
+    "fr": "Toutes les paires de langues"
+  },
+  "清理这 {0} 项？": {
+    "en": "Clear {0|this item|these # items}?",
+    "fr": "Effacer {0|cet élément|ces # éléments} ?"
+  },
+  "清理后无法恢复。源文件和翻译结果不会动。": {
+    "en": "This cannot be undone. Source files and translated files are not touched.",
+    "fr": "Cette action est irréversible. Les fichiers source et traduits ne sont pas modifiés."
+  },
+  "清理": {
+    "en": "Clear",
+    "fr": "Effacer"
+  },
+  "有文件正被占用，还没清完。重新打开 Translator 后会接着清。": {
+    "en": "Some files are in use, so clearing is not finished. It will continue the next time you open Translator.",
+    "fr": "Certains fichiers sont en cours d'utilisation ; l'effacement n'est pas terminé. Il reprendra à la prochaine ouverture de Translator."
+  },
+  "已清理：{0}。": {
+    "en": "Cleared: {0}.",
+    "fr": "Effacé : {0}."
+  },
+  "留下 {0} 份更新前的旧版，里面可能有您手改的内容。": {
+    "en": "{0} earlier {0|version was|versions were} kept because {0|it|they} may contain your own edits.",
+    "fr": "{0} {0|version antérieure a été conservée, car elle peut|versions antérieures ont été conservées, car elles peuvent} contenir vos modifications."
+  },
+  "有 {0} 项没有清理完": {
+    "en": "{0} {0|item was|items were} not fully cleared",
+    "fr": "{0} {0|élément n'a pas été entièrement effacé|éléments n'ont pas été entièrement effacés}"
+  },
+  "没有清理成功": {
+    "en": "Nothing was cleared",
+    "fr": "Rien n'a été effacé"
+  },
+  "没清完：{0}。{1}": {
+    "en": "Not cleared: {0}. {1}",
+    "fr": "Non effacé : {0}. {1}"
+  },
+  "任务运行期间，除「设置」外，其他各项都不能清理，也不能完整重置。请待任务结束后操作。": {
+    "en": "While a task is running, only “Settings” can be cleared, and a full reset is not possible. Wait until the task finishes.",
+    "fr": "Pendant l'exécution d'une tâche, seuls les « Paramètres » peuvent être effacés, et la réinitialisation complète est impossible. Attendez la fin de la tâche."
   }
 }

@@ -619,7 +619,7 @@
     "en": "Xiaomi MiMo",
     "fr": "Xiaomi MiMo"
   },
-    "Token Plan 套餐与按量付费 API 使用不同的地址。此处默认填写 Token Plan 国内地址；其他地区的套餐和按量付费 API 可从下拉列表中选择对应地址。": {
+  "Token Plan 套餐与按量付费 API 使用不同的地址。此处默认填写 Token Plan 国内地址；其他地区的套餐和按量付费 API 可从下拉列表中选择对应地址。": {
     "en": "Token Plan subscriptions and the pay-as-you-go API use different addresses. The Token Plan China address is filled in by default; for a plan in another region or the pay-as-you-go API, choose the matching address from the dropdown list.",
     "fr": "Les abonnements Token Plan et l'API à l'usage utilisent des adresses différentes. L'adresse Token Plan Chine est renseignée par défaut ; pour un abonnement dans une autre région ou l'API à l'usage, choisissez l'adresse correspondante dans la liste déroulante."
   },
@@ -1419,21 +1419,21 @@
     "en": "imported_scopes must be a JSON array",
     "fr": "imported_scopes doit être un tableau JSON"
   },
-  "无法读取设置文件，也未能备份到 {0}。原文件已原样保留；如确定放弃该文件，请在「设置 → 数据与维护」中点击「重置设置」。": {
-    "en": "The settings file cannot be read and could not be backed up to {0}. The original file has been left untouched. If you are sure you want to discard it, click “Reset settings” in “Settings → Data & maintenance”.",
-    "fr": "Le fichier de paramètres est illisible et n'a pas pu être sauvegardé dans {0}. Le fichier d'origine a été laissé intact. Si vous êtes sûr de vouloir l'abandonner, cliquez sur « Réinitialiser » dans « Paramètres → Données et maintenance »."
+  "无法读取设置文件，也未能备份到 {0}。原文件已原样保留；如确定放弃该文件，请在「设置 → 数据与维护」中只勾选「设置」，再点击「清理所选」。": {
+    "en": "The settings file cannot be read and could not be backed up to {0}. The original file has been left untouched. If you are sure you want to discard it, go to “Settings → Data & maintenance”, tick only “Settings”, then click “Clear selected”.",
+    "fr": "Le fichier de paramètres est illisible et n'a pas pu être sauvegardé dans {0}. Le fichier d'origine a été laissé intact. Si vous êtes sûr de vouloir l'abandonner, ouvrez « Paramètres → Données et maintenance », cochez uniquement « Paramètres », puis cliquez sur « Effacer la sélection »."
   },
-  "暂时无法读取设置文件（可能被其他程序占用），设置文件没有改动，请稍后再试；如确定放弃该文件，请在「设置 → 数据与维护」中点击「重置设置」。": {
-    "en": "The settings file cannot be read at the moment (another program may be using it). The settings file has not been changed. Please try again later. If you are sure you want to discard it, click “Reset settings” in “Settings → Data & maintenance”.",
-    "fr": "Le fichier de paramètres est momentanément illisible (un autre programme l'utilise peut-être). Le fichier de paramètres n'a pas été modifié. Réessayez plus tard. Si vous êtes sûr de vouloir l'abandonner, cliquez sur « Réinitialiser » dans « Paramètres → Données et maintenance »."
+  "暂时无法读取设置文件（可能被其他程序占用），设置文件没有改动，请稍后再试；如确定放弃该文件，请在「设置 → 数据与维护」中只勾选「设置」，再点击「清理所选」。": {
+    "en": "The settings file cannot be read at the moment (another program may be using it). The settings file has not been changed. Please try again later. If you are sure you want to discard it, go to “Settings → Data & maintenance”, tick only “Settings”, then click “Clear selected”.",
+    "fr": "Le fichier de paramètres est momentanément illisible (un autre programme l'utilise peut-être). Le fichier de paramètres n'a pas été modifié. Réessayez plus tard. Si vous êtes sûr de vouloir l'abandonner, ouvrez « Paramètres → Données et maintenance », cochez uniquement « Paramètres », puis cliquez sur « Effacer la sélection »."
   },
-  "暂时无法读取保存 API 密钥的文件（可能被其他程序占用），为避免数据丢失，未做任何改动；如确定放弃该文件，请在「设置 → 数据与维护」中点击「删除全部密钥」。": {
-    "en": "The file that stores your API keys cannot be read at the moment (another program may be using it). Nothing was changed to avoid losing it. If you are sure you want to discard it, click “Delete all keys” in “Settings → Data & maintenance”.",
-    "fr": "Le fichier qui contient vos clés API est momentanément illisible (un autre programme l'utilise peut-être). Rien n'a été modifié afin de ne pas le perdre. Si vous êtes sûr de vouloir l'abandonner, cliquez sur « Supprimer les clés » dans « Paramètres → Données et maintenance »."
+  "暂时无法读取保存 API 密钥的文件（可能被其他程序占用），为避免数据丢失，未做任何改动；如确定放弃该文件，请在「设置 → 数据与维护」中只勾选「API 密钥」，再点击「清理所选」。": {
+    "en": "The file that stores your API keys cannot be read at the moment (another program may be using it). Nothing was changed to avoid losing it. If you are sure you want to discard it, go to “Settings → Data & maintenance”, tick only “API keys”, then click “Clear selected”.",
+    "fr": "Le fichier qui contient vos clés API est momentanément illisible (un autre programme l'utilise peut-être). Rien n'a été modifié afin de ne pas le perdre. Si vous êtes sûr de vouloir l'abandonner, ouvrez « Paramètres → Données et maintenance », cochez uniquement « Clés API », puis cliquez sur « Effacer la sélection »."
   },
-  "保存 API 密钥的文件已损坏且未能备份，为避免数据丢失，未做任何改动。如确定放弃该文件，请在「设置 → 数据与维护」中点击「删除全部密钥」。": {
-    "en": "The file that stores your API keys is damaged and could not be backed up. Nothing was changed to avoid losing it. If you are sure you want to discard it, click “Delete all keys” in “Settings → Data & maintenance”.",
-    "fr": "Le fichier qui contient vos clés API est endommagé et n'a pas pu être sauvegardé. Rien n'a été modifié afin de ne pas le perdre. Si vous êtes sûr de vouloir l'abandonner, cliquez sur « Supprimer les clés » dans « Paramètres → Données et maintenance »."
+  "保存 API 密钥的文件已损坏且未能备份，为避免数据丢失，未做任何改动。如确定放弃该文件，请在「设置 → 数据与维护」中只勾选「API 密钥」，再点击「清理所选」。": {
+    "en": "The file that stores your API keys is damaged and could not be backed up. Nothing was changed to avoid losing it. If you are sure you want to discard it, go to “Settings → Data & maintenance”, tick only “API keys”, then click “Clear selected”.",
+    "fr": "Le fichier qui contient vos clés API est endommagé et n'a pas pu être sauvegardé. Rien n'a été modifié afin de ne pas le perdre. Si vous êtes sûr de vouloir l'abandonner, ouvrez « Paramètres → Données et maintenance », cochez uniquement « Clés API », puis cliquez sur « Effacer la sélection »."
   },
   "读取失败：": {
     "en": "Read failed: ",

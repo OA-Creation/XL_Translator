@@ -186,7 +186,7 @@ class FakeNode {
   setSelectionRange() {}
   click() {
     for (const handler of this._handlers.click ?? []) {
-      handler({ currentTarget: this, preventDefault: noop, stopPropagation: noop });
+      handler({ currentTarget: this, preventDefault: noop, stopPropagation: noop, stopImmediatePropagation: noop });
     }
   }
   getBoundingClientRect() {
@@ -1852,7 +1852,114 @@ async function pdf_page_grid_refreshes_page_images() {
   }
 }
 
+// 「清理记录」：一次清几项，默认不碰复核数据、记忆库、设置和密钥；有一项没清成要逐项说清楚。
+async function cleanup_ticks_clear_only_what_was_confirmed() {
+  const guarded = ["keys", "tm", "task_history", "logs", "diagnostics", "review_data"];
+  let active = [];
+  const overview = {
+    app_data_dir: "/tmp/demo", activity_guarded_categories: guarded,
+    categories: [
+      { id: "task_history", size_bytes: 2048 }, { id: "review_data", size_bytes: 4096, count: 2, kept_versions: 1 },
+      { id: "logs", size_bytes: 1024 }, { id: "diagnostics", size_bytes: 999999, count: 6 },
+      { id: "tm", size_bytes: 61440, entry_count: 12 }, { id: "settings", size_bytes: 100 }, { id: "keys", key_count: 1 },
+    ],
+  };
+  const page = blockedSettings({});
+  const { host, settle } = page;
+  const cleared = [];
+  let refuse = {};
+  let release = null;
+  globalThis.fetch = async (url, init) => {
+    const path = new URL(url, "http://127.0.0.1").pathname;
+    if (path === "/api/maintenance/clear") {
+      const body = JSON.parse(init.body);
+      cleared.push(body);
+      if (release === null) await new Promise((resolve) => { release = resolve; });
+      if (refuse[body.category]) return failedResponse(409, refuse[body.category]);
+      return okResponse({ kept_versions: body.category === "review_data" ? 1 : undefined });
+    }
+    if (path === "/api/maintenance/overview") return okResponse(structuredClone(overview));
+    if (path === "/api/diagnostics") return okResponse({ records: [], overview: { count: 2, total_size_bytes: 3072 } });
+    if (path === "/api/tasks") return okResponse({ active });
+    if (path === "/api/tm/language-pairs") return okResponse({ source_options: [], target_options: [], recent: ["zh-fr"] });
+    return okResponse({});
+  };
+  const view = await loadUi("views/settings.ts");
+  view.mount(host, { page: "data" });
+  await settle();
+  const boxes = () => Object.fromEntries(findAll(host, (node) => node.className === "clean-tick").map((node) => [textOf(node), node.children[0]]));
+  const ticked = () => Object.entries(boxes()).filter(([, box]) => box.checked).map(([name]) => name);
+  const tick = (name, on = true) => {
+    boxes()[name].checked = on;
+    boxes()[name].dispatchEvent({ type: "change" });
+  };
+  const named = (root, label) => buttonsIn(root).filter((node) => textOf(node) === label).at(-1);
+  const modals = () => findAll(document.body, (node) => /^modal( |$)/.test(node.className));
+  const press = async (button) => { button.click(); await settle(); };
+
+  assert.deepEqual(ticked(), ["任务记录", "运行日志", "诊断记录"]);
+  for (const name of ticked()) tick(name, false);
+  assert.equal(named(host, "清理所选").disabled, true, "什么都没勾，不能点");
+
+  for (const name of ["运行日志", "诊断记录", "复核数据", "记忆库"]) tick(name);
+  await press(named(host, "清理所选"));
+  let modal = modals().at(-1);
+  const words = textOf(modal);
+  assert.match(words, /清理这 4 项/);
+  assert.match(words, /没写回的修改会丢/);
+  assert.match(words, /2 条记录/, "诊断按真会删的记录数，不按文件夹里的文件数");
+  assert.match(words, /记忆库12 条/);
+  assert.doesNotMatch(words, /API 密钥|任务记录/, "没勾的不出现");
+  assert.equal(cleared.length, 0, "确认之前什么都不删");
+
+  refuse = { logs: "日志正被占用。" };
+  const confirm = named(modal, "清理");
+  confirm.click();
+  confirm.click();
+  await settle();
+  assert.equal(cleared.length, 1, "连点两下只跑一遍");
+  release();
+  await settle();
+  assert.deepEqual(cleared.map((body) => body.category), ["review_data", "tm", "diagnostics", "logs"]);
+  assert.ok(cleared.every((body) => body.confirmation === true && body.lang_pair === undefined));
+  modal = modals().at(-1);
+  assert.match(textOf(modal), /有 1 项没有清理完/);
+  assert.match(textOf(modal), /没清完：运行日志。日志正被占用。/);
+  assert.match(textOf(modal), /已清理：复核数据、诊断记录、记忆库。/);
+  assert.match(textOf(modal), /留下 1 份/);
+  assert.deepEqual(ticked(), ["运行日志", "诊断记录"], "复核数据、记忆库清过就不再勾着");
+
+  // 只清一个语言对：请求带上它，结果也写明是哪一个。
+  for (const name of ticked()) tick(name, false);
+  tick("记忆库");
+  await press(named(host, "清理所选"));
+  modal = modals().at(-1);
+  findAll(modal, (node) => node.className === "dropdown-value")[0].dispatchEvent({ type: "focus" });
+  findAll(document.body, (node) => node.className === "menu-item" && textOf(node) === "zh → fr").at(-1).click();
+  await press(named(modal, "清理"));
+  assert.deepEqual(cleared.splice(4), [{ category: "tm", confirmation: true, lang_pair: "zh-fr" }]);
+  assert.match(toasts().at(-1), /已清理：记忆库（zh → fr）。/);
+
+  // 换到别的子页再回来：又是默认的三项。
+  tick("API 密钥");
+  view.openSettingsPage("about");
+  await settle();
+  view.openSettingsPage("data");
+  await settle();
+  assert.deepEqual(ticked(), ["任务记录", "运行日志", "诊断记录"]);
+
+  // 点下去才发现有任务在跑：不弹确认框，页面上只剩「设置」能勾。
+  const before = modals().length;
+  active = [{ task_id: "t1" }];
+  await press(named(host, "清理所选"));
+  assert.equal(modals().length, before);
+  assert.deepEqual(Object.entries(boxes()).filter(([, box]) => !box.disabled).map(([name]) => name), ["设置"]);
+  assert.equal(named(host, "清理所选").disabled, true);
+  assert.equal(cleared.length, 4);
+}
+
 const SCENARIOS = {
+  cleanup_ticks_clear_only_what_was_confirmed,
   pdf_page_grid_refreshes_page_images,
   pdf_review_window_marks_pages_and_moves_on,
   pdf_review_text_editor_closes_on_navigation,
