@@ -767,9 +767,9 @@
     "en": "The task has ended; single-page actions are no longer available.",
     "fr": "La tâche est terminée : les actions sur une page ne sont plus possibles."
   },
-  "只有已暂停的 PDF 与图片任务可以单独处理某一页。": {
-    "en": "Only paused PDF & image tasks allow working on a single page.",
-    "fr": "Seules les tâches PDF et images en pause permettent d'agir sur une page précise."
+  "第 {0} 页已经开始重新生成，无法取消。": {
+    "en": "Page {0} has already started regenerating and cannot be cancelled.",
+    "fr": "La régénération de la page {0} a déjà commencé et ne peut pas être annulée."
   },
   "应用正在关闭，请重新打开后再操作。": {
     "en": "The app is closing. Reopen it and try again.",
@@ -1058,6 +1058,14 @@
   "无法连接网络：无法解析接口地址，请检查网络、代理以及接口地址是否正确。": {
     "en": "Cannot connect: the API address could not be resolved. Check your network, proxy, and that the API address is correct.",
     "fr": "Connexion impossible : l'adresse de l'API est introuvable. Vérifiez le réseau, le proxy et l'exactitude de l'adresse de l'API."
+  },
+  "没能确认对方的安全证书。可以先重试；反复出现时，请检查系统时间、代理和安全软件，公共网络可能要先登录。": {
+    "en": "The server's security certificate could not be confirmed. Try again first. If this keeps happening, check the system time, proxy and security software; a public network may need you to sign in.",
+    "fr": "Le certificat de sécurité du serveur n'a pas pu être confirmé. Réessayez d'abord. Si cela se répète, vérifiez l'heure du système, le proxy et le logiciel de sécurité ; un réseau public peut demander une connexion préalable."
+  },
+  "安全连接没能建立，多半是网络不稳定，可以直接重试。": {
+    "en": "The secure connection could not be established, most likely because the network is unstable. You can try again.",
+    "fr": "La connexion sécurisée n'a pas pu être établie, probablement à cause d'un réseau instable. Vous pouvez réessayer."
   },
   "安全连接校验未通过，通常是代理或安全软件拦截了加密流量。": {
     "en": "The secure connection check failed. This is usually caused by a proxy or security software intercepting encrypted traffic.",

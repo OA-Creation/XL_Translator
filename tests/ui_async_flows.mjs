@@ -457,6 +457,77 @@ async function batch_rerun_skips_the_slot_wait_after_a_failure() {
 }
 
 // ---------------------------------------------------------------------------
+// 场景：任务运行中直接「立即重试」，连点两下只发一次请求
+// ---------------------------------------------------------------------------
+async function running_page_retry_is_sent_once() {
+  const posts = [];
+  let release;
+  const held = new Promise((resolve) => { release = resolve; });
+  globalThis.fetch = async (url, init) => {
+    const path = String(url);
+    if ((init?.method ?? "GET") === "POST") {
+      posts.push(path);
+      await held;
+      return okResponse({ accepted: { applies_on: "now" } });
+    }
+    return okResponse({});
+  };
+  const page = (number, extra = {}) => ({ page_number: number, status: "success", placeholder: false, error: "",
+    pending_action: "", user_skipped: false, skipped_oversize: false, ...extra });
+  const failed = { status: "placeholder_pending", placeholder: true };
+  const file = { relative_path: "a.pdf", name: "a.pdf", source_type: "pdf", pages: [] };
+  const snapshot = { task_id: "retry", state: "running", terminal: false, actionable: true, files: [file] };
+  const { pageActionButtons, pageActionItems, pageActionsNote } = await import(pathToFileURL(resolvePath(UI, "views/workspace-pdf-page-actions.ts")).href);
+  const buttons = (value, shot = snapshot) => pageActionButtons("pdf", "retry", shot, file, value);
+  const labels = (value, shot) => buttons(value, shot).map(textOf);
+
+  assert.equal(pageActionsNote(snapshot), "", "运行中能直接操作，不再叫人先暂停");
+  assert.deepEqual(labels(page(1, failed)), ["立即重试", "跳过该页"]);
+  assert.deepEqual(labels(page(1, { ...failed, pending_action: "regenerate" })), ["取消重试", "跳过该页"]);
+  assert.deepEqual(labels(page(1)), ["重新生成"]);
+  assert.deepEqual(labels(page(1, { status: "rendered" })), [], "第一次还没跑完的页没有操作");
+  assert.ok(buttons(page(1, { status: "pending", retry_active: true })).every((item) => item.disabled), "重试中按不动");
+  const writing = { ...snapshot, actionable: false };
+  assert.ok(buttons(page(1, failed), writing).every((item) => item.disabled));
+  assert.ok(pageActionsNote(writing).includes("正在生成输出文件"));
+
+  const [retry] = buttons(page(1, failed));
+  retry.click();
+  retry.click();
+  await sleep(0);
+  assert.ok(buttons(page(1, failed)).every((item) => item.disabled), "请求在路上时按钮按不动");
+  release();
+  await sleep(20);
+  assert.equal(posts.length, 1, "连点两下只发一次");
+  assert.ok(posts[0].endsWith("/pdf-pages/regenerate"));
+  assert.ok(!buttons(page(1, failed))[0].disabled, "回来之后恢复");
+
+  // 已经译好的页：运行中会马上计费并换掉现有译文，先确认。
+  buttons(page(2))[0].click();
+  await sleep(0);
+  assert.equal(posts.length, 1, "确认前不发请求");
+
+  // 逐页审核表走同一套规则：没跑完的页不能点，已经排队的只能取消，不说「继续翻译后执行」。
+  const { buildPdfReviewCard } = await import(pathToFileURL(resolvePath(UI, "views/workspace-pdf-pages.ts")).href);
+  const { stateOf } = await import(pathToFileURL(resolvePath(UI, "views/workspace.ts")).href);
+  const table = (...pages) => {
+    stateOf("pdf").task = {
+      task: { task_id: "retry", surface: "pdf", state: "running", terminal: false },
+      logs: [], stageNames: new Map(), fileProgress: new Map(),
+      pdfPagesSnapshot: { ...snapshot, review_enabled: true, rerun: { active: false }, files: [{ ...file, page_count: pages.length, pages }] },
+    };
+    return textOf(buildPdfReviewCard("pdf", stateOf("pdf").task));
+  };
+  const queuedText = table(page(1, { ...failed, pending_action: "regenerate" }));
+  assert.ok(queuedText.includes("取消重试") && queuedText.includes("已排队"));
+  const skipText = table(page(1, { ...failed, pending_action: "skip" }));
+  assert.ok(skipText.includes("取消跳过") && skipText.includes("第 1 页将跳过。") && !skipText.includes("继续翻译后执行"));
+  const items = (value) => pageActionItems("retry", snapshot, file, value);
+  assert.deepEqual(items(page(1, { status: "rendered" })), []);
+  assert.ok(table(page(1, { status: "rendered" })).includes("重新生成"), "按钮还在，只是按不动");
+}
+
+// ---------------------------------------------------------------------------
 // 场景 3：watchTask 在事件流持续失败时跨轮无限重连
 // ---------------------------------------------------------------------------
 async function watch_task_reconnects_across_rounds_without_a_cap() {
@@ -1500,6 +1571,7 @@ const SCENARIOS = {
   running_models_summary,
   save_binary_download_prefers_server_filename,
   batch_rerun_skips_the_slot_wait_after_a_failure,
+  running_page_retry_is_sent_once,
   watch_task_reconnects_across_rounds_without_a_cap,
 };
 

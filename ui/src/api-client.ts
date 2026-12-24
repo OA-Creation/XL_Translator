@@ -310,7 +310,7 @@ export type TaskList = {
 };
 
 /** GET /api/tasks/{task_id}/pdf-pages 里单页快照。pending_action 为空串表示没有排队中的操作；
- *  排队的操作只在恢复任务时才真正生效——见 PdfPagesSnapshot.actionable 的说明。 */
+ *  运行中排上的有空位就执行，暂停中排上的等继续翻译——见 PdfPagesSnapshot.actionable 的说明。 */
 export type PdfPage = {
   page_number: number;
   status: string;
@@ -321,6 +321,8 @@ export type PdfPage = {
   review_summary: string;
   pending_action: "" | "regenerate" | "skip";
   user_skipped: boolean;
+  /** 已从队列取出、正在重新生成（不能再取消）。这时 status 可能是 pending，先看这一项。 */
+  retry_active?: boolean;
   /** 按「跳过 A3 及更大的页面」的尺寸判定被跳过——原始矢量内容整页直传到输出，没有译文也没有页图。
    *  和 user_skipped（用户在逐页面板里手动跳过）是两回事，展示上也必须分开：这个不是异常。 */
   skipped_oversize: boolean;
@@ -591,7 +593,7 @@ export type ReviewEditSummary =
       max_len: number;
     };
 
-/** actionable（= 暂停中且未终态）是页级操作按钮唯一的可用性开关，不要用 task 本身的 state/terminal
+/** actionable（= 运行中或暂停中，且还没开始生成输出文件）是页级操作按钮唯一的可用性开关，不要用 task 本身的 state/terminal
  *  代替——这份快照的 state/terminal/actionable 是后端针对页操作单独算出来的。 */
 export type PdfPagesSnapshot = {
   task_id: string;
@@ -602,13 +604,16 @@ export type PdfPagesSnapshot = {
    *  而同一张表里每一行都是「未审核」。 */
   review_enabled: boolean;
   /** 终态任务的单页重生成走的是另一条路：不排队、立刻跑、跑完覆盖输出文件。所以可用性
-   *  也另算——actionable 说的是「暂停中可以排队页操作」，这一条说的是「已结束，但还能
+   *  也另算——actionable 说的是「没结束，可以排队页操作」，这一条说的是「已结束，但还能
    *  把某一页重跑一遍」。两个开关不会同时为真。 */
   rerun_actionable: boolean;
   /** 终态没有 SSE 可用（事件流在终态就结束了），这份快照是界面唯一的重生成进度来源。 */
   rerun: PdfPageRerunState;
   files: PdfPageFile[];
 };
+
+/** 单页操作被接下后的回应。cancelled：撤掉了哪个操作，空串表示已经没有在排队的。applies_on：now 有空位就跑；resume 等继续翻译；running 这一页已经在重新生成。 */
+export type PdfPageActionAccepted = { accepted: { applies_on?: "now" | "resume" | "running"; cancelled?: string } };
 
 export type PdfPageRerunState = {
   active: boolean;
@@ -1193,22 +1198,22 @@ export class ApiClient {
     return this.request<PdfPagesSnapshot>(`/api/tasks/${taskId}/pdf-pages`);
   }
 
-  async regeneratePdfPage(taskId: string, file: string, page: number): Promise<void> {
-    await this.request(`/api/tasks/${taskId}/pdf-pages/regenerate`, {
+  async regeneratePdfPage(taskId: string, file: string, page: number): Promise<PdfPageActionAccepted> {
+    return this.request<PdfPageActionAccepted>(`/api/tasks/${taskId}/pdf-pages/regenerate`, {
       method: "POST",
       body: JSON.stringify({ file, page }),
     });
   }
 
-  /** 撤回暂停时排上的「重新生成」或「跳过」；排上的操作要等继续翻译才执行，撤回后这一页回到原状。 */
-  async cancelPdfPageAction(taskId: string, file: string, page: number): Promise<void> {
-    await this.request(`/api/tasks/${taskId}/pdf-pages/cancel`, {
+  /** 撤回还在排队的「重新生成」或「跳过」，撤回后这一页回到原状。 */
+  async cancelPdfPageAction(taskId: string, file: string, page: number): Promise<PdfPageActionAccepted> {
+    return this.request<PdfPageActionAccepted>(`/api/tasks/${taskId}/pdf-pages/cancel`, {
       method: "POST",
       body: JSON.stringify({ file, page }),
     });
   }
 
-  /** 终态任务专用：regeneratePdfPage 是「排队，继续翻译时生效」，这一条是「现在就重跑
+  /** 终态任务专用：regeneratePdfPage 是「排队」，这一条是「现在就重跑
    *  这一页，并把输出文件重新合成一遍」。 */
   async rerunPdfPage(taskId: string, file: string, page: number): Promise<void> {
     await this.request(`/api/tasks/${taskId}/pdf-pages/rerun`, {
@@ -1226,8 +1231,8 @@ export class ApiClient {
     });
   }
 
-  async skipPdfPage(taskId: string, file: string, page: number): Promise<void> {
-    await this.request(`/api/tasks/${taskId}/pdf-pages/skip`, {
+  async skipPdfPage(taskId: string, file: string, page: number): Promise<PdfPageActionAccepted> {
+    return this.request<PdfPageActionAccepted>(`/api/tasks/${taskId}/pdf-pages/skip`, {
       method: "POST",
       body: JSON.stringify({ file, page }),
     });
