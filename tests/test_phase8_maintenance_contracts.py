@@ -112,6 +112,58 @@ class Phase8MaintenanceContractsTests(unittest.TestCase):
         self.assertTrue(self.output.exists())
         self.assertEqual(self.legacy_data.joinpath("settings.json").read_text(encoding="utf-8"), "legacy")
 
+    def test_overview_still_lists_every_kind_when_a_data_file_is_damaged_or_unreadable(self) -> None:
+        """设置、密钥或记忆库读不了时，「清理记录」是唯一的出路：概览要照答，七项一项不少，那一项也清得掉。"""
+        real_open = io.open
+        garbage = b"\x00 not json, not sqlite {{" * 40
+        for name, category in (("settings.json", "settings"), ("keys.json", "keys"), ("tm.db", "tm")):
+            for unreadable in (False, True):
+                with self.subTest(file=name, unreadable=unreadable):
+                    self.app_data.mkdir(exist_ok=True)
+                    path = self.app_data / name
+                    path.write_bytes(garbage)
+                    refused: list[str] = []
+
+                    def denied(file, *args, _path=path, _refused=refused, **kwargs):
+                        if isinstance(file, (str, Path)) and Path(file) == _path:
+                            _refused.append(str(file))
+                            raise PermissionError(13, "denied", str(file))
+                        return real_open(file, *args, **kwargs)
+
+                    client = TestClient(create_app(task_manager=_TaskManager(active_count=0)))
+                    with patch("io.open", denied if unreadable else real_open):
+                        self._assert_every_kind_listed(client)
+                    self.assertEqual(bool(refused), unreadable, "没有真的走到读不了的那条路")
+                    # 坏的记忆库在看概览时就已经重建了；重新写坏，才测得到清理本身。
+                    path.write_bytes(garbage)
+                    with patch("io.open", denied if unreadable else real_open):
+                        cleared = client.post(
+                            "/api/maintenance/clear", json={"category": category, "confirmation": True}
+                        )
+                    self.assertEqual(cleared.status_code, 200, cleared.text)
+                    left = path.read_bytes() if path.exists() else b""
+                    self.assertNotIn(b"not json", left, "坏文件还在原处，清了等于没清")
+
+    def test_overview_still_lists_every_kind_when_the_memory_file_cannot_be_removed(self) -> None:
+        self.app_data.mkdir()
+        (self.app_data / "tm.db").mkdir()  # 占着文件名的文件夹：打不开也删不掉，各系统都一样
+
+        client = TestClient(create_app(task_manager=_TaskManager(active_count=0)), raise_server_exceptions=False)
+        self._assert_every_kind_listed(client)
+        cleared = client.post("/api/maintenance/clear", json={"category": "tm", "confirmation": True})
+
+        self.assertGreaterEqual(cleared.status_code, 400, "没清成不能报成功")
+        self._assert_every_kind_listed(client)
+
+    def _assert_every_kind_listed(self, client: TestClient) -> None:
+        overview = client.get("/api/maintenance/overview")
+        self.assertEqual(overview.status_code, 200, overview.text)
+        self.assertEqual(
+            {item["id"] for item in overview.json()["categories"]},
+            {"task_history", "review_data", "logs", "diagnostics", "tm", "settings", "keys"},
+        )
+        self.assertEqual(client.get("/api/diagnostics").status_code, 200)  # 界面两样一起读，缺一样就不出勾选列表
+
     def test_removed_workspaces_category_is_a_clean_4xx_not_a_crash(self) -> None:
         """旧界面还是可能带着 category="workspaces" 来请求。
 
