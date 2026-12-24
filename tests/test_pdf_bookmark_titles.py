@@ -12,8 +12,14 @@ from docx import Document
 import core.process_artifacts as process_artifacts
 from core.formats.pdf.pdf_bilingual import bilingual_titles, split_number
 from core.formats.pdf.pdf_bookmark_titles import _word_pairs, reuse_headings
-from core.formats.pdf.pdf_image_translation import PdfFileItem, PdfImageTranslationRunner
+from core.formats.pdf.pdf_image_translation import (
+    PdfFileItem,
+    PdfImageTranslationRunner,
+    _file_artifact_snapshot,
+    _restore_file_artifacts,
+)
 from core.formats.pdf.pdf_models import PDF_MANIFEST_FILENAME
+from core.formats.pdf.pdf_page_text_list import _build_check_context
 from core.formats.pdf.pdf_vector import InplaceHooks, find_cjk_font
 from core.translation_core import resume_ledger
 from tests.test_pdf_image_translation import _RecordingImageClient
@@ -102,7 +108,36 @@ def test_both_languages_only_when_it_stays_short():
 def test_wording_of_the_page_the_bookmark_goes_to_comes_first():
     pages = {1: [("Scope", "范畴"), ("4.1  Tests", "4.1 试验")], 2: [("1.2 Scope", "1.2 范围"), ("DN100", "DN100")]}
     assert reuse_headings({"1.2 Scope": 2, "Scope": 0, "9 Scope": 2, "Tests": 5, "DN100": 2, "Other": 1}, pages) == {
-        "1.2 Scope": "1.2 范围", "Scope": "范畴", "9 Scope": "9 范围", "Tests": "试验"}
+        "1.2 Scope": "1.2 范围", "Scope": "范畴", "9 Scope": "9 范畴", "Tests": "试验"}
+
+
+def test_quantity_and_lost_numbers_are_not_reused():
+    pages = {1: [("3 Pumps", "3 台水泵"), ("Drawing A-101", "图纸"), ("Chapter 3", "第三章"), ("Part 12", "第十三部分"),
+                 ("Part 20", "第二十部分")],
+             2: [("Pumps", "水泵")]}
+    assert reuse_headings({"Pumps": 1, "3 Pumps": 1, "Drawing A-101": 1, "Chapter 3": 1, "Part 12": 1, "Part 20": 0},
+                          pages) == {"Pumps": "水泵", "3 Pumps": "3 台水泵", "Chapter 3": "第三章", "Part 20": "第二十部分"}
+
+
+def test_wording_that_needs_review_is_not_reused(tmp_path):
+    for name, text in (("a.docx", "Annexes"), ("a_translated.docx", "附件")):
+        doc = Document()
+        doc.add_paragraph(text)
+        doc.save(str(tmp_path / name))
+    segment = {"status": "done", "first_page": 2, "docx_path": str(tmp_path / "a_translated.docx"), "issue_count": 0}
+    context = _build_check_context([{"source_text": "Scope", "decision": "write", "decision_reason": "model_review_draft"},
+                                    {"source_text": "Tests", "decision": "write", "key_info_review": True},
+                                    {"source_text": "Summary", "decision": "write"}])
+    runner = PdfImageTranslationRunner([], _pdf_settings("zh"), task_logger_enabled=False)
+    runner._page_text_contexts[("s", 1)] = context
+    runner._page_text_cache[("s", 1)] = [("Scope", "范围"), ("Tests", "试验"), ("Summary", "摘要")]
+    page = SimpleNamespace(page_number=1, inplace_status="", inplace_pdf_path="")
+    prepared = SimpleNamespace(item=SimpleNamespace(path="s"), record=SimpleNamespace(pages=[page], word_segments=[segment]))
+    assert runner._translated_texts(prepared) == {1: [("Summary", "摘要")]}   # 拆开拼入的 Word 不用
+    segment["whole"] = True
+    assert ("Annexes", "附件") in runner._translated_texts(prepared)[2]
+    segment["issue_count"] = 1
+    assert 2 not in runner._translated_texts(prepared)
 
 
 def test_headings_of_a_word_section(tmp_path):
@@ -227,6 +262,12 @@ class TitlesStayTests(Harness):
         record.bookmark_titles["Annexes"] = "附件"   # 模型翻的；单页重新生成以后重新装配
         runner._finalize_file_record(prepared, should_assemble=True)
         check("附件", "附件 / Annexes")
+        before = _file_artifact_snapshot(record)   # 重新生成没成功：标题跟着成品一起退回
+        record.bookmark_titles = {}
+        runner._reuse_heading_titles(prepared)
+        self.assertNotIn("Annexes", record.bookmark_titles)
+        _restore_file_artifacts(record, before)
+        self.assertEqual(record.bookmark_titles["Annexes"], "附件")
         from core.formats.pdf.review_edit import pdf_ledger
 
         pdf_ledger.save(runner, task_id="titles", state="completed", result=runner.result_patch())

@@ -349,7 +349,7 @@ class PdfWordSegmentsMixin:
                               f"{output_pages} 页，版面已经出错。{self._word_fallback_phrase()}")
                     continue
                 entry.update(docx_path=result.output_path, pdf_path=str(translated_pdf),
-                             issue_count=len(_review_issues(result.issues)), engine=engine)
+                             issue_count=len(_review_issues(result.issues)), engine=engine, whole=True)
                 record.word_issue_count += len(_review_issues(result.issues))
                 mark("done", note=f"{label}的文字可以提取，重新排版后拼入")
                 finished_pages += len(seg)

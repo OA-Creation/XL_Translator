@@ -29,6 +29,7 @@ if TYPE_CHECKING:
 #: 单独一个整数也可能是数量（「3 Pumps」），不能拆开翻。
 _COUNT = re.compile(r"\d+\s+")
 _STYLE = re.compile(r"<\s*/?\s*style\b[^>]*>")   # 段落重排带的样式标记
+_CHINESE_DIGITS = "零一二三四五六七八九"
 _CODE = re.compile(r"\b[A-Z]+[-./]?\d[\w./-]*\b")
 
 
@@ -37,45 +38,49 @@ def _clean(text: Any) -> str:
 
 
 def _keeps_codes(source: str, translation: str) -> bool:
+    """数字和代号都还在。「Chapter 3」译成「第三章」也算在。"""
     written = {int(number) for number in re.findall(r"\d+", translation)}
+    for number in re.findall(r"第([一二三四五六七八九十]+)", translation):
+        tens, ten, ones = number.rpartition("十")
+        written.add((_CHINESE_DIGITS.find(tens) or 1) * 10 * bool(ten) + _CHINESE_DIGITS.find(ones))
     return (all(int(number) in written for number in re.findall(r"\d+", source))
             and all(code in translation for code in _CODE.findall(source)))
 
 
 def reuse_headings(titles: Mapping[str, int], pages: Mapping[int, Sequence[tuple[str, str]]]) -> dict[str, str]:
     """标题和页面上翻好的文字相同的，用那处的译文。``titles``：标题 → 跳去第几页（从 1 数，没有是 0）；
-    ``pages``：第几页 → (原文, 译文)。同一句几处译法不同时，先用书签跳去的那一页的。"""
-    first: dict[str, str] = {}
-    by_page: dict[int, dict[str, str]] = {}
+    ``pages``：第几页 → (原文, 译文)。同一句几处译法不同时，先用书签跳去的那一页的。
+    数字或代号对不上的不用；去掉编号才相同的，排在整句相同的后面。"""
+    whole: dict[int, dict[str, str]] = {0: {}}   # 0：整份文件里第一次出现的译法
+    unnumbered: dict[int, dict[str, str]] = {0: {}}
     for number, pairs in sorted(pages.items()):
-        found = by_page.setdefault(number, {})
         for source, translation in pairs:
             source, translation = _clean(source), _clean(translation)
-            if not translation or translation == source:
+            if not translation or translation == source or not _keeps_codes(source, translation):
                 continue
-            found.setdefault(source, translation)
+            for page in (number, 0):
+                whole.setdefault(page, {}).setdefault(source, translation)
             prefix, rest = split_number(source)
-            if prefix and translation.startswith(prefix):   # 「1.2 Scope」也能给没写编号的书签「Scope」用
-                found.setdefault(rest, translation[len(prefix):])
-        for source, translation in found.items():
-            first.setdefault(source, translation)
+            # 「1.2 Scope」也能给没写编号的书签「Scope」用；「3 Pumps」→「3 台水泵」拆开就不通了
+            if prefix and not _COUNT.fullmatch(prefix) and translation.startswith(prefix):
+                for page in (number, 0):
+                    unnumbered.setdefault(page, {}).setdefault(rest, translation[len(prefix):])
     reused = {}
     for title, page in titles.items():
         prefix, rest = split_number(_clean(title))
-        for table in (by_page.get(page, {}), first):
-            if whole := table.get(_clean(title)):
-                reused[title] = whole
-            elif part := table.get(rest):
-                reused[title] = prefix + part
-            else:
-                continue
-            break
+        for before, text in (("", _clean(title)), (prefix, rest)):
+            tables = (whole.get(page, {}), whole[0], unnumbered.get(page, {}), unnumbered[0])
+            answer = next((table[text] for table in tables if text in table), "")
+            if answer:
+                reused[title] = before + answer
+                break
     return reused
 
 
 class PdfBookmarkTitlesMixin:
     # PdfImageTranslationRunner 提供（这里只写给类型检查看）
     _page_text_cache: dict[tuple[str, int], list[tuple[str, str]]]
+    _page_text_contexts: dict[tuple[str, int], Any]
     _babeldoc_batches: dict[str, dict[str, dict[str, Any]]]
     _stop_event: Any
     _log: Any
@@ -103,7 +108,9 @@ class PdfBookmarkTitlesMixin:
         try:
             titles = self._bookmark_pages(record)
             if titles:
-                record.bookmark_titles.update(reuse_headings(titles, self._translated_texts(prepared)))
+                # 换一份新的，不改原来那份：重新生成没成功时要退回去
+                record.bookmark_titles = {**record.bookmark_titles,
+                                          **reuse_headings(titles, self._translated_texts(prepared))}
         except Exception as exc:  # noqa: BLE001 - 同上
             logger.opt(exception=exc).warning("[PDF] 书签标题没能沿用正文的译法")
 
@@ -125,7 +132,10 @@ class PdfBookmarkTitlesMixin:
         for page in record.pages:
             number = int(page.page_number)
             pairs = list(_manifest_pairs(page.inplace_pdf_path)) if page.inplace_status == "done" else []
-            found[number] = pairs or list(self._page_text_cache.get((key, number), ()))
+            if not pairs:
+                review = set(getattr(self._page_text_contexts.get((key, number)), "review_sources", ()))
+                pairs = [pair for pair in self._page_text_cache.get((key, number), ()) if pair[0] not in review]
+            found[number] = pairs
         for batch in self._babeldoc_batches.get(key, {}).values():
             review, answers = batch["review_by_source"], batch["answers"]
             for item in batch["collected_items"]:
@@ -133,7 +143,8 @@ class PdfBookmarkTitlesMixin:
                     found.setdefault(int(item.page), []).append(
                         (_STYLE.sub("", item.text), _STYLE.sub("", answers[item.text])))
         for segment in record.word_segments:
-            if segment.get("status") == "done" and segment.get("docx_path"):
+            # 不知道要复核的是哪一段：有一条就都不沿用，改问核心。拆开拼入的（没有 whole）只记了自己那几页的条数，也不用
+            if segment.get("status") == "done" and segment.get("whole") and not segment.get("issue_count"):
                 found.setdefault(int(segment["first_page"]), []).extend(_word_pairs(Path(segment["docx_path"])))
         return found
 

@@ -6147,6 +6147,7 @@ _FILE_ARTIFACT_FIELDS = (
     "compressed_pdf_path",
     "bilingual_pdf_path",
     "bilingual_notes",
+    "bookmark_titles",
     "translated_image_path",
     "translated_image_format",
     "compression_error",
