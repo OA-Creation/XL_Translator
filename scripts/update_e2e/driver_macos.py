@@ -217,14 +217,11 @@ def main() -> int:
 
     start_model()
     proxy, authority, bundle = start_proxy(out, work, log, mode_file)
-    # root may change trust settings without a window only while this right is open; closed again at once
-    right = "com.apple.trust-settings.admin"
-    saved = subprocess.run(["security", "authorizationdb", "read", right], capture_output=True, text=True).stdout
-    run("sudo", "security", "authorizationdb", "write", right, "allow")
-    try:
-        run("sudo", "security", "add-trusted-cert", "-d", "-r", "trustRoot", "-k", "/Library/Keychains/System.keychain", str(authority))
-    finally:
-        subprocess.run(["sudo", "security", "authorizationdb", "write", right], input=saved, capture_output=True, text=True)
+    # the command from the mitmproxy manual; if macOS asks for a person here, the test stops
+    trusted = subprocess.run(["sudo", "security", "add-trusted-cert", "-d", "-p", "ssl", "-p", "basic", "-k",
+                              "/Library/Keychains/System.keychain", str(authority)], capture_output=True, text=True, timeout=60)
+    if not step("macOS took the test certificate", trusted.returncode == 0, trusted.stderr[-300:]):
+        return 1
     step("test certificate added to the system store", subprocess.run(["security", "verify-cert", "-l", "-c", str(authority)], capture_output=True).returncode == 0)
     for name, value in {"HTTPS_PROXY": f"http://127.0.0.1:{PROXY}", "NO_PROXY": "127.0.0.1,localhost", "SSL_CERT_FILE": str(bundle)}.items():
         run("launchctl", "setenv", name, value)  # every app opened later in this login reads these, also after a restart
