@@ -307,6 +307,8 @@ class PdfPageRecord:
     checked: bool = False
     # 这一页的核对有没有做成（core/formats/pdf/pdf_page_check_notes.py）。只是说明，不算疑点；旧记录没有，按没说明算。
     check_notes: tuple[dict[str, Any], ...] = ()
+    # 用户在复核窗口里改正过的几处（core/formats/pdf/pdf_page_corrections.py），以后重画这一页都要照着写。旧记录为空。
+    corrections: list[dict[str, Any]] = field(default_factory=list)
 
 
 @dataclass
