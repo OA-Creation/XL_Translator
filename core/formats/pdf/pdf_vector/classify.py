@@ -698,7 +698,8 @@ def page_format(source_lang: str, target_lang: str) -> PageFormat:
 def classify_and_translate(rows: list[dict], *, translate: TranslateFn | None, profile: ProfileFn | None = None,
                            source_lang: str = "fr", min_ocr: float = 0.45, glossary: dict | None = None,
                            memory=None, memory_file=None, memory_location: str = "", log=None,
-                           target_lang: str = "zh", resume_writer=None, resume_replay=None) -> dict:
+                           target_lang: str = "zh", resume_writer=None, resume_replay=None,
+                           same_numbers: Callable[[str, str], bool] | None = None) -> dict:
     """Fill ``decision``, ``decision_reason``, ``translation`` and
     ``translation_source`` on every row; return a summary.
 
@@ -738,7 +739,7 @@ def classify_and_translate(rows: list[dict], *, translate: TranslateFn | None, p
     job = PageJob([r for r in rows if not r.get("form_field")], to_model, translate, profile, source_lang, target_lang, memory=memory,
                   memory_file=memory_file, memory_location=memory_location, log=log,
                   resume_writer=resume_writer, resume_replay=resume_replay,
-                  resume_file=str(memory_file or ""), fmt=page_format(source_lang, target_lang))
+                  resume_file=str(memory_file or ""), fmt=page_format(source_lang, target_lang), same_numbers=same_numbers)
     PageCoreFlow().translate(job)
     outcome = {"errors": job.errors, "scene": job.scene, "retried": job.retried, "from_memory": job.from_memory}
     errors, scene, retried, from_memory = (outcome["errors"], outcome["scene"], outcome["retried"],

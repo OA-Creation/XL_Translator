@@ -73,6 +73,8 @@ class PageJob:
     memory_file: Any = None
     memory_location: str = ""
     log: Callable[[str, str], None] | None = None
+    #: 数字按字面对不上时再问一次：(原文, 译文) 的数是不是逐个相等、只是写法不同。None 时只按字面。
+    same_numbers: Callable[[str, str], bool] | None = None
 
     # ── 提示词 ──
     prompt: str = ""
