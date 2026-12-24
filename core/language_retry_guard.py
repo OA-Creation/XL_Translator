@@ -19,9 +19,9 @@ from core.api_concurrency_control import (
     ApiKeyTemporarilyUnavailableError,
     _interruptible_sleep,
     credential_rejection,
-    extract_retry_after,
     handle_api_concurrency_limit,
-    is_api_concurrency_limit_error,
+    is_limit_feedback,
+    limit_retry_after,
     limit_scheduler_for,
     note_limit_progress,
 )
@@ -132,6 +132,8 @@ class LanguageRetryGuard:
         self._scheduler = scheduler
         self._log = log
         self.last_error: Exception | None = None
+        #: 请求方自己排队时（PDF 的翻译服务），限流按它的调度器和规则处理：（调度器，请求是哪一代）。
+        self.limited_by: tuple[Any, int | None] | None = None
 
     @property
     def open(self) -> bool:
@@ -168,6 +170,7 @@ class LanguageRetryGuard:
         while not self._stopped():
             started = time.monotonic()
             generation: int | None = None
+            self.limited_by = None
             try:
                 if self._scheduler is None:
                     return _call(request, should_stop=self._should_stop)
@@ -192,14 +195,15 @@ class LanguageRetryGuard:
         try:
             if isinstance(exc, ApiKeyTemporarilyUnavailableError):
                 raise exc
-            if is_api_concurrency_limit_error(exc):
+            scheduler, generation = self.limited_by or (limit_scheduler_for(self._scheduler, self), generation)
+            if is_limit_feedback(exc, scheduler):
                 self.budget.spend(started)
                 if self.budget.left <= 0:
                     return False
             handled, left = time.monotonic(), self.budget.left
             if handle_api_concurrency_limit(
                 exc,
-                scheduler=limit_scheduler_for(self._scheduler, self),
+                scheduler=scheduler,
                 request_generation=generation,
                 context_label="错语重译",
                 error_callback=lambda message: self._say("WARN", message),
@@ -207,7 +211,7 @@ class LanguageRetryGuard:
                 should_stop=lambda: self._stopped() or time.monotonic() - handled >= left,
             ) is not None:
                 # 没降到最低速度时调度器只降档、不等待；降到最低时已经等过的要扣掉。
-                delay = max(extract_retry_after(exc) or 0.0, min(_LIMIT_BACKOFF_MAX_SECONDS, 2.0**attempt))
+                delay = max(limit_retry_after(exc, scheduler) or 0.0, min(_LIMIT_BACKOFF_MAX_SECONDS, 2.0**attempt))
                 delay -= time.monotonic() - handled
                 self.budget.spend(started)
                 if self.budget.left <= 0 or delay >= self.budget.left:

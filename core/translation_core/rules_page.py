@@ -253,7 +253,7 @@ def _stop_signal(job: PageJob) -> Callable[[], bool]:
     return lambda: callable(signal) and signal() is True
 
 
-def _answering(job: PageJob) -> Callable[..., Any]:
+def _answering(job: PageJob, guard: LanguageRetryGuard) -> Callable[..., Any]:
     """逐句重译用的发送：页面的翻译服务断网、报错时不抛异常，只是结果里没有这一句。
 
     这里把那次的错误抛出来，护栏才分得清断网和答得不能用。复查退回的（``rejected``）是有答复，不算。
@@ -265,6 +265,7 @@ def _answering(job: PageJob) -> Callable[..., Any]:
         result = sender(texts, prompt, **extra)
         rejected = getattr(result, "rejected", None) or {}
         if any(text not in (result or {}) and text not in rejected for text in texts):
+            guard.limited_by = getattr(result, "request_limit", None)
             raise getattr(result, "request_error", None) or RuntimeError("重译请求没有拿到译文。")
         return result
 
@@ -318,7 +319,7 @@ def _retry_sentence(
         try:
             token = single_attempt.set(True)
             try:
-                result = guard.run(lambda: _answering(job)([masked], prompt, **extra))
+                result = guard.run(lambda: _answering(job, guard)([masked], prompt, **extra))
             finally:
                 single_attempt.reset(token)
             if guard.last_error is not None:

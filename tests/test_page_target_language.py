@@ -525,8 +525,7 @@ def test_service_waits_after_429_but_never_revises(monkeypatch):
 
     # 等待由错语重译的护栏做（按整份文件的额度），翻译服务自己不等。
     monkeypatch.setattr("core.engine_dispatcher._backoff_sleep", lambda *a, **kw: events.append("service wait"))
-    monkeypatch.setattr("core.api_concurrency_control._interruptible_sleep", lambda *a, **kw: events.append("wait"))
-    monkeypatch.setattr("core.language_retry_guard._interruptible_sleep", lambda *a, **kw: None)
+    monkeypatch.setattr("core.language_retry_guard._interruptible_sleep", lambda *a, **kw: events.append("wait"))
     monkeypatch.setattr(hooks.text_service, "engine", lambda: Engine())
     rows = [_row(1, ENGLISH)]
     run(rows, _with_stop(hooks.translate, lambda: False))

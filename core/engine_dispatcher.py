@@ -54,6 +54,7 @@ from core.api_concurrency_control import (
     LIMIT_RETRY_BATCH_WINDOW_SECONDS,
     handle_api_concurrency_limit,
     is_api_concurrency_limit_error,
+    is_limit_feedback,
     limit_scheduler_for,
     note_limit_progress,
 )
@@ -240,10 +241,11 @@ class TranslationBatchRunStats:
 
     def __post_init__(self) -> None:
         # 最近一次放弃的请求错误：只重译一句的调用方据此分清断网、限流和答得不能用。
-        # ``limits_wait_outside``：这样的调用方自己等限流，这里遇到就交回。
+        # ``limits_wait_outside``：这样的调用方自己等限流，这里遇到就连同调度器（``request_limit``）交回。
         # 不写成字段：CAD 用 ``asdict`` 把这份统计写进报告，不能带异常对象。
         self.request_error: BaseException | None = None
         self.limits_wait_outside = False
+        self.request_limit: tuple[WeightedApiScheduler, int | None] | None = None
 
     def record_request_weight(self, request_weight: int) -> None:
         with self._lock:
@@ -1278,15 +1280,15 @@ def _translate_batch_with_fallback(
                     context_label=context_label,
                 )
                 return {**kept, **more}
-        if stats.limits_wait_outside and is_api_concurrency_limit_error(exc):
-            if api_scheduler is not None:
-                api_scheduler.register_concurrency_limit_hit(request_generation)  # 照样降速，只是不在这里等
+        limit_scheduler = limit_scheduler_for(api_scheduler, engine)
+        if stats.limits_wait_outside and is_limit_feedback(exc, limit_scheduler):
             stats.request_error = exc
+            stats.request_limit = (limit_scheduler, request_generation)
             stats.record_untranslated(batch, str(exc))
             return {text: text for text in batch}
         decision = handle_api_concurrency_limit(
             exc,
-            scheduler=limit_scheduler_for(api_scheduler, engine),
+            scheduler=limit_scheduler,
             request_generation=request_generation,
             context_label=context_label,
             error_callback=error_callback,

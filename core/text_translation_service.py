@@ -69,6 +69,8 @@ class TranslationResults(dict):
         self.drafts: dict[str, str] = dict(drafts or {})
         #: 有条目因请求失败没拿到译文时的错误。
         self.request_error: BaseException | None = None
+        #: 那个错误是限流时：按哪个调度器的规则等、请求是哪一代发的（``LanguageRetryGuard``）。
+        self.request_limit: Any = None
 
 
 class LanguageAnswer(tuple):
@@ -320,6 +322,7 @@ class TextTranslationService:
             drafts={k: v for k, v in stats.review_drafts.items() if k in results},
         )
         answer.request_error = stats.request_error
+        answer.request_limit = stats.request_limit
         return answer
 
     def translate_with_sources(

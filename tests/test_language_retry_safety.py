@@ -363,14 +363,15 @@ def test_stop_reaches_the_request_in_flight(tmp_path, route):
     assert len(_flagged(job, route)) == 3 and set(job.translations.values()) == {DRAFT}
 
 
-def _page_service(monkeypatch, translate_batch):
+def _page_service(monkeypatch, translate_batch, scheduler=None):
     """真实的 TextTranslationService（断网时它吞掉异常、只是少交回几句），接成 PDF 页的发送钩子。"""
     from core.text_translation_service import TextTranslationService
     from settings import AppSettings
 
     engine = Mock(translate_batch=Mock(side_effect=translate_batch))
     service = TextTranslationService(
-        AppSettings(), surface_key="pdf", rate_surface="pdf_text", target_lang="fr", source_lang="zh")
+        AppSettings(), surface_key="pdf", rate_surface="pdf_text", target_lang="fr", source_lang="zh",
+        api_scheduler=scheduler)
     monkeypatch.setattr(service, "engine", lambda: engine)
     monkeypatch.setattr("core.engine_dispatcher._wait_before_transient_retry", lambda *a, **k: True)
 
@@ -476,6 +477,41 @@ def test_pages_of_one_file_share_the_count_and_the_breaker(monkeypatch, memory, 
                                    memory=terms, memory_file=name)
             assert all(row["language_review"] and row["translation"] == DRAFT for row in rows)
         assert len(retries) == total
+
+
+@pytest.mark.parametrize("error,recovers,most", [
+    (_RateLimited("usage_limit_reached: weekly limit reached"), False, 1),  # 周期额度用尽：等也没用，问一次就停
+    (RuntimeError("rate_limit_exceeded"), False, 40),  # 不带 429 的短时限流：一直不好
+    (RuntimeError("rate_limit_exceeded"), True, 120),  # 每句等一阵才成功：等待也要累计
+])
+def test_page_retries_follow_the_subscription_limit_rules(monkeypatch, clock, memory, error, recovers, most):  # noqa: F811
+    """订阅账号有自己的限流规则：护栏照它判断，总等待仍不超过整份文件的额度。"""
+    from core import subscription_concurrency
+
+    monkeypatch.setenv(env_name("subscription_accounts_enabled"), "1")
+    monkeypatch.setenv(env_name(PAGE_TARGET_LANGUAGE_CHECK), "1")
+    retries, began = [], clock[0]
+    scheduler = WeightedApiScheduler(1)
+    scheduler._resource_key = ("subscription", "codex", "acct-1", "")
+
+    def translate(texts, target, prompt, source_lang="zh"):
+        if "wrong language" not in prompt:
+            return dict.fromkeys(texts, DRAFT)
+        retries.append(texts[0])
+        if recovers and retries.count(texts[0]) > 3:
+            return dict.fromkeys(texts, FRENCH)
+        raise error
+
+    try:
+        rows = [_row(i, "管道" * (i + 1) + ENGLISH) for i in range(60)]
+        classify_and_translate(rows, translate=_page_service(monkeypatch, translate, scheduler), source_lang="zh",
+                               target_lang="fr", memory_file="a.pdf",
+                               memory=flow._service(Mock(), "pdf").term_memory(target_lang="fr", lang_pairs=()))
+    finally:
+        subscription_concurrency.clear_subscription_account_health()
+    assert 1 <= len(retries) <= most
+    assert (rows[0]["translation"] == FRENCH) is recovers and rows[-1]["translation"] == DRAFT
+    assert clock[0] - began <= LIMIT_WAIT_SECONDS + 1
 
 
 def test_overlapping_waits_count_once(clock):
