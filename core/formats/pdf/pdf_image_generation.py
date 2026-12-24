@@ -190,6 +190,7 @@ class PdfImageGenerationMixin:
         corrections = self._corrections_in_use.get((str(page_source), page_record.page_number))
         # 按确认过的数字重画：没写对就保留上一版。用户自己写的改正不一样：图画出来就交付，不放心的地方标出来。
         confirmed_only = bool(instructions)
+        read_ctx = check_ctx  # 「没核对」的说明只看原文读得怎样，用户写的字不算读到的原文
         if corrections:
             # 用户点名改正的几处：交给图像模型，也不让清单和核对跟它打架。只画一张（见 total_call_cap）。
             instructions = "\n".join(filter(None, (instructions, correction_instructions(corrections))))
@@ -222,7 +223,7 @@ class PdfImageGenerationMixin:
         checks_off = self._settings.pdf.review_level == LEVEL_OFF and not instructions
         page_hooks = self._inplace_hooks or self._page_text_hooks
         has_reader = getattr(page_hooks, "ocr_reader", None) is not None
-        start_notes(page_record, check_ctx, has_reader=has_reader, checks_off=checks_off)
+        start_notes(page_record, read_ctx, has_reader=has_reader, checks_off=checks_off)
         if review_enabled and self._review_switched_off:
             # 审核模型在这次任务里已经确认不收图：这一页不再送审，按「未审核」交付。
             review_enabled = False
@@ -1352,6 +1353,7 @@ class PdfImageGenerationMixin:
             return with_doubts_marked(
                 quality, verdict, corrections, self._unfinished_page_doubts(image_bytes, check_ctx, page_record, cache_key))
         except Exception as exc:  # noqa: BLE001 - a paid page is never lost to a local check
+            self._read_images().discard(image_bytes)
             self._log("WARN", f"{self._page_log_prefix(page_record)}本机核对没做成，请自己对照看一遍。")
             _pit.logger.debug(f"[PDF] 第 {page_record.page_number} 页改正后核对失败：{exc!r}")
             return dataclasses.replace(

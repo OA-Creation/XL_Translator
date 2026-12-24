@@ -2,6 +2,7 @@
 import json
 import pickle
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import pytest
@@ -191,6 +192,24 @@ def test_a_check_that_breaks_does_not_lose_the_page(finished):
         wait(task)
     assert not task.runner.page_rerun_state()["error"] and len(images.calls) == 3
     assert "没做成" in record.pages[1].quality_message and record.status == "needs_review"
+
+
+@pytest.mark.parametrize("source, breaks, state", [([], False, "not_run"), (["4.75"], True, "not_run"), (["4.75"], False, "")],
+                         ids=["source not read", "check breaks after reading", "checked"])
+def test_a_corrected_page_only_looks_checked_when_it_was(finished, source, breaks, state):
+    """What the person wrote is no reading of the source page, and a check that broke off is none."""
+    api, task, images, record, _ = finished
+    images.finish.set()
+    runner = task.runner
+    rows = [{"source_text": "4.75", "display_box": [0, 0, 200, 20]}], (1200, 1600)
+    with patch.object(runner, "_page_text_check_context", return_value=PageTextCheckContext(source_texts=source)), \
+            patch.object(runner, "_inplace_hooks", SimpleNamespace(ocr_reader=lambda *_args, **_kwargs: [])), \
+            patch.object(runner, "_read_redrawn_image_ocr", return_value=rows), \
+            patch.object(runner, "_unfinished_page_doubts", side_effect=ValueError("broken") if breaks else None, return_value=[]):
+        correct(api, {"doubt": 1, "value": "4.75"})
+        wait(task)
+    assert not runner.page_rerun_state()["error"] and len(images.calls) == 3
+    assert pages(api)[1]["check_state"] == state
 
 
 def test_words_that_stand_in_several_places(finished):
