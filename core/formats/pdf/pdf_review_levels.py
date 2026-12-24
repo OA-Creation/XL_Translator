@@ -15,6 +15,7 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Sequence
 from typing import Any
 
 LEVEL_OFF = "off"
@@ -83,6 +84,18 @@ def with_label_notice(old_message: str, new_message: str) -> str:
     """数字复检改写页面提示时，留住「名称或标题认不出」那一句。"""
     kept = _LABEL_NOTICE_RE.search(str(old_message or ""))
     return "；".join(filter(None, (new_message, kept.group(0) if kept else "")))
+
+
+def model_review_items(review_issues: Sequence[dict[str, Any]]) -> list[dict[str, Any]]:
+    """交付页上审核模型留下的问题，写成复核页的条目。"""
+    return [
+        {
+            "id": 0, "severity": "error", "src_bbox": None, "src_uncertain": True, "dst_bbox": None, "from_model": True,
+            "src_text": str(issue.get("location") or "").strip() or "（整页）",
+            "dst_text": str(issue.get("problem") or "").strip() or "审核未通过",
+        }
+        for issue in review_issues
+    ]
 
 
 def with_model_items(old_review: dict[str, Any] | None, new_review: dict[str, Any] | None) -> dict[str, Any] | None:

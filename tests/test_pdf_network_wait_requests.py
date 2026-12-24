@@ -91,6 +91,35 @@ def test_a_picture_waiting_for_review_is_not_drawn_again_after_a_pause(tmp_path)
         assert not runner._unreviewed_images
 
 
+def test_a_corrected_page_waiting_for_review_is_not_drawn_again_after_a_pause(tmp_path):
+    network = _Network()
+    client, reviewer = _Client(network, gated={2}), _BreaksOff(network, 1, cut=True)
+    reviewer.times = 0  # nothing breaks off before the corrected page is drawn
+    fix = {"source": "", "value": "Pont B", "printed": "", "source_box": None, "box": [0.1, 0.1, 0.4, 0.2]}
+    with _task(tmp_path, client, 2, limit=0.3, runner_type=_reviewing(reviewer)) as (runner, thread):
+        assert client.started[2].wait(5)
+        runner._find_prepared_file("source.pdf").record.pages[0].corrections = [fix]
+        runner.request_page_regenerate(**KEY, page_number=1)
+        _until(lambda: reviewer.sent == 1)
+        inner = reviewer.review_page
+
+        def cut_on_page_1(**kwargs):
+            if client.pages == [1, 2, 1]:
+                reviewer.times = 99 if not network.kind and not runner._reviews_resent else 0
+            return inner(**kwargs)
+
+        reviewer.review_page = cut_on_page_1
+        client.gates[2].set()
+        _wait_for_own_pause(runner, NETWORK_PAUSED)
+        _until(lambda: runner._pending_page_actions)
+        network.kind = ""
+        runner.resume()
+        _finish(client, thread)
+        assert client.pages == [1, 2, 1]
+        page = next(item for item in runner._find_prepared_file("source.pdf").record.pages if item.page_number == 1)
+        assert (page.review_status, page.corrections) == ("passed", [fix])
+
+
 def test_a_users_retry_keeps_its_picture_through_a_pause(tmp_path):
     network = _Network()
     client, reviewer = _Client(network, fail={1}, gated={2}), _Reviewer(network)

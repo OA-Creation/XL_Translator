@@ -12,8 +12,9 @@ from unittest.mock import patch
 import pytest
 
 from core import process_artifacts
-from core.formats.pdf.pdf_image_translation import PdfFileItem, PdfImageTranslationRunner
-from core.formats.pdf.pdf_models import PDF_MANIFEST_FILENAME
+from core.formats.pdf.pdf_image_translation import ImageModelUnavailableError, PdfFileItem, PdfImageTranslationRunner
+from core.formats.pdf.pdf_models import PDF_MANIFEST_FILENAME, PdfPageRecord
+from core.formats.pdf.pdf_review_page_sync import out_of_step, review_of_reused_page
 from core.resume_detection import detect_previous_output
 from core.task_runner import DoneMsg, LogMsg
 from tests.test_pdf_resume import (
@@ -167,7 +168,7 @@ def test_open_doubts_stay_on_a_reused_page(folder):
     doubt = {
         "ocr_patch_review_items": [SPOT], "inplace_untranslated": 3, "inplace_overflow": 1, "inplace_answered": 5,
         "inplace_review_items": [{"kind": "untranslated", "text": "句子", "reason": "未获得译文"}],
-        "route_note": "换了方式", "route_review": True, "corrections": [{"source": "12", "text": "13"}],
+        "route_note": "换了方式", "route_review": True,
     }
     _translate(folder, "a.pdf")
     _change_page(folder, 2, lambda page: page.update(
@@ -177,6 +178,132 @@ def test_open_doubts_stay_on_a_reused_page(folder):
     page = manifest["files"][0]["pages"][1]
     assert {name: page[name] for name in doubt} == doubt
     assert manifest["files"][0]["status"] == "needs_review"
+
+
+FIX = {"source": "12", "value": "13", "printed": "21", "source_box": None, "box": [0.1, 0.1, 0.4, 0.2]}
+
+
+def test_a_corrected_page_is_kept_with_its_corrections_and_doubts(folder):
+    _translate(folder, "a.pdf")
+    doubt = {"quality_flags": ["number_mismatch"], "quality_message": "数字不一致", "ocr_patch_review_items": [SPOT]}
+    _change_page(folder, 2, lambda page: page.update(doubt, corrections=[FIX, "坏", {"value": 3}]))
+    hooks = SimpleNamespace(ocr_reader=object(), translate=None)
+    for _again in range(2):
+        with patch("core.formats.pdf.pdf_image_ocr_patch.process_image_page_with_retries") as repair:
+            calls, manifest, _ = _translate(folder, "a.pdf", resume=True, hooks=hooks)
+        assert calls == 0
+        repair.assert_not_called()  # it would write the number of the source back
+        record = manifest["files"][0]
+        assert {name: record["pages"][1][name] for name in doubt} == doubt
+        assert record["pages"][1]["corrections"] == [FIX]
+        assert record["status"] == "needs_review"
+        assert record["reviews_attached"] == [2]
+
+
+@pytest.mark.parametrize("damaged", [5, "坏", [None], [{"value": "13"}], [{**FIX, "box": [1, "2"]}],
+                                     [{**FIX, "box": [1, 2, 3, 10 ** 400]}]])
+def test_damaged_corrections_do_not_keep_a_page_or_stop_the_task(folder, damaged):
+    _translate(folder, "a.pdf")
+    _change_page(folder, 2, lambda page: page.update(corrections=damaged, quality_flags=["number_mismatch"]))
+    calls, manifest, _ = _translate(folder, "a.pdf", resume=True)
+    assert (calls, [page["corrections"] for page in manifest["files"][0]["pages"]]) == (1, [[], [], []])
+
+
+def test_the_review_page_can_come_back_when_the_mark_is_taken_back(folder):
+    _translate(folder, "a.pdf")
+    _change_page(folder, 2, lambda page: page.update(checked=True, ocr_patch_review_items=[
+        SPOT, {"kind": "number", "box_px": "坏", "src_box_px": [1, 2]}]))
+    _, manifest, _ = _translate(folder, "a.pdf", resume=True)
+    record = manifest["files"][0]
+    assert (record["reviews_attached"], record["reviews_left_out"]) == ([], [2])
+    pages = [SimpleNamespace(page_number=2, checked=False)]  # the mark is taken back
+    assert out_of_step(SimpleNamespace(**{**record, "pages": pages}))
+
+
+@pytest.mark.parametrize("lost", ["failed", "picture"])
+def test_a_corrected_page_that_must_be_drawn_again_shows_the_corrections(folder, lost):
+    _translate(folder, "a.pdf")
+
+    def change(page):
+        page["corrections"] = [FIX]
+        if lost == "failed":
+            _unfinished(page)
+        else:
+            page["translated_image_path"] = page["translated_image_path"].replace(".png", "_ocr_patched.png")
+
+    _change_page(folder, 2, change)
+    asked = []
+    draw = _CountingImageClient.generate_page
+    with patch.object(_CountingImageClient, "generate_page", lambda self, **kwargs: (
+            asked.append(kwargs.get("review_feedback") or ""), draw(self, **kwargs))[1]):
+        calls, manifest, _ = _translate(folder, "a.pdf", resume=True)
+    assert calls == 1
+    assert '"write": "13"' in asked[0]
+    assert [page["corrections"] for page in manifest["files"][0]["pages"] if page["page_number"] == 2] == [[FIX]]
+
+
+@pytest.mark.parametrize("end", ["stop", "fatal"])
+def test_corrections_outlive_a_second_interruption(folder, monkeypatch, end):
+    _translate(folder, "a.pdf")
+    for number in (1, 3):
+        _change_page(folder, number, _unfinished)
+    _change_page(folder, 3, lambda page: page.update(corrections=[FIX]))
+
+    settings_of = _pdf_settings
+
+    def one_at_a_time(lang):
+        settings = settings_of(lang)
+        settings.pdf.page_generation_concurrency = 1
+        return settings
+
+    monkeypatch.setitem(globals(), "_pdf_settings", one_at_a_time)
+    runners, asked = [], []
+    start, draw = PdfImageTranslationRunner._run, _CountingImageClient.generate_page
+    monkeypatch.setattr(PdfImageTranslationRunner, "_run", lambda self: (runners.append(self), start(self))[1])
+
+    def generate_page(self, **kwargs):
+        asked.append('"write": "13"' in (kwargs.get("review_feedback") or ""))
+        if end == "stop" and len(asked) == 1:
+            runners[-1].stop()  # page 1 is being drawn, page 3 has not started
+        if end == "fatal" and len(asked) == 2:
+            raise ImageModelUnavailableError("made-up: no balance")
+        return draw(self, **kwargs)
+
+    monkeypatch.setattr(_CountingImageClient, "generate_page", generate_page)
+    with pytest.raises(IndexError):  # the task does not get done
+        _translate(folder, "a.pdf", resume=True)
+    assert asked == ([False] if end == "stop" else [False, True])
+    asked.clear()
+    _, manifest, _ = _translate(folder, "a.pdf", resume=True)
+    record = manifest["files"][0]
+    assert asked == [True]
+    assert [page["corrections"] for page in record["pages"] if page["page_number"] == 3] == [[FIX]]
+    assert record["corrections_waiting"] == {}
+
+
+@pytest.mark.parametrize("damage", [
+    {"pages": 5}, {"page_count": float("inf")}, {"corrections_waiting": [1]}, {"corrections_waiting": {"x": [FIX], "2": 5, "9" * 5000: [FIX]}},
+])
+def test_a_damaged_record_does_not_stop_the_task(folder, damage):
+    _translate(folder, "a.pdf")
+    path = _newest_manifest(folder)
+    data = json.loads(path.read_text("utf-8"))
+    data["files"][0].update(damage)
+    path.write_text(json.dumps(data), encoding="utf-8")
+    assert _translate(folder, "a.pdf", resume=True)[1]["files"][0]["status"] == "completed"
+
+
+def test_the_review_page_of_a_reused_page_lists_what_the_review_model_found():
+    page = PdfPageRecord(page_number=2, source_image_path="source.png", file_name="a.pdf", translated_image_path="page.png",
+                         ocr_patch_review_items=[SPOT], review_issues=[
+                             {"type": "missing", "location": "表格", "problem": "缺一行"},
+                             {"type": "review_request_failed", "problem": "没连上"}])
+    issues = review_of_reused_page(page)["issues"]
+    assert [(item["id"], item["dst_text"], bool(item.get("from_model"))) for item in issues] == [(1, "", False), (2, "缺一行", True)]
+    page.ocr_patch_review_items = []
+    assert len(review_of_reused_page(page)["issues"]) == 1
+    page.review_issues = []
+    assert review_of_reused_page(page) is None
 
 
 def test_a_page_marked_fine_is_not_repaired_again(folder):

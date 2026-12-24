@@ -24,7 +24,7 @@ from core.formats.pdf.pdf_models import (
     PdfPageActionError,
     PdfPageRecord,
 )
-from core.formats.pdf.pdf_review_page_sync import remember_attached
+from core.formats.pdf.pdf_review_page_sync import is_box, remember_attached
 
 
 _CLEARED: dict[str, Any] = {
@@ -114,7 +114,7 @@ def can_check(page: PdfPageRecord) -> bool:
 
 
 def _box(value: Any) -> list[float] | None:
-    return [float(part) for part in value] if isinstance(value, (list, tuple)) and len(value) == 4 else None
+    return [float(part) for part in value] if is_box(value) else None
 
 
 def page_doubts(page: PdfPageRecord) -> list[dict[str, Any]]:

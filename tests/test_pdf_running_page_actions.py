@@ -455,3 +455,43 @@ def test_an_image_file_that_fails_again_is_counted_once(tmp_path):
         assert len(client.pages) == 4
         assert (runner._submitted_page_count, runner._completed_page_count) == (3, 3)
         assert _page(runner, 1)["status"] == "failed" and not _page(runner, 1)["retry_active"]
+
+
+def test_a_corrected_page_translated_without_the_image_model_is_marked():
+    from types import SimpleNamespace
+
+    from core.formats.pdf.pdf_models import PdfFileRecord, PdfPageRecord
+
+    fix = {"source": "", "value": "Pont B", "printed": "Pont A", "source_box": None, "box": None}
+    runner = object.__new__(PdfImageTranslationRunner)
+    runner._page_action_lock, runner._requeued_pages, runner._rerun_page_key = threading.RLock(), {}, None
+    runner._corrections_in_use = {("a.pdf", 1): [fix]}
+    page = PdfPageRecord(page_number=1, source_image_path="", file_name="a.pdf", status="success", skipped_oversize=True)
+    record = PdfFileRecord("a.pdf", "a.pdf", "a.pdf", pages=[page], corrections_waiting={"1": [fix]})
+    runner._retry_answered(SimpleNamespace(record=record), page)
+    assert (page.corrections, page.quality_flags, record.corrections_waiting) == ([fix], ["correction_missing"], {})
+
+
+@pytest.mark.parametrize("fails", [False, True])
+def test_a_corrected_page_that_runs_again_during_the_task_still_gets_its_corrections(tmp_path, fails):
+    client = _GatedClient(fail={3} if fails else set(), gated={2})
+    asked: list[str] = []
+    draw = client.generate_page
+    client.generate_page = lambda **kwargs: (asked.append(kwargs["review_feedback"] or ""), draw(**kwargs))[1]
+    fix = {"source": "", "value": "Pont B", "printed": "Pont A", "source_box": None, "box": [0.1, 0.1, 0.4, 0.2]}
+    with _running(tmp_path, client, 3) as (runner, thread):
+        assert client.started[2].wait(5)
+        record = runner._find_prepared_file("source.pdf").record
+        record.pages[0].corrections = [fix]  # as in a continued task
+        runner.request_page_regenerate(**KEY, page_number=1)
+        with patch.object(runner, "_read_redrawn_image_ocr",
+                          return_value=([{"source_text": "Pont A", "display_box": [1, 1, 9, 9]}], (100, 100))):
+            _finish(client, thread)
+    assert client.pages == [1, 2, 1, 3]
+    assert ["Pont B" in text for text in asked] == [False, False, True, False]
+    page = next(item for item in record.pages if item.page_number == 1)
+    assert page.corrections == [fix]
+    assert page.placeholder is fails
+    if not fails:  # the new picture does not show it: said so, and the automatic repair leaves it alone
+        assert [item["source_value"] for item in page.ocr_patch_review_items] == ["Pont B"]
+        assert (record.source_path, 1, page.translated_image_path) in runner._ocr_repaired_images
