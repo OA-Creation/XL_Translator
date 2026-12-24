@@ -75,13 +75,29 @@
     "en": "Go to the next page to check",
     "fr": "Page suivante à vérifier"
   },
+  "先看下一页": {
+    "en": "Next page first",
+    "fr": "Page suivante d’abord"
+  },
   "撤回「没问题」": {
     "en": "Undo “Looks fine”",
     "fr": "Annuler « C’est correct »"
   },
+  "点一下缩回整页": {
+    "en": "Click to see the whole page",
+    "fr": "Cliquer pour voir la page entière"
+  },
+  "点一下放大": {
+    "en": "Click to zoom in",
+    "fr": "Cliquer pour agrandir"
+  },
   "已看过 · 没问题": {
     "en": "Checked · fine",
     "fr": "Vue · correcte"
+  },
+  "这次任务没有留下逐页记录，请打开输出文件对照查看。": {
+    "en": "This task has no page records. Please open the output file and compare.",
+    "fr": "Cette tâche n’a pas de données par page. Ouvrez le fichier produit pour comparer."
   },
   "替换区域过大，已拒绝自动贴回，请人工核对": {
     "en": "The area to replace is too large, so it was not corrected automatically. Please check it.",

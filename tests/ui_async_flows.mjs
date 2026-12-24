@@ -1681,6 +1681,10 @@ async function pdf_review_window_marks_pages_and_moves_on() {
       posts.push([number, checked, version]);
       pages[number - 1].checked = checked;
     },
+    rerunPdfPage: async (_task, _file, number) => {
+      posts.push(["rerun", number]);
+      shot.rerun = { active: true, relative_path: "a.pdf", page_number: number, error: "" };
+    },
   };
   const notified = [];
   const stop = onReviewRewriteComplete((id) => notified.push(id));
@@ -1694,6 +1698,18 @@ async function pdf_review_window_marks_pages_and_moves_on() {
 
   assert.deepEqual([order(), selected()], [[5, 2, 4, 1, 3], 5], "没有译文的最前，只是「请看一眼」的不算要处理");
   assert.equal(button("没问题，看下一页"), undefined, "没有译文的页不能标没问题");
+  // 没有译文：主按钮是「重新生成」，确认后才发；跑着时锁住，跑完自己变。
+  button("重新生成").click();
+  assert.deepEqual(posts, [], "先问一次，不直接花钱");
+  const confirm = buttonsIn(documentStub.body.children.at(-1)).filter((node) => textOf(node) === "重新生成").at(-1);
+  timers.length = 0;
+  confirm.click();
+  await settle();
+  assert.deepEqual([posts.pop(), button("重新生成").disabled], [["rerun", 5], true]);
+  shot.rerun = { active: false, relative_path: "", page_number: 0, error: "没有返回页图" };
+  while (await runTimer()) await settle();
+  assert.equal(button("重新生成").disabled, false);
+  assert.ok(textOf(root).includes("没有返回页图"), "没重画成要说出来");
   button("下一页").click();
   assert.equal(selected(), 2);
   assert.ok(!textOf(root).includes("（缺失）"), "占位字不当成译文显示");

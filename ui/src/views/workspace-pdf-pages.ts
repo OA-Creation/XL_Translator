@@ -100,10 +100,14 @@ function isPageRerunning(snapshot: PdfPagesSnapshot, file: PdfPageFile, page: Pd
  *  在对比弹窗里随时能换回来。文案跟着改口，按钮也不再叫「覆盖并重新生成」：
  *  真正不可逆的只剩「已经发出去的那份文件」，那句提醒保留。 */
 function confirmPdfPageRerun(surface: Surface, taskId: string, file: PdfPageFile, page: PdfPage): void {
+  askPdfPageRerun(page.page_number, () => void runPdfPageRerun(surface, taskId, file, page));
+}
+
+export function askPdfPageRerun(pageNumber: number, onConfirm: () => void): void {
   openModal({
     tone: "danger",
     icon: "warn",
-    title: t("重新生成第 {0} 页？", page.page_number),
+    title: t("重新生成第 {0} 页？", pageNumber),
     body: [
       t("该页当前译文将保留为「上一版」；如对重新生成的结果不满意，可在对比窗口中换回。重新生成将再次调用模型，按该页用量计费。输出文件将随之更新；如已对外发送，请重新发送。"),
     ],
@@ -112,7 +116,7 @@ function confirmPdfPageRerun(surface: Surface, taskId: string, file: PdfPageFile
       {
         label: t("重新生成"),
         variant: "danger-solid",
-        onClick: () => void runPdfPageRerun(surface, taskId, file, page),
+        onClick: onConfirm,
       },
     ],
   });
@@ -320,7 +324,7 @@ function openPdfWorkspaceReviewEdit(surface: Surface, taskId: string, file: PdfP
   });
 }
 
-/** 「复核这 N 处」：打开复核窗口。返回 false 表示这里没有能处理的页（旧任务、记录取不到），
+/** 「复核这 N 处」「复核译文」：打开复核窗口。返回 false 表示这里没有能处理的页（旧任务、记录取不到），
  *  调用方照旧去任务详情。等的时候用户已经走开就什么也不开。 */
 export async function openPdfTaskReview(taskId: string, title: string, opener: HTMLElement | null, stillHere: () => boolean): Promise<boolean> {
   try {
@@ -377,7 +381,7 @@ function pageNeedsRerun(page: PdfPage): boolean {
  *  后端的单页重跑也只认这两种（rerun_page：没有产物就没有东西可以重装，直接拒绝）。
  *  全部页都失败的文件根本没有「输出的 PDF」，横幅不能说「输出的 PDF 里这几页是占位图」，
  *  也不能给一个点了必然报错的「只重跑这 N 页」。 */
-function fileProducedOutput(file: PdfPageFile): boolean {
+export function fileProducedOutput(file: PdfPageFile): boolean {
   return file.status === "completed" || file.status === "needs_review";
 }
 

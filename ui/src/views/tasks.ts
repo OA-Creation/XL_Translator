@@ -19,7 +19,7 @@ import {
   closeMenu,
   createBanner,
   createChip,
-  createButton,
+  createBusyButton, createButton,
   createEmptyState,
   createProgressBar,
   flashCopied,
@@ -2468,15 +2468,35 @@ function renderReviewHead(task: TaskStatus, reviewTotal: number, summary: Review
   const pending = editable && summary?.available ? summary.totals.pending : 0;
   countEl.textContent = pending ? t("{0} 处 · 已改 {1}", reviewTotal, pending) : t("{0} 处", reviewTotal);
   head.append(titleEl, countEl);
+  // PDF：有页图的页也能看了，先开逐页的复核窗口；以前的任务没有逐页记录，照旧开改文字的那个。
+  const openReview = async (opener: HTMLElement): Promise<void> => {
+    if (task.surface === "pdf") {
+      const { openPdfTaskReview } = await import("./workspace-pdf-pages");
+      if (await openPdfTaskReview(task.task_id, titleText, opener, () => mounted && selectedId === task.task_id)) return;
+      if (!editable) {
+        showToast({ message: t("这次任务没有留下逐页记录，请打开输出文件对照查看。") });
+        return;
+      }
+    }
+    openReviewEdit(task, titleText, null, opener);
+  };
+  if (!editable && task.surface === "pdf" && reviewTotal > 0 && taskHasGeneratedOutput(task)) {
+    const btns = document.createElement("div");
+    btns.className = "rv-btns";
+    btns.append(createBusyButton({ label: t("复核译文"), busyLabel: t("复核译文"), busyKey: `review:${task.task_id}`, size: "mini", variant: "primary", onClick: (event) => openReview(event.currentTarget as HTMLElement) }));
+    head.append(btns);
+  }
   if (editable && summary?.available) {
     const rewriting = Boolean(summary.rewrite?.active);
     const btns = document.createElement("div");
     btns.className = "rv-btns";
-    const openBtn = createButton({
+    const openBtn = createBusyButton({
       label: t("复核译文"),
+      busyLabel: t("复核译文"),
+      busyKey: `review:${task.task_id}`,
       size: "mini",
       variant: pending ? "default" : reviewTotal > 0 ? "primary" : "default",
-      onClick: (event) => openReviewEdit(task, titleText, null, event.currentTarget as HTMLElement),
+      onClick: (event) => openReview(event.currentTarget as HTMLElement),
     });
     openBtn.dataset.reviewEditTrigger = "1";
     btns.append(
