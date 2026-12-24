@@ -82,6 +82,10 @@ class PageRequests:
         self._kept: dict[Any, list[Any]] = {}
         self._answers: dict[Any, list[Any]] = {}
         self._claimed: set[Any] = set()
+        # What the image-reading models read, box by box, and which one finished the page. Kept as readings, not as
+        # requests: the next run may ask other models or group the boxes differently.
+        self.readings: dict[Any, dict[str, Any]] = {}
+        self.read_by = ""
         self.left = False  # a request was given up while waiting: what the page has now is incomplete
 
     def begin(self, page: PdfPageRecord) -> None:
