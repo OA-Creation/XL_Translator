@@ -19,7 +19,6 @@
 
 from __future__ import annotations
 
-import hashlib
 import json
 import re
 import secrets
@@ -33,13 +32,18 @@ from typing import TYPE_CHECKING, Any, Callable
 
 import httpx
 from loguru import logger
+
+from core.image_input_verdict import (
+    IMAGE_INPUT_NO as IMAGE_INPUT_NO,
+    IMAGE_INPUT_RESULTS as IMAGE_INPUT_RESULTS,
+    IMAGE_INPUT_UNSEEN as IMAGE_INPUT_UNSEEN,
+    IMAGE_INPUT_YES as IMAGE_INPUT_YES,
+    image_input_key as image_input_key,
+    image_input_verdict as image_input_verdict,
+)
 if TYPE_CHECKING:
     from PIL import Image, ImageFont
 
-IMAGE_INPUT_YES = "yes"
-IMAGE_INPUT_NO = "no"
-IMAGE_INPUT_UNSEEN = "unseen"
-IMAGE_INPUT_RESULTS = frozenset({IMAGE_INPUT_YES, IMAGE_INPUT_NO, IMAGE_INPUT_UNSEEN})
 # 探测本身没有结论（网络、密钥、额度、服务商报错）：不记结论，按原来的方式提示。
 PROBE_ERROR = "error"
 
@@ -257,27 +261,6 @@ def looks_like_no_image_input(exc: BaseException) -> bool:
 
 
 # ── 结论存放 ────────────────────────────────────────────────
-def image_input_key(config: Any) -> str:
-    """不分用途的一条路：服务商 + 地址 + 协议 + 模型 + 密钥（只取摘要）。"""
-    api_key = str(getattr(config, "api_key", "") or "").strip()
-    parts = [
-        str(getattr(config, "provider", "") or "").strip(),
-        str(getattr(config, "base_url", "") or "").strip().rstrip("/"),
-        str(getattr(config, "api_mode", "") or "").strip(),
-        str(getattr(config, "model", "") or "").strip(),
-        hashlib.sha256(api_key.encode("utf-8")).hexdigest()[:12] if api_key else "",
-    ]
-    return hashlib.sha256("|".join(parts).encode("utf-8")).hexdigest()[:20]
-
-
-def image_input_verdict(settings: Any, config: Any) -> str:
-    """设置里记下的结论：yes / no / unseen；没测过（或配置变了）是 ""。"""
-    checks = getattr(settings, "image_input_checks", None) or {}
-    entry = checks.get(image_input_key(config))
-    result = str(getattr(entry, "result", "") or "")
-    return result if result in IMAGE_INPUT_RESULTS else ""
-
-
 def set_image_input_verdict(settings: Any, config: Any, result: str, message: str, checked_at: str) -> None:
     """把结论写进这份设置（只改内存里的这一份；存盘见 ``save_image_input_verdict``）。"""
     from settings import ImageInputCheck

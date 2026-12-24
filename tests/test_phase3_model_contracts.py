@@ -332,12 +332,12 @@ class Phase3ModelContractTests(unittest.TestCase):
             translation_profile.profile_key,
         )
 
-    def test_model_config_export_contains_only_the_four_role_profiles(self) -> None:
+    def test_model_config_export_contains_only_the_role_profiles(self) -> None:
         payload = build_model_config_export_payload(AppSettings(), get_api_key=lambda *_: "")
         self.assertEqual(payload["type"], "translator_model_config")
         self.assertEqual(
             set(payload["model_profiles"]),
-            {"translation", "cleaner", "pdf_translation", "pdf_review"},
+            {"translation", "cleaner", "pdf_translation", "pdf_review", "light_review"},
         )
         serialized = json.dumps(payload, ensure_ascii=False)
         self.assertNotIn("custom_prompt", serialized)

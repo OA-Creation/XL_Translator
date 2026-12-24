@@ -1309,14 +1309,14 @@ def _reader_configs(settings: Any) -> list[tuple[str, Any]]:
     不想用备用连接时，``entries`` 只留前两项。"""
     from core.image_input_check import IMAGE_INPUT_NO, IMAGE_INPUT_UNSEEN, image_input_verdict
     from core.model_roles import (
-        ROLE_PDF_REVIEW,
+        ROLE_CLEANER,
         ROLE_TRANSLATION,
         list_effective_role_connections,
         provider_supports_capability,
         resolve_effective_model_config,
     )
 
-    roles = ((ROLE_TRANSLATION, "文本翻译模型"), (ROLE_PDF_REVIEW, "统一与复核模型"))
+    roles = ((ROLE_TRANSLATION, "文本翻译模型"), (ROLE_CLEANER, "统一与复核模型"))
     entries = [(role, label, "") for role, label in roles]
     entries += [(role, f"{label}备用连接 {number}", connection.id) for role, label in roles
                 for number, connection in enumerate(list_effective_role_connections(settings, role)[1:], start=1)]
@@ -1329,6 +1329,8 @@ def _reader_configs(settings: Any) -> list[tuple[str, Any]]:
             logger.debug(f"[PDF] 看图读字：{label}的设置不可用：{exc!r}")
             continue
         mode = getattr(config, "mode", "cloud")
+        if role == ROLE_CLEANER and mode != "cloud":
+            continue
         if not config.model or not provider_supports_capability(config.provider, "vision_text"):
             continue
         if (mode == "cloud" and not config.api_key) or (connection_id and mode != "cloud"):

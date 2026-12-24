@@ -28,6 +28,7 @@ from core.model_roles import (
     ModelRoleConfigError,
     ROLE_CLEANER,
     ROLE_IMAGE,
+    ROLE_LIGHT_REVIEW,
     ROLE_PDF_REVIEW,
     ROLE_TRANSLATION,
     list_role_connections,
@@ -73,7 +74,7 @@ def batch_size_bounds(config: EffectiveModelConfig) -> tuple[int, int] | None:
 def concurrency_bounds(config: EffectiveModelConfig) -> tuple[int, int]:
     if config_runs_locally(config):
         return get_local_concurrency_bounds(False)
-    if config.role in {ROLE_IMAGE, ROLE_PDF_REVIEW}:
+    if config.role in {ROLE_IMAGE, ROLE_LIGHT_REVIEW, ROLE_PDF_REVIEW}:
         return 1, PDF_PAGE_CONCURRENCY_SAFETY_CAP
     return get_cloud_concurrency_bounds(False)
 
@@ -119,7 +120,7 @@ def _default_concurrency(settings: AppSettings, config: EffectiveModelConfig) ->
         raw = CONCURRENCY_LOCAL_DEFAULT
     elif config.role == ROLE_IMAGE:
         raw = PDF_PAGE_CONCURRENCY_DEFAULT
-    elif config.role == ROLE_PDF_REVIEW:
+    elif config.role in {ROLE_LIGHT_REVIEW, ROLE_PDF_REVIEW}:
         raw = 1
     else:
         raw = CONCURRENCY_CLOUD_DEFAULT

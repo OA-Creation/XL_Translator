@@ -18,6 +18,7 @@ from config import (
     MODEL_ROLE_LABELS,
     ROLE_CLEANER,
     ROLE_IMAGE,
+    ROLE_LIGHT_REVIEW,
     ROLE_PDF_REVIEW,
     ROLE_TRANSLATION,
     SUBSCRIPTION_CONCURRENCY_DEFAULT,
@@ -53,14 +54,16 @@ MODEL_ROLE_CAPABILITIES = {
     ROLE_CLEANER: "text",
     ROLE_IMAGE: "image",
     ROLE_PDF_REVIEW: "vision_text",
+    ROLE_LIGHT_REVIEW: "vision_text",
 }
 
-# 用户能配置的用途。pdf_review 不在其中：它没有自己的连接，跟着统一与复核走，
-# 也不能被别的用途跟随。
+# 用户能配置的用途。pdf_review 不在其中：它没有自己的连接，用轻度复核或统一与复核的
+# （见 core/light_review.py），也不能被别的用途跟随。
 MODEL_ROLES = (
     ROLE_TRANSLATION,
     ROLE_CLEANER,
     ROLE_IMAGE,
+    ROLE_LIGHT_REVIEW,
 )
 
 FOLLOW_SOURCE_LABELS = {
@@ -392,6 +395,8 @@ def add_role_connection(
         own_model = model or (
             owner.local_model if local else owner.cloud_model
         )
+        if role == ROLE_LIGHT_REVIEW and connection_mode == "follow":
+            own_model = model  # 留空就是连模型名一起跟随，不借主用连接的名字
         own_base_url = base_url or (owner.local_base_url if local else "")
     preserve_cloud = local or subscription
     connection = ModelConnection(
@@ -666,6 +671,8 @@ def get_role_settings(settings: AppSettings, role: str) -> ModelRoleSettings | N
         return settings.image_model_role
     if role == ROLE_PDF_REVIEW:
         return settings.pdf_review_model_role
+    if role == ROLE_LIGHT_REVIEW:
+        return settings.light_review_model_role
     return None
 
 
@@ -926,10 +933,14 @@ def allowed_source_roles(
     """
     if role in FOLLOW_ISOLATED_ROLES:
         return [SOURCE_INDEPENDENT]
+    if role == ROLE_LIGHT_REVIEW:
+        # 轻度复核只跟随文本翻译，跟随关系永远合法：文本翻译自己又跟随统一与复核时，
+        # 沿着它走到底（见 resolve_effective_model_config），不算链式跟随。
+        return [SOURCE_INDEPENDENT, ROLE_TRANSLATION]
     candidates = [
         item
         for item in MODEL_ROLES
-        if item != role and item not in FOLLOW_ISOLATED_ROLES
+        if item not in {role, ROLE_LIGHT_REVIEW} and item not in FOLLOW_ISOLATED_ROLES
     ]
     if settings is not None:
         candidates = [
@@ -996,7 +1007,7 @@ def _role_model_name(role_settings: ModelRoleSettings, role: str) -> str:
     model = str(role_settings.cloud_model or "").strip()
     if model:
         return model
-    if role in {ROLE_IMAGE, ROLE_PDF_REVIEW}:
+    if role in {ROLE_IMAGE, ROLE_PDF_REVIEW, ROLE_LIGHT_REVIEW}:
         return ""
     return DEFAULT_CLOUD_MODEL
 
@@ -1147,6 +1158,22 @@ def _availability_for_config(
     )
 
 
+def review_role_in_use(settings: AppSettings) -> str:
+    """逐页审核这份设置里用的是哪一组连接：轻度复核，还是统一与复核。"""
+    light_ids = {conn.id for conn in settings.light_review_model_role.connections or []}
+    review = settings.pdf_review_model_role.connections or []
+    return ROLE_LIGHT_REVIEW if review and review[0].id in light_ids else ROLE_CLEANER
+
+
+def connection_fits_role(settings: AppSettings, role: str, connection_id: str) -> bool:
+    """这条连接能不能用在这个用途上（只看种类：本地、订阅、服务商支不支持）。"""
+    try:
+        resolve_effective_model_config(settings, role, connection_id=connection_id)
+    except ModelRoleConfigError:
+        return False
+    return True
+
+
 def resolve_effective_model_config(
     settings: AppSettings,
     role: str,
@@ -1175,6 +1202,7 @@ def resolve_effective_model_config(
     # source primary's endpoint and credential; its model and id stay its own.
     owner = model_role_owner(settings, normalized_role)
     capability = role_capability(normalized_role)
+    label = role_label(review_role_in_use(settings) if normalized_role == ROLE_PDF_REVIEW else normalized_role)
     connection = find_role_connection(settings, normalized_role, connection_id)
     is_primary = connection.id == list_role_connections(settings, normalized_role)[0].id
     if is_primary:
@@ -1190,9 +1218,13 @@ def resolve_effective_model_config(
     if mode == "follow":
         # 来源自己那条跟随也要按规范化后的值看：它如果跟随的是一个已经不合法的角色，
         # 读出来就是独立配置，按存下来的原值算会把一份能用的配置报成链式跟随。
-        if normalize_source_role(source, role_source_role(settings, source)) != (
-            SOURCE_INDEPENDENT
-        ):
+        # 轻度复核（和用着它的逐页审核）跟随文本翻译时例外：没设置过也得一直能用。
+        through_translation = source == ROLE_TRANSLATION and normalized_role in {
+            ROLE_LIGHT_REVIEW, ROLE_PDF_REVIEW,
+        }
+        if not through_translation and normalize_source_role(
+            source, role_source_role(settings, source)
+        ) != SOURCE_INDEPENDENT:
             raise ChainedModelFollowError(
                 f"{role_label(normalized_role)}不能跟随已经跟随其他模型的{role_label(source)}，"
                 "请直接选择最终来源。"
@@ -1227,7 +1259,7 @@ def resolve_effective_model_config(
             )
         config = EffectiveModelConfig(
             role=normalized_role,
-            label=role_label(normalized_role),
+            label=label,
             capability=capability,
             # Following a local runner or subscription is legal for a text role,
             # so the mode comes from the source rather than being pinned to cloud.
@@ -1239,7 +1271,12 @@ def resolve_effective_model_config(
                 else (connection.follow_model or connection.model)
                 if source_config.mode == "subscription"
                 else connection.model
-            ) or _own_model_name(settings, normalized_role, source_config.mode),
+            ) or (
+                # 只有轻度复核连模型名一起跟随；这条连接自己填了名字就用自己的。
+                source_config.model
+                if normalized_role == ROLE_LIGHT_REVIEW
+                else _own_model_name(settings, normalized_role, source_config.mode)
+            ),
             base_url=source_config.base_url,
             api_mode=source_config.api_mode,
             thinking=source_config.thinking,
@@ -1270,7 +1307,7 @@ def resolve_effective_model_config(
         )
         config = EffectiveModelConfig(
             role=normalized_role,
-            label=role_label(normalized_role),
+            label=label,
             capability=capability,
             mode="subscription",
             provider=sub_vendor,
@@ -1297,7 +1334,7 @@ def resolve_effective_model_config(
     if mode == "local":
         config = EffectiveModelConfig(
             role=normalized_role,
-            label=role_label(normalized_role),
+            label=label,
             capability=capability,
             mode="local",
             provider=connection.provider or str(getattr(owner, "local_provider", "") or "ollama").strip(),
@@ -1330,7 +1367,7 @@ def resolve_effective_model_config(
     base_url = provider_config.cloud_base_url if provider_config else connection.base_url
     config = EffectiveModelConfig(
         role=normalized_role,
-        label=role_label(normalized_role),
+        label=label,
         capability=capability,
         mode="cloud",
         provider=provider,
@@ -1420,6 +1457,7 @@ def _subscription_follow_not_allowed_message(role: str, source_role: str = "") -
     reason = {
         ROLE_IMAGE: "图像翻译仅支持云端 API，不支持订阅账号。",
         ROLE_PDF_REVIEW: "逐页审核需要能看图的云端模型，不支持订阅账号。",
+        ROLE_LIGHT_REVIEW: "轻度复核需要能识别图片的云端模型，不支持订阅账号。",
     }.get(role, f"{role_name}不支持订阅账号。")
     source_name = role_label(source_role) if source_role else "跟随来源"
     return (
@@ -1434,6 +1472,7 @@ def _local_follow_not_allowed_message(role: str, source_role: str = "") -> str:
         ROLE_CLEANER: "统一与复核需要云端文本模型。",
         ROLE_IMAGE: "图像翻译需要支持图片生成的云端模型。",
         ROLE_PDF_REVIEW: "逐页审核需要能看图的云端模型。",
+        ROLE_LIGHT_REVIEW: "轻度复核需要能识别图片的云端模型。",
     }.get(role, f"{role_name}只支持云端模型。")
     source_name = role_label(source_role) if source_role else "跟随来源"
     return (

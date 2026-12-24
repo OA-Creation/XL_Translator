@@ -45,12 +45,14 @@ from core.formats.pdf.pdf_review_levels import (
 from core.network_wait import request_timeout
 from core.model_roles import (
     EffectiveModelConfig,
+    ROLE_CLEANER,
     ROLE_PDF_REVIEW,
-    pdf_review_model_signature,
+    model_config_signature,
     provider_supports_capability,
     unsupported_capability_message,
-    record_pdf_review_model_availability,
+    record_model_role_availability,
     resolve_effective_model_config,
+    review_role_in_use,
 )
 from settings import AppSettings
 
@@ -488,12 +490,16 @@ def check_pdf_review_connectivity(
     client: PdfPageReviewClient | None = None,
     max_attempts: int = PDF_REVIEW_TEST_MAX_ATTEMPTS,
     connection_id: str = "",
+    role: str = ROLE_PDF_REVIEW,
 ) -> PdfReviewConnectivityResult:
     """「测试连接」：发一张写着随机码的小图，让审核模型读出来。
 
     以前发两张纯白图，接口不报错就算通过；中转站要是把图丢了、只把文字转给模型，
     照样「通过」，审核就成了没看图也说通过。现在读对了才算通过，结论同时记成这条
     连接「能 / 不能识别图片」（见 core/image_input_check.py），开始任务前会查它。
+
+    ``role`` 是测哪个用途的连接。测统一与复核时只记能不能识别图片：它自己的
+    「测试通过」说的是文字。
     """
     from core.image_input_check import (
         IMAGE_INPUT_NO,
@@ -506,20 +512,21 @@ def check_pdf_review_connectivity(
     # ``connection_id`` 指定要测的连接池条目；不给就还是主连接。
     config = resolve_effective_model_config(
         settings,
-        ROLE_PDF_REVIEW,
+        role,
         connection_id=connection_id,
     )
-    signature = pdf_review_model_signature(settings, connection_id)
+    signature = model_config_signature(config)
+
+    def record(*, ok: bool, message: str, checked_at: str) -> None:
+        if role != ROLE_CLEANER:
+            record_model_role_availability(
+                settings, role, ok=ok, message=message, signature=signature,
+                checked_at=checked_at, connection_id=connection_id,
+            )
+
     if not provider_supports_capability(config.provider, "vision_text"):
         message = unsupported_capability_message(config.label, config.provider, "vision_text")
-        record_pdf_review_model_availability(
-            settings,
-            ok=False,
-            message=message,
-            signature=signature,
-            checked_at=_now_iso(),
-            connection_id=connection_id,
-        )
+        record(ok=False, message=message, checked_at=_now_iso())
         return PdfReviewConnectivityResult(False, message, status="unsupported_provider")
 
     client = client or OpenAICompatiblePdfReviewClient(
@@ -539,14 +546,7 @@ def check_pdf_review_connectivity(
         set_image_input_verdict(settings, config, probe.result, probe.message, checked_at)
     if probe.result == IMAGE_INPUT_YES:
         message = "连接测试通过。"
-        record_pdf_review_model_availability(
-            settings,
-            ok=True,
-            message=message,
-            signature=signature,
-            checked_at=checked_at,
-            connection_id=connection_id,
-        )
+        record(ok=True, message=message, checked_at=checked_at)
         return PdfReviewConnectivityResult(True, message, detail=probe.message)
     if probe.result == IMAGE_INPUT_NO:
         message = image_input_availability_message(config.label, probe.result, probe.message)
@@ -558,7 +558,7 @@ def check_pdf_review_connectivity(
         detail = probe.reply
     else:
         last_error = _sanitize_error(probe.error) if probe.error is not None else ""
-        message = last_error or "统一与复核模型未正常响应，请检查此连接的接口地址、API 密钥和模型名称。"
+        message = last_error or f"{config.label}未正常响应，请检查此连接的接口地址、API 密钥和模型名称。"
         if probe.error is not None and is_model_not_found_error(probe.error):
             # 「没有这个模型」常是 400，报错原文里没有 404，上面那句认不出来。
             message = f"{config.label}连接测试失败：{MODEL_NOT_FOUND_MESSAGE}"
@@ -567,14 +567,7 @@ def check_pdf_review_connectivity(
             message = f"{config.label}连接测试失败：{REVIEW_MODEL_ADVICE}"
         status = "failed"
         detail = last_error
-    record_pdf_review_model_availability(
-        settings,
-        ok=False,
-        message=message,
-        signature=signature,
-        checked_at=checked_at,
-        connection_id=connection_id,
-    )
+    record(ok=False, message=message, checked_at=checked_at)
     return PdfReviewConnectivityResult(False, message, detail=detail, status=status)
 
 
@@ -694,6 +687,8 @@ def _now_iso() -> str:
 # 每句单独成句，界面按句翻译。
 REVIEW_VISION_OK_NOTE = "能看图，逐页审核也用这个模型。"
 REVIEW_SKIPPED_NOTE = "做 PDF 图像翻译时会跳过逐页审核，译文照常输出，其他用途不受影响。"
+REVIEW_VISION_FALLBACK_NOTE = "能识别图片，轻度复核模型不能识别图片时，逐页审核改用它。"
+REVIEW_VISION_LIGHT_NOTE = "PDF 逐页审核用轻度复核模型，不受影响。"
 REVIEW_VISION_NO_NOTE = "这个模型看不了图。"
 REVIEW_VISION_UNSEEN_NOTE = "测试图没送到模型，接口可能把图片丢了。"
 REVIEW_VISION_LOCAL_NOTE = "本地模型看不了图。"
@@ -723,26 +718,30 @@ def check_cleaner_image_input(
         message = str(getattr(text_result, "message", "") or "").strip()
         return dataclass_replace(text_result, message="".join([message, *notes]))
 
+    # 逐页审核眼下用轻度复核时，这条连接只是它的后备：看图结论照测照记，说法不同。
+    in_use = review_role_in_use(settings) == ROLE_CLEANER
+    skipped = REVIEW_SKIPPED_NOTE if in_use else REVIEW_VISION_LIGHT_NOTE
+    role = ROLE_PDF_REVIEW if in_use else ROLE_CLEANER
     try:
         config = resolve_effective_model_config(
-            settings, ROLE_PDF_REVIEW, connection_id=connection_id, check_capability=False,
+            settings, role, connection_id=connection_id, check_capability=False,
         )
     except Exception as exc:  # noqa: BLE001 - 看图只是附带的一项，解析不了就只报文字结果
         logger.info(f"[模型检测] 统一与复核的看图测试没有进行：{exc!r}")
         return text_result
     if config.mode != "cloud":
-        return _with(REVIEW_VISION_LOCAL_NOTE, REVIEW_SKIPPED_NOTE)
+        return _with(REVIEW_VISION_LOCAL_NOTE, skipped)
     if not provider_supports_capability(config.provider, "vision_text"):
-        return _with(REVIEW_VISION_PROVIDER_NOTE, REVIEW_SKIPPED_NOTE)
+        return _with(REVIEW_VISION_PROVIDER_NOTE, skipped)
     review = check_pdf_review_connectivity(
-        settings, client=client, connection_id=connection_id,
+        settings, client=client, connection_id=connection_id, role=role,
     )
     if review.ok:
-        return _with(REVIEW_VISION_OK_NOTE)
+        return _with(REVIEW_VISION_OK_NOTE if in_use else REVIEW_VISION_FALLBACK_NOTE)
     if review.status == "no_image_input":
-        return _with(REVIEW_VISION_NO_NOTE, REVIEW_SKIPPED_NOTE)
+        return _with(REVIEW_VISION_NO_NOTE, skipped)
     if review.status == "image_unseen":
-        return _with(REVIEW_VISION_UNSEEN_NOTE, REVIEW_SKIPPED_NOTE)
+        return _with(REVIEW_VISION_UNSEEN_NOTE, skipped)
     if review.status == "unsupported_provider":
-        return _with(REVIEW_VISION_PROVIDER_NOTE, REVIEW_SKIPPED_NOTE)
+        return _with(REVIEW_VISION_PROVIDER_NOTE, skipped)
     return _with(REVIEW_VISION_UNKNOWN_NOTE)

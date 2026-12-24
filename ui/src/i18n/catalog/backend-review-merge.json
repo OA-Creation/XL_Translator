@@ -146,5 +146,25 @@
   "已开启逐页审核：每页译图先经统一与复核模型检查，通过后再采用。": {
     "en": "Page-by-page review is on: each translated image is checked by the Consistency & review model before it is used.",
     "fr": "Vérification page par page activée : chaque image traduite est contrôlée par le modèle de cohérence et vérification avant d'être retenue."
+  },
+  "轻度复核模型未正常响应，请检查此连接的接口地址、API 密钥和模型名称。": {
+    "en": "The light review model did not respond properly. Check this connection's address, API key and model name.",
+    "fr": "Le modèle de contrôle léger n'a pas répondu correctement. Vérifiez l'adresse, la clé API et le nom du modèle de cette connexion."
+  },
+  "能识别图片，轻度复核模型不能识别图片时，逐页审核改用它。": {
+    "en": "It can read images, so page review switches to it when the light review model cannot.",
+    "fr": "Il lit les images : le contrôle des pages l'utilise si le modèle de contrôle léger ne les lit pas."
+  },
+  "PDF 逐页审核用轻度复核模型，不受影响。": {
+    "en": "PDF page review uses the light review model and is not affected.",
+    "fr": "Le contrôle des pages PDF utilise le modèle de contrôle léger et n'est pas touché."
+  },
+  "轻度复核需要能识别图片的云端模型。": {
+    "en": "Light review needs a cloud model that can read images.",
+    "fr": "Le contrôle léger nécessite un modèle en ligne qui lit les images."
+  },
+  "轻度复核需要能识别图片的云端模型，不支持订阅账号。": {
+    "en": "Light review needs a cloud model that can read images; subscription accounts are not supported.",
+    "fr": "Le contrôle léger nécessite un modèle en ligne qui lit les images ; les comptes d'abonnement ne sont pas pris en charge."
   }
 }

@@ -491,6 +491,7 @@ def _connection_summary(settings: Any) -> list[dict[str, str]]:
         ("cleaner", getattr(settings, "cleaner_model_role", None)),
         ("image", getattr(settings, "image_model_role", None)),
         ("pdf_review", getattr(settings, "pdf_review_model_role", None)),
+        ("light_review", getattr(settings, "light_review_model_role", None)),
     )
     for role, value in roles:
         if value is None:

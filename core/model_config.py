@@ -26,6 +26,7 @@ from core.model_roles import (
     MODEL_ROLES,
     ROLE_CLEANER,
     ROLE_IMAGE,
+    ROLE_LIGHT_REVIEW,
     ROLE_PDF_REVIEW,
     ROLE_TRANSLATION,
     SOURCE_INDEPENDENT,
@@ -64,6 +65,7 @@ MODEL_CONFIG_SETTING_KEYS = (
     "cleaner_model_role",
     "image_model_role",
     "pdf_review_model_role",
+    "light_review_model_role",
 )
 MODEL_CONFIG_CLOUD_FIELDS = (
     "cloud_provider",
@@ -80,6 +82,8 @@ MODEL_PROFILE_ROLES = (
     ("cleaner", ROLE_CLEANER),
     ("pdf_translation", ROLE_IMAGE),
     ("pdf_review", ROLE_PDF_REVIEW),
+    # 旧版软件不认识这一节，读文件时跳过；旧文件里没有它，导入时本机的轻度复核不动。
+    ("light_review", ROLE_LIGHT_REVIEW),
 )
 MODEL_PROFILE_ROLE_BY_KEY = {
     profile_key: role for profile_key, role in MODEL_PROFILE_ROLES
@@ -89,6 +93,7 @@ MODEL_PROFILE_SETTING_KEY_BY_ROLE = {
     ROLE_CLEANER: "cleaner_model_role",
     ROLE_IMAGE: "image_model_role",
     ROLE_PDF_REVIEW: "pdf_review_model_role",
+    ROLE_LIGHT_REVIEW: "light_review_model_role",
 }
 
 ApiKeyGetter = Callable[[str, str], str]
