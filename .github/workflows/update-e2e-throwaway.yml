@@ -14,6 +14,7 @@ concurrency:
 
 jobs:
   windows:
+    if: contains(github.event.head_commit.message, '[windows]')
     name: ${{ matrix.mode }} ${{ matrix.version }}
     runs-on: windows-latest
     timeout-minutes: 25
@@ -39,5 +40,36 @@ jobs:
         if: always()
         with:
           name: update-e2e-${{ matrix.mode }}-${{ matrix.version }}
+          path: ${{ runner.temp }}/e2e-out
+          retention-days: 14
+
+  macos:
+    # one-off test before old installers are deleted; same image as the release build
+    name: mac ${{ matrix.mode }} ${{ matrix.version }}
+    runs-on: macos-15
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        version: ["10.3.0", "10.5.5", "11.1.0", "11.5.0"]
+        mode: [update, counter]
+    steps:
+      - uses: actions/checkout@v6.0.3
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6.2.0
+        with:
+          python-version: "3.12"
+      - run: python -m pip install --quiet mitmproxy==12.1.2 certifi pyobjc-framework-ApplicationServices
+      - name: What this machine allows
+        run: |
+          sw_vers; uname -m; sysctl -n hw.model; csrutil status
+          python -c "from ApplicationServices import AXIsProcessTrusted; print('accessibility:', AXIsProcessTrusted())"
+      - name: Run
+        run: python -u scripts/update_e2e/driver_macos.py --version ${{ matrix.version }} --mode ${{ matrix.mode }} --out "$RUNNER_TEMP/e2e-out"
+      - uses: actions/upload-artifact@v7.0.1
+        if: always()
+        with:
+          name: mac-update-e2e-${{ matrix.mode }}-${{ matrix.version }}
           path: ${{ runner.temp }}/e2e-out
           retention-days: 14
