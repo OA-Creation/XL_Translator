@@ -229,7 +229,7 @@
   },
   "{0}文件里附的复核页没有更新，输出文件保持原样。": {
     "en": "{0} The review pages were not updated; the output file is unchanged.",
-    "fr": "{0} Les pages de contrôle n’ont pas été mises à jour ; le fichier de sortie est inchangé."
+    "fr": "{0} Le fichier de sortie est inchangé ; ses pages de contrôle n’ont pas été mises à jour."
   },
   "{0} 在交付后改动过。为了不动你的改动，文件里附的复核页没有更新。": {
     "en": "{0} was changed after delivery. To keep your changes, its review pages were not updated.",
