@@ -626,7 +626,7 @@ class PdfPageActionsMixin:
             elif page.skipped_oversize:  # this time not drawn by the image model, the only one that prints them
                 note_missing(page, page.corrections)
 
-    def _remember_corrections(self: PdfImageTranslationRunner, record: Any, entry: Mapping[str, Any]) -> None:
+    def _remember_corrections(self: PdfImageTranslationRunner, record: Any, entry: dict[str, Any]) -> None:
         """Corrections from the task that is continued: a page that has to be drawn again must show them too."""
         waiting = entry.get("corrections_waiting")
         found = {str(number): saved_corrections(items) for number, items in (waiting if isinstance(waiting, dict) else {}).items()}

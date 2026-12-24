@@ -12,7 +12,7 @@ from typing import Any
 
 from loguru import logger
 
-from core.formats.pdf.pdf_image_ocr_patch import ReviewSpot, _build_review_issues, build_page_review
+from core.formats.pdf.pdf_image_ocr_patch import ReviewSpot, build_review_issues, build_page_review
 from core.formats.pdf.pdf_review_levels import model_review_items
 from core.formats.pdf.pdf_models import (
     PDF_OUTPUT_STATE_COMPLETED,
@@ -47,7 +47,7 @@ def review_of_reused_page(page: PdfPageRecord) -> dict[str, Any] | None:
                         box, str(item.get("kind") or "number"), severity=str(item.get("severity") or "error"),
                         src_box_px=source_box, src_uncertain=bool(item.get("src_uncertain")))
              for item, (box, source_box) in zip(page.ocr_patch_review_items, boxes, strict=True)]
-    _spots, issues = _build_review_issues(
+    _spots, issues = build_review_issues(
         spots, source_items=(), redrawn_items=(), ops=(), source_size=(page.source_width_px, page.source_height_px),
         dst_size=(page.output_width_px, page.output_height_px))
     asked = [issue for issue in page.review_issues if issue.get("type") != "review_request_failed"]

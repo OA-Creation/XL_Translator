@@ -363,7 +363,7 @@ class SourcePositionAndUncertaintyTests(unittest.TestCase):
                 self.assertEqual(_count_marker_pixels(clean_im), 0)
 
     def test_nearest_similar_text_fallback_sets_src_uncertain_true(self) -> None:
-        from core.formats.pdf.pdf_image_ocr_patch import OcrItem, _build_review_issues
+        from core.formats.pdf.pdf_image_ocr_patch import OcrItem, build_review_issues
 
         src_items = [
             OcrItem(text="Polycarbonate Resin 9001", box=(100.0, 200.0, 420.0, 232.0), numbers=("9001",)),
@@ -380,7 +380,7 @@ class SourcePositionAndUncertaintyTests(unittest.TestCase):
             kind="unverified_number",
             severity="error",
         )
-        _, issues = _build_review_issues(
+        _, issues = build_review_issues(
             [spot],
             source_items=src_items,
             redrawn_items=red_items,

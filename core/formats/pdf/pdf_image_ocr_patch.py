@@ -5064,7 +5064,7 @@ def build_untranslated_patch_result(
         UNTRANSLATED_PAGE_REVIEW_SRC_TEXT, UNTRANSLATED_PAGE_REVIEW_TEXT, issue.detail or UNTRANSLATED_PAGE_REVIEW_TEXT,
         None, UNTRANSLATED_PAGE_SPOT_KIND, 0, "error", None, True,
     )
-    numbered_spots, review_issues = _build_review_issues(
+    numbered_spots, review_issues = build_review_issues(
         [top_spot, *_pre_read_issue_spots(pre_read_issues)],
         source_items=(), redrawn_items=(), ops=(), source_size=(0, 0), dst_size=(0, 0),
     )
@@ -5290,7 +5290,7 @@ def _resolve_source_region(
     return (None, True, "")
 
 
-def _build_review_issues(
+def build_review_issues(
     spots: Sequence[ReviewSpot],
     *,
     source_items: Sequence[OcrItem],
@@ -5447,7 +5447,7 @@ def mark_unverified_numbers_on_page(
         if not spots:
             return OcrPatchResult(applied=False, recheck_passed=True)
 
-        numbered, review_issues = _build_review_issues(
+        numbered, review_issues = build_review_issues(
             spots,
             source_items=source_items,
             redrawn_items=redrawn_items,
@@ -6005,7 +6005,7 @@ def replace_mismatched_regions_by_ocr(
             message=msg,
         )
 
-    numbered_spots, review_issues = _build_review_issues(
+    numbered_spots, review_issues = build_review_issues(
         classified_spots,
         source_items=source_items,
         redrawn_items=recheck_items,
@@ -6189,7 +6189,7 @@ def process_image_page_with_retries(
         if final_score != (0, 0):
             raw_issues = best_patch.review_issues or (list(best_patch.page_review.get("issues", ())) if best_patch.page_review else [])
             if not raw_issues and best_patch.review_spots:
-                _, raw_issues = _build_review_issues(
+                _, raw_issues = build_review_issues(
                     best_patch.review_spots, source_items=(), redrawn_items=(), ops=(), source_size=(0, 0), dst_size=(0, 0),
                 )
             resolved_label = page_label or (str(best_patch.page_review.get("label") or "") if best_patch.page_review else "") or _infer_page_label(check_ctx)
