@@ -143,7 +143,8 @@ export function openPdfReviewWindow(options: PdfReviewWindowOptions, first: PdfP
     entries = next.files.flatMap((file) => file.pages.map((page) => ({ key: pageKey(file, page), file, page })));
     stale = false;
     const { active, relative_path, page_number } = next.rerun;
-    if (active) redrawn = JSON.stringify([relative_path, page_number]);
+    // 刚结束的一小会儿，后端还说在跑但已经清掉页码。
+    if (active && page_number > 0) redrawn = JSON.stringify([relative_path, page_number]);
     window.clearTimeout(timer);
     if (active) timer = window.setTimeout(() => void reload(true), POLL_MS);
   }
@@ -378,7 +379,8 @@ export function openPdfReviewWindow(options: PdfReviewWindowOptions, first: PdfP
 
     const list = el("div", "rvw-doubts");
     if (snapshot.files.length > 1) list.append(paragraph(file.name));
-    if (redrawn === entry.key && !redrawing(entry) && snapshot.rerun.error) {
+    // 关窗期间没重画成的，后端不再记得是哪一页：哪一页都写。
+    if ((!redrawn || redrawn === entry.key) && !redrawing(entry) && snapshot.rerun.error) {
       list.append(paragraph(t("上次重新生成未成功：{0}", tx(redactedText(snapshot.rerun.error))), "rvw-error"));
     }
     if (page.checked) list.append(paragraph(t("你看过这一页，点了「没问题」。")));

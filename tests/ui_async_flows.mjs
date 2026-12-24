@@ -1709,12 +1709,16 @@ async function pdf_review_window_marks_pages_and_moves_on() {
   assert.deepEqual([posts.pop(), button("重新生成").disabled], [["rerun", 5], true]);
   assert.ok(textOf(root).includes("重新生成中") && timers.length > 0, "已经发出去了：刷新取不到也显示正在重画，并接着问");
   offline = false;
-  shot.rerun = { active: false, relative_path: "", page_number: 0, error: "没有返回页图" };
+  shot.rerun = { active: true, relative_path: "", page_number: 0, error: "没有返回页图" };
+  await runTimer();
+  await settle();
+  shot.rerun = { ...shot.rerun, active: false };
   while (await runTimer()) await settle();
   assert.equal(button("重新生成").disabled, false);
   assert.ok(textOf(root).includes("没有返回页图"), "没重画成要说出来");
   button("下一页").click();
   assert.equal(selected(), 2);
+  assert.ok(!textOf(root).includes("没有返回页图"), "只写在那一页");
   assert.ok(!textOf(root).includes("（缺失）"), "占位字不当成译文显示");
   pages[1].doubts = [{ ...wrong, kind: "untranslated", source: "（见附表）", printed: "" }];
 
@@ -1746,6 +1750,8 @@ async function pdf_review_window_marks_pages_and_moves_on() {
   assert.deepEqual(notified, ["w"], "关窗后外面的计数和报告跟着刷新");
   await settle();
   assert.deepEqual([posts.at(-1), notified], [[2, true, "v2"], ["w", "w"]], "关窗时还没标完：标好以后再刷新一次");
+  openPdfReviewWindow({ client, taskId: "w", title: "a.pdf", editText: noop }, structuredClone(shot)).close();
+  assert.ok(textOf(documentStub.body.children.at(-1)).includes("没有返回页图"), "关窗期间没重画成的，再打开也看得到原因");
   stop();
 }
 
