@@ -66,8 +66,11 @@ function doubtTitle(doubt: PdfPageDoubt): string {
   }
 }
 
-/** 后端用这几句占住没有值的一边：标题已经说了，不当成文件里的字来显示。 */
-const realValue = (value: string): string => (/^（(缺失|单位不一致|原图水印|原文无此.*)）$/.test(value.trim()) ? "" : value.trim()); // i18n-ignore 后端占位字
+/** 图像页的疑点总有两边，没有值的一边后端用「（缺失）」这类整句括号占住：标题已经说了，不当成文件里的字来显示。
+ *  只有一边的是文字页的原文，照原样显示。 */
+function shownValue(doubt: PdfPageDoubt, value: string): string {
+  return doubt.printed.trim() && /^（.*）$/.test(value.trim()) ? "" : value.trim();
+}
 
 /** 重画后靠这个名字认出同一个按钮。 */
 function named<T extends HTMLElement>(button: T, stop: string): T {
@@ -173,7 +176,11 @@ export function openPdfReviewWindow(options: PdfReviewWindowOptions, first: PdfP
       showToast({ message: tx(redactedText((error as Error)?.message, failed)), error: true });
     }
     busy = false;
-    if (!closed) await reload();
+    if (!closed) {
+      // 先按已经存下的画：刷新取不到时，窗口也不停在旧页上。
+      render();
+      await reload();
+    }
     // 等的时候窗口关了：关窗那次通知取到的还是旧结果，再通知一次。
     else if (ok) notifyReviewRewriteComplete(taskId);
   }
@@ -182,6 +189,7 @@ export function openPdfReviewWindow(options: PdfReviewWindowOptions, first: PdfP
     const next = checked ? nextTodo(key) : undefined;
     await run(async () => {
       await client.checkPdfPage(taskId, file.relative_path, page.page_number, checked, page.version ?? "");
+      page.checked = checked;
       // 等的时候用户自己换了页，就不再替他换。
       if (next && selected === key) goTo(next.key);
     }, t("标记失败。"));
@@ -335,12 +343,12 @@ export function openPdfReviewWindow(options: PdfReviewWindowOptions, first: PdfP
     name.append(number, label);
     card.append(name);
     for (const [side, value] of [[t("原文"), doubt.source], [t("译文"), doubt.printed]] as const) {
-      if (!realValue(value)) continue;
+      if (!shownValue(doubt, value)) continue;
       const row = el("div", "rvw-value");
       const tag = el("span");
       tag.textContent = side;
       const content = el("div");
-      content.textContent = realValue(value);
+      content.textContent = shownValue(doubt, value);
       row.append(tag, content);
       card.append(row);
     }
@@ -536,7 +544,7 @@ export function openPdfReviewWindow(options: PdfReviewWindowOptions, first: PdfP
   root.focus();
   void client.getReviewEditSummary(taskId).then((summary) => {
     texts = summary;
-    if (!closed) renderSide(current(), todo());
+    if (!closed) keepFocus(() => renderSide(current(), todo()));
   }, () => {
     // 取不到就不给「改文字」，其余照常。
   });

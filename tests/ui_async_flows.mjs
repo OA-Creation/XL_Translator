@@ -1669,8 +1669,12 @@ async function pdf_review_window_marks_pages_and_moves_on() {
 
   const posts = [];
   let refuse = false;
+  let offline = false;
   const client = {
-    getPdfPages: async () => structuredClone(shot),
+    getPdfPages: async () => {
+      if (offline) throw new Error("offline");
+      return structuredClone(shot);
+    },
     getReviewEditSummary: async () => ({ available: false }),
     checkPdfPage: async (_task, _file, number, checked, version) => {
       if (refuse) throw new Error("这一页刚刚变过，请看过新的一版再标记。");
@@ -1693,11 +1697,13 @@ async function pdf_review_window_marks_pages_and_moves_on() {
   button("下一页").click();
   assert.equal(selected(), 2);
   assert.ok(!textOf(root).includes("（缺失）"), "占位字不当成译文显示");
+  pages[1].doubts = [{ ...wrong, kind: "untranslated", source: "（见附表）", printed: "" }];
 
   refuse = true;
   button("没问题，看下一页").click();
   await settle();
   assert.deepEqual([selected(), order()[1]], [2, 2], "没标成就留在这一页");
+  assert.ok(textOf(root).includes("（见附表）"), "文件里本来就在括号里的原文照样显示");
   refuse = false;
   button("没问题，看下一页").click();
   await settle();
@@ -1708,6 +1714,14 @@ async function pdf_review_window_marks_pages_and_moves_on() {
   await settle();
   assert.deepEqual([posts.at(-1), order()], [[2, false, "v2"], [5, 2, 4, 1, 3]]);
 
+  offline = true;
+  button("没问题，看下一页").click();
+  await settle();
+  assert.deepEqual([order(), selected()], [[5, 4, 1, 2, 3], 4], "标好了但刷新取不到：照样换到下一页");
+  offline = false;
+  cells().find((node) => textOf(node) === "2").click();
+  button("撤回「没问题」").click();
+  await settle();
   button("没问题，看下一页").click();
   handle.close();
   assert.deepEqual(notified, ["w"], "关窗后外面的计数和报告跟着刷新");
