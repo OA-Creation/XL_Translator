@@ -243,7 +243,7 @@ from core.formats.pdf.pdf_route_pick import PdfRoutePickMixin
 from core.formats.pdf.pdf_screenshot import PdfScreenshotPagesMixin
 from core.formats.pdf.pdf_page_text_list import PdfPageTextListMixin
 from core.formats.pdf.pdf_scan_scene import PdfScanSceneMixin
-from core.formats.pdf.pdf_page_actions import PdfPageActionsMixin
+from core.formats.pdf.pdf_page_actions import PdfPageActionsMixin, PageBeforeRetry
 from core.formats.pdf.pdf_task_report import (  # noqa: F401
     record_review_reasons,
     visible_review_items,
@@ -1945,8 +1945,9 @@ class PdfImageTranslationRunner(
         self._pending_page_actions: list[_PdfPageAction] = []
         # False once the output files are being written: nothing would apply an action any more.
         self._page_actions_open = True
-        # Pages taken off the queue to run again; see ``_retry_active``.
-        self._requeued_pages: set[tuple[str, int]] = set()
+        # Pages taken off the queue to run again, with the old result to go back to if the
+        # task stops before a new one exists; see ``_retry_active`` and ``_settle_retries``.
+        self._requeued_pages: dict[tuple[str, int], PageBeforeRetry] = {}
         self._user_skipped_pages: set[tuple[str, int]] = set()
         # Single-page rerun of a task that already ended (see ``rerun_page``).
         # ``_run`` is over by then, so the rerun needs its own thread and its
@@ -2048,7 +2049,7 @@ class PdfImageTranslationRunner(
 
     def _wait_while_paused(self) -> bool:
         """Return false when pause turned into a terminal stop request."""
-        if not self._pause_event.is_set():
+        if not self._pause_event.is_set() or self._stop_event.is_set():
             return not self._stop_event.is_set()
         self._queue.put(StatusMsg("状态：已暂停，可以继续翻译或结束任务。"))
         while self._pause_event.is_set() and not self._stop_event.is_set():
@@ -2417,20 +2418,10 @@ class PdfImageTranslationRunner(
                 return candidate
         return None
 
-    def _apply_page_regenerate(
-        self,
-        prepared: _PreparedPdfFile,
-        page: PdfPageRecord,
-        *,
-        transactional: bool = False,
-    ) -> list[tuple[Path, Path]]:
+    def _apply_page_regenerate(self, prepared: _PreparedPdfFile, page: PdfPageRecord) -> list[tuple[Path, Path]]:
         """让一页重新排队生成。
 
-        ``transactional=True`` 是终态任务的单页重生成用的：旧的译文页图只是改名
-        挪开（失败时原样搬回），已经交付的高清/压缩 PDF 一个字节都不动——新产物
-        由 ``_assemble_translated_pdf`` 写完整之后原子替换。任务运行中的那条路
-        （暂停时排队的单页操作）仍然照旧清理，因为它后面必定会重新装配，而且续译
-        流程本来就能从页面存档重建产物。
+        旧的译文页图只是改名挪开，没做出新的就原样搬回；已经交付的高清/压缩 PDF 这里不动。
 
         返回值是「已挪开的译文页图」清单，交给调用方提交或回滚。
         """
@@ -2442,12 +2433,7 @@ class PdfImageTranslationRunner(
         with self._page_action_lock:
             self._user_skipped_pages.discard((record.relative_path, page.page_number))
         self._forget_page_progress(page)
-        stashed = self._remove_translated_page_images(prepared, page, stash=transactional)
-        if not transactional:
-            self._forget_image_checks(record, page.page_number)
-            # A file that already produced a PDF must be assembled again after the
-            # page is regenerated.
-            self._clear_generated_pdf_outputs([prepared])
+        stashed = self._remove_translated_page_images(prepared, page)
         self._log(
             "INFO",
             f"[{record.name}] 第 {page.page_number} 页已按用户要求重新排队生成。",
@@ -2545,12 +2531,10 @@ class PdfImageTranslationRunner(
         self,
         prepared: _PreparedPdfFile,
         page: PdfPageRecord,
-        *,
-        stash: bool = False,
     ) -> list[tuple[Path, Path]]:
-        """Drop stale translated page images so the panel cannot show them.
+        """Move stale translated page images away so the panel cannot show them.
 
-        ``stash=True`` 时不删除，只改名挪到同目录的隐藏名下，返回
+        不删除，只改名挪到同目录的隐藏名下，返回
         ``[(挪走后的路径, 原路径), ...]``：重生成成功就丢掉，失败就搬回来，
         这一页于是要么整个换新、要么原样不动。
         """
@@ -2566,13 +2550,10 @@ class PdfImageTranslationRunner(
             if candidate.name.startswith(PDF_PAGE_IMAGE_STASH_PREFIX):
                 continue
             try:
-                if stash:
-                    target = base_dir / f"{PDF_PAGE_IMAGE_STASH_PREFIX}{candidate.name}"
-                    target.unlink(missing_ok=True)
-                    candidate.rename(target)
-                    stashed.append((target, candidate))
-                else:
-                    candidate.unlink()
+                target = base_dir / f"{PDF_PAGE_IMAGE_STASH_PREFIX}{candidate.name}"
+                target.unlink(missing_ok=True)
+                candidate.rename(target)
+                stashed.append((target, candidate))
             except Exception as exc:  # noqa: BLE001 - cleanup must not block resume.
                 self._log(
                     "WARN",
@@ -2626,7 +2607,7 @@ class PdfImageTranslationRunner(
             self._prepared_files = []
             self._pending_page_actions = []
             self._page_actions_open = True
-            self._requeued_pages = set()
+            self._requeued_pages = {}
             self._user_skipped_pages = set()
         model_signature = _safe_image_model_signature(self._settings)
         review_model_config = None
@@ -2887,11 +2868,7 @@ class PdfImageTranslationRunner(
             while True:
                 paused = False
                 self._page_actions_open = True
-                if (
-                    not self._stop_event.is_set()
-                    and total_pages > 0
-                    and (self._pending_page_actions or self._has_unfinished_pages(file_records))
-                ):
+                if total_pages > 0 and self._has_page_work(file_records):
                     paused = self._process_prepared_pages(
                         prepared_files,
                         max_attempts=max_attempts,
@@ -2906,9 +2883,8 @@ class PdfImageTranslationRunner(
                 # 页面循环是因为暂停才退出的，就一定回到暂停这一步，不能再看一遍暂停标志：
                 # 用户在这两步之间点了「继续」，标志已经清掉，会被当成「页都跑完了」直接
                 # 去生成文件，没翻的页就再也不翻了。
-                if (paused or self._pause_event.is_set()) and not self._stop_event.is_set():
-                    if self._wait_while_paused():
-                        continue  # the page loop takes what was queued meanwhile
+                if (paused or self._pause_event.is_set()) and self._wait_while_paused():
+                    continue  # the page loop takes what was queued meanwhile
 
                 if self._fatal_model_error:
                     fatal_error = self._fatal_model_error
@@ -3690,10 +3666,10 @@ class PdfImageTranslationRunner(
                     while (
                         not self._stop_event.is_set()
                         and not self._pause_event.is_set()
-                        and len(futures) < max_pending
+                        and len(futures) < self._page_slots(concurrency, max_pending)
                     ):
                         # 用户点了「立即重试」的页先跑，再接着往后翻。
-                        requeued = self._next_requeued_page(prepared_files, futures.values())
+                        requeued = self._next_requeued_page(prepared_files, futures.values(), concurrency)
                         if requeued is None and producer_done:
                             break
                         try:
@@ -3936,6 +3912,7 @@ class PdfImageTranslationRunner(
                 # 会把一张连译文图都没有的页显示成「已跑完·未审核」，报告的「未开始页面」
                 # 也漏计。所以不论从哪条路离开，都在这里统一撤干净。
                 self._discard_stopped_pages(prepared_files)
+                self._settle_retries(prepared_files)
                 wait_notice.stop()
         return False
 
@@ -4632,6 +4609,11 @@ class PdfImageTranslationRunner(
             completed=completed,
             total=record.page_count,
         )
+
+    def _has_page_work(self, records: list[PdfFileRecord]) -> bool:
+        """The page loop has something to do: pages not finished yet, or queued page actions."""
+        return not self._stop_event.is_set() and (
+            bool(self._pending_page_actions) or self._has_unfinished_pages(records))
 
     def _has_unfinished_pages(self, records: list[PdfFileRecord]) -> bool:
         return any(
