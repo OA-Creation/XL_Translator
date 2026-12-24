@@ -36,6 +36,7 @@ from core.formats.pdf.pdf_review_levels import (
     EFFECT_COSMETIC,
     EFFECT_LABEL,
     EFFECT_MEANING,
+    ISSUE_TEXT_KEYS,
     LEVEL_STANDARD,
     LEVEL_STRICT,
     PDF_PAGE_REVIEW_STANDARD_PROMPT,
@@ -84,8 +85,10 @@ PDF_PAGE_REVIEW_PROMPT = (
     "and page crop, rotation, summaries replacing full text, or layout redesign. "
     "Minor style suggestions may be reported in minor_suggestions, but must not change the "
     "pass/fail decision. "
-    "Return strict JSON only with keys: pass (boolean), blocking_issues (array), "
-    "minor_suggestions (array of strings), summary (string)."
+    "Return strict JSON only with keys: pass (boolean), blocking_issues (array of objects with keys "
+    "type, location, source_text, translated_text, row_label, problem, suggestion), "
+    "minor_suggestions (array of strings), summary (string). "
+    + ISSUE_TEXT_KEYS
 )
 
 
@@ -111,6 +114,9 @@ class PdfReviewIssue:
     location: str = ""
     problem: str = ""
     suggestion: str = ""
+    source_text: str = ""        # 模型从两张图上照抄的字，用来找位置画框
+    translated_text: str = ""
+    row_label: str = ""          # 表格里那一行的第一格
 
 
 @dataclass(frozen=True)
@@ -645,6 +651,9 @@ def _normalize_issue(item: Any) -> PdfReviewIssue | None:
         location=str(item.get("location") or "").strip(),
         problem=str(item.get("problem") or item.get("message") or "").strip(),
         suggestion=str(item.get("suggestion") or "").strip(),
+        source_text=str(item.get("source_text") or "").strip(),
+        translated_text=str(item.get("translated_text") or "").strip(),
+        row_label=str(item.get("row_label") or "").strip(),
     )
 
 
