@@ -409,6 +409,9 @@ export type PdfRouteCapabilities = {
 /** 一份 PDF 里按页自动选择会怎样处理的各类页（空白页不算；图纸含放不进 Word 的大页）。 */
 export type PdfPageKindCounts = { text: number; drawing: number; scan: number };
 
+/** 复核窗口里的一处改正：某条疑点（编号），或译文里现在写的字，应当改成什么。 */
+export type PdfPageCorrection = { doubt?: number; find?: string; value: string };
+
 export type PdfPageFile = {
   name: string;
   relative_path: string;
@@ -1237,10 +1240,10 @@ export class ApiClient {
 
   /** 终态任务专用：regeneratePdfPage 是「排队」，这一条是「现在就重跑
    *  这一页，并把输出文件重新合成一遍」。 */
-  async rerunPdfPage(taskId: string, file: string, page: number): Promise<void> {
+  async rerunPdfPage(taskId: string, file: string, page: number, fix?: { corrections: PdfPageCorrection[]; version: string }): Promise<void> {
     await this.request(`/api/tasks/${taskId}/pdf-pages/rerun`, {
       method: "POST",
-      body: JSON.stringify({ file, page }),
+      body: JSON.stringify({ file, page, ...fix }),
     });
   }
 

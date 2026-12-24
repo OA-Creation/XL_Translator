@@ -4,7 +4,7 @@
 // 从完成横幅「复核这 N 处」和任务详情「复核译文」打开。逐页状态自己取，不依赖工作区当前开着哪个任务。
 // 标记、重新生成、换回上一版都由后端立刻写进记录；关窗时通知外面刷新计数和报告。
 
-import type { ApiClient, PdfPage, PdfPageDoubt, PdfPageFile, PdfPagesSnapshot, ReviewEditSummary } from "../api-client";
+import type { ApiClient, PdfPage, PdfPageCorrection, PdfPageDoubt, PdfPageFile, PdfPagesSnapshot, ReviewEditSummary } from "../api-client";
 import { createBusyButton, createButton, createChip, createSegmented, openModal, showToast } from "../components";
 import { fmtNum, t, tx } from "../i18n";
 import { NOT_LEAVING, leaveAndRemove } from "../motion";
@@ -19,6 +19,8 @@ import "./pdf-review-window.css";
 
 type Entry = { key: string; file: PdfPageFile; page: PdfPage };
 type Pane = "source" | "translated" | "previous";
+/** 一页上还没重画的改正：疑点编号 → 改成什么，和疑点之外的几处。只对看着的那一版有效。 */
+type Draft = { version: string; doubts: Map<number, string>; others: { find: string; value: string }[] };
 
 export interface PdfReviewWindowOptions {
   client: ApiClient;
@@ -35,6 +37,9 @@ const opened = new Map<string, object>();
 const ZOOM = 2.5;
 /** 说过的「复核页没有更新」：任务和原因。 */
 const toldReasons = new Set<string>();
+
+/** 每个任务写了还没重画的改正。从搜索面板去了别的页面、窗口跟着关掉时也留着，再打开还在。 */
+const savedDrafts = new Map<string, Map<string, Draft>>();
 
 const pageKey = (file: PdfPageFile, page: PdfPage): string => JSON.stringify([file.relative_path, page.page_number]);
 const hasTranslation = (page: PdfPage): boolean => Boolean(page.can_check);
@@ -69,6 +74,7 @@ function doubtTitle(doubt: PdfPageDoubt): string {
     case "untranslated": return t("没有翻译");
     case "overflow": return t("超出原位");
     case "term": return t("没用记忆库里的译法");
+    case "correction": return t("改正的内容没找到");
     case "key_info": return t("关键信息需核对");
     case "review": return t("审核意见");
     case "page": return t("整页");
@@ -83,6 +89,21 @@ const PLACEHOLDER = /^（(缺失|缺失或已改动|未知|单位不一致|原�
 /** 只有一边的是文字页的原文，照原样显示。 */
 function shownValue(doubt: PdfPageDoubt, value: string): string {
   return doubt.printed.trim() && PLACEHOLDER.test(value.trim()) ? "" : value.trim();
+}
+
+/** 疑点里写着字的才能照着改；说整页的，用「改别的地方」。 */
+function canCorrect(doubt: PdfPageDoubt): boolean {
+  return doubt.kind !== "page" && doubt.kind !== "review" && Boolean(shownValue(doubt, doubt.source) || shownValue(doubt, doubt.printed));
+}
+
+/** 一个数值，可以带单位。只有它照抄就对：别的原文是外文，或是软件写的说明，不能抄进译文。 */
+const PLAIN_VALUE = /^[-+±~≈<>≤≥]?\s*\d[\d\s.,:/×-]*(%|‰|°C?|[kMGmcdµ]?(m|g|N|Pa|W|V|A|Hz|J|L|l|t)[²³]?(\/[a-z]{1,3}[²³]?)?)?$/;
+
+/** 能照抄的先替他填好；要翻译的，先放现在的译文。 */
+function firstGuess(doubt: PdfPageDoubt): string {
+  const source = shownValue(doubt, doubt.source);
+  // 「改正的内容没找到」列的是他上次自己写的。
+  return doubt.kind === "correction" || PLAIN_VALUE.test(source) ? source : shownValue(doubt, doubt.printed);
 }
 
 /** 重画后靠这个名字认出同一个按钮。 */
@@ -118,6 +139,9 @@ export function openPdfReviewWindow(options: PdfReviewWindowOptions, first: PdfP
   let redrawn = "";
   /** 在这个窗口里标记过或撤回过。 */
   let touched = false;
+  const drafts = savedDrafts.get(taskId) ?? new Map<string, Draft>();
+  savedDrafts.set(taskId, drafts);
+  let listed = ""; // 右栏的疑点列表是照什么画的
   let texts: ReviewEditSummary | null = null;
 
   const backdrop = el("div", "rvw-backdrop");
@@ -135,10 +159,11 @@ export function openPdfReviewWindow(options: PdfReviewWindowOptions, first: PdfP
   body.append(panes, side);
   root.append(head, map, body);
   backdrop.append(root);
-  root.addEventListener("mousedown", () => { lastStop = undefined; }, true);
+  // 在正写着的那一格里点一下，焦点没变，还算在这一格上。
+  root.addEventListener("mousedown", (event) => { lastStop = (event.target as HTMLElement).closest<HTMLElement>("input")?.dataset.stop; }, true);
   root.addEventListener("focusin", (event) => { lastStop = (event.target as HTMLElement).dataset.stop; });
   backdrop.addEventListener("mousedown", (event) => {
-    if (event.target === backdrop) close();
+    if (event.target === backdrop) leave();
   });
 
   const todo = (): Entry[] => {
@@ -153,6 +178,8 @@ export function openPdfReviewWindow(options: PdfReviewWindowOptions, first: PdfP
     snapshot = next;
     entries = next.files.flatMap((file) => file.pages.map((page) => ({ key: pageKey(file, page), file, page })));
     stale = false;
+    // 这一页换了一版，照旧版写的改正就不算了；没重画成时版本不变，写的还在。正在重画时的版本是半途的，不看。
+    if (!next.rerun.active) for (const { key, page } of entries) if (page.version && drafts.get(key)?.version !== page.version) drafts.delete(key);
     const { active, relative_path, page_number } = next.rerun;
     // 刚结束的一小会儿，后端还说在跑但已经清掉页码。
     if (active && page_number > 0) redrawn = JSON.stringify([relative_path, page_number]);
@@ -242,6 +269,19 @@ export function openPdfReviewWindow(options: PdfReviewWindowOptions, first: PdfP
     });
   }
 
+  function addOther(entry: Entry): void {
+    editDraft(entry, ({ others }) => { others.push({ find: "", value: "" }); }, `find:${drafts.get(entry.key)?.others.length ?? 0}`);
+  }
+
+  async function redrawFixed({ key, file, page }: Entry, ready: PdfPageCorrection[]): Promise<void> {
+    await run(async () => {
+      await client.rerunPdfPage(taskId, file.relative_path, page.page_number, { corrections: ready, version: page.version ?? "" });
+      redrawn = key;
+      previous = false;
+      snapshot.rerun = { active: true, relative_path: file.relative_path, page_number: page.page_number, error: "" };
+    }, t("重新生成失败。"), true);
+  }
+
   function confirmRestore({ file, page }: Entry): void {
     openModal({
       tone: "warn",
@@ -281,8 +321,14 @@ export function openPdfReviewWindow(options: PdfReviewWindowOptions, first: PdfP
     const lost = !held || held === document.body || root.contains(held);
     draw();
     if (!stop || !lost || (held !== document.body && held?.isConnected)) return;
-    const again = [...root.querySelectorAll<HTMLButtonElement>("[data-stop]")].find((node) => node.dataset.stop === stop && !node.disabled);
+    const again = [...root.querySelectorAll<HTMLButtonElement | HTMLInputElement>("[data-stop]")].find((node) => node.dataset.stop === stop && !node.disabled);
     (again ?? side).focus({ preventScroll: true });
+    // 正在打字时重画的：光标还在原来的位置。
+    if (again?.tagName === "INPUT") again.closest(".rvw-doubt")?.scrollIntoView({ block: "nearest" });
+    if (again?.tagName === "INPUT" && held !== document.body && held?.tagName === "INPUT") {
+      const { selectionStart, selectionEnd } = held as HTMLInputElement;
+      (again as HTMLInputElement).setSelectionRange(selectionStart, selectionEnd);
+    }
   }
 
   const render = (): void => keepFocus(draw);
@@ -304,7 +350,7 @@ export function openPdfReviewWindow(options: PdfReviewWindowOptions, first: PdfP
     const seen = entries.filter(({ page }) => page.checked).length;
     const count = el("span", "rvw-count");
     count.textContent = open.length ? t("已看 {0} 页，还有 {1} 页", fmtNum(seen), fmtNum(open.length)) : t("要处理的页都看完了");
-    head.replaceChildren(title, name, count, named(createButton({ label: t("关闭"), size: "mini", onClick: close }), "close"));
+    head.replaceChildren(title, name, count, named(createButton({ label: t("关闭"), size: "mini", onClick: leave }), "close"));
   }
 
   function renderMap(open: Entry[]): void {
@@ -388,18 +434,36 @@ export function openPdfReviewWindow(options: PdfReviewWindowOptions, first: PdfP
     steps.append(step(t("上一页"), order[at - 1]), step(t("下一页"), order[at + 1]));
     bar.append(title, chipOf(entry), steps);
 
+    const draft = draftOf(entry);
+    const foot = buildFoot(entry);
+    // 列表没变就不动它：正在打字（输入法正在组字）时，每两秒一次的刷新不能把输入框换掉。
+    // 关窗期间没重画成的，后端不再记得是哪一页：哪一页都写。
+    const failure = (!redrawn || redrawn === entry.key) && !redrawing(entry) ? snapshot.rerun.error : "";
+    const now = JSON.stringify([entry.key, page.version, page.checked, page.doubts, canFix(entry), draft && [...draft.doubts.keys()], draft?.others.length,
+      redrawing(entry), failure, snapshot.review_enabled]);
+    const before = side.querySelector(".rvw-doubts");
+    if (before && now === listed) {
+      side.querySelector(".rvw-side-head")?.replaceWith(bar);
+      side.querySelector(".rvw-foot")?.replaceWith(foot);
+      return;
+    }
+    const samePage = listed.startsWith(JSON.stringify([entry.key]).slice(0, -1));
+    listed = now;
+
     const list = el("div", "rvw-doubts");
     if (snapshot.files.length > 1) list.append(paragraph(file.name));
-    // 关窗期间没重画成的，后端不再记得是哪一页：哪一页都写。
-    if ((!redrawn || redrawn === entry.key) && !redrawing(entry) && snapshot.rerun.error) {
-      list.append(paragraph(t("上次重新生成未成功：{0}", tx(redactedText(snapshot.rerun.error))), "rvw-error"));
+    if (failure) {
+      list.append(paragraph(t("上次重新生成未成功：{0}", tx(redactedText(failure))), "rvw-error"));
     }
     if (page.checked) list.append(paragraph(t("你看过这一页，点了「没问题」。")));
     const doubts = page.doubts ?? [];
-    for (const doubt of doubts) list.append(buildDoubt(doubt));
+    for (const doubt of doubts) list.append(buildDoubt(entry, doubt));
+    draft?.others.forEach((_other, index) => list.append(buildOther(entry, index)));
     if (!doubts.length && !page.checked) list.append(paragraph(pageNote(page, false, snapshot.review_enabled)));
 
-    side.replaceChildren(bar, list, buildFoot(entry));
+    const scroll = samePage ? before?.scrollTop ?? 0 : 0;
+    side.replaceChildren(bar, list, foot);
+    list.scrollTop = scroll;
   }
 
   function paragraph(text: string, extra = ""): HTMLElement {
@@ -408,8 +472,62 @@ export function openPdfReviewWindow(options: PdfReviewWindowOptions, first: PdfP
     return node;
   }
 
-  function buildDoubt(doubt: PdfPageDoubt): HTMLElement {
-    const card = el("div", `rvw-doubt ${doubt.severity}${doubt.id === doubtId ? " on" : ""}`);
+  const canRedraw = ({ file, page }: Entry): boolean => !page.skipped_oversize && fileProducedOutput(file);
+  const canFix = (entry: Entry): boolean => canRedraw(entry) && hasTranslation(entry.page) && !redrawing(entry) && Boolean(entry.page.version);
+  const draftOf = (entry: Entry): Draft | undefined => (canFix(entry) ? drafts.get(entry.key) : undefined);
+
+  function editDraft(entry: Entry, change: (draft: Draft) => void, stop: string): void {
+    const draft = drafts.get(entry.key) ?? { version: entry.page.version ?? "", doubts: new Map(), others: [] };
+    change(draft);
+    if (draft.doubts.size || draft.others.length) drafts.set(entry.key, draft);
+    else drafts.delete(entry.key);
+    lastStop = stop;
+    render();
+  }
+
+  /** 写完整了、可以交给图像模型的几处。 */
+  function corrections({ page }: Entry, { doubts, others }: Draft): PdfPageCorrection[] {
+    const shownNow = (id: number): string => page.doubts?.find((doubt) => doubt.id === id)?.printed.trim() ?? "";
+    // 和现在的译文一样的不算改正。
+    return [
+      ...[...doubts].map(([doubt, value]) => ({ doubt, value: value.trim() })).filter(({ doubt, value }) => value !== shownNow(doubt)),
+      ...others.map(({ find, value }) => ({ find: find.trim(), value: value.trim() })).filter(({ find, value }) => find && find !== value),
+    ].filter(({ value }) => value);
+  }
+
+  function inputRow(label: string, value: string, stop: string, onInput: (value: string) => void, undo?: HTMLElement): HTMLElement {
+    const row = el("label", "rvw-value rvw-edit");
+    const tag = el("span");
+    tag.textContent = label;
+    const input = el("input");
+    input.type = "text";
+    input.value = value;
+    input.maxLength = 500;
+    input.dataset.stop = stop;
+    input.addEventListener("input", () => {
+      onInput(input.value);
+      side.querySelector(".rvw-foot")?.replaceWith(buildFoot(current()));
+    });
+    row.append(tag, input);
+    if (undo) row.append(undo);
+    return row;
+  }
+
+  function buildOther(entry: Entry, index: number): HTMLElement {
+    const other = draftOf(entry)?.others[index] ?? { find: "", value: "" };
+    const card = el("div", "rvw-doubt fix");
+    const undo = named(createButton({ label: t("不改"), size: "mini", onClick: () => editDraft(entry, ({ others }) => { others.splice(index, 1); }, t("改别的地方")) }), `drop:${index}`);
+    card.append(
+      inputRow(t("译文"), other.find, `find:${index}`, (value) => { other.find = value; }),
+      inputRow(t("改成"), other.value, `other:${index}`, (value) => { other.value = value; }, undo),
+    );
+    return card;
+  }
+
+  function buildDoubt(entry: Entry, doubt: PdfPageDoubt): HTMLElement {
+    const draft = draftOf(entry);
+    const fixing = draft?.doubts.has(doubt.id);
+    const card = el("div", `rvw-doubt ${doubt.severity}${doubt.id === doubtId ? " on" : ""}${fixing ? " fix" : ""}`);
     const name = el("button", "rvw-doubt-head");
     name.type = "button";
     name.dataset.stop = `doubt:${doubt.id}`;
@@ -428,6 +546,17 @@ export function openPdfReviewWindow(options: PdfReviewWindowOptions, first: PdfP
       content.textContent = shownValue(doubt, value);
       row.append(tag, content);
       card.append(row);
+    }
+    if (fixing) {
+      const undo = named(createButton({ label: t("不改"), size: "mini", onClick: () => editDraft(entry, ({ doubts }) => { doubts.delete(doubt.id); }, `fix:${doubt.id}`) }), `keep:${doubt.id}`);
+      card.append(inputRow(t("改成"), draft?.doubts.get(doubt.id) ?? "", `value:${doubt.id}`, (value) => { draft?.doubts.set(doubt.id, value); }, undo));
+    } else if (canFix(entry) && canCorrect(doubt)) {
+      const fix = named(createButton({
+        label: t("改正"),
+        size: "mini",
+        onClick: () => editDraft(entry, ({ doubts }) => { doubts.set(doubt.id, firstGuess(doubt)); }, `value:${doubt.id}`),
+      }), `fix:${doubt.id}`);
+      (card.lastElementChild === name ? name : card.lastElementChild ?? card).append(fix);
     }
     if (doubt.note) card.append(paragraph(tx(redactedText(doubt.note))));
     card.addEventListener("click", () => {
@@ -455,25 +584,36 @@ export function openPdfReviewWindow(options: PdfReviewWindowOptions, first: PdfP
     const extra = (label: string, onClick: () => unknown, disabled = false, title = ""): void => {
       foot.append(named(createBusyButton({ label, busyLabel: label, disabled, title, onClick }), label));
     };
-    const canRedraw = !page.skipped_oversize && fileProducedOutput(file);
     const redrawReason = wait || (snapshot.rerun_actionable ? "" : t("该任务的逐页记录已清理，无法再重新生成单页。"));
+    const lookingBack = previous ? t("现在看的是上一版，请先切回当前版。") : "";
+    const draft = draftOf(entry);
+    if (draft) {
+      const ready = corrections(entry, draft);
+      foot.append(paragraph(t("只重画这一页，请图像模型画 1 张图。旧的一版留着，可以换回。")));
+      main(ready.length ? t("按 {0} 处改正重画这一页", fmtNum(ready.length)) : t("写好改成什么，再重画这一页"), () => redrawFixed(entry, ready),
+        locked || previous || !ready.length || !snapshot.rerun_actionable, wait || lookingBack || redrawReason);
+      extra(t("改别的地方"), () => addOther(entry), locked, wait);
+      extra(t("取消改正"), () => editDraft(entry, ({ doubts, others }) => { doubts.clear(); others.length = 0; }, t("改别的地方")));
+      return foot;
+    }
     const needsLook = pageNeedsLook(page);
-    const redrawFirst = needsLook && !hasTranslation(page) && canRedraw;
+    const redrawFirst = needsLook && !hasTranslation(page) && canRedraw(entry);
 
     if (redrawFirst) main(t("重新生成"), () => confirmRedraw(entry), locked || !snapshot.rerun_actionable, redrawReason);
     else if (needsLook && hasTranslation(page)) {
-      main(next ? t("没问题，看下一页") : t("没问题"), () => mark(entry, true), locked || !markable,
-        wait || (markable ? "" : t("该任务的逐页记录已清理，只能查看，不能标记。")));
+      main(next ? t("没问题，看下一页") : t("没问题"), () => mark(entry, true), locked || !markable || previous,
+        wait || lookingBack || (markable ? "" : t("该任务的逐页记录已清理，只能查看，不能标记。")));
     } else if (next) main(t("看下一处要处理的页"), () => select(next.key));
-    else main(t("完成"), close);
+    else main(t("完成"), leave);
 
     if (redrawFirst && next) extra(t("先看下一页"), () => select(next.key));
-    if (canRedraw && !redrawFirst) extra(t("重新生成"), () => confirmRedraw(entry), locked || !snapshot.rerun_actionable, redrawReason);
+    if (canRedraw(entry) && !redrawFirst) extra(t("重新生成"), () => confirmRedraw(entry), locked || !snapshot.rerun_actionable, redrawReason);
     const editable = texts?.available && shouldShowPdfPageEditButton({
       terminal: snapshot.terminal, file, page, reviewSummary: texts,
       editablePageNumbers: resolveEditablePagesForFile(texts, file, snapshot.files),
     });
     if (editable) extra(t("改文字"), () => options.editText(file, page), locked, wait);
+    if (canFix(entry)) extra(t("改别的地方"), () => addOther(entry), locked || !snapshot.rerun_actionable, redrawReason);
     if (page.checked) extra(t("撤回「没问题」"), () => mark(entry, false), locked || !markable, wait);
     return foot;
   }
@@ -654,12 +794,12 @@ export function openPdfReviewWindow(options: PdfReviewWindowOptions, first: PdfP
     if (event.key === "Escape") {
       event.preventDefault();
       event.stopPropagation();
-      close();
+      leave();
     } else if (event.key === "Enter" && event.repeat) {
       // 按住回车不放，不能一路把后面的页都标成「没问题」。
       event.preventDefault();
     } else if (event.key === "Tab") {
-      const stops = [...root.querySelectorAll<HTMLElement>("button:not(:disabled), .rvw-stage")];
+      const stops = [...root.querySelectorAll<HTMLElement>("button:not(:disabled), input, .rvw-stage")];
       const edge = event.shiftKey ? stops[0] : stops[stops.length - 1];
       if (document.activeElement !== edge && root.contains(document.activeElement)) return;
       event.preventDefault();
@@ -667,9 +807,23 @@ export function openPdfReviewWindow(options: PdfReviewWindowOptions, first: PdfP
     }
   }
 
+  /** 用户自己关窗：写了改正还没重画，先问一句。 */
+  function leave(): void {
+    const waiting = entries.filter((entry) => draftOf(entry));
+    if (!waiting.length) return close();
+    openModal({
+      tone: "warn",
+      icon: "warn",
+      title: t("有改正还没重画，现在关闭吗？"),
+      body: [t("第 {0} 页写了改正但还没重画，关闭后不会保留。", waiting.map(({ page }) => page.page_number).join("、"))],
+      actions: [{ label: t("继续改") }, { label: t("不要了，关闭"), variant: "primary", onClick: () => { for (const { key } of waiting) drafts.delete(key); close(); } }],
+    });
+  }
+
   function close(): void {
     if (closed) return;
     closed = true;
+    if (!drafts.size) savedDrafts.delete(taskId);
     window.clearTimeout(timer);
     window.removeEventListener("resize", fitStages);
     document.removeEventListener("keydown", onKey, true);

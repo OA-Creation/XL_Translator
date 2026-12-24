@@ -246,5 +246,145 @@
   "{0} 已不在原来的位置，文件里附的复核页没有更新。": {
     "en": "{0} is no longer where it was, so its review pages were not updated.",
     "fr": "{0} n’est plus à son emplacement d’origine : ses pages de contrôle n’ont pas été mises à jour."
+  },
+  "改正": {
+    "en": "Correct",
+    "fr": "Corriger"
+  },
+  "改成": {
+    "en": "Change to",
+    "fr": "Remplacer par"
+  },
+  "不改": {
+    "en": "Keep",
+    "fr": "Garder"
+  },
+  "改别的地方": {
+    "en": "Correct another place",
+    "fr": "Corriger ailleurs"
+  },
+  "取消改正": {
+    "en": "Discard corrections",
+    "fr": "Annuler les corrections"
+  },
+  "继续改": {
+    "en": "Keep editing",
+    "fr": "Continuer"
+  },
+  "不要了，关闭": {
+    "en": "Discard and close",
+    "fr": "Abandonner et fermer"
+  },
+  "按 {0} 处改正重画这一页": {
+    "en": "Redraw this page with {0} {0|correction|corrections}",
+    "fr": "Redessiner la page avec {0} {0|correction|corrections}"
+  },
+  "写好改成什么，再重画这一页": {
+    "en": "Write the correction first",
+    "fr": "Écrivez d’abord la correction"
+  },
+  "只重画这一页，请图像模型画 1 张图。旧的一版留着，可以换回。": {
+    "en": "Only this page is redrawn: 1 image from the image model. The old version is kept and can be restored.",
+    "fr": "Seule cette page est redessinée : 1 image du modèle. L’ancienne version est conservée et peut être rétablie."
+  },
+  "现在看的是上一版，请先切回当前版。": {
+    "en": "You are looking at the previous version. Switch back to the current one first.",
+    "fr": "Vous regardez la version précédente. Revenez d’abord à la version actuelle."
+  },
+  "有改正还没重画，现在关闭吗？": {
+    "en": "Some corrections are not redrawn yet. Close now?",
+    "fr": "Des corrections ne sont pas encore redessinées. Fermer ?"
+  },
+  "第 {0} 页写了改正但还没重画，关闭后不会保留。": {
+    "en": "Corrections on page {0} are not redrawn yet and will be lost.",
+    "fr": "Les corrections de la page {0} ne sont pas encore redessinées et seront perdues."
+  },
+  "改正的内容没找到": {
+    "en": "Correction not found",
+    "fr": "Correction introuvable"
+  },
+  "新的译图上没找到你改正的内容，请对照看一眼。": {
+    "en": "Your correction was not found on the new page. Please have a look.",
+    "fr": "Votre correction n’a pas été trouvée sur la nouvelle page. Vérifiez."
+  },
+  "这一页刚刚变过，请看过新的一版再改正。本次没有调用模型。": {
+    "en": "This page has just changed. Look at the new version, then correct it. No model was called.",
+    "fr": "Cette page vient de changer. Regardez la nouvelle version avant de corriger. Aucun modèle appelé."
+  },
+  "改正的内容不完整，请写明改哪里、改成什么。本次没有调用模型。": {
+    "en": "The correction is incomplete. Write what to change and what it should be. No model was called.",
+    "fr": "La correction est incomplète. Indiquez quoi corriger et le bon texte. Aucun modèle appelé."
+  },
+  "一处改正最多写 {0} 个字。本次没有调用模型。": {
+    "en": "A correction can have at most {0} {0|character|characters}. No model was called.",
+    "fr": "Une correction peut contenir au plus {0} {0|caractère|caractères}. Aucun modèle appelé."
+  },
+  "{0}没能按改正重画，已保留上一版译文。": {
+    "en": "{0} The page could not be redrawn with the corrections. The previous translation was kept.",
+    "fr": "{0} La page n’a pas pu être redessinée avec les corrections. La traduction précédente est conservée."
+  },
+  "要改正的那一处已经不在了，请看过这一页再改正。本次没有调用模型。": {
+    "en": "That place is no longer listed. Look at the page again, then correct it. No model was called.",
+    "fr": "Cet endroit n’est plus dans la liste. Regardez la page avant de corriger. Aucun modèle appelé."
+  },
+  "改正后和现在的译文一样，不用重画。本次没有调用模型。": {
+    "en": "The correction is the same as the current text, so nothing needs redrawing. No model was called.",
+    "fr": "La correction est identique au texte actuel, rien à redessiner. Aucun modèle appelé."
+  },
+  "要改的文字在这一页上不止一处，请把它前后的几个字也写上。本次没有调用模型。": {
+    "en": "These words appear in more than one place on the page. Add a few words around them. No model was called.",
+    "fr": "Ces mots figurent à plusieurs endroits de la page. Ajoutez quelques mots autour. Aucun modèle appelé."
+  },
+  "本机核对没做成，请对照原页看一遍": {
+    "en": "The local check failed. Please compare with the source page",
+    "fr": "La vérification locale a échoué. Comparez avec la page source"
+  },
+  "本机核对没做成，请自己对照看一遍。": {
+    "en": "The local check failed. Please compare the pages yourself.",
+    "fr": "La vérification locale a échoué. Comparez les pages vous-même."
+  },
+  "译图里还有没翻译的原文": {
+    "en": "The page still has untranslated source text",
+    "fr": "La page contient encore du texte source non traduit"
+  },
+  "译图可能缺了表格的列或一块内容": {
+    "en": "A table column or a block may be missing from the page",
+    "fr": "Une colonne de tableau ou un bloc manque peut-être"
+  },
+  "译图数字与原文不一致（{0}）": {
+    "en": "Numbers differ from the source ({0})",
+    "fr": "Des nombres diffèrent de la source ({0})"
+  },
+  "单位与原文不一致（{0}）": {
+    "en": "Units differ from the source ({0})",
+    "fr": "Des unités diffèrent de la source ({0})"
+  },
+  "译图疑似多出原文没有的句子（{0}）": {
+    "en": "Sentences that may not be in the source ({0})",
+    "fr": "Phrases peut-être absentes de la source ({0})"
+  },
+  "原文有看不清的地方（{0}）": {
+    "en": "Parts of the source are hard to read ({0})",
+    "fr": "Des parties de la source sont peu lisibles ({0})"
+  },
+  "本页模型未完成翻译，请单页重译": {
+    "en": "The model did not translate this page. Please regenerate it",
+    "fr": "Le modèle n’a pas traduit cette page. Régénérez-la"
+  },
+  "缺失 {0}": {
+    "en": "missing {0}",
+    "fr": "manque {0}"
+  },
+  "多出 {0}": {
+    "en": "extra {0}",
+    "fr": "en trop {0}"
+  },
+  "请对照原文核对": {
+    "en": "Please compare with the source",
+    "fr": "Comparez avec la source"
+  },
+  "没能按改正重画，已保留上一版译文。": {
+    "en": "The page could not be redrawn with the corrections. The previous translation was kept.",
+    "fr": "La page n’a pas pu être redessinée avec les corrections. La traduction précédente est conservée."
   }
 }
