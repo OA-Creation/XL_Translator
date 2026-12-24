@@ -241,3 +241,48 @@ def fetch_release(version: str, folder: Path, name: str) -> Path:
     path = folder / name
     path.write_bytes(data)
     return path
+
+
+# ---------- live mode: the installers are really deleted, nothing stands between the app and GitHub ----------
+def installer_names(version: str) -> list[str]:
+    return [f"Translator_Windows_x64_{version}_Setup.exe", f"Translator_macOS_arm64_{version}.dmg", f"Translator_macOS_arm64_{version}.app.tar.gz"]
+
+
+def public_status(version: str, name: str) -> int:
+    url = f"https://github.com/{REPO}/releases/download/v{version}/{name}"
+    try:
+        with urllib.request.urlopen(urllib.request.Request(url, method="HEAD"), timeout=60) as response:
+            return response.status
+    except urllib.error.HTTPError as error:
+        return error.code
+
+
+def wait_until_gone(version: str, minutes: float) -> bool:
+    end = time.time() + minutes * 60
+    while True:
+        found = {name: public_status(version, name) for name in installer_names(version)}
+        if set(found.values()) == {404}:
+            return step("the old installers are deleted from GitHub", True, found)
+        if time.time() > end:
+            return step("the old installers are deleted from GitHub", False, found)
+        time.sleep(10)
+
+
+def wait_for_quota() -> None:
+    """GitHub allows 60 unsigned requests an hour for each address, and cloud machines share addresses."""
+    for _ in range(20):
+        with urllib.request.urlopen("https://api.github.com/rate_limit", timeout=60) as answer:
+            left = json.load(answer)["resources"]["core"]["remaining"]
+        print("requests left:", left, flush=True)
+        if left >= 6:
+            return
+        time.sleep(30)
+
+
+if __name__ == "__main__":  # python common.py fetch|wait <version> <installer name> <folder>
+    action, wanted, installer_name, target_folder = sys.argv[1:]
+    if action == "fetch":
+        Path(target_folder).mkdir(parents=True, exist_ok=True)
+        fetch_release(wanted, Path(target_folder), installer_name)
+    elif not wait_until_gone(wanted, 12):
+        raise SystemExit(1)

@@ -17,6 +17,7 @@ import websocket
 
 from common import (
     PROXY, REPO, TARGET, Engine, compare, direct, fetch_release, model_log, probe, read_log, report, seed, start_model, start_proxy, step, use_kept_key,
+    wait_for_quota, wait_until_gone,
 )
 
 CDP = 9222
@@ -152,7 +153,7 @@ def diagnose(out: Path) -> None:
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--version", required=True)
-    parser.add_argument("--mode", choices=("update", "counter"), required=True)
+    parser.add_argument("--mode", choices=("update", "counter", "live", "rehearse"), required=True)
     parser.add_argument("--out", required=True)
     args = parser.parse_args()
     out = Path(args.out).resolve()
@@ -162,28 +163,33 @@ def main() -> int:
     report.update(version=args.version, mode=args.mode, system=shell("(Get-CimInstance Win32_OperatingSystem).Caption"))
     log, mode_file = out / "proxy_log.jsonl", work / "mode.txt"
     mode_file.write_text("normal")
-    installer = fetch_release(args.version, work, f"Translator_Windows_x64_{args.version}_Setup.exe")
+    live = args.mode in ("live", "rehearse")  # no proxy; the installer was fetched before the deletion
+    name = f"Translator_Windows_x64_{args.version}_Setup.exe"
+    installer = work / name if live else fetch_release(args.version, work, name)
+    if args.mode == "live" and not wait_until_gone(args.version, 0):
+        return 1
 
     start_model()
 
-    proxy, authority, bundle = start_proxy(out, work, log, mode_file)
-    trusted = subprocess.run(["certutil", "-addstore", "-f", "Root", str(authority)], capture_output=True, text=True)
-    step("test certificate added to the system store", trusted.returncode == 0)
-    app_env = {
-        "HTTPS_PROXY": f"http://127.0.0.1:{PROXY}", "NO_PROXY": "127.0.0.1,localhost", "SSL_CERT_FILE": str(bundle),
-        "WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS": f"--remote-debugging-port={CDP}",
-    }
+    proxy = None
+    app_env = {"WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS": f"--remote-debugging-port={CDP}"}
+    if not live:
+        proxy, authority, bundle = start_proxy(out, work, log, mode_file)
+        trusted = subprocess.run(["certutil", "-addstore", "-f", "Root", str(authority)], capture_output=True, text=True)
+        step("test certificate added to the system store", trusted.returncode == 0)
+        app_env.update({"HTTPS_PROXY": f"http://127.0.0.1:{PROXY}", "NO_PROXY": "127.0.0.1,localhost", "SSL_CERT_FILE": str(bundle)})
+        os.environ["SSL_CERT_FILE"] = str(bundle)
     for name, value in app_env.items():  # the installer reopens the app through the desktop shell, which reads these
         shell(f"[Environment]::SetEnvironmentVariable('{name}', '{value}', 'User')")
     arguments = app_env["WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS"]
     for hive in ("HKLM", "HKCU"):  # an elevated app ignores the environment variable, not the machine policy
         subprocess.run(["reg", "add", rf"{hive}\Software\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments",
                         "/v", "Translator.exe", "/t", "REG_SZ", "/d", arguments, "/f"], capture_output=True)
-    os.environ["SSL_CERT_FILE"] = str(bundle)
 
     old_url = f"https://github.com/{REPO}/releases/download/v{args.version}/Translator_Windows_x64_{args.version}_Setup.exe"
-    step("proxy answers 404 for the old installer", probe(old_url) == 404)
-    step("proxy lets the new release through", probe(f"https://github.com/{REPO}/releases/download/v{TARGET}/Translator_Windows_x64_{TARGET}_Setup.exe.sha256") == 200)
+    if not live:
+        step("proxy answers 404 for the old installer", probe(old_url) == 404)
+        step("proxy lets the new release through", probe(f"https://github.com/{REPO}/releases/download/v{TARGET}/Translator_Windows_x64_{TARGET}_Setup.exe.sha256") == 200)
 
     installed = subprocess.run([str(installer), "/S"]).returncode
     end = time.time() + 90
@@ -225,6 +231,8 @@ def main() -> int:
 
     def check_now():
         """The button is called 重新检查 once a check has been made, also by the app itself at start."""
+        if live:
+            wait_for_quota()
         for label in ("检查更新", "重新检查"):
             try:
                 pressed[label] = page.click(label, 5)
@@ -240,7 +248,8 @@ def main() -> int:
         page.shot(out / "1_offered.png")
         step(f"old version offers {TARGET}", TARGET in offered, {"pressed": dict(pressed), "shown": re.findall("当前版本：.*", offered)})
         seen = read_log(log)
-        step("proxy saw the Python update check", any(r.get("client") == "python-check" and r["host"] == "api.github.com" and r["status"] in (200, 301) for r in seen),
+        if not live:
+            step("proxy saw the Python update check", any(r.get("client") == "python-check" and r["host"] == "api.github.com" and r["status"] in (200, 301) for r in seen),
              [r for r in seen if r.get("client") == "python-check"][-3:])
 
         def press_install(label: str):
@@ -307,13 +316,15 @@ def main() -> int:
             step("the app itself shows the new version, and nothing newer", f"当前版本：{TARGET}" in shown and "已是最新" in page.text(), shown)
             seen = read_log(log)
             updater = [r for r in seen if r.get("client") == "tauri-updater"]
-            step("proxy saw the updater fetch latest.json and the installer",
+            if not live:
+                step("proxy saw the updater fetch latest.json and the installer",
                  any(r["path"].endswith("latest.json") for r in updater) and any(r["path"].endswith(f"{TARGET}_Setup.exe") for r in updater),
                  [[r["agent"], r["host"], r["path"], r["status"]] for r in updater])
         seen = read_log(log)
         old = [r for r in seen if r.get("blocked") == "old-release" and r["client"] != "probe"]
-        step("the app asked for no file of an old release", not old, old)
-        step("no refused certificate or proxy error", not [r for r in seen if r.get("tls_failed") or r.get("error")], [r for r in seen if r.get("tls_failed") or r.get("error")][:6])
+        if not live:
+            step("the app asked for no file of an old release", not old, old)
+            step("no refused certificate or proxy error", not [r for r in seen if r.get("tls_failed") or r.get("error")], [r for r in seen if r.get("tls_failed") or r.get("error")][:6])
     except Exception as error:  # noqa: BLE001 - keep evidence, then fail
         step("run finished", False, f"{type(error).__name__}: {error}")
         try:
@@ -324,7 +335,8 @@ def main() -> int:
         report["requests"] = [f"{r.get('client')} {r.get('status')} {r.get('blocked') or '-'} {r.get('host')}{r.get('path')}" for r in read_log(log)]
         print("\n".join(report["requests"]))
         stop_app()
-        proxy.terminate()
+        if proxy:
+            proxy.terminate()
         report["passed"] = all(s["ok"] for s in report["steps"])
         (out / "report.json").write_text(json.dumps(report, ensure_ascii=False, indent=1), "utf-8")
         (out / "model_requests.json").write_text(json.dumps(model_log, ensure_ascii=False, indent=1), "utf-8")

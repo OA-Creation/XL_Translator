@@ -14,15 +14,16 @@ concurrency:
 
 jobs:
   windows:
-    if: contains(github.event.head_commit.message, '[windows]')
+    if: contains(github.event.head_commit.message, '[windows]') || contains(github.event.head_commit.message, '[live')
     name: ${{ matrix.mode }} ${{ matrix.version }}
     runs-on: windows-latest
-    timeout-minutes: 25
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
-        version: ["10.3.0", "10.5.5", "11.1.0", "11.5.0"]
-        mode: [update, counter]
+        # [live] is the one-off test with v10.3.0's installers really deleted; [live-rehearse] is the same without the deletion
+        version: ${{ fromJSON(contains(github.event.head_commit.message, '[live') && '["10.3.0"]' || '["10.3.0","10.5.5","11.1.0","11.5.0"]') }}
+        mode: ${{ fromJSON(contains(github.event.head_commit.message, '[live]') && '["live"]' || contains(github.event.head_commit.message, '[live-rehearse]') && '["rehearse"]' || '["update","counter"]') }}
     steps:
       - uses: actions/checkout@v6.0.3
         with:
@@ -31,6 +32,16 @@ jobs:
         with:
           python-version: "3.12"
       - run: python -m pip install --quiet mitmproxy==12.1.2 websocket-client==1.8.0 certifi
+      - name: Fetch the old installer while it still exists
+        if: matrix.mode == 'live' || matrix.mode == 'rehearse'
+        shell: bash
+        env: {PYTHONUTF8: "1"}
+        run: python scripts/update_e2e/common.py fetch ${{ matrix.version }} Translator_Windows_x64_${{ matrix.version }}_Setup.exe "$RUNNER_TEMP/e2e-work"
+      - name: Wait until it is deleted
+        if: matrix.mode == 'live'
+        shell: bash
+        env: {PYTHONUTF8: "1"}
+        run: python scripts/update_e2e/common.py wait ${{ matrix.version }} Translator_Windows_x64_${{ matrix.version }}_Setup.exe "$RUNNER_TEMP/e2e-work"
       - name: Run
         env:
           PYTHONIOENCODING: utf-8
@@ -47,12 +58,13 @@ jobs:
     # one-off test before old installers are deleted; same image as the release build
     name: mac ${{ matrix.mode }} ${{ matrix.version }}
     runs-on: macos-15
-    timeout-minutes: 20
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
-        version: ["10.3.0", "10.5.5", "11.1.0", "11.5.0"]
-        mode: [update, counter]
+        # [live] is the one-off test with v10.3.0's installers really deleted; [live-rehearse] is the same without the deletion
+        version: ${{ fromJSON(contains(github.event.head_commit.message, '[live') && '["10.3.0"]' || '["10.3.0","10.5.5","11.1.0","11.5.0"]') }}
+        mode: ${{ fromJSON(contains(github.event.head_commit.message, '[live]') && '["live"]' || contains(github.event.head_commit.message, '[live-rehearse]') && '["rehearse"]' || '["update","counter"]') }}
     steps:
       - uses: actions/checkout@v6.0.3
         with:
@@ -72,6 +84,16 @@ jobs:
         run: |
           sw_vers; uname -m; sysctl -n hw.model; csrutil status
           python -c "from ApplicationServices import AXIsProcessTrusted; print('accessibility:', AXIsProcessTrusted())"
+      - name: Fetch the old installer while it still exists
+        if: matrix.mode == 'live' || matrix.mode == 'rehearse'
+        shell: bash
+        env: {PYTHONUTF8: "1"}
+        run: python scripts/update_e2e/common.py fetch ${{ matrix.version }} Translator_macOS_arm64_${{ matrix.version }}.dmg "$HOME/e2e-work"
+      - name: Wait until it is deleted
+        if: matrix.mode == 'live'
+        shell: bash
+        env: {PYTHONUTF8: "1"}
+        run: python scripts/update_e2e/common.py wait ${{ matrix.version }} Translator_macOS_arm64_${{ matrix.version }}.dmg "$HOME/e2e-work"
       - name: Run
         run: python -u scripts/update_e2e/driver_macos.py --version ${{ matrix.version }} --mode ${{ matrix.mode }} --out "$RUNNER_TEMP/e2e-out"
       - uses: actions/upload-artifact@v7.0.1
