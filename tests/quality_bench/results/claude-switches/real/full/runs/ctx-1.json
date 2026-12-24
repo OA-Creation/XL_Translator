@@ -1,0 +1,4303 @@
+{
+ "checks": {
+  "pptx:fr-a1-01@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-a1-pptx",
+   "group": "A",
+   "half": "dev",
+   "pass": false,
+   "unit": "p2"
+  },
+  "pptx:fr-a1-02@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-a1-pptx",
+   "group": "A",
+   "half": "holdout",
+   "pass": false,
+   "unit": "p4"
+  },
+  "pptx:fr-a1-03@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-a1-pptx",
+   "group": "A",
+   "half": "dev",
+   "pass": true,
+   "unit": "p6"
+  },
+  "pptx:fr-a1-04@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-a1-pptx",
+   "group": "A",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p8"
+  },
+  "pptx:fr-a1-05@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-a1-pptx",
+   "group": "A",
+   "half": "dev",
+   "pass": true,
+   "unit": "p11"
+  },
+  "pptx:fr-a1-06@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-a1-pptx",
+   "group": "A",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p12"
+  },
+  "pptx:fr-a1-07@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-a1-pptx",
+   "group": "A",
+   "half": "dev",
+   "pass": true,
+   "unit": "p13"
+  },
+  "pptx:fr-a1-08@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-a1-pptx",
+   "group": "A",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p15"
+  },
+  "pptx:fr-a1-09@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-a1-pptx",
+   "group": "A",
+   "half": "dev",
+   "pass": true,
+   "unit": "p16"
+  },
+  "pptx:fr-a1-10@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-a1-pptx",
+   "group": "A",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p22"
+  },
+  "pptx:fr-a1-11@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-a1-pptx",
+   "group": "A",
+   "half": "dev",
+   "pass": true,
+   "unit": "p23"
+  },
+  "pptx:fr-a1-12@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-a1-pptx",
+   "group": "A",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p25"
+  },
+  "pptx:fr-a1-b01@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-a1-pptx",
+   "group": "B",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p17"
+  },
+  "pptx:fr-a1-b02@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-a1-pptx",
+   "group": "B",
+   "half": "dev",
+   "pass": true,
+   "unit": "p19"
+  },
+  "pptx:fr-a1-b03@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-a1-pptx",
+   "group": "B",
+   "half": "dev",
+   "pass": true,
+   "unit": "p26"
+  },
+  "pptx:sw-b-01@en": {
+   "direction": "zh-en",
+   "doc": "sw-b-pptx",
+   "group": "A",
+   "half": "dev",
+   "pass": true,
+   "unit": "p11"
+  },
+  "pptx:sw-b-01@fr": {
+   "direction": "zh-fr",
+   "doc": "sw-b-pptx",
+   "group": "A",
+   "half": "dev",
+   "pass": true,
+   "unit": "p11"
+  },
+  "pptx:sw-b-02@en": {
+   "direction": "zh-en",
+   "doc": "sw-b-pptx",
+   "group": "A",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p14"
+  },
+  "pptx:sw-b-02@fr": {
+   "direction": "zh-fr",
+   "doc": "sw-b-pptx",
+   "group": "A",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p14"
+  },
+  "pptx:sw-b-03@en": {
+   "direction": "zh-en",
+   "doc": "sw-b-pptx",
+   "group": "A",
+   "half": "dev",
+   "pass": true,
+   "unit": "p17"
+  },
+  "pptx:sw-b-03@fr": {
+   "direction": "zh-fr",
+   "doc": "sw-b-pptx",
+   "group": "A",
+   "half": "dev",
+   "pass": true,
+   "unit": "p17"
+  },
+  "pptx:sw-b-04@en": {
+   "direction": "zh-en",
+   "doc": "sw-b-pptx",
+   "group": "A",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p20"
+  },
+  "pptx:sw-b-04@fr": {
+   "direction": "zh-fr",
+   "doc": "sw-b-pptx",
+   "group": "A",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p20"
+  },
+  "pptx:sw-b-05@en": {
+   "direction": "zh-en",
+   "doc": "sw-b-pptx",
+   "group": "A",
+   "half": "dev",
+   "pass": true,
+   "unit": "p23"
+  },
+  "pptx:sw-b-05@fr": {
+   "direction": "zh-fr",
+   "doc": "sw-b-pptx",
+   "group": "A",
+   "half": "dev",
+   "pass": true,
+   "unit": "p23"
+  },
+  "pptx:sw-b-06@en": {
+   "direction": "zh-en",
+   "doc": "sw-b-pptx",
+   "group": "A",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p26"
+  },
+  "pptx:sw-b-06@fr": {
+   "direction": "zh-fr",
+   "doc": "sw-b-pptx",
+   "group": "A",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p26"
+  },
+  "pptx:sw-b-07@en": {
+   "direction": "zh-en",
+   "doc": "sw-b-pptx",
+   "group": "A",
+   "half": "dev",
+   "pass": true,
+   "unit": "p29"
+  },
+  "pptx:sw-b-07@fr": {
+   "direction": "zh-fr",
+   "doc": "sw-b-pptx",
+   "group": "A",
+   "half": "dev",
+   "pass": true,
+   "unit": "p29"
+  },
+  "pptx:sw-b-08@en": {
+   "direction": "zh-en",
+   "doc": "sw-b-pptx",
+   "group": "A",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p32"
+  },
+  "pptx:sw-b-08@fr": {
+   "direction": "zh-fr",
+   "doc": "sw-b-pptx",
+   "group": "A",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p32"
+  },
+  "pptx:sw-b-09@en": {
+   "direction": "zh-en",
+   "doc": "sw-b-pptx",
+   "group": "A",
+   "half": "dev",
+   "pass": true,
+   "unit": "p35"
+  },
+  "pptx:sw-b-09@fr": {
+   "direction": "zh-fr",
+   "doc": "sw-b-pptx",
+   "group": "A",
+   "half": "dev",
+   "pass": true,
+   "unit": "p35"
+  },
+  "pptx:sw-b-10@en": {
+   "direction": "zh-en",
+   "doc": "sw-b-pptx",
+   "group": "A",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p38"
+  },
+  "pptx:sw-b-10@fr": {
+   "direction": "zh-fr",
+   "doc": "sw-b-pptx",
+   "group": "A",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p38"
+  },
+  "pptx:sw-b-11@en": {
+   "direction": "zh-en",
+   "doc": "sw-b-pptx",
+   "group": "A",
+   "half": "dev",
+   "pass": true,
+   "unit": "p41"
+  },
+  "pptx:sw-b-11@fr": {
+   "direction": "zh-fr",
+   "doc": "sw-b-pptx",
+   "group": "A",
+   "half": "dev",
+   "pass": true,
+   "unit": "p41"
+  },
+  "pptx:sw-b-12@en": {
+   "direction": "zh-en",
+   "doc": "sw-b-pptx",
+   "group": "A",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p44"
+  },
+  "pptx:sw-b-12@fr": {
+   "direction": "zh-fr",
+   "doc": "sw-b-pptx",
+   "group": "A",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p44"
+  },
+  "pptx:sw-bf-01@zh": {
+   "direction": "fr-zh",
+   "doc": "sw-bf-pptx",
+   "group": "A",
+   "half": "dev",
+   "pass": true,
+   "unit": "p11"
+  },
+  "pptx:sw-bf-02@zh": {
+   "direction": "fr-zh",
+   "doc": "sw-bf-pptx",
+   "group": "A",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p14"
+  },
+  "pptx:sw-bf-03@zh": {
+   "direction": "fr-zh",
+   "doc": "sw-bf-pptx",
+   "group": "A",
+   "half": "dev",
+   "pass": true,
+   "unit": "p17"
+  },
+  "pptx:sw-bf-04@zh": {
+   "direction": "fr-zh",
+   "doc": "sw-bf-pptx",
+   "group": "A",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p20"
+  },
+  "pptx:sw-bf-05@zh": {
+   "direction": "fr-zh",
+   "doc": "sw-bf-pptx",
+   "group": "A",
+   "half": "dev",
+   "pass": true,
+   "unit": "p23"
+  },
+  "pptx:sw-bf-06@zh": {
+   "direction": "fr-zh",
+   "doc": "sw-bf-pptx",
+   "group": "A",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p26"
+  },
+  "pptx:sw-bf-07@zh": {
+   "direction": "fr-zh",
+   "doc": "sw-bf-pptx",
+   "group": "A",
+   "half": "dev",
+   "pass": true,
+   "unit": "p29"
+  },
+  "pptx:sw-bf-08@zh": {
+   "direction": "fr-zh",
+   "doc": "sw-bf-pptx",
+   "group": "A",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p32"
+  },
+  "pptx:sw-bf-09@zh": {
+   "direction": "fr-zh",
+   "doc": "sw-bf-pptx",
+   "group": "A",
+   "half": "dev",
+   "pass": true,
+   "unit": "p35"
+  },
+  "pptx:sw-bf-10@zh": {
+   "direction": "fr-zh",
+   "doc": "sw-bf-pptx",
+   "group": "A",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p38"
+  },
+  "pptx:sw-c-01@en": {
+   "direction": "zh-en",
+   "doc": "sw-c-pptx",
+   "group": "A",
+   "half": "dev",
+   "pass": true,
+   "unit": "p2"
+  },
+  "pptx:sw-c-01@fr": {
+   "direction": "zh-fr",
+   "doc": "sw-c-pptx",
+   "group": "A",
+   "half": "dev",
+   "pass": true,
+   "unit": "p2"
+  },
+  "pptx:sw-c-02@en": {
+   "direction": "zh-en",
+   "doc": "sw-c-pptx",
+   "group": "A",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p6"
+  },
+  "pptx:sw-c-02@fr": {
+   "direction": "zh-fr",
+   "doc": "sw-c-pptx",
+   "group": "A",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p6"
+  },
+  "pptx:sw-c-03@en": {
+   "direction": "zh-en",
+   "doc": "sw-c-pptx",
+   "group": "A",
+   "half": "dev",
+   "pass": false,
+   "unit": "p10"
+  },
+  "pptx:sw-c-03@fr": {
+   "direction": "zh-fr",
+   "doc": "sw-c-pptx",
+   "group": "A",
+   "half": "dev",
+   "pass": true,
+   "unit": "p10"
+  },
+  "pptx:sw-c-04@en": {
+   "direction": "zh-en",
+   "doc": "sw-c-pptx",
+   "group": "A",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p14"
+  },
+  "pptx:sw-c-04@fr": {
+   "direction": "zh-fr",
+   "doc": "sw-c-pptx",
+   "group": "A",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p14"
+  },
+  "pptx:sw-c-05@en": {
+   "direction": "zh-en",
+   "doc": "sw-c-pptx",
+   "group": "A",
+   "half": "dev",
+   "pass": true,
+   "unit": "p18"
+  },
+  "pptx:sw-c-05@fr": {
+   "direction": "zh-fr",
+   "doc": "sw-c-pptx",
+   "group": "A",
+   "half": "dev",
+   "pass": true,
+   "unit": "p18"
+  },
+  "pptx:sw-c-06@en": {
+   "direction": "zh-en",
+   "doc": "sw-c-pptx",
+   "group": "A",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p22"
+  },
+  "pptx:sw-c-06@fr": {
+   "direction": "zh-fr",
+   "doc": "sw-c-pptx",
+   "group": "A",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p22"
+  },
+  "pptx:sw-c-07@en": {
+   "direction": "zh-en",
+   "doc": "sw-c-pptx",
+   "group": "A",
+   "half": "dev",
+   "pass": true,
+   "unit": "p26"
+  },
+  "pptx:sw-c-07@fr": {
+   "direction": "zh-fr",
+   "doc": "sw-c-pptx",
+   "group": "A",
+   "half": "dev",
+   "pass": true,
+   "unit": "p26"
+  },
+  "pptx:sw-c-08@en": {
+   "direction": "zh-en",
+   "doc": "sw-c-pptx",
+   "group": "A",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p30"
+  },
+  "pptx:sw-c-08@fr": {
+   "direction": "zh-fr",
+   "doc": "sw-c-pptx",
+   "group": "A",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p30"
+  },
+  "pptx:sw-c-09@en": {
+   "direction": "zh-en",
+   "doc": "sw-c-pptx",
+   "group": "A",
+   "half": "dev",
+   "pass": true,
+   "unit": "p34"
+  },
+  "pptx:sw-c-09@fr": {
+   "direction": "zh-fr",
+   "doc": "sw-c-pptx",
+   "group": "A",
+   "half": "dev",
+   "pass": true,
+   "unit": "p34"
+  },
+  "pptx:sw-c-10@en": {
+   "direction": "zh-en",
+   "doc": "sw-c-pptx",
+   "group": "A",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p38"
+  },
+  "pptx:sw-c-10@fr": {
+   "direction": "zh-fr",
+   "doc": "sw-c-pptx",
+   "group": "A",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p38"
+  },
+  "pptx:sw-c-11@en": {
+   "direction": "zh-en",
+   "doc": "sw-c-pptx",
+   "group": "A",
+   "half": "dev",
+   "pass": true,
+   "unit": "p42"
+  },
+  "pptx:sw-c-11@fr": {
+   "direction": "zh-fr",
+   "doc": "sw-c-pptx",
+   "group": "A",
+   "half": "dev",
+   "pass": true,
+   "unit": "p42"
+  },
+  "pptx:sw-c-12@en": {
+   "direction": "zh-en",
+   "doc": "sw-c-pptx",
+   "group": "A",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p46"
+  },
+  "pptx:sw-c-12@fr": {
+   "direction": "zh-fr",
+   "doc": "sw-c-pptx",
+   "group": "A",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p46"
+  },
+  "pptx:sw-cf-01@zh": {
+   "direction": "fr-zh",
+   "doc": "sw-cf-pptx",
+   "group": "A",
+   "half": "dev",
+   "pass": true,
+   "unit": "p2"
+  },
+  "pptx:sw-cf-02@zh": {
+   "direction": "fr-zh",
+   "doc": "sw-cf-pptx",
+   "group": "A",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p6"
+  },
+  "pptx:sw-cf-03@zh": {
+   "direction": "fr-zh",
+   "doc": "sw-cf-pptx",
+   "group": "A",
+   "half": "dev",
+   "pass": true,
+   "unit": "p10"
+  },
+  "pptx:sw-cf-04@zh": {
+   "direction": "fr-zh",
+   "doc": "sw-cf-pptx",
+   "group": "A",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p14"
+  },
+  "pptx:sw-cf-05@zh": {
+   "direction": "fr-zh",
+   "doc": "sw-cf-pptx",
+   "group": "A",
+   "half": "dev",
+   "pass": true,
+   "unit": "p18"
+  },
+  "pptx:sw-cf-06@zh": {
+   "direction": "fr-zh",
+   "doc": "sw-cf-pptx",
+   "group": "A",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p22"
+  },
+  "pptx:sw-cf-07@zh": {
+   "direction": "fr-zh",
+   "doc": "sw-cf-pptx",
+   "group": "A",
+   "half": "dev",
+   "pass": true,
+   "unit": "p26"
+  },
+  "pptx:sw-cf-08@zh": {
+   "direction": "fr-zh",
+   "doc": "sw-cf-pptx",
+   "group": "A",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p30"
+  },
+  "pptx:sw-cf-09@zh": {
+   "direction": "fr-zh",
+   "doc": "sw-cf-pptx",
+   "group": "A",
+   "half": "dev",
+   "pass": true,
+   "unit": "p34"
+  },
+  "pptx:sw-cf-10@zh": {
+   "direction": "fr-zh",
+   "doc": "sw-cf-pptx",
+   "group": "A",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p38"
+  },
+  "pptx:zh-a1-01@en": {
+   "direction": "zh-en",
+   "doc": "zh-a1-pptx",
+   "group": "A",
+   "half": "dev",
+   "pass": true,
+   "unit": "p3"
+  },
+  "pptx:zh-a1-01@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-a1-pptx",
+   "group": "A",
+   "half": "dev",
+   "pass": true,
+   "unit": "p3"
+  },
+  "pptx:zh-a1-02@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-a1-pptx",
+   "group": "A",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p5"
+  },
+  "pptx:zh-a1-03@en": {
+   "direction": "zh-en",
+   "doc": "zh-a1-pptx",
+   "group": "A",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p7"
+  },
+  "pptx:zh-a1-03@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-a1-pptx",
+   "group": "A",
+   "half": "dev",
+   "pass": true,
+   "unit": "p7"
+  },
+  "pptx:zh-a1-04@en": {
+   "direction": "zh-en",
+   "doc": "zh-a1-pptx",
+   "group": "A",
+   "half": "dev",
+   "pass": true,
+   "unit": "p9"
+  },
+  "pptx:zh-a1-04@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-a1-pptx",
+   "group": "A",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p9"
+  },
+  "pptx:zh-a1-05@en": {
+   "direction": "zh-en",
+   "doc": "zh-a1-pptx",
+   "group": "A",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p12"
+  },
+  "pptx:zh-a1-05@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-a1-pptx",
+   "group": "A",
+   "half": "dev",
+   "pass": true,
+   "unit": "p12"
+  },
+  "pptx:zh-a1-06@en": {
+   "direction": "zh-en",
+   "doc": "zh-a1-pptx",
+   "group": "A",
+   "half": "dev",
+   "pass": true,
+   "unit": "p13"
+  },
+  "pptx:zh-a1-06@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-a1-pptx",
+   "group": "A",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p13"
+  },
+  "pptx:zh-a1-07@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-a1-pptx",
+   "group": "A",
+   "half": "dev",
+   "pass": false,
+   "unit": "p15"
+  },
+  "pptx:zh-a1-08@en": {
+   "direction": "zh-en",
+   "doc": "zh-a1-pptx",
+   "group": "A",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p20"
+  },
+  "pptx:zh-a1-08@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-a1-pptx",
+   "group": "A",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p20"
+  },
+  "pptx:zh-a1-09@en": {
+   "direction": "zh-en",
+   "doc": "zh-a1-pptx",
+   "group": "A",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p23"
+  },
+  "pptx:zh-a1-09@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-a1-pptx",
+   "group": "A",
+   "half": "holdout",
+   "pass": false,
+   "unit": "p23"
+  },
+  "pptx:zh-a1-10@en": {
+   "direction": "zh-en",
+   "doc": "zh-a1-pptx",
+   "group": "A",
+   "half": "dev",
+   "pass": true,
+   "unit": "p26"
+  },
+  "pptx:zh-a1-10@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-a1-pptx",
+   "group": "A",
+   "half": "dev",
+   "pass": true,
+   "unit": "p26"
+  },
+  "pptx:zh-a1-11@en": {
+   "direction": "zh-en",
+   "doc": "zh-a1-pptx",
+   "group": "A",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p28"
+  },
+  "pptx:zh-a1-11@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-a1-pptx",
+   "group": "A",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p28"
+  },
+  "pptx:zh-a1-12@en": {
+   "direction": "zh-en",
+   "doc": "zh-a1-pptx",
+   "group": "A",
+   "half": "dev",
+   "pass": true,
+   "unit": "p30"
+  },
+  "pptx:zh-a1-12@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-a1-pptx",
+   "group": "A",
+   "half": "dev",
+   "pass": true,
+   "unit": "p30"
+  },
+  "pptx:zh-a1-b01@en": {
+   "direction": "zh-en",
+   "doc": "zh-a1-pptx",
+   "group": "B",
+   "half": "holdout",
+   "pass": true,
+   "unit": "t0r2c1"
+  },
+  "pptx:zh-a1-b01@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-a1-pptx",
+   "group": "B",
+   "half": "holdout",
+   "pass": true,
+   "unit": "t0r2c1"
+  },
+  "pptx:zh-a1-b02@en": {
+   "direction": "zh-en",
+   "doc": "zh-a1-pptx",
+   "group": "B",
+   "half": "dev",
+   "pass": true,
+   "unit": "p18"
+  },
+  "pptx:zh-a1-b02@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-a1-pptx",
+   "group": "B",
+   "half": "dev",
+   "pass": true,
+   "unit": "p18"
+  },
+  "pptx:zh-a1-b03@en": {
+   "direction": "zh-en",
+   "doc": "zh-a1-pptx",
+   "group": "B",
+   "half": "dev",
+   "pass": true,
+   "unit": "p21"
+  },
+  "pptx:zh-a1-b03@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-a1-pptx",
+   "group": "B",
+   "half": "dev",
+   "pass": true,
+   "unit": "p21"
+  },
+  "pptx:zh-a1-b04@en": {
+   "direction": "zh-en",
+   "doc": "zh-a1-pptx",
+   "group": "B",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p31"
+  },
+  "pptx:zh-a1-b04@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-a1-pptx",
+   "group": "B",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p31"
+  },
+  "txt:fr-a2-01@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-a2-txt",
+   "group": "A",
+   "half": "dev",
+   "pass": false,
+   "unit": "p2"
+  },
+  "txt:fr-a2-02@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-a2-txt",
+   "group": "A",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p3"
+  },
+  "txt:fr-a2-03@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-a2-txt",
+   "group": "A",
+   "half": "dev",
+   "pass": true,
+   "unit": "p5"
+  },
+  "txt:fr-a2-04@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-a2-txt",
+   "group": "A",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p7"
+  },
+  "txt:fr-a2-05@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-a2-txt",
+   "group": "A",
+   "half": "dev",
+   "pass": true,
+   "unit": "p9"
+  },
+  "txt:fr-a2-06@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-a2-txt",
+   "group": "A",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p11"
+  },
+  "txt:fr-a2-07@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-a2-txt",
+   "group": "A",
+   "half": "dev",
+   "pass": true,
+   "unit": "t0r1c1"
+  },
+  "txt:fr-a2-08@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-a2-txt",
+   "group": "A",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p14"
+  },
+  "txt:fr-a2-09@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-a2-txt",
+   "group": "A",
+   "half": "dev",
+   "pass": true,
+   "unit": "p15"
+  },
+  "txt:fr-a2-10@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-a2-txt",
+   "group": "A",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p17"
+  },
+  "txt:fr-a2-b01@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-a2-txt",
+   "group": "B",
+   "half": "holdout",
+   "pass": true,
+   "unit": "t0r2c2"
+  },
+  "txt:fr-a2-b02@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-a2-txt",
+   "group": "B",
+   "half": "dev",
+   "pass": true,
+   "unit": "p12"
+  },
+  "txt:fr-a2-b03@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-a2-txt",
+   "group": "B",
+   "half": "dev",
+   "pass": true,
+   "unit": "p18"
+  },
+  "txt:sw-c-01@en": {
+   "direction": "zh-en",
+   "doc": "sw-c-txt",
+   "group": "A",
+   "half": "dev",
+   "pass": true,
+   "unit": "p2"
+  },
+  "txt:sw-c-01@fr": {
+   "direction": "zh-fr",
+   "doc": "sw-c-txt",
+   "group": "A",
+   "half": "dev",
+   "pass": true,
+   "unit": "p2"
+  },
+  "txt:sw-c-02@en": {
+   "direction": "zh-en",
+   "doc": "sw-c-txt",
+   "group": "A",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p6"
+  },
+  "txt:sw-c-02@fr": {
+   "direction": "zh-fr",
+   "doc": "sw-c-txt",
+   "group": "A",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p6"
+  },
+  "txt:sw-c-03@en": {
+   "direction": "zh-en",
+   "doc": "sw-c-txt",
+   "group": "A",
+   "half": "dev",
+   "pass": false,
+   "unit": "p10"
+  },
+  "txt:sw-c-03@fr": {
+   "direction": "zh-fr",
+   "doc": "sw-c-txt",
+   "group": "A",
+   "half": "dev",
+   "pass": true,
+   "unit": "p10"
+  },
+  "txt:sw-c-04@en": {
+   "direction": "zh-en",
+   "doc": "sw-c-txt",
+   "group": "A",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p14"
+  },
+  "txt:sw-c-04@fr": {
+   "direction": "zh-fr",
+   "doc": "sw-c-txt",
+   "group": "A",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p14"
+  },
+  "txt:sw-c-05@en": {
+   "direction": "zh-en",
+   "doc": "sw-c-txt",
+   "group": "A",
+   "half": "dev",
+   "pass": true,
+   "unit": "p18"
+  },
+  "txt:sw-c-05@fr": {
+   "direction": "zh-fr",
+   "doc": "sw-c-txt",
+   "group": "A",
+   "half": "dev",
+   "pass": true,
+   "unit": "p18"
+  },
+  "txt:sw-c-06@en": {
+   "direction": "zh-en",
+   "doc": "sw-c-txt",
+   "group": "A",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p22"
+  },
+  "txt:sw-c-06@fr": {
+   "direction": "zh-fr",
+   "doc": "sw-c-txt",
+   "group": "A",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p22"
+  },
+  "txt:sw-c-07@en": {
+   "direction": "zh-en",
+   "doc": "sw-c-txt",
+   "group": "A",
+   "half": "dev",
+   "pass": true,
+   "unit": "p26"
+  },
+  "txt:sw-c-07@fr": {
+   "direction": "zh-fr",
+   "doc": "sw-c-txt",
+   "group": "A",
+   "half": "dev",
+   "pass": true,
+   "unit": "p26"
+  },
+  "txt:sw-c-08@en": {
+   "direction": "zh-en",
+   "doc": "sw-c-txt",
+   "group": "A",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p30"
+  },
+  "txt:sw-c-08@fr": {
+   "direction": "zh-fr",
+   "doc": "sw-c-txt",
+   "group": "A",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p30"
+  },
+  "txt:sw-c-09@en": {
+   "direction": "zh-en",
+   "doc": "sw-c-txt",
+   "group": "A",
+   "half": "dev",
+   "pass": true,
+   "unit": "p34"
+  },
+  "txt:sw-c-09@fr": {
+   "direction": "zh-fr",
+   "doc": "sw-c-txt",
+   "group": "A",
+   "half": "dev",
+   "pass": true,
+   "unit": "p34"
+  },
+  "txt:sw-c-10@en": {
+   "direction": "zh-en",
+   "doc": "sw-c-txt",
+   "group": "A",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p38"
+  },
+  "txt:sw-c-10@fr": {
+   "direction": "zh-fr",
+   "doc": "sw-c-txt",
+   "group": "A",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p38"
+  },
+  "txt:sw-c-11@en": {
+   "direction": "zh-en",
+   "doc": "sw-c-txt",
+   "group": "A",
+   "half": "dev",
+   "pass": true,
+   "unit": "p42"
+  },
+  "txt:sw-c-11@fr": {
+   "direction": "zh-fr",
+   "doc": "sw-c-txt",
+   "group": "A",
+   "half": "dev",
+   "pass": true,
+   "unit": "p42"
+  },
+  "txt:sw-c-12@en": {
+   "direction": "zh-en",
+   "doc": "sw-c-txt",
+   "group": "A",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p46"
+  },
+  "txt:sw-c-12@fr": {
+   "direction": "zh-fr",
+   "doc": "sw-c-txt",
+   "group": "A",
+   "half": "holdout",
+   "pass": false,
+   "unit": "p46"
+  },
+  "txt:sw-cf-01@zh": {
+   "direction": "fr-zh",
+   "doc": "sw-cf-txt",
+   "group": "A",
+   "half": "dev",
+   "pass": true,
+   "unit": "p2"
+  },
+  "txt:sw-cf-02@zh": {
+   "direction": "fr-zh",
+   "doc": "sw-cf-txt",
+   "group": "A",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p6"
+  },
+  "txt:sw-cf-03@zh": {
+   "direction": "fr-zh",
+   "doc": "sw-cf-txt",
+   "group": "A",
+   "half": "dev",
+   "pass": true,
+   "unit": "p10"
+  },
+  "txt:sw-cf-04@zh": {
+   "direction": "fr-zh",
+   "doc": "sw-cf-txt",
+   "group": "A",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p14"
+  },
+  "txt:sw-cf-05@zh": {
+   "direction": "fr-zh",
+   "doc": "sw-cf-txt",
+   "group": "A",
+   "half": "dev",
+   "pass": true,
+   "unit": "p18"
+  },
+  "txt:sw-cf-06@zh": {
+   "direction": "fr-zh",
+   "doc": "sw-cf-txt",
+   "group": "A",
+   "half": "holdout",
+   "pass": false,
+   "unit": "p22"
+  },
+  "txt:sw-cf-07@zh": {
+   "direction": "fr-zh",
+   "doc": "sw-cf-txt",
+   "group": "A",
+   "half": "dev",
+   "pass": true,
+   "unit": "p26"
+  },
+  "txt:sw-cf-08@zh": {
+   "direction": "fr-zh",
+   "doc": "sw-cf-txt",
+   "group": "A",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p30"
+  },
+  "txt:sw-cf-09@zh": {
+   "direction": "fr-zh",
+   "doc": "sw-cf-txt",
+   "group": "A",
+   "half": "dev",
+   "pass": true,
+   "unit": "p34"
+  },
+  "txt:sw-cf-10@zh": {
+   "direction": "fr-zh",
+   "doc": "sw-cf-txt",
+   "group": "A",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p38"
+  },
+  "txt:zh-a2-01@en": {
+   "direction": "zh-en",
+   "doc": "zh-a2-txt",
+   "group": "A",
+   "half": "dev",
+   "pass": true,
+   "unit": "p2"
+  },
+  "txt:zh-a2-01@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-a2-txt",
+   "group": "A",
+   "half": "dev",
+   "pass": true,
+   "unit": "p2"
+  },
+  "txt:zh-a2-02@en": {
+   "direction": "zh-en",
+   "doc": "zh-a2-txt",
+   "group": "A",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p4"
+  },
+  "txt:zh-a2-02@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-a2-txt",
+   "group": "A",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p4"
+  },
+  "txt:zh-a2-03@en": {
+   "direction": "zh-en",
+   "doc": "zh-a2-txt",
+   "group": "A",
+   "half": "dev",
+   "pass": true,
+   "unit": "p6"
+  },
+  "txt:zh-a2-03@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-a2-txt",
+   "group": "A",
+   "half": "dev",
+   "pass": true,
+   "unit": "p6"
+  },
+  "txt:zh-a2-04@en": {
+   "direction": "zh-en",
+   "doc": "zh-a2-txt",
+   "group": "A",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p8"
+  },
+  "txt:zh-a2-04@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-a2-txt",
+   "group": "A",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p8"
+  },
+  "txt:zh-a2-05@en": {
+   "direction": "zh-en",
+   "doc": "zh-a2-txt",
+   "group": "A",
+   "half": "dev",
+   "pass": true,
+   "unit": "t0r1c2"
+  },
+  "txt:zh-a2-05@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-a2-txt",
+   "group": "A",
+   "half": "dev",
+   "pass": true,
+   "unit": "t0r1c2"
+  },
+  "txt:zh-a2-06@en": {
+   "direction": "zh-en",
+   "doc": "zh-a2-txt",
+   "group": "A",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p12"
+  },
+  "txt:zh-a2-06@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-a2-txt",
+   "group": "A",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p12"
+  },
+  "txt:zh-a2-07@en": {
+   "direction": "zh-en",
+   "doc": "zh-a2-txt",
+   "group": "A",
+   "half": "dev",
+   "pass": true,
+   "unit": "p14"
+  },
+  "txt:zh-a2-07@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-a2-txt",
+   "group": "A",
+   "half": "dev",
+   "pass": true,
+   "unit": "p14"
+  },
+  "txt:zh-a2-08@en": {
+   "direction": "zh-en",
+   "doc": "zh-a2-txt",
+   "group": "A",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p16"
+  },
+  "txt:zh-a2-08@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-a2-txt",
+   "group": "A",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p16"
+  },
+  "txt:zh-a2-09@en": {
+   "direction": "zh-en",
+   "doc": "zh-a2-txt",
+   "group": "A",
+   "half": "dev",
+   "pass": false,
+   "unit": "p18"
+  },
+  "txt:zh-a2-09@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-a2-txt",
+   "group": "A",
+   "half": "dev",
+   "pass": false,
+   "unit": "p18"
+  },
+  "txt:zh-a2-10@en": {
+   "direction": "zh-en",
+   "doc": "zh-a2-txt",
+   "group": "A",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p21"
+  },
+  "txt:zh-a2-10@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-a2-txt",
+   "group": "A",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p21"
+  },
+  "txt:zh-a2-11@en": {
+   "direction": "zh-en",
+   "doc": "zh-a2-txt",
+   "group": "A",
+   "half": "dev",
+   "pass": true,
+   "unit": "p23"
+  },
+  "txt:zh-a2-11@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-a2-txt",
+   "group": "A",
+   "half": "dev",
+   "pass": true,
+   "unit": "p23"
+  },
+  "txt:zh-a2-12@en": {
+   "direction": "zh-en",
+   "doc": "zh-a2-txt",
+   "group": "A",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p25"
+  },
+  "txt:zh-a2-12@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-a2-txt",
+   "group": "A",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p25"
+  },
+  "txt:zh-a2-b01@en": {
+   "direction": "zh-en",
+   "doc": "zh-a2-txt",
+   "group": "B",
+   "half": "holdout",
+   "pass": true,
+   "unit": "t0r2c1"
+  },
+  "txt:zh-a2-b01@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-a2-txt",
+   "group": "B",
+   "half": "holdout",
+   "pass": true,
+   "unit": "t0r2c1"
+  },
+  "txt:zh-a2-b02@en": {
+   "direction": "zh-en",
+   "doc": "zh-a2-txt",
+   "group": "B",
+   "half": "dev",
+   "pass": true,
+   "unit": "p9"
+  },
+  "txt:zh-a2-b02@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-a2-txt",
+   "group": "B",
+   "half": "dev",
+   "pass": true,
+   "unit": "p9"
+  },
+  "txt:zh-a2-b03@en": {
+   "direction": "zh-en",
+   "doc": "zh-a2-txt",
+   "group": "B",
+   "half": "dev",
+   "pass": true,
+   "unit": "p26"
+  },
+  "txt:zh-a2-b03@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-a2-txt",
+   "group": "B",
+   "half": "dev",
+   "pass": true,
+   "unit": "p26"
+  },
+  "txt:zh-a2-b04@en": {
+   "direction": "zh-en",
+   "doc": "zh-a2-txt",
+   "group": "B",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p27"
+  },
+  "txt:zh-a2-b04@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-a2-txt",
+   "group": "B",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p27"
+  }
+ },
+ "cleaner_model": "claude-haiku-5-5",
+ "commit": "8e06c7cd59f50d97c745c2ddbadc4c6e6929ca17",
+ "concurrency": "app default",
+ "created_at": "2026-12-24T03:27:54Z",
+ "fake": false,
+ "jobs": {
+  "fr-a1-pptx@zh": {
+   "api_call_count": 3,
+   "direction": "fr-zh",
+   "doc": "fr-a1-pptx",
+   "elapsed_sec": 26.4,
+   "ledger": {
+    "by_purpose": {
+     "full_review": 3,
+     "profile": 1,
+     "review_quiz": 12,
+     "translate": 2
+    },
+    "cached_tokens": 13260,
+    "calls": 18,
+    "discarded": 0,
+    "gaps": {
+     "batches": 0,
+     "items": 0,
+     "truncated": 0
+    },
+    "input_tokens": 23186,
+    "output_tokens": 5872,
+    "partial": 0,
+    "reasons": {},
+    "seconds": 19.025,
+    "tokens_by_use": {
+     "full_review|claude-haiku-5-5": {
+      "cached": 2652,
+      "in": 5110,
+      "out": 1735
+     },
+     "profile|claude-haiku-5-5": {
+      "cached": 0,
+      "in": 940,
+      "out": 911
+     },
+     "review_quiz|claude-haiku-5-5": {
+      "cached": 10608,
+      "in": 13066,
+      "out": 2641
+     },
+     "translate|claude-haiku-5-5": {
+      "cached": 0,
+      "in": 4070,
+      "out": 585
+     }
+    }
+   },
+   "needs_review": 0,
+   "ok": true,
+   "review_items": [],
+   "target": "zh",
+   "term_log": [
+    "\u001b[32m2026-12-24 03:22:10.724\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.runner_base\u001b[0m:\u001b[36m_log\u001b[0m:\u001b[36m193\u001b[0m - \u001b[1m[INFO] fr-a1-pptx.pptx：正在进行全文审校：按段通读译文，检查指代、前后连贯和用词是否一致…\u001b[0m",
+    "\u001b[32m2026-12-24 03:22:15.799\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.full_review\u001b[0m:\u001b[36mrun_full_review\u001b[0m:\u001b[36m750\u001b[0m - \u001b[1m[全文审校] {'windows': 3, 'reviewed': 3, 'failed': 0, 'dropped': 0, 'split': 0, 'units': 27, 'skipped_long': 0, 'suggested': 0, 'adopted': 0, 'rejected': 0, 'stopped': False, 'skip",
+    "\u001b[32m2026-12-24 03:22:15.800\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.runner_base\u001b[0m:\u001b[36m_log\u001b[0m:\u001b[36m193\u001b[0m - \u001b[1m[INFO] fr-a1-pptx.pptx：全文审校完成：没有需要修改的译文。\u001b[0m",
+    "\u001b[32m2026-12-24 03:22:15.862\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.runner_base\u001b[0m:\u001b[36m_observe_for_ledger\u001b[0m:\u001b[36m189\u001b[0m - \u001b[1m[账本] 各阶段用时：准备 0.1 秒，读取文件 0.3 秒，翻译 18.6 秒，生成文件 0.1 秒；其中等模型 16.5 秒（文档说明 5.2、全文审校 5.1、审校小测验 4.0、翻译 2.2）。\u001b[0m",
+    "[{\"task_id\":\"9def12476a514a81803467a61fad01a6\",\"surface\":\"ext:pptx\",\"source_label\":\"fr-a1-pptx.pptx\",\"state\":\"done\",\"terminal\":true,\"created_at\":1798082516.8307345,\"updated_at\":1798082535.8814456,\"model_snapshot\":{\"translation\":{\"role\":\"translation\",\"label\":\"文本翻译模型\",\"capability\":\"text\",\"mode\":\"cloud"
+   ],
+   "units": {
+    "p0": "第1条 – 总则",
+    "p1": "业主（以下简称“MOA”）为该城市共同体。",
+    "p10": "地上结构所用混凝土等级为 C30/37。",
+    "p11": "剪力墙将一次浇筑至整个层高。",
+    "p12": "预留预埋由本标段负责。",
+    "p13": "预留搭接钢筋（attentes）长度为 50 cm。",
+    "p14": "钢筋牌号为 B500B。",
+    "p15": "钢筋应存放在棚下，并垫以木方。",
+    "p16": "施工图纸须提交给设计负责人（maître d'œuvre）审核签认。",
+    "p17": "施工缝处理方式如下：",
+    "p18": "凿毛表面，高压水冲洗，然后铺设修补砂浆。",
+    "p19": "见下文第2.4条。",
+    "p2": "MOA 将在任何订货前确认样品。",
+    "p20": "第3条 – 电气",
+    "p21": "场地由公共电网供20 kV电源。",
+    "p22": "变电站将配备两台1000 kVA变压器。",
+    "p23": "总负荷估计为1 450 kVA。",
+    "p24": "电缆将沿技术廊道内的电缆桥架敷设。",
+    "p25": "其敷设应符合NF C 15-100标准。",
+    "p26": "控制电缆同上。",
+    "p3": "工程开工由服务指令（OS）通知。",
+    "p4": "OS 第3号确定本标段的开工日期。",
+    "p5": "每次工地会议均形成会议纪要（PV）。",
+    "p6": "会议纪要一式三份。",
+    "p7": "竣工资料（DOE）包括竣工图纸。",
+    "p8": "竣工资料最迟于验收后三十日内移交。",
+    "p9": "第2条 – 钢筋混凝土"
+   }
+  },
+  "fr-a2-txt@zh": {
+   "api_call_count": 3,
+   "direction": "fr-zh",
+   "doc": "fr-a2-txt",
+   "elapsed_sec": 24.6,
+   "ledger": {
+    "by_purpose": {
+     "full_review": 3,
+     "profile": 1,
+     "review_quiz": 12,
+     "translate": 2
+    },
+    "cached_tokens": 13260,
+    "calls": 18,
+    "discarded": 0,
+    "gaps": {
+     "batches": 0,
+     "items": 0,
+     "truncated": 0
+    },
+    "input_tokens": 22149,
+    "output_tokens": 6770,
+    "partial": 0,
+    "reasons": {},
+    "seconds": 20.104,
+    "tokens_by_use": {
+     "full_review|claude-haiku-5-5": {
+      "cached": 2652,
+      "in": 4907,
+      "out": 1956
+     },
+     "profile|claude-haiku-5-5": {
+      "cached": 0,
+      "in": 824,
+      "out": 874
+     },
+     "review_quiz|claude-haiku-5-5": {
+      "cached": 10608,
+      "in": 13066,
+      "out": 3403
+     },
+     "translate|claude-haiku-5-5": {
+      "cached": 0,
+      "in": 3352,
+      "out": 537
+     }
+    }
+   },
+   "needs_review": 0,
+   "ok": true,
+   "review_items": [],
+   "target": "zh",
+   "term_log": [
+    "\u001b[32m2026-12-24 03:23:11.355\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.runner_base\u001b[0m:\u001b[36m_log\u001b[0m:\u001b[36m193\u001b[0m - \u001b[1m[INFO] fr-a2-txt.txt：正在进行全文审校：按段通读译文，检查指代、前后连贯和用词是否一致…\u001b[0m",
+    "\u001b[32m2026-12-24 03:23:16.702\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.full_review\u001b[0m:\u001b[36mrun_full_review\u001b[0m:\u001b[36m750\u001b[0m - \u001b[1m[全文审校] {'windows': 3, 'reviewed': 3, 'failed': 0, 'dropped': 0, 'split': 0, 'units': 28, 'skipped_long': 0, 'suggested': 1, 'adopted': 1, 'rejected': 0, 'stopped': False, 'skip",
+    "\u001b[32m2026-12-24 03:23:16.702\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.runner_base\u001b[0m:\u001b[36m_log\u001b[0m:\u001b[36m193\u001b[0m - \u001b[1m[OK] fr-a2-txt.txt：全文审校完成：改了 1 处译文。\u001b[0m",
+    "\u001b[32m2026-12-24 03:23:16.719\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.runner_base\u001b[0m:\u001b[36m_observe_for_ledger\u001b[0m:\u001b[36m189\u001b[0m - \u001b[1m[账本] 各阶段用时：翻译 20.0 秒；其中等模型 19.9 秒（审校小测验 6.2、文档说明 5.8、全文审校 5.3、翻译 2.6）。\u001b[0m",
+    "[{\"task_id\":\"88707fb9d0ac46bd9b32cf72c2476cca\",\"surface\":\"ext:text\",\"source_label\":\"fr-a2-txt.txt\",\"state\":\"done\",\"terminal\":true,\"created_at\":1798082576.6137972,\"updated_at\":1798082596.7427056,\"model_snapshot\":{\"translation\":{\"role\":\"translation\",\"label\":\"文本翻译模型\",\"capability\":\"text\",\"mode\":\"cloud\","
+   ],
+   "units": {
+    "p0": "第1条 – 合同当事人",
+    "p1": "本合同由作为项目业主的市镇与中标企业签订。",
+    "p10": "每期进度款均扣留5%的质量保证金。",
+    "p11": "该质量保证金可以由银行保函替代。",
+    "p12": "这些金额无需事先催告即可适用。",
+    "p13": "第3条 – 验收",
+    "p14": "验收可附保留意见或不附保留意见作出。",
+    "p15": "上述保留事项应在两个月内消除。",
+    "p16": "完工保修期自验收之日起计算，为期一年。",
+    "p17": "在此期间，中标承包人应修复所有已报告的缺陷。",
+    "p18": "其他事项适用 CCAG Travaux 的规定。",
+    "p2": "企业须投保十年期建设工程责任保险。",
+    "p3": "中标承包人应指派一名常驻现场的工程负责人。",
+    "p4": "统筹调度与协调（OPC）工作由一家独立的服务商承担。",
+    "p5": "OPC负责编制详细的施工进度计划。",
+    "p6": "第2条 – 价格与结算",
+    "p7": "价格固定，不予调价。",
+    "p8": "合同签署通知后，向中标承包人支付5%的预付款。",
+    "p9": "该预付款通过从进度款中预扣抵扣的方式偿还。",
+    "t0r0c0": "违约金",
+    "t0r0c1": "金额",
+    "t0r0c2": "备注",
+    "t0r1c0": "逾期履约",
+    "t0r1c1": "每日按合同金额的1/1000计算",
+    "t0r1c2": "封顶为10%",
+    "t0r2c0": "缺席会议",
+    "t0r2c1": "每次缺席150欧元",
+    "t0r2c2": "同上"
+   }
+  },
+  "fr-c-pptx@zh": {
+   "api_call_count": 5,
+   "direction": "fr-zh",
+   "doc": "fr-c-pptx",
+   "elapsed_sec": 43.8,
+   "ledger": {
+    "by_purpose": {
+     "full_review": 5,
+     "profile": 1,
+     "review_quiz": 12,
+     "terms": 1,
+     "translate": 4
+    },
+    "cached_tokens": 15028,
+    "calls": 23,
+    "discarded": 0,
+    "gaps": {
+     "batches": 0,
+     "items": 0,
+     "truncated": 0
+    },
+    "input_tokens": 33723,
+    "output_tokens": 8889,
+    "partial": 0,
+    "reasons": {},
+    "seconds": 33.288,
+    "tokens_by_use": {
+     "full_review|claude-haiku-5-5": {
+      "cached": 4420,
+      "in": 9091,
+      "out": 2802
+     },
+     "profile|claude-haiku-5-5": {
+      "cached": 0,
+      "in": 1634,
+      "out": 965
+     },
+     "review_quiz|claude-haiku-5-5": {
+      "cached": 10608,
+      "in": 13066,
+      "out": 2544
+     },
+     "terms|claude-haiku-5-5": {
+      "cached": 0,
+      "in": 1214,
+      "out": 1359
+     },
+     "translate|claude-haiku-5-5": {
+      "cached": 0,
+      "in": 8718,
+      "out": 1219
+     }
+    }
+   },
+   "needs_review": 0,
+   "ok": true,
+   "review_items": [],
+   "target": "zh",
+   "term_log": [
+    "\u001b[32m2026-12-24 03:22:22.516\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.runner_base\u001b[0m:\u001b[36m_log\u001b[0m:\u001b[36m193\u001b[0m - \u001b[1m[INFO] 统一用词：统一与复核模型为文中反复出现的 7 个词确定了统一译法，将随批附上\u001b[0m",
+    "\u001b[32m2026-12-24 03:22:33.871\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.runner_base\u001b[0m:\u001b[36m_log\u001b[0m:\u001b[36m193\u001b[0m - \u001b[1m[INFO] fr-c-pptx.pptx：正在进行全文审校：按段通读译文，检查指代、前后连贯和用词是否一致…\u001b[0m",
+    "\u001b[32m2026-12-24 03:22:40.502\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.full_review\u001b[0m:\u001b[36mrun_full_review\u001b[0m:\u001b[36m750\u001b[0m - \u001b[1m[全文审校] {'windows': 5, 'reviewed': 5, 'failed': 0, 'dropped': 0, 'split': 0, 'units': 43, 'skipped_long': 0, 'suggested': 0, 'adopted': 0, 'rejected': 0, 'stopped': False, 'skip",
+    "\u001b[32m2026-12-24 03:22:40.502\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.runner_base\u001b[0m:\u001b[36m_log\u001b[0m:\u001b[36m193\u001b[0m - \u001b[1m[INFO] fr-c-pptx.pptx：全文审校完成：没有需要修改的译文。\u001b[0m",
+    "\u001b[32m2026-12-24 03:22:40.524\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.runner_base\u001b[0m:\u001b[36m_log\u001b[0m:\u001b[36m193\u001b[0m - \u001b[1m[INFO] 记忆库：已自动保存 7 个统一用词的译法，并附上适用场景备注\u001b[0m",
+    "\u001b[32m2026-12-24 03:22:40.621\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.runner_base\u001b[0m:\u001b[36m_observe_for_ledger\u001b[0m:\u001b[36m189\u001b[0m - \u001b[1m[账本] 各阶段用时：准备 0.1 秒，读取文件 0.2 秒，翻译 32.9 秒，生成文件 0.1 秒；其中等模型 32.6 秒（统一用词 7.7、文档说明 7.2、翻译 7.0、全文审校 6.6、审校小测验 4.2）。\u001b[0m",
+    "[{\"task_id\":\"6ef0abb0f10f4a94aec62ef50e9e0776\",\"surface\":\"ext:pptx\",\"source_label\":\"fr-c-pptx.pptx\",\"state\":\"done\",\"terminal\":true,\"created_at\":1798082527.32704,\"updated_at\":1798082560.6428676,\"model_snapshot\":{\"translation\":{\"role\":\"translation\",\"label\":\"文本翻译模型\",\"capability\":\"text\",\"mode\":\"cloud\",\""
+   ],
+   "units": {
+    "p0": "1. 土方工程与基础",
+    "p1": "基坑底验收合格后，应及时浇筑10 cm厚的垫层混凝土。",
+    "p10": "与水接触的面，钢筋保护层厚度为5 cm。",
+    "p11": "钢筋保护层由与混凝土同等级的砂浆垫块保证。",
+    "p12": "每25米设置一道伸缩缝。",
+    "p13": "伸缩缝内应设置PVC止水带。",
+    "p14": "蓄水池内壁防水由矿物涂层实施。",
+    "p15": "在对墙体回填之前，应先进行防渗漏试验。",
+    "p16": "3. 预留孔洞与设备",
+    "p17": "每个预留孔洞应在施工图上标注位置。",
+    "p18": "任何遗漏的预留孔洞均应由承包单位出资采用钻芯方式开凿。",
+    "p19": "屋面应设置两个80×80 cm的检修井口。",
+    "p2": "垫层混凝土的配比为每立方米水泥150 kg。",
+    "p20": "每个检修井口均应配置可上锁的不锈钢盖板。",
+    "p21": "预留孔洞的模板应固定牢固，以避免任何移位。",
+    "p22": "第1条 – 参与方",
+    "p23": "业主为市政供水公司（Régie intercommunale des eaux）",
+    "p24": "设计监理由业主指定，并在现场代表业主",
+    "p25": "承包人按照设计监理的指示实施工程",
+    "p26": "第2条 工期",
+    "p27": "工期自开工工程指令下达之日起为八个月",
+    "p28": "遇恶劣天气，工期可通过工程指令予以延长",
+    "p29": "所有工程指令均以书面形式通知承包人",
+    "p3": "垫层混凝土硬化前，不得放置任何钢筋。",
+    "p30": "承包人对工程指令有异议的，应在十五日内提出",
+    "p31": "第3条 违约金与担保",
+    "p32": "工期超期的，应按规定支付误期违约金",
+    "p33": "误期违约金按合同金额的1/3000每个日历日计算",
+    "p34": "每期预付款中扣留5%的质量保证金",
+    "p35": "质量保证金于保修期满一个月后退还",
+    "p36": "承包人可以见索即付保函替代质量保证金",
+    "p37": "第4条 – 验收",
+    "p38": "承包人应将工程完工日期通知设计监理。",
+    "p39": "设计监理组织验收前的各项准备工作。",
+    "p4": "回填土应分层压实，每层厚30 cm。",
+    "p40": "验收由业主根据设计监理的建议作出。",
+    "p41": "验收生效之日起计算质保期。",
+    "p5": "回填材料不得含有腐殖土和杂物。",
+    "p6": "2. 蓄水池结构",
+    "p7": "墙体模板采用金属面板。",
+    "p8": "墙体拆模最早应在浇筑后48小时进行。",
+    "p9": "禁止使用贯穿式模板拉杆；仅允许使用带止水锥的拉杆。",
+    "t0r0c0": "构筑物",
+    "t0r0c1": "要求",
+    "t0r0c2": "检查",
+    "t0r1c0": "伸缩缝",
+    "t0r1c1": "宽度 2 cm",
+    "t0r1c2": "测量",
+    "t0r2c0": "检修井口",
+    "t0r2c1": "防水盖板",
+    "t0r2c2": "目测",
+    "t0r3c0": "保护层",
+    "t0r3c1": "最小 5 cm",
+    "t0r3c2": "保护层测厚仪",
+    "t1r0c0": "步骤",
+    "t1r0c1": "责任方",
+    "t1r0c2": "工期",
+    "t1r1c0": "完工通知",
+    "t1r1c1": "承包人",
+    "t1r1c2": "工程完工",
+    "t1r2c0": "验收前准备工作",
+    "t1r2c1": "设计监理",
+    "t1r2c2": "20日",
+    "t1r3c0": "验收决定",
+    "t1r3c1": "业主",
+    "t1r3c2": "45日"
+   }
+  },
+  "sw-b-pptx@en": {
+   "api_call_count": 4,
+   "direction": "zh-en",
+   "doc": "sw-b-pptx",
+   "elapsed_sec": 42.6,
+   "ledger": {
+    "by_purpose": {
+     "full_review": 6,
+     "profile": 1,
+     "review_quiz": 12,
+     "scene_note": 1,
+     "translate": 3
+    },
+    "cached_tokens": 17401,
+    "calls": 23,
+    "discarded": 0,
+    "gaps": {
+     "batches": 0,
+     "items": 0,
+     "truncated": 0
+    },
+    "input_tokens": 30750,
+    "output_tokens": 11553,
+    "partial": 0,
+    "reasons": {},
+    "seconds": 38.46,
+    "tokens_by_use": {
+     "full_review|claude-haiku-5-5": {
+      "cached": 5304,
+      "in": 9864,
+      "out": 3696
+     },
+     "profile|claude-haiku-5-5": {
+      "cached": 0,
+      "in": 1149,
+      "out": 2847
+     },
+     "review_quiz|claude-haiku-5-5": {
+      "cached": 10608,
+      "in": 13066,
+      "out": 3149
+     },
+     "scene_note|claude-haiku-5-5": {
+      "cached": 0,
+      "in": 435,
+      "out": 550
+     },
+     "translate|claude-haiku-5-5": {
+      "cached": 1489,
+      "in": 6236,
+      "out": 1311
+     }
+    }
+   },
+   "needs_review": 1,
+   "ok": true,
+   "review_items": [
+    {
+     "location": "第 1 页 · QB body",
+     "problem": null,
+     "snippet": null
+    }
+   ],
+   "target": "en",
+   "term_log": [
+    "\u001b[32m2026-12-24 03:27:11.419\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.runner_base\u001b[0m:\u001b[36m_log\u001b[0m:\u001b[36m193\u001b[0m - \u001b[1m[INFO] sw-b-pptx.pptx：正在进行全文审校：按段通读译文，检查指代、前后连贯和用词是否一致…\u001b[0m",
+    "\u001b[32m2026-12-24 03:27:18.999\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.full_review\u001b[0m:\u001b[36mrun_full_review\u001b[0m:\u001b[36m750\u001b[0m - \u001b[1m[全文审校] {'windows': 6, 'reviewed': 6, 'failed': 0, 'dropped': 0, 'split': 0, 'units': 56, 'skipped_long': 0, 'suggested': 4, 'adopted': 4, 'rejected': 0, 'stopped': False, 'skip",
+    "\u001b[32m2026-12-24 03:27:18.999\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.runner_base\u001b[0m:\u001b[36m_log\u001b[0m:\u001b[36m193\u001b[0m - \u001b[1m[OK] sw-b-pptx.pptx：全文审校完成：改了 4 处译文。\u001b[0m",
+    "\u001b[32m2026-12-24 03:27:26.163\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.runner_base\u001b[0m:\u001b[36m_observe_for_ledger\u001b[0m:\u001b[36m189\u001b[0m - \u001b[1m[账本] 各阶段用时：读取文件 0.1 秒，翻译 38.3 秒，生成文件 0.1 秒；其中等模型 38.2 秒（文档说明 12.7、全文审校 7.6、场景备注 7.0、审校小测验 5.8、翻译 5.1）。\u001b[0m",
+    "[{\"task_id\":\"d82e69668b0c49d780a51e51ab29941e\",\"surface\":\"ext:pptx\",\"source_label\":\"sw-b-pptx.pptx\",\"state\":\"done\",\"terminal\":true,\"created_at\":1798082807.7023184,\"updated_at\":1798082846.1864624,\"model_snapshot\":{\"translation\":{\"role\":\"translation\",\"label\":\"文本翻译模型\",\"capability\":\"text\",\"mode\":\"cloud\""
+   ],
+   "units": {
+    "p0": "Before starting the pump, open the inlet valve and purge the air from the pump body.",
+    "p1": "All exposed rotating parts shall be fitted with firmly secured guards.",
+    "p10": "The workshop is equipped with overhead travelling crane equipment.",
+    "p11": "Overhead crane",
+    "p12": "During maintenance, lifting operations shall be directed by a designated person.",
+    "p13": "Concrete shall be poured continuously.",
+    "p14": "Curing",
+    "p15": "Cover and sprinkle water after the surface has initially set.",
+    "p16": "Mill and rake the existing pavement first.",
+    "p17": "Surface overlay",
+    "p18": "Seal pavement cracks by grouting first.",
+    "p19": "Cables are led out from the distribution room.",
+    "p2": "Construction personnel must wear safety helmets and anti-slip shoes when entering the site.",
+    "p20": "Cable tray",
+    "p21": "Adequate bending radius shall be reserved at turns.",
+    "p22": "Splices of load-bearing reinforcing bars shall be staggered.",
+    "p23": "Lap",
+    "p24": "Stirrups at joints shall be densified.",
+    "p25": "No cracks shall be present on the weld surface.",
+    "p26": "NDT",
+    "p27": "Important welds shall be inspected by qualified personnel.",
+    "p28": "Gypsum boards shall be fixed with self-tapping screws.",
+    "p29": "Stud",
+    "p3": "Cable openings through walls shall be sealed promptly after cable laying is completed.",
+    "p30": "Hangers shall bear loads vertically.",
+    "p31": "Door leaves shall open smoothly.",
+    "p32": "Lever",
+    "p33": "Hinges shall be installed securely.",
+    "p34": "Sanitary fixtures shall prevent foul odors from returning indoors.",
+    "p35": "P-trap",
+    "p36": "Inspection openings shall be provided on each floor of the drainage riser.",
+    "p37": "Control valves shall be connected to the control system.",
+    "p38": "Opening degree",
+    "p39": "Manual operation shall be possible on site.",
+    "p4": "The Contractor shall not replace any materials without the written consent of the Supervising Engineer.",
+    "p40": "Corridor lighting fixtures are controlled by sound and light sensors.",
+    "p41": "Switch",
+    "p42": "Machine room lighting fixtures are controlled locally.",
+    "p43": "Excavation shall be carried out in sections.",
+    "p44": "Slope",
+    "p45": "No surcharge loading shall be placed at the top of the pit.",
+    "p46": "Wiring inside the distribution box shall be neat, and circuit labels shall be attached.",
+    "p47": "The Contractor shall submit a complete construction organization design before commencement of works.",
+    "p48": "Fire access routes shall be kept clear, and stacking of any materials is strictly prohibited.",
+    "p49": "Valve handwheels shall be easy to operate and the opening and closing direction shall be marked.",
+    "p5": "Rust and debris shall be removed from the inner surface of pipes before installation.",
+    "p50": "After welding, welding slag shall be removed and the weld appearance shall be inspected.",
+    "p51": "After project completion, the Contractor shall clear the site and restore landscaping.",
+    "p52": "The concrete curing period shall not be less than 14 days.",
+    "p53": "The grounding resistance shall not exceed 4 Ω; otherwise, additional grounding electrodes shall be installed.",
+    "p54": "The pipeline test pressure shall be 1.5 MPa, and the pressure holding time shall be not less than 30 minutes.",
+    "p55": "Backfill soil shall be compacted in layers, with each layer not exceeding 300 mm in thickness.",
+    "p6": "The stability of formwork shall be checked at all times during concrete pouring.",
+    "p7": "No exterior wall coating shall be applied on rainy days.",
+    "p8": "The surface of equipment foundations shall be level, free of cracks and honeycombing.",
+    "p9": "Before roof waterproofing construction, the substrate shall be kept dry and clean."
+   }
+  },
+  "sw-b-pptx@fr": {
+   "api_call_count": 4,
+   "direction": "zh-fr",
+   "doc": "sw-b-pptx",
+   "elapsed_sec": 37.2,
+   "ledger": {
+    "by_purpose": {
+     "full_review": 6,
+     "profile": 1,
+     "review_quiz": 12,
+     "scene_note": 1,
+     "translate": 3
+    },
+    "cached_tokens": 15912,
+    "calls": 23,
+    "discarded": 0,
+    "gaps": {
+     "batches": 0,
+     "items": 0,
+     "truncated": 0
+    },
+    "input_tokens": 31397,
+    "output_tokens": 8767,
+    "partial": 0,
+    "reasons": {},
+    "seconds": 30.976,
+    "tokens_by_use": {
+     "full_review|claude-haiku-5-5": {
+      "cached": 5304,
+      "in": 10405,
+      "out": 2943
+     },
+     "profile|claude-haiku-5-5": {
+      "cached": 0,
+      "in": 1149,
+      "out": 914
+     },
+     "review_quiz|claude-haiku-5-5": {
+      "cached": 10608,
+      "in": 13066,
+      "out": 2553
+     },
+     "scene_note|claude-haiku-5-5": {
+      "cached": 0,
+      "in": 478,
+      "out": 681
+     },
+     "translate|claude-haiku-5-5": {
+      "cached": 0,
+      "in": 6299,
+      "out": 1676
+     }
+    }
+   },
+   "needs_review": 1,
+   "ok": true,
+   "review_items": [
+    {
+     "location": "第 1 页 · QB body",
+     "problem": null,
+     "snippet": null
+    }
+   ],
+   "target": "fr",
+   "term_log": [
+    "\u001b[32m2026-12-24 03:27:13.628\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.runner_base\u001b[0m:\u001b[36m_log\u001b[0m:\u001b[36m193\u001b[0m - \u001b[1m[INFO] sw-b-pptx.pptx：正在进行全文审校：按段通读译文，检查指代、前后连贯和用词是否一致…\u001b[0m",
+    "\u001b[32m2026-12-24 03:27:18.533\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.full_review\u001b[0m:\u001b[36mrun_full_review\u001b[0m:\u001b[36m750\u001b[0m - \u001b[1m[全文审校] {'windows': 6, 'reviewed': 6, 'failed': 0, 'dropped': 0, 'split': 0, 'units': 56, 'skipped_long': 0, 'suggested': 1, 'adopted': 1, 'rejected': 0, 'stopped': False, 'skip",
+    "\u001b[32m2026-12-24 03:27:18.533\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.runner_base\u001b[0m:\u001b[36m_log\u001b[0m:\u001b[36m193\u001b[0m - \u001b[1m[OK] sw-b-pptx.pptx：全文审校完成：改了 1 处译文。\u001b[0m",
+    "\u001b[32m2026-12-24 03:27:26.761\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.runner_base\u001b[0m:\u001b[36m_observe_for_ledger\u001b[0m:\u001b[36m189\u001b[0m - \u001b[1m[账本] 各阶段用时：读取文件 0.1 秒，翻译 30.7 秒，生成文件 0.1 秒；其中等模型 30.6 秒（场景备注 8.0、文档说明 7.3、翻译 5.5、全文审校 4.9、审校小测验 4.8）。\u001b[0m",
+    "[{\"task_id\":\"4830773b6ead45faba15f5299263e7f8\",\"surface\":\"ext:pptx\",\"source_label\":\"sw-b-pptx.pptx\",\"state\":\"done\",\"terminal\":true,\"created_at\":1798082815.7703042,\"updated_at\":1798082846.7833061,\"model_snapshot\":{\"translation\":{\"role\":\"translation\",\"label\":\"文本翻译模型\",\"capability\":\"text\",\"mode\":\"cloud\""
+   ],
+   "units": {
+    "p0": "Avant le démarrage de la pompe, il faut ouvrir la vanne d'admission et purger l'air du corps de pompe.",
+    "p1": "Toutes les pièces tournantes apparentes doivent être équipées de carters de protection solides.",
+    "p10": "L'atelier est équipé d'un pont roulant.",
+    "p11": "Pont roulant",
+    "p12": "Lors des travaux de maintenance, le levage doit être dirigé par une personne désignée.",
+    "p13": "Le béton doit être coulé en continu.",
+    "p14": "Cure",
+    "p15": "Après le début de prise en surface, couvrir et arroser.",
+    "p16": "Fraiser et rugosifier l'ancienne chaussée au préalable.",
+    "p17": "Couche de finition",
+    "p18": "Injecter les fissures de la chaussée au préalable.",
+    "p19": "Les câbles sortent du local de distribution électrique.",
+    "p2": "Le personnel de chantier doit porter un casque de sécurité et des chaussures antidérapantes pour entrer sur le site.",
+    "p20": "chemin de câbles",
+    "p21": "Un rayon de courbure suffisant est prévu dans les virages.",
+    "p22": "Les joints des armatures porteuses doivent être décalés les uns par rapport aux autres.",
+    "p23": "recouvrement",
+    "p24": "Les cadres sont renforcés au droit des joints.",
+    "p25": "La surface des soudures ne doit présenter aucune fissure.",
+    "p26": "contrôle non destructif",
+    "p27": "Les soudures importantes doivent être contrôlées par du personnel qualifié.",
+    "p28": "Les plaques de plâtre sont fixées avec des vis autotaraudeuses.",
+    "p29": "ossature métallique",
+    "p3": "Une fois la pose des câbles terminée, il faut obturer sans délai les trémies traversant les murs.",
+    "p30": "Les suspentes doivent travailler verticalement.",
+    "p31": "Les vantaux doivent s'ouvrir sans difficulté.",
+    "p32": "poignée de manœuvre",
+    "p33": "Les paumelles sont solidement posées.",
+    "p34": "Les appareils sanitaires doivent empêcher le retour des odeurs dans la pièce.",
+    "p35": "siphon",
+    "p36": "La colonne d'évacuation est équipée d'une trappe de visite à chaque étage.",
+    "p37": "La vanne de réglage est raccordée au système de contrôle.",
+    "p38": "degré d'ouverture",
+    "p39": "Une commande manuelle est possible sur site.",
+    "p4": "Sans l'accord écrit de l'ingénieur de supervision, l'entrepreneur ne doit pas remplacer les matériaux.",
+    "p40": "Les luminaires du couloir sont commandés par détection de son et de lumière.",
+    "p41": "Interrupteur",
+    "p42": "Les luminaires de la salle des machines sont commandés localement.",
+    "p43": "L'excavation doit être réalisée par tronçons.",
+    "p44": "Talutage",
+    "p45": "Il est interdit de stocker des charges en crête de fouille.",
+    "p46": "Dans le tableau de distribution, le câblage doit être ordonné et chaque circuit doit être muni d'une étiquette.",
+    "p47": "L'entrepreneur doit soumettre un plan d'organisation de chantier complet avant le début des travaux.",
+    "p48": "Les voies d'accès incendie doivent rester dégagées ; le stockage de matériaux y est strictement interdit.",
+    "p49": "Les volants des vannes doivent être faciles à manœuvrer et indiquer le sens d'ouverture.",
+    "p5": "Avant la pose des canalisations, il faut éliminer la rouille et les débris à l'intérieur des tuyaux.",
+    "p50": "Après soudage, les scories doivent être éliminées et l'aspect des cordons de soudure vérifié.",
+    "p51": "Après achèvement des travaux, l'entrepreneur doit nettoyer le chantier et remettre en état les espaces verts.",
+    "p52": "La durée de cure du béton ne doit pas être inférieure à 14 jours.",
+    "p53": "La résistance de terre ne doit pas dépasser 4 Ω ; dans le cas contraire, il convient d'ajouter une prise de terre.",
+    "p54": "La pression d'essai de la canalisation est de 1,5 MPa, avec un maintien de pression d'au moins 30 minutes.",
+    "p55": "Le remblai doit être compacté par couches, l'épaisseur de chaque couche ne dépassant pas 300 mm.",
+    "p6": "Pendant le coulage du béton, il faut vérifier à tout moment la stabilité des coffrages.",
+    "p7": "Il est interdit d'exécuter les travaux de peinture de façade par temps de pluie.",
+    "p8": "La surface des fondations d'équipements doit être plane, sans fissures ni nids de cailloux.",
+    "p9": "Avant l'exécution de la couche d'étanchéité de toiture, le support doit rester sec et propre."
+   }
+  },
+  "sw-bf-pptx@zh": {
+   "api_call_count": 4,
+   "direction": "fr-zh",
+   "doc": "sw-bf-pptx",
+   "elapsed_sec": 28.1,
+   "ledger": {
+    "by_purpose": {
+     "full_review": 5,
+     "profile": 1,
+     "review_quiz": 12,
+     "translate": 3
+    },
+    "cached_tokens": 15028,
+    "calls": 21,
+    "discarded": 0,
+    "gaps": {
+     "batches": 0,
+     "items": 0,
+     "truncated": 0
+    },
+    "input_tokens": 28113,
+    "output_tokens": 7128,
+    "partial": 0,
+    "reasons": {},
+    "seconds": 21.614,
+    "tokens_by_use": {
+     "full_review|claude-haiku-5-5": {
+      "cached": 4420,
+      "in": 7952,
+      "out": 2284
+     },
+     "profile|claude-haiku-5-5": {
+      "cached": 0,
+      "in": 1038,
+      "out": 1501
+     },
+     "review_quiz|claude-haiku-5-5": {
+      "cached": 10608,
+      "in": 13066,
+      "out": 2583
+     },
+     "translate|claude-haiku-5-5": {
+      "cached": 0,
+      "in": 6057,
+      "out": 760
+     }
+    }
+   },
+   "needs_review": 0,
+   "ok": true,
+   "review_items": [],
+   "target": "zh",
+   "term_log": [
+    "\u001b[32m2026-12-24 03:27:49.290\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.runner_base\u001b[0m:\u001b[36m_log\u001b[0m:\u001b[36m193\u001b[0m - \u001b[1m[INFO] sw-bf-pptx.pptx：正在进行全文审校：按段通读译文，检查指代、前后连贯和用词是否一致…\u001b[0m",
+    "\u001b[32m2026-12-24 03:27:54.267\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.full_review\u001b[0m:\u001b[36mrun_full_review\u001b[0m:\u001b[36m750\u001b[0m - \u001b[1m[全文审校] {'windows': 5, 'reviewed': 5, 'failed': 0, 'dropped': 0, 'split': 0, 'units': 44, 'skipped_long': 0, 'suggested': 1, 'adopted': 1, 'rejected': 0, 'stopped': False, 'skip",
+    "\u001b[32m2026-12-24 03:27:54.267\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.runner_base\u001b[0m:\u001b[36m_log\u001b[0m:\u001b[36m193\u001b[0m - \u001b[1m[OK] sw-bf-pptx.pptx：全文审校完成：改了 1 处译文。\u001b[0m",
+    "\u001b[32m2026-12-24 03:27:54.337\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.runner_base\u001b[0m:\u001b[36m_observe_for_ledger\u001b[0m:\u001b[36m189\u001b[0m - \u001b[1m[账本] 各阶段用时：读取文件 0.1 秒，翻译 21.4 秒，生成文件 0.1 秒；其中等模型 21.3 秒（文档说明 10.1、全文审校 5.0、审校小测验 4.0、翻译 2.3）。\u001b[0m",
+    "[{\"task_id\":\"479fb29579e04b1db636b733728bdb8e\",\"surface\":\"ext:pptx\",\"source_label\":\"sw-bf-pptx.pptx\",\"state\":\"done\",\"terminal\":true,\"created_at\":1798082852.7217445,\"updated_at\":1798082874.3597622,\"model_snapshot\":{\"translation\":{\"role\":\"translation\",\"label\":\"文本翻译模型\",\"capability\":\"text\",\"mode\":\"cloud"
+   ],
+   "units": {
+    "p0": "阀门在整个试验期间必须保持关闭。",
+    "p1": "承包人在施工开始前提交详细进度计划。",
+    "p10": "配电盘安放在技术间内。",
+    "p11": "出线",
+    "p12": "断路器已做标识。",
+    "p13": "污水接入公共管网。",
+    "p14": "检查井",
+    "p15": "底部砌筑完成。",
+    "p16": "基坑底部已验收。",
+    "p17": "基础底板",
+    "p18": "浇筑一层垫层混凝土。",
+    "p19": "立面承担水平荷载。",
+    "p2": "铺设面层前，表面必须清洁、干燥。",
+    "p20": "剪力墙",
+    "p21": "开口部位已加强。",
+    "p22": "屋面板铺设在檩条上。",
+    "p23": "屋架",
+    "p24": "木材已做防护处理。",
+    "p25": "散热器为钢制。",
+    "p26": "排气",
+    "p27": "空气在高点排出。",
+    "p28": "墙体采用空心砌块。",
+    "p29": "构造柱",
+    "p3": "任何设计变更均须经建筑监理（maître d'œuvre）书面同意。",
+    "p30": "转角处用钢筋加强。",
+    "p31": "每间办公室均接入计算机网络。",
+    "p32": "插座",
+    "p33": "电缆沿踢脚线敷设。",
+    "p34": "烟道伸出屋面。",
+    "p35": "烟道出口",
+    "p36": "防水层向上翻起。",
+    "p37": "混凝土分层浇筑。",
+    "p38": "模板",
+    "p39": "拆模需等待混凝土凝结。",
+    "p4": "电缆固定牢固，并在两端做好标识。",
+    "p40": "承包商应及时报告在施工现场发现的任何异常情况。",
+    "p41": "地下管网在开挖沟槽之前应予以标识。",
+    "p42": "试验压力为10 bar，持续2小时。",
+    "p43": "质保期自验收之日起算为12个月。",
+    "p5": "作业人员应始终佩戴个人防护装备。",
+    "p6": "废料在现场分类后，运至经认可的处理中心。",
+    "p7": "防火门严禁被卡住保持在开启状态。",
+    "p8": "混凝土应仔细振捣，以避免出现蜂窝（石子堆积）。",
+    "p9": "既有构筑物应加以保护，防止碰撞和污染。"
+   }
+  },
+  "sw-c-pptx@en": {
+   "api_call_count": 4,
+   "direction": "zh-en",
+   "doc": "sw-c-pptx",
+   "elapsed_sec": 53.6,
+   "ledger": {
+    "by_purpose": {
+     "full_review": 5,
+     "profile": 1,
+     "review_quiz": 12,
+     "revise": 1,
+     "scene_note": 1,
+     "translate": 3
+    },
+    "cached_tokens": 15028,
+    "calls": 23,
+    "discarded": 0,
+    "gaps": {
+     "batches": 0,
+     "items": 0,
+     "truncated": 0
+    },
+    "input_tokens": 29054,
+    "output_tokens": 10376,
+    "partial": 0,
+    "reasons": {},
+    "seconds": 49.426,
+    "tokens_by_use": {
+     "full_review|claude-haiku-5-5": {
+      "cached": 4420,
+      "in": 7528,
+      "out": 3890
+     },
+     "profile|claude-haiku-5-5": {
+      "cached": 0,
+      "in": 722,
+      "out": 1652
+     },
+     "review_quiz|claude-haiku-5-5": {
+      "cached": 10608,
+      "in": 13066,
+      "out": 2966
+     },
+     "revise|claude-haiku-5-5": {
+      "cached": 0,
+      "in": 1511,
+      "out": 14
+     },
+     "scene_note|claude-haiku-5-5": {
+      "cached": 0,
+      "in": 550,
+      "out": 1093
+     },
+     "translate|claude-haiku-5-5": {
+      "cached": 0,
+      "in": 5677,
+      "out": 761
+     }
+    }
+   },
+   "needs_review": 0,
+   "ok": true,
+   "review_items": [],
+   "target": "en",
+   "term_log": [
+    "\u001b[32m2026-12-24 03:25:20.454\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.runner_base\u001b[0m:\u001b[36m_log\u001b[0m:\u001b[36m193\u001b[0m - \u001b[1m[INFO] sw-c-pptx.pptx：正在进行全文审校：按段通读译文，检查指代、前后连贯和用词是否一致…\u001b[0m",
+    "\u001b[32m2026-12-24 03:25:36.805\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.full_review\u001b[0m:\u001b[36mrun_full_review\u001b[0m:\u001b[36m750\u001b[0m - \u001b[1m[全文审校] {'windows': 5, 'reviewed': 5, 'failed': 0, 'dropped': 0, 'split': 0, 'units': 48, 'skipped_long': 0, 'suggested': 3, 'adopted': 3, 'rejected': 0, 'stopped': False, 'skip",
+    "\u001b[32m2026-12-24 03:25:36.805\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.runner_base\u001b[0m:\u001b[36m_log\u001b[0m:\u001b[36m193\u001b[0m - \u001b[1m[OK] sw-c-pptx.pptx：全文审校完成：改了 3 处译文。\u001b[0m",
+    "\u001b[32m2026-12-24 03:25:47.223\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.runner_base\u001b[0m:\u001b[36m_observe_for_ledger\u001b[0m:\u001b[36m189\u001b[0m - \u001b[1m[账本] 各阶段用时：读取文件 0.1 秒，翻译 49.2 秒，生成文件 0.1 秒；其中等模型 49.1 秒（文档说明 14.1、场景备注 10.3、全文审校 9.4、改稿 7.0、审校小测验 5.2、翻译 3.2）。\u001b[0m",
+    "[{\"task_id\":\"4192ee450da44e17bd34090eae5f060b\",\"surface\":\"ext:pptx\",\"source_label\":\"sw-c-pptx.pptx\",\"state\":\"done\",\"terminal\":true,\"created_at\":1798082697.7949853,\"updated_at\":1798082747.2565606,\"model_snapshot\":{\"translation\":{\"role\":\"translation\",\"label\":\"文本翻译模型\",\"capability\":\"text\",\"mode\":\"cloud\""
+   ],
+   "units": {
+    "p0": "Plant equipment",
+    "p1": "The plant is equipped with bridge crane equipment.",
+    "p10": "Finish coat",
+    "p11": "Cracks in the pavement shall be grouted first.",
+    "p12": "Cable",
+    "p13": "Cables shall be led out from the distribution room.",
+    "p14": "Cable tray",
+    "p15": "Adequate bending radius shall be provided at turns.",
+    "p16": "Steel bar",
+    "p17": "Splices in the main reinforcing bars shall be staggered.",
+    "p18": "Lap",
+    "p19": "Stirrups shall be densified at splices.",
+    "p2": "Bridge crane",
+    "p20": "Weld seam",
+    "p21": "No cracks shall be present on the weld surface.",
+    "p22": "NDT",
+    "p23": "Important weld seams shall be inspected by qualified personnel.",
+    "p24": "Suspended ceiling",
+    "p25": "Gypsum boards shall be fixed with self-tapping screws.",
+    "p26": "Metal stud",
+    "p27": "Hangers shall bear load vertically.",
+    "p28": "Doors and windows",
+    "p29": "Door leaves shall open smoothly.",
+    "p3": "During maintenance, lifting operations shall be directed by a designated person.",
+    "p30": "Handle",
+    "p31": "Hinges shall be installed securely.",
+    "p32": "Drainage",
+    "p33": "Sanitary fixtures shall prevent foul odors from returning indoors.",
+    "p34": "Trap",
+    "p35": "A cleanout shall be provided on each floor of the drainage riser.",
+    "p36": "Valve",
+    "p37": "Control valves shall be connected to the control system.",
+    "p38": "Opening degree",
+    "p39": "Manual operation shall be possible on site.",
+    "p4": "Concrete",
+    "p40": "Lighting",
+    "p41": "Corridor luminaires are controlled by sound and light sensors.",
+    "p42": "Switch",
+    "p43": "Machine room luminaires are controlled locally.",
+    "p44": "Foundation pit",
+    "p45": "Excavation shall be carried out in sections.",
+    "p46": "Slope grading",
+    "p47": "No stacking of loads on the pit top.",
+    "p5": "Concrete shall be placed continuously.",
+    "p6": "Curing",
+    "p7": "Cover and sprinkle water after the surface has initially set.",
+    "p8": "Road",
+    "p9": "Milling and roughening of the old pavement shall be carried out first."
+   }
+  },
+  "sw-c-pptx@fr": {
+   "api_call_count": 4,
+   "direction": "zh-fr",
+   "doc": "sw-c-pptx",
+   "elapsed_sec": 47.5,
+   "ledger": {
+    "by_purpose": {
+     "full_review": 5,
+     "profile": 1,
+     "review_quiz": 12,
+     "scene_note": 1,
+     "translate": 3
+    },
+    "cached_tokens": 16512,
+    "calls": 22,
+    "discarded": 0,
+    "gaps": {
+     "batches": 0,
+     "items": 0,
+     "truncated": 0
+    },
+    "input_tokens": 27588,
+    "output_tokens": 9499,
+    "partial": 0,
+    "reasons": {},
+    "seconds": 43.01,
+    "tokens_by_use": {
+     "full_review|claude-haiku-5-5": {
+      "cached": 4420,
+      "in": 7629,
+      "out": 2151
+     },
+     "profile|claude-haiku-5-5": {
+      "cached": 0,
+      "in": 722,
+      "out": 1843
+     },
+     "review_quiz|claude-haiku-5-5": {
+      "cached": 10608,
+      "in": 13066,
+      "out": 2683
+     },
+     "scene_note|claude-haiku-5-5": {
+      "cached": 0,
+      "in": 551,
+      "out": 1306
+     },
+     "translate|claude-haiku-5-5": {
+      "cached": 1484,
+      "in": 5620,
+      "out": 1516
+     }
+    }
+   },
+   "needs_review": 0,
+   "ok": true,
+   "review_items": [],
+   "target": "fr",
+   "term_log": [
+    "\u001b[32m2026-12-24 03:25:39.373\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.runner_base\u001b[0m:\u001b[36m_log\u001b[0m:\u001b[36m193\u001b[0m - \u001b[1m[INFO] sw-c-pptx.pptx：正在进行全文审校：按段通读译文，检查指代、前后连贯和用词是否一致…\u001b[0m",
+    "\u001b[32m2026-12-24 03:25:48.940\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.full_review\u001b[0m:\u001b[36mrun_full_review\u001b[0m:\u001b[36m750\u001b[0m - \u001b[1m[全文审校] {'windows': 5, 'reviewed': 5, 'failed': 0, 'dropped': 0, 'split': 0, 'units': 48, 'skipped_long': 0, 'suggested': 2, 'adopted': 2, 'rejected': 0, 'stopped': False, 'skip",
+    "\u001b[32m2026-12-24 03:25:48.940\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.runner_base\u001b[0m:\u001b[36m_log\u001b[0m:\u001b[36m193\u001b[0m - \u001b[1m[OK] sw-c-pptx.pptx：全文审校完成：改了 2 处译文。\u001b[0m",
+    "\u001b[32m2026-12-24 03:25:55.153\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.runner_base\u001b[0m:\u001b[36m_observe_for_ledger\u001b[0m:\u001b[36m189\u001b[0m - \u001b[1m[账本] 各阶段用时：读取文件 0.1 秒，翻译 42.7 秒，生成文件 0.2 秒；其中等模型 42.6 秒（文档说明 10.2、全文审校 9.6、审校小测验 8.7、翻译 8.1、场景备注 6.0）。\u001b[0m",
+    "[{\"task_id\":\"e19bf8693a7c4529aa2c60decae4105b\",\"surface\":\"ext:pptx\",\"source_label\":\"sw-c-pptx.pptx\",\"state\":\"done\",\"terminal\":true,\"created_at\":1798082712.1413643,\"updated_at\":1798082755.216553,\"model_snapshot\":{\"translation\":{\"role\":\"translation\",\"label\":\"文本翻译模型\",\"capability\":\"text\",\"mode\":\"cloud\","
+   ],
+   "units": {
+    "p0": "Équipements de l'atelier",
+    "p1": "Un pont roulant est installé à l'intérieur de l'atelier.",
+    "p10": "Couche de finition",
+    "p11": "Injecter au préalable les fissures de la chaussée.",
+    "p12": "Câble",
+    "p13": "Les câbles sont issus du local de distribution.",
+    "p14": "Chemin de câbles",
+    "p15": "Un rayon de courbure suffisant est prévu dans les virages.",
+    "p16": "Armatures",
+    "p17": "Les jonctions des armatures porteuses doivent être décalées.",
+    "p18": "Recouvrement",
+    "p19": "Espacement des cadres renforcé au droit des jonctions.",
+    "p2": "Pont roulant",
+    "p20": "Soudure",
+    "p21": "La surface de la soudure ne doit présenter aucune fissure.",
+    "p22": "Contrôle des défauts",
+    "p23": "Les soudures importantes doivent être inspectées par du personnel qualifié.",
+    "p24": "Faux plafond",
+    "p25": "Les plaques de plâtre sont fixées avec des vis autotaraudeuses.",
+    "p26": "Ossature",
+    "p27": "Les suspentes doivent travailler verticalement.",
+    "p28": "Portes et fenêtres",
+    "p29": "Les vantaux de porte doivent s'ouvrir en souplesse.",
+    "p3": "Lors de la maintenance, le levage est dirigé par une personne désignée.",
+    "p30": "Poignée",
+    "p31": "Les charnières sont fixées solidement.",
+    "p32": "Évacuation",
+    "p33": "Les appareils sanitaires doivent empêcher le retour des mauvaises odeurs dans la pièce.",
+    "p34": "Siphon",
+    "p35": "La colonne d'évacuation doit être équipée d'un regard de visite à chaque étage.",
+    "p36": "Vanne",
+    "p37": "La vanne de réglage est raccordée au système de commande.",
+    "p38": "Degré d'ouverture",
+    "p39": "Une commande manuelle doit être possible sur site.",
+    "p4": "Béton",
+    "p40": "Éclairage",
+    "p41": "Les luminaires du couloir sont commandés par détection sonore et lumineuse.",
+    "p42": "Interrupteur",
+    "p43": "Les luminaires de la salle des machines sont commandés localement.",
+    "p44": "Fouille",
+    "p45": "L'excavation doit être réalisée par tronçons.",
+    "p46": "Talutage",
+    "p47": "Aucune surcharge ne doit être placée en crête de fouille.",
+    "p5": "Le béton doit être coulé en continu.",
+    "p6": "Cure",
+    "p7": "Recouvrir et arroser après le début de prise en surface.",
+    "p8": "Chaussée",
+    "p9": "Fraisage et scarification de l'ancienne chaussée au préalable."
+   }
+  },
+  "sw-c-txt@en": {
+   "api_call_count": 4,
+   "direction": "zh-en",
+   "doc": "sw-c-txt",
+   "elapsed_sec": 30.3,
+   "ledger": {
+    "by_purpose": {
+     "full_review": 5,
+     "profile": 1,
+     "review_quiz": 12,
+     "scene_note": 1,
+     "translate": 3
+    },
+    "cached_tokens": 15028,
+    "calls": 22,
+    "discarded": 0,
+    "gaps": {
+     "batches": 0,
+     "items": 0,
+     "truncated": 0
+    },
+    "input_tokens": 26731,
+    "output_tokens": 8834,
+    "partial": 0,
+    "reasons": {},
+    "seconds": 25.002,
+    "tokens_by_use": {
+     "full_review|claude-haiku-5-5": {
+      "cached": 4420,
+      "in": 7597,
+      "out": 2609
+     },
+     "profile|claude-haiku-5-5": {
+      "cached": 0,
+      "in": 722,
+      "out": 1775
+     },
+     "review_quiz|claude-haiku-5-5": {
+      "cached": 10608,
+      "in": 13066,
+      "out": 2587
+     },
+     "scene_note|claude-haiku-5-5": {
+      "cached": 0,
+      "in": 563,
+      "out": 1067
+     },
+     "translate|claude-haiku-5-5": {
+      "cached": 0,
+      "in": 4783,
+      "out": 796
+     }
+    }
+   },
+   "needs_review": 0,
+   "ok": true,
+   "review_items": [],
+   "target": "en",
+   "term_log": [
+    "\u001b[32m2026-12-24 03:26:06.918\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.runner_base\u001b[0m:\u001b[36m_log\u001b[0m:\u001b[36m193\u001b[0m - \u001b[1m[INFO] sw-c-txt.txt：正在进行全文审校：按段通读译文，检查指代、前后连贯和用词是否一致…\u001b[0m",
+    "\u001b[32m2026-12-24 03:26:12.064\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.full_review\u001b[0m:\u001b[36mrun_full_review\u001b[0m:\u001b[36m750\u001b[0m - \u001b[1m[全文审校] {'windows': 5, 'reviewed': 5, 'failed': 0, 'dropped': 0, 'split': 0, 'units': 48, 'skipped_long': 0, 'suggested': 1, 'adopted': 1, 'rejected': 0, 'stopped': False, 'skip",
+    "\u001b[32m2026-12-24 03:26:12.064\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.runner_base\u001b[0m:\u001b[36m_log\u001b[0m:\u001b[36m193\u001b[0m - \u001b[1m[OK] sw-c-txt.txt：全文审校完成：改了 1 处译文。\u001b[0m",
+    "\u001b[32m2026-12-24 03:26:17.341\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.runner_base\u001b[0m:\u001b[36m_observe_for_ledger\u001b[0m:\u001b[36m189\u001b[0m - \u001b[1m[账本] 各阶段用时：翻译 24.9 秒；其中等模型 24.9 秒（文档说明 8.2、场景备注 5.2、全文审校 5.1、审校小测验 3.6、翻译 2.8）。\u001b[0m",
+    "[{\"task_id\":\"9fd0b98177224678a7a7b464f751caf7\",\"surface\":\"ext:text\",\"source_label\":\"sw-c-txt.txt\",\"state\":\"done\",\"terminal\":true,\"created_at\":1798082752.3296974,\"updated_at\":1798082777.3697581,\"model_snapshot\":{\"translation\":{\"role\":\"translation\",\"label\":\"文本翻译模型\",\"capability\":\"text\",\"mode\":\"cloud\",\""
+   ],
+   "units": {
+    "p0": "Plant Equipment",
+    "p1": "The plant is equipped with overhead bridge crane equipment.",
+    "p10": "Finish Coat",
+    "p11": "Cracks in the road surface shall be filled with grout first.",
+    "p12": "Cable",
+    "p13": "Cables shall be led out from the power distribution room.",
+    "p14": "Cable Tray",
+    "p15": "Adequate bending radius shall be reserved at the bends.",
+    "p16": "Reinforcing Steel",
+    "p17": "Splices of load-bearing reinforcing bars shall be staggered.",
+    "p18": "Lap",
+    "p19": "Stirrups shall be densified at the splices.",
+    "p2": "Overhead Crane",
+    "p20": "Weld seam",
+    "p21": "No cracks shall be present on the weld surface.",
+    "p22": "Flaw detection",
+    "p23": "Important weld seams shall be inspected by qualified personnel.",
+    "p24": "Suspended ceiling",
+    "p25": "Gypsum boards shall be fixed with self-tapping screws.",
+    "p26": "Keel",
+    "p27": "Hangers shall bear load vertically.",
+    "p28": "Doors and windows",
+    "p29": "Door leaves shall open smoothly.",
+    "p3": "During maintenance, lifting operations shall be directed by a designated person.",
+    "p30": "Handle",
+    "p31": "Hinges shall be installed securely.",
+    "p32": "Drainage",
+    "p33": "Sanitary fixtures shall be designed to prevent foul odors from returning into the room.",
+    "p34": "Trap",
+    "p35": "Each floor of the drainage riser shall be provided with a cleanout.",
+    "p36": "Valve",
+    "p37": "Control valves shall be connected to the control system.",
+    "p38": "Opening",
+    "p39": "Manual operation shall be possible on site.",
+    "p4": "Concrete",
+    "p40": "Lighting",
+    "p41": "Corridor luminaires are controlled by sound and light sensors.",
+    "p42": "Switch",
+    "p43": "Machine room luminaires are controlled locally.",
+    "p44": "Foundation pit",
+    "p45": "Excavation shall be carried out in sections.",
+    "p46": "Slope grading",
+    "p47": "No surcharge loads shall be placed at the top of the pit.",
+    "p5": "Concrete shall be placed continuously.",
+    "p6": "Curing",
+    "p7": "Cover and sprinkle water after the initial setting of the surface.",
+    "p8": "Road",
+    "p9": "Milling and roughening of the old pavement shall be carried out first."
+   }
+  },
+  "sw-c-txt@fr": {
+   "api_call_count": 4,
+   "direction": "zh-fr",
+   "doc": "sw-c-txt",
+   "elapsed_sec": 27.2,
+   "ledger": {
+    "by_purpose": {
+     "full_review": 5,
+     "profile": 1,
+     "review_quiz": 12,
+     "scene_note": 1,
+     "translate": 3
+    },
+    "cached_tokens": 15028,
+    "calls": 22,
+    "discarded": 0,
+    "gaps": {
+     "batches": 0,
+     "items": 0,
+     "truncated": 0
+    },
+    "input_tokens": 26647,
+    "output_tokens": 8096,
+    "partial": 0,
+    "reasons": {},
+    "seconds": 22.479,
+    "tokens_by_use": {
+     "full_review|claude-haiku-5-5": {
+      "cached": 4420,
+      "in": 7609,
+      "out": 2155
+     },
+     "profile|claude-haiku-5-5": {
+      "cached": 0,
+      "in": 722,
+      "out": 1994
+     },
+     "review_quiz|claude-haiku-5-5": {
+      "cached": 10608,
+      "in": 13066,
+      "out": 2424
+     },
+     "scene_note|claude-haiku-5-5": {
+      "cached": 0,
+      "in": 545,
+      "out": 604
+     },
+     "translate|claude-haiku-5-5": {
+      "cached": 0,
+      "in": 4705,
+      "out": 919
+     }
+    }
+   },
+   "needs_review": 0,
+   "ok": true,
+   "review_items": [],
+   "target": "fr",
+   "term_log": [
+    "\u001b[32m2026-12-24 03:26:15.633\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.runner_base\u001b[0m:\u001b[36m_log\u001b[0m:\u001b[36m193\u001b[0m - \u001b[1m[INFO] sw-c-txt.txt：正在进行全文审校：按段通读译文，检查指代、前后连贯和用词是否一致…\u001b[0m",
+    "\u001b[32m2026-12-24 03:26:18.253\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.full_review\u001b[0m:\u001b[36mrun_full_review\u001b[0m:\u001b[36m750\u001b[0m - \u001b[1m[全文审校] {'windows': 5, 'reviewed': 5, 'failed': 0, 'dropped': 0, 'split': 0, 'units': 48, 'skipped_long': 0, 'suggested': 0, 'adopted': 0, 'rejected': 0, 'stopped': False, 'skip",
+    "\u001b[32m2026-12-24 03:26:18.253\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.runner_base\u001b[0m:\u001b[36m_log\u001b[0m:\u001b[36m193\u001b[0m - \u001b[1m[INFO] sw-c-txt.txt：全文审校完成：没有需要修改的译文。\u001b[0m",
+    "\u001b[32m2026-12-24 03:26:22.066\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.runner_base\u001b[0m:\u001b[36m_observe_for_ledger\u001b[0m:\u001b[36m189\u001b[0m - \u001b[1m[账本] 各阶段用时：翻译 22.4 秒；其中等模型 22.2 秒（文档说明 10.1、场景备注 3.7、审校小测验 3.3、全文审校 2.6、翻译 2.5）。\u001b[0m",
+    "[{\"task_id\":\"f61f7f2c5438460fbf4af3e7989e9ac2\",\"surface\":\"ext:text\",\"source_label\":\"sw-c-txt.txt\",\"state\":\"done\",\"terminal\":true,\"created_at\":1798082759.584859,\"updated_at\":1798082782.1376297,\"model_snapshot\":{\"translation\":{\"role\":\"translation\",\"label\":\"文本翻译模型\",\"capability\":\"text\",\"mode\":\"cloud\",\"p"
+   ],
+   "units": {
+    "p0": "Équipement de l'atelier",
+    "p1": "Un équipement de pont roulant est installé dans l'atelier.",
+    "p10": "Couche de finition",
+    "p11": "Injecter d'abord les fissures de la chaussée.",
+    "p12": "Câble",
+    "p13": "Le câble sort du local de distribution électrique.",
+    "p14": "Chemin de câbles",
+    "p15": "Un rayon de courbure suffisant est prévu au niveau des coudes.",
+    "p16": "Armature",
+    "p17": "Les joints des armatures porteuses doivent être décalés les uns par rapport aux autres.",
+    "p18": "Recouvrement",
+    "p19": "Les cadres sont renforcés au niveau des joints.",
+    "p2": "Pont roulant",
+    "p20": "Soudure",
+    "p21": "Aucune fissure ne doit apparaître à la surface des soudures.",
+    "p22": "Contrôle non destructif",
+    "p23": "Les soudures importantes doivent être inspectées par du personnel qualifié.",
+    "p24": "Faux plafond",
+    "p25": "Les plaques de plâtre sont fixées avec des vis autoperceuses.",
+    "p26": "Ossature",
+    "p27": "Les suspentes doivent travailler verticalement.",
+    "p28": "Menuiseries",
+    "p29": "Les vantaux de porte doivent s'ouvrir souplement.",
+    "p3": "Lors de la maintenance, le levage doit être dirigé par une personne désignée.",
+    "p30": "Poignée",
+    "p31": "Les charnières doivent être installées solidement.",
+    "p32": "Évacuation",
+    "p33": "Les appareils sanitaires doivent empêcher le retour des odeurs dans la pièce.",
+    "p34": "Siphon",
+    "p35": "La colonne d'évacuation doit comporter une trappe de visite à chaque étage.",
+    "p36": "Robinetterie",
+    "p37": "La vanne de réglage est raccordée au système de commande.",
+    "p38": "Ouverture",
+    "p39": "Une commande manuelle doit être possible sur site.",
+    "p4": "Béton",
+    "p40": "Éclairage",
+    "p41": "Les luminaires du couloir sont commandés par détection sonore et lumineuse.",
+    "p42": "Interrupteur",
+    "p43": "Les luminaires de la salle des machines sont commandés localement.",
+    "p44": "Fouille",
+    "p45": "L'excavation doit être réalisée par tronçons.",
+    "p46": "Talus",
+    "p47": "Aucune charge ne doit être stockée en crête de fouille.",
+    "p5": "Le béton doit être coulé en continu.",
+    "p6": "Cure",
+    "p7": "Recouvrir et arroser dès que la surface a fait sa prise initiale.",
+    "p8": "Chaussée",
+    "p9": "Fraiser et rugosifier l'ancienne chaussée au préalable."
+   }
+  },
+  "sw-cf-pptx@zh": {
+   "api_call_count": 3,
+   "direction": "fr-zh",
+   "doc": "sw-cf-pptx",
+   "elapsed_sec": 26.0,
+   "ledger": {
+    "by_purpose": {
+     "full_review": 4,
+     "profile": 1,
+     "review_quiz": 12,
+     "translate": 2
+    },
+    "cached_tokens": 14144,
+    "calls": 19,
+    "discarded": 0,
+    "gaps": {
+     "batches": 0,
+     "items": 0,
+     "truncated": 0
+    },
+    "input_tokens": 23982,
+    "output_tokens": 6097,
+    "partial": 0,
+    "reasons": {},
+    "seconds": 19.039,
+    "tokens_by_use": {
+     "full_review|claude-haiku-5-5": {
+      "cached": 3536,
+      "in": 6122,
+      "out": 1751
+     },
+     "profile|claude-haiku-5-5": {
+      "cached": 0,
+      "in": 717,
+      "out": 1067
+     },
+     "review_quiz|claude-haiku-5-5": {
+      "cached": 10608,
+      "in": 13066,
+      "out": 2800
+     },
+     "translate|claude-haiku-5-5": {
+      "cached": 0,
+      "in": 4077,
+      "out": 479
+     }
+    }
+   },
+   "needs_review": 0,
+   "ok": true,
+   "review_items": [],
+   "target": "zh",
+   "term_log": [
+    "\u001b[32m2026-12-24 03:26:38.931\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.runner_base\u001b[0m:\u001b[36m_log\u001b[0m:\u001b[36m193\u001b[0m - \u001b[1m[INFO] sw-cf-pptx.pptx：正在进行全文审校：按段通读译文，检查指代、前后连贯和用词是否一致…\u001b[0m",
+    "\u001b[32m2026-12-24 03:26:43.375\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.full_review\u001b[0m:\u001b[36mrun_full_review\u001b[0m:\u001b[36m750\u001b[0m - \u001b[1m[全文审校] {'windows': 4, 'reviewed': 4, 'failed': 0, 'dropped': 0, 'split': 0, 'units': 40, 'skipped_long': 0, 'suggested': 0, 'adopted': 0, 'rejected': 0, 'stopped': False, 'skip",
+    "\u001b[32m2026-12-24 03:26:43.375\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.runner_base\u001b[0m:\u001b[36m_log\u001b[0m:\u001b[36m193\u001b[0m - \u001b[1m[INFO] sw-cf-pptx.pptx：全文审校完成：没有需要修改的译文。\u001b[0m",
+    "\u001b[32m2026-12-24 03:26:43.498\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.runner_base\u001b[0m:\u001b[36m_observe_for_ledger\u001b[0m:\u001b[36m189\u001b[0m - \u001b[1m[账本] 各阶段用时：读取文件 0.1 秒，翻译 18.8 秒，生成文件 0.1 秒；其中等模型 18.7 秒（审校小测验 6.2、文档说明 5.8、全文审校 4.4、翻译 2.3）。\u001b[0m",
+    "[{\"task_id\":\"69517aa0ab384776bf83f29fca185993\",\"surface\":\"ext:pptx\",\"source_label\":\"sw-cf-pptx.pptx\",\"state\":\"done\",\"terminal\":true,\"created_at\":1798082784.4559164,\"updated_at\":1798082803.533597,\"model_snapshot\":{\"translation\":{\"role\":\"translation\",\"label\":\"文本翻译模型\",\"capability\":\"text\",\"mode\":\"cloud\""
+   ],
+   "units": {
+    "p0": "配电柜",
+    "p1": "配电柜设置在设备间内。",
+    "p10": "基础底座",
+    "p11": "已浇筑垫层混凝土。",
+    "p12": "结构",
+    "p13": "外墙承担水平力。",
+    "p14": "墙体",
+    "p15": "洞口已加强。",
+    "p16": "屋架",
+    "p17": "屋面覆盖层已铺设在檩条上。",
+    "p18": "屋架",
+    "p19": "木材已处理。",
+    "p2": "出线回路",
+    "p20": "供暖",
+    "p21": "散热器为钢制。",
+    "p22": "排气",
+    "p23": "空气从高点排出。",
+    "p24": "砌筑工程",
+    "p25": "墙体为空心砌块。",
+    "p26": "构造柱",
+    "p27": "转角处用钢筋加强。",
+    "p28": "弱电",
+    "p29": "每间办公室均接入信息网络。",
+    "p3": "断路器已做标识。",
+    "p30": "插座",
+    "p31": "线缆沿踢脚线敷设。",
+    "p32": "屋面",
+    "p33": "管道伸出屋面。",
+    "p34": "烟囱根部",
+    "p35": "防水层向上翻起。",
+    "p36": "模板工程",
+    "p37": "混凝土分层浇筑。",
+    "p38": "模板板",
+    "p39": "拆模需等待混凝土凝结。",
+    "p4": "排水",
+    "p5": "污水接入公共管网。",
+    "p6": "检查井",
+    "p7": "井底已砌筑。",
+    "p8": "基础",
+    "p9": "基坑底已验收。"
+   }
+  },
+  "sw-cf-txt@zh": {
+   "api_call_count": 3,
+   "direction": "fr-zh",
+   "doc": "sw-cf-txt",
+   "elapsed_sec": 27.5,
+   "ledger": {
+    "by_purpose": {
+     "full_review": 4,
+     "profile": 1,
+     "review_quiz": 12,
+     "translate": 2
+    },
+    "cached_tokens": 14144,
+    "calls": 19,
+    "discarded": 0,
+    "gaps": {
+     "batches": 0,
+     "items": 0,
+     "truncated": 0
+    },
+    "input_tokens": 23235,
+    "output_tokens": 7139,
+    "partial": 0,
+    "reasons": {},
+    "seconds": 21.589,
+    "tokens_by_use": {
+     "full_review|claude-haiku-5-5": {
+      "cached": 3536,
+      "in": 6039,
+      "out": 2068
+     },
+     "profile|claude-haiku-5-5": {
+      "cached": 0,
+      "in": 717,
+      "out": 1278
+     },
+     "review_quiz|claude-haiku-5-5": {
+      "cached": 10608,
+      "in": 13066,
+      "out": 2624
+     },
+     "translate|claude-haiku-5-5": {
+      "cached": 0,
+      "in": 3413,
+      "out": 1169
+     }
+    }
+   },
+   "needs_review": 0,
+   "ok": true,
+   "review_items": [],
+   "target": "zh",
+   "term_log": [
+    "\u001b[32m2026-12-24 03:26:45.722\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.runner_base\u001b[0m:\u001b[36m_log\u001b[0m:\u001b[36m193\u001b[0m - \u001b[1m[INFO] sw-cf-txt.txt：正在进行全文审校：按段通读译文，检查指代、前后连贯和用词是否一致…\u001b[0m",
+    "\u001b[32m2026-12-24 03:26:49.964\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.full_review\u001b[0m:\u001b[36mrun_full_review\u001b[0m:\u001b[36m750\u001b[0m - \u001b[1m[全文审校] {'windows': 4, 'reviewed': 4, 'failed': 0, 'dropped': 0, 'split': 0, 'units': 40, 'skipped_long': 0, 'suggested': 0, 'adopted': 0, 'rejected': 0, 'stopped': False, 'skip",
+    "\u001b[32m2026-12-24 03:26:49.965\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.runner_base\u001b[0m:\u001b[36m_log\u001b[0m:\u001b[36m193\u001b[0m - \u001b[1m[INFO] sw-cf-txt.txt：全文审校完成：没有需要修改的译文。\u001b[0m",
+    "\u001b[32m2026-12-24 03:26:49.982\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.runner_base\u001b[0m:\u001b[36m_observe_for_ledger\u001b[0m:\u001b[36m189\u001b[0m - \u001b[1m[账本] 各阶段用时：翻译 21.5 秒；其中等模型 21.5 秒（文档说明 8.4、翻译 5.2、全文审校 4.2、审校小测验 3.7）。\u001b[0m",
+    "[{\"task_id\":\"0684b03e05cd4108b54cee23b8225de0\",\"surface\":\"ext:text\",\"source_label\":\"sw-cf-txt.txt\",\"state\":\"done\",\"terminal\":true,\"created_at\":1798082788.3920796,\"updated_at\":1798082810.0161593,\"model_snapshot\":{\"translation\":{\"role\":\"translation\",\"label\":\"文本翻译模型\",\"capability\":\"text\",\"mode\":\"cloud\","
+   ],
+   "units": {
+    "p0": "配电柜",
+    "p1": "配电柜安装在技术设备间内。",
+    "p10": "独立基础、条形基础",
+    "p11": "已浇筑一层垫层混凝土。",
+    "p12": "结构",
+    "p13": "外墙承受水平荷载。",
+    "p14": "墙体、剪力墙",
+    "p15": "洞口已加强。",
+    "p16": "屋架",
+    "p17": "屋面板铺设在檩条上。",
+    "p18": "桁架",
+    "p19": "木材已做防护处理。",
+    "p2": "支管起点、出线点",
+    "p20": "采暖",
+    "p21": "散热器采用钢制。",
+    "p22": "清底",
+    "p23": "空气从高点排出。",
+    "p24": "砌体",
+    "p25": "墙体采用空心砌块。",
+    "p26": "圈梁、构造柱",
+    "p27": "转角处用钢筋加强。",
+    "p28": "弱电",
+    "p29": "每间办公室均接入计算机网络。",
+    "p3": "断路器已做标识。",
+    "p30": "插座",
+    "p31": "线缆沿踢脚线敷设。",
+    "p32": "屋面",
+    "p33": "管道穿出屋面。",
+    "p34": "烟道根部",
+    "p35": "防水层向上翻起。",
+    "p36": "模板",
+    "p37": "混凝土分层浇筑。",
+    "p38": "大模板",
+    "p39": "拆模需等待混凝土凝结。",
+    "p4": "排水工程",
+    "p5": "污水接入公共管网。",
+    "p6": "检查井",
+    "p7": "井底已砌筑。",
+    "p8": "基础",
+    "p9": "基坑底部已验收。"
+   }
+  },
+  "sw-l-pptx@en": {
+   "api_call_count": 3,
+   "direction": "zh-en",
+   "doc": "sw-l-pptx",
+   "elapsed_sec": 21.8,
+   "ledger": {
+    "by_purpose": {
+     "full_review": 3,
+     "profile": 1,
+     "review_quiz": 12,
+     "translate": 2
+    },
+    "cached_tokens": 13260,
+    "calls": 18,
+    "discarded": 0,
+    "gaps": {
+     "batches": 0,
+     "items": 0,
+     "truncated": 0
+    },
+    "input_tokens": 22707,
+    "output_tokens": 5220,
+    "partial": 0,
+    "reasons": {},
+    "seconds": 15.552,
+    "tokens_by_use": {
+     "full_review|claude-haiku-5-5": {
+      "cached": 2652,
+      "in": 5012,
+      "out": 903
+     },
+     "profile|claude-haiku-5-5": {
+      "cached": 0,
+      "in": 793,
+      "out": 911
+     },
+     "review_quiz|claude-haiku-5-5": {
+      "cached": 10608,
+      "in": 13066,
+      "out": 2719
+     },
+     "translate|claude-haiku-5-5": {
+      "cached": 0,
+      "in": 3836,
+      "out": 687
+     }
+    }
+   },
+   "needs_review": 0,
+   "ok": true,
+   "review_items": [],
+   "target": "en",
+   "term_log": [
+    "\u001b[32m2026-12-24 03:23:50.595\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.runner_base\u001b[0m:\u001b[36m_log\u001b[0m:\u001b[36m193\u001b[0m - \u001b[1m[INFO] sw-l-pptx.pptx：正在进行全文审校：按段通读译文，检查指代、前后连贯和用词是否一致…\u001b[0m",
+    "\u001b[32m2026-12-24 03:23:53.995\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.full_review\u001b[0m:\u001b[36mrun_full_review\u001b[0m:\u001b[36m750\u001b[0m - \u001b[1m[全文审校] {'windows': 3, 'reviewed': 3, 'failed': 0, 'dropped': 0, 'split': 0, 'units': 21, 'skipped_long': 0, 'suggested': 1, 'adopted': 1, 'rejected': 0, 'stopped': False, 'skip",
+    "\u001b[32m2026-12-24 03:23:53.995\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.runner_base\u001b[0m:\u001b[36m_log\u001b[0m:\u001b[36m193\u001b[0m - \u001b[1m[OK] sw-l-pptx.pptx：全文审校完成：改了 1 处译文。\u001b[0m",
+    "\u001b[32m2026-12-24 03:23:54.056\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.runner_base\u001b[0m:\u001b[36m_observe_for_ledger\u001b[0m:\u001b[36m189\u001b[0m - \u001b[1m[账本] 各阶段用时：准备 0.1 秒，读取文件 0.2 秒，翻译 15.2 秒，生成文件 0.1 秒；其中等模型 15.2 秒（文档说明 5.6、全文审校 3.4、审校小测验 3.3、翻译 3.0）。\u001b[0m",
+    "[{\"task_id\":\"15eaeb871cf846e5a9043b4626ad8569\",\"surface\":\"ext:pptx\",\"source_label\":\"sw-l-pptx.pptx\",\"state\":\"done\",\"terminal\":true,\"created_at\":1798082618.5001373,\"updated_at\":1798082634.0771625,\"model_snapshot\":{\"translation\":{\"role\":\"translation\",\"label\":\"文本翻译模型\",\"capability\":\"text\",\"mode\":\"cloud\""
+   ],
+   "units": {
+    "p0": "Construction Requirements",
+    "p1": "Open the inlet valve before starting the water pump, and purge the air from the pump body.",
+    "p10": "Before the roof waterproofing layer is applied, the substrate shall be kept dry and clean.",
+    "p11": "Wiring inside distribution boxes shall be neat, and circuit labels shall be properly attached.",
+    "p12": "The Contractor shall submit a complete construction organization design before commencement of work.",
+    "p13": "Fire access routes shall be kept clear, and stacking of any materials is strictly prohibited.",
+    "p14": "Valve handwheels shall be easy to operate and clearly marked with the opening and closing direction.",
+    "p15": "Welding slag shall be removed after welding is completed, and the weld appearance shall be inspected.",
+    "p16": "After project completion, the Contractor shall clean up the site and restore the landscaping.",
+    "p17": "The curing period for concrete shall not be less than 14 days.",
+    "p18": "The grounding resistance shall not exceed 4 Ω; otherwise, grounding electrodes shall be added.",
+    "p19": "The pipe test pressure is 1.5 MPa, and the pressure holding time shall be not less than 30 minutes.",
+    "p2": "Sturdy protective covers shall be installed on all exposed rotating parts.",
+    "p20": "Backfill soil shall be compacted in layers, with each layer not exceeding 300 mm in thickness.",
+    "p3": "Construction personnel must wear safety helmets and anti-slip shoes when entering the site.",
+    "p4": "Penetration openings in walls shall be sealed promptly after cable laying is completed.",
+    "p5": "The Contractor shall not replace materials without the written consent of the Supervising Engineer.",
+    "p6": "Rust and debris shall be removed from the inner walls of pipes before installation.",
+    "p7": "The stability of formwork shall be checked at all times during concrete pouring.",
+    "p8": "Exterior wall coating work shall not be carried out on rainy days.",
+    "p9": "The surface of equipment foundations shall be level, free of cracks and honeycomb."
+   }
+  },
+  "sw-l-pptx@fr": {
+   "api_call_count": 3,
+   "direction": "zh-fr",
+   "doc": "sw-l-pptx",
+   "elapsed_sec": 27.1,
+   "ledger": {
+    "by_purpose": {
+     "full_review": 3,
+     "profile": 1,
+     "review_quiz": 12,
+     "translate": 2
+    },
+    "cached_tokens": 13260,
+    "calls": 18,
+    "discarded": 0,
+    "gaps": {
+     "batches": 0,
+     "items": 0,
+     "truncated": 0
+    },
+    "input_tokens": 22998,
+    "output_tokens": 6159,
+    "partial": 0,
+    "reasons": {},
+    "seconds": 22.49,
+    "tokens_by_use": {
+     "full_review|claude-haiku-5-5": {
+      "cached": 2652,
+      "in": 5271,
+      "out": 1163
+     },
+     "profile|claude-haiku-5-5": {
+      "cached": 0,
+      "in": 793,
+      "out": 1302
+     },
+     "review_quiz|claude-haiku-5-5": {
+      "cached": 10608,
+      "in": 13066,
+      "out": 2821
+     },
+     "translate|claude-haiku-5-5": {
+      "cached": 0,
+      "in": 3868,
+      "out": 873
+     }
+    }
+   },
+   "needs_review": 0,
+   "ok": true,
+   "review_items": [],
+   "target": "fr",
+   "term_log": [
+    "\u001b[32m2026-12-24 03:23:40.366\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.runner_base\u001b[0m:\u001b[36m_log\u001b[0m:\u001b[36m193\u001b[0m - \u001b[1m[INFO] sw-l-pptx.pptx：正在进行全文审校：按段通读译文，检查指代、前后连贯和用词是否一致…\u001b[0m",
+    "\u001b[32m2026-12-24 03:23:43.306\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.full_review\u001b[0m:\u001b[36mrun_full_review\u001b[0m:\u001b[36m750\u001b[0m - \u001b[1m[全文审校] {'windows': 3, 'reviewed': 3, 'failed': 0, 'dropped': 0, 'split': 0, 'units': 21, 'skipped_long': 0, 'suggested': 0, 'adopted': 0, 'rejected': 0, 'stopped': False, 'skip",
+    "\u001b[32m2026-12-24 03:23:43.306\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.runner_base\u001b[0m:\u001b[36m_log\u001b[0m:\u001b[36m193\u001b[0m - \u001b[1m[INFO] sw-l-pptx.pptx：全文审校完成：没有需要修改的译文。\u001b[0m",
+    "\u001b[32m2026-12-24 03:23:43.483\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.runner_base\u001b[0m:\u001b[36m_observe_for_ledger\u001b[0m:\u001b[36m189\u001b[0m - \u001b[1m[账本] 各阶段用时：准备 0.1 秒，读取文件 0.1 秒，翻译 22.2 秒，生成文件 0.2 秒；其中等模型 22.1 秒（文档说明 10.2、审校小测验 4.5、翻译 4.4、全文审校 2.9）。\u001b[0m",
+    "[{\"task_id\":\"5314e5f997a64756874a6ac9c68061f3\",\"surface\":\"ext:pptx\",\"source_label\":\"sw-l-pptx.pptx\",\"state\":\"done\",\"terminal\":true,\"created_at\":1798082600.9899197,\"updated_at\":1798082623.535715,\"model_snapshot\":{\"translation\":{\"role\":\"translation\",\"label\":\"文本翻译模型\",\"capability\":\"text\",\"mode\":\"cloud\","
+   ],
+   "units": {
+    "p0": "Exigences de construction",
+    "p1": "Avant le démarrage de la pompe, ouvrir la vanne d'entrée et purger l'air du corps de pompe.",
+    "p10": "Avant la mise en œuvre de la couche d'étanchéité de toiture, le support doit être maintenu sec et propre.",
+    "p11": "Le câblage dans le tableau de distribution doit être ordonné et les circuits doivent être étiquetés.",
+    "p12": "L'entrepreneur doit soumettre le plan d'organisation de chantier complet avant le démarrage des travaux.",
+    "p13": "Les voies d'accès incendie doivent rester dégagées ; le stockage de matériaux y est strictement interdit.",
+    "p14": "Les volants de vanne doivent être faciles à manœuvrer et le sens d'ouverture doit être indiqué.",
+    "p15": "Après le soudage, éliminer les scories et contrôler l'aspect extérieur des cordons de soudure.",
+    "p16": "Après l'achèvement des travaux, l'entrepreneur doit nettoyer le site et remettre en état les espaces verts.",
+    "p17": "La durée de cure du béton ne doit pas être inférieure à 14 jours.",
+    "p18": "La résistance de terre ne doit pas dépasser 4 Ω ; dans le cas contraire, il faut ajouter une électrode de terre.",
+    "p19": "La pression d'essai des canalisations est de 1,5 MPa, avec un maintien de pression d'au moins 30 minutes.",
+    "p2": "Toutes les pièces tournantes exposées doivent être équipées de protections solides.",
+    "p20": "Le remblai doit être compacté par couches, l'épaisseur de chaque couche ne dépassant pas 300 mm.",
+    "p3": "Le personnel de chantier doit porter un casque de sécurité et des chaussures antidérapantes pour accéder au site.",
+    "p4": "Après la pose des câbles, obturer sans délai les trous de passage des murs.",
+    "p5": "Sans l'accord écrit de l'ingénieur de supervision, l'entrepreneur ne doit pas remplacer les matériaux.",
+    "p6": "Avant la pose des canalisations, éliminer la rouille et les débris de la paroi intérieure.",
+    "p7": "Pendant le coulage du béton, vérifier à tout moment la stabilité des coffrages.",
+    "p8": "Il est interdit d'exécuter les travaux de peinture des façades par temps de pluie.",
+    "p9": "La surface des fondations d'équipements doit être plane, sans fissures ni nids de gravier."
+   }
+  },
+  "sw-l-txt@en": {
+   "api_call_count": 3,
+   "direction": "zh-en",
+   "doc": "sw-l-txt",
+   "elapsed_sec": 28.3,
+   "ledger": {
+    "by_purpose": {
+     "full_review": 3,
+     "profile": 1,
+     "review_quiz": 12,
+     "translate": 2
+    },
+    "cached_tokens": 13260,
+    "calls": 18,
+    "discarded": 0,
+    "gaps": {
+     "batches": 0,
+     "items": 0,
+     "truncated": 0
+    },
+    "input_tokens": 22145,
+    "output_tokens": 4807,
+    "partial": 0,
+    "reasons": {},
+    "seconds": 24.009,
+    "tokens_by_use": {
+     "full_review|claude-haiku-5-5": {
+      "cached": 2652,
+      "in": 5044,
+      "out": 898
+     },
+     "profile|claude-haiku-5-5": {
+      "cached": 0,
+      "in": 793,
+      "out": 795
+     },
+     "review_quiz|claude-haiku-5-5": {
+      "cached": 10608,
+      "in": 13066,
+      "out": 2419
+     },
+     "translate|claude-haiku-5-5": {
+      "cached": 0,
+      "in": 3242,
+      "out": 695
+     }
+    }
+   },
+   "needs_review": 0,
+   "ok": true,
+   "review_items": [],
+   "target": "en",
+   "term_log": [
+    "\u001b[32m2026-12-24 03:24:18.977\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.runner_base\u001b[0m:\u001b[36m_log\u001b[0m:\u001b[36m193\u001b[0m - \u001b[1m[INFO] sw-l-txt.txt：正在进行全文审校：按段通读译文，检查指代、前后连贯和用词是否一致…\u001b[0m",
+    "\u001b[32m2026-12-24 03:24:22.372\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.full_review\u001b[0m:\u001b[36mrun_full_review\u001b[0m:\u001b[36m750\u001b[0m - \u001b[1m[全文审校] {'windows': 3, 'reviewed': 3, 'failed': 0, 'dropped': 0, 'split': 0, 'units': 21, 'skipped_long': 0, 'suggested': 0, 'adopted': 0, 'rejected': 0, 'stopped': False, 'skip",
+    "\u001b[32m2026-12-24 03:24:22.372\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.runner_base\u001b[0m:\u001b[36m_log\u001b[0m:\u001b[36m193\u001b[0m - \u001b[1m[INFO] sw-l-txt.txt：全文审校完成：没有需要修改的译文。\u001b[0m",
+    "\u001b[32m2026-12-24 03:24:22.386\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.runner_base\u001b[0m:\u001b[36m_observe_for_ledger\u001b[0m:\u001b[36m189\u001b[0m - \u001b[1m[账本] 各阶段用时：翻译 24.0 秒；其中等模型 23.9 秒（文档说明 7.8、翻译 7.3、审校小测验 5.4、全文审校 3.4）。\u001b[0m",
+    "[{\"task_id\":\"d86e8ecf41764fa1aa947c612e00402e\",\"surface\":\"ext:text\",\"source_label\":\"sw-l-txt.txt\",\"state\":\"done\",\"terminal\":true,\"created_at\":1798082638.3753126,\"updated_at\":1798082662.4138088,\"model_snapshot\":{\"translation\":{\"role\":\"translation\",\"label\":\"文本翻译模型\",\"capability\":\"text\",\"mode\":\"cloud\",\""
+   ],
+   "units": {
+    "p0": "Construction Requirements",
+    "p1": "Before starting the water pump, open the inlet valve and fully purge the air from the pump body.",
+    "p10": "Before waterproofing layer construction on the roof, the substrate shall be kept dry and clean.",
+    "p11": "Wiring inside distribution boxes shall be neat, and circuit labels shall be properly attached.",
+    "p12": "The Contractor shall submit a complete construction organization design before the commencement of work.",
+    "p13": "Fire access routes shall be kept clear; stacking of any materials is strictly prohibited.",
+    "p14": "Valve handwheels shall be easy to operate and the opening and closing direction shall be clearly marked.",
+    "p15": "After welding, welding slag shall be removed and the appearance of the weld seams shall be inspected.",
+    "p16": "Upon completion of the project, the Contractor shall clean up the site and restore the greenery.",
+    "p17": "The concrete curing period shall not be less than 14 days.",
+    "p18": "The grounding resistance shall not exceed 4 Ω; otherwise, grounding electrodes shall be added.",
+    "p19": "The pipe test pressure is 1.5 MPa, and the pressure holding time shall be no less than 30 minutes.",
+    "p2": "All exposed rotating parts shall be fitted with secure protective guards.",
+    "p20": "Backfill soil shall be compacted in layers, with each layer not exceeding 300 mm in thickness.",
+    "p3": "Construction personnel must wear safety helmets and anti-slip shoes when entering the site.",
+    "p4": "After cable laying is completed, openings through walls shall be sealed promptly.",
+    "p5": "The Contractor shall not replace materials without the written consent of the Supervising Engineer.",
+    "p6": "Before pipe installation, rust and debris shall be removed from the inner walls of the pipes.",
+    "p7": "During concrete pouring, the stability of the formwork shall be checked at all times.",
+    "p8": "Exterior wall coating construction shall not be carried out on rainy days.",
+    "p9": "The surface of equipment foundations shall be level, without cracks or honeycombing."
+   }
+  },
+  "sw-l-txt@fr": {
+   "api_call_count": 3,
+   "direction": "zh-fr",
+   "doc": "sw-l-txt",
+   "elapsed_sec": 33.7,
+   "ledger": {
+    "by_purpose": {
+     "full_review": 3,
+     "profile": 1,
+     "review_quiz": 12,
+     "translate": 2
+    },
+    "cached_tokens": 13260,
+    "calls": 18,
+    "discarded": 0,
+    "gaps": {
+     "batches": 0,
+     "items": 0,
+     "truncated": 0
+    },
+    "input_tokens": 22387,
+    "output_tokens": 6069,
+    "partial": 0,
+    "reasons": {},
+    "seconds": 28.119,
+    "tokens_by_use": {
+     "full_review|claude-haiku-5-5": {
+      "cached": 2652,
+      "in": 5284,
+      "out": 1013
+     },
+     "profile|claude-haiku-5-5": {
+      "cached": 0,
+      "in": 793,
+      "out": 1426
+     },
+     "review_quiz|claude-haiku-5-5": {
+      "cached": 10608,
+      "in": 13066,
+      "out": 2723
+     },
+     "translate|claude-haiku-5-5": {
+      "cached": 0,
+      "in": 3244,
+      "out": 907
+     }
+    }
+   },
+   "needs_review": 0,
+   "ok": true,
+   "review_items": [],
+   "target": "fr",
+   "term_log": [
+    "\u001b[32m2026-12-24 03:24:12.214\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.runner_base\u001b[0m:\u001b[36m_log\u001b[0m:\u001b[36m193\u001b[0m - \u001b[1m[INFO] sw-l-txt.txt：正在进行全文审校：按段通读译文，检查指代、前后连贯和用词是否一致…\u001b[0m",
+    "\u001b[32m2026-12-24 03:24:17.477\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.full_review\u001b[0m:\u001b[36mrun_full_review\u001b[0m:\u001b[36m750\u001b[0m - \u001b[1m[全文审校] {'windows': 3, 'reviewed': 3, 'failed': 0, 'dropped': 0, 'split': 0, 'units': 21, 'skipped_long': 0, 'suggested': 0, 'adopted': 0, 'rejected': 0, 'stopped': False, 'skip",
+    "\u001b[32m2026-12-24 03:24:17.477\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.runner_base\u001b[0m:\u001b[36m_log\u001b[0m:\u001b[36m193\u001b[0m - \u001b[1m[INFO] sw-l-txt.txt：全文审校完成：没有需要修改的译文。\u001b[0m",
+    "\u001b[32m2026-12-24 03:24:17.490\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.runner_base\u001b[0m:\u001b[36m_observe_for_ledger\u001b[0m:\u001b[36m189\u001b[0m - \u001b[1m[账本] 各阶段用时：翻译 28.1 秒；其中等模型 28.0 秒（文档说明 8.3、翻译 8.0、审校小测验 6.4、全文审校 5.3）。\u001b[0m",
+    "[{\"task_id\":\"878761afa6ce4d48af73c8f8ede2b686\",\"surface\":\"ext:text\",\"source_label\":\"sw-l-txt.txt\",\"state\":\"done\",\"terminal\":true,\"created_at\":1798082629.3699663,\"updated_at\":1798082657.514223,\"model_snapshot\":{\"translation\":{\"role\":\"translation\",\"label\":\"文本翻译模型\",\"capability\":\"text\",\"mode\":\"cloud\",\"p"
+   ],
+   "units": {
+    "p0": "Exigences de construction",
+    "p1": "Avant le démarrage de la pompe, il faut ouvrir la vanne d'entrée et purger l'air du corps de pompe.",
+    "p10": "Avant la mise en œuvre de l'étanchéité de toiture, le support doit rester sec et propre.",
+    "p11": "Les raccordements dans le tableau électrique doivent être ordonnés et les circuits doivent être identifiés par des étiquettes.",
+    "p12": "L'entrepreneur doit soumettre le plan d'organisation complet des travaux avant le démarrage du chantier.",
+    "p13": "Les voies d'accès incendie doivent rester dégagées ; il est strictement interdit d'y entreposer des matériaux.",
+    "p14": "Les volants des vannes doivent être faciles à manœuvrer et indiquer le sens d'ouverture et de fermeture.",
+    "p15": "Après le soudage, il faut éliminer le laitier de soudure et contrôler l'aspect visuel des cordons.",
+    "p16": "Après l'achèvement des travaux, l'entrepreneur doit nettoyer le chantier et remettre en état les espaces verts.",
+    "p17": "La durée de cure du béton ne doit pas être inférieure à 14 jours.",
+    "p18": "La résistance de terre ne doit pas dépasser 4 Ω ; dans le cas contraire, il faut ajouter une prise de terre.",
+    "p19": "La pression d'essai des canalisations est de 1,5 MPa, et le maintien de la pression doit durer au moins 30 minutes.",
+    "p2": "Toutes les pièces tournantes exposées doivent être munies de carters de protection solidement fixés.",
+    "p20": "Le remblai doit être compacté par couches, l'épaisseur de chaque couche ne devant pas dépasser 300 mm.",
+    "p3": "Le personnel de chantier doit porter un casque de sécurité et des chaussures antidérapantes en entrant sur le site.",
+    "p4": "Après la pose des câbles, il faut obturer sans délai les trous traversant les murs.",
+    "p5": "Sans l'accord écrit de l'ingénieur de supervision, l'entrepreneur ne doit pas remplacer les matériaux.",
+    "p6": "Avant la pose des canalisations, il faut éliminer la rouille et les débris de la paroi intérieure.",
+    "p7": "Pendant le coulage du béton, il faut vérifier à tout moment la stabilité des coffrages.",
+    "p8": "Il est interdit de réaliser les travaux de peinture des façades par temps de pluie.",
+    "p9": "La surface des fondations d'équipements doit être plane, sans fissures ni nids de gravier."
+   }
+  },
+  "sw-lf-pptx@zh": {
+   "api_call_count": 2,
+   "direction": "fr-zh",
+   "doc": "sw-lf-pptx",
+   "elapsed_sec": 36.2,
+   "ledger": {
+    "by_purpose": {
+     "full_review": 2,
+     "profile": 1,
+     "review_quiz": 12,
+     "translate": 1
+    },
+    "cached_tokens": 12376,
+    "calls": 16,
+    "discarded": 0,
+    "gaps": {
+     "batches": 0,
+     "items": 0,
+     "truncated": 0
+    },
+    "input_tokens": 19144,
+    "output_tokens": 4159,
+    "partial": 0,
+    "reasons": {},
+    "seconds": 31.684,
+    "tokens_by_use": {
+     "full_review|claude-haiku-5-5": {
+      "cached": 1768,
+      "in": 3262,
+      "out": 447
+     },
+     "profile|claude-haiku-5-5": {
+      "cached": 0,
+      "in": 702,
+      "out": 736
+     },
+     "review_quiz|claude-haiku-5-5": {
+      "cached": 10608,
+      "in": 13066,
+      "out": 2618
+     },
+     "translate|claude-haiku-5-5": {
+      "cached": 0,
+      "in": 2114,
+      "out": 358
+     }
+    }
+   },
+   "needs_review": 0,
+   "ok": true,
+   "review_items": [],
+   "target": "zh",
+   "term_log": [
+    "\u001b[32m2026-12-24 03:24:43.240\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.runner_base\u001b[0m:\u001b[36m_log\u001b[0m:\u001b[36m193\u001b[0m - \u001b[1m[INFO] sw-lf-pptx.pptx：正在进行全文审校：按段通读译文，检查指代、前后连贯和用词是否一致…\u001b[0m",
+    "\u001b[32m2026-12-24 03:24:53.641\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.full_review\u001b[0m:\u001b[36mrun_full_review\u001b[0m:\u001b[36m750\u001b[0m - \u001b[1m[全文审校] {'windows': 2, 'reviewed': 2, 'failed': 0, 'dropped': 0, 'split': 0, 'units': 15, 'skipped_long': 0, 'suggested': 0, 'adopted': 0, 'rejected': 0, 'stopped': False, 'skip",
+    "\u001b[32m2026-12-24 03:24:53.641\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.runner_base\u001b[0m:\u001b[36m_log\u001b[0m:\u001b[36m193\u001b[0m - \u001b[1m[INFO] sw-lf-pptx.pptx：全文审校完成：没有需要修改的译文。\u001b[0m",
+    "\u001b[32m2026-12-24 03:24:53.698\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.runner_base\u001b[0m:\u001b[36m_observe_for_ledger\u001b[0m:\u001b[36m189\u001b[0m - \u001b[1m[账本] 各阶段用时：读取文件 0.1 秒，翻译 31.5 秒；其中等模型 31.5 秒（全文审校 10.4、审校小测验 9.4、文档说明 7.3、翻译 4.4）。\u001b[0m",
+    "[{\"task_id\":\"7cd0975339fb498bb36de08cdb8a829d\",\"surface\":\"ext:pptx\",\"source_label\":\"sw-lf-pptx.pptx\",\"state\":\"done\",\"terminal\":true,\"created_at\":1798082662.0120018,\"updated_at\":1798082693.716163,\"model_snapshot\":{\"translation\":{\"role\":\"translation\",\"label\":\"文本翻译模型\",\"capability\":\"text\",\"mode\":\"cloud\""
+   ],
+   "units": {
+    "p0": "总体技术要求",
+    "p1": "试验期间，阀门必须始终保持关闭。",
+    "p10": "既有构筑物须做好防撞及防污保护。",
+    "p11": "施工单位须及时报告在现场发现的任何异常情况。",
+    "p12": "开挖沟槽前，须先标识出埋地管网的位置。",
+    "p13": "试验压力为10巴，持续2小时。",
+    "p14": "质保期为竣工验收之日起12个月。",
+    "p2": "承包人须在工程开工前提交详细进度计划。",
+    "p3": "铺设面层前，基层表面必须清洁、干燥。",
+    "p4": "任何设计变更均须经业主代表书面同意。",
+    "p5": "电缆须牢固固定，并在两端做好标识。",
+    "p6": "施工人员须始终佩戴个人防护装备。",
+    "p7": "废弃物须在现场分类，然后运至经认可的处理中心。",
+    "p8": "防火门严禁被卡住保持开启状态。",
+    "p9": "混凝土须认真振捣，以避免出现蜂窝麻面。"
+   }
+  },
+  "sw-lf-txt@zh": {
+   "api_call_count": 2,
+   "direction": "fr-zh",
+   "doc": "sw-lf-txt",
+   "elapsed_sec": 45.4,
+   "ledger": {
+    "by_purpose": {
+     "full_review": 2,
+     "profile": 1,
+     "review_quiz": 12,
+     "translate": 1
+    },
+    "cached_tokens": 12376,
+    "calls": 16,
+    "discarded": 0,
+    "gaps": {
+     "batches": 0,
+     "items": 0,
+     "truncated": 0
+    },
+    "input_tokens": 18957,
+    "output_tokens": 4252,
+    "partial": 0,
+    "reasons": {},
+    "seconds": 40.624,
+    "tokens_by_use": {
+     "full_review|claude-haiku-5-5": {
+      "cached": 1768,
+      "in": 3349,
+      "out": 565
+     },
+     "profile|claude-haiku-5-5": {
+      "cached": 0,
+      "in": 702,
+      "out": 909
+     },
+     "review_quiz|claude-haiku-5-5": {
+      "cached": 10608,
+      "in": 13066,
+      "out": 2405
+     },
+     "translate|claude-haiku-5-5": {
+      "cached": 0,
+      "in": 1840,
+      "out": 373
+     }
+    }
+   },
+   "needs_review": 0,
+   "ok": true,
+   "review_items": [],
+   "target": "zh",
+   "term_log": [
+    "\u001b[32m2026-12-24 03:25:01.589\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.runner_base\u001b[0m:\u001b[36m_log\u001b[0m:\u001b[36m193\u001b[0m - \u001b[1m[INFO] sw-lf-txt.txt：正在进行全文审校：按段通读译文，检查指代、前后连贯和用词是否一致…\u001b[0m",
+    "\u001b[32m2026-12-24 03:25:07.698\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.full_review\u001b[0m:\u001b[36mrun_full_review\u001b[0m:\u001b[36m750\u001b[0m - \u001b[1m[全文审校] {'windows': 2, 'reviewed': 2, 'failed': 0, 'dropped': 0, 'split': 0, 'units': 15, 'skipped_long': 0, 'suggested': 0, 'adopted': 0, 'rejected': 0, 'stopped': False, 'skip",
+    "\u001b[32m2026-12-24 03:25:07.698\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.runner_base\u001b[0m:\u001b[36m_log\u001b[0m:\u001b[36m193\u001b[0m - \u001b[1m[INFO] sw-lf-txt.txt：全文审校完成：没有需要修改的译文。\u001b[0m",
+    "\u001b[32m2026-12-24 03:25:07.709\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.runner_base\u001b[0m:\u001b[36m_observe_for_ledger\u001b[0m:\u001b[36m189\u001b[0m - \u001b[1m[账本] 各阶段用时：翻译 40.6 秒；其中等模型 40.5 秒（翻译 14.5、审校小测验 11.1、文档说明 8.8、全文审校 6.1）。\u001b[0m",
+    "[{\"task_id\":\"177887aa486c48a6ab7eecafcf6f2296\",\"surface\":\"ext:text\",\"source_label\":\"sw-lf-txt.txt\",\"state\":\"done\",\"terminal\":true,\"created_at\":1798082667.0831914,\"updated_at\":1798082707.747124,\"model_snapshot\":{\"translation\":{\"role\":\"translation\",\"label\":\"文本翻译模型\",\"capability\":\"text\",\"mode\":\"cloud\",\""
+   ],
+   "units": {
+    "p0": "一般要求",
+    "p1": "在整个试验期间，阀门必须保持关闭。",
+    "p10": "既有构筑物应做好防护，以防碰撞和污染。",
+    "p11": "施工单位应及时报告在现场发现的任何异常情况。",
+    "p12": "在开挖沟槽之前，应先标识出地下管网。",
+    "p13": "试验压力为10巴，持续2小时。",
+    "p14": "质保期自验收之日起算为12个月。",
+    "p2": "中标承包人应在工程开工前提交详细的施工计划。",
+    "p3": "铺设面层前，表面必须清洁、干燥。",
+    "p4": "项目的任何修改均须事先获得项目负责方的书面同意。",
+    "p5": "电缆应牢固固定，并在两端做好标识。",
+    "p6": "工作人员应始终佩戴个人防护装备。",
+    "p7": "废料应在现场分类，然后运至经认可的处理中心。",
+    "p8": "防火门严禁被固定在开启位置。",
+    "p9": "浇筑混凝土时应仔细振捣，以避免出现蜂窝麻面（石子窝）。"
+   }
+  },
+  "zh-a1-pptx@en": {
+   "api_call_count": 4,
+   "direction": "zh-en",
+   "doc": "zh-a1-pptx",
+   "elapsed_sec": 61.7,
+   "ledger": {
+    "by_purpose": {
+     "full_review": 4,
+     "mixed": 1,
+     "profile": 1,
+     "review_quiz": 12,
+     "scene_note": 1,
+     "translate": 2
+    },
+    "cached_tokens": 14144,
+    "calls": 21,
+    "discarded": 0,
+    "gaps": {
+     "batches": 0,
+     "items": 0,
+     "truncated": 0
+    },
+    "input_tokens": 26958,
+    "output_tokens": 9973,
+    "partial": 0,
+    "reasons": {},
+    "seconds": 44.771,
+    "tokens_by_use": {
+     "full_review|claude-haiku-5-5": {
+      "cached": 3536,
+      "in": 7069,
+      "out": 2564
+     },
+     "mixed|claude-haiku-5-5": {
+      "cached": 0,
+      "in": 1417,
+      "out": 62
+     },
+     "profile|claude-haiku-5-5": {
+      "cached": 0,
+      "in": 1090,
+      "out": 1134
+     },
+     "review_quiz|claude-haiku-5-5": {
+      "cached": 10608,
+      "in": 13066,
+      "out": 2972
+     },
+     "scene_note|claude-haiku-5-5": {
+      "cached": 0,
+      "in": 392,
+      "out": 881
+     },
+     "translate|claude-haiku-5-5": {
+      "cached": 0,
+      "in": 3924,
+      "out": 2360
+     }
+    }
+   },
+   "needs_review": 0,
+   "ok": true,
+   "review_items": [],
+   "target": "en",
+   "term_log": [
+    "\u001b[32m2026-12-24 03:21:25.570\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.runner_base\u001b[0m:\u001b[36m_log\u001b[0m:\u001b[36m193\u001b[0m - \u001b[1m[INFO] zh-a1-pptx.pptx：正在进行全文审校：按段通读译文，检查指代、前后连贯和用词是否一致…\u001b[0m",
+    "\u001b[32m2026-12-24 03:21:36.361\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.full_review\u001b[0m:\u001b[36mrun_full_review\u001b[0m:\u001b[36m750\u001b[0m - \u001b[1m[全文审校] {'windows': 4, 'reviewed': 4, 'failed': 0, 'dropped': 0, 'split': 0, 'units': 31, 'skipped_long': 0, 'suggested': 0, 'adopted': 0, 'rejected': 0, 'stopped': False, 'skip",
+    "\u001b[32m2026-12-24 03:21:36.361\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.runner_base\u001b[0m:\u001b[36m_log\u001b[0m:\u001b[36m193\u001b[0m - \u001b[1m[INFO] zh-a1-pptx.pptx：全文审校完成：没有需要修改的译文。\u001b[0m",
+    "\u001b[32m2026-12-24 03:21:49.524\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.runner_base\u001b[0m:\u001b[36m_observe_for_ledger\u001b[0m:\u001b[36m189\u001b[0m - \u001b[1m[账本] 各阶段用时：准备 0.1 秒，读取文件 0.5 秒，翻译 44.0 秒，生成文件 0.2 秒；其中等模型 43.9 秒（场景备注 12.9、全文审校 10.8、翻译 6.9、文档说明 6.5、审校小测验 3.7、混合语言 3.0）。\u001b[0m",
+    "[{\"task_id\":\"85bdf0eafdcb45d7a3325a984b57fbbc\",\"surface\":\"ext:pptx\",\"source_label\":\"zh-a1-pptx.pptx\",\"state\":\"done\",\"terminal\":true,\"created_at\":1798082464.7496717,\"updated_at\":1798082509.5601604,\"model_snapshot\":{\"translation\":{\"role\":\"translation\",\"label\":\"文本翻译模型\",\"capability\":\"text\",\"mode\":\"cloud"
+   ],
+   "units": {
+    "p0": "Chapter 1 General Project Overview",
+    "p1": "This project is the intake pump station of the No. 2 Water Treatment Plant in a city, with a design capacity of 100 000 m³ per day.",
+    "p10": "Chapter 2 Reinforcement Works",
+    "p11": "Upon arrival at the site, reinforcing steel shall be accompanied by a factory quality certificate and sampled by batch for re-inspection.",
+    "p12": "The concrete cover is 50 mm on the water-facing side and 35 mm at other locations.",
+    "p13": "Within the same connection section, the percentage of spliced reinforcing bars in tension shall not exceed 50%.",
+    "p14": "After reinforcement binding is completed, concreting may proceed only after inspection and acceptance by the supervising engineer.",
+    "p15": "They shall be cleaned of oil stains and loose rust on the surface before concreting.",
+    "p16": "Chapter 3 Concrete Works",
+    "p17": "The concrete of the tank body shall have a strength grade of C30 and an impermeability grade of P8.",
+    "p18": "See table above.",
+    "p19": "Cover and sprinkle water within 12 hours after concrete placement is completed.",
+    "p2": "Three horizontal double-suction centrifugal pumps are installed in the pump house, two in operation and one standby, each with a flow rate of 2100 m³/h.",
+    "p20": "The curing period shall be no less than 14 days.",
+    "p21": "The construction joints shall be treated as follows:",
+    "p22": "Chisel the surface of the old concrete to roughen it, wash it clean, and then spread a layer of cement mortar of the same mix ratio",
+    "p23": "The horizontal construction joint between the tank wall and the base slab shall be fitted with one steel plate waterstop.",
+    "p24": "Chapter 4 Equipment Installation",
+    "p25": "Before installing the pump units, check the elevation of the foundation and the position of the anchor bolt holes.",
+    "p26": "The shaft alignment deviation of the unit shall not exceed 0.1 mm/m.",
+    "p27": "The pump house shall be equipped with one electric single-girder overhead crane, with a lifting capacity of 10 t.",
+    "p28": "Its rails shall be installed before the equipment arrives on site and shall pass inspection.",
+    "p29": "Equipment commissioning shall be carried out in two stages: individual unit trial operation and integrated trial operation.",
+    "p3": "A hydraulic control check valve and a maintenance butterfly valve shall be installed on each outlet pipe.",
+    "p30": "The former shall be performed by the installation contractor, and the latter shall be organized by the owner.",
+    "p31": "Other requirements shall comply with the current relevant national standards.",
+    "p4": "A submersible drainage pump is also installed in the intake well to remove water accumulated in the pump house.",
+    "p5": "It shall start and stop automatically according to the liquid level and can be operated remotely from the central control room.",
+    "p6": "One pressure gauge shall be installed at the outlet of each pump, three in total.",
+    "p7": "A shock-resistant type shall be selected, with an accuracy class not lower than 1.6.",
+    "p8": "Power supply to the pump house shall be taken from the 10 kV substation in the plant area via two circuits.",
+    "p9": "The two power supply circuits shall serve as mutual backup, and if either circuit fails, the other shall carry the full load.",
+    "t0r0c0": "Location",
+    "t0r0c1": "Strength grade",
+    "t0r0c2": "Impermeability grade",
+    "t0r1c0": "Base slab",
+    "t0r1c1": "C30",
+    "t0r1c2": "P8",
+    "t0r2c0": "Tank wall",
+    "t0r2c1": "As above",
+    "t0r2c2": "As above",
+    "t0r3c0": "Cushion layer",
+    "t0r3c1": "C15",
+    "t0r3c2": "—"
+   }
+  },
+  "zh-a1-pptx@fr": {
+   "api_call_count": 4,
+   "direction": "zh-fr",
+   "doc": "zh-a1-pptx",
+   "elapsed_sec": 69.1,
+   "ledger": {
+    "by_purpose": {
+     "full_review": 4,
+     "mixed": 1,
+     "profile": 1,
+     "review_quiz": 12,
+     "scene_note": 1,
+     "translate": 2
+    },
+    "cached_tokens": 14144,
+    "calls": 21,
+    "discarded": 0,
+    "gaps": {
+     "batches": 0,
+     "items": 0,
+     "truncated": 0
+    },
+    "input_tokens": 27474,
+    "output_tokens": 10738,
+    "partial": 0,
+    "reasons": {},
+    "seconds": 51.194,
+    "tokens_by_use": {
+     "full_review|claude-haiku-5-5": {
+      "cached": 3536,
+      "in": 7502,
+      "out": 2604
+     },
+     "mixed|claude-haiku-5-5": {
+      "cached": 0,
+      "in": 1435,
+      "out": 393
+     },
+     "profile|claude-haiku-5-5": {
+      "cached": 0,
+      "in": 1090,
+      "out": 1388
+     },
+     "review_quiz|claude-haiku-5-5": {
+      "cached": 10608,
+      "in": 13066,
+      "out": 2586
+     },
+     "scene_note|claude-haiku-5-5": {
+      "cached": 0,
+      "in": 415,
+      "out": 486
+     },
+     "translate|claude-haiku-5-5": {
+      "cached": 0,
+      "in": 3966,
+      "out": 3281
+     }
+    }
+   },
+   "needs_review": 0,
+   "ok": true,
+   "review_items": [],
+   "target": "fr",
+   "term_log": [
+    "\u001b[32m2026-12-24 03:21:45.826\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.runner_base\u001b[0m:\u001b[36m_log\u001b[0m:\u001b[36m193\u001b[0m - \u001b[1m[INFO] zh-a1-pptx.pptx：正在进行全文审校：按段通读译文，检查指代、前后连贯和用词是否一致…\u001b[0m",
+    "\u001b[32m2026-12-24 03:21:52.755\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.full_review\u001b[0m:\u001b[36mrun_full_review\u001b[0m:\u001b[36m750\u001b[0m - \u001b[1m[全文审校] {'windows': 4, 'reviewed': 4, 'failed': 0, 'dropped': 0, 'split': 0, 'units': 31, 'skipped_long': 0, 'suggested': 0, 'adopted': 0, 'rejected': 0, 'stopped': False, 'skip",
+    "\u001b[32m2026-12-24 03:21:52.756\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.runner_base\u001b[0m:\u001b[36m_log\u001b[0m:\u001b[36m193\u001b[0m - \u001b[1m[INFO] zh-a1-pptx.pptx：全文审校完成：没有需要修改的译文。\u001b[0m",
+    "\u001b[32m2026-12-24 03:21:55.970\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.runner_base\u001b[0m:\u001b[36m_observe_for_ledger\u001b[0m:\u001b[36m189\u001b[0m - \u001b[1m[账本] 各阶段用时：准备 0.1 秒，读取文件 0.5 秒，翻译 50.2 秒，生成文件 0.4 秒；其中等模型 50.0 秒（审校小测验 11.4、翻译 10.8、混合语言 10.7、文档说明 7.5、全文审校 6.9、场景备注 2.7）。\u001b[0m",
+    "[{\"task_id\":\"b12609d7f6d04fc5936128c6b71aef1c\",\"surface\":\"ext:pptx\",\"source_label\":\"zh-a1-pptx.pptx\",\"state\":\"done\",\"terminal\":true,\"created_at\":1798082464.771748,\"updated_at\":1798082516.0440066,\"model_snapshot\":{\"translation\":{\"role\":\"translation\",\"label\":\"文本翻译模型\",\"capability\":\"text\",\"mode\":\"cloud\""
+   ],
+   "units": {
+    "p0": "Chapitre 1 Présentation générale de l'ouvrage",
+    "p1": "Le présent ouvrage est la station de pompage de prise d'eau de la deuxième usine de production d'eau de la ville, d'une capacité de conception de 100 000 m³ par jour.",
+    "p10": "Chapitre 2 Travaux de ferraillage",
+    "p11": "Les aciers doivent être accompagnés, à leur arrivée sur chantier, d'un certificat de qualité du fabricant, et faire l'objet d'essais par sondage par lot.",
+    "p12": "L'enrobage est de 50 mm côté eau et de 35 mm pour les autres parties.",
+    "p13": "Dans une même zone de raccordement, le pourcentage de section des armatures porteuses raboutées ne doit pas dépasser 50 %.",
+    "p14": "Une fois le ferraillage terminé, le coulage du béton ne peut être effectué qu'après réception favorable par l'ingénieur de contrôle.",
+    "p15": "Ils doivent être débarrassés de l'huile et de la rouille superficielle avant le coulage.",
+    "p16": "Chapitre 3 Travaux en béton",
+    "p17": "Le béton du bassin présente une classe de résistance C30 et une classe d'étanchéité P8.",
+    "p18": "Voir tableau ci-dessus.",
+    "p19": "Dans les 12 heures suivant la fin du coulage du béton, couvrir et arroser.",
+    "p2": "Le local de pompage est équipé de trois pompes centrifuges horizontales à double aspiration, deux en service et une en secours, d'un débit unitaire de 2100 m³/h.",
+    "p20": "La durée de cure ne doit pas être inférieure à 14 jours.",
+    "p21": "Le traitement des joints de construction s'effectue comme suit :",
+    "p22": "Piquer la surface de l'ancien béton, la nettoyer à l'eau, puis étendre une couche de mortier de ciment de même dosage.",
+    "p23": "Le joint de construction horizontal entre les parois du bassin et le radier est équipé d'une bande d'étanchéité en tôle d'acier.",
+    "p24": "Chapitre 4 Installation des équipements",
+    "p25": "Avant l'installation du groupe motopompe, vérifier le niveau et la position des trous de scellement des boulons d'ancrage du socle.",
+    "p26": "L'écart d'axe du groupe ne doit pas être supérieur à 0,1 mm/m.",
+    "p27": "Le local de pompage est équipé d'un pont roulant monopoutre électrique de 10 t de capacité.",
+    "p28": "Les rails doivent être posés avant l'arrivée des équipements sur chantier et contrôlés avec résultat conforme.",
+    "p29": "La mise au point des équipements comprend deux phases : essai à vide individuel et essai couplé.",
+    "p3": "Sur la conduite de refoulement de chaque pompe, il convient d'installer un clapet de non-retour à commande hydraulique et une vanne papillon de maintenance.",
+    "p30": "Le premier est sous la responsabilité de l'entreprise d'installation, le second est organisé par le maître d'ouvrage.",
+    "p31": "Le reste est exécuté conformément aux normes nationales en vigueur.",
+    "p4": "Une pompe submersible de vidange est en outre installée dans le puits collecteur pour évacuer les eaux accumulées dans le local de pompage.",
+    "p5": "Elle doit pouvoir démarrer et s'arrêter automatiquement selon le niveau d'eau, et être commandée à distance depuis la salle de contrôle centrale.",
+    "p6": "Un manomètre est installé à la sortie de chaque pompe, soit trois au total.",
+    "p7": "Il convient d'utiliser un modèle antivibratoire, de classe de précision 1,6 au minimum.",
+    "p8": "L'alimentation électrique du local de pompage provient du poste de transformation 10 kV de l'usine, par deux arrivées.",
+    "p9": "Les deux arrivées doivent être secourues mutuellement ; en cas de défaut sur l'une d'elles, l'autre doit pouvoir assurer la totalité de la charge.",
+    "t0r0c0": "Localisation",
+    "t0r0c1": "Classe de résistance",
+    "t0r0c2": "Classe d'imperméabilité",
+    "t0r1c0": "Radier",
+    "t0r1c1": "C30",
+    "t0r1c2": "P8",
+    "t0r2c0": "Parois du bassin",
+    "t0r2c1": "Idem",
+    "t0r2c2": "Idem",
+    "t0r3c0": "Couche de propreté",
+    "t0r3c1": "C15",
+    "t0r3c2": "—"
+   }
+  },
+  "zh-a2-txt@en": {
+   "api_call_count": 4,
+   "direction": "zh-en",
+   "doc": "zh-a2-txt",
+   "elapsed_sec": 36.2,
+   "ledger": {
+    "by_purpose": {
+     "full_review": 4,
+     "mixed": 1,
+     "profile": 1,
+     "review_quiz": 12,
+     "scene_note": 1,
+     "translate": 2
+    },
+    "cached_tokens": 14144,
+    "calls": 21,
+    "discarded": 0,
+    "gaps": {
+     "batches": 0,
+     "items": 0,
+     "truncated": 0
+    },
+    "input_tokens": 26143,
+    "output_tokens": 8117,
+    "partial": 0,
+    "reasons": {},
+    "seconds": 31.457,
+    "tokens_by_use": {
+     "full_review|claude-haiku-5-5": {
+      "cached": 3536,
+      "in": 6847,
+      "out": 2506
+     },
+     "mixed|claude-haiku-5-5": {
+      "cached": 0,
+      "in": 1309,
+      "out": 74
+     },
+     "profile|claude-haiku-5-5": {
+      "cached": 0,
+      "in": 972,
+      "out": 1075
+     },
+     "review_quiz|claude-haiku-5-5": {
+      "cached": 10608,
+      "in": 13066,
+      "out": 2851
+     },
+     "scene_note|claude-haiku-5-5": {
+      "cached": 0,
+      "in": 349,
+      "out": 575
+     },
+     "translate|claude-haiku-5-5": {
+      "cached": 0,
+      "in": 3600,
+      "out": 1036
+     }
+    }
+   },
+   "needs_review": 0,
+   "ok": true,
+   "review_items": [],
+   "target": "en",
+   "term_log": [
+    "\u001b[32m2026-12-24 03:22:41.526\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.runner_base\u001b[0m:\u001b[36m_log\u001b[0m:\u001b[36m193\u001b[0m - \u001b[1m[INFO] zh-a2-txt.txt：正在进行全文审校：按段通读译文，检查指代、前后连贯和用词是否一致…\u001b[0m",
+    "\u001b[32m2026-12-24 03:22:48.205\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.full_review\u001b[0m:\u001b[36mrun_full_review\u001b[0m:\u001b[36m750\u001b[0m - \u001b[1m[全文审校] {'windows': 4, 'reviewed': 4, 'failed': 0, 'dropped': 0, 'split': 0, 'units': 39, 'skipped_long': 0, 'suggested': 0, 'adopted': 0, 'rejected': 0, 'stopped': False, 'skip",
+    "\u001b[32m2026-12-24 03:22:48.205\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.runner_base\u001b[0m:\u001b[36m_log\u001b[0m:\u001b[36m193\u001b[0m - \u001b[1m[INFO] zh-a2-txt.txt：全文审校完成：没有需要修改的译文。\u001b[0m",
+    "\u001b[32m2026-12-24 03:22:52.153\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.runner_base\u001b[0m:\u001b[36m_observe_for_ledger\u001b[0m:\u001b[36m189\u001b[0m - \u001b[1m[账本] 各阶段用时：翻译 31.4 秒；其中等模型 31.3 秒（文档说明 6.7、全文审校 6.7、审校小测验 4.8、翻译 4.8、混合语言 4.4、场景备注 3.9）。\u001b[0m",
+    "[{\"task_id\":\"727e19047205411f9b149603f3143f77\",\"surface\":\"ext:text\",\"source_label\":\"zh-a2-txt.txt\",\"state\":\"done\",\"terminal\":true,\"created_at\":1798082540.6940188,\"updated_at\":1798082572.1737993,\"model_snapshot\":{\"translation\":{\"role\":\"translation\",\"label\":\"文本翻译模型\",\"capability\":\"text\",\"mode\":\"cloud\","
+   ],
+   "units": {
+    "p0": "Part 1 Particular Conditions of Contract",
+    "p1": "The Employer of this Contract is a Water Affairs Investment Co., Ltd. of a certain city, and the Contractor is the successful construction company that won the bid.",
+    "p10": "Part II Electrical Engineering",
+    "p11": "The high-voltage switchgear adopts center-mounted metal-clad cabinets, equipped with a microcomputer integrated protection device.",
+    "p12": "Protection settings shall be set after confirmation by the power supply department.",
+    "p13": "The low-voltage cables adopt YJV22 armoured cables, laid along the cable trench.",
+    "p14": "Joints shall be treated with waterproof sealing and labelled with marking tags.",
+    "p15": "The whole plant adopts a TN-S earthing system, with an earthing resistance not greater than 1 Ω.",
+    "p16": "Concealment is permitted only after passing testing, and a concealed works acceptance record shall be filled in.",
+    "p17": "The substation is equipped with two 1250 kVA dry-type transformers.",
+    "p18": "Its load rate should not exceed 75%.",
+    "p19": "Part III Outdoor and Landscaping Works",
+    "p2": "The Contractor shall submit the construction organization design to the Employer within 7 days before the commencement of work.",
+    "p20": "Plant roads shall be surfaced with cement concrete pavement, with a surface layer thickness of 220 mm.",
+    "p21": "Contraction joints shall be provided in the pavement at 5 m intervals, with a saw-cut depth equal to 1/4 of the surface layer thickness.",
+    "p22": "Plant landscaping shall be planted by the Contractor.",
+    "p23": "The maintenance period is one year, counted from the date of preliminary acceptance.",
+    "p24": "The survival rate of seedlings shall reach 95% or above.",
+    "p25": "For any shortfall, the Contractor shall replant during the next planting season.",
+    "p26": "See Chapter 7 of the Technical Specifications for details.",
+    "p27": "All other matters not covered shall be resolved through consultation between the parties.",
+    "p3": "The Engineer is entrusted by the Employer, and its duties and authority are set out in Clause 3 of the General Conditions.",
+    "p4": "Its instructions shall be issued in writing.",
+    "p5": "The quality retention money is 3% of the Contract Price and shall be refunded upon expiry of the Defects Liability Period.",
+    "p6": "This period is calculated from the date of completion acceptance of the Works and is 24 months.",
+    "p7": "Variations are issued by the Engineer by way of variation instructions, and the Contractor shall not make any variation without authorization.",
+    "p8": "The instructions specified in the preceding paragraph shall be subject to the consent of the Employer.",
+    "p9": "None of the above costs shall be separately priced.",
+    "t0r0c0": "Cost Item",
+    "t0r0c1": "Responsible Party",
+    "t0r0c2": "Remarks",
+    "t0r1c0": "Construction Water and Electricity",
+    "t0r1c1": "Contractor",
+    "t0r1c2": "Measurement by Actual Quantities",
+    "t0r2c0": "Temporary Road",
+    "t0r2c1": "Ditto",
+    "t0r2c2": "including maintenance",
+    "t0r3c0": "Third-party Testing",
+    "t0r3c1": "Employer",
+    "t0r3c2": "As agreed in the contract"
+   }
+  },
+  "zh-a2-txt@fr": {
+   "api_call_count": 5,
+   "direction": "zh-fr",
+   "doc": "zh-a2-txt",
+   "elapsed_sec": 51.6,
+   "ledger": {
+    "by_purpose": {
+     "full_review": 4,
+     "mixed": 1,
+     "profile": 1,
+     "repair": 1,
+     "review": 1,
+     "review_quiz": 12,
+     "scene_note": 1,
+     "translate": 2
+    },
+    "cached_tokens": 15404,
+    "calls": 23,
+    "discarded": 0,
+    "gaps": {
+     "batches": 0,
+     "items": 0,
+     "truncated": 0
+    },
+    "input_tokens": 29119,
+    "output_tokens": 11045,
+    "partial": 0,
+    "reasons": {},
+    "seconds": 47.273,
+    "tokens_by_use": {
+     "full_review|claude-haiku-5-5": {
+      "cached": 3536,
+      "in": 7519,
+      "out": 3907
+     },
+     "mixed|claude-haiku-5-5": {
+      "cached": 0,
+      "in": 1375,
+      "out": 151
+     },
+     "profile|claude-haiku-5-5": {
+      "cached": 0,
+      "in": 972,
+      "out": 1067
+     },
+     "repair|claude-haiku-5-5": {
+      "cached": 0,
+      "in": 601,
+      "out": 354
+     },
+     "review_quiz|claude-haiku-5-5": {
+      "cached": 10608,
+      "in": 13066,
+      "out": 2463
+     },
+     "review|claude-haiku-5-5": {
+      "cached": 1260,
+      "in": 1435,
+      "out": 166
+     },
+     "scene_note|claude-haiku-5-5": {
+      "cached": 0,
+      "in": 413,
+      "out": 559
+     },
+     "translate|claude-haiku-5-5": {
+      "cached": 0,
+      "in": 3738,
+      "out": 2378
+     }
+    }
+   },
+   "needs_review": 0,
+   "ok": true,
+   "review_items": [
+    {
+     "location": "第 67 行",
+     "problem": null,
+     "snippet": null
+    }
+   ],
+   "target": "fr",
+   "term_log": [
+    "\u001b[32m2026-12-24 03:23:17.234\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.runner_base\u001b[0m:\u001b[36m_log\u001b[0m:\u001b[36m193\u001b[0m - \u001b[1m[INFO] zh-a2-txt.txt：正在进行全文审校：按段通读译文，检查指代、前后连贯和用词是否一致…\u001b[0m",
+    "\u001b[32m2026-12-24 03:23:25.215\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.full_review\u001b[0m:\u001b[36mrun_full_review\u001b[0m:\u001b[36m750\u001b[0m - \u001b[1m[全文审校] {'windows': 4, 'reviewed': 4, 'failed': 0, 'dropped': 0, 'split': 0, 'units': 39, 'skipped_long': 0, 'suggested': 2, 'adopted': 2, 'rejected': 0, 'stopped': False, 'skip",
+    "\u001b[32m2026-12-24 03:23:25.216\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.runner_base\u001b[0m:\u001b[36m_log\u001b[0m:\u001b[36m193\u001b[0m - \u001b[1m[OK] zh-a2-txt.txt：全文审校完成：改了 2 处译文。\u001b[0m",
+    "\u001b[32m2026-12-24 03:23:32.288\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.runner_base\u001b[0m:\u001b[36m_observe_for_ledger\u001b[0m:\u001b[36m189\u001b[0m - \u001b[1m[账本] 各阶段用时：翻译 47.2 秒；其中等模型 47.1 秒（文档说明 9.1、全文审校 8.0、场景备注 7.0、翻译 6.7、审校小测验 5.0、混合语言 4.6、补译 4.6、复查 2.0）。\u001b[0m",
+    "[{\"task_id\":\"dad94599b0774b09bbe6514c2503e764\",\"surface\":\"ext:text\",\"source_label\":\"zh-a2-txt.txt\",\"state\":\"done\",\"terminal\":true,\"created_at\":1798082565.0134435,\"updated_at\":1798082612.336427,\"model_snapshot\":{\"translation\":{\"role\":\"translation\",\"label\":\"文本翻译模型\",\"capability\":\"text\",\"mode\":\"cloud\",\""
+   ],
+   "units": {
+    "p0": "Première partie : Conditions particulières du contrat",
+    "p1": "Le Maître d'ouvrage du présent contrat est la Société d'investissement dans l'eau de la ville de X, et l'Entrepreneur est l'entreprise de construction retenue.",
+    "p10": "Deuxième partie : Travaux électriques",
+    "p11": "Les appareillages de commutation haute tension sont des armoires métalliques blindées de type à éléments débrochables en position centrale, équipées d'un dispositif de protection global à microprocesseur.",
+    "p12": "Les valeurs de réglage des protections sont réglées après validation par le service de distribution électrique.",
+    "p13": "Les câbles basse tension sont des câbles blindés de type YJV22, posés dans un caniveau de câbles.",
+    "p14": "Les raccords doivent faire l'objet d'un traitement d'étanchéité et être pourvus de plaques de signalisation.",
+    "p15": "L'ensemble de l'usine adopte un système de mise à la terre TN-S, dont la résistance de terre ne doit pas dépasser 1 Ω.",
+    "p16": "Les travaux ne peuvent être dissimulés qu'après essais concluants, et un procès-verbal de réception des travaux cachés doit être établi.",
+    "p17": "La sous-station est équipée de deux transformateurs secs de 1250 kVA.",
+    "p18": "Son taux de charge ne devrait pas dépasser 75 %.",
+    "p19": "Troisième partie : Travaux extérieurs et d'espaces verts",
+    "p2": "L'Entrepreneur doit remettre au Maître d'ouvrage le plan d'organisation des travaux au plus tard 7 jours avant le commencement des travaux.",
+    "p20": "Les voiries de l'usine sont revêtues de béton de ciment, avec une épaisseur de couche de roulement de 220 mm.",
+    "p21": "La chaussée est pourvue de joints de retrait espacés de 5 m, la profondeur de sciage étant égale au quart de l'épaisseur de la couche de roulement.",
+    "p22": "La plantation des espaces verts de l'usine est à la charge de l'entrepreneur.",
+    "p23": "La période d'entretien est d'un an, à compter de la date de la réception provisoire.",
+    "p24": "Le taux de reprise des plantations doit atteindre plus de 95 %.",
+    "p25": "En cas de non-atteinte, l'entrepreneur procède au regarnissage lors de la prochaine saison de plantation.",
+    "p26": "Voir le chapitre 7 du cahier des spécifications techniques.",
+    "p27": "Pour les autres questions non réglées, les parties se concertent pour les résoudre.",
+    "p3": "Le Maître d'œuvre est mandaté par le Maître d'ouvrage ; ses fonctions et pouvoirs sont définis à l'article 3 des conditions générales.",
+    "p4": "Ses instructions doivent être données par écrit.",
+    "p5": "La retenue de garantie de qualité est égale à 3 % du prix du contrat et sera restituée à l'expiration de la période de responsabilité pour défauts.",
+    "p6": "Cette période court à compter de la date de réception des travaux et dure 24 mois.",
+    "p7": "Les modifications de travaux sont ordonnées par le Maître d'œuvre au moyen d'un ordre de modification ; l'Entrepreneur ne peut pas modifier les travaux de sa propre initiative.",
+    "p8": "Les instructions visées à l'alinéa précédent doivent recevoir l'accord du Maître d'ouvrage.",
+    "p9": "Les frais susmentionnés ne font l'objet d'aucune facturation supplémentaire.",
+    "t0r0c0": "Postes de coûts",
+    "t0r0c1": "Partie à charge",
+    "t0r0c2": "Observations",
+    "t0r1c0": "Eau et électricité de chantier",
+    "t0r1c1": "Entrepreneur",
+    "t0r1c2": "Mesurage au réel",
+    "t0r2c0": "Routes provisoires",
+    "t0r2c1": "Idem",
+    "t0r2c2": "Y compris l'entretien",
+    "t0r3c0": "Contrôle par un tiers",
+    "t0r3c1": "Maître d'ouvrage",
+    "t0r3c2": "Selon les dispositions du contrat"
+   }
+  }
+ },
+ "label": "ctx-1",
+ "model": "claude-haiku-5-5",
+ "schema": 1,
+ "switches": {
+  "TRANSLATOR_SWITCH_FILE_ADAPTER_BLOCKS": "1",
+  "TRANSLATOR_SWITCH_FILE_CONTEXT_PACK": "1"
+ },
+ "terms": {
+  "pptx:fr-c1-t01@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-c-pptx",
+   "half": "dev",
+   "occurrences": [
+    [
+     "p1",
+     [
+      "素混凝土垫层"
+     ]
+    ],
+    [
+     "p2",
+     [
+      "素混凝土垫层"
+     ]
+    ],
+    [
+     "p3",
+     [
+      "素混凝土垫层"
+     ]
+    ]
+   ],
+   "state": "consistent"
+  },
+  "pptx:fr-c1-t02@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-c-pptx",
+   "half": "holdout",
+   "occurrences": [
+    [
+     "p12",
+     [
+      "伸缩缝"
+     ]
+    ],
+    [
+     "p13",
+     [
+      "伸缩缝"
+     ]
+    ]
+   ],
+   "state": "consistent"
+  },
+  "pptx:fr-c1-t03@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-c-pptx",
+   "half": "dev",
+   "occurrences": [
+    [
+     "p20",
+     [
+      "检修井"
+     ]
+    ]
+   ],
+   "state": null
+  },
+  "pptx:fr-c1-t04@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-c-pptx",
+   "half": "holdout",
+   "occurrences": [
+    [
+     "p10",
+     [
+      "保护层"
+     ]
+    ],
+    [
+     "p11",
+     [
+      "保护层"
+     ]
+    ]
+   ],
+   "state": "consistent"
+  },
+  "pptx:fr-c1-t05@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-c-pptx",
+   "half": "dev",
+   "occurrences": [
+    [
+     "p17",
+     [
+      "预留",
+      "预留孔"
+     ]
+    ],
+    [
+     "p18",
+     [
+      "预留",
+      "预留孔"
+     ]
+    ],
+    [
+     "p21",
+     [
+      "预留",
+      "预留孔"
+     ]
+    ]
+   ],
+   "state": "consistent"
+  },
+  "pptx:fr-c1-t06@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-c-pptx",
+   "half": "holdout",
+   "occurrences": [
+    [
+     "p7",
+     [
+      "模板"
+     ]
+    ],
+    [
+     "p8",
+     [
+      "模板"
+     ]
+    ],
+    [
+     "p9",
+     [
+      "模板"
+     ]
+    ],
+    [
+     "p21",
+     [
+      "模板"
+     ]
+    ]
+   ],
+   "state": "consistent"
+  },
+  "pptx:fr-c1-t07@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-c-pptx",
+   "half": "dev",
+   "occurrences": [
+    [
+     "p4",
+     [
+      "回填",
+      "填土"
+     ]
+    ],
+    [
+     "p5",
+     [
+      "回填"
+     ]
+    ],
+    [
+     "p15",
+     [
+      "回填"
+     ]
+    ]
+   ],
+   "state": "consistent"
+  },
+  "pptx:fr-c2-t01@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-c-pptx",
+   "half": "holdout",
+   "occurrences": [
+    [
+     "p23",
+     [
+      "业主"
+     ]
+    ],
+    [
+     "p24",
+     [
+      "业主"
+     ]
+    ],
+    [
+     "p40",
+     [
+      "业主"
+     ]
+    ]
+   ],
+   "state": "consistent"
+  },
+  "pptx:fr-c2-t02@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-c-pptx",
+   "half": "dev",
+   "occurrences": [
+    [
+     "p25",
+     [
+      "承包人"
+     ]
+    ],
+    [
+     "p29",
+     [
+      "承包人"
+     ]
+    ],
+    [
+     "p30",
+     [
+      "承包人"
+     ]
+    ],
+    [
+     "p36",
+     [
+      "承包人"
+     ]
+    ],
+    [
+     "p38",
+     [
+      "承包人"
+     ]
+    ]
+   ],
+   "state": "consistent"
+  },
+  "pptx:fr-c2-t03@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-c-pptx",
+   "half": "holdout",
+   "occurrences": [
+    [
+     "p24",
+     [
+      "监理"
+     ]
+    ],
+    [
+     "p25",
+     [
+      "监理"
+     ]
+    ],
+    [
+     "p38",
+     [
+      "监理"
+     ]
+    ],
+    [
+     "p39",
+     [
+      "监理"
+     ]
+    ],
+    [
+     "p40",
+     [
+      "监理"
+     ]
+    ]
+   ],
+   "state": "consistent"
+  },
+  "pptx:fr-c2-t04@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-c-pptx",
+   "half": "dev",
+   "occurrences": [
+    [
+     "p34",
+     [
+      "保证金",
+      "扣留",
+      "质保金"
+     ]
+    ],
+    [
+     "p35",
+     [
+      "保证金",
+      "质保金"
+     ]
+    ],
+    [
+     "p36",
+     [
+      "保证金",
+      "质保金"
+     ]
+    ]
+   ],
+   "state": "consistent"
+  },
+  "pptx:fr-c2-t05@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-c-pptx",
+   "half": "holdout",
+   "occurrences": [
+    [
+     "p27",
+     [
+      "指令"
+     ]
+    ],
+    [
+     "p28",
+     [
+      "指令"
+     ]
+    ],
+    [
+     "p29",
+     [
+      "指令",
+      "通知"
+     ]
+    ],
+    [
+     "p30",
+     [
+      "指令"
+     ]
+    ]
+   ],
+   "state": "consistent"
+  },
+  "pptx:fr-c2-t06@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-c-pptx",
+   "half": "dev",
+   "occurrences": [
+    [
+     "p32",
+     [
+      "违约金"
+     ]
+    ],
+    [
+     "p33",
+     [
+      "违约金"
+     ]
+    ]
+   ],
+   "state": "consistent"
+  },
+  "pptx:fr-c2-t07@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-c-pptx",
+   "half": "holdout",
+   "occurrences": [
+    [
+     "p27",
+     [
+      "工期"
+     ]
+    ],
+    [
+     "p28",
+     [
+      "工期"
+     ]
+    ],
+    [
+     "p32",
+     [
+      "工期"
+     ]
+    ]
+   ],
+   "state": "consistent"
+  },
+  "pptx:fr-c2-t08@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-c-pptx",
+   "half": "dev",
+   "occurrences": [
+    [
+     "p1",
+     [
+      "验收"
+     ]
+    ],
+    [
+     "p39",
+     [
+      "验收"
+     ]
+    ],
+    [
+     "p40",
+     [
+      "验收"
+     ]
+    ],
+    [
+     "p41",
+     [
+      "验收"
+     ]
+    ],
+    [
+     "t1r2c0",
+     [
+      "验收"
+     ]
+    ],
+    [
+     "t1r3c0",
+     [
+      "验收"
+     ]
+    ]
+   ],
+   "state": "consistent"
+  }
+ },
+ "void": []
+}
