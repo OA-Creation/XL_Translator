@@ -16,6 +16,7 @@ from core.formats.pdf.pdf_image_ocr_patch import (
     _build_items_from_ocr_rows,
     _classify_spot_severity,
     check_layout_completeness,
+    find_unverified_printed_numbers,
 )
 from core.formats.pdf.pdf_number_forms import (
     comma_decimals_to_points,
@@ -67,6 +68,32 @@ class SameValueTests(unittest.TestCase):
                 missing, invented = _page(source, target)
                 self.assertIn(lost, missing)
                 self.assertIn(extra, invented)
+
+    def test_a_decimal_that_lost_its_zero_is_not_ten_times_more(self) -> None:
+        self.assertIn("50 000", _page("Coût 50 000 DH", "造价 .5万迪拉姆")[0])
+        self.assertIn("500 000 000", _page("Coût 500 000 000 DH", "造价 1 .5亿迪拉姆")[0])
+
+    def test_dot_leaders_do_not_stop_a_magnitude(self) -> None:
+        self.assertEqual(_page("Total....50 000 DH", "合计....5万迪拉姆"), NO_DIFF)
+        self.assertEqual(_page("Dh.50 000", "Dh.5万"), NO_DIFF)
+
+    def test_list_written_without_spaces_is_not_an_unknown_number(self) -> None:
+        def marks(source: str, target: str) -> list[str]:
+            rows = [{"source_text": target, "display_box": [100, 300, 500, 330]}]
+            return [spot.printed_value for spot in find_unverified_printed_numbers(
+                source_texts=[source], redrawn_items=_build_items_from_ocr_rows(rows, (1200, 1600)), img_size=(1200, 1600))]
+
+        for source, target in (("cas 1, 2 et 12", "情况 1,2 和 12"), ("cas 1, 2, 3", "情况 1,2, 3"),
+                               ("cases 1, 2, both apply", "情况1，2，均适用")):
+            with self.subTest(source=source):
+                self.assertEqual(marks(source, target), [])
+        self.assertEqual(marks("cas 1, 2, 3", "情况 1.2, 3"), ["1.2"])
+        for source, target in (("Articles 1, 2. Cote 1,5 puis cote 1,5", "第1、2条。标高 1.5，然后标高 1,2"),
+                               ("cas 1, 2 et cote 3,2", "情况1、2，标高 1,2"), ("cas 1, 2 et 5 m", "情况1、2，长 1,2 米"),
+                               ("total 1,\n2 326 u", "合计 1,2 与 2326 个")):
+            with self.subTest(source=source):
+                self.assertIn("1.2", marks(source, target))
+        self.assertEqual(marks("cas 1, 2, 3", "情况 1,7, 3"), ["1.7"])
 
     def test_space_group_inside_a_longer_number_is_not_found(self) -> None:
         self.assertIn("2 326", _page("Total 2 326 u", "合计 2 326,5 个")[0])
@@ -125,6 +152,9 @@ class CommaPageTests(unittest.TestCase):
         self.assertEqual([r["source_text"] for r in drawn], ["129.071", "12,500"])
         self.assertEqual(drawn[0]["words"][0]["text"], "129.071")
         self.assertEqual(rows_as_printed(drawn, printed), raw)
+        sentence = [{"source_text": "长 129,071，宽 5"}, {"source_text": "长 129,071."}]
+        self.assertEqual([r["source_text"] for r in rows_as_printed(drawn_rows_with_points(sentence, ctx, printed), printed)],
+                         [r["source_text"] for r in sentence])
 
     def test_other_pages_keep_their_reader(self) -> None:
         def reader(_gray: object) -> list[dict]:
