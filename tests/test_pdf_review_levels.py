@@ -23,6 +23,9 @@ from core.formats.pdf.pdf_review_levels import (
     LEVEL_STANDARD,
     PDF_PAGE_REVIEW_STANDARD_PROMPT,
     PDF_QC_REVIEW_LABEL_UNCLEAR,
+    label_notice,
+    with_label_notice,
+    with_model_items,
 )
 from settings import AppSettings, PdfSettings
 
@@ -58,7 +61,9 @@ def test_standard_level_passes_only_on_a_readable_answer() -> None:
     assert _standard(json.dumps({"issues": [], "summary": "ok"})).passed
     assert not _standard("看起来还行").passed
     assert not _standard(json.dumps({"summary": "ok"})).passed
-    assert not _standard(json.dumps({"pass": False, "issues": [], "summary": "漏了一段"})).passed
+    for verdict in (False, "N", "no", "false", None):
+        assert not _standard(json.dumps({"pass": verdict, "issues": [], "summary": "漏了一段"})).passed
+    assert _standard(json.dumps({"pass": True, "issues": [], "blocking_issues": "none"})).passed
     assert not _standard(json.dumps({"issues": [], "blocking_issues": ["漏了一段"]})).passed
 
 
@@ -228,6 +233,43 @@ def test_unclear_label_is_marked_without_a_redraw(tmp_path: Path) -> None:
     assert page.quality_flags == [PDF_QC_REVIEW_LABEL_UNCLEAR]
     # 逐页表先看 review_issues：留空才不会盖住数字核对写在 quality_message 里的提示。
     assert "地名认不出" in page.quality_message and not page.review_issues
+
+
+def test_later_number_check_keeps_the_review_findings() -> None:
+    notice = label_notice("页眉：地名认不出（两处）；封面：标题缺字")
+    merged = with_label_notice(f"旧的数字提示；{notice}", "请核对数字 12")
+    assert merged == f"请核对数字 12；{notice}"
+    assert with_label_notice("旧的数字提示", "新提示") == "新提示"
+
+    number, model = {"id": 1, "dst_text": "数字"}, {"id": 1, "dst_text": "地名", "from_model": True}
+    review = with_model_items({"source_page": 1, "issues": [model]}, {"source_page": 1, "issues": [number]})
+    assert [(item["id"], item["dst_text"]) for item in review["issues"]] == [(1, "数字"), (2, "地名")]
+    assert with_model_items({"source_page": 1, "issues": [number, model]}, None)["issues"][0]["dst_text"] == "地名"
+    assert with_model_items({"issues": [number]}, None) is None
+
+
+def test_delivered_page_keeps_its_own_ocr_rows(tmp_path: Path) -> None:
+    key = (str(tmp_path / "source.pdf"), 1)
+    images = _Images(100, 200)
+    draw = images.generate_page
+    seen: dict = {}
+
+    def generate_page(**kwargs):
+        image = draw(**kwargs)
+        # 冒充本地识别：每画一版就覆盖一次这一页读出的字
+        seen["runner"].__dict__.setdefault("_redrawn_ocr_cache", {})[key] = f"第 {len(images.feedback)} 版"
+        return image
+
+    images.generate_page = generate_page  # type: ignore[method-assign]
+    original = PdfImageTranslationRunner._generate_page_attempts
+
+    def attempts(self, *args, **kwargs):
+        seen["runner"] = self
+        return original(self, *args, **kwargs)
+
+    with patch.object(PdfImageTranslationRunner, "_generate_page_attempts", attempts):
+        runner, page = _generate(tmp_path, images, _Reviews(_reply(SERIOUS), _reply(SERIOUS, SERIOUS)))
+    assert _shade(page) == 100 and runner._redrawn_ocr_cache[key] == "第 1 版"
 
 
 def test_redraw_drops_the_flag_of_the_page_it_replaces(tmp_path: Path) -> None:

@@ -45,7 +45,7 @@ from core.formats.pdf.pdf_image_ocr_patch import (
     review_issue_score,
 )
 from core.formats.pdf.pdf_models import SOURCE_TYPE_PDF
-from core.formats.pdf.pdf_review_levels import PDF_QC_REVIEW_LABEL_UNCLEAR
+from core.formats.pdf.pdf_review_levels import PDF_QC_REVIEW_LABEL_UNCLEAR, label_notice
 from core.raw_error_digest import with_raw_digest
 
 PDF_QC_EMERGENCY_RATIO_NORMALIZED = "emergency_ratio_normalized"
@@ -82,6 +82,7 @@ class _ReviewedCandidate:
     attempt: int
     review_issues: list[dict[str, Any]]
     minor_suggestions: list[str]
+    ocr_rows: Any = None
 
 
 def _review_score(result: Any) -> tuple[int, int, int]:
@@ -94,7 +95,7 @@ def _model_review_items(review_issues: Sequence[dict[str, Any]]) -> list[dict[st
     """交付页上审核模型留下的问题，写成复核页的条目。"""
     return [
         {
-            "id": 0, "severity": "error", "src_bbox": None, "src_uncertain": True, "dst_bbox": None,
+            "id": 0, "severity": "error", "src_bbox": None, "src_uncertain": True, "dst_bbox": None, "from_model": True,
             "src_text": str(issue.get("location") or "").strip() or "（整页）",
             "dst_text": str(issue.get("problem") or "").strip() or "审核未通过",
         }
@@ -661,6 +662,7 @@ class PdfImageGenerationMixin:
                             issue.__dict__ for issue in (*review_result.blocking_issues, *review_result.flagged_issues)
                         ],
                         minor_suggestions=list(review_result.minor_suggestions),
+                        ocr_rows=getattr(self, "_redrawn_ocr_cache", {}).get((str(page_source), int(page_record.page_number))),
                     )
                     # 一样多时用后一版：它是照着审核意见改过的。
                     if review_best is None or candidate.score <= review_best.score:
@@ -762,6 +764,13 @@ class PdfImageGenerationMixin:
                 preserve_model_format=preserve_model_format,
                 last_review_failed=True,
             )
+            # 任务最后还要拿译图里读出的字再查一遍数字：读的必须是交付的这一版，不是后来画的那版。
+            with self._page_text_lock:
+                ocr_cache = self.__dict__.setdefault("_redrawn_ocr_cache", {})
+                ocr_key = (str(page_source), int(page_record.page_number))
+                ocr_cache.pop(ocr_key, None)
+                if review_best.ocr_rows is not None:
+                    ocr_cache[ocr_key] = review_best.ocr_rows
             accepted.review_issues = review_best.review_issues
             accepted.review_minor_suggestions = review_best.minor_suggestions
             accepted.final_candidate_attempt = review_best.attempt
@@ -1430,7 +1439,7 @@ class PdfImageGenerationMixin:
             "：".join(part for part in (issue.location, issue.problem) if part)
             for issue in review_result.flagged_issues[:3]
         )
-        message = f"审核发现有名称或标题认不出（{details}），请对照原文"
+        message = label_notice(details)
         page_record.quality_flags = [*page_record.quality_flags, PDF_QC_REVIEW_LABEL_UNCLEAR]
         page_record.quality_message = "；".join(filter(None, (page_record.quality_message, message)))
         self._log("WARN", f"{self._page_log_prefix(page_record)}{message}。")

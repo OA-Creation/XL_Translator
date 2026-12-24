@@ -437,8 +437,10 @@ def _standard_review_result(payload: dict[str, Any], raw_text: str) -> PdfPageRe
         issue = _normalize_issue(item) or PdfReviewIssue(problem=str(item))
         by_effect[issue_effect(item)].append(issue)
     summary = str(payload.get("summary") or "").strip()
-    by_effect[EFFECT_MEANING] += filter(None, map(_normalize_issue, payload.get("blocking_issues") or []))
-    if payload.get("pass") is False and not by_effect[EFFECT_MEANING]:
+    blocking = payload.get("blocking_issues")
+    by_effect[EFFECT_MEANING] += filter(None, map(_normalize_issue, blocking if isinstance(blocking, list) else []))
+    verdict = str(payload.get("pass", "Y")).strip().upper()
+    if verdict not in {"Y", "YES", "TRUE", "PASS"} and not by_effect[EFFECT_MEANING]:
         by_effect[EFFECT_MEANING].append(PdfReviewIssue(type="review_failed", problem=summary or "审核判定未通过。"))
     return PdfPageReviewResult(
         passed=not by_effect[EFFECT_MEANING],

@@ -10,6 +10,7 @@
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 LEVEL_STANDARD = "standard"
@@ -53,6 +54,29 @@ PDF_PAGE_REVIEW_STANDARD_PROMPT = (
 def issue_effect(item: Any) -> str:
     effect = str(item.get("effect") or "").strip().lower() if isinstance(item, dict) else ""
     return effect if effect in {EFFECT_LABEL, EFFECT_COSMETIC} else EFFECT_MEANING
+
+
+def label_notice(details: str) -> str:
+    return f"审核发现有名称或标题认不出（{details}），请对照原文"
+
+
+_LABEL_NOTICE_RE = re.compile(r"审核发现有名称或标题认不出（.*），请对照原文", re.DOTALL)
+
+
+def with_label_notice(old_message: str, new_message: str) -> str:
+    """数字复检改写页面提示时，留住「名称或标题认不出」那一句。"""
+    kept = _LABEL_NOTICE_RE.search(str(old_message or ""))
+    return "；".join(filter(None, (new_message, kept.group(0) if kept else "")))
+
+
+def with_model_items(old_review: dict[str, Any] | None, new_review: dict[str, Any] | None) -> dict[str, Any] | None:
+    """数字复检改写复核页时，留住审核模型列的问题（``from_model``）。"""
+    kept = [item for item in (old_review or {}).get("issues", ()) if item.get("from_model")]
+    if not kept:
+        return new_review
+    base = new_review or {**(old_review or {}), "issues": []}
+    issues = [*base["issues"], *kept]
+    return {**base, "issues": [{**item, "id": number} for number, item in enumerate(issues, 1)]}
 
 
 def review_level_label(level: str) -> str:
