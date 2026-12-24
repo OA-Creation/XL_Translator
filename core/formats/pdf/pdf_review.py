@@ -157,6 +157,7 @@ class PdfPageReviewClient(Protocol):
         target_language: str,
         model_config: EffectiveModelConfig,
         level: str = LEVEL_STRICT,
+        user_note: str = "",
     ) -> PdfPageReviewResult:
         """Return a pass/fail review for one translated page candidate."""
 
@@ -186,12 +187,13 @@ class OpenAICompatiblePdfReviewClient:
         target_language: str,
         model_config: EffectiveModelConfig,
         level: str = LEVEL_STRICT,
+        user_note: str = "",
     ) -> PdfPageReviewResult:
         user_text = (
             f"Target language: {target_language}. "
             "First image is the original source PDF page. "
             "Second image is the translated candidate page."
-        )
+        ) + (f" {user_note}" if user_note else "")
         # 账本（core.call_ledger）：每复查一页记一行；回答解析不出来的算作废。
         with call_ledger.external_call(
             "pdf_review", model=model_config.model, base_url=str(getattr(model_config, "base_url", "") or "")

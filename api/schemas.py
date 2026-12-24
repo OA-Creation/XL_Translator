@@ -198,6 +198,20 @@ class PdfPageActionRequest(BaseModel):
     page: int = Field(ge=1)
 
 
+class PdfPageCorrection(BaseModel):
+    """One place to correct: a doubt of this page by its number, or the words the translation shows now."""
+
+    doubt: int = Field(default=0, ge=0)
+    find: str = Field(default="", max_length=500)
+    value: str = Field(min_length=1, max_length=500)
+
+
+class PdfPageRerunRequest(PdfPageActionRequest):
+    corrections: list[PdfPageCorrection] = Field(default_factory=list, max_length=60)
+    # What the person was looking at. Only needed with corrections.
+    version: str = Field(default="", max_length=64)
+
+
 class PdfPageCheckRequest(PdfPageActionRequest):
     checked: bool
     # What the person was looking at. A page that changed since then is refused.

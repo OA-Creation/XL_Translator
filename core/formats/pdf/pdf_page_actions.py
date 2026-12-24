@@ -24,6 +24,7 @@ from core import call_ledger
 from core.formats.pdf.pdf_layers import copy_page
 from core.formats.pdf.pdf_models import INTERRUPTED, PAGES_BEHIND
 from core.formats.pdf.pdf_page_checks import check_page
+from core.formats.pdf.pdf_page_corrections import missing_corrections, note_missing, resolve_corrections, shown_lines
 from core.formats.pdf.pdf_review_page_sync import sync_review_pages
 from core.formats.pdf.pdf_scan_numbers import number_page, verify_readings
 from core.formats.pdf.pdf_vector.common import fitz
@@ -194,6 +195,8 @@ class PdfPageActionsMixin:
     # By file and page. A plain rerun has no number record that could keep its image.
     _unused_pages: Mapping[tuple[str, int], _UnusedPage] = {}
     _number_redraw: Redraw | None = None
+    # What the person corrected on the page that is being redrawn, by source file and page.
+    _corrections_in_use: Mapping[tuple[str, int], list[dict[str, Any]]] = {}
     _restore_numbers: Any = None
     _number_changes: Any = None
     _run_state_path: Path | None = None
@@ -354,6 +357,8 @@ class PdfPageActionsMixin:
         api_scheduler: WeightedApiScheduler | None = None,
         review_api_scheduler: WeightedApiScheduler | None = None,
         number_redraw: Redraw | None = None,
+        corrections: list[dict[str, Any]] | None = None,
+        version: str = "",
     ) -> dict[str, Any]:
         """Start re-running one page of a finished task; overwrites its output."""
         try:
@@ -393,10 +398,14 @@ class PdfPageActionsMixin:
             raise _pit.PdfPageActionError(
                 f"{record.name} 第 {page_number} 页没有可以重新生成的结果。"
             )
+        wanted = list(page.corrections)
+        if corrections:
+            wanted = resolve_corrections(page, version, corrections, lambda: self._shown_lines(record, page))
         self._raise_if_interrupted(record.relative_path)
         with self._rerun_lock:
             self._raise_if_rerun_active(locked=True)
             self._number_redraw = number_redraw
+            self._corrections_in_use = {(str(record.source_path), page_number): wanted} if wanted else {}
             self._rerun_page_key = (record.relative_path, page_number)
             self._rerun_error = ""
             thread = _pit.threading.Thread(
@@ -774,6 +783,7 @@ class PdfPageActionsMixin:
             if self._number_redraw:
                 self._number_redraw.release(error)
                 self._number_redraw = None
+            self._corrections_in_use = {}
             self._end_untracked(record.relative_path)
         if error:
             self._log(
@@ -909,7 +919,8 @@ class PdfPageActionsMixin:
         if not stage:
             self._begin_untracked(record.relative_path)
         page_key = (record.relative_path, page_number)
-        plain = stage is not None and not self._number_redraw
+        corrections = self._corrections_in_use.get((str(record.source_path), page_number))
+        plain = stage is not None and not self._number_redraw and not corrections
         made_for = self._made_for(record, page_backup, model_config, review_model_config) if plain else ""
         unused = self._unused_pages.get(page_key) if made_for else None
         if unused and unused.made_for != made_for:
@@ -956,6 +967,8 @@ class PdfPageActionsMixin:
                     f"{_pit._with_sentence_end(self._fatal_model_error)}"
                     "已保留上一版译文页和输出文件，本次改动未生效。"
                 )
+            if corrections:
+                self._settle_corrections(record, page_number, corrections)
             if self._number_redraw:
                 updated = next((p for p in record.pages if p.page_number == page_number), None)
                 if updated is None or updated.status != "success" or updated.placeholder or not updated.translated_image_path:
@@ -1076,6 +1089,35 @@ class PdfPageActionsMixin:
         if not stage:
             self._refresh_numbers(prepared, page_number)
         self._rewrite_finished_report(extra_elapsed_sec=_pit.time.monotonic() - rerun_started)
+
+    def _settle_corrections(self: PdfImageTranslationRunner, record: Any, page_number: int, corrections: list[dict]) -> None:
+        """The new page keeps them for the next redraw, and says so when one cannot be found on it."""
+        updated = next((page for page in record.pages if page.page_number == page_number), None)
+        if updated is None or updated.placeholder or updated.status not in {"success", "emergency_normalized"}:
+            reason = getattr(updated, "error", "") or self._fatal_review_model_error
+            raise _pit.PdfPageActionError(
+                f"{_pit._with_sentence_end(reason) if reason else ''}没能按改正重画，已保留上一版译文。")
+        updated.corrections = _pit.copy.deepcopy(corrections)
+        # Checked against the corrections already. The repair pass only knows the first reading.
+        self.__dict__.setdefault("_ocr_repaired_images", set()).add(
+            (str(record.source_path), page_number, updated.translated_image_path))
+        try:
+            ocr = self._read_redrawn_image_ocr(Path(updated.translated_image_path).read_bytes())
+            if ocr:
+                note_missing(updated, missing_corrections(corrections, ocr[0]))
+        except Exception as exc:  # noqa: BLE001 - the page is paid for: it is delivered and marked
+            _pit.logger.debug(f"[PDF] 第 {page_number} 页核对改正失败：{exc!r}")
+            updated.quality_flags = list(dict.fromkeys([*updated.quality_flags, "correction_missing"]))
+            updated.quality_message = "；".join(filter(None, (updated.quality_message, "本机核对没做成，请对照原页看一遍")))
+
+    def _shown_lines(self: PdfImageTranslationRunner, record: Any, page: PdfPageRecord) -> list[tuple[str, list[float] | None]]:
+        try:
+            rows = self._read_redrawn_image_ocr(Path(page.translated_image_path).read_bytes())
+        except Exception as exc:  # noqa: BLE001 - the list the page was drawn from still says what stands on it
+            _pit.logger.debug(f"[PDF] 第 {page.page_number} 页改正前没读出译图上的字：{exc!r}")
+            rows = None
+        pairs = self._page_text_cache.get((str(record.source_path), page.page_number)) or ()
+        return shown_lines(rows, pairs, page.corrections)
 
     def _execute_restore_previous(self: PdfImageTranslationRunner, prepared: _PreparedPdfFile, page: PdfPageRecord) -> None:
         record = prepared.record

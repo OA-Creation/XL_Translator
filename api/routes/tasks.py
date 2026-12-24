@@ -30,6 +30,7 @@ from api.schemas import (
     ScanRequest,
     PdfPageActionRequest,
     PdfPageCheckRequest,
+    PdfPageRerunRequest,
     PdfReviewPagesRequest,
     PdfNumberCheckRequest,
     PdfNumberChoiceRequest,
@@ -413,13 +414,15 @@ def register(app: FastAPI) -> None:
         )
 
     @app.post("/api/tasks/{task_id}/pdf-pages/rerun")
-    def rerun_pdf_page(task_id: str, request: PdfPageActionRequest) -> dict[str, Any]:
+    def rerun_pdf_page(task_id: str, request: PdfPageRerunRequest) -> dict[str, Any]:
         # 终态任务专用：/regenerate 是「排队，轮到时（暂停中则继续翻译后）重跑」，这一条是「现在就重跑
         # 这一页，并把输出文件重新合成一遍」。
         return app.state.task_manager.rerun_pdf_page(
             task_id,
             relative_path=request.file,
             page_number=request.page,
+            corrections=[item.model_dump() for item in request.corrections],
+            version=request.version,
         )
 
     @app.post("/api/tasks/{task_id}/pdf-pages/restore-previous")

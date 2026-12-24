@@ -22,6 +22,13 @@ from PIL import Image
 
 from core.network_wait import READY, NetworkWaitLeft
 from core.formats.pdf.pdf_network_wait import KeptImage, service_url
+from core.formats.pdf.pdf_page_corrections import (
+    corrected_context,
+    corrected_pairs,
+    correction_instructions,
+    review_note,
+    with_doubts_marked,
+)
 from core.formats.pdf.pdf_scan_numbers import remember_output, redraw_instructions
 from core.formats.pdf.pdf_number_forms import drawn_rows_with_points
 from core.formats.pdf.pdf_page_check_notes import ReadImages, drawn_checked, start_notes
@@ -180,6 +187,15 @@ class PdfImageGenerationMixin:
                 return self._page_not_started(page_record)
             page_translations = found
             check_ctx = self._page_text_check_context(page_record, page_source)
+        corrections = self._corrections_in_use.get((str(page_source), page_record.page_number))
+        # 按确认过的数字重画：没写对就保留上一版。用户自己写的改正不一样：图画出来就交付，不放心的地方标出来。
+        confirmed_only = bool(instructions)
+        read_ctx = check_ctx  # 「没核对」的说明只看原文读得怎样，用户写的字不算读到的原文
+        if corrections:
+            # 用户点名改正的几处：交给图像模型，也不让清单和核对跟它打架。只画一张（见 total_call_cap）。
+            instructions = "\n".join(filter(None, (instructions, correction_instructions(corrections))))
+            page_translations = corrected_pairs(page_translations, corrections)
+            check_ctx = corrected_context(check_ctx, corrections, page_translations)
         page_record.page_text_pairs = len(page_translations)
         # 扫描件读出前几页的字后才写好整份说明（core/pdf_scan_scene.py）：提交这一页时还没有，这里再取一次
         if not document_context and page_source:
@@ -207,7 +223,7 @@ class PdfImageGenerationMixin:
         checks_off = self._settings.pdf.review_level == LEVEL_OFF and not instructions
         page_hooks = self._inplace_hooks or self._page_text_hooks
         has_reader = getattr(page_hooks, "ocr_reader", None) is not None
-        start_notes(page_record, check_ctx, has_reader=has_reader, checks_off=checks_off)
+        start_notes(page_record, read_ctx, has_reader=has_reader, checks_off=checks_off)
         if review_enabled and self._review_switched_off:
             # 审核模型在这次任务里已经确认不收图：这一页不再送审，按「未审核」交付。
             review_enabled = False
@@ -246,7 +262,7 @@ class PdfImageGenerationMixin:
         # send another paid generation after an image has been returned.
         while attempt <= total_call_cap:
             if self._image_model_rejected and kept is None:
-                if review_best is not None and not instructions:
+                if review_best is not None and not confirmed_only:
                     break
                 return self._page_kept_after_image_model_rejected(page_record, source_type)
             if self._wait_for_network(page_record) != READY:
@@ -261,6 +277,9 @@ class PdfImageGenerationMixin:
                 page_translations = found
                 check_ctx = self._page_text_check_context(page_record, page_source)
                 start_notes(page_record, check_ctx, has_reader=has_reader, checks_off=checks_off)
+                if corrections:
+                    page_translations = corrected_pairs(page_translations, corrections)
+                    check_ctx = corrected_context(check_ctx, corrections, page_translations)
                 page_record.page_text_pairs = len(page_translations)
                 if page_translations:
                     optional["page_translations"] = page_translations
@@ -423,7 +442,10 @@ class PdfImageGenerationMixin:
             elif shrunk_fallback is not None:
                 # 重做后内容大小正常了：上一张缩小的图作废。
                 shrunk_fallback = None
-            if quality.ok and check_ctx is not None and not checks_off:
+            if quality.ok and corrections and check_ctx is not None:
+                quality = last_quality = self._check_corrected_page(
+                    image_bytes, quality, check_ctx, page_record, corrections, document_context, (str(page_source), page_record.page_number))
+            elif quality.ok and check_ctx is not None and not checks_off:
                 if page_source:
                     doc_ctx_map = getattr(self, "_page_doc_contexts", None)
                     if isinstance(doc_ctx_map, dict):
@@ -514,7 +536,7 @@ class PdfImageGenerationMixin:
                     review_request_error: Exception | None = None
                     try:
                         review_result = self._request_page_review(
-                            page_record, candidate_path, target_language, review_scheduler, review_model_config, page_key)
+                            page_record, candidate_path, target_language, review_scheduler, review_model_config, page_key, corrections)
                     except _pit.ApiSchedulerAcquireCancelled:
                         self._finish_page_review()
                         break
@@ -787,8 +809,8 @@ class PdfImageGenerationMixin:
                 break
             attempt += 1
 
-        # 按确认过的数字重画（instructions）时不走这里：没过审核就保留上一版译文。
-        if review_best is not None and not instructions and page_record.status != "success":
+        # 按确认过的数字重画时不走这里：没过审核就保留上一版译文。
+        if review_best is not None and not confirmed_only and page_record.status != "success":
             accepted = self._accept_quality_fallback(
                 page_record,
                 (review_best.image_bytes, review_best.quality),
@@ -904,7 +926,7 @@ class PdfImageGenerationMixin:
                 initial_quality_flags=initial_quality_flags,
                 initial_quality_message=initial_quality_message,
                 initial_review_items=initial_review_items,
-                checks_off=checks_off,
+                checks_off=checks_off or bool(corrections),
             )
 
         if put_back or self._stopping_page_attempts() or self._retry_withdrawn(page_record):
@@ -947,6 +969,24 @@ class PdfImageGenerationMixin:
     def _request_page_review(
         self: PdfImageTranslationRunner, page_record: PdfPageRecord, candidate_path: Path,
         target_language: str, review_scheduler: Any, review_model_config: Any, page_key: tuple[str, int],
+        corrections: Any = None,
+    ) -> Any:
+        if corrections:
+            # The picture is paid for and the person waits for it: it is delivered, marked, when nobody can review it.
+            try:
+                return self._ask_page_review(page_record, candidate_path, target_language, review_scheduler, review_model_config, page_key,
+                                             user_note=review_note(corrections))
+            except Exception as exc:
+                if isinstance(exc, (NetworkWaitLeft, _pit.ApiSchedulerAcquireCancelled, _pit.PdfReviewModelUnavailableError)) or (
+                    _pit.is_model_unavailable_error(exc)
+                ):
+                    raise RuntimeError("corrected page not reviewed") from exc
+                raise
+        return self._ask_page_review(page_record, candidate_path, target_language, review_scheduler, review_model_config, page_key)
+
+    def _ask_page_review(
+        self: PdfImageTranslationRunner, page_record: PdfPageRecord, candidate_path: Path,
+        target_language: str, review_scheduler: Any, review_model_config: Any, page_key: tuple[str, int], **note: str,
     ) -> Any:
         """Ask the review model about one page image; waits while the service limits requests or the network is down.
 
@@ -977,6 +1017,7 @@ class PdfImageGenerationMixin:
                         target_language=target_language,
                         model_config=review_model_config,
                         level=self._settings.pdf.review_level,
+                        **note,
                     )
                 self._service_answered(url)
                 return result
@@ -1300,6 +1341,46 @@ class PdfImageGenerationMixin:
 
     def _read_images(self: PdfImageTranslationRunner) -> ReadImages:
         return self.__dict__.setdefault("_drawn_images_read", ReadImages())
+
+    def _check_corrected_page(
+        self: PdfImageTranslationRunner, image_bytes: bytes, quality: PageQualityResult, check_ctx: Any, page_record: PdfPageRecord,
+        corrections: Any, document_context: str, cache_key: tuple[str, int],
+    ) -> PageQualityResult:
+        """按用户的改正画好的页：查出来的只标需复核。这张图已经付过钱，查的时候出错也照样交付。"""
+        try:
+            verdict = self._verify_redrawn_page_content(
+                image_bytes, check_ctx, document_context=document_context, cache_key=cache_key)
+            return with_doubts_marked(
+                quality, verdict, corrections, self._unfinished_page_doubts(image_bytes, check_ctx, page_record, cache_key))
+        except Exception as exc:  # noqa: BLE001 - a paid page is never lost to a local check
+            self._read_images().discard(image_bytes)
+            self._log("WARN", f"{self._page_log_prefix(page_record)}本机核对没做成，请自己对照看一遍。")
+            _pit.logger.debug(f"[PDF] 第 {page_record.page_number} 页改正后核对失败：{exc!r}")
+            return dataclasses.replace(
+                quality, review_reasons=[*quality.review_reasons, PDF_QC_NUMBER_MISMATCH],
+                review_message="；".join(filter(None, (quality.review_message, "本机核对没做成，请对照原页看一遍"))))
+
+    def _unfinished_page_doubts(
+        self: PdfImageTranslationRunner, image_bytes: bytes, check_ctx: Any, page_record: PdfPageRecord, cache_key: tuple[str, int],
+    ) -> list[tuple[str, str]]:
+        """整页没翻译、残留原文、缺块：和 ``_evaluate_content_attempt`` 查的一样，只说有没有，不贴回也不重画。"""
+        rows, size = self.__dict__.get("_redrawn_ocr_cache", {}).get(cache_key) or ([], (0, 0))
+        source, target_lang = page_record.source_image_path or "", str(self._settings.pdf.target_lang or "zh")
+        issue = detect_untranslated_page(
+            source_texts=list(check_ctx.source_texts), approved_targets=list(check_ctx.approved_targets),
+            redrawn_texts=[str(row["source_text"]) for row in rows if str(row.get("source_text") or "").strip()] or None,
+            target_lang=target_lang, source_image=_pit.Path(source) if source and _pit.Path(source).is_file() else None, redrawn_image=image_bytes,
+        )
+        if issue is not None:
+            return [(PDF_QC_UNTRANSLATED_PAGE, UNTRANSLATED_PAGE_REVIEW_TEXT)]
+        if not any(row.get("display_box") for row in rows):
+            return []
+        found = []
+        if has_residual_source_blocks(rows, size, check_ctx, target_lang=target_lang, redrawn_image=image_bytes):
+            found.append((PDF_QC_NUMBER_MISMATCH, "译图里还有没翻译的原文"))
+        if has_layout_completeness_issues(rows, size, check_ctx, source):
+            found.append((PDF_QC_NUMBER_MISMATCH, "译图可能缺了表格的列或一块内容"))
+        return found
 
     def _evaluate_content_attempt(
         self: PdfImageTranslationRunner,

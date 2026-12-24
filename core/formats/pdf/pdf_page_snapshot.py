@@ -264,14 +264,14 @@ def _saved_run_exists(task_id: str) -> bool:
 def restored_pdf_page_review(record: dict[str, Any] | None) -> dict[str, Any] | None:
     """一个重启前就结束了的历史任务的逐页快照，或 ``None``。
 
-    形状和 ``TranslationTaskManager.pdf_page_review`` 的返回值一致。``actionable`` 与
-    ``rerun_actionable`` 都是假：没有 runner 就没有可重新生成某一页的页记录和装订
-    流程，这里只回答「每一页当时是什么结果」。
+    形状和 ``TranslationTaskManager.pdf_page_review`` 的返回值一致。``actionable`` 是假：
+    没有 runner，不能排队页操作。
     """
     restored = _restored_files(record)
     if restored is None:
         return None
     files, manifest, manifest_dir = restored
+    saved = _saved_run_exists(_text((record or {}).get("task_id")))
     payload_files: list[dict[str, Any]] = []
     for item in files:
         source_dir = _page_archive_dir(manifest_dir, item.record.relative_path, source=True)
@@ -300,9 +300,9 @@ def restored_pdf_page_review(record: dict[str, Any] | None) -> dict[str, Any] | 
         # 没有 runner：既不能排队页操作，也不能单独重跑某一页。
         "actionable": False,
         "review_enabled": bool(manifest.get("review_enabled")),
-        "rerun_actionable": False,
-        # 「没问题」不用模型：存着这次任务的状态就能把它重建出来记下。
-        "check_actionable": _saved_run_exists(_text((record or {}).get("task_id"))),
+        # 存着这次任务的状态，就能把它重建出来：记下「没问题」，或重新生成一页。
+        "rerun_actionable": saved,
+        "check_actionable": saved,
         "rerun": {"active": False, "relative_path": "", "page_number": 0, "error": ""},
         "files": payload_files,
     }
