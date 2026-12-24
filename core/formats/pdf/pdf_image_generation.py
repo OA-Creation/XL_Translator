@@ -24,6 +24,7 @@ from core.network_wait import READY, NetworkWaitLeft
 from core.formats.pdf.pdf_network_wait import KeptImage, service_url
 from core.formats.pdf.pdf_scan_numbers import remember_output, redraw_instructions
 from core.formats.pdf.pdf_number_forms import drawn_rows_with_points
+from core.formats.pdf.pdf_page_check_notes import ReadImages, drawn_checked, start_notes
 from core.formats.pdf.pdf_image_number_guard import (
     PDF_QC_INVENTED_TEXT,
     PDF_QC_NUMBER_MISMATCH,
@@ -204,6 +205,9 @@ class PdfImageGenerationMixin:
         page_record.review_enabled = review_enabled
         # 审核档位「关闭」：画完直接用。按确认过的数字重画时照样核对，那是用户点名要写对的数字。
         checks_off = self._settings.pdf.review_level == LEVEL_OFF and not instructions
+        page_hooks = self._inplace_hooks or self._page_text_hooks
+        has_reader = getattr(page_hooks, "ocr_reader", None) is not None
+        start_notes(page_record, check_ctx, has_reader=has_reader, checks_off=checks_off)
         if review_enabled and self._review_switched_off:
             # 审核模型在这次任务里已经确认不收图：这一页不再送审，按「未审核」交付。
             review_enabled = False
@@ -256,6 +260,7 @@ class PdfImageGenerationMixin:
                     break
                 page_translations = found
                 check_ctx = self._page_text_check_context(page_record, page_source)
+                start_notes(page_record, check_ctx, has_reader=has_reader, checks_off=checks_off)
                 page_record.page_text_pairs = len(page_translations)
                 if page_translations:
                     optional["page_translations"] = page_translations
@@ -1092,6 +1097,7 @@ class PdfImageGenerationMixin:
                         width, height = patched_im.size
             except Exception as exc:  # noqa: BLE001 - fall back to verdict and emergency review item
                 _pit.logger.debug(f"[PDF] 第 {page_record.page_number} 页比例修正兜底贴回核对失败：{exc!r}")
+                self._read_images().discard(normalized_bytes)
             finally:
                 for tmp in (raw_tmp, clean_tmp):
                     try:
@@ -1157,6 +1163,7 @@ class PdfImageGenerationMixin:
             else merged_message
         )
 
+        drawn_checked(page_record, normalized_bytes in self._read_images())
         page_record.status = "emergency_normalized"
         page_record.emergency_ratio_normalized = True
         page_record.translated_image_path = str(output_path)
@@ -1277,7 +1284,7 @@ class PdfImageGenerationMixin:
                 with self._page_text_lock:
                     cache_map[cache_key] = (rows, orig_size)
             output_texts = build_redrawn_verify_lines(rows, orig_size)
-        return verify_redrawn_page(
+        verdict = verify_redrawn_page(
             source_texts=check_ctx.source_texts,
             approved_targets=check_ctx.approved_targets,
             output_texts=output_texts,
@@ -1287,6 +1294,12 @@ class PdfImageGenerationMixin:
             has_ocr_source=bool(getattr(check_ctx, "has_ocr_source", False)),
             source_boxes=list(getattr(check_ctx, "source_boxes", ()) or ()),
         )
+        if output_texts:  # 一个字也没读到，也是没读成
+            self._read_images().add(image_bytes)
+        return verdict
+
+    def _read_images(self: PdfImageTranslationRunner) -> ReadImages:
+        return self.__dict__.setdefault("_drawn_images_read", ReadImages())
 
     def _evaluate_content_attempt(
         self: PdfImageTranslationRunner,
@@ -1367,6 +1380,7 @@ class PdfImageGenerationMixin:
                 clean_bytes = clean_tmp.read_bytes() if clean_tmp.is_file() else image_bytes
             except Exception as exc:  # noqa: BLE001 - fall back to verdict scoring if patch fails
                 _pit.logger.debug(f"[PDF] 第 {page_record.page_number} 页第 {attempt} 轮贴回核对失败：{exc!r}")
+                self._read_images().discard(image_bytes)
             finally:
                 for tmp in (raw_tmp, clean_tmp):
                     try:
@@ -1375,6 +1389,8 @@ class PdfImageGenerationMixin:
                     except OSError as exc:
                         _pit.logger.debug(f"[PDF] 清理重绘临时文件 {tmp} 失败：{exc!r}")
 
+            if image_bytes in self._read_images():
+                self._read_images().add(clean_bytes)
             if patch_res is not None and patch_res.applied:
                 score = candidate_rank_score(patch_res)
                 if score == (0, 0, 0, 0, 0):
@@ -1761,6 +1777,7 @@ class PdfImageGenerationMixin:
         source shape instead.  This is a known, deterministic cost of that
         model — it does not consume a retry and does not mark the file for review.
         """
+        drawn_checked(page_record, image_bytes in self._read_images())
         source_ratio = _pit._safe_ratio(page_record.source_width_px, page_record.source_height_px)
         output_ratio = _pit._safe_ratio(quality.width, quality.height)
         needs_letterbox = (
