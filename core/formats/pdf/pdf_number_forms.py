@@ -19,8 +19,9 @@ _COMMA_THREE_RE = re.compile(r"(?<!\d)(?<!\d[.,])(\d{1,3}),(\d{3})(?!\d|[.,]\d)"
 _SPACE_GROUP_RE = re.compile(rf"(?<!\d)(?<!\d[.,])\d{{1,3}}(?:[{_SPACES}]\d{{3}})+(?!\d|[.,]\d)")
 # 简体、繁体、日文、韩文都认，两边才换算得一样；「12 万向轮」的「万」不是数量级
 _MAGNITUDES = {"万": 10_000, "萬": 10_000, "만": 10_000, "亿": 100_000_000, "億": 100_000_000, "억": 100_000_000}
-_MAGNITUDE_RE = re.compile(rf"(?<!\d)(?<!\d[.,])(\d[\d,]*(?:\.\d+)?)[ \t]*([{''.join(_MAGNITUDES)}])(?![向能]|用表)")
-_COMBINED_MAGNITUDE_RE = re.compile(r"(?<!\d)(?<!\d[.,])(\d[\d,]*)[ \t]*[亿億억][ \t]*(\d[\d,]*)[ \t]*[万萬만]")
+# 单独一个点开头（「.5万」）是丢了 0 的小数，不当成 5万；目录里的一串点、缩写后的点（Dh.5万）不算
+_MAGNITUDE_RE = re.compile(rf"(?<!\d)(?<!\d[.,])(?<!(?<![.A-Za-z])\.)(\d[\d,]*(?:\.\d+)?)[ \t]*([{''.join(_MAGNITUDES)}])(?![向能]|用表)")
+_COMBINED_MAGNITUDE_RE = re.compile(r"(?<!\d)(?<!\d[.,])(?<!(?<![.A-Za-z])\.)(\d[\d,]*)[ \t]*[亿億억][ \t]*(\d[\d,]*)[ \t]*[万萬만]")
 # 能确定是小数的写法：0,5、独占一格的 31,64、后面跟单位的 2,4 m
 _SURE_COMMA_DECIMAL_RE = re.compile(
     r"(?<![\d\[({])(?<!\d[.,])(?:0,\d+(?![\d,])|\d+,\d{1,2}\s?(?:[%‰°]|(?:mm|cm|dm|km|m|kg|t|l/s)\b))"
@@ -84,9 +85,18 @@ def drop_list_pairs(tokens: Sequence[str], own_raw: str, other_raw: str) -> list
         a, b = pair.groups()
         return (re.search(rf"(?<!\d)(?<!\d[.,]){a},{b}(?!\d)", own_raw) is not None
                 and re.search(rf"(?<![\d.]){a}\.{b}(?!\d)", own_raw) is None
-                and re.search(rf"(?<!\d)(?<!\d[.,]){a},\s+{b}(?!\d)", other_raw) is not None)
+                and re.search(rf"(?<!\d)(?<!\d[.,]){a},[^\S\n]+{b}(?!\d)", other_raw) is not None)
 
     return [token for token in tokens if not found(token)]
+
+
+def list_of_source(token: str, own_raw: str, source_raw: str) -> bool:
+    """译图这一行的「1,2」是原文的列举「1, 2」。原文还有 1,5、3,2 这样的小数时说不准（可能是它写错了），不放过；后面跟单位的也不放过。"""
+    if drop_list_pairs([token], own_raw, source_raw):
+        return False
+    a, b = token.split(".")
+    return (re.search(rf"(?<!\d)(?:{a}[.,]\d+|\d+[.,]{b})(?!\d)", source_raw) is None
+            and re.search(rf"(?<!\d){a},{b}\s?(?:[%‰°A-Za-z]|[毫厘分千公平立]|[米吨元万亿])", own_raw) is None)
 
 
 def uses_decimal_comma(texts: Sequence[str]) -> bool:
@@ -144,7 +154,7 @@ def rows_as_printed(rows: Sequence[Any], printed: dict[str, str]) -> list[Any]:
     """把换过的小数还原成图上印的字：确认扫描数字时要和图上的字逐字对。"""
 
     def restore(text: str) -> str:
-        return re.sub(r"(?<!\d)(?<!\d[.,])\d+\.\d+(?![\d.,])", lambda m: printed.get(m.group(0), m.group(0)), text)
+        return re.sub(r"(?<!\d)(?<!\d[.,])\d+\.\d+(?!\d|[.,]\d)", lambda m: printed.get(m.group(0), m.group(0)), text)
 
     return _convert_rows(rows, restore) if printed else list(rows)
 

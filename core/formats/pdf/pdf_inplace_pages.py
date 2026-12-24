@@ -15,6 +15,7 @@ import os
 from typing import TYPE_CHECKING, Any
 
 from core.formats.pdf.pdf_inplace_pool import PageWriters
+from core.formats.pdf.pdf_page_check_notes import drawn_checked
 from core.formats.pdf.pdf_review_levels import LEVEL_OFF, PDF_QC_REVIEW_LABEL_UNCLEAR, with_label_notice, with_model_items
 from core.formats.pdf.pdf_vector.runner import PageWrite, prepare_page_write
 from core.raw_error_digest import with_raw_digest
@@ -601,6 +602,7 @@ class PdfInplacePagesMixin:
             if cur_img and cur_img != clean_res.clean_image_path:
                 page.previous_image_path = cur_img
             page.translated_image_path = clean_res.clean_image_path
+            drawn_checked(page, patch_res.drawing_read)   # 前面没读成的，这次读出来核对过了
             page.attempts = max(int(page.attempts or 0), int(clean_res.attempts or 1))
             repaired_set.add((str(record.source_path), int(page.page_number), clean_res.clean_image_path))
 

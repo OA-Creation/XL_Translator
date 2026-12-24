@@ -1713,6 +1713,10 @@ def _build_detached_result_patch(
     def issue_key(item):
         return item.get("file_key") or by_path.get(item.get("source_image_path")) or by_name.get(item.get("file"))
 
+    def page_of(item):  # an image file is page 1 under either label
+        label = str(item.get("location_label") or "")
+        return str(item.get("page") or ("1" if label == "图片文件" else label.removeprefix("第 ").removesuffix(" 页")))
+
     patch: dict[str, Any] = {}
     if isinstance(existing_result.get("issues"), list):
         kept_issues: list[dict[str, Any]] = []
@@ -1720,8 +1724,7 @@ def _build_detached_result_patch(
             if not isinstance(item, Mapping):
                 continue
             key = issue_key(item)
-            label = str(item.get("location_label") or "")
-            number = str(item.get("page") or ("1" if label == "图片文件" else label.removeprefix("第 ").removesuffix(" 页")))
+            number = page_of(item)
             if number.isdecimal() and (key, int(number)) in affected_slots and (
                 item.get("kind") == "key_info"
                 or (item.get("status") == "原位替换" and is_inplace_count_problem(item.get("problem")))
@@ -1774,9 +1777,9 @@ def _build_detached_result_patch(
                 if position:
                     issue["position"] = position
                 kept_issues.append(issue)
-        listed = {(issue_key(item), item.get("location_label"), item.get("problem")) for item in kept_issues}
+        listed = {(issue_key(item), page_of(item), item.get("problem")) for item in kept_issues}
         kept_issues += [item for pair in reopened for item in _page_issues(*pair, summary_issues)
-                        if (issue_key(item), item.get("location_label"), item.get("problem")) not in listed]
+                        if (issue_key(item), page_of(item), item.get("problem")) not in listed]
         patch["issues"] = kept_issues
 
     if isinstance(existing_result.get("file_results"), list):

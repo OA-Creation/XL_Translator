@@ -122,5 +122,23 @@ class BulkDeletePinnedTests(unittest.TestCase):
         self.assertIn("/api/tm/entries/by-ids?ids=", body)
 
 
+class TmSettingsPopoverTests(unittest.TestCase):
+    """三个记忆库开关只在「记忆库设置」里、打开高级模式后出现。"""
+
+    def test_switches_are_drawn_only_in_advanced_mode(self) -> None:
+        body = _function_body("toggleTmSettings")
+        everyday = body.index("if (!advancedMode) {")
+        self.assertLess(everyday, body.index("createSwitchRow({\n        label: def.label"))
+        self.assertIn("return;", body[everyday:body.index("createSwitchRow({\n        label: def.label")])
+        # 关着高级模式时，改过的开关不能悄悄藏起来。
+        self.assertIn("switchOn(def) !== def.fallback", body)
+
+    def test_settings_page_no_longer_repeats_the_switches(self) -> None:
+        rate = (LIBRARY.parent / "settings-rate.ts").read_text(encoding="utf-8")
+        self.assertNotIn("tmSwitchDefs", rate)
+        self.assertIn('"tm.term_retry_attempts"', rate)
+        self.assertIn('"tm.term_batch_budget"', rate)
+
+
 if __name__ == "__main__":
     unittest.main()

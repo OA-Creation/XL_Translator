@@ -36,7 +36,7 @@ import { t, tx, fmtNum, localized, currentLocale } from "../i18n";
 import { consumePendingRestartWarning } from "../update-controller";
 import { openRestartBeforeTaskModal } from "../update-toast";
 import { saveJsonFile, saveTextFile } from "../save-file";
-import { tmSwitchDefs } from "./tm-switches";
+import { saveTmSwitch, type TmSwitchDef, tmSwitchDefs, tmSwitchSavesSettled } from "./tm-switches";
 import "./library.css";
 import { confirmCheckup, fetchCheckupFindings, openCheckupReview, type CheckupHost } from "./library-checkup";
 import { fitPlaceholder } from "../text-fit";
@@ -315,6 +315,7 @@ function pairAllowsReverse(): boolean {
 
 async function refreshLanguagePairs(): Promise<void> {
   const generation = mountGeneration;
+  await tmSwitchSavesSettled();
   const client = await getClient();
   const payload = await client.request<{
     source_options: LanguageOption[];
@@ -576,9 +577,19 @@ function renderTopbarStatus(): void {
 // 条目 CRUD
 // ---------------------------------------------------------------------------
 
-/** 切换高级模式：存进设置（tm.advanced_mode），任务详情和设置页读同一项。 */
-async function setAdvancedMode(next: boolean): Promise<void> {
-  const previous = advancedMode;
+/** 切换高级模式：存进设置（tm.advanced_mode），任务详情和设置页读同一项。没存成、退回后调 onReverted。 */
+async function setAdvancedMode(next: boolean, onReverted: () => void): Promise<void> {
+  // 先排上保存再重查词条：等查询回来才存的话，马上再点一次就会先存后一次、把顺序弄反。
+  // 没存成时马上退回，也不等查询：等的那段时间里界面显示的是假值，再点就会以它为准。
+  const saving = saveTmSwitch("advanced_mode", advancedMode, next, persistSettings).then((failed) => {
+    if (!failed) return;
+    advancedMode = failed.saved;
+    rebuildToolbar();
+    renderFilterRow();
+    renderTable();
+    onReverted();
+    showToast({ message: t("保存失败：{0}", errorMessage(failed.error)), error: true });
+  });
   advancedMode = next;
   if (!next && ADVANCED_FILTERS.includes(entryFilter)) {
     await applyTmQueryChange(() => {
@@ -590,15 +601,7 @@ async function setAdvancedMode(next: boolean): Promise<void> {
   rebuildToolbar();
   renderFilterRow();
   renderTable();
-  try {
-    await persistSettings({ tm: { advanced_mode: next } });
-  } catch (error) {
-    advancedMode = previous;
-    rebuildToolbar();
-    renderFilterRow();
-    renderTable();
-    showToast({ message: t("保存失败：{0}", errorMessage(error)), error: true });
-  }
+  await saving;
 }
 
 // ---------------------------------------------------------------------------
@@ -611,9 +614,9 @@ let closeTmSettings: (() => void) | null = null;
 let repositionTmSettings: (() => void) | null = null;
 
 /**
- * 右上角「设置」：最上面是高级模式，打开后下面出现记忆库的三个开关。三个开关与
- * 「设置 · 翻译参数」的记忆库卡片是同一组设置（tm.*），数值项只在那边。每次展开都
- * 重新读一遍设置，设置页刚改过也能看到。
+ * 右上角「设置」：最上面是高级模式，打开后下面才出现记忆库的三个开关（tm.*），它们只在
+ * 这里改；重试次数等数值项在「设置 · 翻译参数」。高级模式关着时三个开关照存的值生效，
+ * 有哪个不是默认值就在底部说一句，不悄悄藏起来。每次展开都重新读一遍设置。
  */
 async function toggleTmSettings(): Promise<void> {
   if (closeTmSettings) {
@@ -623,6 +626,7 @@ async function toggleTmSettings(): Promise<void> {
   const generation = mountGeneration;
   let tm: JsonObject;
   try {
+    await tmSwitchSavesSettled();
     const client = await getClient();
     tm = record((await client.request<JsonObject>("/api/settings")).tm);
   } catch (error) {
@@ -641,46 +645,52 @@ async function toggleTmSettings(): Promise<void> {
   const place = () => {
     if (tmSettingsBtn?.isConnected) placePopover(pop, tmSettingsBtn);
   };
-  const saveSwitch = async (key: string, next: boolean): Promise<void> => {
-    const previous = tm[key];
-    tm[key] = next;
-    try {
-      await persistSettings({ tm: { [key]: next } });
-    } catch (error) {
-      tm[key] = previous;
-      render();
-      showToast({ message: t("保存失败：{0}", errorMessage(error)), error: true });
-    }
+  const saveSwitch = async (def: TmSwitchDef, next: boolean): Promise<void> => {
+    const saving = saveTmSwitch(def.key, switchOn(def), next, persistSettings);
+    tm[def.key] = next;
+    const failed = await saving;
+    if (!failed) return;
+    tm[def.key] = failed.saved;
+    render();
+    showToast({ message: t("保存失败：{0}", errorMessage(failed.error)), error: true });
   };
+  const switchOn = (def: TmSwitchDef): boolean =>
+    typeof tm[def.key] === "boolean" ? Boolean(tm[def.key]) : def.fallback;
   const render = () => {
     pop.innerHTML = "";
+    const advGroup = document.createElement("div");
+    advGroup.className = "tm-settings-group";
+    advGroup.append(createSwitchRow({
+      label: t("高级模式"),
+      hint: t("开启后额外显示采用方式、使用次数、本月统计和记忆库的三个开关；按项目/文件夹生效与反向同步已默认开放。"),
+      checked: advancedMode,
+      onChange: (next) => {
+        void setAdvancedMode(next, render);
+        render();
+      },
+    }));
+    pop.append(advGroup);
+    const foot = document.createElement("p");
+    foot.className = "tm-settings-foot";
+    if (!advancedMode) {
+      foot.textContent = tmSwitchDefs().some((def) => switchOn(def) !== def.fallback)
+        ? t("有记忆库开关不是默认值，仍按您的设置生效。打开高级模式后可查看和修改。")
+        : t("打开后，才显示采用方式、使用次数和其他细项。");
+      pop.append(foot);
+      place();
+      return;
+    }
     const group = document.createElement("div");
     group.className = "tm-settings-group";
     for (const def of tmSwitchDefs()) {
       group.append(createSwitchRow({
         label: def.label,
         hint: def.hint,
-        checked: typeof tm[def.key] === "boolean" ? Boolean(tm[def.key]) : def.fallback,
-        onChange: (next) => void saveSwitch(def.key, next),
+        checked: switchOn(def),
+        onChange: (next) => void saveSwitch(def, next),
       }));
     }
     pop.append(group);
-    const advGroup = document.createElement("div");
-    advGroup.className = "tm-settings-group";
-    advGroup.append(createSwitchRow({
-      label: t("高级模式"),
-      hint: t("开启后额外显示采用方式、使用次数与本月统计；按项目/文件夹生效与反向同步已默认开放。"),
-      checked: advancedMode,
-      onChange: (next) => {
-        const saving = setAdvancedMode(next);
-        render();
-        // 保存失败时 setAdvancedMode 会把开关退回去，这里跟着重画。
-        void saving.then(render);
-      },
-    }));
-    pop.append(advGroup);
-    const foot = document.createElement("p");
-    foot.className = "tm-settings-foot";
     foot.append(document.createTextNode(t("重试次数和每批词条上限在「翻译参数」中设置。")));
     const go = document.createElement("button");
     go.type = "button";

@@ -754,6 +754,25 @@ class RunnerOcrPatchIntegrationTests(unittest.TestCase):
             self.assertEqual(record_review_reasons(record), [])
             self.assertEqual(_summary_issues([record]), [])
 
+    def test_the_repair_clears_the_unread_note_only_when_it_read_the_drawing(self) -> None:
+        for read in (True, False):
+            with self.subTest(read=read), tempfile.TemporaryDirectory() as tmp:
+                source, _boxes = _draw_text_page((1000, 1000), [("Total 36415", 100, 200, (25, 25, 25), 30)])
+                drawn, _boxes = _draw_text_page((1000, 1000), [("合计 36418", 350, 450, (25, 25, 25), 30)])
+                texts = iter(["Total 36415"])
+
+                def ocr(gray, _progress=None, **_kw):
+                    text = next(texts, "合计 36418" if read else "")
+                    w, h = gray.size
+                    return [{"source_text": text, "display_box": [0.1 * w, 0.2 * h, 0.5 * w, 0.24 * h]}] if text else []
+
+                runner, _record, page, prepared = self._make_runner_and_page(
+                    Path(tmp), src_im=source, red_im=drawn, ocr_reader=ocr, flags=[PDF_QC_NUMBER_MISMATCH],
+                    check_ctx=PageTextCheckContext(source_texts=["Total 36415"], approved_targets=["合计 36415"], has_ocr_source=True))
+                page.check_notes = ({"kind": "drawn_unread"},)
+                runner._repair_image_number_mismatch_pages([prepared])
+                self.assertEqual(page.check_notes, () if read else ({"kind": "drawn_unread"},))
+
     def test_recheck_fail_draws_marker_writes_report_entry_and_never_calls_whole_page_fallback(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

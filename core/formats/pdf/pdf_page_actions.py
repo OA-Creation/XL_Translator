@@ -656,8 +656,14 @@ class PdfPageActionsMixin:
     def _take_page_action(self: PdfImageTranslationRunner, kind: str, in_flight: Iterable[tuple[Any, Any]]) -> _PdfPageAction | None:
         """Take the first queued action of this kind, except for pages a worker still owns."""
         owned = {(prepared.record.relative_path, page.page_number) for prepared, page in in_flight}
+        # 等读字的服务恢复的重试，排在还没开始的页后面，不占它们的名额。
+        # 跳过不发请求，不用等。
+        waits = kind == _pit.PDF_PAGE_ACTION_REGENERATE and self._pages_left and self._reader_rest.resting()
+        later = self._retries_for_reader if waits else set()
         for action in self._pending_page_actions:
-            if action.kind == kind and (action.relative_path, action.page_number) not in owned:
+            page_key = (action.relative_path, action.page_number)
+            if action.kind == kind and page_key not in owned and page_key not in later:
+                self._retries_for_reader.discard(page_key)
                 self._pending_page_actions.remove(action)
                 return action
         return None

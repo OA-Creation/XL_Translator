@@ -1982,8 +1982,36 @@ async function cleanup_ticks_clear_only_what_was_confirmed() {
   assert.equal(cleared.length, 4);
 }
 
+// 记忆库开关：连点按顺序存；失败退回确认存下的值，不退回另一次没存成的点击。
+async function memory_switches_save_in_order() {
+  const { saveTmSwitch, tmSwitchSavesSettled } = await loadUi("views/tm-switches.ts");
+  const key = "apply_in_sentences";
+  const offline = async () => { throw new Error("offline"); };
+  const first = saveTmSwitch(key, true, false, offline);
+  const second = saveTmSwitch(key, false, true, offline);
+  assert.equal(await first, null, "后面又点过，由后面那次说了算");
+  assert.equal((await second).saved, true, "两次都没存成，退回真正存着的值");
+
+  const sent = [];
+  let release;
+  const slow = (patch) => new Promise((resolve) => { release = () => { sent.push(patch.tm[key]); resolve(); }; });
+  const off = saveTmSwitch(key, true, false, slow);
+  const on = saveTmSwitch(key, false, true, async (patch) => { sent.push(patch.tm[key]); });
+  await sleep(0);
+  assert.deepEqual(sent, [], "前一次没回来，后一次不能先发");
+  release();
+  await tmSwitchSavesSettled();
+  assert.deepEqual([await off, await on, sent], [null, null, [false, true]]);
+
+  const saved = saveTmSwitch(key, true, false, async () => {});
+  const failed = saveTmSwitch(key, false, true, offline);
+  await saved;
+  assert.equal((await failed).saved, false, "第一次存成了，第二次失败要退回第一次的值");
+}
+
 const SCENARIOS = {
   cleanup_ticks_clear_only_what_was_confirmed,
+  memory_switches_save_in_order,
   pdf_page_grid_refreshes_page_images,
   pdf_review_window_marks_pages_and_moves_on,
   pdf_review_text_editor_closes_on_navigation,

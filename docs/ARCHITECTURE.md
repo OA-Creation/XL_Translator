@@ -69,6 +69,7 @@
 | `core/formats/pdf/pdf_review_levels.py` | 「审核档位」四档（设置 `pdf.review_level`，默认简略），只管图像翻译的页：关闭（画完直接用）、简略（只在本机核对）、标准和严格（再请模型审核）；标准档的审核要求和问题分轻重（重画 / 标待复核 / 放过）也在这里，严格档的要求在 `pdf_review.py`。审核一直没过时交问题最少的一版。`pdf.review_enabled` 由档位决定，留给旧版软件和旧配置 |
 | `core/formats/pdf/pdf_repair_wording.py` | 自动改图像页的数字前，看从原文页裁来的那块带不带原文的词：译图那里没有的词最多一个（单位、货币或短标签）才贴；再多就是一句话，不贴，译文留着，原值和印出值列为一条待复核。不列单位词表，不分语言。 |
 | `core/formats/pdf/pdf_page_checks.py` | 复核窗口的一页：把贴回复检、原位替换和逐页审核留下的问题列成一份疑点清单（快照的 `doubts`，框是页图像素，没有把握对上页图的不给框），以及「没问题」（`POST /pdf-pages/check`，只给已结束的任务，不调用模型）。标记记在页记录的 `checked` 上，检查结论不删；计数、复核原因、复核清单和报告都按 `open_record` 看，点过的页没有疑点。请求带上所见那一版的 `version`，页变过就拒绝；重新生成、改过文字的页要重新看，换回上一版时连同标记一起换回。重开后按 `pdf_reopen.py` 存的状态重建任务再记。 |
+| `core/formats/pdf/pdf_page_check_notes.py` | 图像翻译的页核对有没有做成：译图或原文的字没读出来、没装本地识别（整页没核对），带数字的原文行没进核对基线（没核对全），原文由本地识别读出。记在页记录的 `check_notes` 上，快照给出 `check_state` 和 `check_notes` 文字。只是说明，不进疑点、计数、「待复核」和重画。 |
 | `core/formats/pdf/pdf_scan_numbers.py` / `core/review_edit/number_choices.py` / `core/review_edit/number_redraw.py` | 扫描页数字确认（`scan_number_confirm` 默认关闭）。按已有行框估算每个数字的位置和原图裁剪范围（左上角为原点，坐标除以宽高），按最终图像像素匹配已有译图及贴回复检结果。任务结束时写入任务复核目录的 scan-numbers.json，重生成或换回后按位置和读法重新匹配。无法匹配的选择和损坏记录先备份，列表的 recovery 字段给出备份位置。仅当开关开启时注册逐页接口下的 numbers，负责列出、选择和确认，暂不确定仍需复核，改动页按文件和页码区分。每页的 redraw_state 说明确认过的数字到了哪一步：redrawing 正在重画、failed 没重画成（原因在 redraw_error）、not_applied 已确认但还没写进译文、unverified 写进去了但没能自动核对；用户按「已核对」后记 checked（numbers/check，带上所见页图和处数，对不上就拒绝），不再算 unverified，可撤销，重画、换回或改选择都会清掉它。失败原因存在 failure 字段，开始重画时先记成「中途退出」，结束再改。模型返回的图一到手就存成任务复核目录的 scan-paid-*.img，没交付成时重试直接用它，图被判不合格、换了选择或写成功后不再用。改页图和 PDF 之前先写 scan-redraw.json（各文件的备份和这一页原来的记录），退不回去时留着，下次操作前先退完，改名为 scan-redraw.done.json 才算写成；启动时看到没改名的就全部退回。软件重开后仍能接着选和重画：任务结束和每次改页后，`core/formats/pdf/pdf_reopen.py` 把重装 PDF 要用的状态存成任务复核目录的 scan-runner.pickle（不受开关影响，每个结束的 PDF 任务都存；不含模型连接和密钥），确认时任务不在内存里就由 `api/pdf_reopen.py` 按它和历史记录重建，模型连接用当前设置；替换或删除已交付的 PDF、译图和附带的 Word 都经过 `core/output_guard.py`：写之前先登记临时文件的大小、修改时间和内容摘要，动手前核对（撤销时每次重试前都重新核对），留过的备份按文件路径分别记，对不上或没登记过的先在旁边留一份「重画前」（不受开关影响，登记存成任务复核目录的 delivered-outputs.json）；普通重生成中途退出，只有那份文件不能再接着重画；没有这份状态或过程文件已清理时不调用模型，直接说明原因。 |
 | `core/formats/pdf/pdf_inplace_pages.py` / `core/formats/pdf/pdf_image_generation.py` / `core/formats/pdf/pdf_page_actions.py` | PDF 执行器的三块：原位替换逐页、生图与审图尝试（含默认关闭的诊断环境变量 `TRANSLATOR_DIAG_FORCE_EMERGENCY_RATIO`，可设页码如 `2`、`1,2`、`all`/`*` 及可选 `:stretch` 后缀，命中时将本轮译图转为 `1024×1024` 并每次记录 `WARN` 日志以验证比例修正兜底；macOS 复测时先完全退出 `Translator.app`，再运行 `open -n --env TRANSLATOR_DIAG_FORCE_EMERGENCY_RATIO=2 /Applications/Translator.app` 或 `TRANSLATOR_DIAG_FORCE_EMERGENCY_RATIO=2 /Applications/Translator.app/Contents/MacOS/translator` 经侧车继承，测完退出重开即恢复）、单页重译与换回 |
 | `core/formats/pdf/pdf_page_text_list.py` / `core/formats/pdf/pdf_image_list_prompt.py` | 整页图像翻译前先读准这一页的字（文字层；扫描页本地识别定位、看图模型逐框读）、走统一核心翻好，「原文 => 译文」清单写进图像模型的提示词（#277，固定步骤，没有开关） |
@@ -81,6 +82,7 @@
 | `core/formats/pdf/pdf_bookmark_titles.py` | 书签标题的译文：先沿用正文已翻好的，其余整份一批翻；不可靠的保留原文 |
 | `core/formats/pdf/pdf_annot_overlay.py` | 表单里填的内容和批注：单独画一层盖到双语版两边；放不上去的记下来，由任务日志、报告和复核写回说明 |
 | `core/formats/pdf/pdf_scan_scene.py` | 扫描件开始时写不出整份文档说明：读出前几页的字后写一份，整份共用（翻译和图像模型） |
+| `core/formats/pdf/pdf_reader_rest.py` | 看图读字的服务断了：先歇着，隔 1、2、5 分钟用一页真的去试；没有备用连接时扫描页整个任务最多等 10 分钟，再用本机识别的字 |
 | `core/formats/pdf/pdf_reflow_core.py` | PDF 段落重排（BabelDOC）的页接统一核心：先取段、按文件走核心、再拿定稿排版；调用在 `core/formats/pdf/pdf_babeldoc_pages.py` |
 | `core/formats/pdf/pdf_layers.py` | PDF 默认关着的图层：在图层对象上记下开关，逐页拷贝、装配后补回目录；有这种图层的文字页走原位替换 |
 | `core/formats/pdf/pdf_unseen_text.py` | PDF 里看不见的字（渲染模式 3、全透明）不送翻：画出这一页，字的位置上没有任何笔迹才算；扫描图、线条字上叠的文字层照旧用 |
@@ -621,7 +623,7 @@ status | stop`（源码里 `./.venv/bin/python3 -m cli …`）。`scripts/launch
 | `ui/src/views/tasks-review-position.ts` | 复核表「位置」列的章节写法（后端 core/word_positions.py 给结构化的 position，这里按界面语言拼） |
 | `ui/src/views/tasks-user-rules.ts` | 任务详情「我的规则」一节：这次任务用到的每条规则命中几次、怎么处理的（result.user_rules， 由 core/user_rules/session.RuleSessio… |
 | `ui/src/views/tasks.ts` | 任务中心视图 —— 列表 + 任务详情，唯一全量任务视图（对应样张屏⑥） |
-| `ui/src/views/tm-switches.ts` | 记忆库的三个开关：「翻译参数 · 记忆库」卡片和记忆库页右上角「设置」共用这一份 定义，两处改的都是 settings.tm 里的同一项 |
+| `ui/src/views/tm-switches.ts` | 记忆库的三个开关（settings.tm）的名称、说明和默认值，只在记忆库页的「更多 · 记忆库设置」里、 打开高级模式后显示 |
 | `ui/src/views/word.ts` | Word 工作区视图 —— 薄封装 |
 | `ui/src/views/workspace-output-location.ts` | 工作台：「输出位置」区（输出到哪里、文件名怎么起）和它的设置保存 |
 | `ui/src/views/workspace-pdf-grid.ts` | PDF 任务进行中的逐页面板：上面是全部页码的格子（要处理的排最前），下面固定看一页 （原因、原文译文对照、操作按钮），运行日志在旁边的标签里 |

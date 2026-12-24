@@ -36,7 +36,7 @@ from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageFont
 
 from core.formats.pdf.pdf_scan_numbers import remember_output
 from core.formats.pdf.pdf_image_metric_check import check_metric_lines
-from core.formats.pdf.pdf_number_forms import comma_page_readers, rows_as_printed, space_groups
+from core.formats.pdf.pdf_number_forms import comma_page_readers, list_of_source, rows_as_printed, space_groups
 from core.formats.pdf.pdf_repair_wording import carries_wording
 from core.formats.pdf.pdf_image_number_guard import (
     COMMA_PAIR_RE,
@@ -369,6 +369,7 @@ class OcrPatchResult:
     replaced_details: list[str] = field(default_factory=list)
     retry_feedback: str = ""
     message: str = ""
+    drawing_read: bool = False   # 译文图里读出了字；一个字都没读出来，不算核对过
 
 
 @dataclass
@@ -3367,6 +3368,7 @@ def find_unverified_printed_numbers(
         source_multi_counts,
     ) = _collect_source_number_baseline(source_texts, source_items)
     src_joined_norm = "\n".join(normalize_for_numbers(t) for t in source_texts if t)
+    src_joined_raw = "\n".join(normalize_for_numbers(t, same_values=False) for t in source_texts if t)
     redrawn_multi_boxes: list[tuple[str, tuple[float, float, float, float]]] = [
         (strict_num_key(t), it.box)
         for it in non_wm
@@ -3417,6 +3419,8 @@ def find_unverified_printed_numbers(
                 continue
             cm = COMMA_PAIR_RE.match(tok)
             if cm and src_joined_norm and re.search(rf"(?<!\d){cm.group(1)}\s*,\s*{cm.group(2)}(?!\d)", src_joined_norm):
+                continue
+            if list_of_source(tok, normalize_for_numbers(it.text, same_values=False), src_joined_raw):
                 continue
             if page_number > 0 and td == str(page_number) and _is_page_number_box(it.text, it.box, img_h):
                 continue
@@ -5604,11 +5608,11 @@ def replace_mismatched_regions_by_ocr(
     )) is not None:
         out_path.parent.mkdir(parents=True, exist_ok=True)
         redrawn_im.save(out_path, format="PNG")
-        return build_untranslated_patch_result(
+        return replace(build_untranslated_patch_result(
             untrans_issue, pre_read_issues=pre_read_issues, page_number=page_number,
             page_label=page_label or _infer_page_label(check_ctx, source_items),
             source_image_path=src_path, output_path=out_path, attempts=attempts, applied=True,
-        )
+        ), drawing_read=bool(redrawn_lines))
 
     initial_verdict = verify_redrawn_page(
         source_texts=source_texts,
@@ -5990,6 +5994,7 @@ def replace_mismatched_regions_by_ocr(
         return OcrPatchResult(
             applied=True,
             recheck_passed=True,
+            drawing_read=bool(redrawn_lines),
             replaced_count=len(ops),
             watermark_replaced_count=wm_count,
             patched_image_path=str(out_path),
@@ -6081,6 +6086,7 @@ def replace_mismatched_regions_by_ocr(
     return OcrPatchResult(
         applied=True,
         recheck_passed=False,
+        drawing_read=bool(redrawn_lines),
         replaced_count=len(ops),
         watermark_replaced_count=wm_count,
         patched_image_path=str(out_path),

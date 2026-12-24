@@ -248,7 +248,9 @@ from core.formats.pdf.pdf_page_text_list import PdfPageTextListMixin
 from core.formats.pdf.pdf_scan_scene import SCENE_PAGES, PdfScanSceneMixin
 from core.network_wait import NetworkGate
 from core.formats.pdf.pdf_network_wait import KeptImage, PageRequests, PdfNetworkWaitMixin
+from core.formats.pdf.pdf_page_check_notes import saved_notes
 from core.formats.pdf.pdf_page_checks import check_entry
+from core.formats.pdf.pdf_reader_rest import ReaderRest
 from core.formats.pdf.pdf_page_actions import (
     RETRY_STARTED,
     RETRY_WAITING,
@@ -1433,6 +1435,7 @@ class ResumePageSource:
     render_dpi: float
     ratio_letterboxed: bool
     review_items: tuple[dict[str, Any], ...] = ()
+    check_notes: tuple[dict[str, Any], ...] = ()
 
 
 def _resume_int(value: Any) -> int:
@@ -1715,6 +1718,7 @@ def reusable_pdf_pages(
                         dict(item) for item in (page.get("inplace_review_items") or ())
                         if isinstance(item, dict) and item.get("kind") == "key_info"
                     ),
+                    check_notes=saved_notes(page.get("check_notes")),
                 )
             )
             seen_numbers.add(page_number)
@@ -1903,6 +1907,9 @@ class PdfImageTranslationRunner(
         self._pause_reason = ""  # why the task paused itself, "" when the user did
         self._network: NetworkGate | None = None
         self._pages_put_back = False
+        self._reader_rest = ReaderRest()
+        self._pages_left = False  # 页面循环里还有没提交的页
+        self._retries_for_reader: set[tuple[str, int]] = set()
         self._page_text_requests: dict[tuple[str, int], PageRequests] = {}
         # 画好了、等着审核时断网暂停的页：图已付费，留着，继续翻译时接着审。
         self._unreviewed_images: dict[tuple[str, int], KeptImage] = {}
@@ -2086,6 +2093,7 @@ class PdfImageTranslationRunner(
         self._pause_reason = ""
         if self._network is not None:
             self._network.reset()
+        self._reader_rest.resume()
         if self._stop_event.is_set() and self._stop_reason != "end_paused":
             # Preserve the runner-level soft-stop/resume behavior used by
             # headless callers. API end-paused is terminal and cannot take
@@ -3679,6 +3687,7 @@ class PdfImageTranslationRunner(
                     page_width_pt=source.page_width_pt,
                     page_height_pt=source.page_height_pt,
                     inplace_review_items=list(source.review_items),
+                    check_notes=source.check_notes,
                 )
             )
             existing.add(source.page_number)
@@ -3707,6 +3716,7 @@ class PdfImageTranslationRunner(
         producer_done = False
         stop_logged = False
         self._pages_put_back = False
+        self._pages_left = True
         page_iter = self._iter_rendered_pages(prepared_files)
         # 起点不是 0：续译复用的页在进这里之前就已经记完成了，写 0 会让进度条先跳回去。
         self._push_translation_progress(total_pages)
@@ -3743,7 +3753,10 @@ class PdfImageTranslationRunner(
                             prepared, page_record = requeued or next(page_iter)
                         except StopIteration:
                             producer_done = True
+                            self._pages_left = False
                             self._scan_scene_close()
+                            if self._retries_for_reader:
+                                continue  # 让到最后的重试现在轮到了
                             break
                         # 扫描件的整份说明：前面文件的页都提交完了，不足几页的按实际页数写（core/pdf_scan_scene.py）
                         # 重试的页不算：它可能属于前面的文件，不能替正在提交的文件收口。
@@ -3991,6 +4004,7 @@ class PdfImageTranslationRunner(
                 # 也漏计。所以不论从哪条路离开，都在这里统一撤干净。
                 self._settle_retries(prepared_files, futures)
                 self._discard_stopped_pages(prepared_files)
+                self._pages_left = False
                 wait_notice.stop()
         # 断网等待中暂停、又马上继续：放回去的页要再走一遍，不能当成全部跑完。
         return self._pages_put_back
@@ -6210,6 +6224,7 @@ _PAGE_VERSION_FIELDS = (
     "ocr_patch_review_items",
     "inplace_review_items",
     "checked",
+    "check_notes",
 )
 
 
@@ -6221,6 +6236,7 @@ def _page_version_state(page: PdfPageRecord) -> dict[str, Any]:
 def _apply_page_version_state(page: PdfPageRecord, state: dict[str, Any]) -> None:
     """把一份版本结论写回页记录；不认识的键一律忽略（旧数据可能少字段）。"""
     page.checked = False  # 旧数据没记，那一版就是没看过
+    page.check_notes = ()
     for name in _PAGE_VERSION_FIELDS:
         if name in state:
             setattr(page, name, copy.deepcopy(state[name]))

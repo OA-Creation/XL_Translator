@@ -15,6 +15,38 @@
     "en": "{0}— the network dropped during the review; the review will be sent once more when it is back.",
     "fr": "{0}— la connexion a été coupée pendant la vérification ; celle-ci sera renvoyée une fois au retour du réseau."
   },
+  "读字的连接断了，已改用设置里的另一个连接；恢复后自动用回来。": {
+    "en": "The connection that reads the page text dropped. Another connection from your settings is used until it is back.",
+    "fr": "La connexion qui lit le texte des pages a été coupée. Une autre connexion de vos paramètres est utilisée jusqu'à son retour."
+  },
+  "状态：读字的连接断了，已改用设置里的另一个连接；恢复后自动用回来。": {
+    "en": "Status: The connection that reads the page text dropped. Another connection from your settings is used until it is back.",
+    "fr": "Statut : La connexion qui lit le texte des pages a été coupée. Une autre connexion de vos paramètres est utilisée jusqu'à son retour."
+  },
+  "读字的连接断了，扫描页最多等它 10 分钟，之后先用本机识别的字；其他页照常翻译。": {
+    "en": "The connection that reads the page text dropped. Scanned pages wait for it for up to 10 minutes, then use the text recognized on this computer. Other pages continue.",
+    "fr": "La connexion qui lit le texte des pages a été coupée. Les pages numérisées l'attendent 10 minutes au plus, puis utilisent le texte reconnu sur cet ordinateur. Les autres pages continuent."
+  },
+  "状态：读字的连接断了，扫描页最多等它 10 分钟，之后先用本机识别的字；其他页照常翻译。": {
+    "en": "Status: The connection that reads the page text dropped. Scanned pages wait for it for up to 10 minutes, then use the text recognized on this computer. Other pages continue.",
+    "fr": "Statut : La connexion qui lit le texte des pages a été coupée. Les pages numérisées l'attendent 10 minutes au plus, puis utilisent le texte reconnu sur cet ordinateur. Les autres pages continuent."
+  },
+  "读字的连接断了，扫描页先用本机识别的字，可能不够准；恢复后自动用回来。": {
+    "en": "The connection that reads the page text dropped. Until it is back, scanned pages use the text recognized on this computer, which may be less accurate.",
+    "fr": "La connexion qui lit le texte des pages a été coupée. Jusqu'à son retour, les pages numérisées utilisent le texte reconnu sur cet ordinateur, parfois moins exact."
+  },
+  "状态：读字的连接断了，扫描页先用本机识别的字，可能不够准；恢复后自动用回来。": {
+    "en": "Status: The connection that reads the page text dropped. Until it is back, scanned pages use the text recognized on this computer, which may be less accurate.",
+    "fr": "Statut : La connexion qui lit le texte des pages a été coupée. Jusqu'à son retour, les pages numérisées utilisent le texte reconnu sur cet ordinateur, parfois moins exact."
+  },
+  "读字的连接已恢复。": {
+    "en": "The connection that reads the page text is back.",
+    "fr": "La connexion qui lit le texte des pages est rétablie."
+  },
+  "状态：读字的连接已恢复。": {
+    "en": "Status: The connection that reads the page text is back.",
+    "fr": "Statut : La connexion qui lit le texte des pages est rétablie."
+  },
   "网络已恢复，继续翻译。": {
     "en": "The network is back. Translation continues.",
     "fr": "Réseau rétabli. La traduction reprend."

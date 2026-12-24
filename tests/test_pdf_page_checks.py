@@ -224,3 +224,19 @@ def test_changed_text_after_a_restart_brings_the_reason_back(tmp_path):
     problems = [item["problem"] for item in patch["issues"]]
     assert "几种方式都没通过检查" in problems and len(problems) == len(set(problems)) == 2
     assert patch["file_results"][0]["status"] == "needs_review"
+
+
+def test_changed_text_in_an_image_file_is_listed_once(tmp_path):
+    """The rewrite calls the place "图片文件", the page list calls it page 1."""
+    source = str(tmp_path / "a.png")
+    page = PdfPageRecord(1, "", status="success", inplace_requested=True, inplace_status="done", checked=True)
+    record = PdfFileRecord("a.png", source, "a.png", page_count=1, pages=[page], status="completed", source_type="image")
+    manifest = tmp_path / "manifest.json"
+    manifest.write_text(json.dumps({"files": [asdict(record)]}), encoding="utf-8")
+    key = file_key(source)
+    stats = {key: {1: {"route": "screenshot", "is_screenshot": True, "inplace_overflow": 1, "inplace_untranslated": 1}}}
+    reopened = _sync_detached_manifest({"manifest_path": str(manifest)}, page_stats_by_file=stats, rendered_by_file={})
+    patch = _build_detached_result_patch(
+        {"issues": [], "file_results": []}, {"files": [{"key": key, "path": source, "name": "a.png"}]},
+        page_stats_by_file=stats, reopened=reopened)
+    assert reopened and len(patch["issues"]) == len({item["problem"] for item in patch["issues"]}) == 2
