@@ -182,16 +182,16 @@ class PdfImageGenerationMixin:
             try:
                 lease = scheduler.acquire_lease(
                     1,
-                    should_stop=self._stopping_page_attempts,
+                    should_stop=lambda: self._stopping_page_attempts() or self._retry_withdrawn(page_record),
                 )
             except _pit.ApiSchedulerAcquireCancelled:
                 break
-            self._note_page_request_started(page_record)
             # 用 with 而不用 finally：循环里的 finally 会让 pyright 查这个函数要 10 分钟以上，CI 会超时。
             with _released_after(scheduler, lease):
                 try:
-                    if self._stopping_page_attempts():
+                    if self._stopping_page_attempts() or not self._claim_retry(page_record):
                         break
+                    self._note_page_request_started(page_record)
                     # A number redraw brings the image it already paid for.
                     client: Any = redraw if instructions and redraw and redraw.has_image() else self._image_client
                     if client is redraw:
@@ -764,7 +764,7 @@ class PdfImageGenerationMixin:
                 initial_review_items=initial_review_items,
             )
 
-        if self._stopping_page_attempts():
+        if self._stopping_page_attempts() or self._retry_withdrawn(page_record):
             # 中止时这一页没跑出任何可用结果：它可能一次模型调用都没发生（在队列里
             # 等着，闸门直接取消），也可能跑到一半被截断。无论哪种，它都不是「试过
             # 了没成」，不该被烧成失败占位页塞进交付产物、更不该让整份文件被判成

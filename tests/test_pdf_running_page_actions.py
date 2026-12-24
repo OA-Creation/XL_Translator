@@ -1,0 +1,416 @@
+"""单页重试、跳过不用先暂停：运行中点了就排队，轮到就跑，不重复付费。"""
+
+from __future__ import annotations
+
+from contextlib import contextmanager
+from pathlib import Path
+import sys
+import threading
+import time
+from unittest.mock import patch
+
+import pytest
+
+from core.api_scheduler import WeightedApiScheduler
+from core.formats.pdf.pdf_image_translation import (
+    PDF_PAGE_IMAGE_STASH_PREFIX,
+    ImageModelUnavailableError,
+    PdfFileItem,
+    PdfImageTranslationRunner,
+    PdfPageActionError,
+)
+from core.task_runner import DoneMsg, StoppedMsg
+from tests.test_pdf_image_translation import (
+    _drain_all_messages,
+    _fake_pdfium_module_by_page_count,
+    _page_review_settings,
+    _png_bytes,
+    _SlowAssemblePdfRunner,
+)
+
+
+class _GatedClient:
+    """Each call waits for its gate; the calls named in ``fail`` raise."""
+
+    def __init__(self, fail: set[int], gated: set[int]) -> None:
+        self.pages: list[int] = []
+        self.fail = fail
+        self.gates = {call: threading.Event() for call in gated}
+        self.started = {call: threading.Event() for call in range(1, 20)}
+        self._lock = threading.Lock()
+
+    def generate_page(self, *, source_image_path, **_kwargs):
+        with self._lock:
+            self.pages.append(int("".join(filter(str.isdigit, Path(source_image_path).stem))))
+            call = len(self.pages)
+        self.started[call].set()
+        if call in self.gates:
+            assert self.gates[call].wait(10)
+        if call in self.fail:
+            raise RuntimeError("made-up failure")
+        return _png_bytes(1200, 1600)
+
+
+@contextmanager
+def _running(tmp_path: Path, client: _GatedClient, pages: int, runner_type=PdfImageTranslationRunner, ahead: int = 0,
+             workers: int = 1, places: int = 1, first: PdfFileItem | None = None):
+    (tmp_path / "source.pdf").write_bytes(b"%PDF-1.4\n")
+    settings = _page_review_settings(tmp_path)
+    settings.pdf.page_retry_attempts = 0
+    settings.pdf.page_generation_concurrency = workers
+    runner = runner_type(
+        ([first] if first else [])
+        + [PdfFileItem(path=tmp_path / "source.pdf", name="source", size_kb=1.0, page_count=pages)],
+        settings, source_root=tmp_path, image_client=client, task_logger_enabled=False,
+        **({"api_scheduler": WeightedApiScheduler(places)} if workers > places else {}),
+    )
+    with patch.dict(sys.modules, {"pypdfium2": _fake_pdfium_module_by_page_count({"source.pdf": pages})}), \
+            patch("core.model_roles.get_key", return_value="secret"), \
+            patch("core.formats.pdf.pdf_image_translation.PDF_PAGE_RENDER_AHEAD_COUNT", ahead):
+        thread = threading.Thread(target=runner._run, daemon=True)
+        thread.start()
+        try:
+            yield runner, thread
+        finally:
+            for gate in client.gates.values():
+                gate.set()
+            runner.stop()
+            thread.join(10)
+
+
+def _page(runner, number: int) -> dict:
+    return runner.pdf_page_snapshot()["files"][0]["pages"][number - 1]
+
+
+def _until(check) -> None:
+    deadline = time.monotonic() + 8
+    while not check():
+        assert time.monotonic() < deadline
+        time.sleep(0.01)
+
+
+def _finish(client: _GatedClient, thread: threading.Thread) -> None:
+    for gate in client.gates.values():
+        gate.set()
+    thread.join(10)
+    assert not thread.is_alive()
+
+
+KEY = {"relative_path": "source.pdf"}
+
+
+def test_failed_page_runs_again_before_the_remaining_pages(tmp_path):
+    client = _GatedClient(fail={1}, gated={2, 3})
+    with _running(tmp_path, client, 4) as (runner, thread):
+        assert client.started[2].wait(5)
+        assert _page(runner, 1)["placeholder"]
+        assert runner.request_page_regenerate(**KEY, page_number=1)["applies_on"] == "now"
+        runner.request_page_regenerate(**KEY, page_number=1)  # pressed twice while queued
+        assert _page(runner, 1)["pending_action"] == "regenerate"
+        client.gates[2].set()
+        assert client.started[3].wait(5)
+        page = _page(runner, 1)
+        assert page["retry_active"] and not page["pending_action"]
+        # Pressed again while it runs: nothing more is queued, and it cannot be taken back.
+        assert runner.request_page_regenerate(**KEY, page_number=1)["applies_on"] == "running"
+        with pytest.raises(PdfPageActionError, match="无法取消"):
+            runner.cancel_page_action(**KEY, page_number=1)
+        with pytest.raises(PdfPageActionError):
+            runner.request_page_skip(**KEY, page_number=1)
+        _finish(client, thread)
+        assert client.pages == [1, 2, 1, 3, 4]
+        assert sorted(p.page_number for p in runner._prepared_files[0].record.pages) == [1, 2, 3, 4]
+        assert runner._completed_page_count == 4
+        assert not any(p["retry_active"] or p["placeholder"] for p in runner.pdf_page_snapshot()["files"][0]["pages"])
+        assert any(isinstance(m, DoneMsg) for m in _drain_all_messages(runner))
+
+
+def test_retry_during_the_last_page_still_runs(tmp_path):
+    client = _GatedClient(fail={1}, gated={2})
+    with _running(tmp_path, client, 2) as (runner, thread):
+        assert client.started[2].wait(5)
+        runner.request_page_regenerate(**KEY, page_number=1)
+        _finish(client, thread)
+        assert client.pages == [1, 2, 1]
+        assert not _page(runner, 1)["placeholder"]
+
+
+def test_retry_after_the_page_loop_runs_before_the_files_are_written(tmp_path):
+    client = _GatedClient(fail={1}, gated=set())
+    pressed = []
+
+    class Runner(PdfImageTranslationRunner):
+        def _run_inplace_pages_for_translation(self, *args):
+            if not pressed:
+                pressed.append(self.request_page_regenerate(**KEY, page_number=1))
+            return super()._run_inplace_pages_for_translation(*args)
+
+    with _running(tmp_path, client, 2, Runner) as (runner, thread):
+        _finish(client, thread)
+        assert client.pages == [1, 2, 1]
+        assert not _page(runner, 1)["placeholder"]
+
+
+def test_skip_applies_at_once_and_a_queued_retry_can_be_cancelled(tmp_path):
+    client = _GatedClient(fail={1, 2}, gated={3})
+    with _running(tmp_path, client, 4) as (runner, thread):
+        assert client.started[3].wait(5)
+        runner.request_page_skip(**KEY, page_number=1)
+        _until(lambda: _page(runner, 1)["user_skipped"])
+        runner.request_page_regenerate(**KEY, page_number=2)
+        assert runner.cancel_page_action(**KEY, page_number=2)["cancelled"] == "regenerate"
+        _finish(client, thread)
+        assert client.pages == [1, 2, 3, 4]
+
+
+def test_a_retry_queued_before_pause_waits_for_resume(tmp_path):
+    client = _GatedClient(fail={1}, gated={2})
+    with _running(tmp_path, client, 3) as (runner, thread):
+        assert client.started[2].wait(5)
+        runner.request_page_regenerate(**KEY, page_number=1)
+        runner.pause()
+        client.gates[2].set()
+        _until(lambda: _page(runner, 2)["status"] == "success")
+        time.sleep(0.5)
+        assert client.pages == [1, 2] and _page(runner, 1)["pending_action"] == "regenerate"
+        runner.resume()
+        _finish(client, thread)
+        assert sorted(client.pages) == [1, 1, 2, 3]
+
+
+def test_stop_drops_a_queued_retry_without_paying_for_it(tmp_path):
+    client = _GatedClient(fail={1}, gated={2})
+    with _running(tmp_path, client, 3) as (runner, thread):
+        assert client.started[2].wait(5)
+        runner.request_page_regenerate(**KEY, page_number=1)
+        runner.stop()
+        _finish(client, thread)
+        assert client.pages == [1, 2]
+        page = _page(runner, 1)
+        assert page["placeholder"] and not page["pending_action"] and not page["retry_active"]
+        assert any(isinstance(m, StoppedMsg) for m in _drain_all_messages(runner))
+
+
+def test_press_while_files_are_written_is_refused_not_lost(tmp_path):
+    client = _GatedClient(fail={1}, gated=set())
+    with _running(tmp_path, client, 2, _SlowAssemblePdfRunner) as (runner, thread):
+        assert runner.assembly_started.wait(5)
+        assert runner.pdf_page_snapshot()["accepts_page_actions"] is False
+        with pytest.raises(PdfPageActionError, match="正在生成输出文件"):
+            runner.request_page_regenerate(**KEY, page_number=1)
+        runner.release_assembly.set()
+        _finish(client, thread)
+        assert client.pages == [1, 2]
+
+
+@pytest.mark.parametrize("ahead", [0, 2])
+def test_retries_queued_after_the_page_loop_keep_their_page_until_they_start(tmp_path, ahead):
+    client = _GatedClient(fail=set(), gated={4})
+    pressed = []
+
+    class Runner(PdfImageTranslationRunner):
+        def _run_inplace_pages_for_translation(self, *args):
+            if not pressed:
+                pressed.extend(self.request_page_regenerate(**KEY, page_number=n) for n in (1, 2, 3))
+            return super()._run_inplace_pages_for_translation(*args)
+
+    with _running(tmp_path, client, 3, Runner, ahead) as (runner, thread):
+        assert client.started[4].wait(5)
+        assert _page(runner, 3)["pending_action"] == "regenerate"
+        assert runner.cancel_page_action(**KEY, page_number=3)["cancelled"] == "regenerate"
+        runner.stop()
+        _finish(client, thread)
+        assert client.pages == [1, 2, 3, 1]
+        assert [_page(runner, n)["status"] for n in (1, 2, 3)] == ["success"] * 3
+        assert Path(runner._prepared_files[0].record.translated_pdf_path).is_file()
+
+
+def test_retry_forgets_what_was_found_on_the_old_image(tmp_path):
+    client = _GatedClient(fail={1}, gated={2, 3})
+    with _running(tmp_path, client, 3) as (runner, thread):
+        assert client.started[2].wait(5)
+        record = runner._prepared_files[0].record
+        old = {(str(record.source_path), 1, "old.png"), (str(record.source_path), 2, "kept.png")}
+        runner._ocr_repaired_images.update(old)
+        runner.__dict__.setdefault("_image_page_reviews", {})[(str(record.source_path), 1)] = {"source_page": 1}
+        runner.request_page_regenerate(**KEY, page_number=1)
+        client.gates[2].set()
+        assert client.started[3].wait(5)
+        assert {item[2] for item in runner._ocr_repaired_images} == {"kept.png"}
+        assert (str(record.source_path), 1) not in runner._image_page_reviews
+
+
+def test_ending_a_paused_task_keeps_a_skip_and_drops_a_retry(tmp_path):
+    client = _GatedClient(fail={1, 2}, gated={3})
+    with _running(tmp_path, client, 4) as (runner, thread):
+        assert client.started[3].wait(5)
+        runner.pause()
+        client.gates[3].set()
+        _until(lambda: _page(runner, 3)["status"] == "success")
+        time.sleep(0.4)
+        runner.request_page_skip(**KEY, page_number=1)
+        runner.request_page_regenerate(**KEY, page_number=2)
+        runner.end_paused()
+        _finish(client, thread)
+        assert client.pages == [1, 2, 3]
+        assert _page(runner, 1)["user_skipped"] and not _page(runner, 2)["pending_action"]
+
+
+@pytest.mark.parametrize("fatal", [False, True])
+def test_a_retry_that_got_no_answer_gives_the_old_page_back(tmp_path, fatal):
+    """Stopped while it still waited for a place at the model, or ended by a model that is gone."""
+    client = _GatedClient(fail=set(), gated={2})
+    in_worker = threading.Event()
+
+    class Runner(PdfImageTranslationRunner):
+        def _generate_page_with_retries(self, page_record, *args, **kwargs):
+            if page_record.page_number == 1 and client.pages:
+                in_worker.set()
+                if fatal:
+                    raise ImageModelUnavailableError("made-up: model gone")
+                self._stop_event.wait(5)
+            return super()._generate_page_with_retries(page_record, *args, **kwargs)
+
+    with _running(tmp_path, client, 2, Runner) as (runner, thread):
+        assert client.started[2].wait(5)
+        record = runner._prepared_files[0].record
+        image = Path(record.pages[0].translated_image_path)
+        old = image.read_bytes()
+        runner._ocr_repaired_images.add((str(record.source_path), 1, "old.png"))
+        runner.request_page_regenerate(**KEY, page_number=1)
+        client.gates[2].set()
+        assert in_worker.wait(5)
+        if not fatal:
+            runner.stop()
+        _finish(client, thread)
+        assert client.pages == [1, 2]
+        assert [p.page_number for p in record.pages] == [1, 2]
+        assert _page(runner, 1)["status"] == "success" and not _page(runner, 1)["retry_active"]
+        assert image.read_bytes() == old
+        assert (str(record.source_path), 1, "old.png") in runner._ocr_repaired_images
+        assert (runner._submitted_page_count, runner._completed_page_count) == (2, 2)
+        assert not [p for p in image.parent.iterdir() if p.name.startswith(PDF_PAGE_IMAGE_STASH_PREFIX)]
+        if not fatal:
+            assert Path(record.translated_pdf_path).is_file()
+
+
+def test_with_pages_rendered_ahead_a_waiting_retry_can_still_be_cancelled(tmp_path):
+    client = _GatedClient(fail={1}, gated={2, 3, 4})
+    with _running(tmp_path, client, 6, ahead=2) as (runner, thread):
+        assert client.started[2].wait(5)
+        _until(lambda: runner._submitted_page_count == 4)  # page 2 runs, pages 3 and 4 wait
+        runner.request_page_regenerate(**KEY, page_number=1)
+        client.gates[2].set()
+        assert client.started[3].wait(5)
+        time.sleep(0.3)
+        assert _page(runner, 1)["pending_action"] == "regenerate"
+        assert _page(runner, 5)["status"] == "pending"  # nothing new got in before the retry
+        assert runner.cancel_page_action(**KEY, page_number=1)["cancelled"] == "regenerate"
+        runner.request_page_regenerate(**KEY, page_number=1)
+        _finish(client, thread)
+        assert client.pages == [1, 2, 3, 4, 1, 5, 6]
+
+
+def _three_retries_for_one_place(tmp_path, client):
+    """Automatic concurrency: more workers than places at the model, so a worker holds a page long before it may start."""
+    pressed = []
+
+    class Runner(PdfImageTranslationRunner):
+        def _run_inplace_pages_for_translation(self, *args):
+            if not pressed:
+                pressed.extend(self.request_page_regenerate(**KEY, page_number=n) for n in (1, 2, 3))
+            return super()._run_inplace_pages_for_translation(*args)
+
+    return _running(tmp_path, client, 3, Runner, workers=3, places=1)
+
+
+def test_only_the_retry_at_the_model_has_started_the_others_can_be_cancelled(tmp_path):
+    client = _GatedClient(fail=set(), gated={4})
+    with _three_retries_for_one_place(tmp_path, client) as (runner, thread):
+        assert client.started[4].wait(5)
+        _until(lambda: len(runner._requeued_pages) == 3)  # every worker holds one
+        first = client.pages[3]
+        second, third = [n for n in (1, 2, 3) if n != first]
+        assert [n for n in (1, 2, 3) if _page(runner, n)["retry_active"]] == [first]
+        assert _page(runner, second)["pending_action"] == "regenerate" and _page(runner, second)["status"] == "success"
+        runner.request_page_regenerate(**KEY, page_number=third)  # a second press does not queue it twice
+        assert runner.cancel_page_action(**KEY, page_number=second)["cancelled"] == "regenerate"
+        assert runner.cancel_page_action(**KEY, page_number=second)["cancelled"] == ""
+        assert not _page(runner, second)["pending_action"]
+        with pytest.raises(PdfPageActionError, match="无法取消"):
+            runner.cancel_page_action(**KEY, page_number=first)
+        _until(lambda: len(runner._requeued_pages) == 2)
+        image = Path(next(p for p in runner._prepared_files[0].record.pages if p.page_number == second).translated_image_path)
+        assert image.is_file()
+        _finish(client, thread)
+        assert sorted(client.pages[3:]) == sorted([first, third])
+        assert (runner._submitted_page_count, runner._completed_page_count) == (3, 3)
+        assert Path(runner._prepared_files[0].record.translated_pdf_path).is_file()
+
+
+def test_a_cancelled_retry_can_be_asked_for_again_at_once(tmp_path):
+    client = _GatedClient(fail=set(), gated={4})
+    with _three_retries_for_one_place(tmp_path, client) as (runner, thread):
+        assert client.started[4].wait(5)
+        _until(lambda: len(runner._requeued_pages) == 3)
+        second = next(n for n in (1, 2, 3) if n != client.pages[3])
+        runner.cancel_page_action(**KEY, page_number=second)
+        runner.request_page_regenerate(**KEY, page_number=second)
+        assert _page(runner, second)["pending_action"] == "regenerate"
+        _finish(client, thread)
+        assert sorted(client.pages[3:]) == [1, 2, 3]
+        assert (runner._submitted_page_count, runner._completed_page_count) == (3, 3)
+
+
+def test_a_skip_replaces_a_retry_that_waits_for_the_model(tmp_path):
+    client = _GatedClient(fail={1, 2, 3}, gated={4})
+    with _three_retries_for_one_place(tmp_path, client) as (runner, thread):
+        assert client.started[4].wait(5)
+        _until(lambda: len(runner._requeued_pages) == 3)
+        second = next(n for n in (1, 2, 3) if n != client.pages[3])
+        runner.request_page_skip(**KEY, page_number=second)
+        assert _page(runner, second)["pending_action"] == "skip"
+        _until(lambda: _page(runner, second)["user_skipped"])
+        _finish(client, thread)
+        assert second not in client.pages[3:] and len(client.pages) == 5
+        assert _page(runner, second)["placeholder"]
+
+
+def test_a_paid_retry_is_kept_when_another_page_ends_the_task(tmp_path):
+    client = _GatedClient(fail={1}, gated={2, 3})
+
+    class Runner(PdfImageTranslationRunner):
+        def _generate_page_with_retries(self, page_record, *args, **kwargs):
+            if page_record.page_number == 2:
+                assert client.started[1].wait(5)  # page 1 asks first, so it is the one that fails
+            if page_record.page_number == 3:
+                assert client.started[3].wait(5)
+                raise ImageModelUnavailableError("made-up: model gone")
+            return super()._generate_page_with_retries(page_record, *args, **kwargs)
+
+    with _running(tmp_path, client, 4, Runner, workers=2) as (runner, thread):
+        assert client.started[2].wait(5)
+        _until(lambda: _page(runner, 1)["placeholder"])
+        runner.request_page_regenerate(**KEY, page_number=1)
+        client.gates[2].set()
+        assert client.started[3].wait(5)
+        _until(lambda: runner._stop_event.is_set())
+        _finish(client, thread)
+        assert client.pages == [1, 2, 1]
+        assert _page(runner, 1)["status"] == "success"
+        assert runner._completed_page_count == 2
+
+
+def test_an_image_file_that_fails_again_is_counted_once(tmp_path):
+    client = _GatedClient(fail={1, 3}, gated={2})
+    (tmp_path / "photo.png").write_bytes(_png_bytes(1200, 1600))
+    photo = PdfFileItem(path=tmp_path / "photo.png", name="photo", size_kb=1.0, page_count=1, source_type="image")
+    with _running(tmp_path, client, 2, first=photo) as (runner, thread):
+        assert client.started[2].wait(5)
+        assert _page(runner, 1)["status"] == "failed"
+        runner.request_page_regenerate(relative_path="photo.png", page_number=1)
+        client.gates[2].set()
+        _finish(client, thread)
+        assert len(client.pages) == 4
+        assert (runner._submitted_page_count, runner._completed_page_count) == (3, 3)
+        assert _page(runner, 1)["status"] == "failed" and not _page(runner, 1)["retry_active"]

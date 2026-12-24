@@ -11,7 +11,8 @@ PdfImageTranslationRunner 通过 PdfPageActionsMixin 用它。
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Collection, Iterable, Mapping
+from dataclasses import dataclass
 from hashlib import sha256
 import json
 from pathlib import Path
@@ -164,6 +165,27 @@ class _UnusedPage(NamedTuple):
     record: PdfPageRecord
     image: bytes
     review: dict | None
+
+
+RETRY_WAITING = "waiting"
+RETRY_STARTED = "started"
+RETRY_WITHDRAWN = "withdrawn"
+
+
+@dataclass
+class PageBeforeRetry:
+    """The old result of a page that is running again: its record, moved images, and what was found on them.
+
+    A worker holds the page before the image model has a place for it. Until the worker claims it
+    (``_claim_retry``) the page still counts as queued: it can be cancelled, and readers see the old result."""
+
+    page: PdfPageRecord
+    images: list[tuple[Path, Path]]
+    skipped: bool
+    repaired: list
+    review: dict | None
+    running: PdfPageRecord | None = None
+    state: str = RETRY_WAITING
 
 
 class PdfPageActionsMixin:
@@ -452,9 +474,9 @@ class PdfPageActionsMixin:
     def cancel_page_action(self: PdfImageTranslationRunner, *, relative_path: str, page_number: int) -> dict[str, Any]:
         """Withdraw a queued page action before the resume sends any request.
 
-        Queued actions only take effect at the pause boundary in ``_run``, so
-        while the task is still paused nothing has reached the model yet and
-        dropping the entry leaves the page exactly as it was.  Cancelling a
+        While an action is still queued nothing has reached the model yet, so
+        dropping the entry leaves the page exactly as it was.  A page that has
+        already started is refused: its request cannot be taken back.  Cancelling a
         page with nothing queued is accepted and reports ``cancelled: ""``:
         a second click racing the snapshot refresh must not surface an error.
         """
@@ -474,6 +496,13 @@ class PdfPageActionsMixin:
                     cancelled = action.kind
                 else:
                     remaining.append(action)
+            page = next((item for item in list(record.pages) if item.page_number == page_number), None)
+            before = self._requeued_pages.get((record.relative_path, page_number))
+            if not cancelled and before is not None and before.state == RETRY_WAITING:
+                before.state = RETRY_WITHDRAWN
+                cancelled = _pit.PDF_PAGE_ACTION_REGENERATE
+            if not cancelled and self._retry_active(record, page_number, page):
+                raise _pit.PdfPageActionError(f"第 {page_number} 页已经开始重新生成，无法取消。")
             self._pending_page_actions = remaining
             file_name = record.name
         return {
@@ -483,6 +512,184 @@ class PdfPageActionsMixin:
             "name": file_name,
             "page_number": page_number,
         }
+
+    # ---- queued page actions, applied by the task thread ------------------------
+
+    def _retry_active(self: PdfImageTranslationRunner, record: Any, page_number: int, page: PdfPageRecord | None) -> bool:
+        """This page is being generated again and has not settled yet."""
+        before = self._requeued_pages.get((record.relative_path, page_number))
+        return (before is not None and before.state == RETRY_STARTED
+                and record.status != _pit.PDF_OUTPUT_STATE_FAILED
+                and (page is None or page.status == "rendered"))
+
+    def _apply_page_action(self: PdfImageTranslationRunner, prepared_files: list, action: _PdfPageAction) -> _PreparedPdfFile | None:
+        """Apply one action; return its file when the page has to run again. Hold ``_page_action_lock``."""
+        prepared = next((item for item in prepared_files if item.record.relative_path == action.relative_path), None)
+        if prepared is None or prepared.record.status == _pit.PDF_OUTPUT_STATE_FAILED:
+            return None
+        record = prepared.record
+        page = next((item for item in record.pages if item.page_number == action.page_number), None)
+        if page is None or page.status not in _pit._PDF_PAGE_REGENERABLE_STATUSES:
+            # The page changed hands between the request and this point.
+            self._log("WARN", f"[{record.name}] 第 {action.page_number} 页状态已变化，已取消本次单页操作。")
+            return None
+        if action.kind == _pit.PDF_PAGE_ACTION_SKIP:
+            self._apply_page_skip(prepared, page)
+            return None
+        key = (record.relative_path, action.page_number)
+        skipped = key in self._user_skipped_pages
+        images = self._apply_page_regenerate(prepared, page)
+        checks = self._forget_image_checks(record, action.page_number)
+        # A file that already produced a PDF must be assembled again after this.
+        self._clear_generated_pdf_outputs([prepared])
+        self._requeued_pages[key] = PageBeforeRetry(page, images, skipped, *checks)
+        return prepared
+
+    def _retry_of(self: PdfImageTranslationRunner, page_record: PdfPageRecord) -> PageBeforeRetry | None:
+        # No lock: a worker asks while it holds the scheduler's lock, and must not wait for ours there.
+        return next((item for item in tuple(self._requeued_pages.values()) if item.running is page_record), None)
+
+    def _retry_withdrawn(self: PdfImageTranslationRunner, page_record: PdfPageRecord) -> bool:
+        before = self._retry_of(page_record)
+        return before is not None and before.state == RETRY_WITHDRAWN
+
+    def _claim_retry(self: PdfImageTranslationRunner, page_record: PdfPageRecord) -> bool:
+        """A worker is about to spend on this page: from here on it cannot be cancelled. False: it was cancelled first."""
+        with self._page_action_lock:
+            before = self._retry_of(page_record)
+            if before is None:
+                return True
+            if before.state == RETRY_WAITING:
+                before.state = RETRY_STARTED
+            return before.state == RETRY_STARTED
+
+    def _page_slots(self: PdfImageTranslationRunner, concurrency: int, max_pending: int) -> int:
+        """While a retry waits, pages rendered ahead do not take the worker it needs."""
+        with self._page_action_lock:
+            waiting = any(action.kind == _pit.PDF_PAGE_ACTION_REGENERATE for action in self._pending_page_actions)
+        return concurrency if waiting else max_pending
+
+    def _retry_answered(self: PdfImageTranslationRunner, prepared: _PreparedPdfFile, page: PdfPageRecord) -> None:
+        """The page has a new result, good or bad: the old one is no longer needed."""
+        with self._page_action_lock:
+            before = self._requeued_pages.pop((prepared.record.relative_path, page.page_number), None)
+        for moved, _original in before.images if before else ():
+            try:
+                moved.unlink(missing_ok=True)
+            except OSError as exc:
+                _pit.logger.debug(f"[PDF] 删除挪开的旧译图失败：{moved}：{exc!r}")
+
+    def _restore_retry(self: PdfImageTranslationRunner, prepared: _PreparedPdfFile, page_number: int) -> bool:
+        """A retry that got no answer (cancelled, stop, fatal error) gives the old result back. False: not a retry."""
+        record = prepared.record
+        with self._page_action_lock:
+            before = self._requeued_pages.pop((record.relative_path, page_number), None)
+            if before is None:
+                return False
+            page = next((item for item in record.pages if item.page_number == page_number), None)
+            if page is None:
+                self._record_page_submitted()
+            else:
+                record.pages.remove(page)
+            self._forget_image_checks(record, page_number)
+            self._restore_page_image_stash(before.images)
+            record.pages.append(before.page)
+            record.pages.sort(key=lambda item: item.page_number)
+            self.__dict__.setdefault("_ocr_repaired_images", set()).update(before.repaired)
+            if before.review is not None:
+                self.__dict__.setdefault("_image_page_reviews", {})[(str(record.source_path), page_number)] = before.review
+            if before.skipped:
+                self._user_skipped_pages.add((record.relative_path, page_number))
+            key = self._page_status_key(before.page)
+            with self._page_status_lock:
+                for group in (self._retrying_pages, self._retried_pages, self._recovered_pages, self._placeholder_pages):
+                    group.discard(key)
+            if before.page.placeholder:
+                self._record_page_placeholder(before.page)
+            self._record_page_completed(before.page)
+        self._log("INFO", f"[{record.name}] 第 {page_number} 页没有重新生成，已保留原来的结果。")
+        return True
+
+    def _settle_retries(self: PdfImageTranslationRunner, prepared_files: list, uncollected: Mapping[Any, tuple[Any, Any]]) -> None:
+        """Every worker is done. After a fatal error some answers were never collected: keep those, they are paid for."""
+        for future, (prepared, page) in uncollected.items():
+            before = self._retry_of(page)
+            if before is None or before.state != RETRY_STARTED or not future.done() or future.cancelled():
+                continue
+            if future.exception() is None and future.result().status != _pit.PDF_PAGE_STATUS_STOPPED_UNSTARTED:
+                _pit._copy_page_record(future.result(), page)
+                self._record_page_completed(page)
+                self._retry_answered(prepared, page)
+        by_path = {prepared.record.relative_path: prepared for prepared in prepared_files}
+        for path, page_number in tuple(self._requeued_pages):
+            self._restore_retry(by_path[path], page_number)
+
+    def _take_page_action(self: PdfImageTranslationRunner, kind: str, in_flight: Iterable[tuple[Any, Any]]) -> _PdfPageAction | None:
+        """Take the first queued action of this kind, except for pages a worker still owns."""
+        owned = {(prepared.record.relative_path, page.page_number) for prepared, page in in_flight}
+        for action in self._pending_page_actions:
+            if action.kind == kind and (action.relative_path, action.page_number) not in owned:
+                self._pending_page_actions.remove(action)
+                return action
+        return None
+
+    def _apply_waiting_skips(self: PdfImageTranslationRunner, prepared_files: list, in_flight: Iterable[tuple[Any, Any]] = ()) -> None:
+        with self._page_action_lock:
+            while action := self._take_page_action(_pit.PDF_PAGE_ACTION_SKIP, in_flight):
+                self._apply_page_action(prepared_files, action)
+
+    def _next_requeued_page(
+        self: PdfImageTranslationRunner, prepared_files: list, in_flight: Collection[tuple[Any, Any]],
+        concurrency: int,
+    ) -> tuple[_PreparedPdfFile, PdfPageRecord] | None:
+        """Render the next page queued to run again. It stays queued, and can be cancelled, until a worker claims it."""
+        while len(in_flight) < concurrency:
+            with self._page_action_lock:
+                action = self._take_page_action(_pit.PDF_PAGE_ACTION_REGENERATE, in_flight)
+                if action is None:
+                    return None
+                prepared = self._apply_page_action(prepared_files, action)
+            if prepared is None:
+                continue
+            rendered = list(self._iter_rendered_pages([prepared], only_page=action.page_number))
+            if rendered:
+                with self._page_action_lock:
+                    self._requeued_pages[(prepared.record.relative_path, action.page_number)].running = rendered[0][1]
+                return rendered[0]
+        return None
+
+    def _settle_page_actions(self: PdfImageTranslationRunner, prepared_files: list, *, ending: bool) -> bool:
+        """Before the files are written: True when a queued page runs first, otherwise no more actions are taken.
+
+        Retries stay queued for the page loop, so each keeps its old result until it really starts. A task
+        that is stopping still accepts a skip, which needs no request, and drops the retries."""
+        with self._page_action_lock:
+            if ending or self._stop_event.is_set():
+                self._pending_page_actions = [
+                    action for action in self._pending_page_actions if action.kind == _pit.PDF_PAGE_ACTION_SKIP]
+            self._apply_waiting_skips(prepared_files)
+            self._page_actions_open = bool(self._pending_page_actions)
+            return self._page_actions_open
+
+    def _close_page_actions(self: PdfImageTranslationRunner) -> None:
+        with self._page_action_lock:
+            self._page_actions_open = False
+            self._pending_page_actions = []
+            self._requeued_pages = {}
+
+    def _forget_image_checks(self: PdfImageTranslationRunner, record: Any, page_number: int) -> tuple[list, dict | None]:
+        """The new image may get the old one's file name; what was found on the old image must not count for it.
+
+        Returns what was dropped, for a retry that has to be taken back."""
+        key = (str(record.source_path), page_number)
+        repaired = self.__dict__.get("_ocr_repaired_images", set())
+        # A page worker may add to this set right now, so walk a copy.
+        dropped = [item for item in tuple(repaired) if item[:2] == key]
+        repaired.difference_update(dropped)
+        review = self.__dict__.get("_image_page_reviews", {}).pop(key, None)
+        with self._page_text_lock:
+            self.__dict__.get("_redrawn_ocr_cache", {}).pop(key, None)
+        return dropped, review
 
     def _run_page_rerun(
         self: PdfImageTranslationRunner,
@@ -667,7 +874,7 @@ class PdfPageActionsMixin:
         unused = self._unused_pages.get(page_key) if made_for else None
         if unused and unused.made_for != made_for:
             unused = None
-        stashed = self._apply_page_regenerate(work, page, transactional=True)
+        stashed = self._apply_page_regenerate(work, page)
         try:
             try:
                 reviews.start_over()
