@@ -2890,7 +2890,7 @@ class PdfImageTranslationRunner(
                 if (
                     not self._stop_event.is_set()
                     and total_pages > 0
-                    and self._has_unfinished_pages(file_records)
+                    and (self._pending_page_actions or self._has_unfinished_pages(file_records))
                 ):
                     paused = self._process_prepared_pages(
                         prepared_files,
@@ -2908,9 +2908,7 @@ class PdfImageTranslationRunner(
                 # 去生成文件，没翻的页就再也不翻了。
                 if (paused or self._pause_event.is_set()) and not self._stop_event.is_set():
                     if self._wait_while_paused():
-                        # Every submitted page has settled by now.
-                        self._apply_pending_page_actions(prepared_files)
-                        continue
+                        continue  # the page loop takes what was queued meanwhile
 
                 if self._fatal_model_error:
                     fatal_error = self._fatal_model_error

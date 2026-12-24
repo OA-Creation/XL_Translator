@@ -191,3 +191,55 @@ def test_press_while_files_are_written_is_refused_not_lost(tmp_path):
         runner.release_assembly.set()
         _finish(client, thread)
         assert client.pages == [1, 2]
+
+
+def test_retries_queued_after_the_page_loop_keep_their_page_until_they_start(tmp_path):
+    client = _GatedClient(fail=set(), gated={4})
+    pressed = []
+
+    class Runner(PdfImageTranslationRunner):
+        def _run_inplace_pages_for_translation(self, *args):
+            if not pressed:
+                pressed.extend(self.request_page_regenerate(**KEY, page_number=n) for n in (1, 2, 3))
+            return super()._run_inplace_pages_for_translation(*args)
+
+    with _running(tmp_path, client, 3, Runner) as (runner, thread):
+        assert client.started[4].wait(5)
+        assert _page(runner, 3)["pending_action"] == "regenerate"
+        assert runner.cancel_page_action(**KEY, page_number=3)["cancelled"] == "regenerate"
+        runner.stop()
+        _finish(client, thread)
+        assert client.pages == [1, 2, 3, 1]
+        assert [_page(runner, n)["status"] for n in (1, 2, 3)] == ["success"] * 3
+        assert Path(runner._prepared_files[0].record.translated_pdf_path).is_file()
+
+
+def test_retry_forgets_what_was_found_on_the_old_image(tmp_path):
+    client = _GatedClient(fail={1}, gated={2, 3})
+    with _running(tmp_path, client, 3) as (runner, thread):
+        assert client.started[2].wait(5)
+        record = runner._prepared_files[0].record
+        old = {(str(record.source_path), 1, "old.png"), (str(record.source_path), 2, "kept.png")}
+        runner._ocr_repaired_images.update(old)
+        runner.__dict__.setdefault("_image_page_reviews", {})[(str(record.source_path), 1)] = {"source_page": 1}
+        runner.request_page_regenerate(**KEY, page_number=1)
+        client.gates[2].set()
+        assert client.started[3].wait(5)
+        assert {item[2] for item in runner._ocr_repaired_images} == {"kept.png"}
+        assert (str(record.source_path), 1) not in runner._image_page_reviews
+
+
+def test_ending_a_paused_task_keeps_a_skip_and_drops_a_retry(tmp_path):
+    client = _GatedClient(fail={1, 2}, gated={3})
+    with _running(tmp_path, client, 4) as (runner, thread):
+        assert client.started[3].wait(5)
+        runner.pause()
+        client.gates[3].set()
+        _until(lambda: _page(runner, 3)["status"] == "success")
+        time.sleep(0.4)
+        runner.request_page_skip(**KEY, page_number=1)
+        runner.request_page_regenerate(**KEY, page_number=2)
+        runner.end_paused()
+        _finish(client, thread)
+        assert client.pages == [1, 2, 3]
+        assert _page(runner, 1)["user_skipped"] and not _page(runner, 2)["pending_action"]

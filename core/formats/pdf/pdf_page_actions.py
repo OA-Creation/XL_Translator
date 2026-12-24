@@ -513,12 +513,6 @@ class PdfPageActionsMixin:
         self._requeued_pages.add((record.relative_path, action.page_number))
         return prepared
 
-    def _apply_pending_page_actions(self: PdfImageTranslationRunner, prepared_files: list) -> bool:
-        """Apply everything queued while no page future can be in flight; True when a page has to run again."""
-        with self._page_action_lock:
-            actions, self._pending_page_actions = self._pending_page_actions, []
-            return any([self._apply_page_action(prepared_files, action) for action in actions])
-
     def _take_page_action(self: PdfImageTranslationRunner, kind: str, in_flight: Iterable[tuple[Any, Any]]) -> _PdfPageAction | None:
         """Take the first queued action of this kind, except for pages a worker still owns."""
         owned = {(prepared.record.relative_path, page.page_number) for prepared, page in in_flight}
@@ -528,7 +522,7 @@ class PdfPageActionsMixin:
                 return action
         return None
 
-    def _apply_waiting_skips(self: PdfImageTranslationRunner, prepared_files: list, in_flight: Iterable[tuple[Any, Any]]) -> None:
+    def _apply_waiting_skips(self: PdfImageTranslationRunner, prepared_files: list, in_flight: Iterable[tuple[Any, Any]] = ()) -> None:
         with self._page_action_lock:
             while action := self._take_page_action(_pit.PDF_PAGE_ACTION_SKIP, in_flight):
                 self._apply_page_action(prepared_files, action)
@@ -552,14 +546,15 @@ class PdfPageActionsMixin:
     def _settle_page_actions(self: PdfImageTranslationRunner, prepared_files: list, *, ending: bool) -> bool:
         """Before the files are written: True when a queued page runs first, otherwise no more actions are taken.
 
-        A task that is stopping still accepts a skip, which needs no request, and drops the retries."""
+        Retries stay queued for the page loop, so each keeps its old result until it really starts. A task
+        that is stopping still accepts a skip, which needs no request, and drops the retries."""
         with self._page_action_lock:
             if ending or self._stop_event.is_set():
                 self._pending_page_actions = [
                     action for action in self._pending_page_actions if action.kind == _pit.PDF_PAGE_ACTION_SKIP]
-            again = self._apply_pending_page_actions(prepared_files)
-            self._page_actions_open = again
-            return again
+            self._apply_waiting_skips(prepared_files)
+            self._page_actions_open = bool(self._pending_page_actions)
+            return self._page_actions_open
 
     def _close_page_actions(self: PdfImageTranslationRunner) -> None:
         with self._page_action_lock:
@@ -571,7 +566,8 @@ class PdfPageActionsMixin:
         """The new image may get the old one's file name; what was found on the old image must not count for it."""
         key = (str(record.source_path), page_number)
         repaired = self.__dict__.get("_ocr_repaired_images", set())
-        repaired.difference_update({item for item in repaired if item[:2] == key})
+        # A page worker may add to this set right now, so walk a copy.
+        repaired.difference_update([item for item in tuple(repaired) if item[:2] == key])
         self.__dict__.get("_image_page_reviews", {}).pop(key, None)
         with self._page_text_lock:
             self.__dict__.get("_redrawn_ocr_cache", {}).pop(key, None)
