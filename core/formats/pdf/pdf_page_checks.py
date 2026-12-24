@@ -23,6 +23,7 @@ from core.formats.pdf.pdf_models import (
     PdfPageActionError,
     PdfPageRecord,
 )
+from core.formats.pdf.pdf_review_page_sync import remember_attached
 
 
 _CLEARED: dict[str, Any] = {
@@ -195,6 +196,7 @@ def check_page(
     if checked and not can_check(page):
         raise PdfPageActionError("这一页没有译文，不能标记为没问题；请重新生成此页。")
     if page.checked != checked:
+        remember_attached(record)
         before = record.status
         try:
             _apply(runner, needs_review, record, page, checked)

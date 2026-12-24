@@ -39,6 +39,13 @@ def out_of_step(record: PdfFileRecord) -> bool:
     return bool(set(attached) & checked or set(record.reviews_left_out) - checked)
 
 
+def remember_attached(record: PdfFileRecord) -> None:
+    """A file assembled by an earlier version: from the first mark on, its page list knows which reviews are attached,
+    also after a restart."""
+    if not record.reviews_attached:
+        record.reviews_attached = list((vars(record).get("image_review") or {}).get("source_pages") or ())
+
+
 def sync_review_pages(runner: Any, explain: Callable[..., str], *, relative_path: str) -> dict[str, Any]:
     """Assemble one finished file again if its review pages are out of step with the marks."""
     if runner.is_running():
@@ -53,8 +60,7 @@ def sync_review_pages(runner: Any, explain: Callable[..., str], *, relative_path
     if record.status not in {PDF_OUTPUT_STATE_COMPLETED, PDF_OUTPUT_STATE_NEEDS_REVIEW} or not out_of_step(record):
         return done
     if not Path(record.translated_pdf_path).is_file():
-        logger.info(f"[PDF] 输出文件已不在原处，不为更新复核页重新生成：{record.name}")
-        return done
+        raise PdfPageActionError(f"{Path(record.translated_pdf_path).name} 已不在原来的位置，文件里附的复核页没有更新。")
     runner._raise_if_interrupted(record.relative_path)
     with runner._rerun_lock:
         runner._raise_if_rerun_active(locked=True)

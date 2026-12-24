@@ -95,8 +95,13 @@ def test_after_a_restart(reviewed):
     assert manager._history_record(TASK)["result"]["image_review"]["source_pages"] == [1]
 
 
-def test_an_update_that_was_missed_is_still_due_after_a_restart(reviewed):
+@pytest.mark.parametrize("earlier_version", [False, True])
+def test_an_update_that_was_missed_is_still_due_after_a_restart(reviewed, earlier_version):
     api, _, _, record, restart = reviewed
+    if earlier_version:  # its state only has the summary for the report
+        del vars(record)["reviews_attached"], vars(record)["reviews_left_out"]
+        api.app.state.task_manager._tasks[TASK].runner._save_run_state()
+        api, _ = restart()
     check(api, 1)
     api, manager = restart()
     assert behind(api) and TASK not in manager._tasks
@@ -133,6 +138,16 @@ def test_everything_stays_when_it_fails_half_way(reviewed, step):
     assert task.result["image_review"]["source_pages"] == [1, 2]
     assert json.loads(Path(task.result["manifest_path"]).read_text(encoding="utf-8"))["files"][0]["reviews_attached"] == [1, 2]
     assert sync(api).json()["changed"] and page_count(record) == 3
+
+
+def test_a_moved_file_is_not_made_again(reviewed):
+    api, _, _, record, _ = reviewed
+    check(api, 1)
+    path = Path(record.translated_pdf_path)
+    path.rename(path.with_name("moved.pdf"))
+    with pytest.raises(TaskInputError, match="不在原来的位置"):
+        sync(api)
+    assert not path.exists()
 
 
 def test_a_file_with_own_notes_is_left_alone(reviewed):

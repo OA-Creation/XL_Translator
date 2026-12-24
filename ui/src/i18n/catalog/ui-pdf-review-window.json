@@ -242,5 +242,9 @@
   "双语对照 PDF 未能重新生成，可能正被其他程序打开，或磁盘空间不够。": {
     "en": "The bilingual PDF could not be rebuilt. It may be open in another program, or the disk may be full.",
     "fr": "Le PDF bilingue n’a pas pu être recréé. Il est peut-être ouvert dans un autre programme, ou le disque est plein."
+  },
+  "{0} 已不在原来的位置，文件里附的复核页没有更新。": {
+    "en": "{0} is no longer where it was, so its review pages were not updated.",
+    "fr": "{0} n’est plus à son emplacement d’origine : ses pages de contrôle n’ont pas été mises à jour."
   }
 }

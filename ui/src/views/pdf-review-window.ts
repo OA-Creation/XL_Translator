@@ -31,6 +31,8 @@ export interface PdfReviewWindowOptions {
 
 const POLL_MS = 2000;
 const ZOOM = 2.5;
+/** 说过的「复核页没有更新」：任务和原因。 */
+const toldReasons = new Set<string>();
 
 const pageKey = (file: PdfPageFile, page: PdfPage): string => JSON.stringify([file.relative_path, page.page_number]);
 const hasTranslation = (page: PdfPage): boolean => Boolean(page.can_check);
@@ -697,8 +699,11 @@ export function openPdfReviewWindow(options: PdfReviewWindowOptions, first: PdfP
       if (failed) throw failed;
       if (changed) showToast({ message: t("输出文件里附的复核页已更新。") });
     } catch (error) {
-      // 上次就说过的原因，只是打开看看再关掉时不重复提示。
-      if (touched) showToast({ message: tx(redactedText((error as Error)?.message, t("输出文件里附的复核页没有更新。"))), error: true });
+      const message = tx(redactedText((error as Error)?.message, t("输出文件里附的复核页没有更新。")));
+      // 这次打开软件后已经说过的原因，只是打开看看再关掉时不重复提示。
+      const reason = JSON.stringify([taskId, message]);
+      if (touched || !toldReasons.has(reason)) showToast({ message, error: true });
+      toldReasons.add(reason);
     }
   }
 
