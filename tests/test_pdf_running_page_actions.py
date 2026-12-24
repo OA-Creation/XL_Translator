@@ -340,14 +340,53 @@ def test_only_the_retry_at_the_model_has_started_the_others_can_be_cancelled(tmp
         with pytest.raises(PdfPageActionError, match="无法取消"):
             runner.cancel_page_action(**KEY, page_number=first)
         _until(lambda: len(runner._requeued_pages) == 2)
-        with runner._page_action_lock:  # the old result is back once the worker lets go of the lock
-            pass
         image = Path(next(p for p in runner._prepared_files[0].record.pages if p.page_number == second).translated_image_path)
         assert image.is_file()
         _finish(client, thread)
         assert sorted(client.pages[3:]) == sorted([first, third])
         assert (runner._submitted_page_count, runner._completed_page_count) == (3, 3)
         assert Path(runner._prepared_files[0].record.translated_pdf_path).is_file()
+
+
+def test_a_paid_retry_is_kept_when_its_own_review_ends_the_task(tmp_path):
+    """The page is delivered as it is, then the model turns out to be gone: the new page stays, not the old one."""
+    client = _GatedClient(fail={1}, gated={2})
+
+    class Runner(PdfImageTranslationRunner):
+        def _generate_page_with_retries(self, page_record, *args, **kwargs):
+            again = page_record.page_number == 1 and client.pages
+            result = super()._generate_page_with_retries(page_record, *args, **kwargs)
+            if again:
+                assert page_record.status == "success"
+                raise ImageModelUnavailableError("made-up: model gone")
+            return result
+
+    with _running(tmp_path, client, 2, Runner) as (runner, thread):
+        assert client.started[2].wait(5)
+        runner.request_page_regenerate(**KEY, page_number=1)
+        _finish(client, thread)
+        assert client.pages == [1, 2, 1]
+        assert _page(runner, 1)["status"] == "success"
+        assert Path(runner._prepared_files[0].record.pages[0].translated_image_path).is_file()
+        assert (runner._submitted_page_count, runner._completed_page_count) == (2, 2)
+
+
+def test_a_page_is_never_missing_while_its_old_result_comes_back(tmp_path):
+    client = _GatedClient(fail=set(), gated={4})
+    with _three_retries_for_one_place(tmp_path, client) as (runner, thread):
+        assert client.started[4].wait(5)
+        _until(lambda: len(runner._requeued_pages) == 3)
+        record = runner._prepared_files[0].record
+        seen = []
+        forget = runner._record_page_completed
+        restore = runner._restore_page_image_stash
+        look = lambda: seen.append([page.page_number for page in record.pages])  # noqa: E731
+        with patch.object(runner, "_restore_page_image_stash", lambda *a: (look(), restore(*a))), \
+                patch.object(runner, "_record_page_completed", lambda *a: (look(), forget(*a))):
+            runner.cancel_page_action(**KEY, page_number=next(n for n in (1, 2, 3) if n != client.pages[3]))
+            _until(lambda: len(seen) >= 2)
+        assert seen[:2] == [[1, 2, 3], [1, 2, 3]]
+        _finish(client, thread)
 
 
 def test_a_cancelled_retry_can_be_asked_for_again_at_once(tmp_path):
