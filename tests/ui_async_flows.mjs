@@ -1859,6 +1859,97 @@ async function pdf_review_text_editor_closes_on_navigation() {
   assert.equal(closing.size, 2);
 }
 
+/** 改正：写好几处只发一次，带着看的那一版；没重画成时写的还在，换了一版就不算；关窗前问一句。 */
+async function pdf_review_window_redraws_with_corrections() {
+  const { openPdfReviewWindow } = await import(pathToFileURL(resolvePath(UI, "views/pdf-review-window.ts")).href);
+  const { notifyReviewRewriteComplete } = await import(pathToFileURL(resolvePath(UI, "review-edit/pdf-helpers.ts")).href);
+  const doubt = { id: 1, severity: "error", kind: "number", source: "20 cm", printed: "2 cm", note: "", source_box: null, box: null };
+  const whole = { ...doubt, id: 2, kind: "page", source: "", printed: "" };
+  const page = { page_number: 1, status: "success", review_status: "passed", attempts: 1, placeholder: false, error: "", review_summary: "",
+    pending_action: "", skipped_oversize: false, quality_flagged: true, has_source_image: false, has_translated_image: false,
+    checked: false, can_check: true, version: "v1", doubts: [doubt, whole] };
+  const shot = {
+    task_id: "w", state: "done", terminal: true, actionable: false, check_actionable: true, review_enabled: true, rerun_actionable: true,
+    rerun: { active: false, relative_path: "", page_number: 0, error: "" },
+    files: [{ relative_path: "a.pdf", name: "a.pdf", page_count: 1, status: "needs_review", error: "", translated_pdf_path: "a.pdf", pages: [page] }],
+  };
+  const sent = [];
+  let refuse = true;
+  const client = {
+    getPdfPages: async () => structuredClone(shot),
+    getReviewEditSummary: async () => ({ available: false }),
+    rerunPdfPage: async (_task, _file, number, fix) => {
+      if (refuse) throw new Error("有任务在进行");
+      sent.push([number, fix]);
+    },
+  };
+  const opened = openPdfReviewWindow({ client, taskId: "w", title: "a.pdf", editText: noop }, structuredClone(shot));
+  const root = documentStub.body.children.at(-1);
+  const button = (label) => buttonsIn(root).find((node) => textOf(node) === label);
+  const inputs = () => findAll(root, (node) => node.tagName === "INPUT");
+  const type = (index, value) => { inputs()[index].value = value; for (const run of inputs()[index]._handlers.input) run({}); };
+  const settle = async () => { for (let i = 0; i < 8; i += 1) await sleep(0); };
+
+  // 假 DOM 不会查找和替换：右栏的三块照样能单独换。
+  const side = findAll(root, (node) => (node.children ?? []).some((child) => child.className === "rvw-foot"))[0];
+  side.querySelector = (name) => {
+    const node = side.children.find((child) => `.${child.className}` === name);
+    if (node) node.replaceWith = (next) => side.children.splice(side.children.indexOf(node), 1, next);
+    return node ?? null;
+  };
+  assert.equal(buttonsIn(root).filter((node) => textOf(node) === "改正").length, 1, "说整页的疑点没有字可改");
+  button("改正").click();
+  assert.equal(inputs()[0].value, "20 cm", "数字先填原文的");
+  type(0, " ");
+  assert.equal(button("写好改成什么，再重画这一页").disabled, true);
+  type(0, "20 cm ");
+  button("改别的地方").click();
+  type(1, "干燥");
+  assert.ok(button("按 1 处改正重画这一页"), "只写了一半的不算");
+  type(2, "很干燥");
+  button("按 2 处改正重画这一页").click();
+  await settle();
+  assert.deepEqual([sent.length, inputs().map((node) => node.value)], [0, ["20 cm ", "干燥", "很干燥"]], "没发成：写的还在");
+  const typing = inputs()[0];
+  notifyReviewRewriteComplete("w");
+  await settle();
+  assert.ok(inputs()[0] === typing, "刷新时不换掉正在写的那一格：换了会打断输入法");
+  refuse = false;
+  Object.assign(shot.rerun, { active: true, relative_path: "a.pdf", page_number: 1 });
+  page.version = "half";
+  button("按 2 处改正重画这一页").click();
+  await settle();
+  assert.equal(inputs().length, 0, "正在重画");
+  Object.assign(shot.rerun, { active: false, relative_path: "", page_number: 0, error: "断网了" });
+  page.version = "v1";
+  notifyReviewRewriteComplete("w");
+  await settle();
+  assert.deepEqual(inputs().map((node) => node.value), ["20 cm ", "干燥", "很干燥"], "开始重画后又没成：写的还在");
+  assert.deepEqual(sent, [[1, { corrections: [{ doubt: 1, value: "20 cm" }, { find: "干燥", value: "很干燥" }], version: "v1" }]]);
+  const layers = documentStub.body.children.length;
+  button("关闭").click();
+  assert.ok(documentStub.body.children.length > layers, "还没重画的改正：关窗前问一句");
+  buttonsIn(documentStub.body.children.at(-1)).find((node) => textOf(node) === "继续改").click();
+  page.version = "v2";
+  button("取消改正").click();
+  assert.equal(inputs().length, 0);
+  button("改正").click();
+  button("按 1 处改正重画这一页").click();
+  await settle();
+  assert.equal(inputs().length, 0, "换了一版：照旧版写的改正不算了");
+  page.doubts = [{ ...doubt, kind: "untranslated", source: "Couche de 20 cm", printed: "" }];
+  page.version = "v3";
+  notifyReviewRewriteComplete("w");
+  await settle();
+  button("改正").click();
+  assert.equal(inputs()[0].value, "", "没翻译的整句外文不能抄进译文");
+  type(0, "20 cm 厚的层");
+  // 从搜索面板去别的页面：窗口关掉，写的留着，再打开还在。
+  opened.close();
+  openPdfReviewWindow({ client, taskId: "w", title: "a.pdf", editText: noop }, structuredClone(shot)).close();
+  assert.equal(findAll(documentStub.body.children.at(-1), (node) => node.tagName === "INPUT")[0].value, "20 cm 厚的层");
+}
+
 /** 页图：重画后要换成新的（次数、状态可能一模一样）；取图失败要说出来，过一会儿再取。 */
 async function pdf_page_grid_refreshes_page_images() {
   let fetched = 0;
@@ -2081,6 +2172,7 @@ const SCENARIOS = {
   pdf_page_grid_refreshes_page_images,
   pdf_review_window_marks_pages_and_moves_on,
   pdf_review_text_editor_closes_on_navigation,
+  pdf_review_window_redraws_with_corrections,
   pdf_page_grid_puts_problem_pages_first,
   review_typed_text_is_never_dropped,
   review_fine_button_saves_typed_text,
