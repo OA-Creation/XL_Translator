@@ -135,8 +135,14 @@ class LedgerWriter:
             self._write({"k": "void", "p": fp, "s": source})
 
     def task(self, *, surface: str, target_lang: str, files: Iterable[str]) -> None:
-        """第一行：这次任务是哪一页、译成什么、有哪些文件（扫描时据此认出「这批文件上次没翻完」）。"""
-        self._write({"k": "task", "surface": surface, "target": target_lang, "files": [str(item) for item in files]})
+        """第一行：这次任务是哪一页、译成什么、有哪些文件（扫描时据此认出「这批文件上次没翻完」）。
+
+        ``stamps`` 是每个文件的大小和内容摘要：改过名、挪过位置的凭它认出来。旧记录没有，只按路径认。"""
+        names = [str(item) for item in files]
+        record: dict[str, Any] = {"k": "task", "surface": surface, "target": target_lang, "files": names}
+        if stamps := process_artifacts.content_stamps(names):
+            record["stamps"] = stamps
+        self._write(record)
 
     def file(self, path: str, total: int) -> None:
         """一个文件开始翻译：要翻的句子数（扫描时算「还差几段」）。"""
@@ -422,10 +428,13 @@ def open_for_task(
     log: Any = None,
 ) -> tuple[LedgerWriter | None, Replay | None]:
     """Excel、Word 执行器用：这次记到过程目录 ``work_dir``，并读上一次（``resume_output_dir``
-    那次没做完的任务）的记录。没有过程目录时两样都是 None，什么都不记不读。"""
+    里这些文件没做完的那次）的记录。没有过程目录时两样都是 None，什么都不记不读。"""
+    files = list(files)
     replay: Replay | None = None
     if resume_output_dir:
-        previous = process_artifacts.latest_resumable(Path(resume_output_dir), kind, having=LEDGER_NAME)
+        previous = process_artifacts.latest_resumable(
+            Path(resume_output_dir), kind, having=LEDGER_NAME, files=files, target_lang=target_lang
+        )
         ledger = (previous or Path(resume_output_dir)) / LEDGER_NAME
         if ledger.is_file():
             replay = load([ledger])
@@ -445,11 +454,17 @@ def _same_language(one: str, other: Any) -> bool:
     return one.split("-")[0].lower() == str(other or "").split("-")[0].lower()
 
 
-def previous_finals(output_dir: Path | str | None, *, kind: str, target_lang: str) -> list[tuple[str, str]]:
-    """``output_dir`` 上次没做完的任务记下的（原文, 定稿译文），同一句可能有几条。
+def previous_finals(
+    output_dir: Path | str | None, *, kind: str, target_lang: str, files: Iterable[Any] = ()
+) -> list[tuple[str, str]]:
+    """``files`` 在 ``output_dir`` 上次没做完的任务记下的（原文, 定稿译文），同一句可能有几条。
 
     译成别的语言的那次不算：输出到源目录时，几种语言的成品在同一个文件夹里。"""
-    previous = process_artifacts.latest_resumable(Path(output_dir), kind, having=LEDGER_NAME) if output_dir else None
+    if not output_dir:
+        return []
+    previous = process_artifacts.latest_resumable(
+        Path(output_dir), kind, having=LEDGER_NAME, files=files, target_lang=target_lang
+    )
     if previous is None or (read_task(previous / LEDGER_NAME) or {}).get("target") != target_lang:
         return []
     groups = load([previous / LEDGER_NAME]).finals.values()

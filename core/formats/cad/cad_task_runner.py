@@ -47,7 +47,7 @@ from core.task_runner import (
     user_facing_reason,
 )
 from core.process_artifacts import ProcessArtifacts, find_process_dirs
-from core.output_metadata import build_translation_metadata, write_translation_metadata
+from core.output_metadata import build_translation_metadata, read_translation_metadata, write_translation_metadata
 from core.translation_core import resume_ledger
 from core.translation_core.drawing_flow import attach_resume_ledger
 
@@ -456,6 +456,8 @@ class CadTaskRunner(BaseTaskRunner):
         return hashlib.sha256(json.dumps(payload, ensure_ascii=False, sort_keys=True, default=str).encode("utf-8")).hexdigest()
 
     def _load_checkpoint(self) -> dict[str, Any]:
+        """上次翻完的图纸：路径 → 记录。同一个文件夹里先后翻过几批时，每张取记着它的最近一份；
+        那份的设置和这次不同，这张就不沿用；成品的位置后来给了别的图纸，也不沿用。"""
         if not self._resume_output_dir:
             return {}
         # New runs keep checkpoints in the shared process store.  Search only
@@ -474,14 +476,39 @@ class CadTaskRunner(BaseTaskRunner):
             candidates.extend(self._resume_output_dir.rglob(".cad-checkpoint.json"))
         except OSError:
             pass
+        options = self._options_fingerprint()
+        wanted = {str(Path(item.path).resolve()) for item in self._files}
+        found: dict[str, Any] = {}
+        owners: dict[str, str] = {}  # 成品路径 → 最近写它的那张图纸
         for path in candidates:
             try:
                 value = json.loads(path.read_text(encoding="utf-8"))
-                if isinstance(value, dict):
-                    return value
             except (OSError, ValueError, TypeError):
                 continue
-        return {}
+            files = value.get("files") if isinstance(value, dict) else None
+            if not isinstance(files, dict):
+                continue
+            for name, entry in files.items():
+                if isinstance(entry, dict) and entry.get("output_path"):
+                    owners.setdefault(os.path.normcase(str(entry["output_path"])), name)
+            current = value.get("options_fingerprint") == options
+            for name in wanted & files.keys():
+                found[name] = files[name] if current else None
+            wanted -= files.keys()
+            if not wanted:
+                break
+        return {
+            name: entry for name, entry in found.items()
+            if isinstance(entry, dict) and self._still_its_output(name, str(entry.get("output_path") or ""), owners)
+        }
+
+    @staticmethod
+    def _still_its_output(name: str, output: str, owners: Mapping[str, str]) -> bool:
+        if not output or owners.get(os.path.normcase(output), name) != name:
+            return False
+        # 写它的那次记录可能已清理，再看成品自己的标记；没有标记的旧成品照旧沿用。
+        recorded = str((read_translation_metadata(output) or {}).get("source_path") or "")
+        return not recorded or str(Path(recorded).resolve()) == name
 
     def _publish_result(
         self, result: Any, output: Path, alternatives: Iterator[Path] | None = None,
@@ -547,8 +574,7 @@ class CadTaskRunner(BaseTaskRunner):
         api_calls = 0
         failed_files = False
         used_outputs: set[Path] = set()
-        previous = self._load_checkpoint()
-        previous_files = previous.get("files", {}) if previous.get("options_fingerprint") == self._options_fingerprint() else {}
+        previous_files = self._load_checkpoint()
         # 句/批级断点续译账本（resume_ledger）：单张万字大图翻译中途断网/停止/崩溃后，
         # 下次续译直接复用已落盘的句段与已付费回答，不再重复调用 API。
         resume_writer, resume_replay = resume_ledger.open_for_task(
@@ -623,7 +649,7 @@ class CadTaskRunner(BaseTaskRunner):
                 output = next(candidates)
                 source_key = str(source.resolve())
                 source_hash = self._source_hash(source)
-                prior = previous_files.get(source_key) if isinstance(previous_files, dict) else None
+                prior = previous_files.get(source_key)
                 if isinstance(prior, dict) and prior.get("source_sha256") == source_hash:
                     prior_output = Path(str(prior.get("output_path") or ""))
                     prior_manifest = Path(str(prior.get("manifest_path") or ""))

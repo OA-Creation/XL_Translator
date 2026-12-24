@@ -16,18 +16,11 @@ from typing import Any
 from loguru import logger
 
 from core import process_artifacts
+from core.process_artifacts import file_key as _key
 from core.translation_core import resume_ledger
 
 #: 过程目录的 kind：按文件走的页面是 ``AdapterTaskRunner`` 的 adapter，Excel、Word 是各自的名字。
 KIND = "adapter"
-
-
-def _key(path: Any) -> str:
-    try:
-        return str(Path(path).expanduser().resolve())
-    except (OSError, RuntimeError) as exc:
-        logger.debug(f"[续译检测] 认不出路径 {path!r}：{exc!r}")
-        return str(path)
 
 
 def detect_ledger_previous_output(surface: str, items: list[Any], *, kind: str = KIND) -> dict[str, Any] | None:
@@ -45,18 +38,23 @@ def detect_ledger_previous_output(surface: str, items: list[Any], *, kind: str =
 
 def _detect(surface: str, items: list[Any], kind: str) -> dict[str, Any] | None:
     scanned = {_key(item.path): str(item.path) for item in items}
+    # 每个文件（和目标语言）只看碰到它的最近一次：后来翻过别的文件，不影响它。
+    seen: set[tuple[str, str]] = set()
     for directory, metadata in process_artifacts.runs(kind):
         ledger = directory / resume_ledger.LEDGER_NAME
         task = resume_ledger.read_task(ledger) if ledger.is_file() else None
         if task is None or task.get("surface") != surface:
             continue
-        task_files = {_key(name) for name in task.get("files") or ()}
-        if not task_files & set(scanned):
+        target = str(task.get("target") or "")
+        task_files = {key for name in task.get("files") or () if (key := _key(name)) in scanned and (key, target) not in seen}
+        if not task_files:
             continue
-        # 碰到这些文件的最近一次任务做完了：上次的记录不接。
+        seen.update((key, target) for key in task_files)
+        # 做完了：这几个文件更早的记录不接。
         if not process_artifacts.is_resumable(metadata):
-            return None
-        return _payload(directory, metadata, scanned, task_files, ledger, str(task.get("target") or ""))
+            continue
+        # 一句都没翻成也停在这里：开始翻译时读的就是最近这次，不能拿更早那次的数字许诺。
+        return _payload(directory, metadata, scanned, task_files, ledger, target)
     return None
 
 

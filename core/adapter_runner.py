@@ -263,7 +263,10 @@ class AdapterTaskRunner(BaseTaskRunner):
         from core.translation_core import resume_ledger
 
         if self.resume_output_dir:
-            previous = latest_resumable(Path(self.resume_output_dir), "adapter", having=resume_ledger.LEDGER_NAME)
+            previous = latest_resumable(
+                Path(self.resume_output_dir), "adapter", having=resume_ledger.LEDGER_NAME,
+                files=self._files, target_lang=self._target_lang,
+            )
             ledger = previous / resume_ledger.LEDGER_NAME if previous is not None else None
             if ledger is not None and ledger.is_file():
                 self._resume_replay = resume_ledger.load([ledger])
