@@ -286,20 +286,35 @@ def _records(path: Path) -> Iterator[tuple[int, dict[str, Any]]]:
                 if not isinstance(record, dict) or "k" not in record:
                     logger.debug(f"[续译记录] 跳过第 {number} 行：缺少记录类型")
                     continue
+                if record["k"] in ("answer", "final") and not all(isinstance(record.get(key), str) for key in "pst"):
+                    logger.debug(f"[续译记录] 跳过第 {number} 行：缺指纹、原文或译文，或者不是文字")
+                    continue
                 yield number, record
     except OSError as exc:
         logger.debug(f"[续译记录] 读不了 {path}：{exc!r}")
+
+
+#: 要翻的句子数读不出来（记录被改坏）。照样写进新记录，扫描时按「还没翻完」算。
+_UNKNOWN_TOTAL = -1
+
+
+def _total(value: Any) -> int:
+    try:
+        return max(int(value), _UNKNOWN_TOTAL)
+    except (TypeError, ValueError, OverflowError):
+        logger.debug("[续译记录] 要翻的句子数不是数字，按不知道总数算")
+        return _UNKNOWN_TOTAL
 
 
 def load(paths: Iterable[Path]) -> Replay:
     """读几份记录（旧的在前），合成一份。坏行跳过；读不了的文件当没有。"""
     replay = Replay()
     for path in paths:
-        for number, record in _records(path):
+        for _, record in _records(path):
             if record["k"] == "task":
                 continue
             if record["k"] == "file":
-                replay.totals[str(record.get("f"))] = int(record.get("n") or 0)
+                replay.totals[str(record.get("f"))] = _total(record.get("n"))
                 continue
             if record["k"] == "review":
                 replay.held.add((str(record.get("p")), str(record.get("s"))))
@@ -307,16 +322,15 @@ def load(paths: Iterable[Path]) -> Replay:
             if record["k"] == "void":
                 replay.answers.get(str(record.get("p")), {}).pop(str(record.get("s")), None)
                 continue
-            try:
-                kind, fp, source, translation = record["k"], record["p"], record["s"], record["t"]
-            except KeyError as exc:
-                logger.debug(f"[续译记录] 跳过第 {number} 行：{exc!r}")
+            kind = record["k"]
+            if kind not in ("answer", "final"):
                 continue
+            fp, source, translation = record["p"], record["s"], record["t"]
             marked = tuple(record["m"]) if isinstance(record.get("m"), list) else None
             if kind == "final":
                 replay.finals.setdefault(fp, {})[source] = (translation, marked, str(record.get("g") or ""))
                 replay.final_files.setdefault((str(record.get("f") or ""), fp), {})[source] = None
-            elif kind == "answer":
+            else:
                 replay.answers.setdefault(fp, {}).setdefault(source, deque()).append(
                     (translation, marked, str(record.get("l") or ""), bool(record.get("e")))
                 )
@@ -349,7 +363,7 @@ def file_progress(path: Path) -> dict[str, tuple[int, int]]:
     for _, record in _records(path):
         kind = record["k"]
         if kind == "file":
-            totals[str(record.get("f"))] = int(record.get("n") or 0)
+            totals[str(record.get("f"))] = _total(record.get("n"))
         elif kind == "final" and record.get("f"):
             done.setdefault(str(record["f"]), set()).add(str(record.get("s")))
         elif kind == "answer":
@@ -360,7 +374,12 @@ def file_progress(path: Path) -> dict[str, tuple[int, int]]:
         sources -= held
     if "*" in totals:
         done["*"] = done.get("*", set()) | answered
-    return {name: (total, min(total, len(done.get(name, ())))) for name, total in totals.items()}
+    progress: dict[str, tuple[int, int]] = {}
+    for name, total in totals.items():
+        count = len(done.get(name, ()))
+        # 不知道总数：当还差一段，弹窗照样能接着翻，付过钱的回答不会丢下不用。
+        progress[name] = (count + 1, count) if total == _UNKNOWN_TOTAL else (total, min(total, count))
+    return progress
 
 
 def start_record(

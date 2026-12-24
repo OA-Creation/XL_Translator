@@ -482,6 +482,25 @@ def test_truncated_utf8_keeps_complete_ledger_records(tmp_path: Path) -> None:
     assert resume_ledger.read_task(path) == {"k": "task", "surface": "excel", "target": "en", "files": ["sample.xlsx"]}
 
 
+@pytest.mark.parametrize("bad", ['"many"', "[2]", "null", "Infinity", "-7"])
+def test_a_broken_sentence_count_keeps_the_paid_answers(tmp_path: Path, bad: str) -> None:
+    path = tmp_path / resume_ledger.LEDGER_NAME
+    LedgerWriter(path).task(surface="excel", target_lang="en", files=["sample.xlsx"])
+    with path.open("a", encoding="utf-8") as handle:
+        handle.write(f'{{"k":"file","f":"*","n":{bad}}}\n')
+        handle.write('{"k":"answer","p":["f"],"s":"丙","t":"C"}\n{"k":"final","p":"f","s":"丁","t":4}\n')
+    LedgerWriter(path).answer("f", "甲", "A")
+
+    # 弹窗仍说「没翻完」，接着翻；刚打开新记录就断，第二次还是一样
+    assert resume_ledger.file_progress(path) == {"*": (2, 1)}
+    again = tmp_path / "again.jsonl"
+    resume_ledger.start_record(again, surface="excel", target_lang="en", files=["sample.xlsx"], replay=load([path]))
+    assert resume_ledger.file_progress(again) == {"*": (2, 1)}
+    replay = load([again])
+    assert replay.counts() == (0, 1)
+    assert replay.take("f", "甲") == ("A", None, "", False)
+
+
 def test_unicode_line_separator_stays_in_ledger_answer(tmp_path: Path) -> None:
     path = tmp_path / resume_ledger.LEDGER_NAME
     writer = LedgerWriter(path)
