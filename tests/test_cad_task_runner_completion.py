@@ -77,6 +77,24 @@ def test_cad_runner_uses_fresh_output_root_and_checkpoint_resume(tmp_path, monke
     assert not any(path.name == "tests" for path in (tmp_path / "app-data").rglob("tests"))
 
 
+def test_cad_done_message_survives_a_record_that_cannot_be_closed(tmp_path, monkeypatch):
+    monkeypatch.setattr(process_artifacts, "APP_DATA_DIR", tmp_path / "app-data")
+
+    def broken(self, status):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(process_artifacts.ProcessArtifacts, "finish", broken)
+    source = tmp_path / "drawing.dxf"
+    source.write_text("0\nTEXT\n1\nDoor\n", encoding="utf-8")
+    messages = _run(CadTaskRunner(
+        files=[SimpleNamespace(path=source, name=source.name, format="dxf")],
+        source_root=tmp_path, output_dir=tmp_path / "results", converter=_Converter(),
+        translator=lambda texts, glossary: {"Door": "门"}, options=CadPipelineOptions(),
+    ))
+    done = next(message for message in messages if hasattr(message, "file_results"))
+    assert Path(done.file_results[0]["output_path"]).is_file()
+
+
 def test_cad_resume_keeps_legacy_checkpoint_review(tmp_path, monkeypatch):
     monkeypatch.setattr(process_artifacts, "APP_DATA_DIR", tmp_path / "app-data")
     source = tmp_path / "drawing.dxf"
