@@ -54,7 +54,7 @@ from core.formats.pdf.pdf_layers import copy_page
 from core.formats.pdf.pdf_unseen_text import text_layer_is_invisible
 from core.formats.pdf.pdf_scan_numbers import corrected_lines, remember_numbers
 from core.formats.pdf.pdf_image_list_prompt import one_line
-from core.formats.pdf.pdf_number_forms import comma_decimals_to_points, uses_decimal_comma
+from core.formats.pdf.pdf_number_forms import comma_decimals_to_points, same_number_check, uses_decimal_comma
 from core.formats.pdf.pdf_network_wait import PageRequests, service_url
 from core.formats.pdf.pdf_page_check_notes import rows_left_out
 from core.formats.pdf.pdf_parse_cache import get_or_build_pdf_page_extract
@@ -484,9 +484,10 @@ def translate_rows(rows: list[dict], *, translate: Any, profile: Any, source_lan
     from core.formats.pdf.pdf_image_number_guard import check_translation_row
     from core.formats.pdf.pdf_vector.classify import classify_and_translate
 
+    same_numbers = same_number_check([str(row.get("source_text") or "") for row in rows])
     classify_and_translate(rows, translate=translate, profile=profile, source_lang=source_lang or "fr",
                            memory=memory, memory_file=memory_file, memory_location=memory_location, log=log,
-                           target_lang=target_lang)
+                           target_lang=target_lang, same_numbers=same_numbers)
     # 错语首稿仅用于原位写回和人工复核。同文的 OCR 行也不能让首稿进入重绘清单。
     flagged = {row["model_input"] for row in rows if row.get("language_review")}
     if flagged:
@@ -521,7 +522,10 @@ def translate_rows(rows: list[dict], *, translate: Any, profile: Any, source_lan
             guard_issue = check_translation_row(
                 source,
                 target,
-                allow_review_accepted_digits=(row.get("decision_reason") == "model_review_accepted"),
+                allow_review_accepted_digits=(
+                    row.get("decision_reason") == "model_review_accepted"
+                    # 复查没通过的末稿没核对过比较符号，仍按字面
+                    or (row.get("decision_reason") != "model_review_draft" and same_numbers(source, target))),
             )
             if guard_issue is not None:
                 row.update(

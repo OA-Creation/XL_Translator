@@ -950,7 +950,7 @@ def check_translation_row(
         return RowGuardIssue(reason="invented_text", detail=note_err)
 
     if not allow_review_accepted_digits:
-        # 能不能进清单决定图像模型照不照这句画，会改变译文：这里不认「写法不同、数值相同」
+        # 能不能进清单决定图像模型照不照这句画，会改变译文：这里按字面；写法不同、数值相同的由调用方先判
         missing, extra = compare_numbers(source, target, page_level=False, same_values=False)
         if missing or extra:
             parts: list[str] = []

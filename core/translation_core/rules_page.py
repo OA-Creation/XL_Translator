@@ -23,6 +23,7 @@ from core.residual_classifier import NUMBER_TOKEN_PATTERN
 from core.target_language_check import has_quantity, obvious_wrong_sentence, retry_target_language
 from core.translation_core.page_job import PageJob, single_attempt
 from core.translation_core.page_send import takes_source_lang
+from core.translation_core.qa_checks import check_text
 from core.translation_core.rules_qa import deterministic_qa_issues
 from core.translation_core.wording import PROBLEM_LANGUAGE_RETRIED, PROTECT_HINT as LITERAL_HINT
 from core.translation_core.wording import REASON_LANGUAGE_FAILED, REASON_LANGUAGE_RETRIED
@@ -149,7 +150,8 @@ def numbers_and_operators(job: PageJob) -> None:
         if r["decision"] != "write" or r["decision_reason"] not in _PLAIN_WRITE:
             continue
         dst = r["model_output"]
-        if any(n not in numbers(dst, dates=True) for n in numbers(r["source_text"], dates=True)):
+        if (any(n not in numbers(dst, dates=True) for n in numbers(r["source_text"], dates=True))
+                and not (job.same_numbers and job.same_numbers(r["source_text"], dst))):
             reason = "numeric_mismatch"
         elif sorted(re.findall(r"[<>≤≥=±]", r["source_text"])) != sorted(re.findall(r"[<>≤≥=±]", dst)):
             reason = "operator_mismatch"
@@ -168,6 +170,9 @@ def deterministic_qa(job: PageJob) -> None:
         if row.get("decision") == "write" and row.get("decision_reason") == "model_translation":
             src = str(row.get("model_input") or "")
             dst = str(row.get("translation") or "")
+            # 数字逐个相等、只是写法不同的，另外三项（括号、单位、条款号）也没问题就不用再问模型
+            if job.same_numbers and job.same_numbers(src, dst) and not check_text(src, dst, check_numbers=lambda _s, _d: []):
+                continue
             if src and dst:
                 pairs.setdefault(src, dst)
     if not pairs:
