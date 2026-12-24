@@ -1085,6 +1085,8 @@ class PageTextCheckContext:
     source_box_page_size: tuple[float, float] = (0.0, 0.0)
     number_readings: dict[str, tuple[list[dict], tuple[int, int]]] = field(default_factory=dict, repr=False)
     review_sources: list[str] = field(default_factory=list)   # 写进了清单、但要人复核的原文
+    read_locally: bool = False    # 看图模型没读成，原文是本地识别读的
+    rows_left_out: int = 0        # 带数字、却没进 source_texts 的行
 
 
 @dataclass(frozen=True)

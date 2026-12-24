@@ -56,6 +56,7 @@ from core.formats.pdf.pdf_scan_numbers import corrected_lines, remember_numbers
 from core.formats.pdf.pdf_image_list_prompt import one_line
 from core.formats.pdf.pdf_number_forms import comma_decimals_to_points, uses_decimal_comma
 from core.formats.pdf.pdf_network_wait import PageRequests, service_url
+from core.formats.pdf.pdf_page_check_notes import rows_left_out
 from core.formats.pdf.pdf_parse_cache import get_or_build_pdf_page_extract
 
 if TYPE_CHECKING:
@@ -655,6 +656,7 @@ def _build_check_context(
     translation_pairs: list[tuple[str, str]] | None = None,
     page_box_size: tuple[float, float] = (0.0, 0.0),
     watermark_fallback: bool = False,
+    read_locally: bool = False,
 ) -> Any:
     """把预读与预翻结果整理成重绘后核对用的基线（可靠原文、定稿句、预检疑点、未列清单的正文行数与源框）。"""
     from core.formats.pdf.pdf_image_number_guard import PageTextCheckContext, compare_numbers
@@ -668,7 +670,8 @@ def _build_check_context(
     invented_bad = 0
     unsure_bad = 0
 
-    for row in rows:
+    compared: set[int] = set()
+    for at, row in enumerate(rows):
         source = one_line(row.get("source_text", ""))
         if not source:
             continue
@@ -676,6 +679,7 @@ def _build_check_context(
         decision = row.get("decision")
         reason = row.get("decision_reason")
         unsure_num = bool(row.get("unsure_numeric") or row.get("ocr_vision_digit_conflict"))
+        compared.add(at)
         display_box = row.get("display_box")
         if display_box and len(display_box) == 4:
             source_boxes.append(
@@ -695,6 +699,8 @@ def _build_check_context(
             source_texts.append(source)
         elif origin == "ocr" and decision in {"write", "keep_source"} and float(row.get("ocr_score") or 0.0) >= 0.75:
             source_texts.append(source)
+        else:
+            compared.discard(at)
 
         if row.get("exclude_from_redraw"):
             unlisted_prose += 1
@@ -708,6 +714,7 @@ def _build_check_context(
         elif decision == "keep_source" and reason in {"already_target", "retained_by_model", "retained_numeric", "retained_identifier"}:
             approved_targets.append(source)
 
+        told = num_bad + unit_bad + invented_bad + unsure_bad
         if decision == "review":
             if reason == "numeric_mismatch":
                 num_bad += not _same_numbers_in_model_output(source, row, compare_numbers)
@@ -721,6 +728,8 @@ def _build_check_context(
                 unlisted_prose += 1
         elif unsure_num:
             unsure_bad += 1
+        if num_bad + unit_bad + invented_bad + unsure_bad > told:
+            compared.add(at)   # 已经作为疑点说过，不再算没核对的行
 
     pre_issues: list[str] = []
     if num_bad:
@@ -753,6 +762,8 @@ def _build_check_context(
         source_boxes=source_boxes,
         source_box_page_size=page_box_size,
         decimal_comma=decimal_comma,
+        read_locally=read_locally,
+        rows_left_out=rows_left_out(rows, compared),
         review_sources=[one_line(r.get("source_text", "")) for r in rows if r.get("key_info_review")
                         or r.get("term_review") or r.get("decision_reason") == "model_review_draft"],
     )
@@ -843,7 +854,7 @@ class PdfPageTextListMixin:
             # 扫描页逐框读字可能要几分钟：开头先说一声，运行日志不会长时间没动静、像出图卡住了
             self._log("INFO", f"{prefix}先读这一页的字、翻好，再交给图像模型照着画……")
         page_box_size: tuple[float, float] = (0.0, 0.0)
-        watermark_fallback = False
+        watermark_fallback = read_locally = False
         if component_ready:
             fitz_mod: Any = None
             with _LOCAL_LOCK:
@@ -884,6 +895,7 @@ class PdfPageTextListMixin:
                     # 没有看图模型读：扫描仪认的字仍比让图像模型自己看准（实验里整页自己读错 12–26%）
                     row["origin"] = "native"
             if not read_by and had_ocr_rows and any(r.get("origin") == "ocr" for r in rows) and not self._stop_event.is_set():
+                read_locally = had_readers
                 src_img = Path(page.source_image_path) if page.source_image_path else None
                 watermark_fallback = _page_has_faint_watermark(page_pdf, work_dir, src_img, fitz_mod=fitz_mod)
         elif not image_source:
@@ -936,7 +948,7 @@ class PdfPageTextListMixin:
             ] + key_items
         how = "文字层" if native == len(rows) and not read_by else read_by or "本地文字识别"
         check_ctx = _build_check_context(rows, translation_pairs=pairs, page_box_size=page_box_size,
-                                         watermark_fallback=watermark_fallback)
+                                         watermark_fallback=watermark_fallback, read_locally=read_locally)
         with self._page_text_lock:
             self._page_text_contexts[(str(source), int(page.page_number))] = check_ctx
         if check_ctx.pre_read_issues:
@@ -964,6 +976,7 @@ class PdfPageTextListMixin:
             context = _build_check_context(
                 rows, translation_pairs=corrected, page_box_size=size,
                 watermark_fallback=_WATERMARK_FALLBACK_ISSUE in context.pre_read_issues,
+                read_locally=context.read_locally,
             )
             context.number_readings = original.number_readings
         return corrected, context

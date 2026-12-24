@@ -6220,6 +6220,7 @@ _PAGE_VERSION_FIELDS = (
     "ocr_patch_review_items",
     "inplace_review_items",
     "checked",
+    "check_notes",
 )
 
 
@@ -6231,6 +6232,7 @@ def _page_version_state(page: PdfPageRecord) -> dict[str, Any]:
 def _apply_page_version_state(page: PdfPageRecord, state: dict[str, Any]) -> None:
     """把一份版本结论写回页记录；不认识的键一律忽略（旧数据可能少字段）。"""
     page.checked = False  # 旧数据没记，那一版就是没看过
+    page.check_notes = ()
     for name in _PAGE_VERSION_FIELDS:
         if name in state:
             setattr(page, name, copy.deepcopy(state[name]))

@@ -305,6 +305,8 @@ class PdfPageRecord:
     previous_page_state: dict[str, Any] = field(default_factory=dict)
     # 用户在复核窗口里看过这一版、点了「没问题」（core/formats/pdf/pdf_page_checks.py）。旧记录没有，按没点过算。
     checked: bool = False
+    # 这一页的核对有没有做成（core/formats/pdf/pdf_page_check_notes.py）。只是说明，不算疑点；旧记录没有，按没说明算。
+    check_notes: tuple[dict[str, Any], ...] = ()
 
 
 @dataclass

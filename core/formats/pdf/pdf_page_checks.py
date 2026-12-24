@@ -15,6 +15,7 @@ from typing import Any
 from loguru import logger
 
 from core.formats.pdf.pdf_image_number_guard import PDF_QC_NUMBER_MISMATCH, PDF_QC_UNIT_MISMATCH
+from core.formats.pdf.pdf_page_check_notes import check_state, note_texts
 from core.formats.pdf.pdf_models import (
     PDF_OUTPUT_STATE_COMPLETED,
     PDF_OUTPUT_STATE_NEEDS_REVIEW,
@@ -172,8 +173,10 @@ def page_version(page: PdfPageRecord) -> str:
 def check_entry(page: PdfPageRecord | None) -> dict[str, Any]:
     """What the review window needs, as part of the page's row in the snapshot."""
     if page is None:
-        return {"checked": False, "can_check": False, "version": "", "doubts": []}
-    return {"checked": page.checked, "can_check": can_check(page), "version": page_version(page), "doubts": page_doubts(page)}
+        return {"checked": False, "can_check": False, "version": "", "doubts": [],
+                "check_state": "", "check_notes": []}
+    return {"checked": page.checked, "can_check": can_check(page), "version": page_version(page), "doubts": page_doubts(page),
+            "check_state": check_state(page), "check_notes": note_texts(page)}
 
 
 def check_page(
