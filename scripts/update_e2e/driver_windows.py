@@ -223,18 +223,22 @@ def main() -> int:
         pressed["更新与关于"] = page.click("更新与关于")
         time.sleep(1.5)
 
-    try:
-        open_about()
+    def check_now():
+        """The button is called 重新检查 once a check has been made, also by the app itself at start."""
         for label in ("检查更新", "重新检查"):
             try:
-                pressed[label] = page.click(label, 8)
-                break
+                pressed[label] = page.click(label, 5)
+                return
             except TimeoutError:
                 continue
+
+    try:
+        open_about()
+        check_now()
         page.wait_text("下载并安装", 60)
         offered = page.text()
         page.shot(out / "1_offered.png")
-        step(f"old version offers {TARGET}", TARGET in offered, pressed)
+        step(f"old version offers {TARGET}", TARGET in offered, {"pressed": dict(pressed), "shown": re.findall("当前版本：.*", offered)})
         seen = read_log(log)
         step("proxy saw the Python update check", any(r.get("client") == "python-check" and r["host"] == "api.github.com" and r["status"] in (200, 301) for r in seen),
              [r for r in seen if r.get("client") == "python-check"][-3:])
@@ -292,15 +296,15 @@ def main() -> int:
                 app = start()
             time.sleep(4)
             app.page.shot(out / "2_after_update.png")
-            state = app.api("GET", "/api/updates/state")
-            step("the app itself reports the new version", TARGET in json.dumps(state), state)
             compare(before, app.snapshot(task), "after the update")
             use_kept_key(app, work)
             page = app.page
             open_about()
-            page.click("检查更新", 10) if "检查更新" in page.text() else page.click("重新检查", 10)
+            check_now()
             time.sleep(8)
             page.shot(out / "3_about_new.png")
+            shown = page.wait_text("当前版本：.*", 20)
+            step("the app itself shows the new version, and nothing newer", f"当前版本：{TARGET}" in shown and "已是最新" in page.text(), shown)
             seen = read_log(log)
             updater = [r for r in seen if r.get("client") == "tauri-updater"]
             step("proxy saw the updater fetch latest.json and the installer",

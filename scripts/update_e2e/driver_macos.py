@@ -180,7 +180,13 @@ def open_about(window: Window) -> None:
 
 
 def check_now(window: Window) -> None:
-    window.click("检查更新" if "检查更新" in window.text().split("\n") else "重新检查")
+    """The button is called 重新检查 once a check has been made, also by the app itself at start."""
+    for label in ("检查更新", "重新检查"):
+        try:
+            window.click(label, 5)
+            return
+        except TimeoutError:
+            continue
 
 
 def signature(label: str) -> None:
@@ -219,7 +225,7 @@ def main() -> int:
         run("sudo", "security", "add-trusted-cert", "-d", "-r", "trustRoot", "-k", "/Library/Keychains/System.keychain", str(authority))
     finally:
         subprocess.run(["sudo", "security", "authorizationdb", "write", right], input=saved, capture_output=True, text=True)
-    step("test certificate added to the system store", subprocess.run(["security", "verify-cert", "-c", str(authority)], capture_output=True).returncode == 0)
+    step("test certificate added to the system store", subprocess.run(["security", "verify-cert", "-l", "-c", str(authority)], capture_output=True).returncode == 0)
     for name, value in {"HTTPS_PROXY": f"http://127.0.0.1:{PROXY}", "NO_PROXY": "127.0.0.1,localhost", "SSL_CERT_FILE": str(bundle)}.items():
         run("launchctl", "setenv", name, value)  # every app opened later in this login reads these, also after a restart
         os.environ[name] = value
@@ -292,7 +298,8 @@ def main() -> int:
             check_now(window)
             time.sleep(8)
             shot(out / "3_about_new.png")
-            step("the app itself reports the new version", TARGET in window.text())
+            shown = window.text()
+            step("the app itself shows the new version, and nothing newer", TARGET in shown and "已是最新" in shown, re.findall(r"当前版本.*", shown)[:3])
             updater = [r for r in read_log(log) if r.get("client") == "tauri-updater"]
             step("proxy saw the updater fetch latest.json and the update file",
                  any(r["path"].endswith("latest.json") for r in updater) and any(r["path"].endswith(f"{TARGET}.app.tar.gz") for r in updater),

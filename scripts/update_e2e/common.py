@@ -175,6 +175,7 @@ def seed(app: Engine, work: Path, out: Path) -> tuple[dict, str]:
     settings["target_lang"], settings["custom_prompt"] = "fr", NOTE
     settings["appearance"].update(theme="dark", ui_language="zh")
     settings["rate"]["excel"]["concurrency"] = 7
+    settings["onboarding"]["quick_start_completed"] = True  # a user who has finished the first-use guide
     # the image model must be set up on its own before the settings can be saved; it is never called here
     settings["image_model_role"].update(source_role="independent", cloud_provider="custom_openai", cloud_model="image-model",
                                         cloud_base_url="https://images.invalid/v1")
