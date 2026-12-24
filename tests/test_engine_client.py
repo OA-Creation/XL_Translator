@@ -25,10 +25,7 @@ from core.engine_client import EngineClient, EngineUnavailable, iter_sse, parse_
 REPO_ROOT = Path(__file__).resolve().parents[1]
 
 
-def _dead_pid() -> int:
-    process = subprocess.Popen([sys.executable, "-c", "pass"])
-    process.wait()
-    return process.pid
+GONE_PID = 2**31 - 1  # above every system's limit: never a real process
 
 
 class _HealthHandler(BaseHTTPRequestHandler):
@@ -166,9 +163,14 @@ class ConnectTests(unittest.TestCase):
 
     def test_a_stale_entry_is_ignored(self) -> None:
         with _FakeEngine() as fake:
-            # Process gone (a crash left the file behind).
-            engine_file.write_engine_file(port=fake.port, token="fake-token", pid=_dead_pid(), app_data_dir=self.data_dir)
-            self.assertIsNone(engine_client.attach(app_data_dir=self.data_dir))
+            # Process gone (a crash left the file behind). Address and token still answer, so only the process check can
+            # refuse. The answer is fixed here: Windows may list a just-ended process, or its reused number, as alive.
+            engine_file.write_engine_file(port=fake.port, token="fake-token", pid=GONE_PID, app_data_dir=self.data_dir)
+            with patch.object(engine_client, "_pid_alive", side_effect=lambda pid: pid != GONE_PID) as alive:
+                self.assertIsNone(engine_client.attach(app_data_dir=self.data_dir))
+            alive.assert_called_once_with(GONE_PID)
+            self.assertFalse(engine_client._pid_alive(GONE_PID))
+            self.assertTrue(engine_client._pid_alive(os.getpid()))
             # Process alive but the address answers with another token (pid reused).
             engine_file.write_engine_file(port=fake.port, token="old-token", pid=os.getpid(), app_data_dir=self.data_dir)
             self.assertIsNone(engine_client.attach(app_data_dir=self.data_dir))
