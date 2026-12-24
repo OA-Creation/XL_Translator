@@ -103,6 +103,17 @@ def _model_review_items(review_issues: Sequence[dict[str, Any]]) -> list[dict[st
     ]
 
 
+def _with_reading_doubts_only(quality: PageQualityResult, check_ctx: Any) -> PageQualityResult:
+    """审核档位「关闭」：不查译图；画之前读原文时就存疑的数字照样标需复核。"""
+    doubts = [str(item).strip() for item in getattr(check_ctx, "pre_read_issues", None) or () if str(item).strip()]
+    message = "；".join(dict.fromkeys(doubts))
+    return dataclasses.replace(
+        quality,
+        review_reasons=[PDF_QC_NUMBER_MISMATCH] if doubts else [],
+        review_message=f"{message}，请核对数字" if doubts and "请核对数字" not in message else message,
+    )
+
+
 class PdfImageGenerationMixin:
     def _generate_page_attempts(
         self: PdfImageTranslationRunner,
@@ -343,7 +354,7 @@ class PdfImageGenerationMixin:
                 source_image_path=page_record.source_image_path or None,
             )
             if checks_off and quality.ok:
-                quality = dataclasses.replace(quality, review_reasons=[], review_message="")
+                quality = _with_reading_doubts_only(quality, check_ctx)
             page_record.attempts = attempt
             last_quality = quality
             page_content_score = (0, 0, 0, 0, 0)

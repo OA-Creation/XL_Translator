@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import io
 import json
+from dataclasses import asdict
 from pathlib import Path
 from unittest.mock import patch
 
@@ -13,7 +14,7 @@ from PIL import Image
 from core.document_config import apply_document_config_import
 from core.image_generation import ImageModelUnavailableError
 from core.formats.pdf.pdf_image_number_guard import PageTextCheckContext
-from core.formats.pdf.pdf_image_translation import PdfImageTranslationRunner
+from core.formats.pdf.pdf_image_translation import PdfImageTranslationRunner, _resume_page_is_reusable
 from core.formats.pdf.pdf_models import PdfFileItem, PdfPageRecord
 from core.formats.pdf.pdf_review import (
     PDF_PAGE_REVIEW_PROMPT,
@@ -193,6 +194,18 @@ def test_off_uses_the_first_drawing_without_any_check(tmp_path: Path, level: str
     assert read.called is (level == "brief")
     if level == "off":
         assert _shade(page) == 100 and not runner.__dict__.get("_image_page_reviews")
+
+
+@pytest.mark.parametrize("source_type", ["pdf", "image"])
+def test_off_still_marks_doubts_found_while_reading_the_source(tmp_path: Path, source_type: str) -> None:
+    images = _Images(100, 110)
+    context = _check_context()
+    context.pre_read_issues.append("有 1 处水印遮挡或识别存疑的数字")
+    with patch.object(PdfImageTranslationRunner, "_page_text_check_context", return_value=context):
+        _runner, page = _generate(tmp_path, images, _Reviews(), level="off", source_type=source_type)
+    assert len(images.feedback) == 1 and page.status == "success"
+    assert page.quality_flags and "识别存疑" in page.quality_message
+    assert not _resume_page_is_reusable(asdict(page))
 
 
 def test_off_still_redraws_a_page_with_the_wrong_shape(tmp_path: Path) -> None:
