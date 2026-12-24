@@ -1,0 +1,390 @@
+"""断网时，审核和画图前的读字、翻译请求也等恢复；已付费的图和译文不再付一次。"""
+
+from __future__ import annotations
+
+import re
+import threading
+import time
+from types import SimpleNamespace
+from unittest.mock import patch
+
+import httpx
+import pytest
+
+from api.surfaces.pdf import _document_profile_requester, _inplace_hooks
+from core.batch_errors import PartialBatchError
+from core.formats.pdf.pdf_image_translation import PdfImageTranslationRunner
+from core.formats.pdf.pdf_network_wait import NETWORK_PAUSED, SERVICE_FAULT_LIMIT, PageRequests
+from core.formats.pdf.pdf_review import PdfPageReviewResult
+from core.formats.pdf.pdf_scan_scene import ScanSceneGate
+from core.model_roles import SOURCE_INDEPENDENT
+from core.network_wait import FAULT_DROPPED, FAULT_UNSENT, NetworkWaitLeft, network_fault
+from core.text_transport import TextTransportError
+from engines.base_engine import TranslationEngine
+from tests.test_pdf_network_wait import _Client, _Network, _task, _wait_for_own_pause
+from tests.test_pdf_running_page_actions import KEY, _finish, _page, _until
+
+
+class _Reviewer:
+    def __init__(self, network) -> None:
+        self.network = network
+        self.tries = 0
+        self.answered = 0
+        self.drop = False
+
+    def review_page(self, **_kwargs):
+        self.tries += 1
+        if self.drop:
+            raise httpx.ReadError("made-up: broke off")
+        if self.network.kind:
+            raise httpx.ConnectError("made-up: no route")
+        self.answered += 1
+        return PdfPageReviewResult(passed=True, summary="可采用")
+
+
+def _reviewing(reviewer):
+    class Runner(PdfImageTranslationRunner):
+        def __init__(self, files, settings, **kwargs) -> None:
+            role = settings.pdf_review_model_role
+            settings.pdf.review_enabled = True
+            role.source_role = SOURCE_INDEPENDENT
+            role.cloud_provider, role.cloud_model = "custom_openai", "review-model"
+            role.cloud_base_url = "https://model.example/v1"
+            super().__init__(files, settings, review_client=reviewer, **kwargs)
+
+    return Runner
+
+
+class _CutAfterDrawing(_Client):
+    """The network goes down right after the first picture arrives."""
+
+    def generate_page(self, **kwargs):
+        image = super().generate_page(**kwargs)
+        if len(self.pages) == 1:
+            self.network.kind = FAULT_UNSENT
+        return image
+
+
+def test_a_review_waits_for_the_network(tmp_path):
+    network = _Network()
+    client, reviewer = _CutAfterDrawing(network), _Reviewer(network)
+    with _task(tmp_path, client, 2, runner_type=_reviewing(reviewer)) as (runner, thread):
+        _until(lambda: reviewer.tries >= 1 and runner._network.closed)
+        network.kind = ""
+        _finish(client, thread)
+        assert client.pages == [1, 2] and reviewer.answered == 2
+        assert [_page(runner, n)["review_status"] for n in (1, 2)] == ["passed", "passed"]
+
+
+def test_a_picture_waiting_for_review_is_not_drawn_again_after_a_pause(tmp_path):
+    network = _Network()
+    client, reviewer = _CutAfterDrawing(network), _Reviewer(network)
+    with _task(tmp_path, client, 2, limit=0.3, runner_type=_reviewing(reviewer)) as (runner, thread):
+        _wait_for_own_pause(runner, NETWORK_PAUSED)
+        _until(lambda: _page(runner, 1)["status"] == "pending")
+        network.kind = ""
+        runner.resume()
+        _finish(client, thread)
+        assert client.pages == [1, 2] and reviewer.answered == 2
+        assert [_page(runner, n)["review_status"] for n in (1, 2)] == ["passed", "passed"]
+        assert (runner._submitted_page_count, runner._completed_page_count) == (2, 2)
+        assert not runner._unreviewed_images
+
+
+def test_a_users_retry_keeps_its_picture_through_a_pause(tmp_path):
+    network = _Network()
+    client, reviewer = _Client(network, fail={1}, gated={2}), _Reviewer(network)
+    with _task(tmp_path, client, 2, runner_type=_reviewing(reviewer)) as (runner, thread):
+        assert client.started[2].wait(5)
+        runner.request_page_regenerate(**KEY, page_number=1)
+        reviewed = reviewer.review_page
+
+        def cut_on_page_1(**kwargs):
+            if client.pages == [1, 2, 1] and not reviewer.tries_cut:
+                reviewer.tries_cut = True
+                network.kind = FAULT_UNSENT
+            return reviewed(**kwargs)
+
+        reviewer.tries_cut = False
+        reviewer.review_page = cut_on_page_1
+        client.gates[2].set()
+        _until(lambda: reviewer.tries_cut and runner._network.closed)
+        runner.pause()
+        _until(lambda: not runner._requeued_pages and runner._pending_page_actions)
+        assert _page(runner, 1)["placeholder"]  # the old result is back meanwhile
+        network.kind = ""
+        runner.resume()
+        _finish(client, thread)
+        assert client.pages == [1, 2, 1]
+        assert _page(runner, 1)["review_status"] == "passed"
+
+
+def test_a_review_that_broke_off_is_not_paid_twice(tmp_path):
+    network = _Network()
+    client, reviewer = _Client(network), _Reviewer(network)
+    reviewer.drop = True
+    with _task(tmp_path, client, 1, runner_type=_reviewing(reviewer)) as (runner, thread):
+        _finish(client, thread)
+        assert reviewer.tries == 1 and client.pages == [1]
+        assert _page(runner, 1)["status"] == "success" and _page(runner, 1)["review_status"] == "failed"
+
+
+class _Engine(TranslationEngine):
+    """Speaks like the real text transport: the connection error is the cause of its own error."""
+
+    def __init__(self, network, base_url) -> None:
+        self.network = network
+        self._base_url = base_url
+        self.tries = 0
+        self.paid = []
+        self.cut_after = 0
+        self.chats = 0
+
+    def translate_batch(self, texts, target_lang, system_prompt, source_lang="zh"):
+        self.tries += 1
+        if self.network.kind:
+            raise TextTransportError("made-up", kind="unreachable") from httpx.ConnectError("made-up")
+        self.paid.append(tuple(texts))
+        if len(self.paid) == self.cut_after:
+            self.network.kind = FAULT_UNSENT
+        return {text: "Made-up line " + " of page ".join(re.findall(r"\d+", text)) for text in texts}
+
+
+    def chat(self, system, user):
+        self.chats += 1
+        if self.network.kind:
+            raise TextTransportError("made-up", kind="unreachable") from httpx.ConnectError("made-up")
+        return "A made-up site report."
+
+
+LINES = [f"编的第{n:02d}行文字说明" for n in range(1, 41)]
+
+
+def _translating(engine, smart=False):
+    class Runner(PdfImageTranslationRunner):
+        def __init__(self, files, settings, **kwargs) -> None:
+            settings.pdf.review_level = "off"
+            settings.pdf.target_lang = "en"
+            settings.pdf.smart_context = smart
+            requester = {"profile_requester": _document_profile_requester(settings, ())} if smart else {}
+            super().__init__(files, settings, page_text_hooks=_inplace_hooks(settings, ()), **requester, **kwargs)
+
+        def _page_text_component_ready(self):
+            return False
+
+        def _prefetch_page_text_layer(self, page, page_source, _source_type):
+            self._page_text_layer_rows[(str(page_source), page.page_number)] = [
+                {"source_text": f"{line}{page.page_number}", "origin": "native", "display_rotation": 0} for line in LINES]
+
+    return patch("core.engine_dispatcher.build_role_engine", lambda *_a, **_k: engine), Runner
+
+
+def _record_lists(client):
+    lists = []
+    generate = client.generate_page
+    client.generate_page = lambda **kwargs: (lists.append(kwargs.get("page_translations") or []), generate(**kwargs))[1]
+    return lists
+
+
+def test_text_waits_for_the_network_before_the_page_is_drawn(tmp_path):
+    network = _Network(FAULT_UNSENT)
+    client, engine = _Client(network), _Engine(network, "https://model.example/v1")
+    lists = _record_lists(client)
+    engines, runner_type = _translating(engine)
+    with engines, _task(tmp_path, client, 1, runner_type=runner_type) as (runner, thread):
+        _until(lambda: engine.tries >= 1 and runner._network.closed)
+        network.kind = ""
+        _finish(client, thread)
+        assert client.tries == 1 and [len(pairs) for pairs in lists] == [len(LINES)]
+        assert not runner._page_text_requests
+
+
+def test_text_already_paid_for_is_not_asked_again_after_a_pause(tmp_path):
+    network = _Network()
+    client, engine = _Client(network), _Engine(network, "https://model.example/v1")
+    engine.cut_after = 1
+    lists = _record_lists(client)
+    engines, runner_type = _translating(engine)
+    with engines, _task(tmp_path, client, 1, limit=0.3, runner_type=runner_type) as (runner, thread):
+        _wait_for_own_pause(runner, NETWORK_PAUSED)
+        _until(lambda: _page(runner, 1)["status"] == "pending")
+        assert engine.paid and not client.tries
+        network.kind = ""
+        runner.resume()
+        _finish(client, thread)
+        asked = [text for batch in engine.paid for text in batch]
+        assert len(asked) == len(set(asked)) == len(LINES)
+        assert [len(pairs) for pairs in lists] == [len(LINES)]
+
+
+def test_a_dead_text_service_does_not_hold_up_the_task(tmp_path):
+    """The image service answers, only the text service does not: after a few tries it is that service, not the network."""
+    network = _Network()
+    client, engine = _Client(network), _Engine(_Network(FAULT_UNSENT), "https://text.example/v1")
+    lists = _record_lists(client)
+    engines, runner_type = _translating(engine)
+    with engines, _task(tmp_path, client, 1, runner_type=runner_type) as (runner, thread):
+        _finish(client, thread)
+        assert client.pages == [1] and lists == [[]]
+        assert runner._service_faults["text.example"] > SERVICE_FAULT_LIMIT
+        assert not runner.paused_itself()
+
+
+def test_a_text_service_that_answers_does_not_wait_for_the_image_service(tmp_path):
+    network = _Network(FAULT_UNSENT)
+    client, engine = _Client(network), _Engine(_Network(), "https://text.example/v1")
+    engines, runner_type = _translating(engine)
+    with engines, _task(tmp_path, client, 2, runner_type=runner_type, workers=2) as (runner, thread):
+        _until(lambda: runner._network and runner._network.closed)
+        _until(lambda: len({text[-1] for batch in engine.paid for text in batch}) == 2)
+        assert network.kind
+        network.kind = ""
+        _finish(client, thread)
+
+
+def test_the_shared_description_waits_and_survives_a_pause(tmp_path):
+    network = _Network(FAULT_UNSENT)
+    client, engine = _Client(network), _Engine(network, "https://model.example/v1")
+    engines, runner_type = _translating(engine, smart=True)
+    with engines, _task(tmp_path, client, 2, limit=0.3, workers=2, runner_type=runner_type) as (runner, thread):
+        _wait_for_own_pause(runner, NETWORK_PAUSED)
+        _until(lambda: not runner._submitted_page_count)
+        network.kind = ""
+        runner.resume()
+        _finish(client, thread)
+        assert list(runner._document_contexts.values()) == ["A made-up site report."]
+        assert sorted(client.pages) == [1, 2]
+
+
+def test_a_page_that_comes_back_is_counted_once_in_the_scan_gate():
+    gate = ScanSceneGate(3)
+    gate.expect(1)
+    gate.offer(1, [])
+    gate.expect(1)
+    gate.close()
+    started = time.monotonic()
+    assert gate.contribute(1, ["x"], write=lambda pages: str(pages), should_stop=lambda: False, timeout=5) == "[(1, ['x'])]"
+    assert time.monotonic() - started < 2
+
+
+def test_a_page_made_again_after_the_task_never_loops(tmp_path):
+    network = _Network()
+    client, engine = _Client(network), _Engine(network, "https://model.example/v1")
+    engines, runner_type = _translating(engine)
+    with engines, _task(tmp_path, client, 1, runner_type=runner_type) as (runner, thread):
+        _finish(client, thread)
+        assert not runner._page_text_requests and not runner._unreviewed_images
+        page = runner._prepared_files[0].record.pages[0]
+        source = str(tmp_path / "source.pdf")
+        stale = runner._page_text_requests[(source, 1)] = PageRequests(runner, page)
+        stale.left = True
+        found = []
+        threading.Thread(target=lambda: found.append(
+            runner._page_text_after_outage(page, source, "pdf", tmp_path)), daemon=True).start()
+        _until(lambda: found)
+        assert engine.paid
+
+
+def test_kept_answers_come_back_in_order_and_only_once(tmp_path):
+    client = _Client(_Network())
+    with _task(tmp_path, client, 1) as (runner, thread):
+        requests = PageRequests(runner, SimpleNamespace(page_number=1))
+        partial = PartialBatchError("made-up", partial={"a": "b"}, missing=["c"])
+
+        def fail():
+            raise partial
+
+        assert [requests.call("k", "", lambda n=n: n) for n in (1, 2)] == [1, 2]
+        with pytest.raises(PartialBatchError):
+            requests.call("p", "", fail)
+        assert requests.claim("page", lambda _key: True)
+        requests.begin(requests._page)
+        assert [requests.call("k", "", lambda: 9) for _ in range(3)] == [1, 2, 9]
+        with pytest.raises(PartialBatchError):
+            requests.call("p", "", lambda: "asked again")
+        assert requests.claim("page", lambda _key: False) and not requests.claim("other", lambda _key: False)
+        _finish(client, thread)
+
+
+def test_a_partly_paid_batch_is_not_sent_again_in_full(tmp_path):
+    client = _Client(_Network(), gated={1})
+    with _task(tmp_path, client, 1) as (runner, thread):
+        assert client.started[1].wait(5)
+        requests = PageRequests(runner, runner._prepared_files[0].record.pages[0])
+        sent = []
+
+        def partly():
+            sent.append(1)
+            raise PartialBatchError("made-up", partial={"a": "b"}, missing=["c"]) from httpx.ConnectError("made-up")
+
+        with pytest.raises(PartialBatchError):
+            requests.call("k", "https://model.example/v1", partly)
+        assert sent == [1] and runner._network.closed
+        _finish(client, thread)
+
+
+def test_nothing_more_is_paid_once_a_request_was_given_up(tmp_path):
+    client = _Client(_Network())
+    with _task(tmp_path, client, 1) as (runner, thread):
+        requests = PageRequests(runner, SimpleNamespace(page_number=1))
+        requests.left = True
+        with pytest.raises(NetworkWaitLeft):
+            requests.call("k", "https://text.example/v1", lambda: pytest.fail("sent"))
+        requests.begin(requests._page)
+        assert requests.call("k", "https://text.example/v1", lambda: 1) == 1
+        _finish(client, thread)
+
+
+def test_a_page_that_leaves_before_the_description_is_written_starts_over(tmp_path):
+    network = _Network(FAULT_UNSENT)
+    client = _Client(network)
+    with _task(tmp_path, client, 1) as (runner, thread):
+        _until(lambda: runner._network and runner._network.closed)
+        runner.pause()
+        page = SimpleNamespace(page_number=7)
+        runner._scan_scene_gates["made-up.pdf"] = ScanSceneGate(3)
+        requests = runner._page_text_requests[("made-up.pdf", 7)] = PageRequests(runner, page)
+        assert runner._scan_scene_after_reading("made-up.pdf", page, [{"source_text": "x"}]) == ""
+        assert requests.left
+        network.kind = ""
+        runner.resume()
+        _finish(client, thread)
+
+
+def test_reading_a_scan_waits_and_the_wait_is_not_counted(tmp_path):
+    network = _Network()
+    client = _Client(network, gated={1})
+    config = SimpleNamespace(mode="cloud", provider="custom_openai", base_url="https://model.example/v1", model="made-up")
+    rows = [{"origin": "ocr", "source_text": "x", "display_box": [0, 0, 1, 1]}]
+    tries = []
+
+    def read_images(*_args, **_kwargs):
+        tries.append(1)
+        if len(tries) < 4:
+            raise httpx.ConnectError("made-up")
+        return "answer"
+
+    with _task(tmp_path, client, 1) as (runner, thread):
+        assert client.started[1].wait(5)
+        page = runner._prepared_files[0].record.pages[0]
+        with patch.object(runner, "_page_text_readers", lambda: [("made-up", config)]), \
+                patch("core.formats.pdf.pdf_page_text_list.READ_TOTAL_BUDGET_SECONDS", 0.05), \
+                patch("core.formats.pdf.pdf_page_text_list.read_boxes_with_model",
+                      lambda _rows, _pdf, _dir, ask, **_k: ask("read", "", [])), \
+                patch("core.formats.pdf.pdf_review.OpenAICompatiblePdfReviewClient.read_images", read_images):
+            assert runner._read_scanned_rows(rows, tmp_path, tmp_path, requests=PageRequests(runner, page)) == "made-up"
+        assert len(tries) == 4
+        _finish(client, thread)
+
+
+def test_the_text_transports_errors_are_told_apart():
+    def raised(cause, kind):
+        error = TextTransportError("made-up", kind=kind)
+        error.__cause__ = cause
+        return error
+
+    assert network_fault(raised(httpx.ConnectTimeout("x"), "connect_timeout")) == FAULT_UNSENT
+    assert network_fault(raised(httpx.ReadError("x"), "incomplete")) == FAULT_DROPPED
+    assert network_fault(raised(None, "incomplete")) == ""  # the answer was cut short by the service
+    assert network_fault(raised(None, "unreachable")) == FAULT_UNSENT
+    assert network_fault(raised(httpx.ReadTimeout("x"), "read_timeout")) == ""

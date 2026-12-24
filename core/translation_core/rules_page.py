@@ -24,7 +24,8 @@ from core.target_language_check import has_quantity, obvious_wrong_sentence, ret
 from core.translation_core.page_job import PageJob, single_attempt
 from core.translation_core.page_send import takes_source_lang
 from core.translation_core.rules_qa import deterministic_qa_issues
-from core.translation_core.wording import PROTECT_HINT as LITERAL_HINT
+from core.translation_core.wording import PROBLEM_LANGUAGE_RETRIED, PROTECT_HINT as LITERAL_HINT
+from core.translation_core.wording import REASON_LANGUAGE_FAILED, REASON_LANGUAGE_RETRIED
 from core.user_rules.session import MAX_SCAN_CHARS, PROTECT_HINT, current as current_rules
 
 # ── ④ 附加要求 ────────────────────────────────────────────────────────────
@@ -401,12 +402,19 @@ def retry_wrong_language(job: PageJob, *, mask: Mask, unmask: Unmask) -> None:
         # 不可信的同文行保留首版。只允许可信行提供定稿，失败时整组不可复用。
         job.language_finals[source] = rows[0] if fixed else None
         if fixed:
+            # 同一句还有不可信的一份（识别出来的）：它仍是第一次的错语，照样写回并标复核，不给重绘用。
+            for row in job.to_model:
+                if (row["model_input"] == source and row not in rows and row["decision"] == "write"
+                        and row["translation"] == rows[0]["translation"]):
+                    row.update(exclude_from_redraw=True, key_info_review="；".join(
+                        filter(None, (row.get("key_info_review"), REASON_LANGUAGE_FAILED))))
             for row in rows:
-                row.update(translation=fixed, model_output=job.fmt.norm_text(fixed))
+                row.update(translation=fixed, model_output=job.fmt.norm_text(fixed),
+                           key_info_review=REASON_LANGUAGE_RETRIED, key_info_problem=PROBLEM_LANGUAGE_RETRIED)
         else:
             for row in rows:
                 row["language_review"] = True
-                row["key_info_review"] = "译文不是目标语言，未获得通过检查的新译文"
+                row["key_info_review"] = REASON_LANGUAGE_FAILED
 
 
 def typography(job: PageJob) -> None:
@@ -437,6 +445,7 @@ def key_info(job: PageJob) -> None:
         else:
             found = find_key_info_issues(pairs, source_lang=job.source_lang, target_lang=job.target_lang)
         if issues := found.get(source):
+            row.pop("key_info_problem", None)  # 还有别的对不上，用通用的标题
             row["key_info_review"] = "；".join(filter(None, (row.get("key_info_review"), review_detail(issues))))
 
 

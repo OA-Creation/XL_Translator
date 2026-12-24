@@ -365,6 +365,8 @@ class PdfFileRecord:
     word_segments: list[dict[str, Any]] = field(default_factory=list)
     pages: list[PdfPageRecord] = field(default_factory=list)
     source_pdf_sha256: str = ""
+    # 书签标题 → 译文（pdf_bookmark_titles）；问过但不能用的记成原标题。旧记录为空，标题保留原文。
+    bookmark_titles: dict[str, str] = field(default_factory=dict)
     # 任务开始时定下的文件编号；旧任务存盘的记录里没有。
     file_id: str = ""
 

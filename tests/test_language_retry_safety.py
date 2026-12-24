@@ -20,6 +20,7 @@ from core.translation_core.page_job import single_attempt
 from core.translation_core.rules_task import retry_wrong_language as retry_office
 from core.translation_core.rules_text import retry_wrong_language as retry_file
 from core.translation_core.rules_units import attach_marks
+from core.translation_core.wording import REASON_LANGUAGE_FAILED, REASON_LANGUAGE_RETRIED
 from core.word_inline_marks import InlineMarkEngine
 from tests import test_flow_target_language as flow
 from tests.test_flow_target_language import ANSWERS, ENGLISH, FRENCH, memory  # noqa: F401 - pytest fixture
@@ -115,7 +116,7 @@ def test_repeated_styles_never_expose_the_name(memory, tmp_path, monkeypatch, ac
     assert "ACME Corp" not in str(outgoing) + str(chats)
     assert bool(chats) == accepted
     assert all("ACME Corp" in value for value in result.answers.values())
-    assert bool(result.review_by_source) != accepted
+    assert sum(result.review_by_source.values(), []) == [REASON_LANGUAGE_RETRIED if accepted else REASON_LANGUAGE_FAILED] * 2
 
 
 def _file_job(tmp_path, source, engine, *, text=None):
@@ -235,7 +236,9 @@ def _many(tmp_path, route, count, capacity=1):
 
 
 def _flagged(job, route):
-    return job.review_drafts if route == "file" else job.term_session.key_info_review
+    if route == "file":
+        return job.review_drafts
+    return [source for source, (issue,) in job.term_session.key_info_review.items() if issue.message == REASON_LANGUAGE_FAILED]
 
 
 class _RateLimited(RuntimeError):

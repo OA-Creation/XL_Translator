@@ -807,6 +807,8 @@ const EXCEL_REVIEW_CATEGORY_LABELS: Record<string, string> = {
   shape_text_overflow: "文本框放不下译文，已缩到最小字号", // i18n-ignore 参与复核判断与合并，显示时 tx()
   locked_row_overflow: "行高已锁定，缩到最小字号仍放不下", // i18n-ignore 参与复核判断与合并，显示时 tx()
   term_not_applied: "未采用设定译法", // i18n-ignore 参与复核判断与合并，显示时 tx()
+  language_retried: "已自动重译，请核对意思", // i18n-ignore 参与复核判断与合并，显示时 tx()
+  language_retried_key_info: "已自动重译，请核对意思；关键信息需核对", // i18n-ignore 参与复核判断与合并，显示时 tx()
   key_info: "关键信息需核对", // i18n-ignore 参与复核判断与合并，显示时 tx()
   formula_text_mismatch: "公式里的文字没有翻译", // i18n-ignore 参与复核判断与合并，显示时 tx()
   formula_text_replaced: "公式里的文字已跟着译文换", // i18n-ignore 参与复核判断与合并，显示时 tx()

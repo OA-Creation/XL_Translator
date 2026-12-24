@@ -1667,12 +1667,16 @@ async function pdf_page_grid_refreshes_page_images() {
   };
   const images = (node) => [...(node.tagName === "IMG" ? [node.src] : []), ...(node.children ?? []).flatMap(images)];
   let card;
-  const draw = async (extra) => {
+  // 取图是异步的，机器忙时 20 毫秒不一定够：没等到该有的结果就再等，最多约 5 秒，由断言报错。
+  const draw = async (extra, hasImage = true) => {
     if (extra) file.pages = [page(extra)];
     buildPdfRunPanel("pdf", local, () => new FakeNode("div"));
-    await sleep(20);
-    card = buildPdfRunPanel("pdf", local, () => new FakeNode("div"));
-    return images(card)[0];
+    for (let waited = 0; ; waited += 20) {
+      await sleep(20);
+      card = buildPdfRunPanel("pdf", local, () => new FakeNode("div"));
+      const image = images(card)[0];
+      if (Boolean(image) === hasImage || waited >= 5000) return image;
+    }
   };
   const realNow = Date.now;
 
@@ -1681,17 +1685,17 @@ async function pdf_page_grid_refreshes_page_images() {
   assert.equal(await draw(), first, "没变就沿用同一张");
   assert.equal(fetched, 1);
 
-  assert.equal(await draw({ retry_active: true }), undefined, "正在重画时不再显示旧译文");
+  assert.equal(await draw({ retry_active: true }, false), undefined, "正在重画时不再显示旧译文");
   const second = await draw({});
   assert.ok(second && second !== first);
-  assert.equal(await draw({ has_translated_image: false, status: "pending" }), undefined);
+  assert.equal(await draw({ has_translated_image: false, status: "pending" }, false), undefined);
   const third = await draw({});
   assert.ok(third && third !== second);
 
   offline = true;
-  assert.equal(await draw({ attempts: 2 }), undefined, "新的一版没取到，不能拿旧图顶替");
+  assert.equal(await draw({ attempts: 2 }, false), undefined, "新的一版没取到，不能拿旧图顶替");
   offline = false;
-  assert.equal(await draw(), undefined, "刚失败，不能每次重画都去取");
+  assert.equal(await draw(undefined, false), undefined, "刚失败，不能每次重画都去取");
   try {
     Date.now = () => realNow() + 60_000;
     assert.ok(await draw(), "过一会儿自己重取");

@@ -19,7 +19,6 @@ from core.internal_switches import (
     CAD_LAYOUT_UNITS,
     CAD_TARGET_LANGUAGE_CHECK,
     FILE_CONTEXT_PACK,
-    FILE_TARGET_LANGUAGE_CHECK,
     PAGE_DOCUMENT_TERMS,
     PAGE_KEY_INFO,
     PAGE_REVIEW_CONTEXT,
@@ -85,7 +84,7 @@ def test_drawing_qa_has_its_own_switch() -> None:
 def test_switched_row_follows_its_active_switch() -> None:
     file_step = _step("R6.11")
     for enabled in (False, True):
-        with switches(**{FILE_TARGET_LANGUAGE_CHECK: enabled}):
+        with switches(task_target_language_check=False, page_target_language_check=False, file_target_language_check=enabled):
             assert [c.key for c in COLUMNS if cell(file_step, c)] == (["file", "pdf_text"] if enabled else [])
     with switches(**{PAGE_KEY_INFO: False}):
         assert cell(_step("R5.12"), _column("pdf_page")) is False
@@ -215,7 +214,7 @@ def test_all_format_cells_in_stage_order() -> None:
             "+ + + + - +",
             "- 仅译文时 - - - -",
             "- - - + - -",
-            "- - - - - -",
+            "+ + + - 仅限未经复查的可信文字层译文 +",
             "+ + + + + +",
             "+ + + + + +",
         ],
@@ -310,7 +309,7 @@ def test_office_language_retry_is_independent_of_file_retry() -> None:
     step = _step("R6.12")
     for office in (False, True):
         for files in (False, True):
-            with switches(task_target_language_check=office, file_target_language_check=files):
+            with switches(task_target_language_check=office, file_target_language_check=files, page_target_language_check=False):
                 expected = (["excel", "word"] if office else []) + (["file", "pdf_text"] if files else [])
                 assert [column.key for column in COLUMNS if cell(step, column)] == expected
 

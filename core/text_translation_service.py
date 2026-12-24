@@ -30,6 +30,7 @@ from core.document_profile import (
     request_document_profile,
 )
 from core.language_registry import get_target_lang_display
+from core.network_wait import waiting_engine
 from core.nothing_translated import raise_if_nothing_translated
 from core.review_edit import record as review_record
 from core.review_edit import replay as review_replay
@@ -179,7 +180,7 @@ class TextTranslationService:
                     if recorder is not None:
                         self._engine = recorder.wrap(self._engine)
                 self._engine_built = True
-            return self._engine
+            return waiting_engine(self._engine)
 
     def strong_retry(self) -> Any:
         """最后一轮重译换更强的模型（细则 Q4，core.strong_retry）；不换时为 ``None``。第一次用到时才定。"""

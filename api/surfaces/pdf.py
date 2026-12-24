@@ -22,6 +22,7 @@ from api.task_contracts import (
     TaskOptions,
 )
 from core.document_terms import make_term_picker
+from core.network_wait import waiting_engine, waiting_requests
 from core.translation_core.page_job import prepare_page_terms, single_attempt
 from core.image_input_check import (
     IMAGE_INPUT_NO,
@@ -569,8 +570,12 @@ def _inplace_hooks(settings: AppSettings, connection_ids: tuple[str, ...], *, ap
         stats = stats if stats is not None else TranslationBatchRunStats()
         prepare = prepare_page_terms.get()
         if smart_mode and prepare is not None and term_session is not None:
-            prepare(texts, term_session, lambda: make_term_picker(settings, service.engine(), target_lang=target_lang),
-                    should_stop or (lambda: False), claim_page)
+            # 定词在后台线程里问：引擎和等待都在这里（页的线程）先取好。
+            page, engine = waiting_requests(), service.engine()
+            prepare(texts, term_session,
+                    lambda: make_term_picker(settings, engine, target_lang=target_lang, wrap=page and page.engine),
+                    should_stop or (lambda: False),
+                    claim_page if page is None else lambda key: page.claim(key, claim_page))
         result = service.translate(texts, prompt=prompt, should_stop=should_stop, term_session=term_session,
                                    request_callback=request_callback, error_callback=error_callback,
                                    resend_unchanged=resend_unchanged, stats=stats, source_lang=source_lang,
@@ -682,6 +687,6 @@ def _document_profile_requester(settings: AppSettings, connection_ids: tuple[str
             engine = state["engine"]
         if engine is None:
             return ""
-        return request_document_profile(engine.chat, texts, target_language=target_language, log=log)
+        return request_document_profile(waiting_engine(engine).chat, texts, target_language=target_language, log=log)
 
     return requester

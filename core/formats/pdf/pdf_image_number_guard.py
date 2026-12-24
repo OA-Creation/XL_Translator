@@ -1062,6 +1062,7 @@ class PageTextCheckContext:
     source_boxes: list[dict[str, Any]] = field(default_factory=list)
     source_box_page_size: tuple[float, float] = (0.0, 0.0)
     number_readings: dict[str, tuple[list[dict], tuple[int, int]]] = field(default_factory=dict, repr=False)
+    review_sources: list[str] = field(default_factory=list)   # 写进了清单、但要人复核的原文
 
 
 @dataclass(frozen=True)

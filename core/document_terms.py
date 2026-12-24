@@ -880,13 +880,20 @@ def cleaner_engine_factory(settings) -> Callable[[], object | None]:
     return build
 
 
-def make_term_picker(settings, translation_engine, *, target_lang: str, log=None) -> TermPicker:
-    """任务流程用的定译法入口：清洗模型优先，文本翻译模型兜底。"""
+def make_term_picker(settings, translation_engine, *, target_lang: str, log=None,
+                     wrap: Callable[[object], object] | None = None) -> TermPicker:
+    """任务流程用的定译法入口：清洗模型优先，文本翻译模型兜底。``wrap`` 包在清洗模型的引擎外面（断网时等待）。"""
     from core.tm_terms import is_cjk_target
     from engines.base_engine import get_target_lang_name
 
+    build = cleaner_engine_factory(settings) if settings is not None else None
+
+    def primary() -> object | None:
+        engine = build() if build is not None else None
+        return engine if engine is None or wrap is None else wrap(engine)
+
     return TermPicker(
-        primary=cleaner_engine_factory(settings) if settings is not None else None,
+        primary=primary,
         fallback=translation_engine,
         target_language=get_target_lang_name(target_lang),
         target_is_cjk=is_cjk_target(target_lang),
