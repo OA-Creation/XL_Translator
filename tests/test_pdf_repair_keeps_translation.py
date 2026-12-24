@@ -123,12 +123,13 @@ def test_a_kept_wrong_number_is_marked_although_both_numbers_stand_elsewhere(tmp
     assert marks(result) == [("47526 mm", "（缺失）", 0), ("（原文无此多余重复）", "47586", 0)]
 
 
-def test_the_same_wrong_number_in_two_sentences_gives_two_marks(tmp_path):
+def test_the_same_wrong_number_in_two_sentences_is_marked_at_both(tmp_path):
     result, pasted = repair_page(tmp_path, [
         ("Le bassin mesure 47526 mm de large", "水池宽47586毫米", "水池宽47526毫米"),
         ("Le canal mesure 47526 mm de long", "水渠长47586毫米", "水渠长47526毫米"),
     ])
     assert not any(pasted)
+    # Only one repair is planned per number. The second place is found by the older checks, one mark per value.
     assert marks(result)[0] == ("47526", "47586", 0)
     assert [mark[2] for mark in marks(result)] == [0, 1, 1]
     assert {mark[:2] for mark in marks(result)[1:]} == {("47526 mm", "（缺失）"), ("（原文无此数字或被遮挡）", "47586")}
@@ -139,3 +140,51 @@ def test_a_kept_wrong_unit_is_marked_with_both_values(tmp_path):
     result, pasted = repair_page(tmp_path, rows)
     assert not any(pasted)
     assert marks(result) == [(rows[0][0], rows[0][1], 0)]
+    assert result.review_spots[0].kind == "unit_mismatch"
+
+
+def test_a_wrong_unit_on_another_line_keeps_its_own_mark(tmp_path):
+    result, pasted = repair_page(tmp_path, [
+        ("Le camion transporte 47526 kg de sable", "卡车运输47526吨沙子", "卡车运输47526公斤沙子"),
+        ("Le wagon transporte 1,250 kg de gravier", "货车运输1,250吨碎石", "货车运输1,250公斤碎石"),
+    ])
+    assert not any(pasted)
+    assert [spot.kind for spot in result.review_spots] == ["unit_mismatch"] * 2
+    assert "1.25" in result.review_spots[1].source_value
+
+
+def test_a_wrong_unit_whose_number_also_stands_in_the_kept_line_keeps_its_own_mark(tmp_path):
+    result, _pasted = repair_page(tmp_path, [
+        ("Le camion 318 transporte 47526 kg de sable", "318号卡车运输47526吨沙子", "318号卡车运输47526公斤沙子"),
+        ("Le wagon porte 318 kg de sable et 25 kg de sel", "货车装318吨沙子和25公斤盐", "货车装318公斤沙子和25公斤盐"),
+    ])
+    assert [spot.kind for spot in result.review_spots] == ["unit_mismatch"] * 2
+    assert result.review_spots[1].source_value.startswith("318 ")
+
+
+def test_the_same_wrong_unit_on_a_line_with_both_units_is_marked_there_too(tmp_path):
+    result, _pasted = repair_page(tmp_path, [
+        ("Le camion transporte 47526 kg de sable", "卡车运输47526吨沙子", "卡车运输47526公斤沙子"),
+        ("Le wagon porte 47526 kg de sable et 25 kg de sel", "货车装47526吨沙子和25公斤盐", "货车装47526公斤沙子和25公斤盐"),
+        ("Poids en kg, camion de 3 t : 47526", "3吨卡车，重量（吨）：47526", "3吨卡车，重量（公斤）：47526"),
+    ])
+    assert sorted(mark[2] for mark in marks(result)) == [0, 1, 2]
+    assert {spot.kind for spot in result.review_spots} == {"unit_mismatch"}
+
+
+def test_another_number_lost_beside_a_kept_wrong_unit_is_named(tmp_path):
+    result, [pasted] = repair_page(tmp_path, [
+        ("Le camion 318 transporte 47526 kg de sable", "卡车运输47526吨沙子", "318号卡车运输47526公斤沙子")])
+    assert not pasted
+    assert {spot.kind for spot in result.review_spots} == {"unit_mismatch", "missing_number"}
+    assert "318" in {spot.source_value for spot in result.review_spots}
+
+
+def test_an_unrelated_lost_number_keeps_its_mark(tmp_path):
+    result, pasted = repair_page(tmp_path, [
+        ("Le bassin mesure 47526 mm de large", "水池宽47586毫米", "水池宽47526毫米"),
+        ("Le pont date de 1987", "这座桥很旧", "这座桥建于1987年"),
+    ])
+    assert not any(pasted)
+    assert {value for mark in marks(result) if mark[2] == 0 for value in mark[:2]} >= {"47526", "47586"}
+    assert "1987" in {spot.source_value for spot in result.review_spots}

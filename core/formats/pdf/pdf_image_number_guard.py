@@ -438,6 +438,12 @@ def _extract_number_unit_pairs(texts: Sequence[str]) -> list[tuple[str, str]]:
     return found
 
 
+def prints_with_unit(texts: Sequence[str], numbers: Sequence[str], unit: str) -> bool:
+    """这几行里有没有哪个数正好带着这个单位（``"ton"|"kg"``）。"""
+    pairs = _extract_number_unit_pairs(texts)
+    return any((_canonical_unit_number(number), unit) in pairs for number in numbers)
+
+
 def check_row_unit_swap(source: str, target: str) -> str:
     """单行重量单位错换检查：吨↔公斤/kg 互换时返回中文原因，无误返回空串。"""
     src = unicodedata.normalize("NFKC", str(source or "")).translate(_ARABIC_DIGITS)
