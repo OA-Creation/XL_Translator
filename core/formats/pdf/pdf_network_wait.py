@@ -9,7 +9,13 @@ PdfImageTranslationRunner 通过 PdfNetworkWaitMixin 用它；等待本身在 co
 
 from __future__ import annotations
 
+from collections.abc import Callable
+import copy
+from dataclasses import dataclass
+import threading
+import time
 from typing import TYPE_CHECKING, Any
+from urllib.parse import urlsplit
 
 import httpx
 
@@ -21,6 +27,7 @@ from core.network_wait import (
     LEFT,
     READY,
     NetworkGate,
+    NetworkWaitLeft,
     network_fault,
     probe,
 )
@@ -32,12 +39,117 @@ if TYPE_CHECKING:
 NETWORK_PAUSED = "网络断开超过 30 分钟，任务已自动暂停。网络恢复后点「继续翻译」，会接着翻。"
 CERTIFICATE_PAUSED = "没能确认对方的安全证书，任务已自动暂停。请检查系统时间、代理和安全软件；公共网络可能要先登录。处理好后点「继续翻译」。"
 
+# 图像模型那边连得上、只有审核或文字这家服务连不上：试这么多次就按它自己坏了算，不再让整个任务陪着等。
+SERVICE_FAULT_LIMIT = 3
+
+
+def service_url(config: Any) -> str:
+    """The address behind a model setting; "" for a model on this computer, which does not need the network."""
+    if config is None or getattr(config, "mode", "cloud") != "cloud":
+        return ""
+    return _remote(normalize_cloud_base_url(config.provider, config.base_url))
+
+
+def _remote(url: str) -> str:
+    return "" if (urlsplit(url).hostname or "localhost") in {"localhost", "127.0.0.1", "::1"} else url
+
+
+@dataclass
+class KeptImage:
+    """A page image already paid for, whose review an outage cut short. Stands in for the image model once."""
+
+    image: bytes
+    counts: tuple[int, int, int]  # attempt, content attempts, other failures: the page's limits go on from here
+
+    def generate_page(self, **_options: Any) -> bytes:
+        return self.image
+
+
+class PageRequests:
+    """The requests one page makes before it is drawn (reading, description, translating).
+
+    They wait for the network like the drawing does. Answers are kept until the page is finished: when a pause
+    sends the page back to not started, the next run gets them again and pays for nothing twice."""
+
+    def __init__(self, runner: PdfImageTranslationRunner, page: PdfPageRecord) -> None:
+        self._runner = runner
+        self._page = page
+        self._lock = threading.Lock()
+        self._kept: dict[Any, list[Any]] = {}
+        self._answers: dict[Any, list[Any]] = {}
+        self.left = False  # a request was given up while waiting: what the page has now is incomplete
+
+    def begin(self, page: PdfPageRecord) -> None:
+        with self._lock:
+            self._page, self.left = page, False
+            # 同一句话在一次里问两遍，要的是两个回答：按顺序交回，不拿第一个顶第二个。
+            for key, rest in self._kept.items():
+                self._answers.setdefault(key, []).extend(rest)
+            self._kept, self._answers = self._answers, {}
+
+    def call(self, key: Any, url: str, send: Callable[[], Any], *, lost: list[float] | None = None) -> Any:
+        """``lost`` collects the seconds that went by before the request got out."""
+        with self._lock:
+            if self._kept.get(key):
+                answer = self._kept[key].pop(0)
+                self._answers.setdefault(key, []).append(answer)
+                return copy.deepcopy(answer)
+        started = time.monotonic()
+        while True:
+            if url and self._runner._wait_for_network(self._page) != READY:
+                self.left = True
+                raise NetworkWaitLeft("网络断开，任务已暂停或停止，这个请求没有发出。")
+            if lost is not None:
+                lost.append(time.monotonic() - started)
+            try:
+                answer = send()
+            except Exception as exc:
+                if self._runner._note_service_fault(exc, url):
+                    continue
+                raise
+            self._runner._service_answered(url)
+            with self._lock:
+                self._answers.setdefault(key, []).append(copy.deepcopy(answer))
+            return answer
+
+    def engine(self, inner: Any) -> _WaitingEngine:
+        return _WaitingEngine(inner, self)
+
+
+class _WaitingEngine:
+    """A text engine whose requests go through ``PageRequests``."""
+
+    _delegates_capabilities = True  # engines.base_engine.engine_supports_chat looks at the inner engine
+
+    def __init__(self, inner: Any, requests: PageRequests) -> None:
+        self.inner = inner
+        self._requests = requests
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self.inner, name)
+
+    def _call(self, name: str, *args: Any, **kwargs: Any) -> Any:
+        key = (name, repr(args), repr(sorted(kwargs.items())))
+        url = _remote(str(getattr(self.inner, "_base_url", "") or ""))
+        return self._requests.call(key, url, lambda: getattr(self.inner, name)(*args, **kwargs))
+
+    def translate_batch(self, *args: Any, **kwargs: Any) -> Any:
+        return self._call("translate_batch", *args, **kwargs)
+
+    def translate_batch_with_sources(self, *args: Any, **kwargs: Any) -> Any:
+        return self._call("translate_batch_with_sources", *args, **kwargs)
+
+    def chat(self, *args: Any, **kwargs: Any) -> Any:
+        return self._call("chat", *args, **kwargs)
+
 
 class PdfNetworkWaitMixin:
     def _open_network_gate(self: PdfImageTranslationRunner, model_config: Any) -> None:
         url = "" if model_config is None else normalize_cloud_base_url(
             model_config.provider, getattr(model_config, "base_url", ""))
         self._network = NetworkGate(lambda: probe(url), self._network_changed) if url else None
+        self._network_host = urlsplit(url).netloc
+        self._service_faults: dict[str, int] = {}
 
     def _network_changed(self: PdfImageTranslationRunner, down: bool) -> None:
         if down:
@@ -90,6 +202,60 @@ class PdfNetworkWaitMixin:
         if not paid_before:
             self._unclaim_retry(page)
         return True
+
+    def _note_service_fault(self: PdfImageTranslationRunner, exc: BaseException, url: str) -> bool:
+        """The same for a review or text request. A request that broke off is not sent again here: the limits
+        those requests have always had decide that, and the next one waits first."""
+        gate = self._network
+        kind = network_fault(exc) if gate is not None and url else ""
+        if gate is None or not kind:
+            return False
+        host = urlsplit(url).netloc
+        if host != self._network_host:
+            with self._page_text_lock:
+                # 同一次断网里同时失败的几个请求只算一次。
+                faults = self._service_faults[host] = self._service_faults.get(host, 0) + (not gate.closed)
+            if faults > SERVICE_FAULT_LIMIT:
+                return False
+        gate.report(kind)
+        return kind != FAULT_DROPPED
+
+    def _service_answered(self: PdfImageTranslationRunner, url: str) -> None:
+        host = urlsplit(url).netloc
+        if self._network is None or not host:
+            return
+        if host == self._network_host:
+            self._network.connected()
+            return
+        with self._page_text_lock:
+            self._service_faults.pop(host, None)
+
+    def _text_requests_of(self: PdfImageTranslationRunner, page: PdfPageRecord, source: str) -> PageRequests | None:
+        """None: the task is over (one page is made again), nothing waits."""
+        if self._network is None:
+            return None
+        with self._page_text_lock:
+            requests = self._page_text_requests.setdefault((source, page.page_number), PageRequests(self, page))
+        requests.begin(page)
+        return requests
+
+    def _page_finished(self: PdfImageTranslationRunner, source: str, page: PdfPageRecord) -> None:
+        with self._page_text_lock:
+            self._page_text_requests.pop((source, page.page_number), None)
+            self._unreviewed_images.pop((source, page.page_number), None)
+
+    def _page_text_after_outage(
+        self: PdfImageTranslationRunner, page: PdfPageRecord, *args: Any,
+    ) -> list[tuple[str, str]] | None:
+        """``_page_text_pairs``, asked again while an outage left it incomplete. None: the page goes back."""
+        while True:
+            pairs = self._page_text_pairs(page, *args)
+            requests = self._page_text_requests.get((str(args[0]), page.page_number))
+            if requests is None or not requests.left:
+                return pairs
+            if (self._stopping_page_attempts() or self._retry_withdrawn(page)
+                    or self._wait_for_network(page) != READY):
+                return None
 
     def _take_back_page(self: PdfImageTranslationRunner, prepared: _PreparedPdfFile, page: PdfPageRecord) -> None:
         """A page without a result goes back to not started; a retry goes back to its old result, and stays queued

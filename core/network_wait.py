@@ -9,9 +9,12 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
 import threading
 import time
+from typing import Any
 
 import httpx
 from loguru import logger
@@ -42,8 +45,46 @@ class ImageDownloadError(RuntimeError):
     """The picture is made and paid for, but could not be fetched. Asking again would pay again."""
 
 
+class NetworkWaitLeft(RuntimeError):
+    """The wait for the network ended without a request: the task was paused or stopped."""
+
+    # 文字翻译那层看这两样：不重发、不拆批。
+    no_replay = True
+    kind = "cancelled"
+
+
+_ENGINE_WRAP: ContextVar[Callable[[Any], Any] | None] = ContextVar("network_wait_engine", default=None)
+
+
+@contextmanager
+def engines_wait(wrap: Callable[[Any], Any]) -> Iterator[None]:
+    """Text engines handed out in this thread meanwhile go through ``wrap`` (see ``waiting_engine``)."""
+    token = _ENGINE_WRAP.set(wrap)
+    try:
+        yield
+    finally:
+        _ENGINE_WRAP.reset(token)
+
+
+def waiting_engine(engine: Any) -> Any:
+    wrap = _ENGINE_WRAP.get()
+    return engine if wrap is None else wrap(engine)
+
+
 def network_fault(exc: BaseException) -> str:
-    """What kind of network fault this is, or "" when the network is not to blame."""
+    """What kind of network fault this is, or "" when the network is not to blame.
+
+    Text requests hide the httpx error behind their own (``core.text_transport``): look at its causes too."""
+    seen: BaseException | None = exc
+    while seen is not None:
+        if isinstance(seen, (httpx.TransportError, ImageDownloadError)):
+            return _transport_fault(seen)
+        seen = seen.__cause__
+    # 刚失败 2 秒内照收上一个失败的请求：没有原因可看，但它自己没有发出去。
+    return FAULT_UNSENT if getattr(exc, "kind", "") in {"unreachable", "connect_timeout"} else ""
+
+
+def _transport_fault(exc: BaseException) -> str:
     if isinstance(exc, ImageDownloadError):
         return FAULT_DROPPED
     if isinstance(exc, (httpx.ConnectError, httpx.ConnectTimeout, httpx.ProxyError)):

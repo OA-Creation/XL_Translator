@@ -41,6 +41,7 @@ from core.formats.pdf.pdf_review_levels import (
     PDF_PAGE_REVIEW_STANDARD_PROMPT,
     issue_effect,
 )
+from core.network_wait import request_timeout
 from core.model_roles import (
     EffectiveModelConfig,
     ROLE_PDF_REVIEW,
@@ -275,7 +276,7 @@ class OpenAICompatiblePdfReviewClient:
                 return parser.finish()
 
         try:
-            with system_proxy.http_client(timeout=self.timeout_seconds) as client:
+            with system_proxy.http_client(timeout=request_timeout(self.timeout_seconds)) as client:
                 if provider_image_format(model_config.provider) == ANTHROPIC_FORMAT:
                     url = f"{base_url}/{ANTHROPIC_VISION_PATH}"
                     anthropic_headers = anthropic_vision_headers(model_config.api_key)
