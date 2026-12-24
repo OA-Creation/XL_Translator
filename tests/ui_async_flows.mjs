@@ -1703,9 +1703,12 @@ async function pdf_review_window_marks_pages_and_moves_on() {
   assert.deepEqual(posts, [], "先问一次，不直接花钱");
   const confirm = buttonsIn(documentStub.body.children.at(-1)).filter((node) => textOf(node) === "重新生成").at(-1);
   timers.length = 0;
+  offline = true;
   confirm.click();
   await settle();
   assert.deepEqual([posts.pop(), button("重新生成").disabled], [["rerun", 5], true]);
+  assert.ok(textOf(root).includes("重新生成中") && timers.length > 0, "已经发出去了：刷新取不到也显示正在重画，并接着问");
+  offline = false;
   shot.rerun = { active: false, relative_path: "", page_number: 0, error: "没有返回页图" };
   while (await runTimer()) await settle();
   assert.equal(button("重新生成").disabled, false);

@@ -2472,9 +2472,12 @@ function renderReviewHead(task: TaskStatus, reviewTotal: number, summary: Review
   const openReview = async (opener: HTMLElement): Promise<void> => {
     if (task.surface === "pdf") {
       const { openPdfTaskReview } = await import("./workspace-pdf-pages");
-      if (await openPdfTaskReview(task.task_id, titleText, opener, () => mounted && selectedId === task.task_id)) return;
-      if (!editable) {
-        showToast({ message: t("这次任务没有留下逐页记录，请打开输出文件对照查看。") });
+      const result = await openPdfTaskReview(task.task_id, titleText, opener, () => mounted && selectedId === task.task_id);
+      if (result === "opened") return;
+      if (result === "failed" || !editable) {
+        showToast(result === "failed"
+          ? { message: t("暂时读不到这次任务的逐页记录，请稍后再试。"), error: true }
+          : { message: t("这次任务没有留下逐页记录，请打开输出文件对照查看。") });
         return;
       }
     }
@@ -2501,6 +2504,8 @@ function renderReviewHead(task: TaskStatus, reviewTotal: number, summary: Review
     openBtn.dataset.reviewEditTrigger = "1";
     btns.append(
       openBtn,
+      // 复核窗口只管要看的页；整份文字页的译文仍然从这里逐条改。
+      ...(task.surface === "pdf" ? [createButton({ label: t("改文字"), size: "mini", onClick: (event) => openReviewEdit(task, titleText, null, event.currentTarget as HTMLElement) })] : []),
       // 导出 / 导入 Excel 外面也放一份（maple 12-05）：不用先打开小窗。
       createButton({
         label: t("导出 Excel"),

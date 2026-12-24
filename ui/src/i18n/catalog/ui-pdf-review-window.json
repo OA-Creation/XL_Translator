@@ -210,5 +210,9 @@
   "此任务的逐页记录已释放，无法再标记。": {
     "en": "The page records of this task were released, so pages cannot be marked.",
     "fr": "Les données par page de cette tâche ne sont plus disponibles : marquage impossible."
+  },
+  "暂时读不到这次任务的逐页记录，请稍后再试。": {
+    "en": "The page records of this task cannot be read right now. Please try again later.",
+    "fr": "Les données par page de cette tâche sont illisibles pour le moment. Réessayez plus tard."
   }
 }

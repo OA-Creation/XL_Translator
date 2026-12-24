@@ -1512,7 +1512,7 @@ async function openReview(surface: Surface, st: SurfaceState, opener: HTMLElemen
     const label = text(record(st.task?.task).source_label);
     const visit = mountTokens.get(surface);
     const stillHere = (): boolean => mountTokens.get(surface) === visit && st.lastTaskId === taskId;
-    if (await openPdfTaskReview(taskId, label ? tx(label) : surfacePageTitle(surface), opener, stillHere)) return;
+    if (await openPdfTaskReview(taskId, label ? tx(label) : surfacePageTitle(surface), opener, stillHere, true) === "opened") return;
   }
   navigate("tasks", { taskId });
 }

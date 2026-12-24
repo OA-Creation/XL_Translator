@@ -41,9 +41,14 @@ export function pageNeedsLook(page: PdfPage): boolean {
   return pageIsProblem(page, false) || Boolean(page.doubts?.some((doubt) => doubt.severity === "error"));
 }
 
-/** 能在复核窗口里处理的任务：以前版本的记录没有逐页版本号，照旧去任务详情。 */
+/** 有逐页记录、能在复核窗口里看的任务：以前版本的记录没有逐页版本号。正在重画的页暂时也没有。 */
+export function hasPageRecords(snapshot: PdfPagesSnapshot): boolean {
+  return snapshot.terminal && snapshot.files.some((file) => file.pages.some((page) => page.version || snapshot.rerun.active));
+}
+
+/** 而且有要处理的页。 */
 export function canReviewPages(snapshot: PdfPagesSnapshot): boolean {
-  return snapshot.terminal && snapshot.files.some((file) => file.pages.some((page) => page.version && pageNeedsLook(page)));
+  return hasPageRecords(snapshot) && snapshot.files.some((file) => file.pages.some(pageNeedsLook));
 }
 
 function doubtTitle(doubt: PdfPageDoubt): string {
@@ -92,6 +97,10 @@ export function openPdfReviewWindow(options: PdfReviewWindowOptions, first: PdfP
   let closed = false;
   let timer = 0;
   let asked = 0;
+  /** 刚改过、还没取到新快照：取不到就接着取，不让窗口停在旧结果上。 */
+  let stale = false;
+  /** 放大后看的位置（占能滚的比例），重画两栏后还停在原处。 */
+  let spot: [number, number] | null = null;
   /** 左右两栏现在画的是什么：轮询回来没变就不重画，放大后滚到的位置才留得住。 */
   let shown = "";
   /** 键盘焦点最后停在窗口里的哪个按钮；用鼠标点了别处就不算。 */
@@ -132,8 +141,11 @@ export function openPdfReviewWindow(options: PdfReviewWindowOptions, first: PdfP
   function accept(next: PdfPagesSnapshot): void {
     snapshot = next;
     entries = next.files.flatMap((file) => file.pages.map((page) => ({ key: pageKey(file, page), file, page })));
+    stale = false;
+    const { active, relative_path, page_number } = next.rerun;
+    if (active) redrawn = JSON.stringify([relative_path, page_number]);
     window.clearTimeout(timer);
-    if (next.rerun.active) timer = window.setTimeout(() => void reload(true), POLL_MS);
+    if (active) timer = window.setTimeout(() => void reload(true), POLL_MS);
   }
 
   async function reload(quiet = false): Promise<void> {
@@ -148,7 +160,8 @@ export function openPdfReviewWindow(options: PdfReviewWindowOptions, first: PdfP
       if (closed || mine !== asked) return;
       if (!quiet) showToast({ message: redactedText((error as Error)?.message, t("刷新逐页状态失败。")), error: true });
       // 正在重新生成时接着问，否则界面会一直停在「正在重新生成」。
-      if (snapshot.rerun.active) timer = window.setTimeout(() => void reload(true), POLL_MS * 5);
+      window.clearTimeout(timer);
+      if (stale || snapshot.rerun.active) timer = window.setTimeout(() => void reload(true), POLL_MS * 5);
     }
   }
 
@@ -157,6 +170,7 @@ export function openPdfReviewWindow(options: PdfReviewWindowOptions, first: PdfP
     doubtId = 0;
     previous = false;
     zoomed = false;
+    spot = null;
     shown = "";
   }
 
@@ -172,12 +186,15 @@ export function openPdfReviewWindow(options: PdfReviewWindowOptions, first: PdfP
     return [...order.slice(at + 1), ...order.slice(0, Math.max(at, 0))].find(({ page }) => pageNeedsLook(page));
   }
 
-  async function run(action: () => Promise<void>, failed: string): Promise<void> {
+  async function run(action: () => Promise<void>, failed: string, lock = false): Promise<void> {
     if (busy) return;
     busy = true;
     let ok = true;
+    // 从确认框里发起的，窗口里的按钮要马上锁住；其余由按钮自己转圈。
+    if (lock) render();
     try {
       await action();
+      stale = true;
     } catch (error) {
       ok = false;
       showToast({ message: tx(redactedText((error as Error)?.message, failed)), error: true });
@@ -207,7 +224,9 @@ export function openPdfReviewWindow(options: PdfReviewWindowOptions, first: PdfP
       void run(async () => {
         await client.rerunPdfPage(taskId, file.relative_path, page.page_number);
         redrawn = key;
-      }, t("重新生成失败。"));
+        previous = false;
+        snapshot.rerun = { active: true, relative_path: file.relative_path, page_number: page.page_number, error: "" };
+      }, t("重新生成失败。"), true);
     });
   }
 
@@ -226,8 +245,11 @@ export function openPdfReviewWindow(options: PdfReviewWindowOptions, first: PdfP
             void run(async () => {
               await client.restorePdfPagePrevious(taskId, file.relative_path, page.page_number);
               previous = false;
+              // 手上的图和疑点是换回之前的，不能再当成现在的。
+              page.version = "";
+              page.doubts = [];
               showToast({ message: t("已换回上一版，输出文件已重新合成。") });
-            }, t("换回上一版失败。"));
+            }, t("换回上一版失败。"), true);
           },
         },
       ],
@@ -417,8 +439,8 @@ export function openPdfReviewWindow(options: PdfReviewWindowOptions, first: PdfP
     const main = (label: string, onClick: () => unknown, disabled = false, title = ""): void => {
       foot.append(named(createBusyButton({ label, busyLabel: label, variant: "primary", disabled, title, onClick }), label));
     };
-    const extra = (label: string, onClick: () => void, disabled = false, title = ""): void => {
-      foot.append(named(createButton({ label, disabled, title, onClick }), label));
+    const extra = (label: string, onClick: () => unknown, disabled = false, title = ""): void => {
+      foot.append(named(createBusyButton({ label, busyLabel: label, disabled, title, onClick }), label));
     };
     const canRedraw = !page.skipped_oversize && fileProducedOutput(file);
     const redrawReason = wait || (snapshot.rerun_actionable ? "" : t("该任务的逐页记录已清理，无法再重新生成单页。"));
@@ -439,7 +461,7 @@ export function openPdfReviewWindow(options: PdfReviewWindowOptions, first: PdfP
       editablePageNumbers: resolveEditablePagesForFile(texts, file, snapshot.files),
     });
     if (editable) extra(t("改文字"), () => options.editText(file, page), locked, wait);
-    if (page.checked) extra(t("撤回「没问题」"), () => void mark(entry, false), locked || !markable, wait);
+    if (page.checked) extra(t("撤回「没问题」"), () => mark(entry, false), locked || !markable, wait);
     return foot;
   }
 
@@ -489,18 +511,22 @@ export function openPdfReviewWindow(options: PdfReviewWindowOptions, first: PdfP
     label.textContent = kind === "source" ? t("原文") : t("译文");
     top.append(label);
     if (kind !== "source" && page.has_previous_image && !redrawing(entry)) {
-      top.append(createSegmented({
+      const versions = createSegmented({
         options: [{ value: "translated", label: t("当前版") }, { value: "previous", label: t("上一版") }],
         value: kind,
         ariaLabel: t("译文"),
         motionKey: "rvw-version",
         onChange: (value) => {
-          previous = value === "previous";
-          renderBody(todo());
+          keepFocus(() => {
+            previous = value === "previous";
+            renderBody(todo());
+          });
         },
-      }));
+      });
+      versions.querySelectorAll("button").forEach((button, index) => named(button, `version:${index}`));
+      top.append(versions);
       if (previous) {
-        top.append(named(createButton({ label: t("换回上一版"), size: "mini", disabled: busy || snapshot.rerun.active, onClick: () => confirmRestore(entry) }), "restore"));
+        top.append(named(createButton({ label: busy ? t("换回中…") : t("换回上一版"), size: "mini", disabled: busy || snapshot.rerun.active, onClick: () => confirmRestore(entry) }), "restore"));
       }
     }
     const frame = el("div", `rvw-frame${zoomed ? " zoomed" : ""}`);
@@ -572,12 +598,16 @@ export function openPdfReviewWindow(options: PdfReviewWindowOptions, first: PdfP
       stage.style.width = `${Math.max(1, Math.floor(picture.naturalWidth * scale * (zoomed ? ZOOM : 1)))}px`;
       stage.classList.toggle("small", stage.clientWidth < 360);
       stage.style.visibility = "visible";
+      if (!zoomed || !spot) continue;
+      frame.scrollLeft = spot[0] * (frame.scrollWidth - frame.clientWidth);
+      frame.scrollTop = spot[1] * (frame.scrollHeight - frame.clientHeight);
     }
   }
 
   /** x、y 是点在页图上的位置（0 到 1）。 */
   function toggleZoom(stage: HTMLElement, x: number, y: number): void {
     zoomed = !zoomed;
+    spot = null;
     for (const frame of body.querySelectorAll<HTMLElement>(".rvw-frame")) frame.classList.toggle("zoomed", zoomed);
     for (const node of body.querySelectorAll<HTMLElement>(".rvw-stage")) node.title = zoomed ? t("点一下缩回整页") : t("点一下放大");
     fitStages();
@@ -592,10 +622,11 @@ export function openPdfReviewWindow(options: PdfReviewWindowOptions, first: PdfP
   function followScroll(from: HTMLElement): void {
     if (!zoomed) return;
     const share = (at: number, full: number, seen: number): number => (full > seen ? at / (full - seen) : 0);
+    spot = [share(from.scrollLeft, from.scrollWidth, from.clientWidth), share(from.scrollTop, from.scrollHeight, from.clientHeight)];
     for (const frame of body.querySelectorAll<HTMLElement>(".rvw-frame")) {
       if (frame === from) continue;
-      const left = share(from.scrollLeft, from.scrollWidth, from.clientWidth) * (frame.scrollWidth - frame.clientWidth);
-      const top = share(from.scrollTop, from.scrollHeight, from.clientHeight) * (frame.scrollHeight - frame.clientHeight);
+      const left = spot[0] * (frame.scrollWidth - frame.clientWidth);
+      const top = spot[1] * (frame.scrollHeight - frame.clientHeight);
       if (Math.abs(frame.scrollLeft - left) > 1) frame.scrollLeft = left;
       if (Math.abs(frame.scrollTop - top) > 1) frame.scrollTop = top;
     }
