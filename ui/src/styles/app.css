@@ -500,7 +500,7 @@ table.review-tbl { table-layout: fixed; }
 
 /* ========== 模态（含危险操作红头样式） ========== */
 /* 适配点 3：position:absolute → fixed，z-index 10 → 200（盖过顶栏/侧栏）。 */
-.overlay { position: fixed; inset: 0; background: rgb(10 14 26 / 45%); display: flex; align-items: center; justify-content: center; gap: 36px; z-index: 200; }
+.overlay, .rvw-backdrop { position: fixed; inset: 0; background: rgb(10 14 26 / 45%); display: flex; align-items: center; justify-content: center; gap: 36px; z-index: 200; }
 /* max-height + 正文滚动：正文再长，标题和底部按钮也永远留在视口内。 */
 .modal { position: relative; display: flex; flex-direction: column; width: 400px; max-height: calc(100vh - 72px); background: var(--surface); border-radius: var(--r-lg); box-shadow: var(--sh-lg); padding: 22px 22px 18px; }
 /* 打开时焦点落在弹窗本身（components.ts openModal），不需要焦点框。 */
@@ -531,7 +531,7 @@ table.review-tbl { table-layout: fixed; }
 .modal textarea { display: block; width: 100%; min-height: 72px; resize: vertical; border: 1px solid var(--line-2); border-radius: 8px; padding: 8px 11px; font: inherit; font-size: 12.5px; line-height: 1.6; background: var(--surface); color: var(--ink); }
 /* 深色主题：卡片底色和页面底色只差一档，弹窗主要靠描边才认得出来。遮罩压暗、弹窗
    抬到 --surface-2，让它浮在页面上面；弹窗里的输入框仍用 --surface，看上去是嵌进去的。 */
-:root[data-theme="dark"] .overlay { background: rgb(0 0 0 / 60%); }
+:root[data-theme="dark"] :is(.overlay, .rvw-backdrop) { background: rgb(0 0 0 / 60%); }
 :root[data-theme="dark"] .modal { background: var(--surface-2); }
 
 /* ========== 「?」提示浮层（样张未覆盖，新增） ==========
@@ -1007,7 +1007,7 @@ table.review-tbl { table-layout: fixed; }
    遮罩和窗体一起进场：遮罩淡入，窗体从 97% 上移 6px 淡入。 */
 .menu, .lang-pop { animation: pop-in var(--t-pop) var(--ease-out); }
 .menu[data-placement="above"], .lang-pop[data-placement="above"] { animation-name: pop-in-up; }
-.overlay { animation: overlay-in var(--t-base) var(--ease-out); }
+.overlay, .rvw-backdrop { animation: overlay-in var(--t-base) var(--ease-out); }
 .modal { animation: modal-in var(--t-base) var(--ease-out); }
 @keyframes pop-in { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
 @keyframes pop-in-up { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
@@ -1028,7 +1028,7 @@ table.review-tbl { table-layout: fixed; }
    弹窗、弹出层、提示条、气泡、复制对勾只留 --t-fast 以内的淡入；
    表示「正在进行」的转圈和来回滑动照常动，停了看着像卡死。 */
 :root.motion-reduced *:not(.ut-spin, .btn-spin, .pdf-fixbar .spin, .bar.indet i, .ut-bar.indet i), :root.motion-reduced *::before, :root.motion-reduced *::after { animation-duration: 1ms !important; animation-iteration-count: 1 !important; animation-delay: 0ms !important; transition-duration: 1ms !important; transition-delay: 0ms !important; }
-:root.motion-reduced :is(.overlay, .modal, .appear-once, .rve-backdrop, .rve, .menu, .lang-pop, .toast, .utoast, .tip, .is-copied .copied-mark .ic, .rv-copy.is-copied > .rv-copy-ok) { animation: motion-fade var(--t-fast) var(--ease-out) !important; }
+:root.motion-reduced :is(.overlay, .modal, .rvw-backdrop, .rvw, .appear-once, .rve-backdrop, .rve, .menu, .lang-pop, .toast, .utoast, .tip, .is-copied .copied-mark .ic, .rv-copy.is-copied > .rv-copy-ok) { animation: motion-fade var(--t-fast) var(--ease-out) !important; }
 /* 画在 ::after 上的「正在进行」（任务步骤条当前这一步的扫光）上面一刀切停了，这里单独恢复。
    .btn-spin 是忙碌按钮里的转圈（components.ts createBusyButton）。 */
 :root.motion-reduced .seglink.is-now::after { animation-duration: 1.4s !important; animation-iteration-count: infinite !important; }

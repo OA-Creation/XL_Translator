@@ -369,6 +369,24 @@ export type PdfPage = {
   /** 这一页留着上一版译文（上一次单页重生成把旧译图顶下来时留的，只留紧邻一版）。
    *  对比弹窗靠它决定要不要出「当前版／上一版」切换和「换回这一版」。 */
   has_previous_image: boolean;
+  /** 复核窗口用（core/formats/pdf/pdf_page_checks.py）。以前版本的后台没有这几项。 */
+  checked?: boolean;
+  can_check?: boolean;
+  /** 用户看的是哪一版：标「没问题」时带回去，页变过就不算数。 */
+  version?: string;
+  doubts?: PdfPageDoubt[];
+};
+
+/** 一处疑点。框是页图上的像素，对不上页图的没有框。 */
+export type PdfPageDoubt = {
+  id: number;
+  severity: "error" | "check";
+  kind: string;
+  source: string;
+  printed: string;
+  note: string;
+  source_box: number[] | null;
+  box: number[] | null;
 };
 
 /** PDF 翻译方式（Beta）：设置面板用的本机条件。 */
@@ -607,6 +625,8 @@ export type PdfPagesSnapshot = {
    *  也另算——actionable 说的是「没结束，可以排队页操作」，这一条说的是「已结束，但还能
    *  把某一页重跑一遍」。两个开关不会同时为真。 */
   rerun_actionable: boolean;
+  /** 复核窗口现在能不能标「没问题」。以前版本的后台没有这一项。 */
+  check_actionable?: boolean;
   /** 终态没有 SSE 可用（事件流在终态就结束了），这份快照是界面唯一的重生成进度来源。 */
   rerun: PdfPageRerunState;
   files: PdfPageFile[];
@@ -1228,6 +1248,14 @@ export class ApiClient {
     await this.request(`/api/tasks/${taskId}/pdf-pages/restore-previous`, {
       method: "POST",
       body: JSON.stringify({ file, page }),
+    });
+  }
+
+  /** 终态任务专用：用户看过这一页，点了「没问题」（checked=false 是撤回）。不调用模型。 */
+  async checkPdfPage(taskId: string, file: string, page: number, checked: boolean, version: string): Promise<void> {
+    await this.request(`/api/tasks/${taskId}/pdf-pages/check`, {
+      method: "POST",
+      body: JSON.stringify({ file, page, checked, version }),
     });
   }
 

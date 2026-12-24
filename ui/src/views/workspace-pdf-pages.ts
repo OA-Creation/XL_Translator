@@ -320,6 +320,25 @@ function openPdfWorkspaceReviewEdit(surface: Surface, taskId: string, file: PdfP
   });
 }
 
+/** 「复核这 N 处」：打开复核窗口。返回 false 表示这里没有能处理的页（旧任务、记录取不到），
+ *  调用方照旧去任务详情。等的时候用户已经走开就什么也不开。 */
+export async function openPdfTaskReview(taskId: string, title: string, opener: HTMLElement | null, stillHere: () => boolean): Promise<boolean> {
+  try {
+    const client = await getClient();
+    const [snapshot, view] = await Promise.all([client.getPdfPages(taskId), import("./pdf-review-window")]);
+    if (!stillHere()) return true;
+    if (!view.canReviewPages(snapshot)) return false;
+    view.openPdfReviewWindow({
+      client, taskId, title, opener,
+      editText: (file, page) => openPdfWorkspaceReviewEdit("pdf", taskId, file, page),
+    }, snapshot);
+    return true;
+  } catch (error) {
+    console.debug("[pdf-review-window] page snapshot unavailable", error);
+    return !stillHere();
+  }
+}
+
 // ---------------------------------------------------------------------------
 // 逐页审核卡片：失败页横幅批量重跑 + 文件分组折叠 + 「只看有问题的页」筛选。
 // 三件事有个共同前提——这张卡片每次快照刷新都是整体重建 DOM（buildColLeft 每次都
@@ -368,6 +387,7 @@ function fileProducedOutput(file: PdfPageFile): boolean {
  *  保证它们说的是同一件事，不会出现「筛选说这页没问题，分组小结却把它算进失败」这种
  *  对不上。taskStopped 只影响 reviewResultChip 对 pending 页给出的颜色，见那边注释。 */
 export function pageIsProblem(page: PdfPage, taskStopped: boolean): boolean {
+  if (page.checked) return false;
   if (numberBadge(page)) return true;
   const tones = reviewResultChip(page, taskStopped).className.split(" ");
   return tones.includes("dgr") || tones.includes("warn");
@@ -958,6 +978,8 @@ function hasVisibleKeyInfoReview(page: PdfPage): boolean {
 const LANGUAGE_RETRIED = "已自动重译，请核对意思"; // i18n-ignore 用来比较，显示时用下面的 t()
 
 export function reviewResultChip(page: PdfPage, taskStopped: boolean, reviewEnabled = true): HTMLElement {
+  // 用户在复核窗口看过、点了「没问题」。后端只让有译文的页这样标，页一变就作废。
+  if (page.checked) return createChip({ label: t("已看过 · 没问题"), tone: "ok" });
   // 按尺寸跳过的页必须排在最前面判断，而且不能落到「待复核」上：它没有译文也没有页图，
   // 但那是按设定不翻，不是翻译失败。混进复核队列会让人挨个点开看一堆没必要看的页。
   if (hasVisibleKeyInfoReview(page)) {
@@ -1074,6 +1096,7 @@ function inplaceNote(page: PdfPage): string {
 
 /** 首选方式在这一页用不了、改用了整页图像翻译：先说原因，再接这一页本身的结果。 */
 export function pageNote(page: PdfPage, taskStopped: boolean, reviewEnabled: boolean): string {
+  if (page.checked) return t("你看过这一页，点了「没问题」。");
   let base = reviewNote(page, taskStopped, reviewEnabled);
   const keyItems = hasVisibleKeyInfoReview(page)
     ? page.inplace_review_items?.filter((item) => item.kind === "key_info") ?? []

@@ -1,0 +1,552 @@
+// PDF 翻译完的复核窗口（样子 maple 2026-12-24 按样图定）：上面是全部页码，要处理的排最前；下面左右对照看一页，
+// 有疑点的地方画框编号；右边逐条列出疑点，看过点「没问题」。
+//
+// 从完成横幅「复核这 N 处」打开。逐页状态自己取，不依赖工作区当前开着哪个任务。
+// 标记由后端立刻写进记录；关窗时通知外面刷新计数和报告。
+
+import type { ApiClient, PdfPage, PdfPageDoubt, PdfPageFile, PdfPagesSnapshot, ReviewEditSummary } from "../api-client";
+import { createBusyButton, createButton, createChip, showToast } from "../components";
+import { fmtNum, t, tx } from "../i18n";
+import { NOT_LEAVING, leaveAndRemove } from "../motion";
+import { notifyReviewRewriteComplete, onReviewRewriteComplete, resolveEditablePagesForFile, shouldShowPdfPageEditButton } from "../review-edit/pdf-helpers";
+import { onNavigate } from "../router";
+import { FIT_CLIP } from "../text-fit";
+import { cellOf } from "./workspace-pdf-grid";
+import { noPageImageReason, pageIsProblem, pageNote, reviewResultChip } from "./workspace-pdf-pages";
+import { el, redactedText } from "./workspace-util";
+import "./workspace-pdf-grid.css";
+import "./pdf-review-window.css";
+
+type Entry = { key: string; file: PdfPageFile; page: PdfPage };
+type Pane = "source" | "translated";
+
+export interface PdfReviewWindowOptions {
+  client: ApiClient;
+  taskId: string;
+  title: string;
+  opener?: HTMLElement | null;
+  /** 文字页「改文字」：打开已有的编辑窗，写回以后这里自己刷新。 */
+  editText: (file: PdfPageFile, page: PdfPage) => void;
+}
+
+const POLL_MS = 2000;
+
+const pageKey = (file: PdfPageFile, page: PdfPage): string => JSON.stringify([file.relative_path, page.page_number]);
+const hasTranslation = (page: PdfPage): boolean => Boolean(page.can_check);
+
+/** 还要用户看的页：没有译文、结果有疑点，或有一处明确的错；点过「没问题」的不算。 */
+export function pageNeedsLook(page: PdfPage): boolean {
+  if (page.checked) return false;
+  return pageIsProblem(page, false) || Boolean(page.doubts?.some((doubt) => doubt.severity === "error"));
+}
+
+/** 能在复核窗口里处理的任务：以前版本的记录没有逐页版本号，照旧去任务详情。 */
+export function canReviewPages(snapshot: PdfPagesSnapshot): boolean {
+  return snapshot.terminal && snapshot.files.some((file) => file.pages.some((page) => page.version && pageNeedsLook(page)));
+}
+
+function doubtTitle(doubt: PdfPageDoubt): string {
+  switch (doubt.kind) {
+    case "number": return t("数字不一样");
+    case "unit":
+    case "unit_mismatch": return t("单位不一样");
+    case "missing_number":
+    case "missing_value": return t("译文里没找到");
+    case "extra_number":
+    case "unverified_number":
+    case "invented_sentence": return t("原文里没有");
+    case "residual_source_text":
+    case "untranslated": return t("没有翻译");
+    case "overflow": return t("超出原位");
+    case "term": return t("没用记忆库里的译法");
+    case "key_info": return t("关键信息需核对");
+    case "review": return t("审核意见");
+    case "page": return t("整页");
+    default: return t("请对照原文看一眼");
+  }
+}
+
+/** 图像页的疑点总有两边，没有值的一边后端用「（缺失）」这类整句括号占住：标题已经说了，不当成文件里的字来显示。
+ *  只有一边的是文字页的原文，照原样显示。 */
+function shownValue(doubt: PdfPageDoubt, value: string): string {
+  return doubt.printed.trim() && /^（.*）$/.test(value.trim()) ? "" : value.trim();
+}
+
+/** 重画后靠这个名字认出同一个按钮。 */
+function named<T extends HTMLElement>(button: T, stop: string): T {
+  button.dataset.stop = stop;
+  return button;
+}
+
+/** 打开窗口。快照由调用方先取好（要靠它决定开不开这个窗口）。 */
+export function openPdfReviewWindow(options: PdfReviewWindowOptions, first: PdfPagesSnapshot): { close(): void } {
+  const { client, taskId } = options;
+  let snapshot = first;
+  let entries: Entry[] = [];
+  let selected = "";
+  let doubtId = 0;
+  let busy = false;
+  let closed = false;
+  let timer = 0;
+  let asked = 0;
+  /** 左右两栏现在画的是什么：轮询回来没变就不重画，图不闪。 */
+  let shown = "";
+  /** 键盘焦点最后停在窗口里的哪个按钮；用鼠标点了别处就不算。 */
+  let lastStop: string | undefined;
+  let texts: ReviewEditSummary | null = null;
+
+  const backdrop = el("div", "rvw-backdrop");
+  const root = el("div", "rvw");
+  root.setAttribute("role", "dialog");
+  root.setAttribute("aria-modal", "true");
+  root.setAttribute("aria-label", t("复核译文"));
+  root.tabIndex = -1;
+  const head = el("div", "rvw-head");
+  const map = el("div", "pdf-map rvw-map");
+  const body = el("div", "rvw-body");
+  const side = el("div", "rvw-side");
+  side.tabIndex = -1;
+  const panes = el("div", "rvw-panes");
+  body.append(panes, side);
+  root.append(head, map, body);
+  backdrop.append(root);
+  root.addEventListener("mousedown", () => { lastStop = undefined; }, true);
+  root.addEventListener("focusin", (event) => { lastStop = (event.target as HTMLElement).dataset.stop; });
+  backdrop.addEventListener("mousedown", (event) => {
+    if (event.target === backdrop) close();
+  });
+
+  const todo = (): Entry[] => {
+    const open = entries.filter(({ page }) => pageNeedsLook(page));
+    return [...open.filter(({ page }) => cellOf(page) === "dgr"), ...open.filter(({ page }) => cellOf(page) !== "dgr")];
+  };
+  const current = (): Entry => entries.find((entry) => entry.key === selected) ?? entries[0];
+  const redrawing = ({ file, page }: Entry): boolean =>
+    snapshot.rerun.active && snapshot.rerun.relative_path === file.relative_path && snapshot.rerun.page_number === page.page_number;
+
+  function accept(next: PdfPagesSnapshot): void {
+    snapshot = next;
+    entries = next.files.flatMap((file) => file.pages.map((page) => ({ key: pageKey(file, page), file, page })));
+    window.clearTimeout(timer);
+    if (next.rerun.active) timer = window.setTimeout(() => void reload(true), POLL_MS);
+  }
+
+  async function reload(quiet = false): Promise<void> {
+    const mine = ++asked;
+    try {
+      const next = await client.getPdfPages(taskId);
+      // 晚到的旧快照不能盖掉后来取的。
+      if (closed || mine !== asked) return;
+      accept(next);
+      render();
+    } catch (error) {
+      if (closed || mine !== asked) return;
+      if (!quiet) showToast({ message: redactedText((error as Error)?.message, t("刷新逐页状态失败。")), error: true });
+      // 正在重新生成时接着问，否则界面会一直停在「正在重新生成」。
+      if (snapshot.rerun.active) timer = window.setTimeout(() => void reload(true), POLL_MS * 5);
+    }
+  }
+
+  function goTo(key: string): void {
+    selected = key;
+    doubtId = 0;
+    shown = "";
+  }
+
+  function select(key: string): void {
+    goTo(key);
+    render();
+  }
+
+  /** 从当前页往后找下一处要处理的，到末尾再从头找。 */
+  function nextTodo(from: string): Entry | undefined {
+    const order = [...todo(), ...entries.filter(({ page }) => !pageNeedsLook(page))];
+    const at = order.findIndex((entry) => entry.key === from);
+    return [...order.slice(at + 1), ...order.slice(0, Math.max(at, 0))].find(({ page }) => pageNeedsLook(page));
+  }
+
+  async function run(action: () => Promise<void>, failed: string): Promise<void> {
+    if (busy) return;
+    busy = true;
+    let ok = true;
+    try {
+      await action();
+    } catch (error) {
+      ok = false;
+      showToast({ message: tx(redactedText((error as Error)?.message, failed)), error: true });
+    }
+    busy = false;
+    if (!closed) {
+      // 先按已经存下的画：刷新取不到时，窗口也不停在旧页上。
+      render();
+      await reload();
+    }
+    // 等的时候窗口关了：关窗那次通知取到的还是旧结果，再通知一次。
+    else if (ok) notifyReviewRewriteComplete(taskId);
+  }
+
+  async function mark({ key, file, page }: Entry, checked: boolean): Promise<void> {
+    const next = checked ? nextTodo(key) : undefined;
+    await run(async () => {
+      await client.checkPdfPage(taskId, file.relative_path, page.page_number, checked, page.version ?? "");
+      page.checked = checked;
+      // 等的时候用户自己换了页，就不再替他换。
+      if (next && selected === key) goTo(next.key);
+    }, t("标记失败。"));
+  }
+
+  // -------------------------------------------------------------------------
+  // 画面
+  // -------------------------------------------------------------------------
+
+  /** 重画会换掉按钮：焦点还给同一个按钮。它没有了、或换成了别的意思，就停在右栏，不落到主按钮上，
+   *  免得再按一次回车把还没看的页标成「没问题」。 */
+  function keepFocus(draw: () => void): void {
+    const stop = lastStop;
+    const held = document.activeElement;
+    // 按钮在忙时被锁住，浏览器会先把焦点丢回 body，也算还在这个按钮上。
+    const lost = !held || held === document.body || root.contains(held);
+    draw();
+    if (!stop || !lost || (held !== document.body && held?.isConnected)) return;
+    const again = [...root.querySelectorAll<HTMLButtonElement>("button[data-stop]")].find((node) => node.dataset.stop === stop && !node.disabled);
+    (again ?? side).focus({ preventScroll: true });
+  }
+
+  const render = (): void => keepFocus(draw);
+
+  function draw(): void {
+    if (closed || !entries.length) return;
+    const open = todo();
+    if (!entries.some((entry) => entry.key === selected)) selected = (open[0] ?? entries[0]).key;
+    renderHead(open);
+    renderMap(open);
+    renderBody(open);
+  }
+
+  function renderHead(open: Entry[]): void {
+    const title = el("b");
+    title.textContent = t("复核译文");
+    const name = el("span", `rvw-name ${FIT_CLIP}`);
+    name.textContent = options.title;
+    const seen = entries.filter(({ page }) => page.checked).length;
+    const count = el("span", "rvw-count");
+    count.textContent = open.length ? t("已看 {0} 页，还有 {1} 页", fmtNum(seen), fmtNum(open.length)) : t("要处理的页都看完了");
+    head.replaceChildren(title, name, count, named(createButton({ label: t("关闭"), size: "mini", onClick: close }), "close"));
+  }
+
+  function renderMap(open: Entry[]): void {
+    const scroll = map.scrollTop;
+    map.style.setProperty("--digits", String(Math.max(2, ...entries.map(({ page }) => String(page.page_number).length))));
+    const rest = entries.filter((entry) => !open.includes(entry));
+    map.replaceChildren(
+      ...(open.length ? group(t("要处理 {0} 页", fmtNum(open.length)), t("红：没有译文　橙：有疑点"), open) : []),
+      ...(rest.length ? group(t("其余 {0} 页", fmtNum(rest.length)), t("绿：通过，或你点过「没问题」"), rest) : []),
+    );
+    map.scrollTop = scroll;
+  }
+
+  function group(label: string, legend: string, list: Entry[]): HTMLElement[] {
+    const title = el("div", "pdf-map-head");
+    const name = el("b");
+    name.textContent = label;
+    const hint = el("span", "pdf-map-legend");
+    hint.textContent = legend;
+    title.append(name, hint);
+    const cells = el("div", "pdf-map-cells");
+    let lastFile = "";
+    for (const entry of list) {
+      const { key, file, page } = entry;
+      if (snapshot.files.length > 1 && file.relative_path !== lastFile) {
+        lastFile = file.relative_path;
+        const fileName = el("span", `pdf-map-file ${FIT_CLIP}`);
+        fileName.textContent = file.name;
+        cells.append(fileName);
+      }
+      const kind = redrawing(entry) ? "run" : page.checked ? "ok" : pageNeedsLook(page) && cellOf(page) !== "dgr" ? "warn" : cellOf(page);
+      const cell = el("button", `pdf-cell ${kind}`);
+      cell.type = "button";
+      cell.dataset.stop = `cell:${key}`;
+      cell.textContent = String(page.page_number);
+      cell.title = [t("第 {0} 页", page.page_number), chipOf(entry).textContent].join(" · ");
+      cell.setAttribute("aria-label", cell.title);
+      cell.setAttribute("aria-pressed", String(key === selected));
+      cell.addEventListener("click", () => select(key));
+      cells.append(cell);
+    }
+    return [title, cells];
+  }
+
+  function chipOf(entry: Entry): HTMLElement {
+    if (redrawing(entry)) return createChip({ label: t("重新生成中"), tone: "tint" });
+    const count = entry.page.doubts?.length ?? 0;
+    if (pageNeedsLook(entry.page) && hasTranslation(entry.page) && count) return createChip({ label: t("{0} 处疑点", count), tone: "warn" });
+    return reviewResultChip(entry.page, false, snapshot.review_enabled);
+  }
+
+  function renderBody(open: Entry[]): void {
+    const entry = current();
+    const noImage = noPageImageReason(entry.page);
+    renderSide(entry, open);
+    const { page, key } = entry;
+    const now = JSON.stringify([key, page.version, page.checked, redrawing(entry), [...images].map(([kind, image]) => [kind, image.url, image.error])]);
+    if (now === shown) return;
+    if (noImage) {
+      releaseImages();
+      const empty = el("div", "rvw-plain");
+      empty.textContent = noImage;
+      panes.replaceChildren(empty);
+    } else {
+      panes.replaceChildren(buildPane(entry, "source"), buildPane(entry, "translated"));
+    }
+    shown = now;
+    fitStages();
+  }
+
+  function renderSide(entry: Entry, open: Entry[]): void {
+    const { file, page } = entry;
+    const order = [...open, ...entries.filter((item) => !open.includes(item))];
+    const at = order.indexOf(entry);
+    const step = (label: string, target: Entry | undefined): HTMLElement =>
+      named(createButton({ label, size: "mini", disabled: !target, onClick: () => target && select(target.key) }), label);
+    const bar = el("div", "rvw-side-head");
+    const title = el("b");
+    title.textContent = t("第 {0} 页", page.page_number);
+    const steps = el("span", "rvw-steps");
+    steps.append(step(t("上一页"), order[at - 1]), step(t("下一页"), order[at + 1]));
+    bar.append(title, chipOf(entry), steps);
+
+    const list = el("div", "rvw-doubts");
+    if (snapshot.files.length > 1) list.append(paragraph(file.name));
+    if (page.checked) list.append(paragraph(t("你看过这一页，点了「没问题」。")));
+    const doubts = page.doubts ?? [];
+    for (const doubt of doubts) list.append(buildDoubt(doubt));
+    if (!doubts.length && !page.checked) list.append(paragraph(pageNote(page, false, snapshot.review_enabled)));
+
+    side.replaceChildren(bar, list, buildFoot(entry));
+  }
+
+  function paragraph(text: string, extra = ""): HTMLElement {
+    const node = el("p", `rvw-note ${extra}`.trim());
+    node.textContent = text;
+    return node;
+  }
+
+  function buildDoubt(doubt: PdfPageDoubt): HTMLElement {
+    const card = el("div", `rvw-doubt ${doubt.severity}${doubt.id === doubtId ? " on" : ""}`);
+    const name = el("button", "rvw-doubt-head");
+    name.type = "button";
+    name.dataset.stop = `doubt:${doubt.id}`;
+    const number = el("i");
+    number.textContent = String(doubt.id);
+    const label = el("b");
+    label.textContent = doubtTitle(doubt);
+    name.append(number, label);
+    card.append(name);
+    for (const [side, value] of [[t("原文"), doubt.source], [t("译文"), doubt.printed]] as const) {
+      if (!shownValue(doubt, value)) continue;
+      const row = el("div", "rvw-value");
+      const tag = el("span");
+      tag.textContent = side;
+      const content = el("div");
+      content.textContent = shownValue(doubt, value);
+      row.append(tag, content);
+      card.append(row);
+    }
+    if (doubt.note) card.append(paragraph(tx(redactedText(doubt.note))));
+    card.addEventListener("click", () => {
+      doubtId = doubt.id;
+      for (const node of body.querySelectorAll<HTMLElement>(".rvw-doubt, .rvw-box")) node.classList.remove("on");
+      card.classList.add("on");
+      for (const node of body.querySelectorAll<HTMLElement>(`.rvw-box[data-id="${doubt.id}"]`)) {
+        node.classList.add("on");
+      }
+    });
+    return card;
+  }
+
+  function buildFoot(entry: Entry): HTMLElement {
+    const { file, page } = entry;
+    const foot = el("div", "rvw-foot");
+    const next = nextTodo(entry.key);
+    const locked = busy || snapshot.rerun.active;
+    const markable = snapshot.check_actionable !== false;
+    const wait = snapshot.rerun.active ? t("有页面正在重新生成，请待完成后再操作其他页面。") : "";
+    const main = (label: string, onClick: () => unknown, disabled = false, title = ""): void => {
+      foot.append(named(createBusyButton({ label, busyLabel: label, variant: "primary", disabled, title, onClick }), label));
+    };
+    const extra = (label: string, onClick: () => void, disabled = false, title = ""): void => {
+      foot.append(named(createButton({ label, disabled, title, onClick }), label));
+    };
+    const needsLook = pageNeedsLook(page);
+    if (needsLook && hasTranslation(page)) {
+      main(next ? t("没问题，看下一页") : t("没问题"), () => mark(entry, true), locked || !markable,
+        wait || (markable ? "" : t("该任务的逐页记录已清理，只能查看，不能标记。")));
+    } else if (next) main(t("看下一处要处理的页"), () => select(next.key));
+    else main(t("完成"), close);
+
+    const editable = texts?.available && shouldShowPdfPageEditButton({
+      terminal: snapshot.terminal, file, page, reviewSummary: texts,
+      editablePageNumbers: resolveEditablePagesForFile(texts, file, snapshot.files),
+    });
+    if (editable) extra(t("改文字"), () => options.editText(file, page), locked, wait);
+    if (page.checked) extra(t("撤回「没问题」"), () => void mark(entry, false), locked || !markable, wait);
+    return foot;
+  }
+
+  // -------------------------------------------------------------------------
+  // 页图：要带鉴权头，先取成 blob。只留眼前这一页的，换页、换版本就放掉。
+  // -------------------------------------------------------------------------
+
+  let images = new Map<string, { url: string; error: string }>();
+  let imagesOf = "";
+
+  function releaseImages(): void {
+    for (const image of images.values()) if (image.url) URL.revokeObjectURL(image.url);
+    images = new Map();
+    imagesOf = "";
+  }
+
+  function loadImage({ key, file, page }: Entry, kind: Pane): { url: string; error: string } {
+    const owner = `${key}:${page.version ?? page.attempts}`;
+    if (imagesOf !== owner) releaseImages();
+    imagesOf = owner;
+    const known = images.get(kind);
+    if (known) return known;
+    const image = { url: "", error: "" };
+    const mine = images;
+    mine.set(kind, image);
+    void (async () => {
+      try {
+        const url = URL.createObjectURL(await client.getPdfPageImage(taskId, file.relative_path, page.page_number, kind));
+        if (closed || images !== mine) {
+          URL.revokeObjectURL(url);
+          return;
+        }
+        image.url = url;
+      } catch (error) {
+        image.error = redactedText((error as Error)?.message, t("图片加载失败"));
+      }
+      if (!closed && images === mine) keepFocus(() => renderBody(todo()));
+    })();
+    return image;
+  }
+
+  function buildPane(entry: Entry, kind: Pane): HTMLElement {
+    const { page } = entry;
+    const pane = el("div", "rvw-pane");
+    const top = el("div", "rvw-pane-head");
+    const label = el("span");
+    label.textContent = kind === "source" ? t("原文") : t("译文");
+    top.append(label);
+    const frame = el("div", "rvw-frame");
+    pane.append(top, frame);
+    const has = kind === "source" ? page.has_source_image : page.has_translated_image;
+    const waiting = kind !== "source" && redrawing(entry);
+    const image = has && !waiting ? loadImage(entry, kind) : undefined;
+    if (!image?.url) {
+      const text = el("span", "rvw-empty");
+      text.textContent = waiting ? t("正在重新生成该页")
+        : !has ? (kind === "source" ? t("该页尚无原文页图") : t("该页尚无译文页图"))
+        : image?.error || t("加载中…");
+      frame.append(text);
+      return pane;
+    }
+    const stage = el("div", "rvw-stage");
+    const picture = el("img");
+    picture.alt = [label.textContent, t("第 {0} 页", page.page_number)].join(" · ");
+    picture.addEventListener("load", () => {
+      addBoxes(stage, picture, page, kind);
+      fitStages();
+    });
+    picture.src = image.url;
+    stage.append(picture);
+    frame.append(stage);
+    return pane;
+  }
+
+  function addBoxes(stage: HTMLElement, picture: HTMLImageElement, page: PdfPage, kind: Pane): void {
+    for (const doubt of page.doubts ?? []) {
+      const box = kind === "source" ? doubt.source_box : doubt.box;
+      if (!box || !picture.naturalWidth) continue;
+      const [left, top, right, bottom] = box;
+      const mark = el("i", `rvw-box ${doubt.severity}${doubt.id === doubtId ? " on" : ""}${page.checked ? " seen" : ""}`);
+      mark.dataset.id = String(doubt.id);
+      mark.style.left = `${(left / picture.naturalWidth) * 100}%`;
+      mark.style.top = `${(top / picture.naturalHeight) * 100}%`;
+      mark.style.width = `${((right - left) / picture.naturalWidth) * 100}%`;
+      mark.style.height = `${((bottom - top) / picture.naturalHeight) * 100}%`;
+      const number = el("u");
+      number.textContent = String(doubt.id);
+      mark.append(number);
+      stage.append(mark);
+    }
+  }
+
+  /** 整页放进框里。框用百分比定位，跟着页图走。 */
+  function fitStages(): void {
+    for (const frame of body.querySelectorAll<HTMLElement>(".rvw-frame")) {
+      const stage = frame.querySelector<HTMLElement>(".rvw-stage");
+      const picture = stage?.querySelector("img");
+      if (!stage || !picture?.naturalWidth) continue;
+      const scale = Math.min((frame.clientWidth - 24) / picture.naturalWidth, (frame.clientHeight - 24) / picture.naturalHeight);
+      stage.style.width = `${Math.max(1, Math.floor(picture.naturalWidth * scale))}px`;
+      stage.classList.toggle("small", stage.clientWidth < 360);
+      stage.style.visibility = "visible";
+    }
+  }
+
+  // -------------------------------------------------------------------------
+
+  function onKey(event: KeyboardEvent): void {
+    if (closed || event.isComposing || event.keyCode === 229) return;
+    // 叠在上面的确认框、「改文字」窗口和搜索面板自己处理按键。
+    if (document.querySelector(`.overlay${NOT_LEAVING}, .rve-backdrop${NOT_LEAVING}, .cmdk`)) return;
+    if (event.key === "Escape") {
+      event.preventDefault();
+      event.stopPropagation();
+      close();
+    } else if (event.key === "Enter" && event.repeat) {
+      // 按住回车不放，不能一路把后面的页都标成「没问题」。
+      event.preventDefault();
+    } else if (event.key === "Tab") {
+      const stops = [...root.querySelectorAll<HTMLElement>("button:not(:disabled)")];
+      const edge = event.shiftKey ? stops[0] : stops[stops.length - 1];
+      if (document.activeElement !== edge && root.contains(document.activeElement)) return;
+      event.preventDefault();
+      (event.shiftKey ? stops[stops.length - 1] : stops[0])?.focus();
+    }
+  }
+
+  function close(): void {
+    if (closed) return;
+    closed = true;
+    window.clearTimeout(timer);
+    window.removeEventListener("resize", fitStages);
+    document.removeEventListener("keydown", onKey, true);
+    leaveAndRemove(backdrop, "modal", { inner: root, onRemoved: releaseImages });
+    if (options.opener?.isConnected) options.opener.focus();
+    stopListening();
+    stopNavigating();
+    // 外面的计数、报告、逐页表跟着刷新，和改完文字写回后是同一条路。
+    notifyReviewRewriteComplete(taskId);
+  }
+
+  const stopListening = onReviewRewriteComplete((id) => {
+    if (!closed && id === taskId) void reload(true);
+  });
+  // 从搜索面板去了别的页面，窗口不留在上面。
+  const stopNavigating = onNavigate(() => close());
+  accept(first);
+  document.body.append(backdrop);
+  document.addEventListener("keydown", onKey, true);
+  window.addEventListener("resize", fitStages);
+  render();
+  root.focus();
+  void client.getReviewEditSummary(taskId).then((summary) => {
+    texts = summary;
+    if (!closed) keepFocus(() => renderSide(current(), todo()));
+  }, () => {
+    // 取不到就不给「改文字」，其余照常。
+  });
+  return { close };
+}

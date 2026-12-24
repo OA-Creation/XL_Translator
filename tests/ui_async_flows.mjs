@@ -1645,6 +1645,91 @@ async function pdf_page_grid_puts_problem_pages_first() {
   assert.deepEqual(selected(), [1]);
 }
 
+// ---------------------------------------------------------------------------
+// 场景：PDF 翻译完的复核窗口——要处理的页排最前，点「没问题」带上看到的版本再去下一页，关窗通知外面
+// ---------------------------------------------------------------------------
+async function pdf_review_window_marks_pages_and_moves_on() {
+  const { canReviewPages, openPdfReviewWindow } = await import(pathToFileURL(resolvePath(UI, "views/pdf-review-window.ts")).href);
+  const { onReviewRewriteComplete } = await import(pathToFileURL(resolvePath(UI, "review-edit/pdf-helpers.ts")).href);
+  const page = (number, extra = {}) => ({
+    page_number: number, status: "success", review_status: "passed", attempts: 1, placeholder: false, error: "", review_summary: "",
+    pending_action: "", user_skipped: false, skipped_oversize: false, quality_flagged: false, has_source_image: false,
+    has_translated_image: false, checked: false, can_check: true, version: `v${number}`, doubts: [], ...extra,
+  });
+  const wrong = { id: 1, severity: "error", kind: "number", source: "20", printed: "（缺失）", note: "", source_box: null, box: null };
+  const look = { ...wrong, severity: "check" };
+  const pages = [page(1), page(2, { doubts: [wrong] }), page(3, { doubts: [look] }), page(4, { quality_flagged: true }), page(5, { status: "failed", can_check: false })];
+  const shot = {
+    task_id: "w", state: "done", terminal: true, actionable: false, check_actionable: true, review_enabled: true, rerun_actionable: true,
+    rerun: { active: false, relative_path: "", page_number: 0, error: "" },
+    files: [{ relative_path: "a.pdf", name: "a.pdf", page_count: 5, status: "needs_review", error: "", pages }],
+  };
+  assert.equal(canReviewPages(shot), true);
+  assert.equal(canReviewPages({ ...shot, files: [{ ...shot.files[0], pages: pages.map((item) => ({ ...item, version: undefined })) }] }), false, "以前的任务照旧去任务详情");
+
+  const posts = [];
+  let refuse = false;
+  let offline = false;
+  const client = {
+    getPdfPages: async () => {
+      if (offline) throw new Error("offline");
+      return structuredClone(shot);
+    },
+    getReviewEditSummary: async () => ({ available: false }),
+    checkPdfPage: async (_task, _file, number, checked, version) => {
+      if (refuse) throw new Error("这一页刚刚变过，请看过新的一版再标记。");
+      posts.push([number, checked, version]);
+      pages[number - 1].checked = checked;
+    },
+  };
+  const notified = [];
+  const stop = onReviewRewriteComplete((id) => notified.push(id));
+  const handle = openPdfReviewWindow({ client, taskId: "w", title: "a.pdf", editText: noop }, structuredClone(shot));
+  const root = documentStub.body.children.at(-1);
+  const cells = () => buttonsIn(root).filter((node) => node.className.startsWith("pdf-cell"));
+  const order = () => cells().map((node) => Number(textOf(node)));
+  const selected = () => Number(textOf(cells().find((node) => node.getAttribute("aria-pressed") === "true")));
+  const button = (label) => buttonsIn(root).find((node) => textOf(node) === label);
+  const settle = async () => { for (let i = 0; i < 5; i += 1) await sleep(0); };
+
+  assert.deepEqual([order(), selected()], [[5, 2, 4, 1, 3], 5], "没有译文的最前，只是「请看一眼」的不算要处理");
+  assert.equal(button("没问题，看下一页"), undefined, "没有译文的页不能标没问题");
+  button("下一页").click();
+  assert.equal(selected(), 2);
+  assert.ok(!textOf(root).includes("（缺失）"), "占位字不当成译文显示");
+  pages[1].doubts = [{ ...wrong, kind: "untranslated", source: "（见附表）", printed: "" }];
+
+  refuse = true;
+  button("没问题，看下一页").click();
+  await settle();
+  assert.deepEqual([selected(), order()[1]], [2, 2], "没标成就留在这一页");
+  assert.ok(textOf(root).includes("（见附表）"), "文件里本来就在括号里的原文照样显示");
+  refuse = false;
+  button("没问题，看下一页").click();
+  await settle();
+  assert.deepEqual([posts, order(), selected()], [[[2, true, "v2"]], [5, 4, 1, 2, 3], 4]);
+
+  cells().find((node) => textOf(node) === "2").click();
+  button("撤回「没问题」").click();
+  await settle();
+  assert.deepEqual([posts.at(-1), order()], [[2, false, "v2"], [5, 2, 4, 1, 3]]);
+
+  offline = true;
+  button("没问题，看下一页").click();
+  await settle();
+  assert.deepEqual([order(), selected()], [[5, 4, 1, 2, 3], 4], "标好了但刷新取不到：照样换到下一页");
+  offline = false;
+  cells().find((node) => textOf(node) === "2").click();
+  button("撤回「没问题」").click();
+  await settle();
+  button("没问题，看下一页").click();
+  handle.close();
+  assert.deepEqual(notified, ["w"], "关窗后外面的计数和报告跟着刷新");
+  await settle();
+  assert.deepEqual([posts.at(-1), notified], [[2, true, "v2"], ["w", "w"]], "关窗时还没标完：标好以后再刷新一次");
+  stop();
+}
+
 /** 页图：重画后要换成新的（次数、状态可能一模一样）；取图失败要说出来，过一会儿再取。 */
 async function pdf_page_grid_refreshes_page_images() {
   let fetched = 0;
@@ -1706,6 +1791,7 @@ async function pdf_page_grid_refreshes_page_images() {
 
 const SCENARIOS = {
   pdf_page_grid_refreshes_page_images,
+  pdf_review_window_marks_pages_and_moves_on,
   pdf_page_grid_puts_problem_pages_first,
   review_typed_text_is_never_dropped,
   review_fine_button_saves_typed_text,

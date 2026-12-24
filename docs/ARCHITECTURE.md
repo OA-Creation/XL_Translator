@@ -602,6 +602,7 @@ status | stop`（源码里 `./.venv/bin/python3 -m cli …`）。`scripts/launch
 | `ui/src/views/library-checkup.ts` | 记忆库体检（tm_clean 任务的 checkup 模式）：确认框、建议复核、采纳与撤销 |
 | `ui/src/views/library.ts` | 记忆库视图（对应样张屏⑦）—— 语言对/搜索/增删改/导入导出/记忆库体检/译法冲突（可交给模型判断） |
 | `ui/src/views/mcp.ts` | MCP 视图 —— 让智能体（Claude Code、Cursor、Claude Desktop 等）调用 Translator 翻译文件 |
+| `ui/src/views/pdf-review-window.ts` | PDF 翻译完的复核窗口（样子 maple 2026-12-24 按样图定）：上面是全部页码，要处理的排最前；下面左右对照看一页， 有疑点的地方画框编号；右边逐条列出疑点，看过点「… |
 | `ui/src/views/pdf.ts` | PDF 与图片翻译视图 —— 薄封装 |
 | `ui/src/views/plugins.ts` | 插件管理视图 —— 管理三种可选插件的安装、检测与连接： 1. |
 | `ui/src/views/prompt-anatomy.ts` | 设置 · 翻译参数 · 提示词设置标题旁的「?」：弹窗说明提示词由哪几段组成 |
