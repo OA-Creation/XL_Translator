@@ -96,6 +96,11 @@ class StandaloneEngine(Engine):
 
 
 # ---------- the window, through accessibility ----------
+def squeeze(text: str) -> str:
+    """Newer versions wrap Chinese by word, so accessibility hands the text out in pieces; compare without spaces."""
+    return re.sub(r"\s+", "", text)
+
+
 def attribute(element, name: str):
     code, value = AXUIElementCopyAttributeValue(element, name, None)
     return value if code == 0 else None
@@ -133,13 +138,17 @@ class Window:
                     found.append(value.strip())
         return "\n".join(found)
 
-    def label(self, element) -> str:
+    def label(self, element, depth: int = 0) -> str:
         for name in ("AXTitle", "AXDescription"):
             value = attribute(element, name)
             if isinstance(value, str) and value.strip():
-                return value.strip()
-        parts = [attribute(child, "AXValue") for child in attribute(element, "AXChildren") or []]
-        return " ".join(p.strip() for p in parts if isinstance(p, str) and p.strip())
+                return squeeze(value)
+        value = attribute(element, "AXValue")
+        if isinstance(value, str) and value.strip():
+            return squeeze(value)
+        if depth > 6:
+            return ""
+        return "".join(self.label(child, depth + 1) for child in attribute(element, "AXChildren") or [])
 
     def click(self, label: str, wait: float = 40) -> None:
         end = time.time() + wait
@@ -155,7 +164,7 @@ class Window:
     def wait_text(self, pattern: str, wait: float) -> str:
         end = time.time() + wait
         while time.time() < end:
-            match = re.search(pattern, self.text())
+            match = re.search(pattern, squeeze(self.text()))
             if match:
                 return match.group(0)
             time.sleep(1)
@@ -172,7 +181,7 @@ def open_app() -> Window:
 
 
 def open_about(window: Window) -> None:
-    if "更新与关于" not in window.text():
+    if "更新与关于" not in squeeze(window.text()):
         window.click("设置")
         time.sleep(2)
     window.click("更新与关于")
@@ -252,7 +261,8 @@ def main() -> int:
         check_now(window)
         window.wait_text("下载并安装", 60)
         shot(out / "1_offered.png")
-        step(f"old version offers {TARGET}", TARGET in window.text())
+        shown = re.findall(r"当前版本.{0,30}", squeeze(window.text()))[:2]
+        step(f"old version offers {TARGET}", TARGET in " ".join(shown), shown)
         python_check = [r for r in read_log(log) if r.get("client") == "python-check"]
         step("proxy saw the Python update check", any(r["host"] == "api.github.com" and r["status"] in (200, 301) for r in python_check), python_check[-3:])
         old_pids = app_pids()
@@ -295,8 +305,8 @@ def main() -> int:
             check_now(window)
             time.sleep(8)
             shot(out / "3_about_new.png")
-            shown = window.text()
-            step("the app itself shows the new version, and nothing newer", TARGET in shown and "已是最新" in shown, re.findall(r"当前版本.*", shown)[:3])
+            shown = squeeze(window.text())
+            step("the app itself shows the new version, and nothing newer", TARGET in shown and "已是最新" in shown, re.findall(r"当前版本.{0,30}", shown)[:2])
             updater = [r for r in read_log(log) if r.get("client") == "tauri-updater"]
             step("proxy saw the updater fetch latest.json and the update file",
                  any(r["path"].endswith("latest.json") for r in updater) and any(r["path"].endswith(f"{TARGET}.app.tar.gz") for r in updater),
