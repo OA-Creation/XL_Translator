@@ -14,6 +14,7 @@
 from __future__ import annotations
 
 import ctypes
+import os
 import re
 import subprocess
 import sys
@@ -124,14 +125,14 @@ class LoadMonitor:
 
     def __init__(self, *, clock: Callable[[], float] = time.monotonic,
                  memory_room: Callable[[], int] | None = None,
-                 cpu_seconds: Callable[[], tuple[float, float]] | None = None, cores: int | None = None) -> None:
+                 cpu_seconds: Callable[[], tuple[float, float] | None] | None = None, cores: int | None = None) -> None:
         self._clock = clock
         self._read_room = memory_room or read_memory_room
         self._read_cpu = cpu_seconds or _CpuMeter()
         self._cores = cores
         self._lock = threading.Lock()
         self._sampled_at: float | None = None
-        self._room, self._threads = _Settled(), _Settled()
+        self._threads = _Settled()
         self._cpu_before: tuple[float, float, float] | None = None
         self._free_share = 1.0
 
@@ -142,7 +143,7 @@ class LoadMonitor:
         self._sampled_at = now
         if self._cores is None:
             self._cores = full_threads()
-        room = self._room.feed(self._read_room(), now)
+        room = self._read_room()
         before = self._threads.value
         threads = self._threads.feed(min(self._memory_threads(room), self._cpu_threads(now)), now)
         if before is not None and threads != before:
@@ -157,16 +158,23 @@ class LoadMonitor:
         """别的程序占着 CPU 时，只用剩下的那些核。"""
         cores = self._cores or 1
         try:
-            others, total = self._read_cpu()
+            measured = self._read_cpu()
         except Exception as exc:  # noqa: BLE001 - unknown load counts as free
             logger.debug(f"[负载] 读不到 CPU 情况，按空闲处理：{exc!r}")
             return cores
+        if measured is None:  # 这一段说不清是谁用的，从下一次重新量
+            self._cpu_before = None
+            return self._free_cores(cores)
+        others, total = measured
         if self._cpu_before is None:
             self._cpu_before = (now, others, total)
         elif now - self._cpu_before[0] >= CPU_WINDOW_SECONDS and total > self._cpu_before[2]:
             used = (others - self._cpu_before[1]) / (total - self._cpu_before[2])
             self._free_share = min(1.0, max(0.0, 1.0 - used))
             self._cpu_before = (now, others, total)
+        return self._free_cores(cores)
+
+    def _free_cores(self, cores: int) -> int:
         all_cores = psutil.cpu_count(logical=False) or cores
         return min(cores, max(1, round(self._free_share * all_cores)))
 
@@ -179,34 +187,42 @@ class LoadMonitor:
 
 
 class _CpuMeter:
-    """别的程序用掉的 CPU。自己和自己的子进程不算；子进程退出后，它用过的那些也不能变成「别的程序」的。"""
+    """别的程序用掉的 CPU；自己和自己的子进程不算。"""
 
     def __init__(self) -> None:
-        self._seen: dict[tuple[int, float], float] = {}
-        self._own = 0.0
+        self._seen: set[tuple[int, float]] = set()
 
-    def __call__(self) -> tuple[float, float]:
-        """(别的程序用掉的, 全部核加起来的) CPU 秒数，只有前后两次的差有意义。"""
+    def __call__(self) -> tuple[float, float] | None:
+        """(别的程序用掉的, 全部核加起来的) CPU 秒数，只有前后两次的差有意义。
+
+        上次还在的子进程退出了就返回 None：它最后用了多少，Windows 上再也问不到，不能算到别的程序头上。
+        """
         times = psutil.cpu_times()
         busy = float(times.user + times.system + getattr(times, "nice", 0.0))
         idle = float(times.idle + getattr(times, "iowait", 0.0))
         me = psutil.Process()
-        seen: dict[tuple[int, float], float] = {}
+        ended = os.times()  # 已经退出的子进程一共用了多少（Windows 上总是 0）
+        own = ended.children_user + ended.children_system
+        seen: set[tuple[int, float]] = set()
         for process in [me, *me.children(recursive=True)]:
             try:
                 key, used = (process.pid, process.create_time()), process.cpu_times()
             except psutil.Error as exc:
                 logger.debug(f"[负载] 子进程已退出：{exc!r}")
                 continue
-            seen[key] = used.user + used.system
-            self._own += seen[key] - self._seen.get(key, 0.0)
-        self._seen = seen
-        return busy - self._own, busy + idle
+            seen.add(key)
+            own += used.user + used.system
+        gone, self._seen = self._seen - seen, seen
+        return None if gone else (busy - own, busy + idle)
 
 
 _MONITOR = LoadMonitor()
 
 
 def compute_threads() -> int:
-    """见 LoadMonitor.threads（整个翻译引擎共用一份）。"""
-    return _MONITOR.threads()
+    """见 LoadMonitor.threads（整个翻译引擎共用一份）；量的时候出错也不能让翻译停下。"""
+    try:
+        return _MONITOR.threads()
+    except Exception as exc:  # noqa: BLE001 - an unknown load counts as free
+        logger.debug(f"[负载] 量不出电脑忙不忙，按空闲处理：{exc!r}")
+        return 0

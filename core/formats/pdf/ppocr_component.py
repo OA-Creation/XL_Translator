@@ -134,12 +134,12 @@ def worker_main(site_dir: str, models: str, numpy_site: str) -> int:
 
         def load(threads: int) -> PPOCR:
             # ONNX Runtime 的线程数在加载模型时就定了，要改只能重新加载（约零点几秒）。
-            cv2.setNumThreads(threads or -1)
-            return PPOCR(Path(models) / DET_MODEL, Path(models) / REC_MODEL, threads=threads or None,
+            made = PPOCR(Path(models) / DET_MODEL, Path(models) / REC_MODEL, threads=threads or None,
                          packs=installed_packs(Path(models)))
+            cv2.setNumThreads(threads or -1)
+            return made
 
-        engine: PPOCR | None = load(0)
-        loaded = 0
+        engine, loaded = load(0), 0
     except BaseException as exc:  # noqa: BLE001 - report every failure to the parent
         _send({"ok": False, "error": f"{type(exc).__name__}: {exc}"[:400]})
         return 1
@@ -151,9 +151,12 @@ def worker_main(site_dir: str, models: str, numpy_site: str) -> int:
         try:
             request = json.loads(line.decode("utf-8"))
             threads = max(0, int(request.get("threads") or 0))
-            if engine is None or threads != loaded:
-                engine = None  # 先放掉旧的，不让两套模型同时占内存
-                engine, loaded = load(threads), threads
+            if threads != loaded:
+                try:
+                    engine, loaded = load(threads), threads
+                except Exception as exc:  # noqa: BLE001 - pack replaced meanwhile: the loaded models still work
+                    print(f"kept {loaded or 'default'} threads: {type(exc).__name__}: {exc}",
+                          file=sys.stderr, flush=True)
             with Image.open(request["image"]) as image:
                 gray = image.convert("L")
             rows = ppocr_rows(gray, engine, lambda done, total: _send({"progress": [done, total]}),
@@ -328,7 +331,9 @@ class _Reader:
                     self._rows.popitem(last=False)
                 return rows
             finally:
-                if self._worker is not None:
+                if self._worker is None:
+                    self._rows.clear()  # 没有子进程就没有空闲计时，识别出的字不能一直留着
+                else:
                     self._timer = threading.Timer(IDLE_SECONDS, self._idle)
                     self._timer.daemon = True
                     self._timer.start()

@@ -66,7 +66,7 @@ def test_threads_come_back_only_after_a_calm_while(monkeypatch):
     assert machine.after(2) == 1
     machine.room = load.ROOM_FULL
     assert machine.after(load.CALM_SECONDS - 2) == 1
-    assert machine.after(load.CALM_SECONDS + 6) == 0
+    assert machine.after(4) == 0
 
 
 def test_a_machine_on_the_edge_does_not_swing(monkeypatch):
@@ -151,25 +151,40 @@ def test_an_unreadable_machine_counts_as_free(monkeypatch):
 
 
 def test_a_finished_helper_is_not_counted_as_another_program(monkeypatch):
-    """识别子进程退出后，它用过的 CPU 不能一下子变成「别的程序」的。"""
+    """识别子进程在两次量之间用满 CPU 又退出：那些 CPU 不能算成「别的程序」的。"""
+    def process(pid, used):
+        return SimpleNamespace(pid=pid, create_time=lambda: 1.0,
+                               cpu_times=lambda: SimpleNamespace(user=used, system=0.0))
+
     clock = SimpleNamespace(user=1000.0, system=0.0, idle=1000.0)
-    helper = SimpleNamespace(pid=2, create_time=lambda: 1.0, cpu_times=lambda: SimpleNamespace(user=500.0, system=0.0))
-    me = SimpleNamespace(pid=1, create_time=lambda: 0.0, cpu_times=lambda: SimpleNamespace(user=10.0, system=0.0),
-                         children=lambda recursive: helpers)
-    helpers = [helper]
+    helpers = [process(2, 500.0)]
+    me = process(1, 10.0)
+    me.children = lambda recursive: helpers
     monkeypatch.setattr(load.psutil, "cpu_times", lambda: clock)
     monkeypatch.setattr(load.psutil, "Process", lambda: me)
-    meter = load._CpuMeter()
-    before, _total = meter()
+    monkeypatch.setattr(load.psutil, "cpu_count", lambda logical=True: 8)
+    now = [0.0]
+    monitor = load.LoadMonitor(clock=lambda: now[0], memory_room=lambda: load.ROOM_FULL, cores=8)
+    assert monitor.threads() == 0
     helpers.clear()
-    clock.user += 5.0
-    after, _total = meter()
-    assert after - before == pytest.approx(5.0)
+    clock.user += 160.0
+    for _ in range(3):
+        now[0] += 20.0
+        clock.idle += 160.0
+        assert monitor.threads() == 0
+
+
+def test_a_failing_measurement_never_reaches_the_translation(monkeypatch):
+    def broken():
+        raise RuntimeError("cannot count")
+
+    monkeypatch.setattr(load, "_MONITOR", SimpleNamespace(threads=broken))
+    assert load.compute_threads() == 0
 
 
 @pytest.mark.skipif(sys.platform not in ("linux", "win32", "darwin"), reason="desktop systems only")
 def test_the_real_machine_can_be_read():
     assert load.read_memory_room() in (load.ROOM_FULL, load.ROOM_LOW, load.ROOM_VERY_LOW)
     assert 1 <= load.full_threads() <= (psutil.cpu_count() or 1)
-    others, total = load._CpuMeter()()
-    assert total > 0 and others <= total
+    measured = load._CpuMeter()()
+    assert measured is not None and 0 < measured[1] and measured[0] <= measured[1]

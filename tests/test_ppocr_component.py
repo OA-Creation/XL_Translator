@@ -14,6 +14,7 @@ import textwrap
 import threading
 import zipfile
 from pathlib import Path
+from types import SimpleNamespace
 
 import httpx
 import pytest
@@ -156,6 +157,55 @@ def test_the_thread_count_is_chosen_for_every_page(fake_worker, monkeypatch):
         monkeypatch.setattr(ppocr_component, "compute_threads", lambda threads=threads: threads)
         seen.append(reader(_page(shade))[0]["threads"])
     assert seen == [0, 2, 0] and len(fake_worker) == 1
+
+
+@pytest.mark.parametrize("ending", ["crash", "cancel"])
+def test_recognised_text_is_forgotten_when_the_worker_is_gone(fake_worker, ending):
+    _site_dir, models = _install_fake_pack()
+    reader = ppocr_component.make_reader()
+    reader(_page())
+    assert ppocr_component._READER._rows
+
+    def cancelled(done, total):
+        raise RuntimeError("cancelled")
+
+    if ending == "crash":
+        ppocr_component._READER._worker._proc.kill()
+        ppocr_component._READER._worker._proc.wait()
+        (models / "behaviour").write_text("crash", encoding="utf-8")
+    with pytest.raises((ppocr_component.OcrReaderError, RuntimeError)):
+        reader(_page(254), cancelled if ending == "cancel" else None)
+    assert not ppocr_component._READER._rows
+
+
+def test_the_worker_keeps_its_models_when_new_ones_cannot_be_loaded(monkeypatch, tmp_path):
+    """任务途中识别包被更新或删掉：换线程数要重新加载模型，加载不了就接着用手里的。"""
+    made: list[int | None] = []
+
+    def engine(det, rec, threads=None, packs=()):
+        if threads == 2:
+            raise FileNotFoundError(det)
+        made.append(threads)
+        return threads
+
+    import core.formats.pdf.pdf_vector.cjk_ocr as cjk_ocr
+    import core.formats.pdf.ppocr_engine as ppocr_engine
+
+    monkeypatch.setitem(sys.modules, "onnxruntime", SimpleNamespace(__version__="9.9.9-test"))
+    monkeypatch.setitem(sys.modules, "cv2", SimpleNamespace(setNumThreads=lambda count: None))
+    monkeypatch.setattr(sys, "path", list(sys.path))
+    monkeypatch.setattr(ppocr_engine, "PPOCR", engine)
+    monkeypatch.setattr(cjk_ocr, "ppocr_rows", lambda gray, used, progress, **kwargs: [{"threads": used}])
+    _page().save(tmp_path / "page.png")
+    lines = [json.dumps({"image": str(tmp_path / "page.png"), "out": str(tmp_path / f"{n}.json"), "threads": threads})
+             for n, threads in enumerate((0, 2, 3, 0))]
+    monkeypatch.setattr(sys, "stdin", SimpleNamespace(buffer=io.BytesIO("\n".join(lines).encode())))
+    sent: list[dict] = []
+    monkeypatch.setattr(ppocr_component, "_send", sent.append)
+    assert ppocr_component.worker_main(str(tmp_path), str(tmp_path), str(tmp_path)) == 0
+    used = [json.loads((tmp_path / f"{n}.json").read_text())[0]["threads"] for n in range(4)]
+    assert used == [None, None, 3, None] and made == [None, 3, None]
+    assert not [message for message in sent if "error" in message]
 
 
 def test_a_worker_that_exits_fails_the_page_and_the_next_page_starts_a_new_one(fake_worker):
