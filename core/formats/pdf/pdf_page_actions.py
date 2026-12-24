@@ -1257,7 +1257,11 @@ class PdfPageActionsMixin:
             return None
         path = _pit.Path(path_text)
         backup = path.with_name(f".{path.name}.before-restore")
-        _pit.shutil.copy2(path, backup)
+        try:
+            _pit.shutil.copy2(path, backup)
+        except OSError:  # half a copy must not stay in the user's folder
+            backup.unlink(missing_ok=True)
+            raise
         return backup
 
     def _put_back_output_file(self: PdfImageTranslationRunner, path_text: str, backup: Path | None) -> None:

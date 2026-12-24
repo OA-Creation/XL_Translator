@@ -1,11 +1,14 @@
 """The review pages attached to the output follow 「没问题」, through HTTP and a real two-page PDF. No model is called."""
+import json
 from pathlib import Path
+import shutil
 from unittest.mock import patch
 
 import fitz
 import pytest
 
 from api.task_contracts import TaskInputError
+from core.formats.pdf import pdf_image_translation
 from tests import test_pdf_page_checks as checks
 from tests.test_pdf_page_checks import check
 from tests.test_pdf_scan_numbers_redraw import FILE, TASK, URL
@@ -92,17 +95,43 @@ def test_after_a_restart(reviewed):
     assert manager._history_record(TASK)["result"]["image_review"]["source_pages"] == [1]
 
 
-@pytest.mark.parametrize("step", ["_write_bilingual_pdf", "_slots_settled"])
+def test_an_update_that_was_missed_is_still_due_after_a_restart(reviewed):
+    api, _, _, record, restart = reviewed
+    check(api, 1)
+    api, manager = restart()
+    assert behind(api) and TASK not in manager._tasks
+    assert sync(api).json()["changed"] and page_count(record) == 3 and not behind(api)
+    api, manager = restart()
+    assert not behind(api) and TASK not in manager._tasks
+
+
+@pytest.mark.parametrize("step", [
+    "shutil.copy2",
+    "core.formats.pdf.pdf_image_translation.build_side_by_side_pdf",
+    "core.formats.pdf.pdf_image_translation.write_pdf_manifest_and_report",
+])
 def test_everything_stays_when_it_fails_half_way(reviewed, step):
     api, task, _, record, _ = reviewed
     check(api, 1)
     before, kept, page_map = outputs(record), dict(vars(record)), task.runner._assembled_page_maps[str(record.source_path)]
-    with patch.object(task.runner, step, side_effect=OSError("full")), pytest.raises(TaskInputError, match="保持原样"):
+    real, calls = getattr(pdf_image_translation, step.rpartition(".")[2], shutil.copy2), []
+
+    def full(*args, **kwargs):
+        calls.append(args)
+        if len(calls) > 1:  # only once: the report is written again after the files went back
+            return real(*args, **kwargs)
+        if step == "shutil.copy2":
+            Path(args[1]).write_bytes(b"half")
+        raise OSError("full")
+
+    with patch(step, side_effect=full), pytest.raises(TaskInputError, match="保持原样"):
         sync(api)
     assert outputs(record) == before and vars(record) == kept
     assert task.runner._assembled_page_maps[str(record.source_path)] == page_map
     assert not list(Path(record.translated_pdf_path).parent.glob(".*before-restore"))
     assert not task.rerun_active and not task.runner._busy_files and behind(api)
+    assert task.result["image_review"]["source_pages"] == [1, 2]
+    assert json.loads(Path(task.result["manifest_path"]).read_text(encoding="utf-8"))["files"][0]["reviews_attached"] == [1, 2]
     assert sync(api).json()["changed"] and page_count(record) == 3
 
 

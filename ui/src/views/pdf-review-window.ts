@@ -195,14 +195,12 @@ export function openPdfReviewWindow(options: PdfReviewWindowOptions, first: PdfP
   async function run(action: () => Promise<void>, failed: string, lock = false): Promise<void> {
     if (busy) return;
     busy = true;
-    let ok = true;
     // 从确认框里发起的，窗口里的按钮要马上锁住；其余由按钮自己转圈。
     if (lock) render();
     try {
       await action();
       stale = true;
     } catch (error) {
-      ok = false;
       showToast({ message: tx(redactedText((error as Error)?.message, failed)), error: true });
     }
     busy = false;
@@ -211,8 +209,8 @@ export function openPdfReviewWindow(options: PdfReviewWindowOptions, first: PdfP
       render();
       await reload();
     }
-    // 等的时候窗口关了：关窗那次通知取到的还是旧结果，再通知一次。
-    else if (ok) void settleOutput();
+    // 等的时候窗口关了：关窗那次通知取到的还是旧结果，再收尾一次；这次没成的，前面标记过的页也要更新。
+    else void settleOutput();
   }
 
   async function mark({ key, file, page }: Entry, checked: boolean): Promise<void> {
@@ -686,12 +684,21 @@ export function openPdfReviewWindow(options: PdfReviewWindowOptions, first: PdfP
       const now = await client.getPdfPages(taskId);
       // 有页正在重画时不用管：画完重新合成，复核页自然是对的。
       const behind = now.rerun.active ? [] : now.files.filter((file) => file.review_pages_out_of_step);
-      for (const file of behind) await client.syncPdfReviewPages(taskId, file.relative_path);
-      if (!behind.length) return;
-      showToast({ message: t("输出文件里附的复核页已更新。") });
-      notifyReviewRewriteComplete(taskId);
+      let changed = false;
+      let failed: unknown;
+      for (const file of behind) {
+        try {
+          changed = (await client.syncPdfReviewPages(taskId, file.relative_path)).changed || changed;
+        } catch (error) {
+          failed ??= error;
+        }
+      }
+      if (changed) notifyReviewRewriteComplete(taskId);
+      if (failed) throw failed;
+      if (changed) showToast({ message: t("输出文件里附的复核页已更新。") });
     } catch (error) {
-      showToast({ message: tx(redactedText((error as Error)?.message, t("输出文件里附的复核页没有更新。"))), error: true });
+      // 上次就说过的原因，只是打开看看再关掉时不重复提示。
+      if (touched) showToast({ message: tx(redactedText((error as Error)?.message, t("输出文件里附的复核页没有更新。"))), error: true });
     }
   }
 

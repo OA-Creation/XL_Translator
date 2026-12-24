@@ -250,7 +250,7 @@ from core.network_wait import NetworkGate
 from core.formats.pdf.pdf_network_wait import KeptImage, PageRequests, PdfNetworkWaitMixin
 from core.formats.pdf.pdf_page_checks import check_entry
 from core.formats.pdf.pdf_reader_rest import ReaderRest
-from core.formats.pdf.pdf_review_page_sync import LEFT_OUT, out_of_step, split_reviews
+from core.formats.pdf.pdf_review_page_sync import out_of_step, split_reviews
 from core.formats.pdf.pdf_page_actions import (
     RETRY_STARTED,
     RETRY_WAITING,
@@ -1806,6 +1806,7 @@ def pdf_file_snapshot_entry(
         "page_count": int(record.page_count),
         "document_kind": record.document_kind,
         "translated_docx_path": record.translated_docx_path,
+        "review_pages_out_of_step": out_of_step(record),
         "pages": pages,
     }
 
@@ -2151,7 +2152,7 @@ class PdfImageTranslationRunner(
                         retry_active=self._retry_active(record, page_number, page),
                     )
                 )
-            files.append({**pdf_file_snapshot_entry(record, pages), "review_pages_out_of_step": out_of_step(self, record)})
+            files.append(pdf_file_snapshot_entry(record, pages))
         # 审核开关要跟着快照一起交出去：关着的时候，逐页审核卡片那句「审核模型逐页检查版式
         # 与译文完整性」跟同一张表里 14 行「未审核」是自相矛盾的，界面得知道该改口。
         return {
@@ -4346,6 +4347,8 @@ class PdfImageTranslationRunner(
                     record.compressed_pdf_size_bytes = staged.record.compressed_pdf_size_bytes
                     record.compression_error = staged.record.compression_error
                     record.bilingual_notes = staged.record.bilingual_notes
+                    record.reviews_attached = staged.record.reviews_attached
+                    record.reviews_left_out = staged.record.reviews_left_out
                     if "image_review" in vars(staged.record):
                         vars(record)["image_review"] = vars(staged.record)["image_review"]
                     else:
@@ -5544,12 +5547,13 @@ class PdfImageTranslationRunner(
                 record.__dict__["image_review"] = image_review_info
             else:
                 record.__dict__.pop("image_review", None)
+            record.reviews_attached = list((image_review_info or {}).get("source_pages") or ())
+            record.reviews_left_out = reviews_left_out
             with self._page_status_lock:
                 self._assembled_page_maps[str(record.source_path)] = {
                     "output_page_count": output_page_count,
                     "page_output_indices": page_output_indices,
                     "segment_output_ranges": segment_output_ranges,
-                    LEFT_OUT: reviews_left_out,
                 }
 
     def _resolve_pdf_concurrency(self, auto_concurrency: int | None = None) -> int:
@@ -6183,6 +6187,8 @@ _FILE_ARTIFACT_FIELDS = (
     "compression_error",
     "high_quality_pdf_size_bytes",
     "compressed_pdf_size_bytes",
+    "reviews_attached",
+    "reviews_left_out",
 )
 
 

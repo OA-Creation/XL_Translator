@@ -369,6 +369,9 @@ class PdfFileRecord:
     bookmark_titles: dict[str, str] = field(default_factory=dict)
     # 任务开始时定下的文件编号；旧任务存盘的记录里没有。
     file_id: str = ""
+    # 输出 PDF 里附着复核页的页，和因为点过「没问题」没附的页（pdf_review_page_sync）。旧记录为空。
+    reviews_attached: list[int] = field(default_factory=list)
+    reviews_left_out: list[int] = field(default_factory=list)
 
 
 @dataclass

@@ -20,9 +20,6 @@ from core.formats.pdf.pdf_models import (
     PdfPageActionError,
 )
 
-# In the runner's map of an assembled file: pages whose review was not attached because they were checked.
-LEFT_OUT = "reviews_left_out"
-
 
 def split_reviews(record: PdfFileRecord, reviews: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], list[int]]:
     """The reviews to attach, and the pages that have one but were checked."""
@@ -32,14 +29,14 @@ def split_reviews(record: PdfFileRecord, reviews: list[dict[str, Any]]) -> tuple
             [page for page in pages if page in checked])
 
 
-def out_of_step(runner: Any, record: PdfFileRecord) -> bool:
+def out_of_step(record: PdfFileRecord) -> bool:
     """The output still has the review of a checked page, or lacks that of a page whose mark was taken back."""
     if not record.translated_pdf_path:
         return False
-    attached = set((vars(record).get("image_review") or {}).get("source_pages") or ())
-    left_out = set((runner._assembled_page_maps.get(str(record.source_path)) or {}).get(LEFT_OUT) or ())
+    # A file assembled by an earlier version only has the summary for the report.
+    attached = record.reviews_attached or (vars(record).get("image_review") or {}).get("source_pages") or ()
     checked = _checked(record)
-    return bool(attached & checked or left_out - checked)
+    return bool(set(attached) & checked or set(record.reviews_left_out) - checked)
 
 
 def sync_review_pages(runner: Any, explain: Callable[..., str], *, relative_path: str) -> dict[str, Any]:
@@ -53,7 +50,10 @@ def sync_review_pages(runner: Any, explain: Callable[..., str], *, relative_path
         raise PdfPageActionError("该任务没有这个文件的逐页记录。")
     record = prepared.record
     done = {"file": record.relative_path, "changed": False}
-    if record.status not in {PDF_OUTPUT_STATE_COMPLETED, PDF_OUTPUT_STATE_NEEDS_REVIEW} or not out_of_step(runner, record):
+    if record.status not in {PDF_OUTPUT_STATE_COMPLETED, PDF_OUTPUT_STATE_NEEDS_REVIEW} or not out_of_step(record):
+        return done
+    if not Path(record.translated_pdf_path).is_file():
+        logger.info(f"[PDF] 输出文件已不在原处，不为更新复核页重新生成：{record.name}")
         return done
     runner._raise_if_interrupted(record.relative_path)
     with runner._rerun_lock:
@@ -90,6 +90,9 @@ def _assemble_again(runner: Any, explain: Callable[..., str], prepared: Any) -> 
         runner._assemble_scan_version(prepared)
         if record.status == PDF_OUTPUT_STATE_FAILED:
             raise PdfPageActionError(_failed(record.error))
+        if before["bilingual_pdf_path"] and not record.bilingual_pdf_path:  # it only logs why, and drops the old one
+            raise PdfPageActionError(_failed("双语对照 PDF 未能重新生成，可能正被其他程序打开，或磁盘空间不够。"))
+        runner._rewrite_finished_report(extra_elapsed_sec=time.monotonic() - started)
         runner._slots_settled(record)
         committed = True
         runner._bilingual_settled(record)
@@ -106,16 +109,25 @@ def _assemble_again(runner: Any, explain: Callable[..., str], prepared: Any) -> 
             runner._restore_page_counters(counters)
         for path, backup in backups.items():
             if backup is None:
-                continue
-            if not committed and not _same_file(backup, Path(path)):
+                if not committed:  # it was not there before
+                    _remove(runner, Path(path))
+            elif not committed and not _same_file(backup, Path(path)):
                 runner._put_back_output_file(path, backup)
             else:
                 backup.unlink(missing_ok=True)
-    try:
-        runner._rewrite_finished_report(extra_elapsed_sec=time.monotonic() - started)
-    except OSError as exc:  # the output is right; only the line that lists the attached pages is old.
-        logger.warning(f"[PDF] 复核页已更新，但报告没能重写：{exc!r}")
+        if not committed and backups:
+            try:  # it may already describe the new files
+                runner._rewrite_finished_report(extra_elapsed_sec=0.0)
+            except OSError as exc:
+                logger.warning(f"[PDF] 放回输出文件后没能更新报告：{exc!r}")
     runner._log("OK", f"[{record.name}] 输出文件里附的复核页已按「没问题」标记更新。")
+
+
+def _remove(runner: Any, path: Path) -> None:
+    try:
+        runner._outputs.remove(path)
+    except OSError as exc:
+        logger.warning(f"[PDF] 没做成的输出文件没能清掉：{path.name}：{exc!r}")
 
 
 def _checked(record: PdfFileRecord) -> set[int]:

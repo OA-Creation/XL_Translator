@@ -1770,6 +1770,37 @@ async function pdf_review_window_marks_pages_and_moves_on() {
   openPdfReviewWindow({ client, taskId: "w", title: "a.pdf", editText: noop }, structuredClone(shot)).close();
   await settle();
   assert.equal(synced.length, 2, "上次没更新成的，下次关窗再试");
+  // 两份文件，第一份更新不了：第二份照样更新，外面也刷新。最后一次标记没成，前面标好的照样收尾。
+  const two = structuredClone(shot);
+  two.files.push({ ...structuredClone(two.files[0]), relative_path: "b.pdf", name: "b.pdf" });
+  const tried = [];
+  const both = {
+    ...client,
+    getPdfPages: async () => structuredClone(two),
+    checkPdfPage: async (_task, _file, number) => {
+      if (tried.length) throw new Error("断线");
+      tried.push(number);
+      two.files.forEach((file) => { file.review_pages_out_of_step = true; });
+    },
+    syncPdfReviewPages: async (_task, file) => {
+      tried.push(file);
+      if (file === "a.pdf") throw new Error("a.pdf 在交付后改动过。");
+      return { changed: true };
+    },
+  };
+  const before = notified.length;
+  const last = openPdfReviewWindow({ client: both, taskId: "w", title: "两份", editText: noop }, structuredClone(two));
+  const window2 = documentStub.body.children.at(-1);
+  const good = () => buttonsIn(window2).find((node) => textOf(node) === "没问题，看下一页");
+  buttonsIn(window2).filter((node) => node.className.startsWith("pdf-cell")).find((node) => textOf(node) === "4").click();
+  good().click();
+  await settle();
+  buttonsIn(window2).filter((node) => node.className.startsWith("pdf-cell")).find((node) => textOf(node) === "4").click();
+  good().click();
+  last.close();
+  await settle();
+  await settle();
+  assert.deepEqual([tried, notified.length - before], [[4, "a.pdf", "b.pdf"], 3]);
   openPdfReviewWindow({ client, taskId: "w", title: "a.pdf", editText: noop }, structuredClone(shot)).close();
   assert.ok(textOf(documentStub.body.children.at(-1)).includes("没有返回页图"), "关窗期间没重画成的，再打开也看得到原因");
   stop();

@@ -238,5 +238,9 @@
   "[{0}] 输出文件里附的复核页已按「没问题」标记更新。": {
     "en": "[{0}] The review pages in the output file now follow the “Looks fine” marks.",
     "fr": "[{0}] Les pages de contrôle du fichier de sortie suivent maintenant les marques « C’est correct »."
+  },
+  "双语对照 PDF 未能重新生成，可能正被其他程序打开，或磁盘空间不够。": {
+    "en": "The bilingual PDF could not be rebuilt. It may be open in another program, or the disk may be full.",
+    "fr": "Le PDF bilingue n’a pas pu être recréé. Il est peut-être ouvert dans un autre programme, ou le disque est plein."
   }
 }
