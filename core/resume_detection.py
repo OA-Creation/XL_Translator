@@ -29,8 +29,9 @@ from core.output_dir_names import (
 from core.language_registry import get_target_lang_display
 from core.output_metadata import read_translation_metadata
 from core.formats.pdf.pdf_image_translation import (
-    pdf_resume_source_matches,
-    read_pdf_resume_manifest,
+    find_pdf_resume_file,
+    pdf_manifests_apart,
+    pdf_resume_manifests,
     reusable_pdf_pages,
 )
 from core.translation_coverage import COVERAGE_IGNORED, COVERAGE_SOURCE_ONLY
@@ -795,36 +796,22 @@ def _baseline_sheet_alias(source_plan: Any, baseline_plan: Any) -> dict[str, str
 # ---------------------------------------------------------------------------
 
 
-def _load_pdf_manifest(resume_dir: Path) -> dict[str, Any] | None:
+def _load_pdf_manifests(resume_dir: Path, *, source_folder_mode: bool = False) -> list[dict[str, Any]]:
     try:
-        data = read_pdf_resume_manifest(resume_dir)
+        manifests = list(pdf_resume_manifests(resume_dir))
+        # 放回源文件夹时这次也输出到这里，执行器同样不用存在这里的旧页图。
+        return pdf_manifests_apart(manifests, resume_dir) if source_folder_mode else manifests
     except Exception:  # noqa: BLE001 - resume detection is best effort.
-        return None
-    if not isinstance(data, dict):
-        return None
-    return data
+        logger.debug(f"[续译检测] 读取 PDF 清单失败：{resume_dir}", exc_info=True)
+        return []
 
 
 def _normalize_relative(value: str) -> str:
     return str(value).replace("\\", "/").strip("/")
 
 
-def _find_pdf_file_record(manifest: dict[str, Any], relative_path: str) -> dict[str, Any] | None:
-    files = manifest.get("files")
-    if not isinstance(files, list):
-        return None
-    target = _normalize_relative(relative_path)
-    for record in files:
-        if not isinstance(record, dict):
-            continue
-        if _normalize_relative(str(record.get("relative_path", ""))) == target:
-            return record
-    return None
-
-
 def _reusable_page_counts(
-    resume_dir: Path,
-    manifest: dict[str, Any] | None,
+    manifest: dict[str, Any],
     reusable_cache: dict[str, dict[str, int]],
 ) -> dict[str, int]:
     """每个文件「续译时真正能复用」的页数——判定标准与 PDF runner 完全同源。
@@ -836,16 +823,16 @@ def _reusable_page_counts(
     reusable_pdf_pages 数数（verify_images=False 跳过整图解码，扫描期只要
     计数），两边永远一个口径。
     """
-    key = str(resume_dir)
+    key = str(manifest["_resume_process_dir"])
     if key not in reusable_cache:
         counts: dict[str, int] = {}
         try:
             for relative, pages in reusable_pdf_pages(
-                manifest, resume_dir, verify_images=False
+                manifest, key, verify_images=False
             ).items():
                 counts[relative] = len(pages)
         except Exception:  # noqa: BLE001 - 复用计数失败退回 0，不拖垮扫描。
-            logger.debug(f"[续译检测] reusable_pdf_pages 失败：{resume_dir}", exc_info=True)
+            logger.debug(f"[续译检测] reusable_pdf_pages 失败：{key}", exc_info=True)
             counts = {}
         reusable_cache[key] = counts
     return reusable_cache[key]
@@ -960,39 +947,35 @@ def _classify_excel_or_word(
     return ("full" if untranslated == 0 else "partial"), untranslated
 
 
-def _pdf_manifest_lang_matches(manifest: dict[str, Any] | None, target_lang: str) -> bool:
-    """manifest 顶层记着上次的目标语言；与本次不一致时整份清单对本次毫无用处。
-
-    PDF runner 的续译入口就是这么判的（pdf_image_translation 的语言闸：语言不一致
-    直接整批拒绝复用）。检测不做同样的核对，换语言重扫会照旧按旧语言的清单报
-    「上次已翻完 N/N 页」，弹窗随即承诺一次 runner 根本不会兑现的复用。
-    旧清单没这个字段时按匹配处理——跟 runner 的「两边都非空才比对」一致。
-    """
-    if manifest is None:
-        return False
-    previous_lang = str(manifest.get("target_lang") or "")
-    return not (previous_lang and target_lang and previous_lang != target_lang)
-
-
 def _classify_pdf(
     resume_dir: Path,
     relative_path_str: str,
     source_filename: str,
     source_path: Path,
     target_lang: str,
-    manifest_cache: dict[str, dict[str, Any] | None],
+    manifest_cache: dict[str, list[dict[str, Any]]],
     reusable_cache: dict[str, dict[str, int]],
+    used_manifests: list[dict[str, Any]],
+    *,
+    source_folder_mode: bool = False,
 ) -> dict[str, Any]:
     if str(resume_dir) not in manifest_cache:
-        manifest_cache[str(resume_dir)] = _load_pdf_manifest(resume_dir)
-    manifest = manifest_cache[str(resume_dir)]
-    if not _pdf_manifest_lang_matches(manifest, target_lang):
-        # 语言不一致的清单当不存在处理：往下落到按「本次语言」的产物命名规则找
-        # 文件——找不到就是 none，跟第一次翻这个语言一个待遇。
-        manifest = None
+        manifest_cache[str(resume_dir)] = _load_pdf_manifests(resume_dir, source_folder_mode=source_folder_mode)
 
-    record = _find_pdf_file_record(manifest, relative_path_str) if manifest is not None else None
-    if record is not None:
+    def output_by_name() -> Path | None:
+        if source_folder_mode:
+            return match_source_folder_output(source_path, target_lang, "pdf")
+        return match_previous_output(
+            resume_dir, Path(relative_path_str).parent, source_filename, target_lang, "pdf"
+        )
+
+    # 和 PDF runner 的续译入口同一个函数：别的语言、别的文件的清单都不算。
+    found = find_pdf_resume_file(
+        manifest_cache[str(resume_dir)], _normalize_relative(relative_path_str), source_path, target_lang
+    )
+    if found is not None:
+        manifest, record, unchanged = found
+        used_manifests.append(manifest)
         matched_output: Path | None = None
         recorded_pdf_path = record.get("translated_pdf_path")
         if recorded_pdf_path:
@@ -1003,11 +986,8 @@ def _classify_pdf(
             except OSError:
                 matched_output = None
         if matched_output is None:
-            matched_output = match_previous_output(
-                resume_dir, Path(relative_path_str).parent, source_filename, target_lang, "pdf"
-            )
-        archive_dir = Path(str((manifest or {}).get("_resume_process_dir") or resume_dir))
-        if not pdf_resume_source_matches(record, archive_dir, source_path):
+            matched_output = output_by_name()
+        if not unchanged:
             logger.debug("[续译检测] 无法确认 PDF 与上次一致，忽略旧页进度")
             return {
                 "status": "diverged",
@@ -1017,7 +997,7 @@ def _classify_pdf(
                 "page_total": None,
             }
         page_total = _safe_int(record.get("page_count"))
-        counts = _reusable_page_counts(resume_dir, manifest, reusable_cache)
+        counts = _reusable_page_counts(manifest, reusable_cache)
         page_done = counts.get(Path(_normalize_relative(relative_path_str)).as_posix(), 0)
         if page_total <= 0:
             status = "found"
@@ -1033,9 +1013,7 @@ def _classify_pdf(
             "page_total": page_total,
         }
 
-    matched_output = match_previous_output(
-        resume_dir, Path(relative_path_str).parent, source_filename, target_lang, "pdf"
-    )
+    matched_output = output_by_name()
     if matched_output is None:
         return {
             "status": "none",
@@ -1123,6 +1101,11 @@ def _detect_previous_output_impl(
         if source_folder_mode
         else False
     )
+    manifest_cache: dict[str, list[dict[str, Any]]] = {}
+    if source_folder_mode and surface == "pdf" and not source_folder_hits:
+        # 停得早、还没写出 PDF 的，画好的页也在进度记录里。
+        manifest_cache = {str(root): _load_pdf_manifests(root, source_folder_mode=True) for root in roots}
+        source_folder_hits = any(manifest_cache.values())
     has_any_candidate = (
         source_folder_hits if source_folder_mode else valid_preferred is not None or any(per_root_dirs.values())
     )
@@ -1173,7 +1156,7 @@ def _detect_previous_output_impl(
         dirs = per_root_dirs[str(root)]
         return dirs[0] if dirs else None
 
-    manifest_cache: dict[str, dict[str, Any] | None] = {}
+    used_manifests: list[dict[str, Any]] = []
     reusable_cache: dict[str, dict[str, int]] = {}
     files: list[dict[str, Any]] = []
     counts = {"full": 0, "partial": 0, "none": 0, "found": 0, "diverged": 0}
@@ -1203,7 +1186,7 @@ def _detect_previous_output_impl(
             if resume_dir is not None and root is not None:
                 rel_dir, source_filename = _relative_dir_and_name(item_path, root)
 
-                if source_folder_mode:
+                if source_folder_mode and surface != "pdf":
                     matched = pick_source_folder_baseline(
                         item_path,
                         target_lang,
@@ -1213,7 +1196,7 @@ def _detect_previous_output_impl(
                         listings=listings,
                     )
                     entry["matched_output"] = str(matched) if matched else None
-                    if matched and surface in {"excel", "word"}:
+                    if matched:
                         status, untranslated = _classify_excel_or_word(
                             surface,
                             matched,
@@ -1224,8 +1207,6 @@ def _detect_previous_output_impl(
                         )
                         entry["status"] = status
                         entry["untranslated_count"] = untranslated
-                    else:
-                        entry["status"] = "found" if matched else "none"
                 elif surface == "pdf":
                     relative_path_str = str(rel_dir / source_filename) if str(rel_dir) != "." else source_filename
                     result = _classify_pdf(
@@ -1236,6 +1217,8 @@ def _detect_previous_output_impl(
                         target_lang,
                         manifest_cache,
                         reusable_cache,
+                        used_manifests,
+                        source_folder_mode=source_folder_mode,
                     )
                     entry.update(result)
                     if result["page_total"] is not None:
@@ -1266,26 +1249,18 @@ def _detect_previous_output_impl(
         counts[entry["status"]] = counts.get(entry["status"], 0) + 1
         files.append(entry)
 
+    if source_folder_mode and surface == "pdf" and counts["none"] == len(files):
+        return None  # 进度记录都是同一个文件夹里别的文件的
+
     last_task_stopped: bool | None = None
     last_time_label: str | None = None
     if selected_dir is not None:
         last_time_label = _format_time_label(_dir_timestamp(selected_dir))
         if surface == "pdf":
-            selected_key = str(selected_dir)
-            manifest = (
-                manifest_cache[selected_key]
-                if selected_key in manifest_cache
-                else _load_pdf_manifest(selected_dir)
-            )
-            # 语言不一致的清单说的是另一个语言那次任务的中断状态，别拿来吓唬本次。
-            if (
-                isinstance(manifest, dict)
-                and "stopped" in manifest
-                and _pdf_manifest_lang_matches(manifest, target_lang)
-            ):
-                stopped_value = manifest.get("stopped")
-                if isinstance(stopped_value, bool):
-                    last_task_stopped = stopped_value
+            # 只看这几份文件用到的清单：别的文件、别的语言那次停没停，和这次无关。
+            stopped_values = [item.get("stopped") for item in used_manifests]
+            if stopped_values and all(isinstance(value, bool) for value in stopped_values):
+                last_task_stopped = any(stopped_values)
 
     summary: dict[str, Any] = {
         "full": counts["full"],

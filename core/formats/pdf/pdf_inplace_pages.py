@@ -482,6 +482,7 @@ class PdfInplacePagesMixin:
                 if (
                     page.status not in {"success", "emergency_normalized"}
                     or page.placeholder
+                    or page.checked
                     or page.inplace_requested
                     or not page.translated_image_path
                     or PDF_QC_NUMBER_MISMATCH in page.quality_flags
@@ -547,6 +548,7 @@ class PdfInplacePagesMixin:
             and not page.inplace_requested
             and bool(page.source_image_path)
             and bool(page.translated_image_path)
+            and not page.checked  # 用户看过、点了「没问题」的图不再动（接着翻时沿用的页）
             and (PDF_QC_NUMBER_MISMATCH in page.quality_flags or PDF_QC_UNIT_MISMATCH in page.quality_flags)
             and (str(record.source_path), int(page.page_number), str(page.translated_image_path or "")) not in repaired_set
         ]
