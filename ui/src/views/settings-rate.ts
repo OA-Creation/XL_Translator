@@ -6,16 +6,14 @@
 // settings.pdf。留空（null）表示按文本翻译模型是云端还是本地取默认值，所以框里
 // 显示的数、可填的上限都来自 GET /api/settings/rate，而不是在这里写死。
 
-import { createButton, createChip, createSwitch } from "../components";
+import { createButton, createChip } from "../components";
 import { t } from "../i18n";
 import { isExtSurface, surfaceDescriptors } from "../surface-descriptors";
-import { tmSwitchDefs } from "./tm-switches";
 import {
   client,
   type JsonObject,
   num,
   numberField,
-  optRow,
   persistSettings,
   record,
   refreshSettings,
@@ -487,8 +485,8 @@ export function renderRateSection(tab: RateTab): { actions: HTMLElement[]; parts
 }
 
 // ---------------------------------------------------------------------------
-// 记忆库卡片：开关在上、数值收纳在「高级参数」折叠区。开关和记忆库页右上角「设置」里的是
-// 同一项（tm.*），高级模式只决定记忆库页显示多少信息，只在那边切换。
+// 记忆库卡片：只有数值项，收在「高级参数」折叠区。三个开关和高级模式只在记忆库页的
+// 「更多 · 记忆库设置」里。
 // ---------------------------------------------------------------------------
 
 export function renderTmParamsCard(): HTMLElement {
@@ -499,16 +497,6 @@ export function renderTmParamsCard(): HTMLElement {
       ? t("适用于 Excel、Word、PDF、CAD 和扩展类型")
       : t("适用于 Excel、Word、PDF、CAD"),
   });
-
-  for (const def of tmSwitchDefs()) {
-    const checked = typeof tm[def.key] === "boolean" ? Boolean(tm[def.key]) : def.fallback;
-    const sw = createSwitch({
-      checked,
-      onChange: (next) => void reRenderAfter(() => saveSettingPath(`tm.${def.key}`, next), { rerenderOnError: true }),
-    });
-    sw.setAttribute("aria-label", def.label);
-    body.append(optRow({ title: def.label, hint: def.hint, control: sw }));
-  }
 
   const grid = document.createElement("div");
   grid.className = "grid2 rate-tm-grid";
