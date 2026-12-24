@@ -245,6 +245,8 @@ from core.formats.pdf.pdf_route_pick import PdfRoutePickMixin
 from core.formats.pdf.pdf_screenshot import PdfScreenshotPagesMixin
 from core.formats.pdf.pdf_page_text_list import PdfPageTextListMixin
 from core.formats.pdf.pdf_scan_scene import SCENE_PAGES, PdfScanSceneMixin
+from core.network_wait import NetworkGate
+from core.formats.pdf.pdf_network_wait import PdfNetworkWaitMixin
 from core.formats.pdf.pdf_page_actions import (
     RETRY_STARTED,
     RETRY_WAITING,
@@ -1812,6 +1814,7 @@ class PdfImageTranslationRunner(
     PdfScreenshotPagesMixin,
     PdfPageTextListMixin,
     PdfScanSceneMixin,
+    PdfNetworkWaitMixin,
     BaseTaskRunner,
 ):
     """Background runner for PDF image-layout translation."""
@@ -1891,6 +1894,9 @@ class PdfImageTranslationRunner(
         self._thread: threading.Thread | None = None
         self._stop_event = threading.Event()
         self._pause_event = threading.Event()
+        self._pause_reason = ""  # why the task paused itself, "" when the user did
+        self._network: NetworkGate | None = None
+        self._pages_put_back = False
         self._stop_reason = ""
         self._task_logger = TaskLogger(enabled=task_logger_enabled)
         # 这三个计数器由每个页面工作线程自增，`+=` 不是原子操作（读—加—写三步），
@@ -2059,7 +2065,7 @@ class PdfImageTranslationRunner(
         """Return false when pause turned into a terminal stop request."""
         if not self._pause_event.is_set() or self._stop_event.is_set():
             return not self._stop_event.is_set()
-        self._queue.put(StatusMsg("状态：已暂停，可以继续翻译或结束任务。"))
+        self._queue.put(StatusMsg(f"状态：{self._pause_reason or '已暂停，可以继续翻译或结束任务。'}"))
         while self._pause_event.is_set() and not self._stop_event.is_set():
             time.sleep(0.05)
         return not self._stop_event.is_set()
@@ -2074,6 +2080,9 @@ class PdfImageTranslationRunner(
             self._stop_reason = ""
             self._log("INFO", "已继续翻译剩余页面。")
         elif self._pause_event.is_set() and not self._stop_event.is_set():
+            self._pause_reason = ""
+            if self._network is not None:
+                self._network.reset()
             self._pause_event.clear()
             self._log("INFO", "已继续翻译剩余页面。")
 
@@ -2605,7 +2614,10 @@ class PdfImageTranslationRunner(
 
     def _run(self) -> None:
         with task_scope():
-            self._run_pdf_task()
+            try:
+                self._run_pdf_task()
+            finally:
+                self._network = None  # a page regenerated after the task ended does not wait
 
     def _run_pdf_task(self) -> None:
         started = datetime.now()
@@ -2804,6 +2816,7 @@ class PdfImageTranslationRunner(
                 review_concurrency=review_concurrency if review_model_config is not None else None,
             )
             self._review_total = max_attempts
+            self._open_network_gate(model_config)
             scheduler = self._api_scheduler_override or WeightedApiScheduler(
                 concurrency, start=image_start
             )
@@ -3675,6 +3688,7 @@ class PdfImageTranslationRunner(
         fewest_pages = max(1, min(SCENE_PAGES, concurrency))
         producer_done = False
         stop_logged = False
+        self._pages_put_back = False
         page_iter = self._iter_rendered_pages(prepared_files)
         # 起点不是 0：续译复用的页在进这里之前就已经记完成了，写 0 会让进度条先跳回去。
         self._push_translation_progress(total_pages)
@@ -3919,9 +3933,8 @@ class PdfImageTranslationRunner(
                             # 中止时没跑出结果的页：撤掉页记录，让它回到「还没开始」。
                             # 这是「文件是否全部页面已完成」唯一的判据，也是报告里
                             # 「未开始页数」的来源。
-                            # 重试的页例外：放回原来的结果。
-                            if not self._restore_retry(prepared, page_record.page_number):
-                                self._discard_stopped_page(prepared, page_record)
+                            # 重试的页例外：放回原来的结果。断网等待中暂停时也走这里。
+                            self._take_back_page(prepared, page_record)
                             self._push_translation_progress(total_pages)
                             continue
                         self._record_page_completed(page_record)
@@ -3959,7 +3972,8 @@ class PdfImageTranslationRunner(
                 self._settle_retries(prepared_files, futures)
                 self._discard_stopped_pages(prepared_files)
                 wait_notice.stop()
-        return False
+        # 断网等待中暂停、又马上继续：放回去的页要再走一遍，不能当成全部跑完。
+        return self._pages_put_back
 
     @staticmethod
     def _page_render_phase(record: PdfFileRecord) -> str:

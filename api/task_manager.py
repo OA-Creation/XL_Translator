@@ -60,7 +60,7 @@ from core.task_runner_messages import (
     StoppedMsg,
     WordRecoveryStatusMsg,
 )
-from core.task_runner_messages import ConnectionSwitchMsg
+from core.task_runner_messages import ConnectionSwitchMsg, PausedMsg
 from api.pdf_reopen import rebuild_task
 from api.surfaces import RunnerRequest, get_surface
 from core.review_edit.ledger import save as save_review_ledger
@@ -2346,6 +2346,13 @@ class TranslationTaskManager:
                     if not task.terminal and task.state == "pausing":
                         task.state = "paused"
                         self._append_event(task, "paused", {"state": "paused"})
+        if isinstance(message, PausedMsg):
+            with task.condition:
+                # The user may have paused or resumed in the same moment; then that is what counts.
+                if not task.terminal and task.state == "running":
+                    task.state = "paused"
+                    self._append_event(task, "paused", {"state": "paused", "reason": str(message.reason)})
+            return
         if isinstance(message, ConnectionSwitchMsg):
             live = {
                 "connection_id": str(message.connection_id or ""),
