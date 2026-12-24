@@ -75,6 +75,9 @@ class PdfBatchRerunFailureTests(unittest.TestCase):
     def test_failed_page_does_not_wait_for_the_rerun_slot(self) -> None:
         _run_scenario("batch_rerun_skips_the_slot_wait_after_a_failure")
 
+    def test_running_page_retry_is_sent_once(self) -> None:
+        _run_scenario("running_page_retry_is_sent_once")
+
 
 class WatchTaskReconnectTests(unittest.TestCase):
     """② 任务事件流：单轮 7 次封顶之后，catch 里还会再开一轮，整场会话不封顶。"""

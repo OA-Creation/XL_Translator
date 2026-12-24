@@ -316,7 +316,7 @@ class PdfPageReviewRouteTests(IsolatedAppDataTestCase):
             ),
         )
 
-    def test_snapshot_route_reports_pages_and_flips_actionable_when_paused(self) -> None:
+    def test_snapshot_route_reports_pages_actionable_while_running_and_paused(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             runner = self._review_runner(root)
@@ -329,7 +329,7 @@ class PdfPageReviewRouteTests(IsolatedAppDataTestCase):
                 self.assertEqual(running.status_code, 200, running.text)
                 running_body = running.json()
                 self.assertEqual(running_body["state"], "running")
-                self.assertFalse(running_body["actionable"])
+                self.assertTrue(running_body["actionable"])
                 self.assertEqual(len(running_body["files"]), 1)
                 pages = running_body["files"][0]["pages"]
                 self.assertEqual([page["page_number"] for page in pages], [1, 2])
@@ -363,6 +363,7 @@ class PdfPageReviewRouteTests(IsolatedAppDataTestCase):
             with preflight, context:
                 task_id = self._start(client, root)
 
+                self.assertTrue(client.get(f"/api/tasks/{task_id}/pdf-pages").json()["actionable"])
                 for action in ("regenerate", "cancel"):
                     while_running = client.post(
                         f"/api/tasks/{task_id}/pdf-pages/{action}",

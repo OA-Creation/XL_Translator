@@ -26,6 +26,7 @@ import { icon } from "../icons";
 import { getClient, refreshTerminalTask, rerender, stateOf, surfaceLabel, type LocalTask, type Surface } from "./workspace";
 import { el, redactedText } from "./workspace-util";
 import { hasNumbers, loadNumbers, numberBadge, numberNotices, numberPanel, numbersChecked } from "./workspace-pdf-numbers";
+import { pageActionButtons, pageActionSending, pageActionsNote, pageQueued, requestPdfPageAction } from "./workspace-pdf-page-actions";
 import { FIT_CLIP } from "../text-fit";
 import { openReviewEditor, type ReviewEditHandle } from "./tasks-review-edit";
 import { positionLines } from "./tasks-review-position";
@@ -52,7 +53,7 @@ function collectRecoveryRows(snapshot: PdfPagesSnapshot): PdfPageRow[] {
   const rows: PdfPageRow[] = [];
   for (const file of snapshot.files) {
     for (const page of file.pages) {
-      if (page.status === "failed" || page.placeholder || page.pending_action || page.user_skipped) {
+      if (page.status === "failed" || page.placeholder || page.pending_action || page.retry_active || page.user_skipped) {
         rows.push({ file, page });
       }
     }
@@ -64,7 +65,7 @@ function collectRecoveryRows(snapshot: PdfPagesSnapshot): PdfPageRow[] {
  *  sort 是稳定的，同一档里仍按文件、页码的原顺序。用户从上往下一页页点，点过的那行挪到
  *  下面去，待处理的始终在最上面，不用在几十行里找哪些还没点过。 */
 function recoveryRowRank(page: PdfPage): number {
-  if (page.pending_action) return 1;
+  if (page.pending_action || page.retry_active) return 1;
   if (page.user_skipped) return 2;
   return 0;
 }
@@ -91,7 +92,7 @@ function pendingRerunFor(surface: Surface, taskId: string): PendingRerun | undef
  *  就有二十多个一模一样的悬浮提示，读起来像出了二十个不同的问题。按行不同的原因
  *  （比如按幅面跳过的页）仍然挂在该行的按钮上——那才是 title 该承担的。 */
 function pdfActionsDisabledReason(snapshot: PdfPagesSnapshot, pending?: PendingRerun): string {
-  if (!snapshot.terminal) return t("暂停任务后才能重新生成或跳过页面；操作会在继续翻译时生效。");
+  if (!snapshot.terminal) return pageActionsNote(snapshot);
   // 快照还没确认之前，用本地记的那一页说话——否则这句会写着「仍可单独重新生成某一页」，
   // 而下面每一行的入口都已经是灰的，一屏之内自相矛盾。
   // page_number > 0 这道额外的门槛是防「重跑刚结束那一瞬间」的显示闪烁：后端把 rerun
@@ -114,25 +115,6 @@ function isPageRerunning(snapshot: PdfPagesSnapshot, file: PdfPageFile, page: Pd
     snapshot.rerun.relative_path === file.relative_path &&
     snapshot.rerun.page_number === page.page_number
   );
-}
-
-async function runPdfPageAction(surface: Surface, taskId: string, file: PdfPageFile, page: PdfPage, action: "regenerate" | "skip" | "cancel"): Promise<void> {
-  try {
-    const c = await getClient();
-    if (action === "regenerate") await c.regeneratePdfPage(taskId, file.relative_path, page.page_number);
-    else if (action === "skip") await c.skipPdfPage(taskId, file.relative_path, page.page_number);
-    else await c.cancelPdfPageAction(taskId, file.relative_path, page.page_number);
-    showToast({ message: pageActionToast(action, page) });
-    await fetchPdfPagesSnapshot(surface, taskId);
-  } catch (error) {
-    showToast({ message: redactedText((error as Error)?.message, t("操作失败。")), error: true });
-  }
-}
-
-function pageActionToast(action: "regenerate" | "skip" | "cancel", page: PdfPage): string {
-  if (action === "regenerate") return t("已安排重新生成第 {0} 页，继续翻译后执行。", page.page_number);
-  if (action === "skip") return t("已安排跳过第 {0} 页，继续翻译后执行。", page.page_number);
-  return page.pending_action === "skip" ? t("已取消跳过第 {0} 页。", page.page_number) : t("已取消第 {0} 页的重试。", page.page_number);
 }
 
 /** 危险操作确认：要再花一次钱、还会改写可能已经交出去的文件，两条都得说。
@@ -400,10 +382,13 @@ export function buildPdfRecoveryCard(surface: Surface, local: LocalTask): HTMLEl
 
 function buildRecoveryRow(surface: Surface, taskId: string, snapshot: PdfPagesSnapshot, file: PdfPageFile, page: PdfPage, multiFile: boolean): HTMLElement {
   const row = el("div", "filerow");
-  const actionable = snapshot.actionable;
+  // 暂停中排上的要等继续翻译，运行中排上的轮到就跑，两种说法分开。
+  const paused = snapshot.state === "paused";
 
-  if (page.pending_action === "regenerate") {
-    row.append(createChip({ label: t("待执行 · 重新生成"), tone: "tint" }));
+  if (page.retry_active) {
+    row.append(createChip({ label: t("重试中"), tone: "tint" }));
+  } else if (page.pending_action === "regenerate") {
+    row.append(createChip({ label: paused ? t("待执行 · 重新生成") : t("已排队"), tone: "tint" }));
   } else if (page.pending_action === "skip") {
     row.append(createChip({ label: t("待执行 · 跳过"), tone: "tint" }));
   } else if (page.user_skipped) {
@@ -417,26 +402,11 @@ function buildRecoveryRow(surface: Surface, taskId: string, snapshot: PdfPagesSn
   // 页码和失败原因（报错）写全，放不下就折行。
   const nm = el("span", "nm");
   const filePrefix = multiFile ? `${file.name} · ` : "";
-  nm.textContent = filePrefix + t("第 {0} 页", page.page_number) + " · " + tx(redactedText(page.error, page.placeholder ? t("页图生成失败") : t("待处理")));
+  nm.textContent = filePrefix + t("第 {0} 页", page.page_number) + " · " + (page.retry_active ? t("正在重新生成该页") : tx(redactedText(page.error, page.placeholder ? t("页图生成失败") : t("待处理"))));
   row.append(nm);
 
-  // 暂停时排上的操作要等继续翻译才真正执行，这之前一个请求都没发出去，所以排上的那个
-  // 按钮就地换成撤回：点了重试的行显示「取消重试」，点了跳过的行显示「取消跳过」，
-  // 另一个按钮照旧可点（后端会用新操作顶替旧的）。
-  const queuedRegenerate = page.pending_action === "regenerate";
-  const queuedSkip = page.pending_action === "skip";
-  row.append(createButton({
-    label: queuedRegenerate ? t("取消重试") : t("立即重试"),
-    size: "mini",
-    disabled: !actionable,
-    onClick: () => void runPdfPageAction(surface, taskId, file, page, queuedRegenerate ? "cancel" : "regenerate"),
-  }));
-  row.append(createButton({
-    label: queuedSkip ? t("取消跳过") : t("跳过该页"),
-    size: "mini",
-    disabled: !actionable,
-    onClick: () => void runPdfPageAction(surface, taskId, file, page, queuedSkip ? "cancel" : "skip"),
-  }));
+  // 排队的那个按钮就地换成撤回，另一个照旧可点（后端会用新操作顶替旧的）。
+  row.append(...pageActionButtons(surface, taskId, snapshot, file, page));
   return row;
 }
 
@@ -672,7 +642,7 @@ async function waitForRerunSlot(surface: Surface, taskId: string): Promise<boole
 }
 
 /** 「只重跑这 N 页」确认后的批量执行。走的是终态专用的 rerunPdfPage——立即触发、跑完
- *  覆盖输出，不是 runPdfPageAction 包的 regeneratePdfPage 那条「排队，继续翻译时生效」
+ *  覆盖输出，不是 runPdfPageAction 包的 regeneratePdfPage 那条「排队」
  *  的路：后者是给还没结束的任务用的（触发后要等任务继续跑才生效），api-client.ts 在
  *  rerunPdfPage 上明确写着「终态任务专用：现在就重跑」。这条横幅只在 snapshot.terminal
  *  时出现（见 buildPdfReviewCard），用 regeneratePdfPage 会跟 rerun_actionable 的语义
@@ -1247,7 +1217,7 @@ function buildReviewRow(
 ): HTMLTableRowElement {
   const row = el("tr");
   const pendingRerun = pendingRerunFor(surface, taskId);
-  const rerunning = isPageRerunning(snapshot, file, page, pendingRerun);
+  const rerunning = isPageRerunning(snapshot, file, page, pendingRerun) || Boolean(page.retry_active);
   const pageCell = el("td");
   pageCell.textContent = t("第 {0} 页", page.page_number);
   row.append(pageCell);
@@ -1265,14 +1235,16 @@ function buildReviewRow(
 
   const noteCell = el("td");
   noteCell.style.color = "var(--ink-2)";
-  noteCell.textContent = rerunning ? t("正在重新生成该页，完成后将更新输出文件") : pageNote(page, taskStopped, snapshot.review_enabled);
+  noteCell.textContent = rerunning ? t("正在重新生成该页，完成后将更新输出文件")
+    : snapshot.state === "running" && pageQueued(page) === "regenerate" ? t("已排队，有空位就重新生成。")
+    : pageNote(page, taskStopped, snapshot.review_enabled);
   if (!rerunning && numbersChecked(page)) noteCell.append(" " + t("你已核对本页数字。"));
   row.append(noteCell);
 
   const actionsCell = el("td");
   // 三个链接挤在一格里，窄一点的窗口就会折成两行；不许折行，标签也压短（见下面「跳过」）。
   actionsCell.style.whiteSpace = "nowrap";
-  const actionable = snapshot.actionable;
+  const actionable = snapshot.actionable && !page.retry_active && !pageActionSending(taskId, file, page);
   const notFinished = page.status === "pending";
   const needsSkip = page.status === "failed" || page.placeholder;
 
@@ -1414,11 +1386,11 @@ function buildReviewRow(
     : actionable && notFinished
       ? t("该页尚未处理完成，暂时无法重新生成。")
       : undefined;
-  actionsCell.append(buildActionLink(t("重新生成"), regenDisabled, regenReason, () => void runPdfPageAction(surface, taskId, file, page, "regenerate")));
+  actionsCell.append(buildActionLink(t("重新生成"), regenDisabled, regenReason, () => requestPdfPageAction(surface, taskId, snapshot, file, page, "regenerate")));
 
   if (needsSkip) {
     actionsCell.append(document.createTextNode(" · "));
-    actionsCell.append(buildActionLink(t("跳过"), !actionable, t("跳过这一页，输出文件里保留占位图"), () => void runPdfPageAction(surface, taskId, file, page, "skip")));
+    actionsCell.append(buildActionLink(t("跳过"), !actionable, t("跳过这一页，输出文件里保留占位图"), () => requestPdfPageAction(surface, taskId, snapshot, file, page, "skip")));
   }
   row.append(actionsCell);
   return row;

@@ -1671,10 +1671,11 @@ class TranslationTaskManager:
             "task_id": task.task_id,
             "state": state,
             "terminal": terminal,
-            "actionable": state == "paused" and not terminal,
+            # 运行中点的单页操作排到下一个空位，暂停时点的等继续翻译。开始生成输出文件后不再接。
+            "actionable": state in {"running", "paused"} and not terminal and bool(snapshot.get("accepts_page_actions", True)),
             "review_enabled": bool(snapshot.get("review_enabled")),
             # 终态任务的单页重生成走另一条路（不排队、立刻跑），可用性也另算：
-            # actionable 说的是「暂停中可以排队页操作」，这一条说的是「已结束，
+            # actionable 说的是「没结束，可以排队页操作」，这一条说的是「已结束，
             # 但还能把某一页重跑一遍」。
             "rerun_actionable": bool(
                 terminal and snapshot.get("can_rerun") and not rerun["active"]

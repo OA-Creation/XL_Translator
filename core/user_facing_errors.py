@@ -170,8 +170,13 @@ _RULES: tuple[tuple[tuple[str, ...], str], ...] = (
         "无法连接网络：无法解析接口地址，请检查网络、代理以及接口地址是否正确。",
     ),
     (
-        (r"certificate verify failed", r"\bsslerror\b", r"ssl: ", r"self.signed certificate"),
-        "安全连接校验未通过，通常是代理或安全软件拦截了加密流量。",
+        (r"certificate verify failed", r"certificate_verify_failed", r"self.signed certificate"),
+        "没能确认对方的安全证书。可以先重试；反复出现时，请检查系统时间、代理和安全软件，公共网络可能要先登录。",
+    ),
+    (
+        # 握手中途断开（UNEXPECTED_EOF 一类）：网络差时很常见，和代理、安全软件没有必然关系。
+        (r"\bsslerror\b", r"ssl: "),
+        "安全连接没能建立，多半是网络不稳定，可以直接重试。",
     ),
     (
         (
