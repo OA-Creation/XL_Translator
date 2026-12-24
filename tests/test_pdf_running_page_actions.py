@@ -350,6 +350,24 @@ def test_only_the_retry_at_the_model_has_started_the_others_can_be_cancelled(tmp
         assert Path(runner._prepared_files[0].record.translated_pdf_path).is_file()
 
 
+def test_a_page_is_never_missing_while_its_old_result_comes_back(tmp_path):
+    client = _GatedClient(fail=set(), gated={4})
+    with _three_retries_for_one_place(tmp_path, client) as (runner, thread):
+        assert client.started[4].wait(5)
+        _until(lambda: len(runner._requeued_pages) == 3)
+        record = runner._prepared_files[0].record
+        seen = []
+        forget = runner._record_page_completed
+        restore = runner._restore_page_image_stash
+        look = lambda: seen.append([page.page_number for page in record.pages])  # noqa: E731
+        with patch.object(runner, "_restore_page_image_stash", lambda *a: (look(), restore(*a))), \
+                patch.object(runner, "_record_page_completed", lambda *a: (look(), forget(*a))):
+            runner.cancel_page_action(**KEY, page_number=next(n for n in (1, 2, 3) if n != client.pages[3]))
+            _until(lambda: len(seen) >= 2)
+        assert seen[:2] == [[1, 2, 3], [1, 2, 3]]
+        _finish(client, thread)
+
+
 def test_a_cancelled_retry_can_be_asked_for_again_at_once(tmp_path):
     client = _GatedClient(fail=set(), gated={4})
     with _three_retries_for_one_place(tmp_path, client) as (runner, thread):

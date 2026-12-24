@@ -583,18 +583,18 @@ class PdfPageActionsMixin:
         """A retry that got no answer (cancelled, stop, fatal error) gives the old result back. False: not a retry."""
         record = prepared.record
         with self._page_action_lock:
-            before = self._requeued_pages.pop((record.relative_path, page_number), None)
+            before = self._requeued_pages.get((record.relative_path, page_number))
             if before is None:
                 return False
-            page = next((item for item in record.pages if item.page_number == page_number), None)
-            if page is None:
+            if not any(item.page_number == page_number for item in record.pages):
                 self._record_page_submitted()
-            else:
-                record.pages.remove(page)
             self._forget_image_checks(record, page_number)
             self._restore_page_image_stash(before.images)
-            record.pages.append(before.page)
-            record.pages.sort(key=lambda item: item.page_number)
+            # One new list instead of remove, append and sort: other threads read it without a lock and
+            # must never find the page missing.
+            record.pages = sorted([*(item for item in record.pages if item.page_number != page_number), before.page],
+                                  key=lambda item: item.page_number)
+            del self._requeued_pages[(record.relative_path, page_number)]
             self.__dict__.setdefault("_ocr_repaired_images", set()).update(before.repaired)
             if before.review is not None:
                 self.__dict__.setdefault("_image_page_reviews", {})[(str(record.source_path), page_number)] = before.review

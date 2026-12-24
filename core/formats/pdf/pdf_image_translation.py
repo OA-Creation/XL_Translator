@@ -2086,7 +2086,9 @@ class PdfImageTranslationRunner(
     def pdf_page_snapshot(self) -> dict[str, Any]:
         """Return a JSON-safe per-file, per-page snapshot for the review panel."""
         with self._page_action_lock:
-            prepared_files = list(self._prepared_files)
+            # The page lists belong to the same moment as the queue below: a page that is just being taken off
+            # the queue must not look as if it had never been started.
+            prepared_files = [(prepared, list(prepared.record.pages)) for prepared in self._prepared_files]
             pending = {
                 (action.relative_path, action.page_number): action.kind
                 for action in self._pending_page_actions
@@ -2104,9 +2106,9 @@ class PdfImageTranslationRunner(
                     skipped.add(key)
             accepts_actions = self._page_actions_open
         files: list[dict[str, Any]] = []
-        for prepared in prepared_files:
+        for prepared, record_pages in prepared_files:
             record = prepared.record
-            by_number = {page.page_number: page for page in list(record.pages)}
+            by_number = {page.page_number: page for page in record_pages}
             pages: list[dict[str, Any]] = []
             for page_number in range(1, max(0, int(record.page_count)) + 1):
                 key = (record.relative_path, page_number)
