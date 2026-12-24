@@ -621,8 +621,14 @@ class PdfPageActionsMixin:
                 self._record_page_completed(page)
                 self._retry_answered(prepared, page)
         by_path = {prepared.record.relative_path: prepared for prepared in prepared_files}
-        for path, page_number in tuple(self._requeued_pages):
-            self._restore_retry(by_path[path], page_number)
+        for (path, page_number), before in tuple(self._requeued_pages.items()):
+            page = before.running
+            if page is not None and before.state == RETRY_STARTED and page.status == "success":
+                # Delivered first, and the fatal error came after that (its review, or one more drawing).
+                self._record_page_completed(page)
+                self._retry_answered(by_path[path], page)
+            else:
+                self._restore_retry(by_path[path], page_number)
 
     def _take_page_action(self: PdfImageTranslationRunner, kind: str, in_flight: Iterable[tuple[Any, Any]]) -> _PdfPageAction | None:
         """Take the first queued action of this kind, except for pages a worker still owns."""

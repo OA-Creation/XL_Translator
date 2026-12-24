@@ -340,14 +340,35 @@ def test_only_the_retry_at_the_model_has_started_the_others_can_be_cancelled(tmp
         with pytest.raises(PdfPageActionError, match="无法取消"):
             runner.cancel_page_action(**KEY, page_number=first)
         _until(lambda: len(runner._requeued_pages) == 2)
-        with runner._page_action_lock:  # the old result is back once the worker lets go of the lock
-            pass
         image = Path(next(p for p in runner._prepared_files[0].record.pages if p.page_number == second).translated_image_path)
         assert image.is_file()
         _finish(client, thread)
         assert sorted(client.pages[3:]) == sorted([first, third])
         assert (runner._submitted_page_count, runner._completed_page_count) == (3, 3)
         assert Path(runner._prepared_files[0].record.translated_pdf_path).is_file()
+
+
+def test_a_paid_retry_is_kept_when_its_own_review_ends_the_task(tmp_path):
+    """The page is delivered as it is, then the model turns out to be gone: the new page stays, not the old one."""
+    client = _GatedClient(fail={1}, gated={2})
+
+    class Runner(PdfImageTranslationRunner):
+        def _generate_page_with_retries(self, page_record, *args, **kwargs):
+            again = page_record.page_number == 1 and client.pages
+            result = super()._generate_page_with_retries(page_record, *args, **kwargs)
+            if again:
+                assert page_record.status == "success"
+                raise ImageModelUnavailableError("made-up: model gone")
+            return result
+
+    with _running(tmp_path, client, 2, Runner) as (runner, thread):
+        assert client.started[2].wait(5)
+        runner.request_page_regenerate(**KEY, page_number=1)
+        _finish(client, thread)
+        assert client.pages == [1, 2, 1]
+        assert _page(runner, 1)["status"] == "success"
+        assert Path(runner._prepared_files[0].record.pages[0].translated_image_path).is_file()
+        assert (runner._submitted_page_count, runner._completed_page_count) == (2, 2)
 
 
 def test_a_page_is_never_missing_while_its_old_result_comes_back(tmp_path):
