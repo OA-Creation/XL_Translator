@@ -360,7 +360,7 @@ def main() -> int:
         shell(f"[Environment]::SetEnvironmentVariable('{name}', '{value}', 'User')")
     arguments = app_env["WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS"]
     for hive in ("HKLM", "HKCU"):  # an elevated app ignores the environment variable, not the machine policy
-        subprocess.run(["reg", "add", rf"{hive}\\Software\\Policies\\Microsoft\\Edge\\WebView2\\AdditionalBrowserArguments",
+        subprocess.run(["reg", "add", rf"{hive}\Software\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments",
                         "/v", "Translator.exe", "/t", "REG_SZ", "/d", arguments, "/f"], capture_output=True)
     os.environ["SSL_CERT_FILE"] = str(bundle)
 
