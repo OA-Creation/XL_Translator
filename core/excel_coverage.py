@@ -7,6 +7,8 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
 
+from loguru import logger
+
 from core import bilingual_writer, xlsx_patcher
 from core.language_registry import get_target_lang_display
 from core.translation_coverage import (
@@ -98,7 +100,7 @@ def build_excel_coverage_plan(
         values = hashlib.sha256()
         table_columns: dict[str, dict[str, str]] | None = None
         for ws in wb.worksheets:
-            if _is_copy_in_output(ws.title, sheet_order[ws.title], workbook_sheet_names, originals):
+            if is_copy_in_output(ws.title, sheet_order[ws.title], workbook_sheet_names, originals):
                 continue
             planned_sheet_names.append(ws.title)
             # 公式格的显示值一次性读成内存映射。read_only 工作表的
@@ -401,12 +403,16 @@ def _resolve_cell_text(
     return display_values.get(cell.coordinate)
 
 
-def workbook_sheet_titles(path: str | Path) -> list[str]:
-    """工作簿的分表名（按顺序）；读不出来返回空列表，调用方按「没有额外信息」处理。"""
+def _open_read_only(path: str | Path, *, data_only: bool = False):
     from core.openpyxl_compat import load_workbook
 
+    return load_workbook(str(path), read_only=True, data_only=data_only)
+
+
+def workbook_sheet_titles(path: str | Path) -> list[str]:
+    """工作簿的分表名（按顺序）；读不出来返回空列表，调用方按「没有额外信息」处理。"""
     try:
-        wb = load_workbook(str(path), read_only=True)
+        wb = _open_read_only(path)
     except Exception:  # noqa: BLE001 - 只是辅助信息，读不出来不能拖垮建计划。
         return []
     try:
@@ -415,7 +421,68 @@ def workbook_sheet_titles(path: str | Path) -> list[str]:
         wb.close()
 
 
-def _is_copy_in_output(title: str, index: int, names: set[str], originals: tuple[str, ...]) -> bool:
+def own_sheet_titles(
+    path: str | Path, *, target_lang: str, source_lang: str, formula_display_value_backfill: bool = True
+) -> list[str]:
+    """拿来翻译的文件里要照常翻的分表名：去掉能证明是软件以前加的「_原文」副本。
+
+    标记丢了的旧成品（经邮件、网盘传过）会被当成原文件，里面的副本不该再翻。只看名字分不清副本和
+    用户自己起的「X_原文」，所以要逐格对上才算：副本的每一处文字，在母表同一格里要么一字不差，要么
+    是那一格双语内容的原文，而且至少有一格是双语。对不上、读不了的一律照常翻：多翻不丢内容，漏翻会丢。
+    仅译文的旧成品没有双语格，证明不了，副本也会照常翻。
+    """
+    titles = workbook_sheet_titles(path)
+    parents = {
+        title: [other for other in titles if other != title and _is_generated_original_sheet(title, {other})]
+        for title in titles
+    }
+    if not any(parents.values()):
+        return titles
+    books = []
+    try:
+        books.append(_open_read_only(path))
+        if formula_display_value_backfill:
+            books.append(_open_read_only(path, data_only=True))
+        sheets = {sheet.title: sheet for sheet in books[0].worksheets}
+
+        def texts(title: str) -> dict[str, str]:
+            shown = _DisplayValues(books[1][title]) if formula_display_value_backfill else None
+            found = {}
+            for row in sheets[title].iter_rows():
+                for cell in row:
+                    text = _resolve_cell_text(cell, shown, formula_display_value_backfill)
+                    if text := clean_coverage_text(text or ""):
+                        found[cell.coordinate] = text
+            return found
+
+        def is_copy(title: str, parent: str) -> bool:
+            if title not in sheets or parent not in sheets:
+                return False
+            originals, translated = texts(title), texts(parent)
+            bilingual = 0
+            for place, text in originals.items():
+                shown = translated.get(place, "")
+                if shown == text:
+                    continue
+                if not shown.startswith(f"{text}\n"):
+                    return False
+                langs = {"source_lang": source_lang, "target_lang": target_lang}
+                split = split_existing_bilingual_text(shown, **langs)  # 认得「件⏎pc」这类短单位
+                if not looks_like_target_text(shown[len(text) + 1 :], **langs) and (not split or split[0] != text):
+                    return False  # 母表多出来的不是译文，是用户自己改过的内容
+                bilingual += 1
+            return bilingual > 0
+
+        return [title for title in titles if not any(is_copy(title, parent) for parent in parents[title])]
+    except Exception as exc:  # noqa: BLE001 - 核对不了就当都是用户自己的，照常翻
+        logger.debug(f"核对「_原文」分表失败 {Path(path).name}：{exc!r}")
+        return titles
+    finally:
+        for book in books:
+            book.close()
+
+
+def is_copy_in_output(title: str, index: int, names: set[str], originals: tuple[str, ...]) -> bool:
     """成品里排第 ``index`` 的分表是不是软件加的「_原文」副本；``originals`` 为空时只能按名字认。"""
     if title in originals:
         return False

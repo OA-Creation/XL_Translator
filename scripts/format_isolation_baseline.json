@@ -2,7 +2,7 @@
  "counts": {
   "core_imports_format": 29,
   "cross_format_import": 9,
-  "format_boundary": 73
+  "format_boundary": 72
  },
  "internal_private_count": 264,
  "internal_private_by_format": {
@@ -514,11 +514,6 @@
   {
    "source": "core/formats/pdf/pdf_word_route.py:1417",
    "target": "core.word_converter._find_soffice",
-   "rule": "format_boundary"
-  },
-  {
-   "source": "core/post_write_check.py:19",
-   "target": "core.excel_coverage._is_generated_original_sheet",
    "rule": "format_boundary"
   },
   {

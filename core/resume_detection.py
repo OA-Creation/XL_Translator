@@ -20,7 +20,7 @@ from loguru import logger
 
 from core.bilingual_writer import bilingual_output_name
 from core.bilingual_writer import _sanitize_filename_fragment as _sanitize_bilingual_fragment
-from core.excel_coverage import build_excel_coverage_plan, workbook_sheet_titles
+from core.excel_coverage import build_excel_coverage_plan, own_sheet_titles
 from core.output_dir_names import (
     generated_output_dir_prefixes,
     generated_output_dir_timestamp,
@@ -518,7 +518,12 @@ def baseline_missing_source_texts(
         if surface == "excel":
             # 回填开关要和真正跑任务的补译计划一致：开关关着时公式格根本不进
             # 待译集合，硬要求底稿里有它们的显示值文本只会平白拒掉一份好底稿。
-            sheet_names = workbook_sheet_titles(source_path)
+            sheet_names = own_sheet_titles(
+                source_path,
+                target_lang=target_lang,
+                source_lang=source_lang,
+                formula_display_value_backfill=formula_display_value_backfill,
+            )
             source_plan = build_excel_coverage_plan(
                 Path(source_path),
                 target_lang=target_lang,
@@ -721,7 +726,12 @@ def _output_coverage_plan(
             target_lang=target_lang,
             source_lang=source_lang,
             formula_display_value_backfill=formula_display_value_backfill,
-            original_sheet_names=workbook_sheet_titles(source_path),
+            original_sheet_names=own_sheet_titles(
+                source_path,
+                target_lang=target_lang,
+                source_lang=source_lang,
+                formula_display_value_backfill=formula_display_value_backfill,
+            ),
         )
     return build_word_coverage_plan(output_path, target_lang=target_lang, source_lang=source_lang)
 

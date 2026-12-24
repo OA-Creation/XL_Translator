@@ -16,7 +16,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
-from core.excel_coverage import _is_generated_original_sheet
+from core.excel_coverage import is_copy_in_output
 
 #: 报告里逐条列出的上限，其余合成一行。
 ISSUE_LIMIT = 50
@@ -78,6 +78,7 @@ def excel_cells_still_source(
 
     ``translated`` 是 ``{原文: 译文}``，调用方先去掉需复核的、译文与原文相同的。原文副本分表
     （「_原文」）和公式格不看：前者本来就是原文，后者没回填显示值时公式的缓存值也还是原文。
+    ``original_sheet_names`` 是原文件里照常翻译的分表名，这些表名字像副本也要看。
     """
     from core.openpyxl_compat import load_workbook
 
@@ -87,9 +88,10 @@ def excel_cells_still_source(
     found: list[ExcelLeftover] = []
     workbook = load_workbook(str(output_path), read_only=True, data_only=False)
     try:
-        parents = set(workbook.sheetnames) | set(original_sheet_names)
+        order = {name: index for index, name in enumerate(workbook.sheetnames)}
+        originals = tuple(original_sheet_names)
         for ws in workbook.worksheets:
-            if _is_generated_original_sheet(ws.title, parents):
+            if is_copy_in_output(ws.title, order[ws.title], set(order), originals):
                 continue
             for row in ws.iter_rows():
                 for cell in row:

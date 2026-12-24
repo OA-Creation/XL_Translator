@@ -50,6 +50,7 @@ from core.coverage_arbitration import settle_rewritten_units  # noqa: F401 - tex
 from core.coverage_review import arbitrate_coverage_units
 from core.excel_coverage import (
     build_excel_coverage_plan,
+    own_sheet_titles,
     workbook_sheet_titles,
     write_untranslated_excel_file,
 )
@@ -375,6 +376,8 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
         self._resume_output_dir = Path(resume_output_dir) if resume_output_dir else None
         # 续译的 .xls：转换件换成底稿、删掉之前记下的分表名（xlrd 读不全有图表页的）。
         self._converted_sheet_titles: dict[str, list[str]] = {}
+        # 补译清单照常翻的分表名（按原文件路径），写后体检用同一份。
+        self._planned_sheet_titles: dict[str, list[str]] = {}
         # 同一批任务共用的输出文件夹；设了就不再新建自己的。
         self._batch_output_dir = Path(batch_output_dir) if batch_output_dir else None
         # 一格里有几种格式时：整格纯文本 → 带 <g1>…</g1> 标记的原文（core/xlsx_rich_text.py）；
@@ -2428,7 +2431,9 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
                     formula_display_value_backfill=(
                         excel_output.formula_display_value_backfill
                     ),
-                    original_sheet_names=self._own_sheet_titles(file_item, process_path, resume_used),
+                    original_sheet_names=self._own_sheet_titles(
+                        file_item, process_path, resume_used, target_lang, source_lang
+                    ),
                 )
                 self._arbitrate_excel_coverage_pairs(
                     coverage_plan,
@@ -2491,7 +2496,9 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
                             formula_display_value_backfill=(
                                 excel_output.formula_display_value_backfill
                             ),
-                            original_sheet_names=self._own_sheet_titles(file_item, process_path, False),
+                            original_sheet_names=self._own_sheet_titles(
+                                file_item, process_path, False, target_lang, source_lang
+                            ),
                         )
                         self._arbitrate_excel_coverage_pairs(
                             coverage_plan,
@@ -2630,7 +2637,7 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
                 leftovers = excel_cells_still_source(
                     output,
                     translated,
-                    original_sheet_names=workbook_sheet_titles(result.get("source_path") or output),
+                    original_sheet_names=self._sheets_to_check(Path(result.get("source_path") or output)),
                 )
             except Exception as exc:  # noqa: BLE001 - a check never fails a written workbook
                 logger.warning(f"成品体检读不了 {Path(output).name}：{exc!r}")
@@ -3841,7 +3848,12 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
             )
             # 阶段 1 若做过 .xls → .xlsx 转换，那个临时件从此用不上了；分表名先记下来，建补译计划要用
             if previous != file_item.path and previous != baseline:
-                self._converted_sheet_titles[str(file_item.path)] = workbook_sheet_titles(previous)
+                self._converted_sheet_titles[str(file_item.path)] = own_sheet_titles(
+                    previous,
+                    target_lang=target_lang,
+                    source_lang=(file_source_langs or {}).get(str(file_item.path), source_lang),
+                    formula_display_value_backfill=formula_display_value_backfill,
+                )
                 try:
                     os.remove(previous)
                 except Exception as e:
@@ -3851,13 +3863,34 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
                         f"{user_facing_reason(e, fallback='无法删除临时文件。')}",
                     )
 
-    def _own_sheet_titles(self, file_item: FileItem, process_path: Path, resume_used: bool) -> list[str]:
-        """续译时原文件自己的分表名：名字像「_原文」副本的也照常补译。没用上底稿、改从原文件翻时一样。"""
-        if self._resume_output_dir is None:
+    def _own_sheet_titles(
+        self, file_item: FileItem, process_path: Path, resume_used: bool, target_lang: str, source_lang: str
+    ) -> list[str]:
+        """补译时原文件里要照常翻的分表名：名字像「_原文」副本的也翻，能证明是软件加的副本才跳过。
+
+        首次翻译和续译都按原文件判断，两次的结论一样。"""
+        titles = self._converted_sheet_titles.get(str(file_item.path)) if resume_used else None
+        if not titles:
+            titles = own_sheet_titles(
+                file_item.path if resume_used else process_path,
+                target_lang=target_lang,
+                source_lang=source_lang,
+                formula_display_value_backfill=self._settings.excel_output.formula_display_value_backfill,
+            )
+        self._planned_sheet_titles[str(file_item.path)] = titles
+        return titles
+
+    def _sheets_to_check(self, source: Path) -> list[str]:
+        """成品体检要看的原文件分表名；补译跳过的副本不在内。读不出来返回空列表，只按名字认副本。"""
+        if self._untranslated_only:
+            return self._planned_sheet_titles.get(str(source), [])
+        if source.suffix.lower() != ".xls":
+            return workbook_sheet_titles(source)
+        try:
+            return xls_sheet_names(source)
+        except Exception as exc:  # noqa: BLE001 - 只是辅助信息
+            logger.debug(f"成品体检读不到原文件的分表名 {source.name}：{exc!r}")
             return []
-        if not resume_used:
-            return workbook_sheet_titles(process_path)
-        return self._converted_sheet_titles.get(str(file_item.path)) or workbook_sheet_titles(file_item.path)
 
     def _rebuild_coverage_plans_after_preflight(
         self,
@@ -3921,7 +3954,11 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
                     source_lang=file_source_lang,
                     formula_display_value_backfill=formula_display_value_backfill,
                     original_sheet_names=self._own_sheet_titles(
-                        file_item, process_paths[fi], fi < len(resume_baseline_used) and resume_baseline_used[fi]
+                        file_item,
+                        process_paths[fi],
+                        fi < len(resume_baseline_used) and resume_baseline_used[fi],
+                        target_lang,
+                        file_source_lang,
                     ),
                 )
             except Exception as e:  # noqa: BLE001 - 单个文件读失败不该带走整批
@@ -3949,7 +3986,9 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
                             target_lang=target_lang,
                             source_lang=file_source_lang,
                             formula_display_value_backfill=formula_display_value_backfill,
-                            original_sheet_names=self._own_sheet_titles(file_item, file_item.path, False),
+                            original_sheet_names=self._own_sheet_titles(
+                                file_item, file_item.path, False, target_lang, file_source_lang
+                            ),
                         )
                         degraded = True
                     except Exception as retry_error:  # noqa: BLE001
