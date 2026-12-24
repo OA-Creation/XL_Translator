@@ -67,6 +67,7 @@
 | `core/formats/pdf/`（`pdf_image_translation.py`、`pdf_*.py`、`pdf_vector/`、`pdf2docx_*.py`、`babeldoc_*.py`、`ocr_*.py`、`ppocr_*.py`、`wrapped_lines.py`、`review_edit/pdf_*.py`） | PDF 与图片格式专属包：逐页流水线（按页出图、原位替换、段落重排、转 Word、复核、单页重跑、路由判定、截图/审图、PDF 复核台账与重渲染写回、折行续行及 PDF/OCR/BabelDOC 外部组件） |
 | `core/formats/pdf/pdf_inplace_pool.py` | 原位替换的逐页写回与自检进程池，主进程按页翻译、按序收取结果，失败时串行重试 |
 | `core/formats/pdf/pdf_review_levels.py` | 「审核档位」四档（设置 `pdf.review_level`，默认简略），只管图像翻译的页：关闭（画完直接用）、简略（只在本机核对）、标准和严格（再请模型审核）；标准档的审核要求和问题分轻重（重画 / 标待复核 / 放过）也在这里，严格档的要求在 `pdf_review.py`。审核一直没过时交问题最少的一版。`pdf.review_enabled` 由档位决定，留给旧版软件和旧配置 |
+| `core/formats/pdf/pdf_review_locate.py` | 按审核模型抄下来的那几个字，在本地认出的字里找到位置，给出复核框的坐标（目前还没有调用方）；只认位置，不判断对错。比较时不计重音、大小写和一般标点，数字之间的分隔要对得上；8 个字以上时 o/0、l/i/1 算同一个字。表格里靠那一行第一格分清；找不到或分不清是哪一处就不给框。 |
 | `core/formats/pdf/pdf_repair_wording.py` | 自动改图像页的数字前，看从原文页裁来的那块带不带原文的词：译图那里没有的词最多一个（单位、货币或短标签）才贴；再多就是一句话，不贴，译文留着，原值和印出值列为一条待复核。不列单位词表，不分语言。 |
 | `core/formats/pdf/pdf_page_checks.py` | 复核窗口的一页：把贴回复检、原位替换和逐页审核留下的问题列成一份疑点清单（快照的 `doubts`，框是页图像素，没有把握对上页图的不给框），以及「没问题」（`POST /pdf-pages/check`，只给已结束的任务，不调用模型）。标记记在页记录的 `checked` 上，检查结论不删；计数、复核原因、复核清单和报告都按 `open_record` 看，点过的页没有疑点。请求带上所见那一版的 `version`，页变过就拒绝；重新生成、改过文字的页要重新看，换回上一版时连同标记一起换回。重开后按 `pdf_reopen.py` 存的状态重建任务再记。 |
 | `core/formats/pdf/pdf_page_check_notes.py` | 图像翻译的页核对有没有做成：译图或原文的字没读出来、没装本地识别（整页没核对），带数字的原文行没进核对基线（没核对全），原文由本地识别读出。记在页记录的 `check_notes` 上，快照给出 `check_state` 和 `check_notes` 文字。只是说明，不进疑点、计数、「待复核」和重画。 |

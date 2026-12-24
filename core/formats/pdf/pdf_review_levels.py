@@ -30,6 +30,15 @@ EFFECT_COSMETIC = "cosmetic"
 # 「标准」档放行、但有名称或标题认不出的页带这个质检标记，走「建议复核」那一套显示。
 PDF_QC_REVIEW_LABEL_UNCLEAR = "review_label_unclear"
 
+# 复核框按这几个字段在页面上找位置（pdf_review_locate）。
+ISSUE_TEXT_KEYS = (
+    "Use one object for each place. source_text is the text or number concerned, copied character by "
+    "character from the source image, at most one line; empty if the source has nothing there. translated_text is "
+    "the same place copied from the translated image; empty if it is missing there. row_label is only for "
+    "tables: the first cell of that row, copied from the source image. "
+    "Inside a string, quote words with single quotes, never with double quotes."
+)
+
 PDF_PAGE_REVIEW_STANDARD_PROMPT = (
     "You are auditing a PDF page image translation. Compare the source page image and "
     "the translated page image. The page was drawn by an image model, so small drawing flaws are "
@@ -53,7 +62,8 @@ PDF_PAGE_REVIEW_STANDARD_PROMPT = (
     "Translation accuracy comes first: never ask to shorten, summarize, or drop translated text "
     "to fit layout. "
     "Return strict JSON only with keys: issues (array of objects with keys effect, type, location, "
-    "problem, suggestion; empty when there is no problem), summary (string)."
+    "source_text, translated_text, row_label, problem, suggestion; empty when there is no problem), summary (string). "
+    + ISSUE_TEXT_KEYS
 )
 
 
