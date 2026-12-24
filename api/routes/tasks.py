@@ -412,7 +412,7 @@ def register(app: FastAPI) -> None:
 
     @app.post("/api/tasks/{task_id}/pdf-pages/rerun")
     def rerun_pdf_page(task_id: str, request: PdfPageActionRequest) -> dict[str, Any]:
-        # 终态任务专用：/regenerate 是「排队，继续翻译时生效」，这一条是「现在就重跑
+        # 终态任务专用：/regenerate 是「排队，轮到时（暂停中则继续翻译后）重跑」，这一条是「现在就重跑
         # 这一页，并把输出文件重新合成一遍」。
         return app.state.task_manager.rerun_pdf_page(
             task_id,
@@ -441,8 +441,7 @@ def register(app: FastAPI) -> None:
 
     @app.post("/api/tasks/{task_id}/pdf-pages/cancel")
     def cancel_pdf_page_action(task_id: str, request: PdfPageActionRequest) -> dict[str, Any]:
-        # 撤回暂停时排上的「重新生成」或「跳过」：排上的操作要等继续翻译才执行，
-        # 这时候还没有发出任何请求，撤回后这一页回到原来的状态。
+        # 撤回排上的「重新生成」或「跳过」：还在排队时没有发出任何请求，撤回后这一页回到原来的状态。
         return app.state.task_manager.request_pdf_page_action(
             task_id,
             action="cancel",

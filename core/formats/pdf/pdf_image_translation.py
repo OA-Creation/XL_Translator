@@ -1715,6 +1715,7 @@ def pdf_page_snapshot_entry(
     *,
     pending_action: str = "",
     user_skipped: bool = False,
+    retry_active: bool = False,
     inplace_active: bool = False,
     has_source_image: bool = False,
     has_translated_image: bool = False,
@@ -1764,6 +1765,8 @@ def pdf_page_snapshot_entry(
         "review_summary": _page_review_summary(page),
         "pending_action": pending_action,
         "user_skipped": user_skipped,
+        # 从队列里取出、正在重新生成的页。这时页记录可能已撤掉（status 是 pending），界面先看这一项。
+        "retry_active": retry_active,
         "has_source_image": has_source_image,
         "has_translated_image": has_translated_image,
         # 这一页留着上一版译文（上一次重生成把旧译图顶下来时留的）。对比弹窗
@@ -1933,11 +1936,17 @@ class PdfImageTranslationRunner(
         self._stop_wait_last_emit: float = 0.0
         # Per-page review panel state.  The prepared files are published here
         # so a reader thread can build a snapshot without touching ``_run``
-        # locals, and page actions are queued here until the single-threaded
-        # pause boundary applies them.
-        self._page_action_lock = threading.Lock()
+        # locals. Page actions are queued here; only the task thread applies them
+        # (between pages while running, at the pause boundary while paused), because
+        # it alone knows which pages a worker still owns. Re-entrant: taking an
+        # action off the queue and dropping its page record is one step for readers.
+        self._page_action_lock = threading.RLock()
         self._prepared_files: list[_PreparedPdfFile] = []
         self._pending_page_actions: list[_PdfPageAction] = []
+        # False once the output files are being written: nothing would apply an action any more.
+        self._page_actions_open = True
+        # Pages taken off the queue to run again; see ``_retry_active``.
+        self._requeued_pages: set[tuple[str, int]] = set()
         self._user_skipped_pages: set[tuple[str, int]] = set()
         # Single-page rerun of a task that already ended (see ``rerun_page``).
         # ``_run`` is over by then, so the rerun needs its own thread and its
@@ -2063,8 +2072,8 @@ class PdfImageTranslationRunner(
     #
     # The panel needs a page-level view that would bloat the SSE event log if it
     # were pushed, so it is pulled instead.  Reads are lock-guarded snapshots and
-    # never hand out filesystem paths; page actions are queued and applied at the
-    # pause boundary in ``_run``, which is the only moment no page future exists.
+    # never hand out filesystem paths; page actions are queued and applied by the
+    # task thread, never to a page that a page future still owns.
 
     def pdf_page_snapshot(self) -> dict[str, Any]:
         """Return a JSON-safe per-file, per-page snapshot for the review panel."""
@@ -2075,6 +2084,7 @@ class PdfImageTranslationRunner(
                 for action in self._pending_page_actions
             }
             skipped = set(self._user_skipped_pages)
+            accepts_actions = self._page_actions_open
         files: list[dict[str, Any]] = []
         for prepared in prepared_files:
             record = prepared.record
@@ -2090,6 +2100,7 @@ class PdfImageTranslationRunner(
                         page=page,
                         pending_action=pending.get(key, ""),
                         user_skipped=key in skipped,
+                        retry_active=self._retry_active(record, page_number, page),
                     )
                 )
             files.append(pdf_file_snapshot_entry(record, pages))
@@ -2097,6 +2108,7 @@ class PdfImageTranslationRunner(
         # 与译文完整性」跟同一张表里 14 行「未审核」是自相矛盾的，界面得知道该改口。
         return {
             "files": files,
+            "accepts_page_actions": accepts_actions,
             "review_enabled": bool(self._settings.pdf.review_enabled),
             # 终态任务的单页重生成没有 SSE 可用（事件流在终态就结束了），这份快照
             # 就是界面唯一的进度来源：哪一页在重跑、上一次为什么失败都从这里读。
@@ -2137,7 +2149,7 @@ class PdfImageTranslationRunner(
         return self._page_image_file(prepared, page_number, page, normalized_kind)
 
     def request_page_regenerate(self, *, relative_path: str, page_number: int) -> dict[str, Any]:
-        """Queue one finished page for a full re-run on the next resume."""
+        """Queue one finished page for a full re-run: at the next free slot, or on resume while paused."""
         return self._queue_page_action(
             PDF_PAGE_ACTION_REGENERATE,
             relative_path=relative_path,
@@ -2259,6 +2271,17 @@ class PdfImageTranslationRunner(
                 (item for item in list(record.pages) if item.page_number == page_number),
                 None,
             )
+            if not self._page_actions_open:
+                raise PdfPageActionError("正在生成输出文件，暂时无法操作单页；任务结束后可以重新生成。")
+            if kind == PDF_PAGE_ACTION_REGENERATE and self._retry_active(record, page_number, page):
+                # A second press that crossed the first one: the page already runs, do not pay twice.
+                return {
+                    "action": kind,
+                    "relative_path": relative_path,
+                    "name": record.name,
+                    "page_number": page_number,
+                    "applies_on": "running",
+                }
             if page is None or page.status not in _PDF_PAGE_REGENERABLE_STATUSES:
                 raise PdfPageActionError(
                     f"{record.name} 第 {page_number} 页尚未处理完成，暂时无法操作。"
@@ -2291,7 +2314,7 @@ class PdfImageTranslationRunner(
             "relative_path": relative_path,
             "name": file_name,
             "page_number": page_number,
-            "applies_on": "resume",
+            "applies_on": "resume" if self._pause_event.is_set() else "now",
         }
 
     def _find_prepared_file(self, relative_path: str) -> _PreparedPdfFile | None:
@@ -2314,12 +2337,14 @@ class PdfImageTranslationRunner(
         page: PdfPageRecord | None,
         pending_action: str,
         user_skipped: bool,
+        retry_active: bool,
     ) -> dict[str, Any]:
         return pdf_page_snapshot_entry(
             page_number,
             page,
             pending_action=pending_action,
             user_skipped=user_skipped,
+            retry_active=retry_active,
             # 原位替换正在做这一页（识别、翻译或写回）。还没轮到的页 inplace_status 也是空的，
             # 界面靠它分开「原位替换中」和「等待原位替换」。
             inplace_active=self._inplace_active_page == (str(prepared.item.path), page_number),
@@ -2392,37 +2417,6 @@ class PdfImageTranslationRunner(
                 return candidate
         return None
 
-    def _apply_pending_page_actions(self, prepared_files: list[_PreparedPdfFile]) -> None:
-        """Apply queued page actions while no page future can be in flight."""
-        with self._page_action_lock:
-            actions = list(self._pending_page_actions)
-            self._pending_page_actions = []
-        if not actions:
-            return
-        by_path = {prepared.record.relative_path: prepared for prepared in prepared_files}
-        for action in actions:
-            prepared = by_path.get(action.relative_path)
-            if prepared is None:
-                continue
-            record = prepared.record
-            if record.status == PDF_OUTPUT_STATE_FAILED:
-                continue
-            page = next(
-                (item for item in record.pages if item.page_number == action.page_number),
-                None,
-            )
-            if page is None or page.status not in _PDF_PAGE_REGENERABLE_STATUSES:
-                # The page changed hands between the request and this point.
-                self._log(
-                    "WARN",
-                    f"[{record.name}] 第 {action.page_number} 页状态已变化，已取消本次单页操作。",
-                )
-                continue
-            if action.kind == PDF_PAGE_ACTION_REGENERATE:
-                self._apply_page_regenerate(prepared, page)
-            elif action.kind == PDF_PAGE_ACTION_SKIP:
-                self._apply_page_skip(prepared, page)
-
     def _apply_page_regenerate(
         self,
         prepared: _PreparedPdfFile,
@@ -2450,6 +2444,7 @@ class PdfImageTranslationRunner(
         self._forget_page_progress(page)
         stashed = self._remove_translated_page_images(prepared, page, stash=transactional)
         if not transactional:
+            self._forget_image_checks(record, page.page_number)
             # A file that already produced a PDF must be assembled again after the
             # page is regenerated.
             self._clear_generated_pdf_outputs([prepared])
@@ -2630,6 +2625,8 @@ class PdfImageTranslationRunner(
         with self._page_action_lock:
             self._prepared_files = []
             self._pending_page_actions = []
+            self._page_actions_open = True
+            self._requeued_pages = set()
             self._user_skipped_pages = set()
         model_signature = _safe_image_model_signature(self._settings)
         review_model_config = None
@@ -2889,6 +2886,7 @@ class PdfImageTranslationRunner(
 
             while True:
                 paused = False
+                self._page_actions_open = True
                 if (
                     not self._stop_event.is_set()
                     and total_pages > 0
@@ -2910,9 +2908,7 @@ class PdfImageTranslationRunner(
                 # 去生成文件，没翻的页就再也不翻了。
                 if (paused or self._pause_event.is_set()) and not self._stop_event.is_set():
                     if self._wait_while_paused():
-                        # Every submitted page has settled by now and no new
-                        # page is in flight, so this is the only point where a
-                        # per-page request can rewrite page records safely.
+                        # Every submitted page has settled by now.
                         self._apply_pending_page_actions(prepared_files)
                         continue
 
@@ -2941,6 +2937,9 @@ class PdfImageTranslationRunner(
                         self._layout_pages_fallback(prepared_files)
                     if self._requeue_failed_word_inplace_pages(prepared_files):
                         continue  # 原位替换也没成功的页回到页面循环，按保底方式翻译
+                # 最后几页跑完、原位替换那段时间里点的单页操作：先做完，再生成文件。
+                if self._settle_page_actions(prepared_files, ending=bool(fatal_error)):
+                    continue
                 has_unfinished_pages = self._has_unfinished_work(file_records)
                 # Ending a paused task is terminal even if its last submitted
                 # page settled while the user made that choice.
@@ -3080,6 +3079,8 @@ class PdfImageTranslationRunner(
             )
             self._log("ERROR", fatal_error)
 
+        # An error skips the step above; an ended task must not show pages as still queued.
+        self._close_page_actions()
         if (
             not stopped
             and not fatal_error
@@ -3686,20 +3687,27 @@ class PdfImageTranslationRunner(
         try:
             with ThreadPoolExecutor(max_workers=concurrency) as executor:
                 while not producer_done or futures:
+                    if not self._stop_event.is_set() and not self._pause_event.is_set():
+                        self._apply_waiting_skips(prepared_files, futures.values())
                     while (
-                        not producer_done
-                        and not self._stop_event.is_set()
+                        not self._stop_event.is_set()
                         and not self._pause_event.is_set()
                         and len(futures) < max_pending
                     ):
+                        # 用户点了「立即重试」的页先跑，再接着往后翻。
+                        requeued = self._next_requeued_page(prepared_files, futures.values())
+                        if requeued is None and producer_done:
+                            break
                         try:
-                            prepared, page_record = next(page_iter)
+                            prepared, page_record = requeued or next(page_iter)
                         except StopIteration:
                             producer_done = True
                             self._scan_scene_close()
                             break
                         # 扫描件的整份说明：前面文件的页都提交完了，不足几页的按实际页数写（core/pdf_scan_scene.py）
-                        self._scan_scene_close(keep=str(prepared.record.source_path))
+                        # 重试的页不算：它可能属于前面的文件，不能替正在提交的文件收口。
+                        if requeued is None:
+                            self._scan_scene_close(keep=str(prepared.record.source_path))
                         if prepared.record.status == PDF_OUTPUT_STATE_FAILED:
                             continue
                         self._file_progress.emit(
@@ -3790,7 +3798,7 @@ class PdfImageTranslationRunner(
                             generate = self._screenshot_or_generate
                             extra["screenshot_name"] = prepared.record.name
                             extra["screenshot_source_path"] = prepared.record.source_path
-                        else:
+                        elif requeued is None:
                             self._scan_scene_gate_for_submit(prepared.record.source_path, concurrency)
                         future = executor.submit(
                             carry_meter(generate),
@@ -3985,7 +3993,7 @@ class PdfImageTranslationRunner(
             )
         )
 
-    def _iter_rendered_pages(self, prepared_files: list[_PreparedPdfFile]):
+    def _iter_rendered_pages(self, prepared_files: list[_PreparedPdfFile], *, only_page: int | None = None):
         needs_pdf_rendering = any(
             prepared.record.source_type != SOURCE_TYPE_IMAGE
             and prepared.record.status != PDF_OUTPUT_STATE_FAILED
@@ -4039,7 +4047,7 @@ class PdfImageTranslationRunner(
                 doc = _open_pdf_document(Path(record.source_copy_path))
                 try:
                     existing_pages = {page.page_number for page in record.pages}
-                    if existing_pages:
+                    if existing_pages and only_page is None:
                         remaining_count = max(0, record.page_count - len(existing_pages))
                         self._log(
                             "INFO",
@@ -4047,7 +4055,7 @@ class PdfImageTranslationRunner(
                         )
                     for page_index in range(record.page_count):
                         page_number = page_index + 1
-                        if page_number in existing_pages:
+                        if page_number in existing_pages or only_page not in (None, page_number):
                             continue
                         self._file_progress.emit(
                             prepared.item.path,

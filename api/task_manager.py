@@ -1727,7 +1727,7 @@ class TranslationTaskManager:
         page_number: int,
         number_redraw: Redraw | None = None,
     ) -> dict[str, Any]:
-        """Queue paused actions. Number choices are collected only at task completion."""
+        """Queue an action of a running or paused task. Number choices are collected only at task completion."""
         if number_redraw is not None:
             return self.rerun_pdf_page(
                 task_id, relative_path=relative_path, page_number=page_number, number_redraw=number_redraw,
@@ -1746,17 +1746,13 @@ class TranslationTaskManager:
             if not callable(method):
                 raise TaskInputError("此 PDF 任务不支持撤回已安排的单页操作。")
         # The state check and the queueing happen under the same task condition
-        # that ``resume_task`` uses to flip the state.  Either this request is
-        # queued while the runner still waits inside its pause loop, or the task
-        # is already running again and the request is rejected outright.
+        # that ``stop_task`` and ``pause_task`` use to flip the state.  The runner
+        # itself refuses once it has started to write the output files.
         with task.condition:
             if task.terminal:
                 raise TaskConflictError("任务已结束，无法再进行单页操作。", reason="task_terminal")
-            if task.state != "paused":
-                raise TaskConflictError(
-                    "只有已暂停的 PDF 与图片任务可以单独处理某一页。",
-                    reason="task_not_paused",
-                )
+            if task.state not in {"running", "paused"}:
+                raise TaskConflictError("任务正在停止，暂时无法操作单页。", reason="task_stopping")
             try:
                 accepted = method(relative_path=relative_path, page_number=page_number)
             except PdfPageActionError as exc:
@@ -1770,7 +1766,7 @@ class TranslationTaskManager:
                     "name": str(accepted.get("name") or ""),
                 },
             )
-        return {"task_id": task.task_id, "state": "paused", "accepted": accepted}
+        return {"task_id": task.task_id, "state": task.state, "accepted": accepted}
 
     def rerun_pdf_page(
         self,
