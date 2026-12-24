@@ -11,6 +11,7 @@ from core import subscription_gate
 from core.model_roles import (
     ROLE_CLEANER,
     ROLE_IMAGE,
+    ROLE_LIGHT_REVIEW,
     ROLE_PDF_REVIEW,
     ROLE_TRANSLATION,
     LOCAL_CAPABLE_CAPABILITIES,
@@ -112,7 +113,7 @@ def _image_input_state(settings: AppSettings, role: str, config: EffectiveModelC
     v44 起逐页审核用统一与复核的连接，测试连接时顺带测看图（其他用途不看图，是 ""）。
     本地模型和不支持看图请求的服务商记为 no：逐页审核用不了它们。
     """
-    if role not in {ROLE_CLEANER, ROLE_PDF_REVIEW}:
+    if role not in {ROLE_CLEANER, ROLE_LIGHT_REVIEW, ROLE_PDF_REVIEW}:
         return ""
     if config.mode != "cloud" or not provider_supports_capability(config.provider, "vision_text"):
         return "no"
@@ -143,6 +144,7 @@ def _model_role_payload(settings: AppSettings, role: str) -> dict[str, Any]:
         ROLE_CLEANER: settings.cleaner_model_role,
         ROLE_IMAGE: settings.image_model_role,
         ROLE_PDF_REVIEW: settings.pdf_review_model_role,
+        ROLE_LIGHT_REVIEW: settings.light_review_model_role,
     }[role]
     return {
         "role": config.role,
@@ -204,6 +206,7 @@ MODEL_ROLE_SETTING_KEYS = {
     ROLE_CLEANER: "cleaner_model_role",
     ROLE_IMAGE: "image_model_role",
     ROLE_PDF_REVIEW: "pdf_review_model_role",
+    ROLE_LIGHT_REVIEW: "light_review_model_role",
 }
 
 
@@ -240,7 +243,7 @@ def _model_config_or_422(
     *,
     check_capability: bool = True,
 ):
-    if role not in {ROLE_TRANSLATION, ROLE_CLEANER, ROLE_IMAGE, ROLE_PDF_REVIEW}:
+    if role not in {ROLE_TRANSLATION, ROLE_CLEANER, ROLE_IMAGE, ROLE_LIGHT_REVIEW, ROLE_PDF_REVIEW}:
         raise HTTPException(404, "未找到该模型用途，请刷新页面后重试。")
     try:
         return resolve_effective_model_config(
@@ -253,7 +256,7 @@ def _model_config_or_422(
 def _effective_role_signatures(settings: AppSettings) -> dict[str, str]:
     """Return currently resolvable role signatures for mutation invalidation."""
     signatures: dict[str, str] = {}
-    for role in (ROLE_TRANSLATION, ROLE_CLEANER, ROLE_IMAGE, ROLE_PDF_REVIEW):
+    for role in (ROLE_TRANSLATION, ROLE_CLEANER, ROLE_IMAGE, ROLE_LIGHT_REVIEW, ROLE_PDF_REVIEW):
         try:
             signatures[role] = model_config_signature(
                 resolve_effective_model_config(settings, role, check_capability=False)

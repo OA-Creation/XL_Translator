@@ -10,6 +10,7 @@ from loguru import logger
 from core.model_roles import (
     ROLE_CLEANER,
     ROLE_IMAGE,
+    ROLE_LIGHT_REVIEW,
     ROLE_PDF_REVIEW,
     ROLE_TRANSLATION,
     list_role_connections,
@@ -115,7 +116,7 @@ def _connection_credentials(settings: AppSettings) -> dict[tuple[str, str], str]
     那把测出绿点的密钥已经不存在了。
     """
     snapshot: dict[tuple[str, str], str] = {}
-    for role in (ROLE_TRANSLATION, ROLE_CLEANER, ROLE_IMAGE, ROLE_PDF_REVIEW):
+    for role in (ROLE_TRANSLATION, ROLE_CLEANER, ROLE_IMAGE, ROLE_LIGHT_REVIEW, ROLE_PDF_REVIEW):
         try:
             connections = list_role_connections(settings, role)
         except Exception as exc:
@@ -160,7 +161,7 @@ def _reset_roles_with_changed_effective_signature(
     message: str,
 ) -> None:
     """Invalidate only role tests whose effective connection identity changed."""
-    for role in (ROLE_TRANSLATION, ROLE_CLEANER, ROLE_IMAGE, ROLE_PDF_REVIEW):
+    for role in (ROLE_TRANSLATION, ROLE_CLEANER, ROLE_IMAGE, ROLE_LIGHT_REVIEW, ROLE_PDF_REVIEW):
         try:
             after_signature = model_config_signature(
                 resolve_effective_model_config(settings, role, check_capability=False)

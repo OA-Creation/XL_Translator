@@ -784,6 +784,8 @@ ROLE_TRANSLATION = "translation"
 ROLE_CLEANER = "cleaner"
 ROLE_IMAGE = "image"
 ROLE_PDF_REVIEW = "pdf_review"
+# 大量、重复的检查用的模型（目前是 PDF 逐页审核）；没设置过时跟随文本翻译，连模型名一起。
+ROLE_LIGHT_REVIEW = "light_review"
 
 MODEL_ROLE_LABELS = {
     ROLE_TRANSLATION: "文本翻译模型",
@@ -791,6 +793,7 @@ MODEL_ROLE_LABELS = {
     ROLE_IMAGE: "图像翻译模型",
     # v44 起逐页审核由统一与复核来做，pdf_review 只是它的镜像（见 core/model_roles_merge.py）。
     ROLE_PDF_REVIEW: "统一与复核模型",
+    ROLE_LIGHT_REVIEW: "轻度复核模型",
 }
 
 # ── 订阅账号登录（Issue #661，OAuth 消费级订阅）───────────────────

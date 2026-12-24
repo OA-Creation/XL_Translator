@@ -14,6 +14,7 @@ from core.model_roles import (
     MODEL_ROLES,
     ROLE_CLEANER,
     ROLE_IMAGE,
+    ROLE_LIGHT_REVIEW,
     ROLE_PDF_REVIEW,
     ROLE_TRANSLATION,
     ModelRoleConfigError,
@@ -41,7 +42,7 @@ from core.model_throughput import (
     set_model_throughput,
     throughput_profile_keys,
 )
-from core.formats.pdf.pdf_review import check_cleaner_image_input
+from core.formats.pdf.pdf_review import check_cleaner_image_input, check_pdf_review_connectivity
 from config import (
     CLOUD_PROVIDER_BASE_URL_DEFAULTS,
     CLOUD_API_KEY_PAGES_BY_HOST,
@@ -410,13 +411,17 @@ def register(app: FastAPI) -> None:
             validate_model_capability(config)
             if role == ROLE_TRANSLATION:
                 result = check_connectivity(settings, connection_id=connection_id)
+            elif role == ROLE_LIGHT_REVIEW:
+                result = check_pdf_review_connectivity(
+                    settings, connection_id=connection_id, role=ROLE_LIGHT_REVIEW,
+                )
             elif role == ROLE_CLEANER:
                 result = check_connectivity(
                     settings,
                     role=ROLE_CLEANER,
                     connection_id=connection_id,
                 )
-                # 统一与复核也做逐页审核：文字测通后再看这个模型能不能看图，结论记在
+                # 统一与复核是逐页审核的后备：文字测通后再看这个模型能不能看图，结论记在
                 # 连接上；看不了图只影响逐页审核（任务开始前会说明会跳过）。
                 result = check_cleaner_image_input(
                     settings, result, connection_id=connection_id,

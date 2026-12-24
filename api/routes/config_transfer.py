@@ -35,6 +35,7 @@ from core.model_config import (
 from core.model_roles import (
     ROLE_CLEANER,
     ROLE_IMAGE,
+    ROLE_LIGHT_REVIEW,
     ROLE_PDF_REVIEW,
     ROLE_TRANSLATION,
 )
@@ -162,6 +163,7 @@ def register(app: FastAPI) -> None:
             "cleaner_model_role": ROLE_CLEANER,
             "image_model_role": ROLE_IMAGE,
             "pdf_review_model_role": ROLE_PDF_REVIEW,
+            "light_review_model_role": ROLE_LIGHT_REVIEW,
         }
         return {
             "version": 3,

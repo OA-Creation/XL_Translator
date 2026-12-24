@@ -30,6 +30,7 @@ from core.language_registry import (
 from core.model_roles import (
     ROLE_CLEANER,
     ROLE_IMAGE,
+    ROLE_LIGHT_REVIEW,
     ROLE_PDF_REVIEW,
     ROLE_TRANSLATION,
     model_config_signature,
@@ -233,7 +234,7 @@ def register(app: FastAPI) -> None:
         before_settings = load_settings()
         refuse_unread_settings(before_settings)
         before_signatures: dict[str, str] = {}
-        for role in (ROLE_TRANSLATION, ROLE_CLEANER, ROLE_IMAGE, ROLE_PDF_REVIEW):
+        for role in (ROLE_TRANSLATION, ROLE_CLEANER, ROLE_IMAGE, ROLE_LIGHT_REVIEW, ROLE_PDF_REVIEW):
             try:
                 before_signatures[role] = model_config_signature(
                     resolve_effective_model_config(before_settings, role, check_capability=False)
@@ -265,12 +266,12 @@ def register(app: FastAPI) -> None:
         # （例如审核模型跟随的文档翻译换成了不能看图的服务商）不拦：这是一个通用保存
         # 端点，拦下来的话连改主题、改目标语言都会一起存不进去。那个用途在模型服务页
         # 上显示为「不可用」，用到它的任务开始前会说明原因。
-        for role in (ROLE_TRANSLATION, ROLE_CLEANER, ROLE_IMAGE, ROLE_PDF_REVIEW):
+        for role in (ROLE_TRANSLATION, ROLE_CLEANER, ROLE_IMAGE, ROLE_LIGHT_REVIEW, ROLE_PDF_REVIEW):
             try:
                 resolve_effective_model_config(settings, role, check_capability=False)
             except Exception as exc:
                 raise HTTPException(422, str(exc)) from exc
-        for role in (ROLE_TRANSLATION, ROLE_CLEANER, ROLE_IMAGE, ROLE_PDF_REVIEW):
+        for role in (ROLE_TRANSLATION, ROLE_CLEANER, ROLE_IMAGE, ROLE_LIGHT_REVIEW, ROLE_PDF_REVIEW):
             try:
                 changed = before_signatures.get(role) != model_config_signature(
                     resolve_effective_model_config(settings, role, check_capability=False)
@@ -283,6 +284,7 @@ def register(app: FastAPI) -> None:
                 ROLE_CLEANER: settings.cleaner_model_role,
                 ROLE_IMAGE: settings.image_model_role,
                 ROLE_PDF_REVIEW: settings.pdf_review_model_role,
+                ROLE_LIGHT_REVIEW: settings.light_review_model_role,
             }[role]
             owner.availability_status = "unknown"
             owner.availability_message = "当前配置尚未测试。"
@@ -322,6 +324,7 @@ _CLOUD_MEMORY_OWNER_FIELDS = (
     "cleaner_model_role",
     "image_model_role",
     "pdf_review_model_role",
+    "light_review_model_role",
 )
 
 

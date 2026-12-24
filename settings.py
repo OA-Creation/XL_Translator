@@ -87,6 +87,7 @@ from config import (
     is_valid_concurrency_unlock_code,
 )
 
+from core.light_review import carry_light_review_verdicts, light_review_mirror
 from core.text_transport import normalize_api_mode
 from core.thinking_capabilities import (
     THINKING_MODES as THINKING_MODES,
@@ -1865,6 +1866,13 @@ def _adopt_builtin_custom_target_langs(payload: dict) -> None:
         payload["recent_target_langs"] = [remap.get(value, value) if isinstance(value, str) else value for value in recent]
 
 
+def _model_roles():
+    """core.model_roles 反过来要用这里的设置类，只能用到时再加载。"""
+    from core import model_roles
+
+    return model_roles
+
+
 class AppSettings(BaseModel):
     _runtime_model_role: str = PrivateAttr(default="translation")
     # settings_for_text_role 填入：这次拨号的连接的深度思考设置（auto / off / on）。
@@ -1887,6 +1895,10 @@ class AppSettings(BaseModel):
         default_factory=lambda: ModelRoleSettings(source_role="translation", cloud_model="")
     )
     pdf_review_model_role: ModelRoleSettings = Field(
+        default_factory=lambda: ModelRoleSettings(source_role="translation", cloud_model="")
+    )
+    # 大量、重复的检查用的模型。旧文件里没有这一节，读出来就是跟随文本翻译（连模型名一起）。
+    light_review_model_role: ModelRoleSettings = Field(
         default_factory=lambda: ModelRoleSettings(source_role="translation", cloud_model="")
     )
     pdf: PdfSettings = Field(default_factory=PdfSettings)
@@ -2189,6 +2201,7 @@ class AppSettings(BaseModel):
             ("cleaner", self.cleaner_model_role),
             ("image", self.image_model_role),
             ("pdf_review", self.pdf_review_model_role),
+            ("light_review", self.light_review_model_role),
         ):
             for connection in owner.connections:
                 if connection.id.startswith(_SEEDED_CONNECTION_PREFIX):
@@ -2197,7 +2210,7 @@ class AppSettings(BaseModel):
 
     @model_validator(mode="after")
     def _mirror_review_from_cleaner(self):
-        """v44 及以后：逐页审核用的就是统一与复核那一组连接。
+        """v44 及以后：逐页审核没有自己的连接，用轻度复核或统一与复核的。
 
         早于 v44 的内容（升级、导入旧配置）不在这里套：审核那份单独配置要先由
         core/model_roles_merge.py 并进统一与复核，直接盖掉就丢了。
@@ -2207,7 +2220,10 @@ class AppSettings(BaseModel):
         return self
 
     def sync_review_with_cleaner(self) -> None:
-        """把 pdf_review_model_role 换成统一与复核（cleaner）的一份副本。
+        """把 pdf_review_model_role 换成逐页审核该用的那组连接的一份副本。
+
+        先用轻度复核；它用不了（多半是看不了图）就用统一与复核（core/light_review.py）。
+        任务拿着自己那份设置跑，所以一次任务从头到尾用同一组。
 
         连接 id 原样保留，``conn::<id>`` 下的密钥两边都找得到。测试结论不照抄：审核
         要看图，清洗通过不等于审核能用；同一条连接上审核自己测过的结论留着，签名里带着
@@ -2216,7 +2232,9 @@ class AppSettings(BaseModel):
         previous = self.pdf_review_model_role
         previous_by_id = {conn.id: conn for conn in previous.connections or []}
         previous_primary_id = previous.connections[0].id if previous.connections else ""
-        mirrored = self.cleaner_model_role.model_copy(deep=True)
+        roles = _model_roles()
+        light = light_review_mirror(self, roles)
+        mirrored = light or self.cleaner_model_role.model_copy(deep=True)
         for index, connection in enumerate(mirrored.connections or []):
             if index == 0 and connection.id == previous_primary_id:
                 source = previous
@@ -2232,6 +2250,13 @@ class AppSettings(BaseModel):
                     getattr(source, field_name) if source is not None else default,
                 )
         self.pdf_review_model_role = mirrored
+        # 逐页审核用不了的备用连接（跟随了本地模型等）不带过来，否则一开始任务就报错。
+        mirrored.connections = [
+            conn for index, conn in enumerate(mirrored.connections or [])
+            if index == 0 or roles.connection_fits_role(self, "pdf_review", conn.id)
+        ]
+        if light is not None:
+            carry_light_review_verdicts(self, roles)
         self._drop_stale_review_verdicts()
         if mirrored.connections:
             for field_name in _AVAILABILITY_FIELDS:
@@ -2243,19 +2268,14 @@ class AppSettings(BaseModel):
         镜像按连接 id 留着审核自己的结论；统一与复核换了模型、地址或密钥后，那条结论
         说的是旧模型，留着会让开始任务时误报「上次看图测试未通过」。签名对不上就清掉。
         """
-        from core.model_roles import (
-            ROLE_PDF_REVIEW,
-            model_config_signature,
-            resolve_effective_model_config,
-        )
-
+        roles = _model_roles()
         for connection in self.pdf_review_model_role.connections or []:
             if connection.availability_status == "unknown" and not connection.availability_signature:
                 continue
             try:
-                current = model_config_signature(
-                    resolve_effective_model_config(
-                        self, ROLE_PDF_REVIEW, connection_id=connection.id, check_capability=False,
+                current = roles.model_config_signature(
+                    roles.resolve_effective_model_config(
+                        self, "pdf_review", connection_id=connection.id, check_capability=False,
                     )
                 )
             except Exception as exc:  # noqa: BLE001 - 解析不了就当配置变了，结论作废
@@ -3577,6 +3597,7 @@ def update_settings_atomically(update: Callable[[AppSettings], bool]) -> bool:
         if state in {"unusable", "unreadable"}:
             return False
         current = AppSettings.model_validate(payload) if payload is not None else AppSettings()
+        leftover = _leftover_light_key_moves(current)
         if not update(current):
             return False
         if state == "adopted" and payload is not None and (
@@ -3589,6 +3610,7 @@ def update_settings_atomically(update: Callable[[AppSettings], bool]) -> bool:
             # 后台写入也可能是升级后的第一次写：先留一份旧文件（见 save_settings）。
             _backup_settings_file(f"settings_v{stored_version}_before_upgrade")
         current.settings_version = SETTINGS_SCHEMA_VERSION
+        _move_keys_aside(leftover)
         current.sync_review_with_cleaner()
         _write_text_atomic(SETTINGS_PATH, current.model_dump_json(indent=2))
         return True
@@ -3828,7 +3850,9 @@ def _rollback_copy(path: Path):
 def _own_endpoints(source: AppSettings) -> dict[str, tuple[str, str]]:
     """每条连接自己的云端服务商和地址；改成跟随、本地或订阅后，记的是改之前的那个。"""
     found: dict[str, tuple[str, str]] = {}
-    for role in (source.engine, source.cleaner_model_role, source.image_model_role):
+    for role in (
+        source.engine, source.cleaner_model_role, source.image_model_role, source.light_review_model_role,
+    ):
         for index, conn in enumerate(role.connections):
             if conn.connection_mode != "cloud":
                 found[conn.id] = conn.cloud_provider, conn.cloud_base_url
@@ -3869,6 +3893,22 @@ def _keep_keys_of_changed_providers(stored: AppSettings, updated: AppSettings) -
             or (provider != after[connection_id][0] and (provider != "custom_openai" or base_url))
         )
     }
+    _move_keys_aside({**moves, **_leftover_light_key_moves(stored)})
+
+
+def _leftover_light_key_moves(stored: AppSettings) -> dict[str, str]:
+    """旧版软件存过一次，文件里就没有轻度复核这一节了，密钥却还在：不知道是哪家的，不能接到
+    后来填的服务商上。从没设置过的文件也没有这一节，那时没有这把密钥，什么都不会动。"""
+    if "light_review_model_role" in stored.model_fields_set:
+        return {}
+    return {
+        connection_key_scope(conn.id): _kept_key_scope(conn.id, "unknown")
+        for conn in stored.light_review_model_role.connections
+    }
+
+
+def _move_keys_aside(moves: dict[str, str]) -> None:
+    """把密钥从一个名下挪到另一个名下，导入来的标记跟着走。"""
     if not moves:
         return
     with _exclusive_file_lock(_keys_lock_path()):

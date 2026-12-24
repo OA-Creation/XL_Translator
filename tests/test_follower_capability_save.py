@@ -61,8 +61,8 @@ class FollowerCapabilitySaveTests(unittest.TestCase):
 
     def test_fresh_install_cleaner_follows_translation_and_review_mirrors_it(self) -> None:
         roles = self._roles()
-        # 逐页审核没有自己的设置卡了。
-        self.assertEqual(set(roles), {"translation", "cleaner", "image"})
+        # 逐页审核没有自己的设置卡，用轻度复核或统一与复核的。
+        self.assertEqual(set(roles), {"translation", "cleaner", "image", "light_review"})
         cleaner = roles["cleaner"]
         self.assertEqual(cleaner["connections"][0]["connection_mode"], "follow")
         self.assertEqual(cleaner["connections"][0]["source_role"], "translation")
