@@ -15,9 +15,9 @@ import tempfile
 import threading
 import time
 from collections import Counter
-from collections.abc import Callable, Iterable  # noqa: F401
+from collections.abc import Callable, Iterable, Iterator  # noqa: F401
 from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
-from dataclasses import asdict, dataclass, replace
+from dataclasses import asdict, dataclass, field, replace
 from datetime import datetime
 from functools import partial
 from io import BytesIO
@@ -1437,6 +1437,30 @@ class ResumePageSource:
     ratio_letterboxed: bool
     review_items: tuple[dict[str, Any], ...] = ()
     check_notes: tuple[dict[str, Any], ...] = ()
+    # 复核过的结果原样带过去：字段名 → 上次记下的值。
+    state: dict[str, Any] = field(default_factory=dict)
+
+
+#: 沿用的页带过去的状态：还没复核的疑点、数量和说明，换了任务照样要列出来。
+_RESUME_PAGE_STATE: dict[str, type] = {
+    "checked": bool, "ocr_patch_review_items": list, "route_note": str, "route_review": bool, "page_text_pairs": int,
+    "inplace_written": int, "inplace_kept": int, "inplace_review": int, "inplace_overflow": int,
+    "inplace_untranslated": int, "inplace_answered": int, "inplace_term_review": int, "corrections": list,
+}
+#: 点过「没问题」的页才可能还带着的：没点过的，有这些就重画。
+_RESUME_CHECKED_PAGE_STATE: dict[str, type] = {
+    "status": str, "error": str, "emergency_ratio_normalized": bool, "quality_flags": list, "quality_message": str,
+    "review_status": str, "review_issues": list,
+}
+
+
+def _resume_page_state(page: dict[str, Any]) -> dict[str, Any]:
+    fields = {**_RESUME_PAGE_STATE, **(_RESUME_CHECKED_PAGE_STATE if page.get("checked") is True else {})}
+    state = {name: page[name] for name, kind in fields.items() if isinstance(page.get(name), kind)}
+    for name in state.keys() & {"ocr_patch_review_items", "review_issues", "quality_flags", "corrections"}:
+        kind = str if name == "quality_flags" else dict
+        state[name] = [item for item in state[name] if isinstance(item, kind)]  # 清单可能被改坏
+    return state
 
 
 def _resume_int(value: Any) -> int:
@@ -1478,12 +1502,14 @@ def pdf_resume_source_matches(
         current_size = _safe_file_size(source_path)
     if previous_size and current_size and previous_size != current_size:
         return False
-    if entry.get("source_type") == SOURCE_TYPE_IMAGE:
-        return True
     previous = entry.get("source_pdf_sha256")
     if not previous:
         relative = str(entry.get("relative_path") or "").replace("\\", "/")
         archived = archive_dir / relative
+        if entry.get("source_type") == SOURCE_TYPE_IMAGE and not archived.is_file():
+            archived = same_name_dir(archive_dir, Path(relative)) / Path(relative).name
+            if not archived.is_file():
+                return True  # 旧清单的图片没记摘要，也没留副本：只能比大小
         try:
             if not _path_is_within(archived, archive_dir) or not archived.is_file():
                 return False
@@ -1499,43 +1525,90 @@ def pdf_resume_source_matches(
 
 
 def read_pdf_resume_manifest(resume_dir: str | Path) -> dict[str, Any] | None:
-    """Read the manifest of a previous output package, or ``None`` if unusable.
+    """The newest usable manifest of a previous output folder, or ``None``.
 
     Every caller degrades to a normal full translation on ``None``: a resume
     directory that was moved, emptied or half-written is a reason to translate
     everything again, never a reason to fail the task.
     """
+    return next(pdf_resume_manifests(resume_dir), None)
+
+
+def pdf_resume_manifests(resume_dir: str | Path, *, current: Path | None = None) -> Iterator[dict[str, Any]]:
+    """All readable manifests of an output folder, newest first.
+
+    Output normally goes beside the source, so one folder holds the results of
+    many tasks; ``current`` is the process folder of the running task, never a
+    previous one.
+    """
     try:
         path = Path(resume_dir)
     except TypeError:
-        return None
+        return
     if not path.is_dir():
-        return None
-    manifest_dir = path
+        return
     # New runs keep metadata and page archives in the process log directory;
     # retain the legacy direct-child lookup for older packages.
-    manifest_path = manifest_dir / PDF_MANIFEST_FILENAME
-    if not manifest_path.is_file():
-        try:
-            candidates = find_process_dirs(path, kind="pdf")
-        except Exception:  # pragma: no cover - discovery is best effort
-            candidates = []
-        for candidate in candidates:
-            if (candidate / PDF_MANIFEST_FILENAME).is_file():
-                manifest_dir = candidate
-                manifest_path = candidate / PDF_MANIFEST_FILENAME
-                break
-    if not manifest_path.is_file():
-        return None
+    candidates = [path]
     try:
-        payload = json.loads(manifest_path.read_text(encoding="utf-8"))
-    except Exception as exc:  # noqa: BLE001 - an unreadable manifest is just "no resume".
-        logger.debug(f"[PDF] 读取上次输出清单失败原始错误：{path}：{exc!r}")
-        return None
-    if not isinstance(payload, dict) or not isinstance(payload.get("files"), list):
-        return None
-    payload["_resume_process_dir"] = str(manifest_dir)
-    return payload
+        candidates += find_process_dirs(path, kind="pdf")
+    except Exception as exc:  # noqa: BLE001 - discovery is best effort
+        logger.debug(f"[PDF] 查找上次的过程目录失败：{path}：{exc!r}")
+    for directory in candidates:
+        manifest_path = directory / PDF_MANIFEST_FILENAME
+        if directory == current or not manifest_path.is_file():
+            continue
+        try:
+            payload = json.loads(manifest_path.read_text(encoding="utf-8"))
+        except Exception as exc:  # noqa: BLE001 - an unreadable manifest is just "no resume".
+            logger.debug(f"[PDF] 读取上次输出清单失败原始错误：{directory}：{exc!r}")
+            continue
+        if isinstance(payload, dict) and isinstance(payload.get("files"), list):
+            payload["_resume_process_dir"] = str(directory)
+            yield payload
+
+
+def pdf_manifests_apart(manifests: Iterable[dict[str, Any]], output_dir: Path) -> list[dict[str, Any]]:
+    """去掉旧版把页图存在 ``output_dir`` 里的那份：这次也输出到这里时，两次的页图会混在一起。"""
+    return [item for item in manifests if Path(item["_resume_process_dir"]) != output_dir]
+
+
+def find_pdf_resume_file(
+    manifests: Iterable[dict[str, Any]],
+    relative_path: str,
+    source_path: Path,
+    target_lang: str,
+    *,
+    current_digest: str | None = None,
+    current_size: int | None = None,
+) -> tuple[dict[str, Any], dict[str, Any], bool] | None:
+    """这份文件上次的（清单, 文件记录, 源文件是否一致）：取最近一次内容一致、有画好的页的。
+
+    最近那次一页都没画成（比如模型停用）的，接着看更早的；哪次都没有画好的页，或内容都不一致时，取最近一次。
+    扫描和实际续译共用。别的文件、别的目标语言的任务不影响它。
+    """
+    key = Path(relative_path.replace("\\", "/")).as_posix()
+    empty: tuple[dict[str, Any], dict[str, Any], bool] | None = None
+    changed: tuple[dict[str, Any], dict[str, Any], bool] | None = None
+    for manifest in manifests:
+        previous_lang = str(manifest.get("target_lang") or "")
+        if previous_lang and target_lang and previous_lang != target_lang:
+            continue
+        entry = _resume_manifest_files(manifest).get(key)
+        if entry is None:
+            continue
+        if current_digest is None:
+            current_digest = _source_sha256(source_path)
+        if pdf_resume_source_matches(
+            entry, Path(manifest["_resume_process_dir"]), source_path,
+            current_digest=current_digest, current_size=current_size,
+        ):
+            if any(_resume_page_is_reusable(page) for page in _resume_entry_pages(entry)):
+                return manifest, entry, True
+            empty = empty or (manifest, entry, True)
+        else:
+            changed = changed or (manifest, entry, False)
+    return empty or changed
 
 
 def _resume_manifest_files(manifest: dict[str, Any] | None) -> dict[str, dict[str, Any]]:
@@ -1566,18 +1639,31 @@ def _resume_pages_were_shared(files: dict[str, dict[str, Any]], relative: str, a
     return (
         path.as_posix() in same_stem_files(map(Path, files))
         and not resolve_pdf_page_archive_dirs(archive, path, separate=True)[1].is_dir()
-        and any(_resume_page_is_reusable(page) for page in files[relative].get("pages") or [])
+        and any(_resume_page_is_reusable(page) for page in _resume_entry_pages(files[relative]))
     )
 
 
-def _resume_page_is_reusable(page: dict[str, Any]) -> bool:
+def _resume_entry_pages(entry: dict[str, Any]) -> list[Any]:
+    pages = entry.get("pages")
+    return pages if isinstance(pages, list) else []
+
+
+def _resume_page_is_reusable(page: Any) -> bool:
+    """清单可能被改坏：类型不对的一律当作没画好，不能让整个任务失败。"""
     return bool(
         isinstance(page, dict)
-        and page.get("status") in PDF_RESUME_REUSABLE_PAGE_STATUSES
+        and isinstance(page.get("status"), str)
+        and isinstance(page.get("quality_flags") or [], list)
+        and (page.get("status") in PDF_RESUME_REUSABLE_PAGE_STATUSES or (
+            page.get("checked") is True and page.get("status") == "emergency_normalized"
+        ))
         and not page.get("placeholder")
         and not page.get("skipped_oversize")
-        and page.get("review_status") != "failed"
-        and not [flag for flag in (page.get("quality_flags") or ()) if flag != "key_info"]
+        # 用户看过、点了「没问题」的页，疑点不再算数。
+        and (page.get("checked") is True or (
+            page.get("review_status") != "failed"
+            and not [flag for flag in (page.get("quality_flags") or ()) if flag != "key_info"]
+        ))
     )
 
 
@@ -1586,34 +1672,36 @@ def _resume_page_image_candidates(
     recorded_path: str,
     page_number: int,
     page_count: int,
-) -> list[Path]:
+) -> Iterator[Path]:
     """Page images to try, all constrained to the previous archive folder.
 
     The manifest's own path is tried first but only counts while it still points
     inside that folder — a manifest is user-writable data, and a moved package
-    leaves stale absolute paths behind either way.
+    leaves stale absolute paths behind either way. Lazy: the first one is nearly
+    always right, and a scan may go through thousands of pages.
     """
-    candidates: list[Path] = []
-    recorded = str(recorded_path or "").strip()
-    if recorded:
-        candidates.append(Path(recorded))
     base_name = page_image_name(page_number, page_count)
-    candidates.append(archive_dir / base_name)
-    if archive_dir.is_dir():
-        candidates.extend(sorted(archive_dir.glob(f"{base_name.removesuffix('.png')}.*")))
+
+    def names() -> Iterator[Path]:
+        recorded = str(recorded_path or "").strip()
+        if recorded:
+            yield Path(recorded)
+            yield archive_dir / Path(recorded.replace("\\", "/")).name  # 整个文件夹挪过位置
+        yield archive_dir / base_name
+        if archive_dir.is_dir():
+            yield from sorted(archive_dir.glob(f"{base_name.removesuffix('.png')}.*"))
+
     seen: set[Path] = set()
-    usable: list[Path] = []
-    for candidate in candidates:
+    for candidate in names():
         if candidate in seen or "_failed" in candidate.name:
             continue
         seen.add(candidate)
         if _path_is_within(candidate, archive_dir):
-            usable.append(candidate)
-    return usable
+            yield candidate
 
 
 def _resume_pick_page_image(
-    candidates: list[Path],
+    candidates: Iterable[Path],
     *,
     verify: bool,
 ) -> tuple[Path, int, int] | None:
@@ -1666,7 +1754,7 @@ def reusable_pdf_pages(
         )
         pages: list[ResumePageSource] = []
         seen_numbers: set[int] = set()
-        for page in entry.get("pages") or []:
+        for page in _resume_entry_pages(entry):
             if not _resume_page_is_reusable(page):
                 continue
             page_number = _resume_int(page.get("page_number"))
@@ -1689,6 +1777,9 @@ def reusable_pdf_pages(
             if picked is None:
                 continue
             image_path, image_width, image_height = picked
+            recorded = str(page.get("translated_image_path") or "").replace("\\", "/")
+            if page.get("checked") is True and recorded and Path(recorded).name != image_path.name:
+                continue  # 用户看过的那张图不在了，不能拿别的一版顶上
             source_image = next(
                 (
                     candidate
@@ -1717,9 +1808,10 @@ def reusable_pdf_pages(
                     ratio_letterboxed=bool(page.get("ratio_letterboxed")),
                     review_items=tuple(
                         dict(item) for item in (page.get("inplace_review_items") or ())
-                        if isinstance(item, dict) and item.get("kind") == "key_info"
+                        if isinstance(item, dict)
                     ),
                     check_notes=saved_notes(page.get("check_notes")),
+                    state=_resume_page_state(page),
                 )
             )
             seen_numbers.add(page_number)
@@ -3305,8 +3397,7 @@ class PdfImageTranslationRunner(
             try:
                 shutil.copy2(item.path, source_copy_path)
                 record.source_pdf_size_bytes = _safe_file_size(source_copy_path)
-                if item.source_type == SOURCE_TYPE_PDF:
-                    record.source_pdf_sha256 = _source_sha256(source_copy_path)
+                record.source_pdf_sha256 = _source_sha256(source_copy_path)
                 logger.debug(f"[PDF] [{item.path.name}] 已复制源文件到过程目录")
             except Exception as exc:  # noqa: BLE001 - file-level failure.
                 record.status = PDF_OUTPUT_STATE_FAILED
@@ -3547,37 +3638,34 @@ class PdfImageTranslationRunner(
         if not self._resume_output_dir:
             return
         resume_path = Path(self._resume_output_dir)
+        manifests = list(pdf_resume_manifests(resume_path, current=self._process_work_dir))
         if _path_is_within(resume_path, Path(output_dir)) or _path_is_within(
             Path(output_dir), resume_path
         ):
-            self._log("WARN", "继续上次翻译：上次的输出文件夹与本次重叠，本次将全部重新翻译。")
-            return
-        manifest = read_pdf_resume_manifest(resume_path)
-        if manifest is None:
+            # 译文放回源文件夹时，上次和这次本来就是同一个文件夹；页图在各自的过程目录里，互不相干。
+            # 只有旧版把页图存在输出文件夹里的，才会和这次的输出混在一起。
+            apart = pdf_manifests_apart(manifests, resume_path)
+            if manifests and not apart:
+                self._log("WARN", "继续上次翻译：上次的输出文件夹与本次重叠，本次将全部重新翻译。")
+                return
+            manifests = apart
+        if not manifests:
             self._log(
                 "WARN",
                 "继续上次翻译：无法读取上次输出文件夹中的进度记录（可能已被移动、删除或损坏），本次将全部重新翻译。",
             )
             return
-        previous_lang = str(manifest.get("target_lang") or "")
         current_lang = str(self._settings.pdf.target_lang or "")
-        if previous_lang and current_lang and previous_lang != current_lang:
+        languages = [str(item.get("target_lang") or "") for item in manifests]
+        if current_lang and all(language and language != current_lang for language in languages):
             self._log(
                 "WARN",
-                f"继续上次翻译：上次的目标语言（{previous_lang}）与本次（{current_lang}）不一致，本次将全部重新翻译。",
+                f"继续上次翻译：上次的目标语言（{languages[0]}）与本次（{current_lang}）不一致，本次将全部重新翻译。",
             )
             return
-        try:
-            resume_archive_path = Path(
-                str(manifest.get("_resume_process_dir") or resume_path)
-            )
-            reusable = reusable_pdf_pages(manifest, resume_archive_path)
-        except Exception as exc:  # noqa: BLE001 - resume is best-effort by design.
-            logger.debug(f"[PDF] 读取上次输出页存档失败原始错误：{exc!r}")
-            self._log("WARN", "继续上次翻译：无法读取上次输出的页面存档，本次将全部重新翻译。")
-            return
+        # 过程目录 → 那次能沿用的页：几份文件可能分别接着不同的任务。
+        reusable_by_run: dict[str, dict[str, list[ResumePageSource]]] = {}
 
-        manifest_files = _resume_manifest_files(manifest)
         total_pages = 0
         total_reused = 0
         for prepared in prepared_files:
@@ -3586,10 +3674,26 @@ class PdfImageTranslationRunner(
             if record.status == PDF_OUTPUT_STATE_FAILED or record.page_count <= 0:
                 continue
             key = Path(record.relative_path).as_posix()
-            entry = manifest_files.get(key)
-            pages = reusable.get(key) or []
-            if entry is None or not pages:
-                if entry is not None and _resume_pages_were_shared(manifest_files, key, resume_archive_path):
+            found = find_pdf_resume_file(
+                manifests, key, Path(record.source_copy_path), current_lang,
+                current_digest=record.source_pdf_sha256 or None, current_size=record.source_pdf_size_bytes,
+            )
+            if found is None:
+                continue
+            manifest, entry, unchanged = found
+            process_dir = str(manifest["_resume_process_dir"])
+            resume_archive_path = Path(process_dir)
+            manifest_files = _resume_manifest_files(manifest)
+            if process_dir not in reusable_by_run:
+                try:
+                    reusable_by_run[process_dir] = reusable_pdf_pages(manifest, resume_archive_path)
+                except Exception as exc:  # noqa: BLE001 - resume is best-effort by design.
+                    logger.debug(f"[PDF] 读取上次输出页存档失败原始错误：{exc!r}")
+                    self._log("WARN", "继续上次翻译：无法读取上次输出的页面存档，本次将全部重新翻译。")
+                    reusable_by_run[process_dir] = {}
+            pages = reusable_by_run[process_dir].get(key) or []
+            if not pages:
+                if _resume_pages_were_shared(manifest_files, key, resume_archive_path):
                     self._log(
                         "WARN",
                         f"[{record.name}] 继续上次翻译：上次有同名文件（只差扩展名、大小写或特殊符号），页图存在同一处，"
@@ -3604,10 +3708,7 @@ class PdfImageTranslationRunner(
                     "此文件将全部重新翻译。",
                 )
                 continue
-            if not pdf_resume_source_matches(
-                entry, resume_archive_path, Path(record.source_copy_path),
-                current_digest=record.source_pdf_sha256, current_size=record.source_pdf_size_bytes,
-            ):
+            if not unchanged:
                 self._log(
                     "WARN",
                     f"[{record.name}] 继续上次翻译：无法确认源文件与上次一致，此文件将全部重新翻译。",
@@ -3676,7 +3777,6 @@ class PdfImageTranslationRunner(
                     source_image_path=source_copy,
                     file_name=record.name,
                     translated_image_path=str(target),
-                    status="success",
                     # 复用页这一次没有调用过模型：attempts 记 1、审核记「未审核」，
                     # 否则上一轮的重试数和审核数会被算进这一轮的指标里。
                     attempts=1,
@@ -3690,6 +3790,7 @@ class PdfImageTranslationRunner(
                     page_height_pt=source.page_height_pt,
                     inplace_review_items=list(source.review_items),
                     check_notes=source.check_notes,
+                    **{"status": "success", **copy.deepcopy(source.state)},
                 )
             )
             existing.add(source.page_number)
