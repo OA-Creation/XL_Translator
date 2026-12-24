@@ -1,13 +1,15 @@
-"""电脑现在紧不紧张：内存快用完、或别的程序占满 CPU 时，费 CPU 的本地活少开几个线程。
+"""电脑现在紧不紧张：内存快用完、或别的程序占满 CPU 时，费 CPU 的本地活少开几个线程；
+内存快用完时同时处理的 PDF 页也减少（每一页都占着自己的大图，减线程省不了内存）。
 
 只有一条规则：变紧张时马上降，松下来之后要连着 ``CALM_SECONDS`` 都松才升一次，免得来回跳。
 量不出来时一律当成不紧张，和没有这个模块时一样。
 
 内存看哪个数：
 
-- macOS：剩余内存 = 总内存 −（程序占用 + 系统固定占用 + 压缩后的占用），与「活动监视器」的「已使用内存」
-  同一种算法。psutil 的 ``available`` 把暂时没在用的程序内存也算成能用的，压缩、交换已经很多时它仍偏大。
-  另外直接问系统内核的内存压力（1 正常、2 警告、4 严重），两个里取更紧的。
+- macOS：系统内核自己判断的内存压力（1 正常、2 警告、4 严重）。Mac 平时就会把内存用满再压缩，「已使用内存」
+  长期超过 85% 也不算缺；压缩后的内存占到可调配内存的一半左右，内核才报警告。读不到时才退回按比例算：
+  剩余内存 = 总内存 −（程序占用 + 系统固定占用 + 压缩后的占用），与「活动监视器」同一种算法。
+  不用 psutil 的 ``available``：它把暂时没在用的程序内存也算成能用的。
 - Windows、Linux：系统给的 ``available`` 已经扣掉了能随时收回的缓存，直接用。
 """
 
@@ -74,17 +76,23 @@ def _available_room() -> int:
     return _share_room(memory.available / memory.total)
 
 
+def _mac_room() -> int:
+    try:
+        room = _PRESSURE_ROOM.get(_mac_pressure())
+        if room is not None:
+            return room
+    except Exception as exc:  # noqa: BLE001 - fall back to the memory share
+        logger.debug(f"[负载] 读不到内存压力，改按剩余比例：{exc!r}")
+    return _vm_stat_room()
+
+
 def read_memory_room() -> int:
-    """现在的内存宽裕程度（ROOM_*），几个信号取最紧的；量不出来的那个当成宽裕。"""
-    rooms = [ROOM_FULL]
-    signals = ([lambda: _PRESSURE_ROOM.get(_mac_pressure(), ROOM_FULL), _vm_stat_room]
-               if sys.platform == "darwin" else [_available_room])
-    for signal in signals:
-        try:
-            rooms.append(signal())
-        except Exception as exc:  # noqa: BLE001 - an unknown load must never slow or stop a translation
-            logger.debug(f"[负载] 读不到内存情况，按宽裕处理：{exc!r}")
-    return min(rooms)
+    """现在的内存宽裕程度（ROOM_*）；量不出来时当成宽裕。"""
+    try:
+        return _mac_room() if sys.platform == "darwin" else _available_room()
+    except Exception as exc:  # noqa: BLE001 - an unknown load must never slow or stop a translation
+        logger.debug(f"[负载] 读不到内存情况，按宽裕处理：{exc!r}")
+        return ROOM_FULL
 
 
 def full_threads() -> int:
@@ -120,6 +128,11 @@ class _Settled:
         return self.value
 
 
+def _share(full: int, room: int) -> int:
+    """宽裕用全部，偏紧用一半，很紧用四分之一，至少 1。"""
+    return {ROOM_FULL: full, ROOM_LOW: max(1, full // 2)}.get(room, max(1, full // 4))
+
+
 class LoadMonitor:
     """按需量、不开后台线程：用到时才看，SAMPLE_SECONDS 内重复问用上次的结果。"""
 
@@ -132,7 +145,7 @@ class LoadMonitor:
         self._cores = cores
         self._lock = threading.Lock()
         self._sampled_at: float | None = None
-        self._threads = _Settled()
+        self._room, self._threads = _Settled(), _Settled()
         self._cpu_before: tuple[float, float, float] | None = None
         self._free_share = 1.0
 
@@ -144,6 +157,9 @@ class LoadMonitor:
         if self._cores is None:
             self._cores = full_threads()
         room = self._read_room()
+        room_before = self._room.value
+        if self._room.feed(room, now) != room_before and room_before is not None:
+            logger.info(f"[负载] 内存宽裕程度 {room_before}/2 → {self._room.value}/2，同时处理的页数跟着调")
         before = self._threads.value
         threads = self._threads.feed(min(self._memory_threads(room), self._cpu_threads(now)), now)
         if before is not None and threads != before:
@@ -151,8 +167,7 @@ class LoadMonitor:
                         f"别的程序没占用的 CPU {self._free_share:.0%}）")
 
     def _memory_threads(self, room: int) -> int:
-        cores = self._cores or 1
-        return {ROOM_FULL: cores, ROOM_LOW: max(1, cores // 2)}.get(room, max(1, cores // 4))
+        return _share(self._cores or 1, room)
 
     def _cpu_threads(self, now: float) -> int:
         """别的程序占着 CPU 时，只用剩下的那些核。"""
@@ -184,6 +199,13 @@ class LoadMonitor:
             self._sample()
             value = self._threads.value or 0
             return 0 if value >= (self._cores or 1) else value
+
+    def parallel_pages(self, limit: int) -> int:
+        """现在最多同时处理几页（至少 1）；只看内存。"""
+        with self._lock:
+            self._sample()
+            room = self._room.value
+            return max(1, limit if room is None else _share(limit, room))
 
 
 class _CpuMeter:
@@ -226,3 +248,12 @@ def compute_threads() -> int:
     except Exception as exc:  # noqa: BLE001 - an unknown load counts as free
         logger.debug(f"[负载] 量不出电脑忙不忙，按空闲处理：{exc!r}")
         return 0
+
+
+def parallel_pages(limit: int) -> int:
+    """见 LoadMonitor.parallel_pages；量的时候出错就照原来的上限。"""
+    try:
+        return _MONITOR.parallel_pages(limit)
+    except Exception as exc:  # noqa: BLE001 - an unknown load counts as free
+        logger.debug(f"[负载] 量不出内存紧不紧张，按宽裕处理：{exc!r}")
+        return max(1, limit)

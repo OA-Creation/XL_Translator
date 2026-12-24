@@ -95,6 +95,21 @@ def test_a_short_cpu_burst_is_ignored(monkeypatch):
     assert machine.after(20) == 0
 
 
+def test_fewer_pages_at_once_while_memory_is_tight(monkeypatch):
+    machine = _Machine(monkeypatch)
+    machine.others = 18.0  # 别的程序占满 CPU 不影响页数：页主要在等模型
+    seen = []
+    for room, seconds in ((load.ROOM_FULL, 20), (load.ROOM_LOW, 2), (load.ROOM_VERY_LOW, 2),
+                          (load.ROOM_FULL, load.CALM_SECONDS - 2), (load.ROOM_FULL, 6)):
+        machine.room = room
+        machine.after(seconds)
+        seen.append(machine.monitor.parallel_pages(12))
+    assert seen == [12, 6, 3, 3, 12]
+    machine.room = load.ROOM_VERY_LOW
+    machine.after(2)
+    assert machine.monitor.parallel_pages(1) == 1
+
+
 def test_repeated_questions_measure_once(monkeypatch):
     machine = _Machine(monkeypatch)
     reads: list[int] = []
@@ -115,13 +130,12 @@ def test_vm_stat_gives_what_activity_monitor_shows():
 
 
 @pytest.mark.parametrize("pressure, vm_stat, expected", [
-    (1, _VM_STAT, load.ROOM_LOW),                      # 内核说正常，剩余 12.5% 已经偏少
-    (4, _VM_STAT, load.ROOM_VERY_LOW),                 # 两个取更紧的
-    (2, _VM_STAT.replace("1310720", "0"), load.ROOM_LOW),
-    (1, _VM_STAT.replace("1310720", "0"), load.ROOM_FULL),
+    (1, _VM_STAT, load.ROOM_FULL),                     # 用了 87.5%，内核说正常就是正常
+    (2, "unexpected", load.ROOM_LOW),
+    (4, "unexpected", load.ROOM_VERY_LOW),
+    (0, _VM_STAT, load.ROOM_LOW),                      # 读不到内核的判断，按剩余 12.5% 算
     (0, _VM_STAT.replace("1310720", "0"), load.ROOM_FULL),
-    (1, "unexpected", load.ROOM_FULL),                 # 读不懂就当宽裕
-    (4, "unexpected", load.ROOM_VERY_LOW),             # 另一个信号照样算
+    (0, "unexpected", load.ROOM_FULL),                 # 都读不懂就当宽裕
 ])
 def test_macos_memory_room(monkeypatch, pressure, vm_stat, expected):
     monkeypatch.setattr(load.sys, "platform", "darwin")
@@ -178,8 +192,9 @@ def test_a_failing_measurement_never_reaches_the_translation(monkeypatch):
     def broken():
         raise RuntimeError("cannot count")
 
-    monkeypatch.setattr(load, "_MONITOR", SimpleNamespace(threads=broken))
+    monkeypatch.setattr(load, "_MONITOR", SimpleNamespace(threads=broken, parallel_pages=lambda limit: broken()))
     assert load.compute_threads() == 0
+    assert load.parallel_pages(12) == 12
 
 
 @pytest.mark.skipif(sys.platform not in ("linux", "win32", "darwin"), reason="desktop systems only")

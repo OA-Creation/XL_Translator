@@ -96,6 +96,7 @@ from core.image_input_check import (
     save_role_availability,  # noqa: F401
 )
 from core.language_registry import get_supported_languages, get_target_lang_description, get_target_lang_display  # noqa: F401
+from core.machine_load import parallel_pages
 from core.model_roles import (
     ROLE_IMAGE,
     ROLE_PDF_REVIEW,
@@ -242,7 +243,7 @@ from core.formats.pdf.pdf_layout_first import PdfLayoutFirstMixin
 from core.formats.pdf.pdf_route_pick import PdfRoutePickMixin
 from core.formats.pdf.pdf_screenshot import PdfScreenshotPagesMixin
 from core.formats.pdf.pdf_page_text_list import PdfPageTextListMixin
-from core.formats.pdf.pdf_scan_scene import PdfScanSceneMixin
+from core.formats.pdf.pdf_scan_scene import SCENE_PAGES, PdfScanSceneMixin
 from core.formats.pdf.pdf_page_actions import (
     RETRY_STARTED,
     RETRY_WAITING,
@@ -3665,6 +3666,8 @@ class PdfImageTranslationRunner(
         """Translate the pages not yet done; return True when it left because of a pause."""
         futures: dict[Any, tuple[_PreparedPdfFile, PdfPageRecord]] = {}
         max_pending = max(1, concurrency + PDF_PAGE_RENDER_AHEAD_COUNT)
+        # 内存再紧也不少于这几页：扫描件的整份说明要等前几页都读完字才写，少了会互相等。
+        fewest_pages = max(1, min(SCENE_PAGES, concurrency))
         producer_done = False
         stop_logged = False
         page_iter = self._iter_rendered_pages(prepared_files)
@@ -3691,7 +3694,9 @@ class PdfImageTranslationRunner(
                     while (
                         not self._stop_event.is_set()
                         and not self._pause_event.is_set()
-                        and len(futures) < self._page_slots(concurrency, max_pending)
+                        # 内存紧时少开新页；已经在做的页照常做完。
+                        and len(futures) < max(
+                            fewest_pages, parallel_pages(self._page_slots(concurrency, max_pending)))
                     ):
                         # 用户点了「立即重试」的页先跑，再接着往后翻。
                         requeued = self._next_requeued_page(prepared_files, futures.values(), concurrency)
