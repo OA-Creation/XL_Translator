@@ -58,6 +58,7 @@
 | `core/translation_core/` | **统一翻译核心**：所有格式共用的中间一段（记忆库、上下文、提示词、送模型、检查、修复、存记忆库）。`registry.py` 是全部工序的登记表，`hooks.py` 是九个接入点，四种走法各一个 `*_flow.py`，工序的实现在 `rules_*.py`。见下文「统一翻译核心」 |
 | `core/internal_switches.py` | 全部内部开关和默认值（每个开关只在一处判断）；清理计划在 `TRANSLATION_UPGRADE_DESIGN_2026-12-02.md` 13.1 |
 | `core/text_translation_service.py` | 共享的文本翻译接线 `TextTranslationService`（速率与重试、引擎、提示词、分批请求、记忆库），CAD、PDF 原位替换和格式适配器在用 |
+| `core/machine_load.py` | 内存、别的程序占的 CPU 紧不紧张；紧张时本地文字识别少开线程，松下来 30 秒后升回去（`core/formats/pdf/ppocr_component.py` 每识别一张图问一次） |
 | `core/surface_settings.py` | 按页面取设置：内置页面读平铺字段，运行时注册的类型读 `settings.extensions` |
 | `core/task_runner_messages.py` | 执行器发给任务管理器的消息类型（进度、状态、日志、完成、出错、已停止……） |
 | `core/task_runner.py`、`core/excel_*.py`、`core/xlsx_*.py`、`core/xls_converter.py`、`core/sheet_regions.py`、`core/openpyxl_compat.py`、`core/bilingual_writer.py` | Excel 执行器及专属处理：`.xls` 转换、openpyxl 兼容、工作表切表、富文本/名称/批注/补丁写回、双语导出、覆盖与自动列宽（仅 Excel 执行器与 `api/surfaces/excel.py` 使用） |
