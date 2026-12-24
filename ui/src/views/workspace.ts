@@ -31,7 +31,7 @@ import { ApiClient, apiErrorReason, SETTINGS_UNREADABLE, type PdfPagesSnapshot, 
 import { consumePendingRestartWarning } from "../update-controller";
 import { openRestartBeforeTaskModal } from "../update-toast";
 import {
-  createButton,
+  createBusyButton, createButton,
   createChip,
   createEmptyState,
   createField,
@@ -1510,7 +1510,9 @@ async function openReview(surface: Surface, st: SurfaceState, opener: HTMLElemen
   const taskId = st.lastTaskId;
   if (surface === "pdf" && taskId) {
     const label = text(record(st.task?.task).source_label);
-    if (await openPdfTaskReview(taskId, label ? tx(label) : surfacePageTitle(surface), opener)) return;
+    const visit = mountTokens.get(surface);
+    const stillHere = (): boolean => mountTokens.get(surface) === visit && st.lastTaskId === taskId;
+    if (await openPdfTaskReview(taskId, label ? tx(label) : surfacePageTitle(surface), opener, stillHere)) return;
   }
   navigate("tasks", { taskId });
 }
@@ -1553,12 +1555,14 @@ function buildResultCard(surface: Surface, st: SurfaceState): HTMLElement {
   // 存在需复核项且有产出时，完成卡提供「复核这 N 处」主按钮一键直达任务复核页。
   const reviewCount = info.reviewCount ?? 0;
   if (info.tone !== "fail" && info.hasOutput && reviewCount > 0 && st.lastTaskId) {
-    actions.push(createButton({
+    actions.push(createBusyButton({
       label: t("复核这 {0} 处", fmtNum(reviewCount)),
+      busyLabel: t("复核这 {0} 处", fmtNum(reviewCount)),
+      busyKey: `review:${st.lastTaskId}`,
       icon: "check",
       variant: "primary",
       size: "mini",
-      onClick: (event) => void openReview(surface, st, event.currentTarget as HTMLElement),
+      onClick: (event) => openReview(surface, st, event.currentTarget as HTMLElement),
     }));
   }
   // 一个文件都没产出时不给「打开输出文件夹」：点进去只有空目录，等于骗他跑一趟。

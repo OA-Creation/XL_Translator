@@ -9,6 +9,7 @@ import { createBusyButton, createButton, createChip, showToast } from "../compon
 import { fmtNum, t, tx } from "../i18n";
 import { NOT_LEAVING, leaveAndRemove } from "../motion";
 import { notifyReviewRewriteComplete, onReviewRewriteComplete, resolveEditablePagesForFile, shouldShowPdfPageEditButton } from "../review-edit/pdf-helpers";
+import { onNavigate } from "../router";
 import { FIT_CLIP } from "../text-fit";
 import { cellOf } from "./workspace-pdf-grid";
 import { noPageImageReason, pageIsProblem, pageNote, reviewResultChip } from "./workspace-pdf-pages";
@@ -65,8 +66,14 @@ function doubtTitle(doubt: PdfPageDoubt): string {
   }
 }
 
-/** 后端用「（缺失）」「（原文无此数字）」占住没有值的一边：标题已经说了，不当成原文里的字来显示。 */
-const realValue = (value: string): string => (/^（.*）$/.test(value.trim()) ? "" : value.trim());
+/** 后端用这几句占住没有值的一边：标题已经说了，不当成文件里的字来显示。 */
+const realValue = (value: string): string => (/^（(缺失|单位不一致|原图水印|原文无此.*)）$/.test(value.trim()) ? "" : value.trim()); // i18n-ignore 后端占位字
+
+/** 重画后靠这个名字认出同一个按钮。 */
+function named<T extends HTMLElement>(button: T, stop: string): T {
+  button.dataset.stop = stop;
+  return button;
+}
 
 /** 打开窗口。快照由调用方先取好（要靠它决定开不开这个窗口）。 */
 export function openPdfReviewWindow(options: PdfReviewWindowOptions, first: PdfPagesSnapshot): { close(): void } {
@@ -81,6 +88,8 @@ export function openPdfReviewWindow(options: PdfReviewWindowOptions, first: PdfP
   let asked = 0;
   /** 左右两栏现在画的是什么：轮询回来没变就不重画，图不闪。 */
   let shown = "";
+  /** 键盘焦点最后停在窗口里的哪个按钮；用鼠标点了别处就不算。 */
+  let lastStop: string | undefined;
   let texts: ReviewEditSummary | null = null;
 
   const backdrop = el("div", "rvw-backdrop");
@@ -93,8 +102,13 @@ export function openPdfReviewWindow(options: PdfReviewWindowOptions, first: PdfP
   const map = el("div", "pdf-map rvw-map");
   const body = el("div", "rvw-body");
   const side = el("div", "rvw-side");
+  side.tabIndex = -1;
+  const panes = el("div", "rvw-panes");
+  body.append(panes, side);
   root.append(head, map, body);
   backdrop.append(root);
+  root.addEventListener("mousedown", () => { lastStop = undefined; }, true);
+  root.addEventListener("focusin", (event) => { lastStop = (event.target as HTMLElement).dataset.stop; });
   backdrop.addEventListener("mousedown", (event) => {
     if (event.target === backdrop) close();
   });
@@ -130,10 +144,14 @@ export function openPdfReviewWindow(options: PdfReviewWindowOptions, first: PdfP
     }
   }
 
-  function select(key: string): void {
+  function goTo(key: string): void {
     selected = key;
     doubtId = 0;
     shown = "";
+  }
+
+  function select(key: string): void {
+    goTo(key);
     render();
   }
 
@@ -144,8 +162,8 @@ export function openPdfReviewWindow(options: PdfReviewWindowOptions, first: PdfP
     return [...order.slice(at + 1), ...order.slice(0, Math.max(at, 0))].find(({ page }) => pageNeedsLook(page));
   }
 
-  async function run(action: () => Promise<void>, failed: string): Promise<boolean> {
-    if (busy) return false;
+  async function run(action: () => Promise<void>, failed: string): Promise<void> {
+    if (busy) return;
     busy = true;
     let ok = true;
     try {
@@ -156,30 +174,45 @@ export function openPdfReviewWindow(options: PdfReviewWindowOptions, first: PdfP
     }
     busy = false;
     if (!closed) await reload();
-    return ok;
+    // 等的时候窗口关了：关窗那次通知取到的还是旧结果，再通知一次。
+    else if (ok) notifyReviewRewriteComplete(taskId);
   }
 
   async function mark({ key, file, page }: Entry, checked: boolean): Promise<void> {
     const next = checked ? nextTodo(key) : undefined;
-    const ok = await run(() => client.checkPdfPage(taskId, file.relative_path, page.page_number, checked, page.version ?? ""), t("标记失败。"));
-    // 等的时候用户自己换了页，就不再替他换。
-    if (ok && !closed && next && selected === key) select(next.key);
+    await run(async () => {
+      await client.checkPdfPage(taskId, file.relative_path, page.page_number, checked, page.version ?? "");
+      // 等的时候用户自己换了页，就不再替他换。
+      if (next && selected === key) goTo(next.key);
+    }, t("标记失败。"));
   }
 
   // -------------------------------------------------------------------------
   // 画面
   // -------------------------------------------------------------------------
 
-  function render(): void {
+  /** 重画会换掉按钮：焦点还给同一个按钮。它没有了、或换成了别的意思，就停在右栏，不落到主按钮上，
+   *  免得再按一次回车把还没看的页标成「没问题」。 */
+  function keepFocus(draw: () => void): void {
+    const stop = lastStop;
+    const held = document.activeElement;
+    // 按钮在忙时被锁住，浏览器会先把焦点丢回 body，也算还在这个按钮上。
+    const lost = !held || held === document.body || root.contains(held);
+    draw();
+    if (!stop || !lost || (held !== document.body && held?.isConnected)) return;
+    const again = [...root.querySelectorAll<HTMLButtonElement>("button[data-stop]")].find((node) => node.dataset.stop === stop && !node.disabled);
+    (again ?? side).focus({ preventScroll: true });
+  }
+
+  const render = (): void => keepFocus(draw);
+
+  function draw(): void {
     if (closed || !entries.length) return;
     const open = todo();
-    const onFoot = side.contains(document.activeElement);
     if (!entries.some((entry) => entry.key === selected)) selected = (open[0] ?? entries[0]).key;
     renderHead(open);
     renderMap(open);
     renderBody(open);
-    // 整块重画会丢焦点：用键盘按着往下看的人，焦点留在主按钮上。
-    if (onFoot) side.querySelector<HTMLElement>(".btn.pri")?.focus();
   }
 
   function renderHead(open: Entry[]): void {
@@ -190,7 +223,7 @@ export function openPdfReviewWindow(options: PdfReviewWindowOptions, first: PdfP
     const seen = entries.filter(({ page }) => page.checked).length;
     const count = el("span", "rvw-count");
     count.textContent = open.length ? t("已看 {0} 页，还有 {1} 页", fmtNum(seen), fmtNum(open.length)) : t("要处理的页都看完了");
-    head.replaceChildren(title, name, count, createButton({ label: t("关闭"), size: "mini", onClick: close }));
+    head.replaceChildren(title, name, count, named(createButton({ label: t("关闭"), size: "mini", onClick: close }), "close"));
   }
 
   function renderMap(open: Entry[]): void {
@@ -224,6 +257,7 @@ export function openPdfReviewWindow(options: PdfReviewWindowOptions, first: PdfP
       const kind = redrawing(entry) ? "run" : page.checked ? "ok" : pageNeedsLook(page) && cellOf(page) !== "dgr" ? "warn" : cellOf(page);
       const cell = el("button", `pdf-cell ${kind}`);
       cell.type = "button";
+      cell.dataset.stop = `cell:${key}`;
       cell.textContent = String(page.page_number);
       cell.title = [t("第 {0} 页", page.page_number), chipOf(entry).textContent].join(" · ");
       cell.setAttribute("aria-label", cell.title);
@@ -252,9 +286,9 @@ export function openPdfReviewWindow(options: PdfReviewWindowOptions, first: PdfP
       releaseImages();
       const empty = el("div", "rvw-plain");
       empty.textContent = noImage;
-      body.replaceChildren(empty, side);
+      panes.replaceChildren(empty);
     } else {
-      body.replaceChildren(buildPane(entry, "source"), buildPane(entry, "translated"), side);
+      panes.replaceChildren(buildPane(entry, "source"), buildPane(entry, "translated"));
     }
     shown = now;
     fitStages();
@@ -265,7 +299,7 @@ export function openPdfReviewWindow(options: PdfReviewWindowOptions, first: PdfP
     const order = [...open, ...entries.filter((item) => !open.includes(item))];
     const at = order.indexOf(entry);
     const step = (label: string, target: Entry | undefined): HTMLElement =>
-      createButton({ label, size: "mini", disabled: !target, onClick: () => target && select(target.key) });
+      named(createButton({ label, size: "mini", disabled: !target, onClick: () => target && select(target.key) }), label);
     const bar = el("div", "rvw-side-head");
     const title = el("b");
     title.textContent = t("第 {0} 页", page.page_number);
@@ -293,6 +327,7 @@ export function openPdfReviewWindow(options: PdfReviewWindowOptions, first: PdfP
     const card = el("div", `rvw-doubt ${doubt.severity}${doubt.id === doubtId ? " on" : ""}`);
     const name = el("button", "rvw-doubt-head");
     name.type = "button";
+    name.dataset.stop = `doubt:${doubt.id}`;
     const number = el("i");
     number.textContent = String(doubt.id);
     const label = el("b");
@@ -329,10 +364,10 @@ export function openPdfReviewWindow(options: PdfReviewWindowOptions, first: PdfP
     const markable = snapshot.check_actionable !== false;
     const wait = snapshot.rerun.active ? t("有页面正在重新生成，请待完成后再操作其他页面。") : "";
     const main = (label: string, onClick: () => unknown, disabled = false, title = ""): void => {
-      foot.append(createBusyButton({ label, busyLabel: label, variant: "primary", disabled, title, onClick }));
+      foot.append(named(createBusyButton({ label, busyLabel: label, variant: "primary", disabled, title, onClick }), label));
     };
     const extra = (label: string, onClick: () => void, disabled = false, title = ""): void => {
-      foot.append(createButton({ label, disabled, title, onClick }));
+      foot.append(named(createButton({ label, disabled, title, onClick }), label));
     };
     const needsLook = pageNeedsLook(page);
     if (needsLook && hasTranslation(page)) {
@@ -383,7 +418,7 @@ export function openPdfReviewWindow(options: PdfReviewWindowOptions, first: PdfP
       } catch (error) {
         image.error = redactedText((error as Error)?.message, t("图片加载失败"));
       }
-      if (!closed && images === mine) renderBody(todo());
+      if (!closed && images === mine) keepFocus(() => renderBody(todo()));
     })();
     return image;
   }
@@ -456,8 +491,8 @@ export function openPdfReviewWindow(options: PdfReviewWindowOptions, first: PdfP
 
   function onKey(event: KeyboardEvent): void {
     if (closed || event.isComposing || event.keyCode === 229) return;
-    // 叠在上面的确认框和「改文字」窗口自己处理按键。
-    if (document.querySelector(`.overlay${NOT_LEAVING}, .rve-backdrop${NOT_LEAVING}`)) return;
+    // 叠在上面的确认框、「改文字」窗口和搜索面板自己处理按键。
+    if (document.querySelector(`.overlay${NOT_LEAVING}, .rve-backdrop${NOT_LEAVING}, .cmdk`)) return;
     if (event.key === "Escape") {
       event.preventDefault();
       event.stopPropagation();
@@ -483,6 +518,7 @@ export function openPdfReviewWindow(options: PdfReviewWindowOptions, first: PdfP
     leaveAndRemove(backdrop, "modal", { inner: root, onRemoved: releaseImages });
     if (options.opener?.isConnected) options.opener.focus();
     stopListening();
+    stopNavigating();
     // 外面的计数、报告、逐页表跟着刷新，和改完文字写回后是同一条路。
     notifyReviewRewriteComplete(taskId);
   }
@@ -490,6 +526,8 @@ export function openPdfReviewWindow(options: PdfReviewWindowOptions, first: PdfP
   const stopListening = onReviewRewriteComplete((id) => {
     if (!closed && id === taskId) void reload(true);
   });
+  // 从搜索面板去了别的页面，窗口不留在上面。
+  const stopNavigating = onNavigate(() => close());
   accept(first);
   document.body.append(backdrop);
   document.addEventListener("keydown", onKey, true);

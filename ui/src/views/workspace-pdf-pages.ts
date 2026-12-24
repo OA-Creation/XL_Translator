@@ -321,11 +321,12 @@ function openPdfWorkspaceReviewEdit(surface: Surface, taskId: string, file: PdfP
 }
 
 /** 「复核这 N 处」：打开复核窗口。返回 false 表示这里没有能处理的页（旧任务、记录取不到），
- *  调用方照旧去任务详情。 */
-export async function openPdfTaskReview(taskId: string, title: string, opener: HTMLElement | null): Promise<boolean> {
+ *  调用方照旧去任务详情。等的时候用户已经走开就什么也不开。 */
+export async function openPdfTaskReview(taskId: string, title: string, opener: HTMLElement | null, stillHere: () => boolean): Promise<boolean> {
   try {
     const client = await getClient();
     const [snapshot, view] = await Promise.all([client.getPdfPages(taskId), import("./pdf-review-window")]);
+    if (!stillHere()) return true;
     if (!view.canReviewPages(snapshot)) return false;
     view.openPdfReviewWindow({
       client, taskId, title, opener,
@@ -334,7 +335,7 @@ export async function openPdfTaskReview(taskId: string, title: string, opener: H
     return true;
   } catch (error) {
     console.debug("[pdf-review-window] page snapshot unavailable", error);
-    return false;
+    return !stillHere();
   }
 }
 

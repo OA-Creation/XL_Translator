@@ -1708,8 +1708,11 @@ async function pdf_review_window_marks_pages_and_moves_on() {
   await settle();
   assert.deepEqual([posts.at(-1), order()], [[2, false, "v2"], [5, 2, 4, 1, 3]]);
 
+  button("没问题，看下一页").click();
   handle.close();
   assert.deepEqual(notified, ["w"], "关窗后外面的计数和报告跟着刷新");
+  await settle();
+  assert.deepEqual([posts.at(-1), notified], [[2, true, "v2"], ["w", "w"]], "关窗时还没标完：标好以后再刷新一次");
   stop();
 }
 
