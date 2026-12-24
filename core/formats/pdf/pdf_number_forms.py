@@ -12,18 +12,18 @@ from decimal import Decimal
 from typing import Any
 
 _SPACES = " \u00a0\u202f"
-_GROUPED_DECIMAL_RE = re.compile(rf"(?<![\d.,])(\d{{1,3}}(?:[{_SPACES}]\d{{3}})+),(\d+)(?![\d,])")
+_GROUPED_DECIMAL_RE = re.compile(rf"(?<!\d)(?<!\d[.,])(\d{{1,3}}(?:[{_SPACES}]\d{{3}})+),(\d+)(?![\d,])")
 # 逗号后正好 3 位（129,071）看不出是小数还是千分位，不在这里换；「{1,2}」是集合，也不换
-_COMMA_DECIMAL_RE = re.compile(r"(?<![\d.,{])(\d+),(\d{1,2}|\d{4,})(?![\d,}])(?!\.\d)")
-_COMMA_THREE_RE = re.compile(r"(?<![\d.,])(\d{1,3}),(\d{3})(?![\d,])(?!\.\d)")
-_SPACE_GROUP_RE = re.compile(rf"(?<![\d.,])\d{{1,3}}(?:[{_SPACES}]\d{{3}})+(?!\d|[.,]\d)")
+_COMMA_DECIMAL_RE = re.compile(r"(?<![\d{])(?<!\d[.,])(\d+),(\d{1,2}|\d{4,})(?![\d,}])(?!\.\d)")
+_COMMA_THREE_RE = re.compile(r"(?<!\d)(?<!\d[.,])(\d{1,3}),(\d{3})(?![\d,])(?!\.\d)")
+_SPACE_GROUP_RE = re.compile(rf"(?<!\d)(?<!\d[.,])\d{{1,3}}(?:[{_SPACES}]\d{{3}})+(?!\d|[.,]\d)")
 # 简体、繁体、日文、韩文都认，两边才换算得一样；「12 万向轮」的「万」不是数量级
 _MAGNITUDES = {"万": 10_000, "萬": 10_000, "만": 10_000, "亿": 100_000_000, "億": 100_000_000, "억": 100_000_000}
-_MAGNITUDE_RE = re.compile(rf"(?<![\d.,])(\d[\d,]*(?:\.\d+)?)[ \t]*([{''.join(_MAGNITUDES)}])(?![向能]|用表)")
-_COMBINED_MAGNITUDE_RE = re.compile(r"(?<![\d.,])(\d[\d,]*)[ \t]*[亿億억][ \t]*(\d[\d,]*)[ \t]*[万萬만]")
+_MAGNITUDE_RE = re.compile(rf"(?<!\d)(?<!\d[.,])(\d[\d,]*(?:\.\d+)?)[ \t]*([{''.join(_MAGNITUDES)}])(?![向能]|用表)")
+_COMBINED_MAGNITUDE_RE = re.compile(r"(?<!\d)(?<!\d[.,])(\d[\d,]*)[ \t]*[亿億억][ \t]*(\d[\d,]*)[ \t]*[万萬만]")
 # 能确定是小数的写法：0,5、独占一格的 31,64、后面跟单位的 2,4 m
 _SURE_COMMA_DECIMAL_RE = re.compile(
-    r"(?<![\d.,\[({])(?:0,\d+(?![\d,])|\d+,\d{1,2}\s?(?:[%‰°]|(?:mm|cm|dm|km|m|kg|t|l/s)\b))"
+    r"(?<![\d\[({])(?<!\d[.,])(?:0,\d+(?![\d,])|\d+,\d{1,2}\s?(?:[%‰°]|(?:mm|cm|dm|km|m|kg|t|l/s)\b))"
     r"|^\s*\d+,\d{1,2}\s*$", re.MULTILINE)
 
 
@@ -52,7 +52,7 @@ def space_groups(text: str) -> list[str]:
 
 def _whole_values(text: str) -> set[str]:
     joined = _SPACE_GROUP_RE.sub(lambda m: re.sub(r"\D", "", m.group(0)), text)
-    return {re.sub(r"\D", "", v) for v in re.findall(r"(?<![\d.,])(?:\d{1,3}(?:,\d{3})+|\d+)(?!\d|[.,]\d)", joined)}
+    return {re.sub(r"\D", "", v) for v in re.findall(r"(?<!\d)(?<!\d[.,])(?:\d{1,3}(?:,\d{3})+|\d+)(?!\d|[.,]\d)", joined)}
 
 
 def join_space_groups(text: str, other_text: str) -> tuple[str, dict[str, str]]:
@@ -82,9 +82,9 @@ def drop_list_pairs(tokens: Sequence[str], own_raw: str, other_raw: str) -> list
         if not pair:
             return False
         a, b = pair.groups()
-        return (re.search(rf"(?<![\d.,]){a},{b}(?!\d)", own_raw) is not None
+        return (re.search(rf"(?<!\d)(?<!\d[.,]){a},{b}(?!\d)", own_raw) is not None
                 and re.search(rf"(?<![\d.]){a}\.{b}(?!\d)", own_raw) is None
-                and re.search(rf"(?<![\d.,]){a},\s+{b}(?!\d)", other_raw) is not None)
+                and re.search(rf"(?<!\d)(?<!\d[.,]){a},\s+{b}(?!\d)", other_raw) is not None)
 
     return [token for token in tokens if not found(token)]
 
@@ -94,8 +94,8 @@ def uses_decimal_comma(texts: Sequence[str]) -> bool:
     joined = "\n".join(str(t) for t in texts if t)
     if re.search(r"(?<!\d)\d{1,3}(?:,\d{3})+\.\d", joined):
         return False  # 12,500.00：逗号是千分位
-    commas = len(re.findall(r"(?<![\d.,\[({])\d+,\d{1,2}(?![\d,\])}])", joined))
-    points = len(re.findall(r"(?<![\d.,])\d+\.\d{1,2}(?![\d.])", joined))
+    commas = len(re.findall(r"(?<![\d\[({])(?<!\d[.,])\d+,\d{1,2}(?![\d,\])}])", joined))
+    points = len(re.findall(r"(?<!\d)(?<!\d[.,])\d+\.\d{1,2}(?![\d.])", joined))
     return commas >= 2 and commas > points and _SURE_COMMA_DECIMAL_RE.search(joined) is not None
 
 
@@ -144,7 +144,7 @@ def rows_as_printed(rows: Sequence[Any], printed: dict[str, str]) -> list[Any]:
     """把换过的小数还原成图上印的字：确认扫描数字时要和图上的字逐字对。"""
 
     def restore(text: str) -> str:
-        return re.sub(r"(?<![\d.,])\d+\.\d+(?![\d.,])", lambda m: printed.get(m.group(0), m.group(0)), text)
+        return re.sub(r"(?<!\d)(?<!\d[.,])\d+\.\d+(?![\d.,])", lambda m: printed.get(m.group(0), m.group(0)), text)
 
     return _convert_rows(rows, restore) if printed else list(rows)
 
