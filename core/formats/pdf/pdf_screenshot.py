@@ -203,6 +203,8 @@ class PdfScreenshotPagesMixin:
         with _LOCK:
             if self._stop_event.is_set():
                 return "任务已停止"
+            if not self._claim_retry(page_record=page):
+                return "已取消重试"
             source_pdf = work / "screenshot.pdf"
             size = wrap_image_as_pdf(page.source_image_path, source_pdf)
             result = translate_page_inplace(

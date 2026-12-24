@@ -354,7 +354,7 @@ class PdfPageReviewRouteTests(IsolatedAppDataTestCase):
                 unsupported = client.get(f"/api/tasks/{task_id}/pdf-pages")
                 self.assertEqual(unsupported.status_code, 422, unsupported.text)
 
-    def test_single_page_actions_are_accepted_only_while_paused(self) -> None:
+    def test_single_page_actions_are_accepted_while_running_and_while_paused(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             runner = self._review_runner(root)
@@ -363,19 +363,15 @@ class PdfPageReviewRouteTests(IsolatedAppDataTestCase):
             with preflight, context:
                 task_id = self._start(client, root)
 
-                while_running = client.post(
-                    f"/api/tasks/{task_id}/pdf-pages/regenerate",
-                    json={"file": "source.pdf", "page": 1},
-                )
-                self.assertEqual(while_running.status_code, 409, while_running.text)
-                self.assertEqual(while_running.json()["reason"], "task_not_paused")
-                cancel_while_running = client.post(
-                    f"/api/tasks/{task_id}/pdf-pages/cancel",
-                    json={"file": "source.pdf", "page": 1},
-                )
-                self.assertEqual(cancel_while_running.status_code, 409, cancel_while_running.text)
-                self.assertEqual(cancel_while_running.json()["reason"], "task_not_paused")
-                self.assertEqual(runner.requests, [])
+                for action in ("regenerate", "cancel"):
+                    while_running = client.post(
+                        f"/api/tasks/{task_id}/pdf-pages/{action}",
+                        json={"file": "source.pdf", "page": 1},
+                    )
+                    self.assertEqual(while_running.status_code, 200, while_running.text)
+                    self.assertEqual(while_running.json()["state"], "running")
+                self.assertEqual(runner.requests, [("regenerate", "source.pdf", 1), ("cancel", "source.pdf", 1)])
+                runner.requests.clear()
 
                 client.post(f"/api/tasks/{task_id}/pause")
                 accepted = client.post(

@@ -14,6 +14,7 @@ import textwrap
 import threading
 import zipfile
 from pathlib import Path
+from types import SimpleNamespace
 
 import httpx
 import pytest
@@ -64,7 +65,7 @@ _FAKE_WORKER = textwrap.dedent('''
         for done in range(3):
             send({"progress": [done, 2]})
         rows = [{"source_text": "Plan de masse 2026", "pid": os.getpid(), "size": list(size),
-                 "image": request["image"]}]
+                 "image": request["image"], "threads": request["threads"]}]
         Path(request["out"]).write_text(json.dumps(rows), encoding="utf-8")
         send({"done": len(rows)})
 ''')
@@ -98,8 +99,9 @@ def _install_fake_pack(behaviour: str = "") -> tuple[Path, Path]:
     return site_dir, models
 
 
-def _page() -> Image.Image:
-    return Image.new("L", (640, 480), 255)
+def _page(shade: int = 255) -> Image.Image:
+    """不同的 ``shade`` = 不同的页；一模一样的图不会识别第二遍。"""
+    return Image.new("L", (640, 480), shade)
 
 
 # ── 识别子进程 ────────────────────────────────────────────────────────────
@@ -111,7 +113,7 @@ def test_pages_are_read_by_one_worker_that_stays_open(fake_worker):
     assert reader is not None
     steps: list[tuple[int, int]] = []
     first = reader(_page(), lambda done, total: steps.append((done, total)))
-    second = reader(_page())
+    second = reader(_page(254))
     assert first[0]["source_text"] == "Plan de masse 2026" and first[0]["size"] == [640, 480]
     assert steps == [(0, 2), (1, 2), (2, 2)]
     # 一份图纸的各页共用一个子进程，不每页重新加载模型
@@ -120,6 +122,90 @@ def test_pages_are_read_by_one_worker_that_stays_open(fake_worker):
     assert fake_worker[0][1:3] == [str(site_dir), str(models)]
     # 页面图片放在临时目录里，读完就删
     assert not Path(first[0]["image"]).exists()
+
+
+def test_the_same_image_is_read_once_and_every_caller_gets_its_own_rows(fake_worker):
+    _install_fake_pack()
+    reader = ppocr_component.make_reader()
+    first = reader(_page())
+    known = first[0]["image"]
+    first[0]["source_text"] = "changed by the caller"
+    again = reader(_page())
+    assert again[0]["image"] == known and again[0]["source_text"] == "Plan de masse 2026"
+    # 图不同、语言包不同都要重新识别
+    assert reader(_page(254))[0]["image"] != known
+    assert reader(_page(), packs=("arabic",), own="arabic")[0]["image"] != known
+    # 识别子进程关掉时一起忘掉
+    ppocr_component.shutdown_reader()
+    assert reader(_page())[0]["image"] != known
+
+
+def test_only_the_latest_images_are_remembered(fake_worker, monkeypatch):
+    monkeypatch.setattr(ppocr_component, "_REMEMBERED_IMAGES", 2)
+    _install_fake_pack()
+    reader = ppocr_component.make_reader()
+    names = [reader(_page(shade))[0]["image"] for shade in (1, 2, 3)]
+    assert reader(_page(3))[0]["image"] == names[2]
+    assert reader(_page(1))[0]["image"] != names[0]
+
+
+def test_the_thread_count_is_chosen_for_every_page(fake_worker, monkeypatch):
+    _install_fake_pack()
+    reader = ppocr_component.make_reader()
+    seen = []
+    for shade, threads in ((1, 0), (2, 2), (3, 0)):
+        monkeypatch.setattr(ppocr_component, "compute_threads", lambda threads=threads: threads)
+        seen.append(reader(_page(shade))[0]["threads"])
+    assert seen == [0, 2, 0] and len(fake_worker) == 1
+
+
+@pytest.mark.parametrize("ending", ["crash", "cancel"])
+def test_recognised_text_is_forgotten_when_the_worker_is_gone(fake_worker, ending):
+    _site_dir, models = _install_fake_pack()
+    reader = ppocr_component.make_reader()
+    reader(_page())
+    assert ppocr_component._READER._rows
+
+    def cancelled(done, total):
+        raise RuntimeError("cancelled")
+
+    if ending == "crash":
+        ppocr_component._READER._worker._proc.kill()
+        ppocr_component._READER._worker._proc.wait()
+        (models / "behaviour").write_text("crash", encoding="utf-8")
+    with pytest.raises((ppocr_component.OcrReaderError, RuntimeError)):
+        reader(_page(254), cancelled if ending == "cancel" else None)
+    assert not ppocr_component._READER._rows
+
+
+def test_the_worker_keeps_its_models_when_new_ones_cannot_be_loaded(monkeypatch, tmp_path):
+    """任务途中识别包被更新或删掉：换线程数要重新加载模型，加载不了就接着用手里的。"""
+    made: list[int | None] = []
+
+    def engine(det, rec, threads=None, packs=()):
+        if threads == 2:
+            raise FileNotFoundError(det)
+        made.append(threads)
+        return threads
+
+    import core.formats.pdf.pdf_vector.cjk_ocr as cjk_ocr
+    import core.formats.pdf.ppocr_engine as ppocr_engine
+
+    monkeypatch.setitem(sys.modules, "onnxruntime", SimpleNamespace(__version__="9.9.9-test"))
+    monkeypatch.setitem(sys.modules, "cv2", SimpleNamespace(setNumThreads=lambda count: None))
+    monkeypatch.setattr(sys, "path", list(sys.path))
+    monkeypatch.setattr(ppocr_engine, "PPOCR", engine)
+    monkeypatch.setattr(cjk_ocr, "ppocr_rows", lambda gray, used, progress, **kwargs: [{"threads": used}])
+    _page().save(tmp_path / "page.png")
+    lines = [json.dumps({"image": str(tmp_path / "page.png"), "out": str(tmp_path / f"{n}.json"), "threads": threads})
+             for n, threads in enumerate((0, 2, 3, 0))]
+    monkeypatch.setattr(sys, "stdin", SimpleNamespace(buffer=io.BytesIO("\n".join(lines).encode())))
+    sent: list[dict] = []
+    monkeypatch.setattr(ppocr_component, "_send", sent.append)
+    assert ppocr_component.worker_main(str(tmp_path), str(tmp_path), str(tmp_path)) == 0
+    used = [json.loads((tmp_path / f"{n}.json").read_text())[0]["threads"] for n in range(4)]
+    assert used == [None, None, 3, None] and made == [None, 3, None]
+    assert not [message for message in sent if "error" in message]
 
 
 def test_a_worker_that_exits_fails_the_page_and_the_next_page_starts_a_new_one(fake_worker):

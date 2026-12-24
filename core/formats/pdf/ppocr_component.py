@@ -6,8 +6,9 @@
 （``core.ppocr_component_install``），它们只进识别子进程：原生库出问题时崩的是子进程，
 不会拖垮翻译引擎（和 PDF 转 Word 同一个做法，见 ``core.pdf_component``）。
 
-子进程开着等请求（一页一行 JSON：页面图片、结果写到哪），一份图纸的各页不用每页重新
-加载模型；空闲两分钟后关掉，下次用到时再开。请求和回话都只用 ASCII（JSON 转义），
+子进程开着等请求（一页一行 JSON：页面图片、结果写到哪、用几个线程），一份图纸的各页不用
+每页重新加载模型；空闲两分钟后关掉，下次用到时再开。线程数按电脑忙不忙逐页定
+（``core.machine_load``），识别出的字不受影响。请求和回话都只用 ASCII（JSON 转义），
 Windows 上管道的编码是什么都不要紧。
 
 本模块在 ``core`` 下，不能从 ``api`` 导入。
@@ -15,6 +16,7 @@ Windows 上管道的编码是什么都不要紧。
 from __future__ import annotations
 
 import collections
+import hashlib
 import importlib.util
 import json
 import os
@@ -29,11 +31,14 @@ from typing import Any
 from loguru import logger
 
 from core.formats.pdf.pdf_component import _sidecar_command
+from core.machine_load import compute_threads
 
 WORKER_FLAG = "--ppocr-worker"
 IDLE_SECONDS = 120.0
 _NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0
 _STDERR_TAIL = 40
+# 记着最近多少张图的识别结果（只在内存里，和识别子进程一起清掉）。
+_REMEMBERED_IMAGES = 128
 
 ReaderFn = Callable[..., list[dict]]
 
@@ -118,6 +123,7 @@ def worker_main(site_dir: str, models: str, numpy_site: str) -> int:
                 sys.path.append(path)
         # 先于 OpenCV 载入：Windows 上让随识别包带的 VC++ 运行库先进进程，不用系统里旧的。
         import onnxruntime
+        import cv2
         from PIL import Image
 
         from core.formats.pdf.pdf_vector.cjk_ocr import ppocr_rows
@@ -125,7 +131,15 @@ def worker_main(site_dir: str, models: str, numpy_site: str) -> int:
         from core.formats.pdf.ppocr_engine import PPOCR
 
         Image.MAX_IMAGE_PIXELS = None
-        engine = PPOCR(Path(models) / DET_MODEL, Path(models) / REC_MODEL, packs=installed_packs(Path(models)))
+
+        def load(threads: int) -> PPOCR:
+            # ONNX Runtime 的线程数在加载模型时就定了，要改只能重新加载（约零点几秒）。
+            made = PPOCR(Path(models) / DET_MODEL, Path(models) / REC_MODEL, threads=threads or None,
+                         packs=installed_packs(Path(models)))
+            cv2.setNumThreads(threads or -1)
+            return made
+
+        engine, loaded = load(0), 0
     except BaseException as exc:  # noqa: BLE001 - report every failure to the parent
         _send({"ok": False, "error": f"{type(exc).__name__}: {exc}"[:400]})
         return 1
@@ -136,6 +150,13 @@ def worker_main(site_dir: str, models: str, numpy_site: str) -> int:
             return 0
         try:
             request = json.loads(line.decode("utf-8"))
+            threads = max(0, int(request.get("threads") or 0))
+            if threads != loaded:
+                try:
+                    engine, loaded = load(threads), threads
+                except Exception as exc:  # noqa: BLE001 - pack replaced meanwhile: the loaded models still work
+                    print(f"kept {loaded or 'default'} threads: {type(exc).__name__}: {exc}",
+                          file=sys.stderr, flush=True)
             with Image.open(request["image"]) as image:
                 gray = image.convert("L")
             rows = ppocr_rows(gray, engine, lambda done, total: _send({"progress": [done, total]}),
@@ -199,11 +220,12 @@ class _Worker:
         return self._proc.poll() is None
 
     def read(self, gray, progress: Callable[[int, int], None] | None, packs: tuple[str, ...] = (),
-             own: str = "") -> list[dict]:
+             own: str = "", threads: int = 0) -> list[dict]:
         with tempfile.TemporaryDirectory(prefix="translator-ocr-", ignore_cleanup_errors=True) as folder:
             image, out = Path(folder) / "page.png", Path(folder) / "rows.json"
             gray.save(image, compress_level=1)
-            request = json.dumps({"image": str(image), "out": str(out), "packs": list(packs), "own": own}) + "\n"
+            request = json.dumps({"image": str(image), "out": str(out), "packs": list(packs), "own": own,
+                                  "threads": threads}) + "\n"
             try:
                 assert self._proc.stdin is not None
                 self._proc.stdin.write(request.encode("ascii"))
@@ -253,17 +275,38 @@ class _Worker:
 
 
 class _Reader:
-    """全进程共用一个识别子进程，一次识别一页；空闲 IDLE_SECONDS 后关掉。"""
+    """全进程共用一个识别子进程，一次识别一页；空闲 IDLE_SECONDS 后关掉。
+
+    一模一样的图（同样的语言包）不识别第二遍，直接用上次的结果：译图没过检查的页，每重画一次都要
+    把没变过的原页再读一遍，译图自己也会在核对和贴回时各读一遍。
+    """
 
     def __init__(self) -> None:
         self._lock = threading.Lock()
         self._worker: _Worker | None = None
         self._timer: threading.Timer | None = None
+        self._rows: collections.OrderedDict[tuple, str] = collections.OrderedDict()
+
+    @staticmethod
+    def _key(paths, gray, packs: tuple[str, ...], own: str) -> tuple:
+        return (paths, gray.mode, gray.size, hashlib.sha256(gray.tobytes()).digest(), packs, own)
+
+    def _known(self, key: tuple) -> list[dict] | None:
+        """每次都给新的一份：调用方会就地改这些行。"""
+        text = self._rows.get(key)
+        return None if text is None else json.loads(text)
 
     def read(self, paths: tuple[Path, Path, Path], gray,
              progress: Callable[[int, int], None] | None = None, packs: tuple[str, ...] = (),
              own: str = "") -> list[dict]:
+        key = self._key(paths, gray, packs, own)
+        rows = self._known(key)  # 不排队：别的页可能正在识别
+        if rows is not None:
+            return rows
         with self._lock:
+            rows = self._known(key)  # 排队时别的线程刚读过同一张
+            if rows is not None:
+                return rows
             self._cancel_timer()
             try:
                 worker = self._worker
@@ -273,7 +316,7 @@ class _Reader:
                 if worker is None:
                     worker = self._worker = _Worker(paths)
                 try:
-                    return worker.read(gray, progress, packs, own)
+                    rows = worker.read(gray, progress, packs, own, compute_threads())
                 except OcrReaderError:
                     if not worker.alive():
                         self._worker = None
@@ -283,8 +326,14 @@ class _Reader:
                     worker.close()
                     self._worker = None
                     raise
+                self._rows[key] = json.dumps(rows, ensure_ascii=False)
+                while len(self._rows) > _REMEMBERED_IMAGES:
+                    self._rows.popitem(last=False)
+                return rows
             finally:
-                if self._worker is not None:
+                if self._worker is None:
+                    self._rows.clear()  # 没有子进程就没有空闲计时，识别出的字不能一直留着
+                else:
                     self._timer = threading.Timer(IDLE_SECONDS, self._idle)
                     self._timer.daemon = True
                     self._timer.start()
@@ -304,6 +353,7 @@ class _Reader:
 
     def close_locked(self) -> None:
         self._cancel_timer()
+        self._rows.clear()
         worker, self._worker = self._worker, None
         if worker is not None:
             worker.close()
