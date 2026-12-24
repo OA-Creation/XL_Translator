@@ -250,8 +250,9 @@ from core.network_wait import NetworkGate
 from core.formats.pdf.pdf_network_wait import KeptImage, PageRequests, PdfNetworkWaitMixin
 from core.formats.pdf.pdf_page_check_notes import saved_notes
 from core.formats.pdf.pdf_page_checks import check_entry
+from core.formats.pdf.pdf_page_corrections import saved_corrections
 from core.formats.pdf.pdf_reader_rest import ReaderRest
-from core.formats.pdf.pdf_review_page_sync import out_of_step, split_reviews
+from core.formats.pdf.pdf_review_page_sync import out_of_step, review_of_reused_page, split_reviews
 from core.formats.pdf.pdf_page_actions import (
     RETRY_STARTED,
     RETRY_WAITING,
@@ -1445,9 +1446,9 @@ class ResumePageSource:
 _RESUME_PAGE_STATE: dict[str, type] = {
     "checked": bool, "ocr_patch_review_items": list, "route_note": str, "route_review": bool, "page_text_pairs": int,
     "inplace_written": int, "inplace_kept": int, "inplace_review": int, "inplace_overflow": int,
-    "inplace_untranslated": int, "inplace_answered": int, "inplace_term_review": int, "corrections": list,
+    "inplace_untranslated": int, "inplace_answered": int, "inplace_term_review": int,
 }
-#: 点过「没问题」的页才可能还带着的：没点过的，有这些就重画。
+#: 点过「没问题」或改正过的页才可能还带着的：别的页有这些就重画。
 _RESUME_CHECKED_PAGE_STATE: dict[str, type] = {
     "status": str, "error": str, "emergency_ratio_normalized": bool, "quality_flags": list, "quality_message": str,
     "review_status": str, "review_issues": list,
@@ -1455,18 +1456,23 @@ _RESUME_CHECKED_PAGE_STATE: dict[str, type] = {
 
 
 def _resume_page_state(page: dict[str, Any]) -> dict[str, Any]:
-    fields = {**_RESUME_PAGE_STATE, **(_RESUME_CHECKED_PAGE_STATE if page.get("checked") is True else {})}
+    fields = {**_RESUME_PAGE_STATE, **(_RESUME_CHECKED_PAGE_STATE if _resume_settled_by_user(page) else {})}
     state = {name: page[name] for name, kind in fields.items() if isinstance(page.get(name), kind)}
-    for name in state.keys() & {"ocr_patch_review_items", "review_issues", "quality_flags", "corrections"}:
+    for name in state.keys() & {"ocr_patch_review_items", "review_issues", "quality_flags"}:
         kind = str if name == "quality_flags" else dict
         state[name] = [item for item in state[name] if isinstance(item, kind)]  # 清单可能被改坏
-    return state
+    return {**state, "corrections": saved_corrections(page.get("corrections"))}
+
+
+def _resume_settled_by_user(page: dict[str, Any]) -> bool:
+    """点过「没问题」，或者改正过：图和改正都留着，还有的疑点照样标着，不再花钱重画。"""
+    return page.get("checked") is True or bool(saved_corrections(page.get("corrections")))
 
 
 def _resume_int(value: Any) -> int:
     try:
         return int(value)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return 0
 
 
@@ -1655,12 +1661,12 @@ def _resume_page_is_reusable(page: Any) -> bool:
         and isinstance(page.get("status"), str)
         and isinstance(page.get("quality_flags") or [], list)
         and (page.get("status") in PDF_RESUME_REUSABLE_PAGE_STATUSES or (
-            page.get("checked") is True and page.get("status") == "emergency_normalized"
+            _resume_settled_by_user(page) and page.get("status") == "emergency_normalized"
         ))
         and not page.get("placeholder")
         and not page.get("skipped_oversize")
-        # 用户看过、点了「没问题」的页，疑点不再算数。
-        and (page.get("checked") is True or (
+        # 用户看过、点了「没问题」的页，疑点不再算数；改正过的页，疑点留着给他看。
+        and (_resume_settled_by_user(page) or (
             page.get("review_status") != "failed"
             and not [flag for flag in (page.get("quality_flags") or ()) if flag != "key_info"]
         ))
@@ -1778,8 +1784,8 @@ def reusable_pdf_pages(
                 continue
             image_path, image_width, image_height = picked
             recorded = str(page.get("translated_image_path") or "").replace("\\", "/")
-            if page.get("checked") is True and recorded and Path(recorded).name != image_path.name:
-                continue  # 用户看过的那张图不在了，不能拿别的一版顶上
+            if _resume_settled_by_user(page) and recorded and Path(recorded).name != image_path.name:
+                continue  # 用户看过或改正过的那张图不在了，不能拿别的一版顶上
             source_image = next(
                 (
                     candidate
@@ -3691,6 +3697,8 @@ class PdfImageTranslationRunner(
                     logger.debug(f"[PDF] 读取上次输出页存档失败原始错误：{exc!r}")
                     self._log("WARN", "继续上次翻译：无法读取上次输出的页面存档，本次将全部重新翻译。")
                     reusable_by_run[process_dir] = {}
+            if unchanged and _resume_int(entry.get("page_count")) == record.page_count:
+                self._remember_corrections(record, entry)
             pages = reusable_by_run[process_dir].get(key) or []
             if not pages:
                 if _resume_pages_were_shared(manifest_files, key, resume_archive_path):
@@ -3793,6 +3801,14 @@ class PdfImageTranslationRunner(
                     **{"status": "success", **copy.deepcopy(source.state)},
                 )
             )
+            page, key = record.pages[-1], (str(record.source_path), source.page_number)
+            if page.corrections:
+                record.corrections_waiting.pop(str(source.page_number), None)
+                # 自动修补只认得原来读到的数字，会把改正过的改回去
+                self._ocr_repaired_images.add((*key, str(target)))
+            review = review_of_reused_page(page)
+            if review is not None:  # 复核页是照着它附的，上一次任务的没有留下来
+                self.__dict__.setdefault("_image_page_reviews", {})[key] = review
             existing.add(source.page_number)
             adopted += 1
         if adopted:
@@ -5182,6 +5198,9 @@ class PdfImageTranslationRunner(
             reason = f"{babeldoc_reason}；{reason}"
         key = (source_path, page_index + 1)
         if (route == ROUTE_WORD and page_kind == KIND_TEXT and not (kind_info and kind_info.image_grid)
+                # 用户的改正只有图像模型会照着写：这一页能交给它时不试
+                and not (key in self._corrections_in_use and fallback_route(
+                    oversized=oversized_a3, image_available=not self._image_model_missing) == ROUTE_IMAGE)
                 and not self._word_pages.get(key, {}).get("no_text_answer")):
             # 转不成 Word 的文字页先试原位替换：数字、编号照原样留着，图像翻译会画错（maple 2026-11-26）。
             # 不试的：整页大图上叠表格线的页（字在图片里，原位替换换不到），以及翻译模型

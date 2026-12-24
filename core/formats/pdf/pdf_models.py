@@ -376,6 +376,8 @@ class PdfFileRecord:
     # 输出 PDF 里附着复核页的页，和因为点过「没问题」没附的页（pdf_review_page_sync）。旧记录为空。
     reviews_attached: list[int] = field(default_factory=list)
     reviews_left_out: list[int] = field(default_factory=list)
+    # 接着翻时，上一次任务里改正过、这次还没重新画好的页（页码 → 改正）。中途又停下，下一次还接得上。旧记录为空。
+    corrections_waiting: dict[str, list[dict[str, Any]]] = field(default_factory=dict)
 
 
 @dataclass

@@ -147,13 +147,15 @@ class PdfScreenshotPagesMixin:
     def _screenshot_inplace_wanted(self: PdfImageTranslationRunner, prepared: _PreparedPdfFile,
                                    page: PdfPageRecord) -> bool:
         """这张图片先试截图原位替换：按页自动选择、有文本翻译和文字识别、像截图、这次还没试过，
-        也不是单页「重新生成」（那时用户要的就是图像模型再画一次）。"""
+        也不是单页「重新生成」（那时用户要的就是图像模型再画一次），也没有用户的改正（只有图像模型会照着写）。"""
         hooks = self._inplace_hooks
+        corrections = getattr(self, "_corrections_in_use", None)
         if (prepared.record.source_type != _pit.SOURCE_TYPE_IMAGE
                 or getattr(self._settings.pdf, "translation_route", "image") == "image"
                 or hooks is None or hooks.translate is None
                 or not (getattr(hooks, "ocr_reader", None) or getattr(hooks, "tesseract", None))
                 or getattr(self, "_rerun_page_key", None) is not None
+                or (corrections and (str(prepared.record.source_path), page.page_number) in corrections)
                 or not page.source_image_path):
             return False
         key = str(prepared.item.path)

@@ -56,7 +56,7 @@ from core.formats.pdf.pdf_image_ocr_patch import (
     review_issue_score,
 )
 from core.formats.pdf.pdf_models import SOURCE_TYPE_PDF
-from core.formats.pdf.pdf_review_levels import LEVEL_OFF, PDF_QC_REVIEW_LABEL_UNCLEAR, label_notice
+from core.formats.pdf.pdf_review_levels import LEVEL_OFF, PDF_QC_REVIEW_LABEL_UNCLEAR, label_notice, model_review_items
 from core.raw_error_digest import with_raw_digest
 
 PDF_QC_EMERGENCY_RATIO_NORMALIZED = "emergency_ratio_normalized"
@@ -100,18 +100,6 @@ def _review_score(result: Any) -> tuple[int, int, int]:
     """越小越好：回复读不懂的排最后（不知道有几处问题），再比要重画的、要复核的各几处。"""
     unreadable = any(issue.type == "invalid_review_response" for issue in result.blocking_issues)
     return (int(unreadable), len(result.blocking_issues), len(result.flagged_issues))
-
-
-def _model_review_items(review_issues: Sequence[dict[str, Any]]) -> list[dict[str, Any]]:
-    """交付页上审核模型留下的问题，写成复核页的条目。"""
-    return [
-        {
-            "id": 0, "severity": "error", "src_bbox": None, "src_uncertain": True, "dst_bbox": None, "from_model": True,
-            "src_text": str(issue.get("location") or "").strip() or "（整页）",
-            "dst_text": str(issue.get("problem") or "").strip() or "审核未通过",
-        }
-        for issue in review_issues
-    ]
 
 
 def _with_reading_doubts_only(quality: PageQualityResult, check_ctx: Any) -> PageQualityResult:
@@ -192,6 +180,7 @@ class PdfImageGenerationMixin:
         confirmed_only = bool(instructions)
         read_ctx = check_ctx  # 「没核对」的说明只看原文读得怎样，用户写的字不算读到的原文
         if corrections:
+            page_record.corrections = _pit.copy.deepcopy(corrections)  # 画好后任务出错中断，也不丢
             # 用户点名改正的几处：交给图像模型，也不让清单和核对跟它打架。只画一张（见 total_call_cap）。
             instructions = "\n".join(filter(None, (instructions, correction_instructions(corrections))))
             page_translations = corrected_pairs(page_translations, corrections)
@@ -255,7 +244,7 @@ class PdfImageGenerationMixin:
         network_failed = False
         # 上次画好、等审核时断网暂停的图：接着审它，次数也接着算，不再画一张。
         page_key = (str(page_source), page_record.page_number)
-        kept = None if instructions else self._unreviewed_images.get(page_key)
+        kept = None if confirmed_only else self._unreviewed_images.get(page_key)
         if kept is not None:
             attempt, content_attempts, non_content_failures = kept.counts
         # A 429 carries no image. Let the scheduler wait and resend, but never
@@ -1520,7 +1509,7 @@ class PdfImageGenerationMixin:
     ) -> None:
         """登记生成阶段的贴回与 PageReview 结论，并确保 pre_read_issues 不丢失。"""
         pre_issues = list(dict.fromkeys(str(x).strip() for x in (getattr(check_ctx, "pre_read_issues", ()) or ()) if str(x).strip()))
-        model_items = _model_review_items(review_issues)
+        model_items = model_review_items(review_issues)
         if patch_res is None and not pre_issues and not model_items:
             return
         repaired_set: set[tuple[str, int, str]] = self.__dict__.setdefault("_ocr_repaired_images", set())

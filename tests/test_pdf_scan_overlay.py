@@ -165,9 +165,26 @@ class ScanOverlayRouteTests(unittest.TestCase):
         runner._log = lambda *_a, **_k: None
         return runner
 
-    def _decide(self, runner):
-        return runner._decide_page_route(None, page_index=0, width_pt=595, height_pt=842,
+    def _decide(self, runner, width=595, height=842):
+        return runner._decide_page_route(None, page_index=0, width_pt=width, height_pt=height,
                                          source_path="a.pdf", source_pdf="a.pdf")
+
+    def test_a_corrected_text_page_goes_to_the_image_model_when_word_fails(self):
+        def decide(missing="", corrections=None, size=(595, 842)):
+            runner = self._runner(image_missing=missing)
+            runner._document_kinds = {"a.pdf": SimpleNamespace(pages=[PageKind(1, KIND_TEXT, False)])}
+            runner._word_pages = {("a.pdf", 1): {"status": "failed", "message": "转不成"}}
+            runner._word_inplace_pages = {}
+            runner._corrections_in_use = corrections or {}
+            with mock.patch.object(runner, "_babeldoc_miss_reason", return_value=""), \
+                    mock.patch.object(runner, "_babeldoc_done_entry", return_value=None):
+                return self._decide(runner, *size)[0]
+
+        corrections = {("a.pdf", 1): [{"value": "13"}]}
+        self.assertEqual(decide(), ROUTE_INPLACE)
+        self.assertEqual(decide(corrections=corrections), ROUTE_IMAGE)  # the only one that prints corrections
+        self.assertEqual(decide("没有设置图像翻译模型", corrections), ROUTE_INPLACE)
+        self.assertEqual(decide(corrections=corrections, size=(842, 1191)), ROUTE_INPLACE)  # A3: never drawn by it
 
     def test_runner_routes_scan_page_without_image_model(self):
         with mock.patch.dict(os.environ, {env_name(PDF_SCAN_OVERLAY_FALLBACK): "1"}):

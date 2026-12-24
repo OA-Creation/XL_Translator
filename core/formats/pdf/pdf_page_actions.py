@@ -24,7 +24,7 @@ from core import call_ledger
 from core.formats.pdf.pdf_layers import copy_page
 from core.formats.pdf.pdf_models import INTERRUPTED, PAGES_BEHIND
 from core.formats.pdf.pdf_page_checks import check_page
-from core.formats.pdf.pdf_page_corrections import missing_corrections, note_missing, resolve_corrections, shown_lines
+from core.formats.pdf.pdf_page_corrections import missing_corrections, note_missing, resolve_corrections, saved_corrections, shown_lines
 from core.formats.pdf.pdf_review_page_sync import sync_review_pages
 from core.formats.pdf.pdf_scan_numbers import number_page, verify_readings
 from core.formats.pdf.pdf_vector.common import fitz
@@ -563,6 +563,8 @@ class PdfPageActionsMixin:
         skipped = key in self._user_skipped_pages
         images = self._apply_page_regenerate(prepared, page)
         checks = self._forget_image_checks(record, action.page_number)
+        if page.corrections:  # a continued task has pages that were corrected before: the new picture must show them too
+            self._corrections_in_use = {**self._corrections_in_use, (str(record.source_path), page.page_number): page.corrections}
         # A file that already produced a PDF must be assembled again after this.
         self._clear_generated_pdf_outputs([prepared])
         self._requeued_pages[key] = PageBeforeRetry(page, images, skipped, *checks)
@@ -615,6 +617,25 @@ class PdfPageActionsMixin:
                 moved.unlink(missing_ok=True)
             except OSError as exc:
                 _pit.logger.debug(f"[PDF] 删除挪开的旧译图失败：{moved}：{exc!r}")
+        corrections = self._corrections_in_use.get((str(prepared.record.source_path), page.page_number))
+        if corrections and self._rerun_page_key is None:  # a rerun after the task settles them itself
+            page.corrections = _pit.copy.deepcopy(corrections)  # also on a failed page: for the next try
+            prepared.record.corrections_waiting.pop(str(page.page_number), None)
+            if page.status in {"success", "emergency_normalized"} and page.translated_image_path and not page.placeholder:
+                self._settle_corrections(prepared.record, page.page_number, page.corrections)
+            elif page.skipped_oversize:  # this time not drawn by the image model, the only one that prints them
+                note_missing(page, page.corrections)
+
+    def _remember_corrections(self: PdfImageTranslationRunner, record: Any, entry: Mapping[str, Any]) -> None:
+        """Corrections from the task that is continued: a page that has to be drawn again must show them too."""
+        waiting = entry.get("corrections_waiting")
+        found = {str(number): saved_corrections(items) for number, items in (waiting if isinstance(waiting, dict) else {}).items()}
+        for page in _pit._resume_entry_pages(entry):
+            if isinstance(page, dict) and (items := saved_corrections(page.get("corrections"))):
+                found[str(page.get("page_number"))] = items
+        record.corrections_waiting = {number: items for number, items in found.items() if items and number.isdecimal() and len(number) < 9}
+        self._corrections_in_use = {**self._corrections_in_use, **{
+            (str(record.source_path), int(number)): items for number, items in record.corrections_waiting.items()}}
 
     def _restore_retry(self: PdfImageTranslationRunner, prepared: _PreparedPdfFile, page_number: int) -> bool:
         """A retry that got no answer (cancelled, stop, fatal error) gives the old result back. False: not a retry."""

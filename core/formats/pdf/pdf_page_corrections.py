@@ -23,6 +23,7 @@ from core.formats.pdf.pdf_image_number_guard import (
 from core.formats.pdf.pdf_image_ocr_patch import PRE_READ_REVIEW_DST_TEXT
 from core.formats.pdf.pdf_models import PdfPageActionError, PdfPageRecord
 from core.formats.pdf.pdf_page_checks import page_doubts, page_version
+from core.formats.pdf.pdf_review_page_sync import is_box
 
 # 没有值的一边，后端用整句括号或这句提示占住
 _PLACEHOLDER = re.compile(rf"（.*）|{re.escape(PRE_READ_REVIEW_DST_TEXT)}")
@@ -85,6 +86,16 @@ def resolve_corrections(
         else:
             merged.append(new)
     return merged
+
+
+def saved_corrections(value: Any) -> list[dict[str, Any]]:
+    """What an earlier task saved. Anything damaged is left out: it could stop the whole task later."""
+    return [{"source": item["source"], "value": item["value"], "printed": item["printed"],
+             "source_box": item.get("source_box"), "box": item.get("box")}
+            for item in (value if isinstance(value, list) else ())
+            if isinstance(item, dict) and item.get("value")
+            and all(isinstance(item.get(key), str) for key in ("source", "value", "printed"))
+            and all(item.get(key) is None or is_box(item[key]) for key in ("source_box", "box"))]
 
 
 def review_note(corrections: Sequence[dict[str, Any]]) -> str:

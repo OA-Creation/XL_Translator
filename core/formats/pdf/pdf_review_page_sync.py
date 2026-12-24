@@ -12,12 +12,15 @@ from typing import Any
 
 from loguru import logger
 
+from core.formats.pdf.pdf_image_ocr_patch import ReviewSpot, _build_review_issues, build_page_review
+from core.formats.pdf.pdf_review_levels import model_review_items
 from core.formats.pdf.pdf_models import (
     PDF_OUTPUT_STATE_COMPLETED,
     PDF_OUTPUT_STATE_FAILED,
     PDF_OUTPUT_STATE_NEEDS_REVIEW,
     PdfFileRecord,
     PdfPageActionError,
+    PdfPageRecord,
 )
 
 
@@ -27,6 +30,30 @@ def split_reviews(record: PdfFileRecord, reviews: list[dict[str, Any]]) -> tuple
     pages = [int(review.get("source_page") or 0) for review in reviews]
     return ([review for review, page in zip(reviews, pages, strict=True) if page not in checked],
             [page for page in pages if page in checked])
+
+
+def is_box(value: Any) -> bool:
+    return isinstance(value, (list, tuple)) and len(value) == 4 and all(
+        type(number) in (int, float) and abs(number) < 1_000_000 for number in value)
+
+
+def review_of_reused_page(page: PdfPageRecord) -> dict[str, Any] | None:
+    """What the review page of a page from an earlier task shows, made again from the doubts saved with the page."""
+    if not page.source_image_path:
+        return None
+    boxes = [[tuple(item[key]) if is_box(item.get(key)) else None for key in ("box_px", "src_box_px")]
+             for item in page.ocr_patch_review_items]
+    spots = [ReviewSpot(str(item.get("source_value") or ""), str(item.get("printed_value") or ""), str(item.get("reason") or ""),
+                        box, str(item.get("kind") or "number"), severity=str(item.get("severity") or "error"),
+                        src_box_px=source_box, src_uncertain=bool(item.get("src_uncertain")))
+             for item, (box, source_box) in zip(page.ocr_patch_review_items, boxes, strict=True)]
+    _spots, issues = _build_review_issues(
+        spots, source_items=(), redrawn_items=(), ops=(), source_size=(page.source_width_px, page.source_height_px),
+        dst_size=(page.output_width_px, page.output_height_px))
+    asked = [issue for issue in page.review_issues if issue.get("type") != "review_request_failed"]
+    issues += [{**item, "id": number} for number, item in enumerate(model_review_items(asked), len(issues) + 1)]
+    return build_page_review(source_page=page.page_number, label="", src_image=page.source_image_path,
+                             dst_image=page.translated_image_path, issues=issues, attempts=1)
 
 
 def out_of_step(record: PdfFileRecord) -> bool:

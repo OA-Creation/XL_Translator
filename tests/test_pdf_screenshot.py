@@ -314,6 +314,12 @@ class RouteTests(unittest.TestCase):
         # 单页「重新生成」直接用图像模型
         rerun = _Runner(rerun=("chat.png", 1))
         self.assertFalse(rerun._screenshot_inplace_wanted(self._prepared(self.png), self._page(self.png)))
+        # 有用户的改正：只有图像模型会照着写
+        corrected = _Runner()
+        corrected._corrections_in_use = {(str(self.png), 1): [{"value": "13"}]}
+        prepared, page = self._prepared(self.png), self._page(self.png)
+        prepared.record.source_path, page.page_number = str(self.png), 1
+        self.assertFalse(corrected._screenshot_inplace_wanted(prepared, page))
         pdf = SimpleNamespace(item=SimpleNamespace(path=self.png), record=SimpleNamespace(source_type="pdf", name="a"))
         self.assertFalse(_Runner()._screenshot_inplace_wanted(pdf, self._page(self.png)))
 
