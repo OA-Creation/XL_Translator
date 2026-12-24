@@ -64,7 +64,7 @@ _FAKE_WORKER = textwrap.dedent('''
         for done in range(3):
             send({"progress": [done, 2]})
         rows = [{"source_text": "Plan de masse 2026", "pid": os.getpid(), "size": list(size),
-                 "image": request["image"]}]
+                 "image": request["image"], "threads": request["threads"]}]
         Path(request["out"]).write_text(json.dumps(rows), encoding="utf-8")
         send({"done": len(rows)})
 ''')
@@ -98,8 +98,9 @@ def _install_fake_pack(behaviour: str = "") -> tuple[Path, Path]:
     return site_dir, models
 
 
-def _page() -> Image.Image:
-    return Image.new("L", (640, 480), 255)
+def _page(shade: int = 255) -> Image.Image:
+    """不同的 ``shade`` = 不同的页；一模一样的图不会识别第二遍。"""
+    return Image.new("L", (640, 480), shade)
 
 
 # ── 识别子进程 ────────────────────────────────────────────────────────────
@@ -111,7 +112,7 @@ def test_pages_are_read_by_one_worker_that_stays_open(fake_worker):
     assert reader is not None
     steps: list[tuple[int, int]] = []
     first = reader(_page(), lambda done, total: steps.append((done, total)))
-    second = reader(_page())
+    second = reader(_page(254))
     assert first[0]["source_text"] == "Plan de masse 2026" and first[0]["size"] == [640, 480]
     assert steps == [(0, 2), (1, 2), (2, 2)]
     # 一份图纸的各页共用一个子进程，不每页重新加载模型
@@ -120,6 +121,41 @@ def test_pages_are_read_by_one_worker_that_stays_open(fake_worker):
     assert fake_worker[0][1:3] == [str(site_dir), str(models)]
     # 页面图片放在临时目录里，读完就删
     assert not Path(first[0]["image"]).exists()
+
+
+def test_the_same_image_is_read_once_and_every_caller_gets_its_own_rows(fake_worker):
+    _install_fake_pack()
+    reader = ppocr_component.make_reader()
+    first = reader(_page())
+    known = first[0]["image"]
+    first[0]["source_text"] = "changed by the caller"
+    again = reader(_page())
+    assert again[0]["image"] == known and again[0]["source_text"] == "Plan de masse 2026"
+    # 图不同、语言包不同都要重新识别
+    assert reader(_page(254))[0]["image"] != known
+    assert reader(_page(), packs=("arabic",), own="arabic")[0]["image"] != known
+    # 识别子进程关掉时一起忘掉
+    ppocr_component.shutdown_reader()
+    assert reader(_page())[0]["image"] != known
+
+
+def test_only_the_latest_images_are_remembered(fake_worker, monkeypatch):
+    monkeypatch.setattr(ppocr_component, "_REMEMBERED_IMAGES", 2)
+    _install_fake_pack()
+    reader = ppocr_component.make_reader()
+    names = [reader(_page(shade))[0]["image"] for shade in (1, 2, 3)]
+    assert reader(_page(3))[0]["image"] == names[2]
+    assert reader(_page(1))[0]["image"] != names[0]
+
+
+def test_the_thread_count_is_chosen_for_every_page(fake_worker, monkeypatch):
+    _install_fake_pack()
+    reader = ppocr_component.make_reader()
+    seen = []
+    for shade, threads in ((1, 0), (2, 2), (3, 0)):
+        monkeypatch.setattr(ppocr_component, "compute_threads", lambda threads=threads: threads)
+        seen.append(reader(_page(shade))[0]["threads"])
+    assert seen == [0, 2, 0] and len(fake_worker) == 1
 
 
 def test_a_worker_that_exits_fails_the_page_and_the_next_page_starts_a_new_one(fake_worker):
