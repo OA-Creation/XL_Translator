@@ -94,6 +94,7 @@ class DeferredResumeBaselineTests(unittest.TestCase):
 
     def _runner_with_files(self, files: list[SimpleNamespace]) -> TaskRunner:
         runner = TaskRunner.__new__(TaskRunner)
+        runner._continued_from = {}
         runner._files = files
         runner._converted_sheet_titles = {}
         runner._logs = []

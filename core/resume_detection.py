@@ -375,6 +375,153 @@ def match_source_folder_output(
     return None
 
 
+def _folder_names(folder: Path, listings: dict[Path, list[tuple[str, str]]] | None) -> list[tuple[str, str]]:
+    """文件夹里的（统一写法的名字, 磁盘上的名字）；``listings`` 让一次扫描里每个文件夹只列一遍。"""
+    if listings is not None and folder in listings:
+        return listings[folder]
+    try:
+        names = [(unicodedata.normalize("NFC", entry), entry) for entry in os.listdir(folder)]
+    except OSError as exc:
+        logger.debug(f"[续译检测] 列不出文件夹，只认不带编号的那份：{folder}：{exc!r}")
+        names = []
+    if listings is not None:
+        listings[folder] = names
+    return names
+
+
+def _later_source_folder_outputs(
+    source: Path, target_lang: str, surface: str, listings: dict[Path, list[tuple[str, str]]] | None = None
+) -> list[tuple[Path, float]]:
+    """源文件旁带编号的成品（``a_2_英文_双语.xlsx``）和生成时间，最新的在前。
+
+    也可能是另一份源文件 ``a_2.xlsx`` 的成品，所以只认自己带标记、标记写着这份源文件的。
+    新旧按标记里的生成时间排：编号会补空位，磁盘时间会被同步、拷贝改掉。
+    """
+    name = source.name
+    if surface == "word":
+        name = _normalize_word_output_name(name)
+    elif name.lower().endswith(".xls"):
+        name = name[:-4] + ".xlsx"
+    stem, suffix = os.path.splitext(name)
+    label = _sanitize_bilingual_fragment(get_target_lang_display(target_lang, include_optional=True))
+    tails = [
+        bilingual_output_name(f"x{suffix}", label, translation_only=only)[1:] for only in (False, True)
+    ]
+    # 文件名区分大小写，扩展名不分：Plan.XLSX 的译文写成小写 .xlsx。
+    names = "|".join(
+        re.escape(unicodedata.normalize("NFC", os.path.splitext(tail)[0])) for tail in tails
+    )
+    prefix = unicodedata.normalize("NFC", stem) + "_"
+    pattern = re.compile(
+        rf"{re.escape(prefix)}([2-9]|[1-9]\d+)(?:{names})(?i:{re.escape(suffix)})"
+    )
+    found = []
+    for name, entry in _folder_names(source.parent, listings):
+        if not name.startswith(prefix) or not pattern.fullmatch(name):
+            continue
+        path = source.parent / entry
+        metadata = read_translation_metadata(path)
+        if metadata is None or not _metadata_matches_source(
+            path, source_path=source, target_lang=target_lang, surface=surface
+        ):
+            continue
+        generated = _generated_at(metadata)
+        if generated is not None and path.is_file():
+            found.append((path, generated))
+    return sorted(found, key=lambda item: item[1], reverse=True)
+
+
+def _generated_at(metadata: dict[str, Any] | None) -> float | None:
+    try:
+        return datetime.fromisoformat(str((metadata or {}).get("generated_at") or "")).timestamp()
+    except (ValueError, OverflowError, OSError) as exc:
+        logger.debug(f"[续译检测] 成品标记里没有可用的生成时间：{exc!r}")
+        return None
+
+
+def continued_from(source_path: str | Path, baseline: str | Path) -> dict[str, float]:
+    """这份译文接着 ``baseline`` 翻：连它自己接过的几份，记下文件名和这时的修改时间，写进新成品的标记。
+
+    以后凭它认出「更早那份里的手改已经带过来了」。只记源文件旁边的；要在读底稿之前取。"""
+    path = Path(baseline)
+    if path.parent != Path(source_path).parent:
+        return {}
+    try:
+        modified = path.stat().st_mtime
+    except OSError as exc:
+        logger.debug(f"[续译检测] 取不到底稿的修改时间：{path}：{exc!r}")
+        return {}
+    return {**_recorded_chain(read_translation_metadata(path)), path.name: modified}
+
+
+def _recorded_chain(metadata: dict[str, Any] | None) -> dict[str, float]:
+    chain = (metadata or {}).get("continued_from")
+    if not isinstance(chain, dict):
+        return {}
+    return {str(name): float(value) for name, value in chain.items() if isinstance(value, (int, float))}
+
+
+def _edits_left_out(older: Path, chain: dict[str, float]) -> bool:
+    """``older`` 写好以后又改过，而且改动没带进后来那份（说不清也算）。"""
+    try:
+        modified = older.stat().st_mtime
+    except FileNotFoundError:
+        return False
+    generated = _generated_at(read_translation_metadata(older))
+    # 标记只记到秒，有的磁盘时间精度是两秒。
+    return not any(
+        limit is not None and modified <= limit + 2 for limit in (generated, chain.get(older.name))
+    )
+
+
+def pick_source_folder_baseline(
+    source_path: str | Path,
+    target_lang: str,
+    surface: str,
+    *,
+    source_lang: str,
+    formula_display_value_backfill: bool = True,
+    listings: dict[Path, list[tuple[str, str]]] | None = None,
+) -> Path | None:
+    """接着翻时用哪一份：源文件旁边最新的那份译文（扫描和 Excel、Word 执行器共用）。
+
+    续译、重新翻译都另写一份 ``a_2_…``，不带编号的 ``a_英文_双语`` 一般是最早那份。只有下面都成立才换成更新的，
+    拿不准就仍用不带编号的那份：
+    - 更早的那几份写好以后没再改过（可能有手改），或者改动已经带进这份（它是接着那份翻的，见 ``continued_from``）；
+      没有标记的说不清，也当改过；
+    - 它打得开，而且和当前源文件对得上（仅译文的成品对不上，不当底稿）。
+    没翻完就停下的那份也算最新的：接着补它，更早的那份留在原处，不改也不删。
+    """
+    source = Path(source_path)
+    first = match_source_folder_output(source, target_lang, surface)
+    if surface not in ("excel", "word"):
+        return first
+    later = _later_source_folder_outputs(source, target_lang, surface, listings)
+    first_generated = _generated_at(read_translation_metadata(first)) if first is not None else None
+    for index, (candidate, generated) in enumerate(later):
+        if first_generated is not None and first_generated >= generated:
+            return first  # 不带编号的那份删掉过，后来又写了一份新的
+        older = [path for path, _ in later[index + 1:]] + ([first] if first is not None else [])
+        chain = _recorded_chain(read_translation_metadata(candidate))
+        try:
+            if any(_edits_left_out(path, chain) for path in older):
+                continue
+        except OSError as exc:
+            logger.debug(f"[续译检测] 核对不了更早的译文，仍用不带编号的那份：{source}：{exc!r}")
+            return first
+        missing = baseline_missing_source_texts(
+            source,
+            candidate,
+            surface=surface,
+            target_lang=target_lang,
+            source_lang=source_lang,
+            formula_display_value_backfill=formula_display_value_backfill,
+        )
+        if missing is not None and not missing:
+            return candidate
+    return first
+
+
 # ---------------------------------------------------------------------------
 # 底稿资格核查（检测层与 Excel/Word runner 共用）
 # ---------------------------------------------------------------------------
@@ -959,11 +1106,16 @@ def _detect_previous_output_impl(
         for root in roots:
             per_root_dirs[str(root)] = _sort_dirs_newest_first(_root_output_dirs(root, custom_root))
 
+    listings: dict[Path, list[tuple[str, str]]] = {}
     valid_preferred = _is_valid_preferred_dir(preferred_dir)
 
     source_folder_hits = (
         any(
             match_source_folder_output(Path(raw_path), target_lang, surface)
+            or (
+                surface in ("excel", "word")
+                and _later_source_folder_outputs(Path(raw_path), target_lang, surface, listings)
+            )
             for item in items
             for raw_path in [_item_path(item)]
             if raw_path
@@ -1052,7 +1204,14 @@ def _detect_previous_output_impl(
                 rel_dir, source_filename = _relative_dir_and_name(item_path, root)
 
                 if source_folder_mode:
-                    matched = match_source_folder_output(item_path, target_lang, surface)
+                    matched = pick_source_folder_baseline(
+                        item_path,
+                        target_lang,
+                        surface,
+                        source_lang=resolved_source_lang,
+                        formula_display_value_backfill=formula_display_value_backfill,
+                        listings=listings,
+                    )
                     entry["matched_output"] = str(matched) if matched else None
                     if matched and surface in {"excel", "word"}:
                         status, untranslated = _classify_excel_or_word(
