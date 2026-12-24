@@ -340,6 +340,8 @@ def test_only_the_retry_at_the_model_has_started_the_others_can_be_cancelled(tmp
         with pytest.raises(PdfPageActionError, match="无法取消"):
             runner.cancel_page_action(**KEY, page_number=first)
         _until(lambda: len(runner._requeued_pages) == 2)
+        with runner._page_action_lock:  # the old result is back once the worker lets go of the lock
+            pass
         image = Path(next(p for p in runner._prepared_files[0].record.pages if p.page_number == second).translated_image_path)
         assert image.is_file()
         _finish(client, thread)
