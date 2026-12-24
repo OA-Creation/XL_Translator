@@ -886,13 +886,11 @@ def make_term_picker(settings, translation_engine, *, target_lang: str, log=None
     from core.tm_terms import is_cjk_target
     from engines.base_engine import get_target_lang_name
 
-    primary = cleaner_engine_factory(settings) if settings is not None else None
-    if primary is not None and wrap is not None:
-        build = primary
+    build = cleaner_engine_factory(settings) if settings is not None else None
 
-        def primary() -> object | None:
-            engine = build()
-            return None if engine is None else wrap(engine)
+    def primary() -> object | None:
+        engine = build() if build is not None else None
+        return engine if engine is None or wrap is None else wrap(engine)
 
     return TermPicker(
         primary=primary,

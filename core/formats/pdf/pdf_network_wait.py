@@ -101,7 +101,8 @@ class PageRequests:
             return copy.deepcopy(answer[0])
         started = time.monotonic()
         while True:
-            if self._runner._wait_for_service(self._page, url) != READY:
+            # 前面已经有请求放弃了：这一次的结果用不上，不再花钱问别的。
+            if self.left or self._runner._wait_for_service(self._page, url) != READY:
                 self.left = True
                 raise NetworkWaitLeft("网络断开，任务已暂停或停止，这个请求没有发出。")
             if lost is not None:
@@ -109,10 +110,13 @@ class PageRequests:
             try:
                 answer = send()
             except Exception as exc:
-                if self._runner._note_service_fault(exc, url):
-                    continue
+                unsent = self._runner._note_service_fault(exc, url)
                 if isinstance(exc, PartialBatchError) or network_fault(exc) == FAULT_DROPPED:
-                    self._keep(key, exc)  # paid, or maybe paid: the next run gets the same outcome
+                    # Paid, or maybe paid: the next run gets the same outcome. A partly answered batch may also
+                    # carry a connection error, from asking for its missing lines: never send it again in full.
+                    self._keep(key, exc)
+                elif unsent:
+                    continue
                 raise
             self._runner._service_answered(url)
             self._keep(key, copy.deepcopy(answer))
@@ -233,6 +237,8 @@ class PdfNetworkWaitMixin:
         gate = self._network
         kind = network_fault(exc) if gate is not None and url else ""
         if gate is None or not kind:
+            if isinstance(exc, httpx.HTTPStatusError):
+                self._service_answered(url)
             return False
         host = urlsplit(url).netloc
         if host != self._network_host:

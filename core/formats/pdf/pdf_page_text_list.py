@@ -770,7 +770,8 @@ class PdfPageTextListMixin:
         finally:
             shutil.rmtree(work_dir, ignore_errors=True)
             # 没读到字、出错的页也要交上（空的），等着写整份说明的页才不会白等（core/pdf_scan_scene.py）
-            self._scan_scene_offer(page_source, page)
+            if not (requests and requests.left):
+                self._scan_scene_offer(page_source, page)
         # 不缓存缺少错语行的半页清单，重新生成时仍可重新翻译。
         if pairs and not self._stop_event.is_set() and not (requests and requests.left) and not any(
             item.get("language_review") for item in page.inplace_review_items
@@ -878,6 +879,8 @@ class PdfPageTextListMixin:
         native = sum(1 for r in rows if r.get("origin") == "native")
         # 扫描件：前几页读完字后写一份整份说明，这一页等它写好再翻（core/pdf_scan_scene.py）
         scene = self._scan_scene_after_reading(source, page, rows)
+        if requests and requests.left:
+            return []
         pairs = translate_rows(
             rows,
             translate=_pit._with_stop(hooks.translate, self._stop_event.is_set),

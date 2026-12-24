@@ -18,7 +18,7 @@ from core.formats.pdf.pdf_network_wait import NETWORK_PAUSED, SERVICE_FAULT_LIMI
 from core.formats.pdf.pdf_review import PdfPageReviewResult
 from core.formats.pdf.pdf_scan_scene import ScanSceneGate
 from core.model_roles import SOURCE_INDEPENDENT
-from core.network_wait import FAULT_DROPPED, FAULT_UNSENT, network_fault
+from core.network_wait import FAULT_DROPPED, FAULT_UNSENT, NetworkWaitLeft, network_fault
 from core.text_transport import TextTransportError
 from engines.base_engine import TranslationEngine
 from tests.test_pdf_network_wait import _Client, _Network, _task, _wait_for_own_pause
@@ -303,6 +303,51 @@ def test_kept_answers_come_back_in_order_and_only_once(tmp_path):
         with pytest.raises(PartialBatchError):
             requests.call("p", "", lambda: "asked again")
         assert requests.claim("page", lambda _key: False) and not requests.claim("other", lambda _key: False)
+        _finish(client, thread)
+
+
+def test_a_partly_paid_batch_is_not_sent_again_in_full(tmp_path):
+    client = _Client(_Network(), gated={1})
+    with _task(tmp_path, client, 1) as (runner, thread):
+        assert client.started[1].wait(5)
+        requests = PageRequests(runner, runner._prepared_files[0].record.pages[0])
+        sent = []
+
+        def partly():
+            sent.append(1)
+            raise PartialBatchError("made-up", partial={"a": "b"}, missing=["c"]) from httpx.ConnectError("made-up")
+
+        with pytest.raises(PartialBatchError):
+            requests.call("k", "https://model.example/v1", partly)
+        assert sent == [1] and runner._network.closed
+        _finish(client, thread)
+
+
+def test_nothing_more_is_paid_once_a_request_was_given_up(tmp_path):
+    client = _Client(_Network())
+    with _task(tmp_path, client, 1) as (runner, thread):
+        requests = PageRequests(runner, SimpleNamespace(page_number=1))
+        requests.left = True
+        with pytest.raises(NetworkWaitLeft):
+            requests.call("k", "https://text.example/v1", lambda: pytest.fail("sent"))
+        requests.begin(requests._page)
+        assert requests.call("k", "https://text.example/v1", lambda: 1) == 1
+        _finish(client, thread)
+
+
+def test_a_page_that_leaves_before_the_description_is_written_starts_over(tmp_path):
+    network = _Network(FAULT_UNSENT)
+    client = _Client(network)
+    with _task(tmp_path, client, 1) as (runner, thread):
+        _until(lambda: runner._network and runner._network.closed)
+        runner.pause()
+        page = SimpleNamespace(page_number=7)
+        runner._scan_scene_gates["made-up.pdf"] = ScanSceneGate(3)
+        requests = runner._page_text_requests[("made-up.pdf", 7)] = PageRequests(runner, page)
+        assert runner._scan_scene_after_reading("made-up.pdf", page, [{"source_text": "x"}]) == ""
+        assert requests.left
+        network.kind = ""
+        runner.resume()
         _finish(client, thread)
 
 

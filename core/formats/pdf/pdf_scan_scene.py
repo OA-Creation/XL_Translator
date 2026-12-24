@@ -142,10 +142,14 @@ class PdfScanSceneMixin:
         if gate is None:
             return ""
         lines = [str(r.get("source_text") or "") for r in rows if any(ch.isalpha() for ch in str(r.get("source_text") or ""))]
-        return gate.contribute(int(page.page_number), lines,
+        scene = gate.contribute(int(page.page_number), lines,
                                write=lambda pages: self._write_scan_scene(str(source), pages, page.page_number),
                                should_stop=lambda: self._stop_event.is_set()
                                or (self._pause_event.is_set() and self._network_down()))
+        requests = self._page_text_requests.get((str(source), page.page_number))
+        if requests is not None and not gate.done and not self._stop_event.is_set():
+            requests.left = True  # 说明还没写好就因为暂停离开了：这一页恢复后重来，不能各写各的
+        return scene
 
     def _write_scan_scene(self: PdfImageTranslationRunner, source: str, pages: list[tuple[int, list[str]]],
                           page_number: int = 0) -> str:
