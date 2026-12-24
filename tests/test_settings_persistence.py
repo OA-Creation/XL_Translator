@@ -251,7 +251,7 @@ class SettingsPersistenceTests(unittest.TestCase):
             self.assertFalse(status["can_write"])
             # The error says nothing changed and names the way out.
             self.assertIn("设置文件没有改动", str(caught.exception))
-            self.assertIn("重置设置", str(caught.exception))
+            self.assertIn("只勾选「设置」，再点击「清理所选」", str(caught.exception))
             self.assertEqual(after_reset["custom_prompt"], "after-reset")
 
     def test_settings_failing_validation_are_backed_up_and_rebuilt(self) -> None:
