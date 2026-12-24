@@ -1,4 +1,40 @@
 {
+  "状态：网络断开，正在等待恢复；恢复后自动继续。": {
+    "en": "Status: The network is down. Waiting for it to come back; translation then continues by itself.",
+    "fr": "Statut : réseau coupé. En attente du rétablissement ; la traduction reprendra d'elle-même."
+  },
+  "网络断开，正在等待恢复；恢复后自动继续。": {
+    "en": "The network is down. Waiting for it to come back; translation then continues by itself.",
+    "fr": "Réseau coupé. En attente du rétablissement ; la traduction reprendra d'elle-même."
+  },
+  "状态：网络已恢复，继续翻译。": {
+    "en": "Status: The network is back. Translation continues.",
+    "fr": "Statut : réseau rétabli. La traduction reprend."
+  },
+  "网络已恢复，继续翻译。": {
+    "en": "The network is back. Translation continues.",
+    "fr": "Réseau rétabli. La traduction reprend."
+  },
+  "译图已经生成，但没能下载下来，多半是网络不稳定。": {
+    "en": "The translated image was created but could not be downloaded, most likely because the network is unstable.",
+    "fr": "L'image traduite a été créée mais n'a pas pu être téléchargée, probablement à cause d'un réseau instable."
+  },
+  "网络断开超过 30 分钟，任务已自动暂停。网络恢复后点「继续翻译」，会接着翻。": {
+    "en": "The network was down for more than 30 minutes, so the task paused itself. Press Resume translation once the network is back.",
+    "fr": "Le réseau a été coupé pendant plus de 30 minutes : la tâche s'est mise en pause. Une fois le réseau rétabli, cliquez sur « Reprendre la traduction »."
+  },
+  "状态：网络断开超过 30 分钟，任务已自动暂停。网络恢复后点「继续翻译」，会接着翻。": {
+    "en": "Status: The network was down for more than 30 minutes, so the task paused itself. Press Resume translation once the network is back.",
+    "fr": "Statut : Le réseau a été coupé pendant plus de 30 minutes : la tâche s'est mise en pause. Une fois le réseau rétabli, cliquez sur « Reprendre la traduction »."
+  },
+  "没能确认对方的安全证书，任务已自动暂停。请检查系统时间、代理和安全软件；公共网络可能要先登录。处理好后点「继续翻译」。": {
+    "en": "The server's security certificate could not be confirmed, so the task paused itself. Check the system time, proxy and security software; a public network may need you to sign in. Then press Resume translation.",
+    "fr": "Le certificat de sécurité du serveur n'a pas pu être confirmé : la tâche s'est mise en pause. Vérifiez l'heure du système, le proxy et le logiciel de sécurité ; un réseau public peut demander une connexion. Cliquez ensuite sur « Reprendre la traduction »."
+  },
+  "状态：没能确认对方的安全证书，任务已自动暂停。请检查系统时间、代理和安全软件；公共网络可能要先登录。处理好后点「继续翻译」。": {
+    "en": "Status: The server's security certificate could not be confirmed, so the task paused itself. Check the system time, proxy and security software; a public network may need you to sign in. Then press Resume translation.",
+    "fr": "Statut : Le certificat de sécurité du serveur n'a pas pu être confirmé : la tâche s'est mise en pause. Vérifiez l'heure du système, le proxy et le logiciel de sécurité ; un réseau public peut demander une connexion. Cliquez ensuite sur « Reprendre la traduction »."
+  },
   "本文件全部 {0} 页均因幅面过大被跳过，未翻译任何内容，输出 PDF 与源文件一致。如需翻译这些页面，请关闭「跳过 A3 及更大的页面」后重新翻译。": {
     "en": "All {0} {0|page|pages} of this file were skipped as oversized, so nothing was translated and the output PDF is identical to the source. To translate these pages, turn off “Skip A3 and larger pages” and translate again.",
     "fr": "Les {0} {0|page|pages} de ce fichier ont été ignorées car trop grandes : rien n'a été traduit et le PDF de sortie est identique au fichier source. Pour traduire ces pages, désactivez « Ignorer les pages A3 et plus », puis relancez la traduction."

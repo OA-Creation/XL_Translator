@@ -563,6 +563,20 @@ class PdfPageActionsMixin:
                 before.state = RETRY_STARTED
             return before.state == RETRY_STARTED
 
+    def _unclaim_retry(self: PdfImageTranslationRunner, page_record: PdfPageRecord) -> None:
+        """Nothing was sent after all: the retry can be cancelled again."""
+        with self._page_action_lock:
+            before = self._retry_of(page_record)
+            if before is not None and before.state == RETRY_STARTED:
+                before.state = RETRY_WAITING
+
+    def _queue_retry_again(self: PdfImageTranslationRunner, relative_path: str, page_number: int) -> None:
+        with self._page_action_lock:
+            if not any((item.relative_path, item.page_number) == (relative_path, page_number)
+                       for item in self._pending_page_actions):
+                self._pending_page_actions.insert(0, _pit._PdfPageAction(
+                    kind=_pit.PDF_PAGE_ACTION_REGENERATE, relative_path=relative_path, page_number=page_number))
+
     def _page_slots(self: PdfImageTranslationRunner, concurrency: int, max_pending: int) -> int:
         """While a retry waits, pages rendered ahead do not take the worker it needs."""
         with self._page_action_lock:

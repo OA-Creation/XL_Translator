@@ -20,6 +20,7 @@ from typing import TYPE_CHECKING, Any
 
 from PIL import Image
 
+from core.network_wait import READY
 from core.formats.pdf.pdf_scan_numbers import remember_output, redraw_instructions
 from core.formats.pdf.pdf_image_number_guard import (
     PDF_QC_INVENTED_TEXT,
@@ -225,6 +226,8 @@ class PdfImageGenerationMixin:
         total_call_cap = 1 if instructions else MAX_IMAGE_REDRAW_ATTEMPTS + network_retry_limit
         attempt = 1
         non_content_failures = 0
+        put_back = False
+        network_failed = False
         # A 429 carries no image. Let the scheduler wait and resend, but never
         # send another paid generation after an image has been returned.
         while attempt <= total_call_cap:
@@ -232,6 +235,17 @@ class PdfImageGenerationMixin:
                 if review_best is not None and not instructions:
                     break
                 return self._page_kept_after_image_model_rejected(page_record, source_type)
+            if self._wait_for_network(page_record) != READY:
+                put_back = True
+                break
+            if not page_translations and network_failed:
+                # 断网时先翻文字那一步也没成：恢复后补上，不然这一页只能凭图像模型自己翻。
+                page_translations = self._page_text_pairs(page_record, page_source, source_type, translated_pages_dir)
+                check_ctx = self._page_text_check_context(page_record, page_source)
+                page_record.page_text_pairs = len(page_translations)
+                if page_translations:
+                    optional["page_translations"] = page_translations
+                network_failed = False
             try:
                 lease = scheduler.acquire_lease(
                     1,
@@ -242,6 +256,8 @@ class PdfImageGenerationMixin:
             # 用 with 而不用 finally：循环里的 finally 会让 pyright 查这个函数要 10 分钟以上，CI 会超时。
             with _released_after(scheduler, lease):
                 try:
+                    if self._network_down():
+                        continue  # 排队等名额的时候断了网：让出名额，回去等
                     if self._stopping_page_attempts() or not self._claim_retry(page_record):
                         break
                     self._note_page_request_started(page_record)
@@ -281,6 +297,9 @@ class PdfImageGenerationMixin:
                             fatal_error = error
                             break
                         raise error from exc
+                    if self._note_network_fault(exc, page_record, paid_before=attempt > 1):
+                        network_failed = True
+                        continue
                     decision = _pit.handle_api_concurrency_limit(
                         exc,
                         scheduler=scheduler,
@@ -335,6 +354,8 @@ class PdfImageGenerationMixin:
                     attempt += 1
                     continue
             # 这一页的请求顺利回来了：让限流后降下去的并发有机会升回来。
+            if self._network is not None:
+                self._network.connected()
             record_success = getattr(scheduler, "record_success", None)
             if record_success is not None:
                 record_success(lease)
@@ -839,7 +860,8 @@ class PdfImageGenerationMixin:
             and (
                 ratio_fallback is not None
                 or (
-                    last_quality is not None
+                    not put_back  # 等网络时放回去的页还有次数没用，不能判成失败页
+                    and last_quality is not None
                     and last_quality.status == "ratio_error"
                     and bool(last_image_bytes)
                 )
@@ -888,7 +910,7 @@ class PdfImageGenerationMixin:
                 checks_off=checks_off,
             )
 
-        if self._stopping_page_attempts() or self._retry_withdrawn(page_record):
+        if put_back or self._stopping_page_attempts() or self._retry_withdrawn(page_record):
             # 中止时这一页没跑出任何可用结果：它可能一次模型调用都没发生（在队列里
             # 等着，闸门直接取消），也可能跑到一半被截断。无论哪种，它都不是「试过
             # 了没成」，不该被烧成失败占位页塞进交付产物、更不该让整份文件被判成

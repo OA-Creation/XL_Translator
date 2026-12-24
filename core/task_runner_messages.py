@@ -28,6 +28,12 @@ class StatusMsg:
 
 
 @dataclass
+class PausedMsg:
+    """The task paused itself; ``reason`` tells the user why."""
+    reason: str
+
+
+@dataclass
 class ConnectionSwitchMsg:
     """A role moved to another connection mid-run (``core.connection_switch_report``)."""
     role: str
