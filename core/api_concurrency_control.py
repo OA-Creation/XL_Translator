@@ -387,6 +387,20 @@ def _limit_policy_for(scheduler: WeightedApiScheduler) -> ConcurrencyLimitPolicy
     return None
 
 
+def is_limit_feedback(exc: BaseException, scheduler: WeightedApiScheduler) -> bool:
+    """这个错误按这个调度器的规则算不算限流。额度用尽、授权失效时由那套规则直接抛出。"""
+    if is_local_descriptor_limit_error(exc):
+        return True
+    policy = _limit_policy_for(scheduler)
+    return is_api_concurrency_limit_error(exc) if policy is None else policy.screen(exc)
+
+
+def limit_retry_after(exc: BaseException, scheduler: WeightedApiScheduler) -> float | None:
+    """上游要求等几秒，按这个调度器的规则封顶。"""
+    policy = _limit_policy_for(scheduler)
+    return extract_retry_after(exc) if policy is None else policy.retry_after(exc)
+
+
 def handle_api_concurrency_limit(
     exc: BaseException,
     *,
@@ -409,12 +423,8 @@ def handle_api_concurrency_limit(
     """
     policy = _limit_policy_for(scheduler)
     local_descriptor_limit = is_local_descriptor_limit_error(exc)
-    if not local_descriptor_limit:
-        if policy is None:
-            if not is_api_concurrency_limit_error(exc):
-                return None
-        elif not policy.screen(exc):
-            return None
+    if not is_limit_feedback(exc, scheduler):
+        return None
 
     decision = scheduler.register_concurrency_limit_hit(request_generation)
     if decision.action == API_CONCURRENCY_ACTION_REDUCED:

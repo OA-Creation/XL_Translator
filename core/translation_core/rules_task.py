@@ -18,10 +18,10 @@ from typing import Any
 from loguru import logger
 
 from config import REVIEW_MARK_TERM_NOT_APPLIED
-from core.api_concurrency_control import ApiKeyTemporarilyUnavailableError
 from core.context_pack import with_context_note
 from core.document_terms import make_term_picker
 from core.key_info_check import KeyInfoIssue
+from core.language_retry_guard import LanguageRetryGuard
 from core.mixed_language import MIXED_MARK_UNRESOLVED, split_mixed_language_sources
 from core.residual_pipeline import ResidualPassResult, ResidualUnitReport, run_residual_pass
 from core.residual_repair import (
@@ -260,7 +260,7 @@ def typography(job: TaskJob) -> None:
 _INLINE_MARK = re.compile(r"⟦|<\s*/?\s*[gx]\s*\d+\s*/?\s*>", re.I)
 
 
-def _retry_sentence(job: TaskJob, source: str) -> str | None:
+def _retry_sentence(job: TaskJob, source: str, guard: LanguageRetryGuard) -> str | None:
     shell = job.shell
     target = shell.target_lang
     rules = current_rules()
@@ -285,20 +285,16 @@ def _retry_sentence(job: TaskJob, source: str) -> str | None:
                 prompt = prompt.replace(fragment, "…")
             if any(part in masked or part in prompt for part in rules.protected_fragments(text)):
                 return None
-        if shell.stop_event.is_set():
-            return None
-        job.api_call_count += 1
-        try:
+
+        def request() -> str | None:
+            job.api_call_count += 1
             result = shell.engine.translate_batch([masked], target, prompt, source_lang=shell.source_lang)
-            value = (result or {}).get(masked)
-            if not isinstance(value, str):
-                return None
-            return rules.unmask(value, fragments) if rules else value
-        except ApiKeyTemporarilyUnavailableError:
-            raise
-        except Exception as exc:  # noqa: BLE001 - 请求失败保留原稿，交给人工复核
-            logger.warning("错语重译请求失败，保留原译文：{}", type(exc).__name__)
+            return (result or {}).get(masked)
+
+        value = guard.run(request)
+        if not isinstance(value, str):
             return None
+        return rules.unmask(value, fragments) if rules else value
 
     def validate(value: str) -> bool:
         if _INLINE_MARK.search(value):
@@ -381,6 +377,9 @@ def retry_wrong_language(job: TaskJob) -> None:
     skip.update(job.term_session.key_info_review)
     failed: dict[str, list[KeyInfoIssue]] = {}
     reason = "译文不是目标语言，未获得通过检查的新译文"
+    guard = LanguageRetryGuard(
+        should_stop=shell.stop_event.is_set, scheduler=getattr(shell, "scheduler", None), log=shell.log,
+    )
     for source in job.misses:
         if source not in job.api_translations or source in job.hits or source in job.resumed:
             continue
@@ -392,8 +391,8 @@ def retry_wrong_language(job: TaskJob) -> None:
         if not _office_wrong_sentence(source, value, shell.target_lang):
             continue
         # 带数字的句子不重译，直接留给人工复核（理由见 has_quantity）。
-        blocked = has_quantity(source, value) or job.rate_limited or shell.stop_event.is_set()
-        fixed = None if blocked else _retry_sentence(job, source)
+        blocked = has_quantity(source, value) or job.rate_limited or not guard.open
+        fixed = None if blocked else _retry_sentence(job, source, guard)
         if fixed:
             job.translations[source] = fixed
         else:

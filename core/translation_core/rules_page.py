@@ -17,6 +17,7 @@ from typing import Any
 
 from core.key_info_check import FixedNameIndex, find_key_info_issues, review_detail
 from core.internal_switches import is_enabled, PAGE_REVIEW_CONTEXT
+from core.language_retry_guard import LanguageRetryGuard, RetryBudget
 from core.literal_rules import LITERAL_RULES
 from core.residual_classifier import NUMBER_TOKEN_PATTERN
 from core.target_language_check import has_quantity, obvious_wrong_sentence, retry_target_language
@@ -246,8 +247,34 @@ Mask = Callable[[str, list[str]], tuple[str, list[str]]]
 Unmask = Callable[[str, list[str]], str | None]
 
 
+def _stop_signal(job: PageJob) -> Callable[[], bool]:
+    """任务的停止信号挂在发送钩子上（``pdf_image_translation._with_stop``）；没挂的当作没停。"""
+    signal = getattr(job.translate, "should_stop", None)
+    return lambda: callable(signal) and signal() is True
+
+
+def _answering(job: PageJob, guard: LanguageRetryGuard) -> Callable[..., Any]:
+    """逐句重译用的发送：页面的翻译服务断网、报错时不抛异常，只是结果里没有这一句。
+
+    这里把那次的错误抛出来，护栏才分得清断网和答得不能用。复查退回的（``rejected``）是有答复，不算。
+    限流也一样抛出来（``single_attempt`` 时服务自己不等），由护栏按整份文件的额度等。"""
+    sender = job.translate
+    assert sender is not None
+
+    def send(texts: list[str], prompt: str, **extra: Any) -> Any:
+        result = sender(texts, prompt, **extra)
+        rejected = getattr(result, "rejected", None) or {}
+        if any(text not in (result or {}) and text not in rejected for text in texts):
+            guard.limited_by = getattr(result, "request_limit", None)
+            raise getattr(result, "request_error", None) or RuntimeError("重译请求没有拿到译文。")
+        return result
+
+    return send
+
+
 def _retry_sentence(
     job: PageJob, source: str, rows: list[dict], mask_protected: Mask, unmask_protected: Unmask,
+    guard: LanguageRetryGuard,
 ) -> str | None:
     sender = job.translate
     rules = current_rules()
@@ -292,9 +319,12 @@ def _retry_sentence(
         try:
             token = single_attempt.set(True)
             try:
-                result = sender([masked], prompt, **extra)
+                result = guard.run(lambda: _answering(job, guard)([masked], prompt, **extra))
             finally:
                 single_attempt.reset(token)
+            if guard.last_error is not None:
+                job.errors.append(fmt.error_reason(guard.last_error))
+                return None
             if any(masked in (getattr(result, key, None) or {}) for key in ("drafts", "rejected", "review_accepted")):
                 return None
             value = (result or {}).get(masked)
@@ -351,6 +381,10 @@ def retry_wrong_language(job: PageJob, *, mask: Mask, unmask: Unmask) -> None:
                 and not row.get("term_review") and not row.get("key_info_review")
                 and row["model_input"] not in job.review_rejected):
             groups.setdefault(row["model_input"], []).append(row)
+    # 每页一个护栏，条数、连续失败次数和限流等待整份文件共用。
+    budgets = getattr(job.memory, "language_retry_budgets", {})
+    budget = budgets.setdefault(str(job.memory_file), RetryBudget())
+    guard = LanguageRetryGuard(should_stop=_stop_signal(job), budget=budget)
     for source, rows in groups.items():
         # 分数线不是网址。仅排除原文中已有的数字算式。
         answer = rows[0]["translation"]
@@ -362,7 +396,8 @@ def retry_wrong_language(job: PageJob, *, mask: Mask, unmask: Unmask) -> None:
             continue
         # 带数字的句子不重译，直接留给人工复核（理由见 has_quantity）。
         quantity = has_quantity(source, rows[0]["translation"], *(str(row["source_text"]) for row in rows))
-        fixed = None if quantity or source in job.resent_inputs else _retry_sentence(job, source, rows, mask, unmask)
+        blocked = quantity or source in job.resent_inputs or not guard.open
+        fixed = None if blocked else _retry_sentence(job, source, rows, mask, unmask, guard)
         # 不可信的同文行保留首版。只允许可信行提供定稿，失败时整组不可复用。
         job.language_finals[source] = rows[0] if fixed else None
         if fixed:

@@ -24,6 +24,7 @@ from core.document_profile import append_profile, is_context_sensitive
 from core.internal_switches import FILE_ADAPTER_BLOCKS, FILE_CONTEXT_PACK, is_enabled
 from core.key_info_check import review_detail
 from core.language_preflight import AUTO_SOURCE_LANG
+from core.language_retry_guard import LanguageRetryGuard
 from core.mixed_language import (
     DEFAULT_MIXED_MAX_BATCH_CHARS,
     MIXED_ACTION_EXISTING_BILINGUAL,
@@ -460,7 +461,7 @@ def repair_residuals(job: FileJob) -> None:
 _MARK = re.compile(r"⟦[^⟧]*⟧|</?g\d+>|<x\d+\s*/>")
 
 
-def _retry_sentence(job: FileJob, source: str) -> str | None:
+def _retry_sentence(job: FileJob, source: str, guard: LanguageRetryGuard) -> str | None:
     shell = job.shell
     target = shell.target_lang
     rules = current_rules()
@@ -499,18 +500,14 @@ def _retry_sentence(job: FileJob, source: str) -> str | None:
             prompt += f"\n固定术语（必须遵守）：\n{terms}"
         for fragment in protected:
             prompt = prompt.replace(fragment, "…")
-        shell.add_api_calls(1)
-        try:
-            result = sender.translate_batch(
-                [text], target, f"{prompt}\n{hint}", source_lang=shell.source_lang
-            )
-            value = (result or {}).get(text)
-            return value if isinstance(value, str) else None
-        except ApiKeyTemporarilyUnavailableError:
-            raise
-        except Exception as exc:  # noqa: BLE001 - keep the first translation for review
-            logger.warning("错语重译请求失败，保留原译文：{}", type(exc).__name__)
-            return None
+
+        def request() -> str | None:
+            shell.add_api_calls(1)
+            result = sender.translate_batch([text], target, f"{prompt}\n{hint}", source_lang=shell.source_lang)
+            return (result or {}).get(text)
+
+        value = guard.run(request)
+        return value if isinstance(value, str) else None
 
     def validate(value: str) -> bool:
         if rules and (rules.verify_protected({source: value}) or rules.check(source, value)):
@@ -553,6 +550,11 @@ def retry_wrong_language(job: FileJob) -> None:
     originals: dict[str, list[str]] = {}
     for unit in job.units:
         originals.setdefault(job.sent.get(unit.id, unit.text), []).append(unit.text)
+    guard = LanguageRetryGuard(
+        should_stop=shell.stop_event.is_set,
+        scheduler=getattr(shell.service, "api_scheduler", None),
+        log=lambda level, message: shell.log(level, f"{job.name}：{message}"),
+    )
     for source in job.remaining:
         if source in excluded or job.origins.get(source) != "model":
             continue
@@ -560,7 +562,7 @@ def retry_wrong_language(job: FileJob) -> None:
             continue
         # 带数字的句子不重译：上下限、单位、数量级变了程序认不出来，直接留给人工复核。
         quantity = has_quantity(source, job.translations[source], *originals.get(source, ()))
-        fixed = None if quantity or shell.stop_event.is_set() else _retry_sentence(job, source)
+        fixed = None if quantity or not guard.open else _retry_sentence(job, source, guard)
         if fixed:
             job.translations[source] = fixed
         else:
