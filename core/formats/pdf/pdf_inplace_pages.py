@@ -602,7 +602,7 @@ class PdfInplacePagesMixin:
             if cur_img and cur_img != clean_res.clean_image_path:
                 page.previous_image_path = cur_img
             page.translated_image_path = clean_res.clean_image_path
-            drawn_checked(page, True)   # 前面没读成的，这次读出来核对过了
+            drawn_checked(page, patch_res.drawing_read)   # 前面没读成的，这次读出来核对过了
             page.attempts = max(int(page.attempts or 0), int(clean_res.attempts or 1))
             repaired_set.add((str(record.source_path), int(page.page_number), clean_res.clean_image_path))
 

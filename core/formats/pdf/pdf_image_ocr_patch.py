@@ -369,6 +369,7 @@ class OcrPatchResult:
     replaced_details: list[str] = field(default_factory=list)
     retry_feedback: str = ""
     message: str = ""
+    drawing_read: bool = False   # 译文图里读出了字；一个字都没读出来，不算核对过
 
 
 @dataclass
@@ -5607,11 +5608,11 @@ def replace_mismatched_regions_by_ocr(
     )) is not None:
         out_path.parent.mkdir(parents=True, exist_ok=True)
         redrawn_im.save(out_path, format="PNG")
-        return build_untranslated_patch_result(
+        return replace(build_untranslated_patch_result(
             untrans_issue, pre_read_issues=pre_read_issues, page_number=page_number,
             page_label=page_label or _infer_page_label(check_ctx, source_items),
             source_image_path=src_path, output_path=out_path, attempts=attempts, applied=True,
-        )
+        ), drawing_read=bool(redrawn_lines))
 
     initial_verdict = verify_redrawn_page(
         source_texts=source_texts,
@@ -5993,6 +5994,7 @@ def replace_mismatched_regions_by_ocr(
         return OcrPatchResult(
             applied=True,
             recheck_passed=True,
+            drawing_read=bool(redrawn_lines),
             replaced_count=len(ops),
             watermark_replaced_count=wm_count,
             patched_image_path=str(out_path),
@@ -6084,6 +6086,7 @@ def replace_mismatched_regions_by_ocr(
     return OcrPatchResult(
         applied=True,
         recheck_passed=False,
+        drawing_read=bool(redrawn_lines),
         replaced_count=len(ops),
         watermark_replaced_count=wm_count,
         patched_image_path=str(out_path),
