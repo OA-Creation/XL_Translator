@@ -7,6 +7,7 @@ and interrupted/resumable runs are deliberately excluded from automatic pruning.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import os
@@ -15,10 +16,11 @@ import shutil
 import threading
 import time
 import uuid
+from collections.abc import Iterable
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Iterator
+from typing import Any, Iterator
 from weakref import WeakKeyDictionary
 
 from core import call_ledger
@@ -511,13 +513,20 @@ def is_resumable(metadata: dict) -> bool:
     return bool(metadata.get("resumable")) or metadata.get("status") == "active"
 
 
-def latest_resumable(output_dir: Path, kind: str, *, having: str = "") -> Path | None:
-    """这个输出文件夹最近一次 ``kind`` 任务的过程目录，只在它没正常做完时返回（read only）。
+def latest_resumable(
+    output_dir: Path, kind: str, *, having: str = "", files: Iterable[Any] = (), target_lang: str = ""
+) -> Path | None:
+    """这个输出文件夹里最近一次没正常做完、这次能接着用的 ``kind`` 任务的过程目录（read only）。
 
-    被停止、暂停、出错还留着记录的（``resumable``），或软件中途退出、状态还是 active 的，都算没做完；
-    最近一次已经成功的，说明更早的记录也用不上了，返回 None。
+    被停止、暂停、出错还留着记录的（``resumable``），或软件中途退出、状态还是 active 的，都算没做完。
+    ``files``：这次要翻的文件。几份文件的译文常放在同一个文件夹，要按文件找：没碰到它们的任务跳过；
+    碰到某个文件的最近一次做完了，这个文件更早的记录就不用。哪次都没有这些路径的（改过名、挪过位置），
+    再按内容相同找。译成别的语言（``target_lang``）的不算。读不出是哪些文件的旧任务，最后才用。
+    分几次停下的几个文件一起接着翻时，只接最近那次。
+    不给 ``files`` 时只看这个文件夹最近一次，它做完了就返回 None。
     ``having``：要用的记录文件名。没成功、又还没建出这个文件的那次（刚开始就断了）跳过，看更早一次。
     """
+    sources = {file_key(path): path for path in map(_file_path, files)}
     try:
         root = _process_root(create=False)
         if not root.is_dir():
@@ -526,17 +535,104 @@ def latest_resumable(output_dir: Path, kind: str, *, having: str = "") -> Path |
         # 输出到源目录时，本次任务可能已建好过程目录。按调用账本排除自己，保留崩溃后仍为 active 的旧任务。
         ledger = call_ledger.current_ledger()
         current_dir = ledger.path.parent if ledger is not None and ledger.path is not None else None
-        for directory, metadata in _indexed_runs(root):
-            if directory == current_dir or metadata["output_dir"] != key or metadata["kind"] != kind:
-                continue
-            if having and metadata.get("status") != "succeeded" and not (directory / having).is_file():
-                continue
-            if not is_resumable(metadata):
-                return None
-            if ledger is not None:
-                with _THREAD_LOCK:
-                    _RESUME_SOURCES[ledger] = directory
-            return directory
+        candidates = [
+            (directory, metadata) for directory, metadata in _indexed_runs(root)
+            if directory != current_dir and metadata["output_dir"] == key and metadata["kind"] == kind
+            and (not having or metadata.get("status") == "succeeded" or (directory / having).is_file())
+        ]
+        if sources:
+            directory = _latest_for_files(candidates, sources, target_lang)
+        else:
+            directory = next((path for path, metadata in candidates[:1] if is_resumable(metadata)), None)
+        if directory is not None and ledger is not None:
+            with _THREAD_LOCK:
+                _RESUME_SOURCES[ledger] = directory
+        return directory
     except OSError:
         return None
+
+
+def _latest_for_files(
+    candidates: list[tuple[Path, dict]], sources: dict[str, str], target_lang: str
+) -> Path | None:
+    remaining = set(sources)
+    known: list[tuple[Path, dict]] = []
+    unknown: Path | None = None
+    for directory, metadata in candidates:
+        identity = _task_identity(directory)
+        if not identity:
+            if unknown is None and is_resumable(metadata):
+                unknown = directory
+            continue
+        if target_lang and identity[1] != target_lang:
+            continue
+        known.append((directory, metadata))
+        touched = remaining & {file_key(name) for name in identity[2]}
+        if touched and is_resumable(metadata):
+            return directory
+        remaining -= touched
+        if not remaining:
+            return None
+    found = _latest_same_content(known, {key: sources[key] for key in remaining})
+    return found or (unknown if len(remaining) == len(sources) else None)
+
+
+def _file_path(item: Any) -> str:
+    return str(Path(getattr(item, "path", item)))
+
+
+def file_key(path: Any) -> str:
+    """比对是不是同一个文件用的写法。"""
+    try:
+        return _output_key(Path(str(path)))
+    except (OSError, RuntimeError, ValueError) as exc:
+        _logger.debug("认不出路径 %r: %r", path, exc)
+        return str(path)
+
+
+def content_stamps(files: Iterable[str]) -> list[list[Any]]:
+    """每个文件的 [大小, sha256]，记进任务那一行；读不了的不记。"""
+    stamps: list[list[Any]] = []
+    for path in files:
+        try:
+            stamps.append([Path(path).stat().st_size, _content_digest(path)])
+        except OSError as exc:
+            _logger.debug("算不出内容摘要 %s: %r", path, exc)
+    return stamps
+
+
+def _content_digest(path: str) -> str:
+    with Path(path).open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def _latest_same_content(known: list[tuple[Path, dict]], left: dict[str, str]) -> Path | None:
+    """路径都没见过的文件，找内容一样的最近一次；大小一样才算摘要。"""
+    digests: dict[str, str] = {}
+    for directory, metadata in known:
+        stamps = _read_stamps(directory)
+        sizes = {size for size, _ in stamps}
+        for key, path in list(left.items()):
+            try:
+                size = Path(path).stat().st_size
+                if size not in sizes:
+                    continue
+                if key not in digests:
+                    digests[key] = _content_digest(path)
+            except OSError as exc:
+                _logger.debug("算不出内容摘要 %s: %r", path, exc)
+                continue
+            if (size, digests[key]) in stamps:
+                if is_resumable(metadata):
+                    return directory
+                del left[key]
     return None
+
+
+def _read_stamps(directory: Path) -> set[tuple[Any, Any]]:
+    try:
+        with (directory / _LEDGER).open(encoding="utf-8") as stream:
+            return {(size, digest) for size, digest in json.loads(stream.readline()).get("stamps") or ()}
+    except (OSError, TypeError, ValueError, AttributeError) as exc:
+        _logger.debug("读不出旧任务的内容摘要 %s: %r", directory, exc)
+        return set()

@@ -32,7 +32,7 @@ class TextRunnerSharedMixin:
         """上次没做完的任务记下的（原文, 定稿译文）：核对底稿里已有的译文时直接认。每个任务只读一次。"""
         if not hasattr(self, "_previous_finals_read"):
             self._previous_finals_read = self._runner_module().resume_ledger.previous_finals(
-                self._resume_output_dir, kind=kind, target_lang=target_lang  # type: ignore[attr-defined]
+                self._resume_output_dir, kind=kind, target_lang=target_lang, files=self._files  # type: ignore[attr-defined]
             )
         return self._previous_finals_read
 
