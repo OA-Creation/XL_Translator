@@ -1287,6 +1287,8 @@ def _summary_issues(file_records: list[PdfFileRecord]) -> list[dict[str, Any]]:
     return issues
 
 
+summary_issues = _summary_issues  # the same list for the text rewrite of a task that is not loaded
+
 _PAGE_LABEL_RE = re.compile(r"^第 (\d+) 页$")
 
 

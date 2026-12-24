@@ -1,4 +1,6 @@
 """「没问题」 on a finished PDF page: counts, report and task result follow, also after a restart."""
+from dataclasses import asdict
+import json
 from pathlib import Path
 from unittest.mock import patch
 
@@ -11,8 +13,11 @@ from core.formats.pdf.pdf_models import PdfFileRecord, PdfPageRecord
 from core.formats.pdf.pdf_page_checks import can_check, page_doubts, page_version
 from core.formats.pdf.pdf_task_report import _inplace_report_lines, _summary_issues, open_record, record_review_reasons
 from core.formats.pdf.review_edit.pdf_ledger import save as save_ledger
-from core.formats.pdf.review_edit.pdf_rewrite import _apply_page_stats_to_record
+from core.formats.pdf.review_edit.pdf_rewrite import (
+    _apply_page_stats_to_record, _build_detached_result_patch, _sync_detached_manifest,
+)
 from core.internal_switches import SCAN_NUMBER_CONFIRM, env_name
+from core.review_edit.ledger import file_key
 from core.task_history import TaskHistoryStore
 from tests import test_pdf_scan_numbers_redraw as redraw
 from tests.test_pdf_scan_numbers_redraw import FILE, PAGE, TASK, URL, client, wait
@@ -178,3 +183,23 @@ def test_changed_text_has_to_be_looked_at_again(tmp_path):
     assert page_version(page) != before
     _apply_page_stats_to_record(page, {"inplace_overflow": 1})
     assert not page.checked and page.inplace_overflow == 1
+
+
+def test_changed_text_after_a_restart_brings_the_reason_back(tmp_path):
+    """Nothing is loaded: only the page list and the stored result can say that the page is open again."""
+    source = str(tmp_path / "a.pdf")
+    page = PdfPageRecord(1, "", status="skipped_oversize", inplace_requested=True, inplace_status="done", checked=True,
+                         route_note="几种方式都没通过检查", route_review=True)
+    record = PdfFileRecord("a.pdf", source, "a.pdf", page_count=1, pages=[page], status="completed")
+    manifest = tmp_path / "manifest.json"
+    manifest.write_text(json.dumps({"files": [asdict(record)]}), encoding="utf-8")
+    key = file_key(source)
+    stats = {key: {1: {"route": "inplace", "inplace_overflow": 1}}}
+    reopened = _sync_detached_manifest({"manifest_path": str(manifest)}, page_stats_by_file=stats, rendered_by_file={})
+    result = {"issues": [], "file_results": [{"name": "a.pdf", "status": "completed"}]}
+    patch = _build_detached_result_patch(
+        result, {"files": [{"key": key, "path": source, "name": "a.pdf"}]}, page_stats_by_file=stats, reopened=reopened)
+    assert "checked" not in json.loads(manifest.read_text(encoding="utf-8"))["files"][0]["pages"][0]
+    problems = [item["problem"] for item in patch["issues"]]
+    assert "几种方式都没通过检查" in problems and len(problems) == len(set(problems)) == 2
+    assert patch["file_results"][0]["status"] == "needs_review"

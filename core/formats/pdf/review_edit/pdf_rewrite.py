@@ -21,9 +21,9 @@ import os
 import shutil
 import tempfile
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from contextlib import nullcontext
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field, fields, replace
 from functools import partial
 from pathlib import Path
 from typing import Any
@@ -52,7 +52,7 @@ from core.formats.pdf.pdf_layers import (
 from core.formats.pdf.review_edit import output_slots, pdf_ledger
 from core.review_edit import store
 from core.review_edit.number_choices import Changes, settle_changes
-from core.formats.pdf.pdf_models import SCREENSHOT_INPLACE_NOTE, form_field_count
+from core.formats.pdf.pdf_models import SCREENSHOT_INPLACE_NOTE, PdfFileRecord, PdfPageRecord, form_field_count
 from core.formats.pdf.pdf_shared_objects import merge_identical_objects
 from core.output_guard import Content, DeliveredOutputs, content_digest, replace_output
 from core.review_edit.ledger import file_key as make_file_key
@@ -1519,8 +1519,11 @@ def _sync_detached_manifest(
     *,
     page_stats_by_file: Mapping[str, Mapping[int, dict[str, Any]]],
     rendered_by_file: Mapping[str, Mapping[int, RenderedPage]],
-) -> None:
-    """Runner 已回收（如重启后）：若原过程目录产物仍在，同步更新对应单页 PDF 与 manifest 节点。"""
+) -> list[tuple[dict[str, Any], dict[str, Any]]]:
+    """Runner 已回收（如重启后）：若原过程目录产物仍在，同步更新对应单页 PDF 与 manifest 节点。
+
+    返回点过「没问题」、这次改了文字所以要重新看的页（清单里的文件和页）：点的时候它们的条目已从任务结果里拿掉。
+    """
     for rendered_map in rendered_by_file.values():
         for rendered in rendered_map.values():
             if rendered.rendered_pdf is not None and rendered.process_artifact_path:
@@ -1528,15 +1531,16 @@ def _sync_detached_manifest(
 
     manifest_text = str(replay.get("manifest_path") or "").strip()
     if not manifest_text:
-        return
+        return []
     manifest_path = Path(manifest_text)
     if not manifest_path.is_file():
-        return
+        return []
     data = store.read_json(manifest_path)
     if data is None or not isinstance(data.get("files"), list):
-        return
+        return []
 
     changed = False
+    reopened: list[tuple[dict[str, Any], dict[str, Any]]] = []
     for file_entry in data["files"]:
         if not isinstance(file_entry, dict):
             continue
@@ -1551,7 +1555,9 @@ def _sync_detached_manifest(
             stats = stats_map.get(pnum)
             if stats is None:
                 continue
-            changed = bool(page_entry.pop("checked", False)) or changed
+            if page_entry.pop("checked", False):
+                changed = True
+                reopened.append((file_entry, page_entry))
             if str(stats.get("route") or "") == ROUTE_BABELDOC:
                 if "babeldoc_message" in stats:
                     page_entry["babeldoc_message"] = stats["babeldoc_message"]
@@ -1587,6 +1593,21 @@ def _sync_detached_manifest(
             store.write_json(manifest_path, data)
         except OSError as exc:
             logger.warning(f"[复核译文] 更新历史 manifest 失败（{manifest_path}）：{exc!r}")
+    return reopened
+
+
+def _page_issues(
+    file_entry: Mapping[str, Any], page_entry: Mapping[str, Any],
+    summary_issues: Callable[[list[PdfFileRecord]], list[dict[str, Any]]],
+) -> list[dict[str, Any]]:
+    """清单里这一页自己的复核条目，不含整份文件的那几种。"""
+    def known(kind: Any, entry: Mapping[str, Any], **replaced: Any) -> dict[str, Any]:
+        names = {item.name for item in fields(kind)}
+        return {**{key: value for key, value in entry.items() if key in names}, **replaced}
+
+    page = PdfPageRecord(**known(PdfPageRecord, page_entry))
+    record = PdfFileRecord(**known(PdfFileRecord, file_entry, pages=[page]))
+    return [issue for issue in summary_issues([record]) if issue.get("location_label") != "整份文件"]
 
 
 def _drop_confirmed_key_info(
@@ -1661,6 +1682,7 @@ def _build_detached_result_patch(
     ledger: Mapping[str, Any],
     *,
     page_stats_by_file: Mapping[str, Mapping[int, dict[str, Any]]],
+    reopened: Iterable[tuple[Mapping[str, Any], Mapping[str, Any]]] = (),
 ) -> dict[str, Any]:
     """Runner 已回收时，按最新页级统计刷新 ``issues`` 与 ``file_results`` 供 ``apply_review_rewrite`` 入库。"""
     if not existing_result:
@@ -1669,7 +1691,7 @@ def _build_detached_result_patch(
         PDF_OUTPUT_STATE_COMPLETED,
         PDF_OUTPUT_STATE_NEEDS_REVIEW,
     )
-    from core.formats.pdf.pdf_task_report import inplace_count_problems, is_inplace_count_problem
+    from core.formats.pdf.pdf_task_report import inplace_count_problems, is_inplace_count_problem, summary_issues
 
     files_by_key = {
         str(entry.get("key") or ""): entry
@@ -1751,6 +1773,9 @@ def _build_detached_result_patch(
                 if position:
                     issue["position"] = position
                 kept_issues.append(issue)
+        listed = {(issue_key(item), item.get("location_label"), item.get("problem")) for item in kept_issues}
+        kept_issues += [item for pair in reopened for item in _page_issues(*pair, summary_issues)
+                        if (issue_key(item), item.get("location_label"), item.get("problem")) not in listed]
         patch["issues"] = kept_issues
 
     if isinstance(existing_result.get("file_results"), list):
@@ -2244,7 +2269,7 @@ def _rewrite_locked(
                                 [str((row.get("issue") or {}).get("kind") or "")])
         }
         if live_runner is None:
-            _sync_detached_manifest(
+            reopened = _sync_detached_manifest(
                 replay,
                 page_stats_by_file=page_stats_by_file,
                 rendered_by_file=rendered_by_file,
@@ -2255,6 +2280,7 @@ def _rewrite_locked(
                     existing_result,
                     ledger,
                     page_stats_by_file=page_stats_by_file,
+                    reopened=reopened,
                 )
 
         if result_patch:

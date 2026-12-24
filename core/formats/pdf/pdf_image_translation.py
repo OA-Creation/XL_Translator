@@ -6185,6 +6185,7 @@ _PAGE_VERSION_FIELDS = (
     "final_candidate_attempt",
     "page_text_pairs",
     "ocr_patch_review_items",
+    "inplace_review_items",
     "checked",
 )
 
