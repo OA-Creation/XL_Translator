@@ -10,10 +10,12 @@ from unittest.mock import patch
 import pytest
 from PIL import Image
 
+from core.image_generation import ImageModelUnavailableError
 from core.formats.pdf.pdf_image_translation import PdfImageTranslationRunner
 from core.formats.pdf.pdf_models import PdfFileItem, PdfPageRecord
 from core.formats.pdf.pdf_review import (
     PDF_PAGE_REVIEW_PROMPT,
+    PdfReviewModelUnavailableError,
     OpenAICompatiblePdfReviewClient,
     parse_pdf_review_result,
 )
@@ -47,7 +49,7 @@ def test_standard_level_lets_the_program_decide_by_effect() -> None:
     assert [issue.problem for issue in result.blocking_issues] == ["6 cm 变成 8 cm"]
 
 
-@pytest.mark.parametrize("item", ["漏了一段", {"problem": "漏了一段"}, {"effect": "whatever", "problem": "漏了一段"}])
+@pytest.mark.parametrize("item", ["漏了一段", {"problem": "漏了一段"}, {"effect": "whatever", "problem": "漏了一段"}, ["漏了一段"]])
 def test_standard_level_treats_unlabelled_problems_as_serious(item) -> None:
     assert not _standard(json.dumps({"issues": [item]}, ensure_ascii=False)).passed
 
@@ -56,6 +58,8 @@ def test_standard_level_passes_only_on_a_readable_answer() -> None:
     assert _standard(json.dumps({"issues": [], "summary": "ok"})).passed
     assert not _standard("看起来还行").passed
     assert not _standard(json.dumps({"summary": "ok"})).passed
+    assert not _standard(json.dumps({"pass": False, "issues": [], "summary": "漏了一段"})).passed
+    assert not _standard(json.dumps({"issues": [], "blocking_issues": ["漏了一段"]})).passed
 
 
 def test_strict_level_ignores_effect_labels() -> None:
@@ -91,23 +95,27 @@ def _png(shade: int) -> bytes:
 class _Images:
     """依次给出不同灰度的图；给完就报错。"""
 
-    def __init__(self, *shades: int) -> None:
+    def __init__(self, *shades: int, error: Exception | None = None) -> None:
         self.shades, self.feedback = list(shades), []
+        self.error = error or TimeoutError("image timeout")
 
     def generate_page(self, **kwargs):
         self.feedback.append(kwargs.get("review_feedback"))
         if not self.shades:
-            raise TimeoutError("image timeout")
+            raise self.error
         return _png(self.shades.pop(0))
 
 
 class _Reviews:
-    def __init__(self, *replies: str) -> None:
+    def __init__(self, *replies: str | Exception) -> None:
         self.replies, self.levels = list(replies), []
 
     def review_page(self, **kwargs):
         self.levels.append(kwargs["level"])
-        return parse_pdf_review_result(self.replies.pop(0), level=kwargs["level"])
+        reply = self.replies.pop(0)
+        if isinstance(reply, Exception):
+            raise reply
+        return parse_pdf_review_result(reply, level=kwargs["level"])
 
 
 def _generate(tmp_path: Path, images: _Images, reviews: _Reviews, *, level: str = "standard", source_type: str = "pdf"):
@@ -168,6 +176,46 @@ def test_page_is_kept_when_the_redraw_itself_fails(tmp_path: Path) -> None:
     assert page.review_status == "failed"
 
 
+def _generate_until_fatal(tmp_path: Path, images: _Images, reviews: _Reviews, error: type[Exception]) -> PdfPageRecord:
+    """任务照样因为模型不可用停下，但这一页已经画好的译图留着。"""
+    kept: list[PdfPageRecord] = []
+    original = PdfImageTranslationRunner._accept_quality_fallback
+
+    def accept(self, page_record, *args, **kwargs):
+        kept.append(original(self, page_record, *args, **kwargs))
+        return kept[-1]
+
+    with patch.object(PdfImageTranslationRunner, "_accept_quality_fallback", accept), pytest.raises(error):
+        _generate(tmp_path, images, reviews)
+    return kept[0]
+
+
+def test_page_is_kept_when_the_image_model_becomes_unavailable(tmp_path: Path) -> None:
+    images = _Images(100, error=ImageModelUnavailableError("余额不足"))
+    page = _generate_until_fatal(tmp_path, images, _Reviews(_reply(SERIOUS)), ImageModelUnavailableError)
+    assert page.status == "success" and _shade(page) == 100 and page.review_status == "failed"
+
+
+def test_page_is_kept_when_the_review_model_becomes_unavailable(tmp_path: Path) -> None:
+    reviews = _Reviews(_reply(SERIOUS), PdfReviewModelUnavailableError("余额不足"))
+    page = _generate_until_fatal(tmp_path, _Images(100, 200), reviews, PdfReviewModelUnavailableError)
+    assert page.status == "success" and _shade(page) == 100
+
+
+def test_page_is_kept_when_the_image_model_is_rejected_meanwhile(tmp_path: Path) -> None:
+    def reject(self, *_args):
+        self._image_model_rejected = "图像翻译模型不可用"
+
+    with patch.object(PdfImageTranslationRunner, "_record_page_retrying", reject):
+        _runner, page = _generate(tmp_path, _Images(100, 200), _Reviews(_reply(SERIOUS)))
+    assert page.status == "success" and _shade(page) == 100
+
+
+def test_reviewed_page_is_preferred_when_the_next_review_request_fails(tmp_path: Path) -> None:
+    _runner, page = _generate(tmp_path, _Images(100, 200), _Reviews(_reply(SERIOUS), TimeoutError("review timeout")))
+    assert _shade(page) == 100 and page.review_issues[0]["problem"] == "漏了一段"
+
+
 def test_nothing_drawn_still_gives_a_placeholder(tmp_path: Path) -> None:
     _runner, page = _generate(tmp_path, _Images(), _Reviews())
     assert page.placeholder
@@ -178,7 +226,8 @@ def test_unclear_label_is_marked_without_a_redraw(tmp_path: Path) -> None:
     _runner, page = _generate(tmp_path, images, _Reviews(_reply(("label", "地名认不出"))))
     assert len(images.feedback) == 1 and page.review_status == "passed"
     assert page.quality_flags == [PDF_QC_REVIEW_LABEL_UNCLEAR]
-    assert "地名认不出" in page.quality_message
+    # 逐页表先看 review_issues：留空才不会盖住数字核对写在 quality_message 里的提示。
+    assert "地名认不出" in page.quality_message and not page.review_issues
 
 
 def test_redraw_drops_the_flag_of_the_page_it_replaces(tmp_path: Path) -> None:

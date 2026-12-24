@@ -433,9 +433,13 @@ def _standard_review_result(payload: dict[str, Any], raw_text: str) -> PdfPageRe
     """「标准」档：按每个问题的影响分开放，过不过由程序定（见 pdf_review_levels）。"""
     by_effect: dict[str, list[PdfReviewIssue]] = {EFFECT_MEANING: [], EFFECT_LABEL: [], EFFECT_COSMETIC: []}
     for item in payload["issues"]:
-        issue = _normalize_issue(item)
-        if issue is not None:
-            by_effect[issue_effect(item)].append(issue)
+        # 写法认不出的条目也是问题，按最重的算。
+        issue = _normalize_issue(item) or PdfReviewIssue(problem=str(item))
+        by_effect[issue_effect(item)].append(issue)
+    summary = str(payload.get("summary") or "").strip()
+    by_effect[EFFECT_MEANING] += filter(None, map(_normalize_issue, payload.get("blocking_issues") or []))
+    if payload.get("pass") is False and not by_effect[EFFECT_MEANING]:
+        by_effect[EFFECT_MEANING].append(PdfReviewIssue(type="review_failed", problem=summary or "审核判定未通过。"))
     return PdfPageReviewResult(
         passed=not by_effect[EFFECT_MEANING],
         blocking_issues=by_effect[EFFECT_MEANING],
@@ -444,7 +448,7 @@ def _standard_review_result(payload: dict[str, Any], raw_text: str) -> PdfPageRe
             "：".join(part for part in (issue.location, issue.problem) if part)
             for issue in by_effect[EFFECT_COSMETIC]
         ],
-        summary=str(payload.get("summary") or "").strip(),
+        summary=summary,
         raw_text=raw_text,
     )
 

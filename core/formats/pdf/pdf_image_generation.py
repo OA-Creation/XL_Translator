@@ -11,7 +11,7 @@ PdfImageTranslationRunner 通过 PdfImageGenerationMixin 用它。
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
 import dataclasses
 import io
@@ -90,16 +90,15 @@ def _review_score(result: Any) -> tuple[int, int, int]:
     return (int(unreadable), len(result.blocking_issues), len(result.flagged_issues))
 
 
-def _model_review_items(page_record: PdfPageRecord) -> list[dict[str, Any]]:
-    """交付页上审核模型留下的问题，写成复核页的条目；审核请求本身出错的不算。"""
+def _model_review_items(review_issues: Sequence[dict[str, Any]]) -> list[dict[str, Any]]:
+    """交付页上审核模型留下的问题，写成复核页的条目。"""
     return [
         {
             "id": 0, "severity": "error", "src_bbox": None, "src_uncertain": True, "dst_bbox": None,
             "src_text": str(issue.get("location") or "").strip() or "（整页）",
             "dst_text": str(issue.get("problem") or "").strip() or "审核未通过",
         }
-        for issue in page_record.review_issues
-        if issue.get("type") != "review_request_failed"
+        for issue in review_issues
     ]
 
 
@@ -138,6 +137,8 @@ class PdfImageGenerationMixin:
         # 审核没通过的几版里问题最少的一版：重画次数用完后交它，标需复核，不换成失败占位页。
         page_content_score = (0, 0, 0, 0, 0)
         review_best: _ReviewedCandidate | None = None
+        # 模型不可用、整个任务要停：这一页已有画好的译图时先交付，再把这个错误抛出去。
+        fatal_error: Exception | None = None
         initial_quality_flags = list(page_record.quality_flags)
         initial_quality_message = str(page_record.quality_message or "")
         initial_review_items = [
@@ -214,6 +215,8 @@ class PdfImageGenerationMixin:
         # send another paid generation after an image has been returned.
         while attempt <= total_call_cap:
             if self._image_model_rejected:
+                if review_best is not None and not instructions:
+                    break
                 return self._page_kept_after_image_model_rejected(page_record, source_type)
             try:
                 lease = scheduler.acquire_lease(
@@ -251,7 +254,7 @@ class PdfImageGenerationMixin:
                         # 这条消息会直接当成任务的终止提示显示出来，所以在抛出时就
                         # 换成人话；原文留给 debug 日志。
                         _pit.logger.debug(f"[PDF] 图像模型不可用原始错误：{exc!r}")
-                        raise _pit.ImageModelUnavailableError(
+                        error = _pit.ImageModelUnavailableError(
                             _pit._model_unavailable_reason(
                                 exc,
                                 fallback=(
@@ -259,7 +262,11 @@ class PdfImageGenerationMixin:
                                     "模型名称和账户额度。"
                                 ),
                             )
-                        ) from exc
+                        )
+                        if review_best is not None and not instructions:
+                            fatal_error = error
+                            break
+                        raise error from exc
                     decision = _pit.handle_api_concurrency_limit(
                         exc,
                         scheduler=scheduler,
@@ -302,7 +309,13 @@ class PdfImageGenerationMixin:
                     if self._image_output_guard.failed(exc, key=self._page_status_key(page_record)):
                         # 还没成功过一页，又连续两页都是「这个模型生成不了图」：不再一页页地试。
                         # 整页图像翻译时整个任务停下；其他翻译方式里，剩下要整页图像翻译的页保留原样。
-                        self._reject_image_model(model_config)
+                        try:
+                            self._reject_image_model(model_config)
+                        except _pit.ImageModelUnavailableError as error:
+                            if review_best is None or instructions:
+                                raise
+                            fatal_error = error
+                            break
                     if non_content_failures >= network_failure_limit:
                         break
                     attempt += 1
@@ -485,7 +498,7 @@ class PdfImageGenerationMixin:
                             isinstance(exc, _pit.PdfReviewModelUnavailableError) or _pit.is_model_unavailable_error(exc)
                         ):
                             _pit.logger.debug(f"[PDF] 审核模型不可用原始错误：{exc!r}")
-                            raise _pit.PdfReviewModelUnavailableError(
+                            error = _pit.PdfReviewModelUnavailableError(
                                 _pit._model_unavailable_reason(
                                     exc,
                                     fallback=(
@@ -493,7 +506,11 @@ class PdfImageGenerationMixin:
                                         "模型名称和账户额度。"
                                     ),
                                 )
-                            ) from exc
+                            )
+                            if review_best is not None and not instructions:
+                                fatal_error = error
+                                break
+                            raise error from exc
                         review_request_error = exc
                         _pit.logger.debug(f"[PDF] 审核请求失败原始错误：{exc!r}")
                         review_failure_reason = (
@@ -526,6 +543,9 @@ class PdfImageGenerationMixin:
                     if review_request_error is not None:
                         candidate_artifact["review_status"] = "error"
                         candidate_artifact["summary"] = review_result.summary
+                        if review_best is not None and not instructions:
+                            # 这一版没审成，不知道有没有更大的问题：交前面审过的那一版。
+                            break
                         page_record.review_status = "failed"
                         page_record.review_issues = [
                             issue.__dict__ for issue in review_result.blocking_issues
@@ -608,7 +628,7 @@ class PdfImageGenerationMixin:
                         page_record.output_width_px = width
                         page_record.output_height_px = height
                         page_record.final_candidate_attempt = attempt
-                        self._record_generation_patch_result(page_record, page_source, output_path, final_patch_res, content_attempts or int(page_record.attempts or 1), check_ctx=check_ctx)
+                        self._record_generation_patch_result(page_record, page_source, output_path, final_patch_res, content_attempts or int(page_record.attempts or 1), check_ctx=check_ctx, review_issues=[issue.__dict__ for issue in review_result.flagged_issues])
                         self._mark_image_model_success()
                         log_attempt, log_limit = (
                             (min(content_attempts, MAX_IMAGE_REDRAW_ATTEMPTS), MAX_IMAGE_REDRAW_ATTEMPTS)
@@ -748,12 +768,15 @@ class PdfImageGenerationMixin:
             self._record_generation_patch_result(
                 accepted, page_source, _pit.Path(accepted.translated_image_path), review_best.patch,
                 content_attempts or int(accepted.attempts or 1), check_ctx=check_ctx,
+                review_issues=review_best.review_issues,
             )
             self._log(
                 "WARN",
                 f"{self._page_log_prefix(page_record)}审核仍未通过，已采用问题最少的一版（第 {review_best.attempt} 次生成），"
                 "并标记为需人工复核。",
             )
+            if fatal_error is not None:
+                raise fatal_error
             return accepted
 
         if shrunk_fallback is not None and page_record.status != "success":
@@ -1286,10 +1309,11 @@ class PdfImageGenerationMixin:
     def _record_generation_patch_result(
         self: PdfImageTranslationRunner, page_record: PdfPageRecord, page_source: str,
         output_path: Path, patch_res: Any, attempts: int, *, check_ctx: Any = None,
+        review_issues: Sequence[dict[str, Any]] = (),
     ) -> None:
         """登记生成阶段的贴回与 PageReview 结论，并确保 pre_read_issues 不丢失。"""
         pre_issues = list(dict.fromkeys(str(x).strip() for x in (getattr(check_ctx, "pre_read_issues", ()) or ()) if str(x).strip()))
-        model_items = _model_review_items(page_record)
+        model_items = _model_review_items(review_issues)
         if patch_res is None and not pre_issues and not model_items:
             return
         repaired_set: set[tuple[str, int, str]] = self.__dict__.setdefault("_ocr_repaired_images", set())
@@ -1409,7 +1433,6 @@ class PdfImageGenerationMixin:
         message = f"审核发现有名称或标题认不出（{details}），请对照原文"
         page_record.quality_flags = [*page_record.quality_flags, PDF_QC_REVIEW_LABEL_UNCLEAR]
         page_record.quality_message = "；".join(filter(None, (page_record.quality_message, message)))
-        page_record.review_issues = [issue.__dict__ for issue in review_result.flagged_issues]
         self._log("WARN", f"{self._page_log_prefix(page_record)}{message}。")
 
     def _begin_page_review(self: PdfImageTranslationRunner, attempt: int) -> None:

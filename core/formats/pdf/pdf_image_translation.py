@@ -3865,15 +3865,17 @@ class PdfImageTranslationRunner(
                             updated = future.result()
                             _copy_page_record(updated, page_record)
                         except ImageModelUnavailableError as exc:
-                            page_record.status = PDF_OUTPUT_STATE_FAILED
-                            page_record.error = str(exc)
+                            if page_record.status != "success":  # 已交付审核没过的那一版时留着它
+                                page_record.status = PDF_OUTPUT_STATE_FAILED
+                                page_record.error = str(exc)
                             page_record.attempts = max(1, page_record.attempts)
                             self._stop_event.set()
                             self._fatal_model_error = str(exc)
                             raise
                         except PdfReviewModelUnavailableError as exc:
-                            page_record.status = PDF_OUTPUT_STATE_FAILED
-                            page_record.error = str(exc)
+                            if page_record.status != "success":  # 已交付审核没过的那一版时留着它
+                                page_record.status = PDF_OUTPUT_STATE_FAILED
+                                page_record.error = str(exc)
                             page_record.attempts = max(1, page_record.attempts)
                             self._stop_event.set()
                             self._fatal_model_error = str(exc)
