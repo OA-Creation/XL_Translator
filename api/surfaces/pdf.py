@@ -39,11 +39,13 @@ from core.local_endpoint import settings_runs_locally
 from core.language_registry import get_target_lang_display
 from core.model_roles import (
     ROLE_IMAGE,
+    ROLE_LIGHT_REVIEW,
     ROLE_PDF_REVIEW,
     ROLE_TRANSLATION,
     ModelRoleConfigError,
     provider_supports_capability,
     resolve_effective_model_config,
+    review_role_in_use,
     unsupported_capability_message,
 )
 from core.tm_terms import ORIGIN_MANUAL, TermIndex
@@ -267,14 +269,16 @@ class PdfSurface(Surface):
             return
         if not settings.pdf.review_enabled:
             return
-        # v44 起逐页审核用统一与复核的主用连接（ROLE_PDF_REVIEW 是它的镜像）。
+        # 逐页审核用轻度复核或统一与复核的主用连接（ROLE_PDF_REVIEW 是它的镜像），这里定下后
+        # 整个任务都用它：先看轻度复核能不能识别图片，不能就换统一与复核，不打扰用户。
+        _settle_light_review(settings, probe=not options.allow_known_review_failure)
         try:
             review_model = resolve_effective_model_config(
                 settings, ROLE_PDF_REVIEW, check_capability=False
             )
         except Exception as exc:  # noqa: BLE001
             raise TaskInputError(
-                f"统一与复核模型的设置不可用：{_model_config_reason(exc)}",
+                f"逐页审核模型的设置不可用：{_model_config_reason(exc)}",
                 reason=REASON_PDF_REVIEW_MODEL_MISSING,
                 accept={"allow_skip_pdf_review": True},
             ) from exc
@@ -334,7 +338,7 @@ class PdfSurface(Surface):
             # 拿它开一个带「仍要继续」按钮的弹窗，而不是弹一句两秒就没的提示。靠比对中文
             # 句子来认这种情况太脆，给它一个稳定的 reason。
             raise TaskInputError(
-                "统一与复核模型上次的看图审核测试未通过；请重新测试、关闭审核，或确认继续。",
+                "逐页审核模型上次的看图审核测试未通过；请重新测试、关闭审核，或确认继续。",
                 # 界面认这个 reason 开弹窗，所以不改成通用的 needs_confirmation；
                 # 命令行和 MCP 看 accept：跳过审核，不拿没通过测试的模型去审。
                 reason="pdf_review_model_unavailable",
@@ -395,6 +399,27 @@ class PdfSurface(Surface):
 # 界面先「预检」再「开始」，两次都会走到这里；刚试过没结论就不再让用户多等一轮。
 _INCONCLUSIVE_PROBES: dict[str, float] = {}
 _INCONCLUSIVE_PROBE_QUIET_SECONDS = 120.0
+
+
+def _settle_light_review(settings: AppSettings, *, probe: bool) -> None:
+    """定下逐页审核用轻度复核还是统一与复核，只改这份设置。
+
+    轻度复核没测过能不能识别图片，或上次测试、上次任务里没调通，就当场测一次：读对了用它，
+    以前的失败作废；不能识别图片，或两次都没调通，改用统一与复核。只有这一次没测出结论
+    （多半是网络）时不换。
+    """
+    if review_role_in_use(settings) != ROLE_LIGHT_REVIEW:
+        return
+    config = resolve_effective_model_config(settings, ROLE_PDF_REVIEW, check_capability=False)
+    owner = settings.pdf_review_model_role
+    failed_before = owner.availability_status == "unavailable"
+    if image_input_verdict(settings, config) and not failed_before:
+        return
+    verdict = _check_review_image_input(settings, config) if probe else ""
+    if verdict == IMAGE_INPUT_YES:
+        owner.availability_status = "unknown"
+    elif verdict or failed_before:
+        settings.sync_review_with_cleaner(light=False)
 
 
 def _check_review_image_input(settings: AppSettings, review_model: Any) -> str:

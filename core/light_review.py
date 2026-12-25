@@ -18,10 +18,6 @@ from core.image_input_verdict import IMAGE_INPUT_NO, IMAGE_INPUT_UNSEEN, image_i
 if TYPE_CHECKING:
     from settings import AppSettings, ModelRoleSettings
 
-#: 逐页审核是不是已经改用轻度复核。模型页还没有它的设置，先关着：能存、能导入导出、能测试，
-#: 逐页审核照旧用统一与复核。界面和开始前的检查做好后打开。
-LIGHT_REVIEW_IN_USE = False
-
 #: 模型不能识别图片（本地模型、不支持看图请求的服务商、测出来看不了图）。
 LIGHT_REVIEW_NO_IMAGE = "no_image"
 #: 还没设置好：缺模型名或密钥，或设置解析不了。
@@ -50,7 +46,7 @@ def light_review_mirror(settings: AppSettings, roles: Any) -> ModelRoleSettings 
     跟随文本翻译、模型名留空的连接，在副本里写上实际的模型名：逐页审核自己不跟随模型名，
     旧版软件读到这份设置时也一样。
     """
-    if not LIGHT_REVIEW_IN_USE or light_review_problem(settings, roles):
+    if light_review_problem(settings, roles):
         return None
     mirrored = settings.light_review_model_role.model_copy(deep=True)
     for index, connection in enumerate(mirrored.connections or []):

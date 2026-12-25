@@ -66,7 +66,7 @@ const STEPS: StepSpec[] = localized(() => ([
   {
     iconName: "gear",
     title: t("配置翻译模型"),
-    body: t("填写服务商、模型和 API 密钥后，点击「测试连接」确认配置可用。文本翻译、图像翻译、统一与复核可分别使用不同的模型；逐页审核用的是统一与复核的模型。"),
+    body: t("填写服务商、模型和 API 密钥后，点击「测试连接」确认配置可用。文本翻译、图像翻译、统一与复核可分别使用不同的模型；逐页审核用「统一与复核」里的轻度复核模型。"),
     foot: (host) => {
       host.append(createButton({ label: t("打开模型配置"), size: "mini", onClick: () => navigate("settings", { page: "models" }) }));
     },

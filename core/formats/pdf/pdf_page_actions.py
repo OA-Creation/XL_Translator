@@ -823,12 +823,12 @@ class PdfPageActionsMixin:
         except Exception as exc:  # noqa: BLE001 - init converted to a panel message.
             _pit.logger.debug(f"[PDF] 单页重生成解析审核模型配置失败原始错误：{exc!r}")
             raise _pit.PdfPageActionError(
-                "统一与复核模型的设置不可用：" + _pit.user_facing_reason(exc, fallback="请在设置中检查统一与复核模型的连接。")
+                "逐页审核模型的设置不可用：" + _pit.user_facing_reason(exc, fallback="请在设置中检查逐页审核模型的连接。")
             ) from exc
         if not _pit.provider_supports_capability(model.provider, "vision_text"):
-            raise _pit.PdfPageActionError(_pit.unsupported_capability_message("统一与复核模型", model.provider, "vision_text"))
+            raise _pit.PdfPageActionError(_pit.unsupported_capability_message("逐页审核模型", model.provider, "vision_text"))
         if not model.model:
-            raise _pit.PdfPageActionError("统一与复核模型的名称不能为空。")
+            raise _pit.PdfPageActionError("逐页审核模型的名称不能为空。")
         return model, concurrency
 
     def _execute_page_rerun(

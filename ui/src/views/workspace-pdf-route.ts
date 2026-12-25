@@ -225,7 +225,7 @@ export function buildPdfReviewLevel(st: SurfaceState, active: boolean): HTMLElem
   });
   const field = createField(t("审核档位"), seg);
   field.classList.add("review-level");
-  field.querySelector("label")?.append(createHintBadge(t("只用于图像翻译的页，文字页和图纸有自己的检查。除「关闭」外，每页都请统一与复核模型看图审核，另有费用。重新生成后仍有问题的页，采用问题最少的一版并标记待复核。")));
+  field.querySelector("label")?.append(createHintBadge(t("只用于图像翻译的页，文字页和图纸有自己的检查。除「关闭」外，每页都请模型看图审核，另有费用。重新生成后仍有问题的页，采用问题最少的一版并标记待复核。")));
   const note = el("div", "review-level-note");
   note.textContent = PDF_REVIEW_LEVELS.find((level) => level.value === st.pdfReviewLevel)?.note ?? "";
   field.append(note);

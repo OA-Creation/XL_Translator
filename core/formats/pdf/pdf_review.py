@@ -226,13 +226,13 @@ class OpenAICompatiblePdfReviewClient:
         if not provider_supports_capability(model_config.provider, "vision_text"):
             raise PdfReviewModelUnavailableError(
                 unsupported_capability_message(
-                    "统一与复核模型", model_config.provider, "vision_text"
+                    "逐页审核模型", model_config.provider, "vision_text"
                 )
             )
         if not model_config.api_key:
-            raise PdfReviewModelUnavailableError("统一与复核模型尚未填写 API 密钥")
+            raise PdfReviewModelUnavailableError("逐页审核模型尚未填写 API 密钥")
         if not model_config.model:
-            raise PdfReviewModelUnavailableError("统一与复核模型的名称不能为空")
+            raise PdfReviewModelUnavailableError("逐页审核模型的名称不能为空")
 
         base_url = _normalize_base_url(model_config)
         from core.model_auto_upgrade import (
@@ -362,14 +362,14 @@ class OpenAICompatiblePdfReviewClient:
                     humanize_error(
                         str(exc),
                         fallback=(
-                            "统一与复核模型当前不可用，请在设置中检查此连接的 API 密钥、"
+                            "逐页审核模型当前不可用，请在设置中检查此连接的 API 密钥、"
                             "模型名称和账户额度。"
                         ),
                     )
                 ) from exc
             raise
 
-        raise PdfReviewModelUnavailableError("统一与复核模型没有可用的看图接口")
+        raise PdfReviewModelUnavailableError("逐页审核模型没有可用的看图接口")
 
 
 def parse_pdf_review_result(text: str, *, level: str = LEVEL_STRICT) -> PdfPageReviewResult:
@@ -584,7 +584,7 @@ def check_pdf_review_connectivity(
 def _normalize_base_url(config: EffectiveModelConfig) -> str:
     base_url = image_base_url(config.provider, config.base_url)
     if not base_url:
-        raise PdfReviewModelUnavailableError("统一与复核模型尚未填写接口地址")
+        raise PdfReviewModelUnavailableError("逐页审核模型尚未填写接口地址")
     return base_url
 
 
@@ -685,7 +685,7 @@ def _sanitize_error(exc: BaseException) -> str:
     logger.debug(f"[PDF审核] 连接测试失败原始错误：{_exception_text(exc)}")
     return humanize_error(
         str(exc),
-        fallback="统一与复核模型未正常响应，请检查此连接的接口地址、API 密钥和模型名称。",
+        fallback="逐页审核模型未正常响应，请检查此连接的接口地址、API 密钥和模型名称。",
     )
 
 

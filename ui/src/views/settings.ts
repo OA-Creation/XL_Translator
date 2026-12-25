@@ -315,10 +315,11 @@ export const MODEL_ROLE_LABELS: Record<string, string> = localized(() => ({
   translation: t("文本翻译（Excel / Word / PPT / PDF / CAD）"),
   cleaner: t("统一与复核"),
   image: t("图像翻译"),
+  light_review: t("轻度复核"),
   // 逐页审核（图像翻译审核）已并入统一与复核，没有自己的设置卡；旧任务、旧链接里的 pdf_review 照新名字显示。
   pdf_review: t("统一与复核"),
 }));
-export const MODEL_ROLE_ORDER = ["translation", "cleaner", "image"];
+export const MODEL_ROLE_ORDER = ["translation", "cleaner", "light_review", "image"];
 export const FOLLOW_PREFIX = "follow:";
 
 export const CLOUD_PROVIDERS = [

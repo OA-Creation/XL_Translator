@@ -2223,10 +2223,11 @@ class AppSettings(BaseModel):
             self.sync_review_with_cleaner()
         return self
 
-    def sync_review_with_cleaner(self) -> None:
+    def sync_review_with_cleaner(self, *, light: bool = True) -> None:
         """把 pdf_review_model_role 换成逐页审核该用的那组连接的一份副本。
 
         先用轻度复核；它用不了（多半是看不了图）就用统一与复核（core/light_review.py）。
+        ``light=False``：开始任务前已经知道轻度复核用不了，直接用统一与复核。
         任务拿着自己那份设置跑，所以一次任务从头到尾用同一组。
 
         连接 id 原样保留，``conn::<id>`` 下的密钥两边都找得到。测试结论不照抄：审核
@@ -2237,8 +2238,8 @@ class AppSettings(BaseModel):
         previous_by_id = {conn.id: conn for conn in previous.connections or []}
         previous_primary_id = previous.connections[0].id if previous.connections else ""
         roles = _model_roles()
-        light = light_review_mirror(self, roles)
-        mirrored = light or self.cleaner_model_role.model_copy(deep=True)
+        light_role = light_review_mirror(self, roles) if light else None
+        mirrored = light_role or self.cleaner_model_role.model_copy(deep=True)
         for index, connection in enumerate(mirrored.connections or []):
             if index == 0 and connection.id == previous_primary_id:
                 source = previous
@@ -2259,7 +2260,7 @@ class AppSettings(BaseModel):
             conn for index, conn in enumerate(mirrored.connections or [])
             if index == 0 or roles.connection_fits_role(self, "pdf_review", conn.id)
         ]
-        if light is not None:
+        if light_role is not None:
             carry_light_review_verdicts(self, roles)
         self._drop_stale_review_verdicts()
         if mirrored.connections:
@@ -3064,8 +3065,10 @@ def _migrate_review_into_cleaner(payload: dict, stored_version: int) -> dict:
         # 的判断照旧看得到这份旧内容。写回时审核照常套成统一与复核的镜像。
         # 但审核那一节要换成镜像：文件写回前每次读都停在旧版本号，校验器不会自动套，
         # 不换的话这段时间里逐页审核还在用旧的审核设置。
+        light = merged.light_review_model_role.model_dump(mode="json")
         return {
             **payload,
+            **({"light_review_model_role": light} if report.light_review_set else {}),
             "pdf_review_model_role": merged.pdf_review_model_role.model_dump(mode="json"),
             "model_roles_merge_notice": notice.model_dump(mode="json"),
         }

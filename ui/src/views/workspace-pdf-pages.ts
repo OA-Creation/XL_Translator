@@ -730,7 +730,7 @@ export function buildPdfReviewCard(surface: Surface, local: LocalTask): HTMLElem
   // 审核关着的时候不能还说「审核模型逐页检查」：同一张表里每一行写的都是「未审核 · 本次
   // 没有让审核模型看这一页」，一屏之内两句话对不上。卡片本身照常用（重试、跳过都在这里）。
   span.textContent = snapshot.review_enabled
-    ? t("统一与复核模型逐页检查版式与译文完整性")
+    ? t("审核模型逐页检查版式与译文完整性")
     : t("本次未开启逐页审核，以下为各页的生成结果");
   head.append(b, span);
 
