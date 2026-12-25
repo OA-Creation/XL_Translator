@@ -20,12 +20,10 @@ import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import patch
 
 from PIL import Image, ImageDraw, ImageFont
 
 from core.formats.pdf.pdf_image_number_guard import (
-    PDF_QC_NUMBER_MISMATCH,
     PageTextCheckContext,
 )
 from core.formats.pdf.pdf_image_ocr_patch import (
@@ -39,12 +37,9 @@ from core.formats.pdf.pdf_image_ocr_patch import (
 )
 from core.formats.pdf.pdf_image_translation import PdfImageTranslationRunner
 from core.formats.pdf.pdf_models import (
-    PDF_OUTPUT_STATE_NEEDS_REVIEW,
     PdfFileRecord,
     PdfPageRecord,
-    PdfTaskSummary,
 )
-from core.formats.pdf.pdf_task_report import _summary_issues, _summary_to_report, record_review_reasons
 from core.formats.pdf.pdf_vector.runner import InplaceHooks
 from settings import AppSettings
 
@@ -716,159 +711,6 @@ class RunnerOcrPatchIntegrationTests(unittest.TestCase):
         )
         return runner, record, page, prepared
 
-    def test_recheck_pass_clears_review_flag_and_never_calls_whole_page_fallback(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            src_im, src_boxes = _draw_text_page((1000, 1000), [("Weight: 36415 KG", 100, 200, (25, 25, 25), 30)])
-            red_im, red_boxes = _draw_text_page((1000, 1000), [("Weight: 36418 KG", 350, 450, (25, 25, 25), 30)])
-            calls = {"n": 0}
-
-            def fake_ocr(gray, _progress=None, **_kw):
-                calls["n"] += 1
-                sx = gray.size[0] / 1000.0
-                sy = gray.size[1] / 1000.0
-                if calls["n"] == 1:
-                    b = src_boxes["Weight: 36415 KG"]
-                    return [{"source_text": "Weight: 36415 KG", "display_box": [b[0] * sx, b[1] * sy, b[2] * sx, b[3] * sy]}]
-                b = red_boxes["Weight: 36418 KG"]
-                txt = "Weight: 36418 KG" if calls["n"] == 2 else "Weight: 36415 KG"
-                return [{"source_text": txt, "display_box": [b[0] * sx, b[1] * sy, b[2] * sx, b[3] * sy]}]
-
-            ctx = PageTextCheckContext(
-                source_texts=["Weight: 36415 KG"], approved_targets=["Weight: 36415 KG"], has_ocr_source=True
-            )
-            runner, record, page, prepared = self._make_runner_and_page(
-                root, src_im=src_im, red_im=red_im, ocr_reader=fake_ocr, flags=[PDF_QC_NUMBER_MISMATCH], check_ctx=ctx
-            )
-
-            with patch("core.formats.pdf.pdf_vector.translate_page_inplace", side_effect=AssertionError("must not call whole-page fallback")):
-                runner._repair_image_number_mismatch_pages([prepared])
-                runner._refresh_file_record_counts(record)
-
-            # 复检通过：清掉需复核标记，正常输出，不走整页原图覆盖
-            self.assertFalse(page.inplace_requested)
-            self.assertEqual(page.quality_flags, [])
-            self.assertEqual(page.quality_message, "")
-            self.assertEqual(page.ocr_patch_review_items, [])
-            self.assertEqual(record.quality_flagged_page_count, 0)
-            self.assertEqual(record_review_reasons(record), [])
-            self.assertEqual(_summary_issues([record]), [])
-
-    def test_the_repair_clears_the_unread_note_only_when_it_read_the_drawing(self) -> None:
-        for read in (True, False):
-            with self.subTest(read=read), tempfile.TemporaryDirectory() as tmp:
-                source, _boxes = _draw_text_page((1000, 1000), [("Total 36415", 100, 200, (25, 25, 25), 30)])
-                drawn, _boxes = _draw_text_page((1000, 1000), [("合计 36418", 350, 450, (25, 25, 25), 30)])
-                texts = iter(["Total 36415"])
-
-                def ocr(gray, _progress=None, **_kw):
-                    text = next(texts, "合计 36418" if read else "")
-                    w, h = gray.size
-                    return [{"source_text": text, "display_box": [0.1 * w, 0.2 * h, 0.5 * w, 0.24 * h]}] if text else []
-
-                runner, _record, page, prepared = self._make_runner_and_page(
-                    Path(tmp), src_im=source, red_im=drawn, ocr_reader=ocr, flags=[PDF_QC_NUMBER_MISMATCH],
-                    check_ctx=PageTextCheckContext(source_texts=["Total 36415"], approved_targets=["合计 36415"], has_ocr_source=True))
-                page.check_notes = ({"kind": "drawn_unread"},)
-                runner._repair_image_number_mismatch_pages([prepared])
-                self.assertEqual(page.check_notes, () if read else ({"kind": "drawn_unread"},))
-
-    def test_recheck_fail_draws_marker_writes_report_entry_and_never_calls_whole_page_fallback(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            src_im, src_boxes = _draw_text_page((1000, 1000), [("Weight: 36415 KG", 100, 200, (25, 25, 25), 30)])
-            red_im, red_boxes = _draw_text_page((1000, 1000), [("Weight: 36418 KG", 350, 450, (25, 25, 25), 30)])
-            calls = {"n": 0}
-
-            def fake_ocr(gray, _progress=None, **_kw):
-                calls["n"] += 1
-                sx = gray.size[0] / 1000.0
-                sy = gray.size[1] / 1000.0
-                if calls["n"] == 1:
-                    b = src_boxes["Weight: 36415 KG"]
-                    return [{"source_text": "Weight: 36415 KG", "display_box": [b[0] * sx, b[1] * sy, b[2] * sx, b[3] * sy]}]
-                # 第 2 次和第 3 次（替换后二次复检）仍读出 36418，模拟替换后仍不一致
-                b = red_boxes["Weight: 36418 KG"]
-                return [{"source_text": "Weight: 36418 KG", "display_box": [b[0] * sx, b[1] * sy, b[2] * sx, b[3] * sy]}]
-
-            ctx = PageTextCheckContext(
-                source_texts=["Weight: 36415 KG"], approved_targets=["Weight: 36415 KG"], has_ocr_source=True
-            )
-            runner, record, page, prepared = self._make_runner_and_page(
-                root, src_im=src_im, red_im=red_im, ocr_reader=fake_ocr, flags=[PDF_QC_NUMBER_MISMATCH], check_ctx=ctx
-            )
-
-            with patch("core.formats.pdf.pdf_vector.translate_page_inplace", side_effect=AssertionError("must not call whole-page fallback")):
-                runner._repair_image_number_mismatch_pages([prepared])
-                runner._refresh_file_record_counts(record)
-
-            # 不自动回退整页；译图上画了可见红框「待复核」，报告列「原文 vs 译图」，页面标「需复核」
-            self.assertFalse(page.inplace_requested)
-            self.assertIn(PDF_QC_NUMBER_MISMATCH, page.quality_flags)
-            self.assertIn("请核对数字", page.quality_message)
-            self.assertEqual(record.quality_flagged_page_count, 1)
-            self.assertTrue(page.ocr_patch_review_items)
-            self.assertTrue(
-                any(
-                    item.get("source_value") == "36415" or item.get("printed_value") == "36418"
-                    for item in page.ocr_patch_review_items
-                )
-            )
-            # 干净译图绝不画红框；PageReview 挂在文件结果与运行器上供输出阶段使用
-            with Image.open(page.translated_image_path) as clean_im:
-                self.assertEqual(_count_red_pixels(clean_im, (0, 0, 1000, 1000)), 0)
-            reviews = runner.get_record_page_reviews(record.source_path)
-            self.assertEqual(len(reviews), 1)
-            self.assertEqual(prepared.page_reviews, reviews)
-            self.assertEqual(reviews[0]["source_page"], 1)
-            self.assertTrue(reviews[0]["issues"])
-
-            summary = PdfTaskSummary(
-                status=PDF_OUTPUT_STATE_NEEDS_REVIEW,
-                output_dir=str(root / "out"),
-                target_lang="zh",
-                target_lang_label="简体中文",
-                started_at="",
-                completed_at="",
-                elapsed_sec=1.0,
-                file_count=1,
-                total_page_count=1,
-                generated_pdf_count=1,
-                placeholder_page_count=0,
-                emergency_ratio_normalized_count=0,
-                retry_count=1,
-                suspect_adopted_page_count=1,
-                files=[record],
-            )
-            report_md = _summary_to_report(summary)
-            self.assertIn("待复核数字/单位标记", report_md)
-            self.assertIn("36415", report_md)
-            self.assertIn("36418", report_md)
-            self.assertTrue(any(i["severity"] == "needs_review" for i in _summary_issues([record])))
-
-    def test_clean_page_never_runs_ocr_patch_or_fallback(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            im, _ = _draw_text_page((800, 800), [("Clean Page 2026", 100, 100, (25, 25, 25), 28)])
-            ocr_calls = {"n": 0}
-
-            def counting_ocr(_gray, _progress=None, **_kw):
-                ocr_calls["n"] += 1
-                return []
-
-            ctx = PageTextCheckContext(source_texts=["Clean Page 2026"], approved_targets=["Clean Page 2026"])
-            runner, record, page, prepared = self._make_runner_and_page(
-                root, src_im=im, red_im=im, ocr_reader=counting_ocr, flags=[], check_ctx=ctx
-            )
-            with patch("core.formats.pdf.pdf_vector.translate_page_inplace", side_effect=AssertionError("must not call fallback")):
-                runner._repair_image_number_mismatch_pages([prepared])
-                runner._refresh_file_record_counts(record)
-
-            self.assertEqual(ocr_calls["n"], 0)
-            self.assertEqual(page.quality_flags, [])
-            self.assertEqual(page.ocr_patch_review_items, [])
-            self.assertEqual(record_review_reasons(record), [])
-
     def test_v2_invented_single_digit_1_in_quantity_and_price_columns_both_boxed_red(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -1075,52 +917,6 @@ class RunnerOcrPatchIntegrationTests(unittest.TestCase):
                 ),
                 [],
             )
-
-    def test_unflagged_page_with_invented_table_digit_gets_marked_without_extra_ocr_or_retry(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            im = Image.new("RGB", (1200, 1600), (250, 250, 250))
-            ocr_calls = {"n": 0}
-
-            def counting_ocr(_gray, _progress=None, **_kw):
-                ocr_calls["n"] += 1
-                return []
-
-            ctx = PageTextCheckContext(
-                source_texts=["No", "Quantity", "1", "38 bags / 36.415 ton"],
-                approved_targets=["序号", "数量"],
-                has_ocr_source=True,
-            )
-            runner, record, page, prepared = self._make_runner_and_page(
-                root, src_im=im, red_im=im, ocr_reader=counting_ocr, flags=[], check_ctx=ctx
-            )
-            # 模拟 _verify_redrawn_page_content 留下的单次 OCR 缓存（无多位数错、仅数量栏凭空多出「1」）
-            cached_rows = [
-                {"source_text": "序号", "display_box": [120, 400, 180, 430]},
-                {"source_text": "数量", "display_box": [420, 400, 480, 430]},
-                {"source_text": "1", "display_box": [140, 490, 160, 518]},
-                {"source_text": "1", "display_box": [440, 490, 460, 518]},
-                {"source_text": "再生塑料", "display_box": [220, 490, 360, 518]},
-            ]
-            runner._redrawn_ocr_cache = {(str(record.source_path), 1): (cached_rows, (1200, 1600))}
-
-            with patch("core.formats.pdf.pdf_vector.translate_page_inplace", side_effect=AssertionError("must not call fallback")):
-                runner._repair_image_number_mismatch_pages([prepared])
-                runner._refresh_file_record_counts(record)
-
-            # 零额外 OCR 调用，不回退整页，干净译图不画红框，PageReview 与报告条目准确记录「1」
-            self.assertEqual(ocr_calls["n"], 0)
-            self.assertFalse(page.inplace_requested)
-            self.assertIn(PDF_QC_NUMBER_MISMATCH, page.quality_flags)
-            self.assertEqual(len(page.ocr_patch_review_items), 1)
-            self.assertEqual(page.ocr_patch_review_items[0]["source_value"], "（原文无此数字）")
-            self.assertEqual(page.ocr_patch_review_items[0]["printed_value"], "1")
-            with Image.open(page.translated_image_path) as clean_im:
-                self.assertEqual(_count_red_pixels(clean_im, (0, 0, 1200, 1600)), 0)
-            reviews = runner.get_record_page_reviews(record.source_path)
-            self.assertEqual(len(reviews), 1)
-            self.assertEqual(reviews[0]["issues"][0]["dst_text"], "1")
-            self.assertEqual(reviews[0]["issues"][0]["dst_bbox"], [440.0, 490.0, 460.0, 518.0])
 
     def test_chinese_date_baseline_reconciles_same_day_and_flags_wrong_day(self) -> None:
         from core.formats.pdf.pdf_image_ocr_patch import _build_items_from_ocr_rows

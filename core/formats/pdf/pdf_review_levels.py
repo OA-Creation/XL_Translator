@@ -1,12 +1,12 @@
-"""「审核档位」四档，只管图像翻译的页（maple 2026-12-24）。
+"""「审核档位」三档，只管图像翻译的页（maple 2026-12-24）。
 
-关闭：画完直接用，只看图能不能打开、长宽比对不对；不核对数字，也不请模型审核。
-简略：在本机核对数字、单位和漏译（pdf_image_number_guard 等），不请模型审核。
-标准、严格：本机核对之后再请模型看一遍，两档的区别：
+关闭：画完直接用，只看图能不能打开、长宽比对不对；不请模型审核。
+其余两档每页都请模型看一遍，标不标由模型决定；本地文字识别不做标记、不重画，只按模型的描述找位置画复核框
+（pdf_review_marks、pdf_review_locate）。破图、比例不对、空白、画小了仍在本地查。
 
-严格：审核模型自己判过不过，要求见 pdf_review.PDF_PAGE_REVIEW_PROMPT，和以前一样。
+严格：审核模型自己判过不过，要求见 pdf_review.PDF_PAGE_REVIEW_PROMPT，没过就重画再审。
 标准：审核模型只给每个问题标影响，过不过由这里决定——
-    meaning   意思错了、数字变了、内容缺了：不通过，重画；
+    meaning   意思错了、数字变了、内容缺了：不通过，重画再审；
     label     名称、标题认不出，但不影响正文和数字：不重画，标「待复核」；
     cosmetic  字形略歪、位置略偏，仍看得懂：放过，只记一笔。
 没标影响或标了不认识的值，一律按 meaning 处理：宁可多画一次，不放过译错。
@@ -15,14 +15,12 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Sequence
 from typing import Any
 
 LEVEL_OFF = "off"
-LEVEL_BRIEF = "brief"
 LEVEL_STANDARD = "standard"
 LEVEL_STRICT = "strict"
-REVIEW_LEVEL_LABELS = {LEVEL_OFF: "关闭", LEVEL_BRIEF: "简略", LEVEL_STANDARD: "标准", LEVEL_STRICT: "严格"}
+REVIEW_LEVEL_LABELS = {LEVEL_OFF: "关闭", LEVEL_STANDARD: "标准", LEVEL_STRICT: "严格"}
 
 EFFECT_MEANING = "meaning"
 EFFECT_LABEL = "label"
@@ -84,18 +82,6 @@ def with_label_notice(old_message: str, new_message: str) -> str:
     """数字复检改写页面提示时，留住「名称或标题认不出」那一句。"""
     kept = _LABEL_NOTICE_RE.search(str(old_message or ""))
     return "；".join(filter(None, (new_message, kept.group(0) if kept else "")))
-
-
-def model_review_items(review_issues: Sequence[dict[str, Any]]) -> list[dict[str, Any]]:
-    """交付页上审核模型留下的问题，写成复核页的条目。"""
-    return [
-        {
-            "id": 0, "severity": "error", "src_bbox": None, "src_uncertain": True, "dst_bbox": None, "from_model": True,
-            "src_text": str(issue.get("location") or "").strip() or "（整页）",
-            "dst_text": str(issue.get("problem") or "").strip() or "审核未通过",
-        }
-        for issue in review_issues
-    ]
 
 
 def with_model_items(old_review: dict[str, Any] | None, new_review: dict[str, Any] | None) -> dict[str, Any] | None:

@@ -12,6 +12,7 @@ from PIL import Image
 
 import core.process_artifacts as process_artifacts_module
 from core.model_roles import SOURCE_INDEPENDENT
+from core.formats.pdf.pdf_page_check_notes import saved_notes
 from core.formats.pdf.pdf_image_translation import (
     PDF_MANIFEST_FILENAME,
     PDF_OUTPUT_STATE_COMPLETED,
@@ -154,6 +155,7 @@ def _tree_fingerprint(directory: Path) -> dict[str, tuple[int, int]]:
 
 def _pdf_settings(target_lang: str = "en") -> AppSettings:
     settings = pin_task_folder(AppSettings(target_lang=target_lang))
+    settings.pdf.review_level = "off"
     settings.pdf.target_lang = target_lang
     settings.pdf.page_retry_attempts = 0
     settings.image_model_role.source_role = SOURCE_INDEPENDENT
@@ -296,7 +298,7 @@ class ResumeArchiveReadingTests(unittest.TestCase):
             for number in saved:
                 _place_history_page(history, number, 4)
             reused = reusable_pdf_pages(read_pdf_resume_manifest(history), history)[_RELATIVE_PDF]
-        self.assertEqual([page.check_notes for page in reused], [tuple(saved[1]), (), (), ()])
+        self.assertEqual([saved_notes(page.reviewed["check_notes"]) for page in reused], [tuple(saved[1]), (), (), ()])
 
     def test_pdf_page_without_geometry_is_not_reusable(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -381,8 +383,9 @@ class PdfResumeRunTests(unittest.TestCase):
                 source_pages_dir=root / "source-pages",
             )
             runner = object.__new__(PdfImageTranslationRunner)
+            runner._settings = AppSettings()
             source = ResumePageSource(1, translated, None, 432, 576, 1200, 1600, 1200, 1600, 200, False,
-                                      (issue,), ({"kind": "drawn_unread"},))
+                                      (issue,), {"check_notes": [{"kind": "drawn_unread"}]})
             self.assertEqual(runner._adopt_resume_pages(prepared, [source]), 1)
             adopted = record.pages[0]
             self.assertEqual(adopted.inplace_review_items, [issue])

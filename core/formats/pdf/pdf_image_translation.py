@@ -248,7 +248,7 @@ from core.formats.pdf.pdf_page_text_list import PdfPageTextListMixin
 from core.formats.pdf.pdf_scan_scene import SCENE_PAGES, PdfScanSceneMixin
 from core.network_wait import NetworkGate
 from core.formats.pdf.pdf_network_wait import KeptImage, PageRequests, PdfNetworkWaitMixin
-from core.formats.pdf.pdf_page_check_notes import saved_notes
+from core.formats.pdf.pdf_page_check_notes import reused_notes
 from core.formats.pdf.pdf_page_checks import check_entry
 from core.formats.pdf.pdf_page_corrections import saved_corrections
 from core.formats.pdf.pdf_reader_rest import ReaderRest
@@ -1437,7 +1437,8 @@ class ResumePageSource:
     render_dpi: float
     ratio_letterboxed: bool
     review_items: tuple[dict[str, Any], ...] = ()
-    check_notes: tuple[dict[str, Any], ...] = ()
+    # 上次审核过没有、核对做成了没有（pdf_page_check_notes.reused_notes）
+    reviewed: dict[str, Any] = field(default_factory=dict)
     # 复核过的结果原样带过去：字段名 → 上次记下的值。
     state: dict[str, Any] = field(default_factory=dict)
 
@@ -1816,7 +1817,7 @@ def reusable_pdf_pages(
                         dict(item) for item in (page.get("inplace_review_items") or ())
                         if isinstance(item, dict)
                     ),
-                    check_notes=saved_notes(page.get("check_notes")),
+                    reviewed={name: page.get(name) for name in ("check_notes", "review_status", "reviewed", "inplace_written")},
                     state=_resume_page_state(page),
                 )
             )
@@ -2259,7 +2260,7 @@ class PdfImageTranslationRunner(
         return {
             "files": files,
             "accepts_page_actions": accepts_actions,
-            "review_enabled": bool(self._settings.pdf.review_enabled),
+            "review_enabled": self._settings.pdf.review_enabled,
             # 终态任务的单页重生成没有 SSE 可用（事件流在终态就结束了），这份快照
             # 就是界面唯一的进度来源：哪一页在重跑、上一次为什么失败都从这里读。
             "rerun": self.page_rerun_state(),
@@ -2779,7 +2780,7 @@ class PdfImageTranslationRunner(
         review_concurrency = 1
         review_start: int | None = None
         review_model_signature = _safe_pdf_review_model_signature(self._settings)
-        review_enabled = bool(self._settings.pdf.review_enabled)
+        review_enabled = self._settings.pdf.review_enabled
 
         self._image_model_missing = ""
         self._document_kinds = {}
@@ -2844,51 +2845,10 @@ class PdfImageTranslationRunner(
                 return
 
         if review_enabled and model_config is not None:
-            try:
-                review_model_config = resolve_effective_model_config(
-                    self._settings,
-                    ROLE_PDF_REVIEW,
-                )
-                review_concurrency = resolve_pdf_review_concurrency(
-                    self._settings,
-                    mode=runtime_mode(review_model_config),
-                )
-                review_start = resolve_pdf_review_concurrency_start(
-                    self._settings,
-                    mode=runtime_mode(review_model_config),
-                )
-                review_model_signature = pdf_review_model_signature(self._settings)
-                if not provider_supports_capability(review_model_config.provider, "vision_text"):
-                    raise PdfReviewModelUnavailableError(
-                        unsupported_capability_message(
-                            "统一与复核模型", review_model_config.provider, "vision_text"
-                        )
-                    )
-                if not review_model_config.model:
-                    raise PdfReviewModelUnavailableError("统一与复核模型的名称不能为空")
-            except PdfReviewModelUnavailableError as exc:
-                message = str(exc)
-                _save_pdf_review_model_availability(
-                    self._settings,
-                    ok=False,
-                    message=message,
-                    signature=review_model_signature,
-                    checked_at=datetime.now().isoformat(timespec="seconds"),
-                )
-                self._queue.put(ErrorMsg(message=f"统一与复核模型的设置不可用：{message}"))
+            chosen = self._task_review_model()
+            if chosen is None:
                 return
-            except Exception as exc:  # noqa: BLE001 - init converted to UI error.
-                logger.debug(f"[PDF] 解析审核模型配置失败原始错误：{exc!r}")
-                self._queue.put(
-                    ErrorMsg(
-                        message="统一与复核模型的设置不可用："
-                        + user_facing_reason(
-                            exc,
-                            fallback="请在设置中检查统一与复核模型的连接。",
-                        )
-                    )
-                )
-                return
+            review_model_config, review_concurrency, review_start, review_model_signature = chosen
 
         root_for_output = self._source_root if self._source_root else self._files[0].path.parent
         pdf_output = self._settings.pdf_output
@@ -3724,7 +3684,7 @@ class PdfImageTranslationRunner(
                 continue
             reused = self._adopt_resume_pages(prepared, pages)
             if reused:
-                record.bookmark_titles = dict(entry.get("bookmark_titles") or {})
+                record.bookmark_titles = dict(titles) if isinstance(titles := entry.get("bookmark_titles"), dict) else {}
                 total_reused += reused
                 self._log(
                     "INFO",
@@ -3779,6 +3739,7 @@ class PdfImageTranslationRunner(
                     source_copy = str(source_target)
                 except Exception as exc:  # noqa: BLE001 - cosmetic copy only.
                     logger.debug(f"[PDF] 复用上次源页图失败原始错误：{exc!r}")
+            notes, reviewed = reused_notes(source.reviewed, review_enabled=self._settings.pdf.review_enabled)
             record.pages.append(
                 PdfPageRecord(
                     page_number=source.page_number,
@@ -3797,7 +3758,8 @@ class PdfImageTranslationRunner(
                     page_width_pt=source.page_width_pt,
                     page_height_pt=source.page_height_pt,
                     inplace_review_items=list(source.review_items),
-                    check_notes=source.check_notes,
+                    check_notes=notes,
+                    reviewed=reviewed,
                     **{"status": "success", **copy.deepcopy(source.state)},
                 )
             )
@@ -4049,7 +4011,7 @@ class PdfImageTranslationRunner(
                             updated = future.result()
                             _copy_page_record(updated, page_record)
                         except ImageModelUnavailableError as exc:
-                            if page_record.status != "success":  # 已交付审核没过的那一版时留着它
+                            if page_record.status not in {"success", "emergency_normalized"}:  # 已交付画好的一版时留着它
                                 page_record.status = PDF_OUTPUT_STATE_FAILED
                                 page_record.error = str(exc)
                             page_record.attempts = max(1, page_record.attempts)
@@ -4057,7 +4019,7 @@ class PdfImageTranslationRunner(
                             self._fatal_model_error = str(exc)
                             raise
                         except PdfReviewModelUnavailableError as exc:
-                            if page_record.status != "success":  # 已交付审核没过的那一版时留着它
+                            if page_record.status not in {"success", "emergency_normalized"}:  # 已交付画好的一版时留着它
                                 page_record.status = PDF_OUTPUT_STATE_FAILED
                                 page_record.error = str(exc)
                             page_record.attempts = max(1, page_record.attempts)
@@ -4719,7 +4681,7 @@ class PdfImageTranslationRunner(
                      and is_oversized_page(page.page_width_pt, page.page_height_pt)))
         )
         record.retry_count = sum(max(0, page.attempts - 1) for page in record.pages)
-        record.review_enabled = bool(self._settings.pdf.review_enabled)
+        record.review_enabled = self._settings.pdf.review_enabled
         record.reviewed_page_count = sum(
             1 for page in record.pages if page.review_status in {"passed", "failed"}
         )
@@ -5428,6 +5390,39 @@ class PdfImageTranslationRunner(
         self._stop_wait_last_emit = now
         self._queue.put(StatusMsg(self._stop_wait_status()))
 
+    def _task_review_model(self) -> tuple[Any, int, int | None, str] | None:
+        """这次任务的审核模型、并发、起步并发和签名；用不了时报错，返回 None，任务不开始。"""
+        try:
+            config = resolve_effective_model_config(self._settings, ROLE_PDF_REVIEW)
+            mode = runtime_mode(config)
+            chosen = (
+                config,
+                resolve_pdf_review_concurrency(self._settings, mode=mode),
+                resolve_pdf_review_concurrency_start(self._settings, mode=mode),
+                pdf_review_model_signature(self._settings),
+            )
+            if not provider_supports_capability(config.provider, "vision_text"):
+                raise PdfReviewModelUnavailableError(
+                    unsupported_capability_message("统一与复核模型", config.provider, "vision_text")
+                )
+            if not config.model:
+                raise PdfReviewModelUnavailableError("统一与复核模型的名称不能为空")
+            return chosen
+        except PdfReviewModelUnavailableError as exc:
+            reason = str(exc)
+            _save_pdf_review_model_availability(
+                self._settings,
+                ok=False,
+                message=reason,
+                signature=_safe_pdf_review_model_signature(self._settings),
+                checked_at=datetime.now().isoformat(timespec="seconds"),
+            )
+        except Exception as exc:  # noqa: BLE001 - init converted to UI error.
+            logger.debug(f"[PDF] 解析审核模型配置失败原始错误：{exc!r}")
+            reason = user_facing_reason(exc, fallback="请在设置中检查统一与复核模型的连接。")
+        self._queue.put(ErrorMsg(message=f"统一与复核模型的设置不可用：{reason}"))
+        return None
+
     def _task_issues(self, file_records: list[PdfFileRecord]) -> list[dict[str, Any]]:
         """结果里的待复核清单：逐页的那些，加上「审核中途关掉了」这一条。"""
         issues = _summary_issues(file_records)
@@ -5454,7 +5449,7 @@ class PdfImageTranslationRunner(
     def _emit_review_status_locked(self) -> None:
         self._queue.put(
             PdfReviewStatusMsg(
-                enabled=bool(self._settings.pdf.review_enabled),
+                enabled=self._settings.pdf.review_enabled,
                 review_round=self._latest_review_round,
                 review_total=self._review_total,
                 review_processing_count=self._review_processing_count,
@@ -5750,7 +5745,7 @@ class PdfImageTranslationRunner(
         )
         generated_page_count = sum(_real_generated_page_count(record) for record in file_records)
         unstarted_page_count = sum(_unstarted_page_count(record) for record in file_records)
-        review_enabled = bool(self._settings.pdf.review_enabled)
+        review_enabled = self._settings.pdf.review_enabled
         reviewed_page_count = sum(record.reviewed_page_count for record in file_records)
         review_passed_page_count = sum(record.review_passed_page_count for record in file_records)
         review_repaired_page_count = sum(record.review_repaired_page_count for record in file_records)
@@ -6342,6 +6337,7 @@ _PAGE_VERSION_FIELDS = (
     "output_width_px",
     "output_height_px",
     "review_enabled",
+    "reviewed",
     "review_status",
     "review_attempts",
     "review_issues",

@@ -450,7 +450,7 @@ class AuditPdfLowSeverityTests(unittest.TestCase):
 
             record = prepared.record
             page = record.pages[0]
-            self.assertEqual(page.review_status, "failed")
+            self.assertEqual(page.review_status, "skipped")
             self.assertEqual(page.status, "success")
             page_image = Path(page.translated_image_path)
             self.assertEqual(page_image.suffix, ".jpg")
@@ -524,6 +524,7 @@ class AuditPdfLowSeverityTests(unittest.TestCase):
         次数」会比实际少。
         """
         settings = AppSettings(target_lang="en")
+        settings.pdf.review_level = "off"
         runner = PdfImageTranslationRunner([], settings, task_logger_enabled=False)
         counting_lock = _CountingLock()
         runner._counter_lock = counting_lock

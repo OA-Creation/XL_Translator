@@ -342,6 +342,7 @@ class PdfTaskSnapshotAndPreflightContractTests(IsolatedAppDataTestCase):
             # 开始」按钮的窗口。丢了它就只剩一句两秒消失的提示，而提示里让人做的事
             # 界面上没有入口。
             self.assertEqual(blocked.json()["reason"], "pdf_review_model_unavailable")
+            self.assertEqual(blocked.json()["accept"], {"allow_skip_pdf_review": True})
             self.assertEqual(accepted.status_code, 202, accepted.text)
             self.assertTrue(captured["options"].allow_known_review_failure)
 

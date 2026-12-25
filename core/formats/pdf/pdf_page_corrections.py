@@ -13,15 +13,9 @@ import unicodedata
 from collections.abc import Callable, Sequence
 from typing import Any
 
-from core.formats.pdf.pdf_image_number_guard import (
-    PDF_QC_INVENTED_TEXT,
-    PDF_QC_NUMBER_MISMATCH,
-    PDF_QC_UNIT_MISMATCH,
-    normalize_for_numbers,
-    strict_num_key,
-)
 from core.formats.pdf.pdf_image_ocr_patch import PRE_READ_REVIEW_DST_TEXT
 from core.formats.pdf.pdf_models import PdfPageActionError, PdfPageRecord
+from core.formats.pdf.pdf_page_check_notes import CORRECTIONS_UNREAD
 from core.formats.pdf.pdf_page_checks import page_doubts, page_version
 from core.formats.pdf.pdf_review_page_sync import is_box
 
@@ -154,29 +148,6 @@ def corrected_context(context: Any, corrections: Sequence[dict[str, Any]], pairs
         approved_targets=[*context.approved_targets, *(target for _source, target in pairs), *values])
 
 
-def with_doubts_marked(quality: Any, verdict: Any, corrections: Sequence[dict[str, Any]], others: Sequence[tuple[str, str]] = ()) -> Any:
-    """What the local check found on a corrected page is only marked. The usual repair copies numbers from the source
-    image, so it would undo what the person wrote. That the old reading is gone is what they asked for."""
-    old, new = ({strict_num_key(token) for item in corrections for key in keys for token in _numbers(item[key])}
-                for keys in (("source", "printed"), ("value",)))
-    missing = [token for token in verdict.missing_numbers if strict_num_key(token) not in old | new]  # a wish not met: note_missing
-    units = [issue for issue in verdict.unit_issues if not (old | new) & set(map(strict_num_key, _numbers(issue)))]
-    found = [
-        (PDF_QC_NUMBER_MISMATCH, "译图数字与原文不一致", [
-            *(f"{name} {' / '.join(tokens[:4])}" for name, tokens in (("缺失", missing), ("多出", verdict.extra_numbers)) if tokens)]),
-        (PDF_QC_UNIT_MISMATCH, "单位与原文不一致", units),
-        (PDF_QC_INVENTED_TEXT, "译图疑似多出原文没有的句子", list(verdict.invented_sentences)),
-        (PDF_QC_NUMBER_MISMATCH, "原文有看不清的地方", list(verdict.pre_read_issues)),
-    ]
-    marks = [*others, *((flag, f"{title}（{'、'.join(items[:4])}{'…' if len(items) > 4 else ''}）") for flag, title, items in found if items)]
-    if not marks:
-        return quality
-    message = "；".join(text for _flag, text in marks)
-    return dataclasses.replace(
-        quality, review_reasons=list(dict.fromkeys([*quality.review_reasons, *(flag for flag, _text in marks)])),
-        review_message="；".join(filter(None, (quality.review_message, message, "请对照原文核对"))))
-
-
 def missing_corrections(corrections: Sequence[dict[str, Any]], rows: Sequence[dict[str, Any]]) -> list[dict[str, Any]]:
     """Corrections that cannot be found on the new picture."""
     shown = [_one_form(row.get("source_text") or "") for row in rows]
@@ -197,8 +168,9 @@ def note_missing(page: PdfPageRecord, missing: Sequence[dict[str, Any]]) -> None
             page.quality_flags.append("correction_missing")
 
 
-def _numbers(text: str) -> list[str]:
-    return re.findall(r"\d+(?:[.,]\d+)*", normalize_for_numbers(text))
+def corrections_unread(page: PdfPageRecord) -> None:
+    """Nobody could look whether they were printed (no text recognition): the page says so, without a mark."""
+    page.check_notes = (*(note for note in page.check_notes if note["kind"] != CORRECTIONS_UNREAD), {"kind": CORRECTIONS_UNREAD})
 
 
 def _clean(value: Any) -> str:

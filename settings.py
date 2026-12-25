@@ -1505,13 +1505,14 @@ class ModelRoleSettings(TextProtocolSettings):
 
 
 PDF_MODEL_REVIEW_LEVELS = ("standard", "strict")
+PDF_REMOVED_REVIEW_LEVELS = ("brief",)  # 只在没发布的版本里有过的「简略」，读到时换成关闭，不替用户花审核费
 
 
 def pdf_review_level_for(enabled: bool, current: str) -> str:
-    """只说了开不开模型审核时该用哪一档：和现在这一档不矛盾就不动，否则开＝标准、关＝简略。"""
+    """只说了开不开模型审核时该用哪一档：和现在这一档不矛盾就不动，否则开＝标准、关＝关闭。"""
     if current and enabled == (current in PDF_MODEL_REVIEW_LEVELS):
         return current
-    return "standard" if enabled else "brief"
+    return "standard" if enabled else "off"
 
 
 def fill_pdf_review_level(current: dict, update: dict) -> dict:
@@ -1542,12 +1543,12 @@ class PdfSettings(BaseModel):
         le=2**31 - 1,
     )
     # 「审核档位」（core.formats.pdf.pdf_review_levels，maple 2026-12-24）只管图像翻译的页：off 关闭，画完
-    # 直接用；brief 简略，只在本机核对；standard 标准、strict 严格，核对后再请模型审核。加法字段，不升版本号：
-    # 旧设置只有 review_enabled，开着的换成标准，关着的换成简略（和以前关着时一样）。
-    review_level: Literal["off", "brief", "standard", "strict"] = "brief"
-    # 要不要请模型审核。由档位决定，两个字段改哪个另一个都跟着变（见 __setattr__）；
+    # 直接用；standard 标准、strict 严格每页请模型看一遍。新装默认标准；加法字段，不升版本号：旧设置只有
+    # review_enabled，开着的换成标准，关着或没写的换成关闭（见 _keep_review_off_for_old_file）。
+    review_level: Literal["off", "standard", "strict"] = "standard"
+    # 是不是「标准」或「严格」，也就是要不要请审核模型看。由档位决定，两个字段改哪个另一个都跟着变（见 __setattr__）；
     # 留着给只认这个字段的旧版软件和旧配置文件。
-    review_enabled: bool = False
+    review_enabled: bool = True
     generate_compressed_pdf: bool = True
     # 「生成双语对照 PDF」：另存一份原文页和译文页并排的 PDF，方便审图核对（maple 2026-12-12）。
     # 在最终装配之后做，和走哪种翻译方式无关，见 core/pdf_bilingual.py。默认关。
@@ -1627,14 +1628,17 @@ class PdfSettings(BaseModel):
         # 早先的单一路线（原位替换、转 Word）并入按页自动选择
         if migrated.get("translation_route") in ("inplace", "word"):
             migrated["translation_route"] = "auto"
+        level_unknown = "review_level" in migrated and migrated["review_level"] not in _PDF_ROUTE_CHOICES["review_level"]
+        if migrated.get("review_level") in PDF_REMOVED_REVIEW_LEVELS:
+            migrated["review_level"] = "off"
         # 认不出的取值（比如更新版本写下的新选项）退回默认，不能让整份设置读不进来。
         for key, allowed in _PDF_ROUTE_CHOICES.items():
             if key in migrated and migrated[key] not in allowed:
                 migrated.pop(key)
         enabled = migrated.get("review_enabled")
-        if "review_level" not in migrated:
+        if "review_level" not in migrated and ("review_enabled" in migrated or level_unknown):
             migrated["review_level"] = pdf_review_level_for(enabled in (True, 1, "true", "True"), "")
-        migrated["review_enabled"] = migrated["review_level"] in PDF_MODEL_REVIEW_LEVELS
+        migrated["review_enabled"] = migrated.get("review_level", "standard") in PDF_MODEL_REVIEW_LEVELS
         # A-09：旧配置中若出现空值，平滑回落到后端最优工程默认值。
         for key in (
             "skip_oversized_pages",
@@ -1652,7 +1656,7 @@ class PdfSettings(BaseModel):
 
 _PDF_ROUTE_CHOICES: dict[str, tuple[str, ...]] = {
     "translation_route": ("image", "auto"),
-    "review_level": ("off", "brief", "standard", "strict"),
+    "review_level": ("off", "standard", "strict"),
     "oversized_page_threshold": ("A3", "A2", "A1", "A0"),
     "inplace_font": ("sans", "original"),
     "inplace_overflow_policy": ("write_translation", "preserve_original"),
@@ -2980,6 +2984,7 @@ def _inspect_settings_file(*, saving: bool = False) -> tuple[str, int | None, di
         payload = json.loads(raw_bytes.decode("utf-8-sig"))
         if not isinstance(payload, dict):
             raise ValueError("settings.json 顶层必须是 JSON 对象")
+        payload = _keep_review_off_for_old_file(payload)
     except Exception:
         return "unusable", None, None
     stored_version = _extract_settings_version(payload)
@@ -3019,6 +3024,21 @@ def _inspect_settings_file(*, saving: bool = False) -> tuple[str, int | None, di
             migrated_payload, stored_version
         )
     return "current", stored_version, payload
+
+
+def _defaults_without_review() -> AppSettings:
+    """设置文件用不了、退回默认时：不替他打开要花钱的逐页审核。「标准」只给新装和他自己点的重置。"""
+    settings = AppSettings()
+    settings.pdf.review_level = "off"
+    return settings
+
+
+def _keep_review_off_for_old_file(payload: dict) -> dict:
+    """已有的设置文件没写过审核开关：当时没有审核，按「关闭」接管。「标准」只是新装的默认。"""
+    pdf = payload.get("pdf") or {}
+    if not isinstance(pdf, dict) or "review_level" in pdf or "review_enabled" in pdf:
+        return payload
+    return {**payload, "pdf": {**pdf, "review_level": "off"}}
 
 
 def _migrate_review_into_cleaner(payload: dict, stored_version: int) -> dict:
@@ -3093,7 +3113,7 @@ def _recreate_settings_file(
             # An explicit reset says the old file is expendable, so a failed
             # backup is not a reason to leave the app unable to save anything.
             logger.warning(f"settings.json 备份失败，按显式重置继续重建：{exc}")
-    fresh = AppSettings()
+    fresh = AppSettings() if force else _defaults_without_review()
     _write_text_atomic(SETTINGS_PATH, fresh.model_dump_json(indent=2))
     logger.warning(
         "settings.json 无法使用（stored_version={}），已备份到 {} 并重建默认配置。",
@@ -3469,7 +3489,7 @@ def load_settings() -> AppSettings:
             f"settings.json 当前无法使用（{state}，stored_version={stored_version}），"
             "本次按默认设置运行，原文件未改动。"
         )
-        settings = AppSettings()
+        settings = _defaults_without_review()
         settings._settings_unread = state == "unreadable"
     elif payload is None:
         settings = AppSettings()

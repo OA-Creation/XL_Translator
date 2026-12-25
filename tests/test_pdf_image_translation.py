@@ -259,6 +259,7 @@ class PdfFileProgressTests(unittest.TestCase):
                     for path in (first, second)
                 ]
                 settings = AppSettings(target_lang="en")
+                settings.pdf.review_level = "off"
                 settings.pdf.translation_route = "image"
                 super().__init__(items, settings, source_root=root, task_logger_enabled=False)
                 self.unfinished_checks = 0
@@ -377,6 +378,7 @@ class PdfImageTranslationTests(unittest.TestCase):
             source_image = root / "source.png"
             source_image.write_bytes(_png_bytes(1200, 1600))
             settings = AppSettings(target_lang="en")
+            settings.pdf.review_level = "off"
             settings.pdf.translation_route = "image"
             runner = PdfImageTranslationRunner(
                 [],
@@ -462,6 +464,7 @@ class PdfImageTranslationTests(unittest.TestCase):
             (source_dir / "note.txt").write_text("not copied", encoding="utf-8")
             output_dir = root / "out"
             settings = AppSettings(target_lang="en")
+            settings.pdf.review_level = "off"
             settings.pdf.translation_route = "image"
             settings.pdf.target_lang = "en"
             settings.image_model_role.source_role = SOURCE_INDEPENDENT
@@ -542,6 +545,7 @@ class PdfImageTranslationTests(unittest.TestCase):
                 resolution=144.0,
             )
             settings = AppSettings(target_lang="en")
+            settings.pdf.review_level = "off"
             settings.pdf.translation_route = "image"
             settings.image_model_role.source_role = SOURCE_INDEPENDENT
             settings.image_model_role.cloud_provider = "custom_openai"
@@ -583,6 +587,7 @@ class PdfImageTranslationTests(unittest.TestCase):
             source_image.write_bytes(_png_bytes(1200, 1600))
             output_dir = root / "out"
             settings = AppSettings(target_lang="en")
+            settings.pdf.review_level = "off"
             settings.pdf.translation_route = "image"
             settings.pdf.target_lang = "en"
             settings.image_model_role.source_role = SOURCE_INDEPENDENT
@@ -659,6 +664,7 @@ class PdfImageTranslationTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             target_dir = Path(tmp)
             settings = AppSettings(target_lang="en")
+            settings.pdf.review_level = "off"
             settings.pdf.translation_route = "image"
             (target_dir / "source_英文_高清.pdf").write_text("old", encoding="utf-8")
 
@@ -676,6 +682,7 @@ class PdfImageTranslationTests(unittest.TestCase):
 
     def test_translated_artifact_names_sanitize_windows_invalid_fragments(self) -> None:
         settings = AppSettings(target_lang="en")
+        settings.pdf.review_level = "off"
         settings.pdf.translation_route = "image"
 
         self.assertEqual(
@@ -696,6 +703,7 @@ class PdfImageTranslationTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             target_dir = Path(tmp)
             settings = AppSettings(target_lang="en")
+            settings.pdf.review_level = "off"
             settings.pdf.translation_route = "image"
             (target_dir / "[source]_英文_R1.pdf").write_text("old", encoding="utf-8")
 
@@ -1207,6 +1215,7 @@ class PdfImageTranslationTests(unittest.TestCase):
             page_png.parent.mkdir(parents=True)
             page_png.write_bytes(_png_bytes(1200, 1600))
             settings = AppSettings()
+            settings.pdf.review_level = "off"
             settings.pdf.translation_route = "image"
             done = DoneMsg(
                 output_dir=str(root),
@@ -1338,6 +1347,7 @@ class PdfImageTranslationTests(unittest.TestCase):
             source_pdf.write_bytes(b"%PDF-1.4\n")
             output_dir = root / "out"
             settings = AppSettings(target_lang="en")
+            settings.pdf.review_level = "off"
             settings.pdf.translation_route = "image"
             settings.image_model_role.source_role = SOURCE_INDEPENDENT
             settings.image_model_role.cloud_provider = "custom_openai"
@@ -1392,6 +1402,7 @@ class PdfImageTranslationTests(unittest.TestCase):
                 [{"media_box": (0, 0, 120, 160)} for _ in range(3)],
             )
             settings = AppSettings(target_lang="en")
+            settings.pdf.review_level = "off"
             settings.pdf.translation_route = "image"
             settings.pdf.page_retry_attempts = 0
             settings.pdf.page_generation_concurrency = 1
@@ -1659,10 +1670,11 @@ class PdfImageTranslationTests(unittest.TestCase):
             page = record.pages[0]
             self.assertEqual(len(image_client.calls), 1)
             self.assertEqual(review_client.calls, 1)
-            self.assertEqual(record.status, PDF_OUTPUT_STATE_NEEDS_REVIEW)
+            # 没审成不等于有问题：照常完成，只写明没核对
+            self.assertEqual(record.status, PDF_OUTPUT_STATE_COMPLETED)
             self.assertEqual(page.status, "success")
-            self.assertEqual(page.review_status, "failed")
-            self.assertIn("审核请求失败", page.error)
+            self.assertEqual(page.review_status, "skipped")
+            self.assertEqual((page.error, page.check_notes), ("", ({"kind": "not_reviewed"},)))
             self.assertTrue(Path(page.translated_image_path).exists())
 
     def test_single_page_all_generation_failures_do_not_create_placeholder_pdf(self) -> None:
@@ -1671,6 +1683,7 @@ class PdfImageTranslationTests(unittest.TestCase):
             source_pdf = root / "source.pdf"
             source_pdf.write_bytes(b"%PDF-1.4\n")
             settings = AppSettings(target_lang="en")
+            settings.pdf.review_level = "off"
             settings.pdf.translation_route = "image"
             settings.output.use_custom_output_dir = True
             settings.output.custom_output_dir = str(root / "out")
@@ -1727,6 +1740,7 @@ class PdfImageTranslationTests(unittest.TestCase):
             source_pdf = root / "source.pdf"
             source_pdf.write_bytes(b"%PDF-1.4\n")
             settings = AppSettings(target_lang="en")
+            settings.pdf.review_level = "off"
             settings.pdf.translation_route = "image"
             settings.output.use_custom_output_dir = True
             settings.output.custom_output_dir = str(root / "out")
@@ -1834,6 +1848,7 @@ class PdfImageTranslationTests(unittest.TestCase):
             first.write_bytes(b"%PDF-1.4\n")
             second.write_bytes(b"%PDF-1.4\n")
             settings = AppSettings(target_lang="en")
+            settings.pdf.review_level = "off"
             settings.pdf.translation_route = "image"
             settings.pdf.target_lang = "en"
             settings.output.use_custom_output_dir = True
@@ -1869,6 +1884,7 @@ class PdfImageTranslationTests(unittest.TestCase):
 
     def test_runner_uses_direct_mode_pdf_concurrency_default(self) -> None:
         settings = AppSettings(target_lang="en")
+        settings.pdf.review_level = "off"
         settings.pdf.translation_route = "image"
         settings.engine.concurrency = 20
         settings.pdf.page_generation_concurrency = None
@@ -1888,6 +1904,7 @@ class PdfImageTranslationTests(unittest.TestCase):
             first.write_bytes(b"%PDF-1.4\n")
             second.write_bytes(b"%PDF-1.4\n")
             settings = AppSettings(target_lang="en")
+            settings.pdf.review_level = "off"
             settings.pdf.translation_route = "image"
             settings.pdf.target_lang = "en"
             settings.output.use_custom_output_dir = True
@@ -1951,6 +1968,7 @@ class PdfImageTranslationTests(unittest.TestCase):
             source_pdf = root / "source.pdf"
             source_pdf.write_bytes(b"%PDF-1.4\n")
             settings = AppSettings(target_lang="en")
+            settings.pdf.review_level = "off"
             settings.pdf.translation_route = "image"
             settings.output.use_custom_output_dir = True
             settings.output.custom_output_dir = str(root / "out")
@@ -2002,6 +2020,7 @@ class PdfImageTranslationTests(unittest.TestCase):
             source_pdf = root / "source.pdf"
             source_pdf.write_bytes(b"%PDF-1.4\n")
             settings = AppSettings(target_lang="en")
+            settings.pdf.review_level = "off"
             settings.pdf.translation_route = "image"
             settings.output.use_custom_output_dir = True
             settings.output.custom_output_dir = str(root / "out")
@@ -2061,6 +2080,7 @@ class PdfImageTranslationTests(unittest.TestCase):
             first.write_bytes(b"%PDF-1.4\n")
             second.write_bytes(b"%PDF-1.4\n")
             settings = AppSettings(target_lang="en")
+            settings.pdf.review_level = "off"
             settings.pdf.translation_route = "image"
             settings.output.use_custom_output_dir = True
             settings.output.custom_output_dir = str(root / "out")
@@ -2121,6 +2141,7 @@ class PdfImageTranslationTests(unittest.TestCase):
             first.write_bytes(b"%PDF-1.4\n")
             second.write_bytes(b"%PDF-1.4\n")
             settings = AppSettings(target_lang="en")
+            settings.pdf.review_level = "off"
             settings.pdf.translation_route = "image"
             settings.output.use_custom_output_dir = True
             settings.output.custom_output_dir = str(root / "out")
@@ -2177,6 +2198,7 @@ class PdfImageTranslationTests(unittest.TestCase):
             source_pdf = root / "source.pdf"
             source_pdf.write_bytes(b"%PDF-1.4\n")
             settings = AppSettings(target_lang="en")
+            settings.pdf.review_level = "off"
             settings.pdf.translation_route = "image"
             settings.output.use_custom_output_dir = True
             settings.output.custom_output_dir = str(root / "out")
@@ -2213,6 +2235,7 @@ class PdfImageTranslationTests(unittest.TestCase):
             source_pdf = root / "source.pdf"
             source_pdf.write_bytes(b"%PDF-1.4\n")
             settings = AppSettings(target_lang="en")
+            settings.pdf.review_level = "off"
             settings.pdf.translation_route = "image"
             settings.output.use_custom_output_dir = True
             settings.output.custom_output_dir = str(root / "out")
@@ -2828,12 +2851,13 @@ class PdfImageTranslationTests(unittest.TestCase):
                     kind="../secrets",
                 )
 
+            runner._settings.pdf.review_level = "standard"
             snapshot = runner.pdf_page_snapshot()
             # 卡片副标题按这个字段改口：审核关着时还写「审核模型逐页检查」，跟同一张表里
             # 每一行的「未审核」自相矛盾。
-            self.assertFalse(snapshot["review_enabled"])
-            runner._settings.pdf.review_enabled = True
-            self.assertTrue(runner.pdf_page_snapshot()["review_enabled"])
+            self.assertTrue(snapshot["review_enabled"])
+            runner._settings.pdf.review_level = "off"
+            self.assertFalse(runner.pdf_page_snapshot()["review_enabled"])
             self.assertEqual(len(snapshot["files"]), 1)
             self.assertEqual(snapshot["files"][0]["relative_path"], "source.pdf")
             self.assertEqual(len(snapshot["files"][0]["pages"]), 1)
@@ -2869,6 +2893,7 @@ class PdfImageTranslationTests(unittest.TestCase):
             )
             output_dir = root / "out"
             settings = AppSettings(target_lang="en")
+            settings.pdf.review_level = "off"
             settings.pdf.translation_route = "image"
             settings.pdf.target_lang = "en"
             settings.pdf.skip_oversized_pages = True
@@ -3298,6 +3323,7 @@ class _StopOnCallsImageClient(_FakeImageClient):
 def _page_review_settings(root: Path) -> AppSettings:
     """Minimal single-model PDF settings writing into a temporary output root."""
     settings = AppSettings(target_lang="en")
+    settings.pdf.review_level = "off"
     settings.pdf.translation_route = "image"
     settings.output.use_custom_output_dir = True
     settings.output.custom_output_dir = str(root / "out")
@@ -3551,6 +3577,7 @@ class PdfDefectRegressionTests(unittest.TestCase):
 
     def _pdf_settings(self, root: Path, *, model: str = "image-model") -> AppSettings:
         settings = AppSettings(target_lang="en")
+        settings.pdf.review_level = "off"
         settings.pdf.translation_route = "image"
         settings.pdf.target_lang = "en"
         settings.output.use_custom_output_dir = True
@@ -3876,6 +3903,7 @@ class PdfDefectRegressionTests(unittest.TestCase):
 
     def test_explicit_page_concurrency_setting_beats_the_auto_recommendation(self) -> None:
         settings = AppSettings(target_lang="en")
+        settings.pdf.review_level = "off"
         settings.pdf.translation_route = "image"
         settings.pdf.page_generation_concurrency = 5
         runner = PdfImageTranslationRunner([], settings, task_logger_enabled=False)

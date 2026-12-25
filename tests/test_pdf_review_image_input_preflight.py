@@ -223,7 +223,7 @@ class ReviewImageInputPreflightTests(IsolatedAppDataTestCase):
 
     def test_review_switched_off_sends_no_test_image(self) -> None:
         settings = _settings(self.root)
-        settings.pdf.review_enabled = False
+        settings.pdf.review_level = "off"
         client = self._client(settings)
 
         self.assertEqual(self._start(client).status_code, 202)

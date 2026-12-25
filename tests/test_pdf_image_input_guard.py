@@ -150,9 +150,12 @@ class GuardRunTests(unittest.TestCase):
         # 第 3 页不再送审；三页的译图都照常交付。
         self.assertEqual(review.calls, 2)
         self.assertEqual([page.status for page in record.pages], ["success"] * 3)
-        self.assertEqual([page.review_status for page in record.pages[:2]], ["failed", "failed"])
+        self.assertEqual([page.review_status for page in record.pages[:2]], ["skipped", "skipped"])
         self.assertIn(record.pages[2].review_status, {"", "skipped"})
-        self.assertIn("不能识别图片", record.pages[0].error)
+        self.assertEqual([page.check_notes for page in record.pages], [
+            ({"kind": "not_reviewed"},), ({"kind": "no_review_model"},), ({"kind": "no_review_model"},),
+        ])
+        self.assertFalse(record.pages[0].error)
         # 结论存回设置（不是只记在任务自己那份设置副本里）。
         self.assertEqual(len(self.saved_verdicts), 1)
         config, result, kwargs = self.saved_verdicts[0]

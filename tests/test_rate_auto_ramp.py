@@ -140,7 +140,7 @@ def test_page_workers_cover_generation_and_review_but_stay_at_thirty_two() -> No
     review = resolve_pdf_review_concurrency(settings, mode="cloud")
     assert resolve_pdf_page_workers(settings, page, review_concurrency=review) == 32
     assert resolve_pdf_page_workers(settings, page) == 16
-    settings.pdf.review_enabled = False
+    settings.pdf.review_level = "off"
     assert resolve_pdf_page_workers(settings, page, review_concurrency=review) == 16
     settings.pdf.review_enabled = True
     settings.pdf.page_generation_concurrency = 6

@@ -24,7 +24,7 @@ from core import call_ledger
 from core.formats.pdf.pdf_layers import copy_page
 from core.formats.pdf.pdf_models import INTERRUPTED, PAGES_BEHIND
 from core.formats.pdf.pdf_page_checks import check_page
-from core.formats.pdf.pdf_page_corrections import missing_corrections, note_missing, resolve_corrections, saved_corrections, shown_lines
+from core.formats.pdf.pdf_page_corrections import corrections_unread, missing_corrections, note_missing, resolve_corrections, saved_corrections, shown_lines
 from core.formats.pdf.pdf_review_page_sync import sync_review_pages
 from core.formats.pdf.pdf_scan_numbers import number_page, verify_readings
 from core.formats.pdf.pdf_vector.common import fitz
@@ -523,10 +523,9 @@ class PdfPageActionsMixin:
             if not cancelled and self._retry_active(record, page_number, page):
                 raise _pit.PdfPageActionError(f"第 {page_number} 页已经开始重新生成，无法取消。")
             self._pending_page_actions = remaining
-            page_key = (str(record.source_path), page_number)
-            if cancelled and page_key in self._reviews_resent:
+            if cancelled:
                 # 取消的是断网后补审核；这张图已经交付，用户以后再点重试是要一张新的。
-                self._unreviewed_images.pop(page_key, None)
+                self._unreviewed_images.pop((str(record.source_path), page_number), None)
             file_name = record.name
         return {
             "action": "cancel",
@@ -681,7 +680,7 @@ class PdfPageActionsMixin:
         by_path = {prepared.record.relative_path: prepared for prepared in prepared_files}
         for (path, page_number), before in tuple(self._requeued_pages.items()):
             page = before.running
-            if page is not None and before.state == RETRY_STARTED and page.status == "success":
+            if page is not None and before.state == RETRY_STARTED and page.status in {"success", "emergency_normalized"}:
                 # Delivered first, and the fatal error came after that (its review, or one more drawing).
                 self._record_page_completed(page)
                 self._retry_answered(by_path[path], page)
@@ -816,6 +815,22 @@ class PdfPageActionsMixin:
             self._rerun_error = error
             self._rerun_thread = None
 
+    def _page_review_model(self: PdfImageTranslationRunner) -> tuple[Any, int]:
+        """重新生成一页时用的审核模型和它的并发；用不了就说明原因。"""
+        try:
+            model = _pit.resolve_effective_model_config(self._settings, _pit.ROLE_PDF_REVIEW)
+            concurrency = _pit.resolve_pdf_review_concurrency(self._settings, mode=_pit.runtime_mode(model))
+        except Exception as exc:  # noqa: BLE001 - init converted to a panel message.
+            _pit.logger.debug(f"[PDF] 单页重生成解析审核模型配置失败原始错误：{exc!r}")
+            raise _pit.PdfPageActionError(
+                "统一与复核模型的设置不可用：" + _pit.user_facing_reason(exc, fallback="请在设置中检查统一与复核模型的连接。")
+            ) from exc
+        if not _pit.provider_supports_capability(model.provider, "vision_text"):
+            raise _pit.PdfPageActionError(_pit.unsupported_capability_message("统一与复核模型", model.provider, "vision_text"))
+        if not model.model:
+            raise _pit.PdfPageActionError("统一与复核模型的名称不能为空。")
+        return model, concurrency
+
     def _execute_page_rerun(
         self: PdfImageTranslationRunner,
         prepared: _PreparedPdfFile,
@@ -863,32 +878,7 @@ class PdfPageActionsMixin:
         review_model_config = None
         review_concurrency = 1
         if self._settings.pdf.review_enabled:
-            try:
-                review_model_config = _pit.resolve_effective_model_config(
-                    self._settings,
-                    _pit.ROLE_PDF_REVIEW,
-                )
-                review_concurrency = _pit.resolve_pdf_review_concurrency(
-                    self._settings,
-                    mode=_pit.runtime_mode(review_model_config),
-                )
-            except Exception as exc:  # noqa: BLE001 - init converted to a panel message.
-                _pit.logger.debug(f"[PDF] 单页重生成解析审核模型配置失败原始错误：{exc!r}")
-                raise _pit.PdfPageActionError(
-                    "统一与复核模型的设置不可用："
-                    + _pit.user_facing_reason(
-                        exc,
-                        fallback="请在设置中检查统一与复核模型的连接。",
-                    )
-                ) from exc
-            if not _pit.provider_supports_capability(review_model_config.provider, "vision_text"):
-                raise _pit.PdfPageActionError(
-                    _pit.unsupported_capability_message(
-                        "统一与复核模型", review_model_config.provider, "vision_text"
-                    )
-                )
-            if not review_model_config.model:
-                raise _pit.PdfPageActionError("统一与复核模型的名称不能为空。")
+            review_model_config, review_concurrency = self._page_review_model()
 
         max_attempts = _pit.max_page_generation_attempts(self._settings.pdf.page_retry_attempts)
         self._review_total = max_attempts
@@ -947,6 +937,9 @@ class PdfPageActionsMixin:
         if unused and unused.made_for != made_for:
             unused = None
         stashed = self._apply_page_regenerate(work, page)
+        # 上次停掉审核的原因可能已经修好（改了密钥、充了值）：这一页重新送审。
+        switched_off, self._review_switched_off = self._review_switched_off, ""
+        self._review_input_guard = _pit.ImageInputGuard()
         try:
             try:
                 reviews.start_over()
@@ -980,7 +973,15 @@ class PdfPageActionsMixin:
                 # 接住异常，永远走不到：能把这个标志位设成真的两处（本文件内）都紧跟着
                 # raise。这里必须真的接住它，用户看到的 toast 才带得上「旧产物已保留」。
                 pass
-            if self._fatal_model_error:
+            finally:
+                # 这句话说的是整个任务：别的页当时没审就留着，也不因为这一页添上。
+                self._review_switched_off = switched_off
+            drawn = next((p for p in record.pages if p.page_number == page_number), None)
+            # 画好之后模型才用不了：新页图已经付过钱，照样交付、写明问题或没审核。
+            kept = bool(self._fatal_model_error and not self._number_redraw and drawn is not None
+                        and drawn.status in {"success", "emergency_normalized"}
+                        and drawn.translated_image_path and not drawn.placeholder)
+            if self._fatal_model_error and not kept:
                 # finally 块里会把这一页和文件记录整体回滚（见下方 committed 分支），
                 # 旧的译文页、高清/压缩 PDF 全都原样保留——异常消息本身要把这句话
                 # 说出来，用户看到的是 toast，不是这段代码的回滚逻辑（低-旧产物提示）。
@@ -988,6 +989,9 @@ class PdfPageActionsMixin:
                     f"{_pit._with_sentence_end(self._fatal_model_error)}"
                     "已保留上一版译文页和输出文件，本次改动未生效。"
                 )
+            if self._fatal_model_error:
+                self._log("WARN", f"[{record.name}] 第 {page_number} 页："
+                          f"{_pit._with_sentence_end(self._fatal_model_error)}已采用这之前画好的一版。")
             if corrections:
                 self._settle_corrections(record, page_number, corrections)
             if self._number_redraw:
@@ -1124,8 +1128,10 @@ class PdfPageActionsMixin:
             (str(record.source_path), page_number, updated.translated_image_path))
         try:
             ocr = self._read_redrawn_image_ocr(Path(updated.translated_image_path).read_bytes())
-            if ocr:
+            if ocr and ocr[0]:
                 note_missing(updated, missing_corrections(corrections, ocr[0]))
+            else:
+                corrections_unread(updated)
         except Exception as exc:  # noqa: BLE001 - the page is paid for: it is delivered and marked
             _pit.logger.debug(f"[PDF] 第 {page_number} 页核对改正失败：{exc!r}")
             updated.quality_flags = list(dict.fromkeys([*updated.quality_flags, "correction_missing"]))

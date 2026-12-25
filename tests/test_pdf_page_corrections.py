@@ -2,7 +2,6 @@
 import json
 import pickle
 from pathlib import Path
-from types import SimpleNamespace
 from unittest.mock import patch
 
 import pytest
@@ -120,35 +119,65 @@ class Reviewer:
         self.answer, self.notes = answer, []
 
     def review_page(self, **request):
-        self.notes.append(request["user_note"])
+        self.notes.append(request.get("user_note", ""))
         if isinstance(self.answer, Exception):
             raise self.answer
         return self.answer
 
 
-@pytest.mark.parametrize("answer", [
-    PdfPageReviewResult(passed=False, blocking_issues=[PdfReviewIssue(type="number", problem="数字被改动", suggestion="")], summary="没过"),
-    PdfReviewModelUnavailableError("额度用完"), NetworkWaitLeft("网络断开"),
-], ids=["not passed", "review model gone", "network gone"])
-def test_the_paid_page_is_delivered_and_marked_when_the_review_does_not_pass(finished, answer):
-    api, task, images, record, _ = finished
-    images.finish.set()
-    runner, before = task.runner, page_bytes(record)
+def review_with(runner, answer):
     runner._settings.pdf.review_level = "standard"
     role = runner._settings.pdf_review_model_role
     role.source_role, role.cloud_provider, role.cloud_model = SOURCE_INDEPENDENT, "custom_openai", "review-model"
     role.cloud_base_url = "https://images.example/v1"
     runner._review_client = Reviewer(answer)
+
+
+def test_a_plain_redraw_is_kept_when_the_review_model_is_gone(finished):
+    api, task, images, record, _ = finished
+    images.finish.set()
+    before = page_bytes(record)
+    review_with(task.runner, PdfReviewModelUnavailableError("额度用完"))
+    api.post(URL + "/rerun", json={"file": FILE, "page": 2})
+    wait(task)
+    assert not task.runner.page_rerun_state()["error"] and len(images.calls) == 3
+    assert page_bytes(record)[2] != before[2] and page_bytes(record)[1] == before[1]
+    assert (record.pages[1].review_status, pages(api)[1]["check_state"]) == ("skipped", "not_run")
+
+
+@pytest.mark.parametrize("read", [None, ([], (1200, 1600))])
+def test_a_page_says_so_when_nobody_could_look_for_the_corrections(finished, read):
+    api, task, images, record, _ = finished
+    images.finish.set()
+    with patch.object(task.runner, "_read_redrawn_image_ocr", return_value=read):
+        correct(api, {"doubt": 1, "value": "4.75"})
+        wait(task)
+    row = pages(api)[1]
+    assert not row["doubts"] and row["check_state"] == "partial" and any("你的改正有没有写上" in note for note in row["check_notes"])
+
+
+@pytest.mark.parametrize("answer, review, state", [
+    (PdfPageReviewResult(passed=True, blocking_issues=[], summary=""), "passed", "partial"),  # partial: nothing here reads the picture, so the corrections were not looked for
+    (PdfPageReviewResult(passed=False, blocking_issues=[PdfReviewIssue(type="number", problem="数字被改动", suggestion="")], summary="没过"), "failed", "partial"),
+    (PdfReviewModelUnavailableError("额度用完"), "skipped", "not_run"), (NetworkWaitLeft("网络断开"), "skipped", "not_run"),
+], ids=["passed", "not passed", "review model gone", "network gone"])
+def test_the_paid_page_is_delivered_whatever_the_review_says(finished, answer, review, state):
+    api, task, images, record, _ = finished
+    images.finish.set()
+    runner, before = task.runner, page_bytes(record)
+    review_with(runner, answer)
     correct(api, {"doubt": 1, "value": "4.7"})
     wait(task)
     assert not runner.page_rerun_state()["error"] and len(images.calls) == 3
     assert runner._review_client.notes and '"4.7"' in runner._review_client.notes[0]
-    assert page_bytes(record)[2] != before[2] and record.pages[1].corrections and record.pages[1].review_status == "failed"
-    assert pages(api)[1]["quality_flagged"] or record.status == "needs_review"
+    assert page_bytes(record)[2] != before[2] and record.pages[1].corrections and record.pages[1].review_status == review
+    row = pages(api)[1]
+    assert row["check_state"] == state and bool(row["doubts"]) == (review == "failed")
 
 
 @pytest.mark.parametrize("wish", [{"doubt": 1, "value": "36.9"}, {"find": "36.4", "value": "36.9"}], ids=["doubt", "find"])
 def test_a_corrected_number_is_neither_reported_nor_put_back(finished, wish):
+    """Nor is another number: marks come from the review model, the local reading only looks for the corrections."""
     api, task, images, record, _ = finished
     images.finish.set()
     runner = task.runner
@@ -163,53 +192,7 @@ def test_a_corrected_number_is_neither_reported_nor_put_back(finished, wish):
         wait(task)
     assert not runner.page_rerun_state()["error"]
     page = record.pages[1]
-    assert "36" not in page.quality_message and "58.2" in page.quality_message and "58.7" in page.quality_message
-    assert page.quality_flags == ["number_mismatch"] and record.status == "needs_review"
-
-
-def test_a_page_that_came_back_untranslated_is_marked(finished):
-    api, task, images, record, _ = finished
-    images.finish.set()
-    runner = task.runner
-    texts = ["Les essais sont faits en trois points et les valeurs sont bonnes.", "Le sol est compact et sec, sans eau visible.",
-             "Les couches du terrain sont dans le tableau qui suit."] * 3
-    rows = [{"source_text": text, "display_box": [0, 40 * line, 900, 40 * line + 20]} for line, text in enumerate([*texts, "4.75"])]
-    with patch.object(runner, "_page_text_check_context", return_value=PageTextCheckContext(source_texts=[*texts, "4.75"])), \
-            patch.object(runner, "_read_redrawn_image_ocr", return_value=(rows, (1200, 1600))):
-        correct(api, {"doubt": 1, "value": "4.75"})
-        wait(task)
-    assert not runner.page_rerun_state()["error"] and len(images.calls) == 3
-    assert "untranslated_page" in record.pages[1].quality_flags and record.status == "needs_review"
-
-
-def test_a_check_that_breaks_does_not_lose_the_page(finished):
-    api, task, images, record, _ = finished
-    images.finish.set()
-    context = PageTextCheckContext(source_texts=["4.75"])
-    with patch.object(task.runner, "_page_text_check_context", return_value=context), \
-            patch.object(task.runner, "_verify_redrawn_page_content", side_effect=ValueError("broken")):
-        correct(api, {"doubt": 1, "value": "4.75"})
-        wait(task)
-    assert not task.runner.page_rerun_state()["error"] and len(images.calls) == 3
-    assert "没做成" in record.pages[1].quality_message and record.status == "needs_review"
-
-
-@pytest.mark.parametrize("source, breaks, state", [([], False, "not_run"), (["4.75"], True, "not_run"), (["4.75"], False, "")],
-                         ids=["source not read", "check breaks after reading", "checked"])
-def test_a_corrected_page_only_looks_checked_when_it_was(finished, source, breaks, state):
-    """What the person wrote is no reading of the source page, and a check that broke off is none."""
-    api, task, images, record, _ = finished
-    images.finish.set()
-    runner = task.runner
-    rows = [{"source_text": "4.75", "display_box": [0, 0, 200, 20]}], (1200, 1600)
-    with patch.object(runner, "_page_text_check_context", return_value=PageTextCheckContext(source_texts=source)), \
-            patch.object(runner, "_inplace_hooks", SimpleNamespace(ocr_reader=lambda *_args, **_kwargs: [])), \
-            patch.object(runner, "_read_redrawn_image_ocr", return_value=rows), \
-            patch.object(runner, "_unfinished_page_doubts", side_effect=ValueError("broken") if breaks else None, return_value=[]):
-        correct(api, {"doubt": 1, "value": "4.75"})
-        wait(task)
-    assert not runner.page_rerun_state()["error"] and len(images.calls) == 3
-    assert pages(api)[1]["check_state"] == state
+    assert page.quality_flags == [] and not page.ocr_patch_review_items
 
 
 def test_words_that_stand_in_several_places(finished):

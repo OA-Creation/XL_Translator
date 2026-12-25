@@ -14,6 +14,7 @@ import pytest
 from core import process_artifacts
 from core.formats.pdf.pdf_image_translation import ImageModelUnavailableError, PdfFileItem, PdfImageTranslationRunner
 from core.formats.pdf.pdf_models import PDF_MANIFEST_FILENAME, PdfPageRecord
+from core.model_roles import SOURCE_INDEPENDENT
 from core.formats.pdf.pdf_review_page_sync import out_of_step, review_of_reused_page
 from core.resume_detection import detect_previous_output
 from core.task_runner import DoneMsg, LogMsg
@@ -180,6 +181,50 @@ def test_open_doubts_stay_on_a_reused_page(folder):
     assert manifest["files"][0]["status"] == "needs_review"
 
 
+def _with_review(settings, level):
+    settings.pdf.review_level = level
+    role = settings.pdf_review_model_role
+    role.source_role, role.cloud_provider, role.cloud_model = SOURCE_INDEPENDENT, "custom_openai", "review-model"
+    role.cloud_base_url = "https://images.example/v1"
+    return settings
+
+
+@pytest.mark.parametrize("level, saved, kept", [
+    ("standard", {"check_notes": [{"kind": "not_reviewed"}]}, ["not_reviewed"]),
+    ("strict", {"check_notes": [{"kind": "no_review_model"}]}, ["no_review_model"]),
+    ("standard", {}, ["not_reviewed"]),  # drawn while the review was off
+    ("standard", {"review_enabled": True}, ["not_reviewed"]),  # the review was given up in a task that had no notes yet
+    ("standard", {"review_enabled": True, "review_status": "passed"}, []),
+    ("off", {"check_notes": [{"kind": "not_reviewed"}]}, []),
+])
+def test_a_page_that_was_never_reviewed_still_says_so(folder, monkeypatch, level, saved, kept):
+    _translate(folder, "a.pdf")
+    _change_page(folder, 2, lambda page: page.update(saved))
+    plain = _pdf_settings
+    monkeypatch.setitem(globals(), "_pdf_settings", lambda lang: _with_review(plain(lang), level))
+    for _again in range(2):  # also when the continued task is continued
+        calls, manifest, _ = _translate(folder, "a.pdf", resume=True)
+        record = manifest["files"][0]
+        assert calls == 0
+        others = [] if level == "off" else ["not_reviewed"]  # drawn while the review was off
+        assert [[note["kind"] for note in page["check_notes"]] for page in record["pages"]] == [others, kept, others]
+        assert record["pages"][1]["review_status"] != "passed"
+
+
+def test_a_page_that_was_never_reviewed_says_so_again_after_a_task_without_review(folder, monkeypatch):
+    _translate(folder, "a.pdf")
+    for number in (1, 2, 3):
+        _change_page(folder, number, lambda page: page.update(review_enabled=True, review_status="passed"))
+    _change_page(folder, 2, lambda page: page.update(check_notes=[{"kind": "not_reviewed"}], review_status="skipped"))
+    _change_page(folder, 3, lambda page: page.update(review_enabled=False, review_status="skipped", inplace_written=4))  # a screenshot is never reviewed
+    plain = _pdf_settings
+    for level, kept in (("off", []), ("standard", ["not_reviewed"])):
+        monkeypatch.setitem(globals(), "_pdf_settings", lambda lang, level=level: _with_review(plain(lang), level))
+        calls, manifest, _ = _translate(folder, "a.pdf", resume=True)
+        assert calls == 0
+        assert [[note["kind"] for note in page["check_notes"]] for page in manifest["files"][0]["pages"]] == [[], kept, []]
+
+
 FIX = {"source": "12", "value": "13", "printed": "21", "source_box": None, "box": [0.1, 0.1, 0.4, 0.2]}
 
 
@@ -296,10 +341,12 @@ def test_a_damaged_record_does_not_stop_the_task(folder, damage):
 def test_the_review_page_of_a_reused_page_lists_what_the_review_model_found():
     page = PdfPageRecord(page_number=2, source_image_path="source.png", file_name="a.pdf", translated_image_path="page.png",
                          ocr_patch_review_items=[SPOT], review_issues=[
-                             {"type": "missing", "location": "表格", "problem": "缺一行"},
+                             {"type": "missing", "location": "表格", "problem": "缺一行",
+                              "source_box": [1, 2, 3, 4], "box": "坏"},
                              {"type": "review_request_failed", "problem": "没连上"}])
     issues = review_of_reused_page(page)["issues"]
     assert [(item["id"], item["dst_text"], bool(item.get("from_model"))) for item in issues] == [(1, "", False), (2, "缺一行", True)]
+    assert (issues[1]["src_bbox"], issues[1]["dst_bbox"]) == ([1, 2, 3, 4], None)
     page.ocr_patch_review_items = []
     assert len(review_of_reused_page(page)["issues"]) == 1
     page.review_issues = []
