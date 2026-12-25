@@ -322,7 +322,7 @@ function pdfDefaults(pane: HTMLElement, f: GuideFacts): void {
   if (toggleOn(f, "pdfBilingual")) output.push({ text: t("另生成一份原文和译文并排的双语对照 PDF"), where: advanced(toggleLabel(f, "pdfBilingual")), art: "pdf-bilingual" });
   const review = f.pdfReviewLevel !== "off";
   output.push({
-    text: review ? t("每页由统一与复核模型检查一遍（另有费用）")
+    text: review ? t("每页由审核模型检查一遍（另有费用）")
       : t("画完直接用，不核对。数字画错也不会提示。"),
     where: rightField(t("审核档位")),
     art: "pdf-review",

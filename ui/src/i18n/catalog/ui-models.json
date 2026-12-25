@@ -192,7 +192,7 @@
   "多个任务同时运行时分散到不同连接": {"en": "Spread simultaneous tasks across connections", "fr": "Répartir les tâches simultanées sur plusieurs connexions"},
   "扫描页和图片": {"en": "Scanned pages and images", "fr": "Pages numérisées et images"},
   "文本翻译": {"en": "Text translation", "fr": "Traduction de texte"},
-  "每种用途可以指定不同的模型；「跟随」表示借用另一用途的连接，只需单独填写模型名称。": {"en": "Each use can have its own model. “Same as” borrows another use's connection, so only the model name needs to be entered.", "fr": "Chaque usage peut avoir son propre modèle. « Comme » reprend la connexion d'un autre usage : seul le nom du modèle est à saisir."},
+  "每种用途可以指定不同的模型；「跟随」表示借用另一用途的连接，再单独填写模型名称；轻度复核可以连模型名称一起跟随。": {"en": "Each use can have its own model. “Same as” borrows another use's connection; then enter a model name. Light review can take the model name too.", "fr": "Chaque usage peut avoir son propre modèle. « Comme » reprend la connexion d'un autre usage ; saisissez ensuite le nom du modèle. Le contrôle léger peut aussi reprendre le nom du modèle."},
   "用途": {"en": "Uses", "fr": "Usages"},
   "记忆库词条": {"en": "Memory entries", "fr": "Entrées de la mémoire"},
   "连接方式": {"en": "Connection type", "fr": "Type de connexion"}

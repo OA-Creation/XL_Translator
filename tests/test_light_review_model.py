@@ -37,9 +37,6 @@ FOLLOW = {"connection_mode": "follow", "source_role": "translation"}
 class LightReviewModelTests(IsolatedAppDataTestCase):
     def setUp(self) -> None:
         super().setUp()
-        switch = patch("core.light_review.LIGHT_REVIEW_IN_USE", True)
-        switch.start()
-        self.addCleanup(switch.stop)
         self.client = TestClient(create_app(), raise_server_exceptions=False)
         self._put(ROLE_TRANSLATION, {**TEXT, **OWN, "api_key": "sk-text"})
         self._put(ROLE_CLEANER, {**STRONG, **OWN, "api_key": "sk-strong"})
@@ -90,13 +87,6 @@ class LightReviewModelTests(IsolatedAppDataTestCase):
         # 看图读字仍按文本翻译、统一与复核的顺序问，不因为轻度复核少问一个。
         self.assertEqual([config.model for _label, config in _reader_configs(load_settings())],
                          ["text-model", "strong-model"])
-
-    def test_until_it_is_switched_on_the_cleaner_reviews_and_no_key_is_read(self) -> None:
-        self._put(ROLE_LIGHT_REVIEW, {**CHEAP, **OWN, "api_key": "sk-cheap"})
-        with patch("core.light_review.LIGHT_REVIEW_IN_USE", False):
-            self.assertEqual((self._used(), self._used(ROLE_LIGHT_REVIEW)), (self.STRONG_USED, self.CHEAP_USED))
-            with patch("settings.load_keys", side_effect=AssertionError("read")):
-                load_settings()
 
     def test_a_key_file_that_cannot_be_read_for_a_moment(self) -> None:
         with patch("settings.load_keys", return_value={}):

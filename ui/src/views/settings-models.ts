@@ -418,6 +418,7 @@ const MODEL_ROLE_LABELS_ZH: Record<string, string> = {
   translation: "文本翻译（Excel / Word / CAD）", // i18n-ignore 存进设置的值
   cleaner: "统一与复核", // i18n-ignore 存进设置的值
   image: "图像翻译", // i18n-ignore 存进设置的值
+  light_review: "轻度复核", // i18n-ignore 存进设置的值
 };
 
 // 「PDF 改用按页自动选择」：PDF 翻译方式改成按页自动选择，能提取文字的页和图纸由程序用段落重排、转成
@@ -470,6 +471,7 @@ function accessFollowSource(role: string): string {
 const MODEL_ROLE_SHORT_LABELS: Record<string, string> = localized(() => ({
   translation: t("文本翻译"),
   cleaner: t("统一与复核"),
+  light_review: t("轻度复核"),
   image: t("图像翻译"),
 }));
 // 用途卡第二行开头的适用范围（跟随别的用途时改写「跟随…」）。统一与复核管的事多，
@@ -488,7 +490,8 @@ const MODEL_ROLE_USES: Record<string, string> = localized(() => ({
 // 「翻译 PDF 都要配」，写明转成 Word、原位替换用不到它（反馈 #16）。
 const MODEL_ROLE_PURPOSES: Record<string, string> = localized(() => ({
   translation: t("用于翻译文字内容，包括 Excel、Word、PPT、CAD 及 PDF 的各种翻译方式（图像翻译也先由它把页面上的字翻好）；使用文字模型即可。能识别图片时，扫描页上的字也由它读，读得更准。"),
-  cleaner: t("用于为文中反复出现的词确定统一译法、重译多次未通过的疑难条目、整理记忆库中的译文，以及 PDF 图像翻译的逐页审核；建议选用能力较强、能识别图片的模型。看不了图时其他用途照常，只是逐页审核会跳过。"),
+  cleaner: t("用于统一用词、疑难重译、整理记忆库和核对图纸译文；建议选用能力较强的模型。"),
+  light_review: t("用于大量、重复的检查，目前是 PDF 图像翻译的逐页审核；可选用价格较低、能识别图片的模型。"),
   image: t("用于 PDF「全部用图像翻译」和图片文件，需使用能生成图片的模型。PDF 翻译方式为「按页自动选择」时，只有扫描页和换方式的页会用到它。"),
 }));
 
@@ -588,14 +591,10 @@ function clearModelCatalog(role: string, message = t("尚未获取当前连接�
 function buildReviewMergeNotice(): HTMLElement | null {
   const notice = record(settings?.model_roles_merge_notice);
   if (notice.pending !== true) return null;
-  const primary = roleConnections("cleaner")[0];
-  const reviewModel = primary?.model || text(record(modelRoles.cleaner).model);
   const moved = Array.isArray(notice.moved_models)
     ? notice.moved_models.filter((item): item is string => typeof item === "string" && item.trim() !== "")
     : [];
-  const parts = [
-    reviewModel ? t("逐页审核现在用 {0}。", reviewModel) : t("逐页审核现在用统一与复核的模型。"),
-  ];
+  const parts = [t("逐页审核现在用「统一与复核」里的轻度复核模型，未设置时跟随文本翻译。")];
   if (moved.length) parts.push(t("原来的审核模型 {0} 在统一与复核的连接列表里。", moved.join(t("、"))));
   const banner = createBanner({
     title: t("图像翻译审核已并入统一与复核"),
@@ -621,7 +620,7 @@ export function renderModelsPage(host: HTMLElement): void {
   ], { width: 300 }));
   const rolesSec = sec({
     title: t("用途"),
-    desc: t("每种用途可以指定不同的模型；「跟随」表示借用另一用途的连接，只需单独填写模型名称。"),
+    desc: t("每种用途可以指定不同的模型；「跟随」表示借用另一用途的连接，再单独填写模型名称；轻度复核可以连模型名称一起跟随。"),
     actions: [exportBtn, createButton({ label: t("导入配置"), icon: "down", size: "mini", onClick: () => importModelConfig() })],
     className: "roles-sec",
   });
@@ -693,6 +692,9 @@ export function renderModelsPage(host: HTMLElement): void {
         : (selected?.own_local_base_url || (selected?.connection_mode === "local" ? selected.own_base_url : "") || LOCAL_PROVIDER_BASE_URL_DEFAULTS[formProvider] || "");
   const formModel = subscriptionMode
     ? (selected?.connection_mode === "subscription" ? selected.model : (selected?.own_sub_model || ""))
+    : following && role === LIGHT_REVIEW_ROLE
+      // 连模型名一起跟随时框里留空；从云端 API 切过来的旧模型名不带到来源的连接上。
+      ? (selected?.connection_mode === "follow" ? selected.own_model || "" : "")
     : following
       ? (selected?.model ?? model)
       : cloudMode
@@ -704,10 +706,15 @@ export function renderModelsPage(host: HTMLElement): void {
   const accessDirty = () => modelAccessDraft[role] !== undefined && modelAccessDraft[role] !== savedAccessMode(role);
 
   // ---- 连接：列表在上，所选连接的表单紧接在同一节里 ----
+  const twoModels = REVIEW_MODEL_ROLES.includes(role) ? buildReviewModelsSection() : null;
+  if (twoModels) host.append(twoModels);
+  let reviewModels = twoModels;
   const connSec = sec({
     title: t("连接"),
     // 两句拼在一起：英法文句号后要空一格，中文不空。
-    desc: [t("{0}当前使用的连接。", MODEL_ROLE_SHORT_LABELS[role] || role), MODEL_ROLE_PURPOSES[role] ?? ""]
+    desc: [t("{0}当前使用的连接。", MODEL_ROLE_SHORT_LABELS[role] || role), role === LIGHT_REVIEW_ROLE
+      ? t("未设置时跟随文本翻译，服务商、地址、密钥和模型都相同。")
+      : twoModels ? "" : MODEL_ROLE_PURPOSES[role] ?? ""]
       .filter(Boolean)
       .join(isChineseLocale() ? "" : " "),
     actions: [buildAddConnectionButton(role)],
@@ -790,7 +797,9 @@ export function renderModelsPage(host: HTMLElement): void {
     formModel,
     () => undefined,
     {
-      placeholder: subscriptionMode || cloudMode ? t("输入模型 ID") : t("例如 qwen2.5:7b"),
+      placeholder: following && role === LIGHT_REVIEW_ROLE && followConnection?.model
+        ? t("留空则使用文本翻译的模型：{0}", followConnection.model)
+        : subscriptionMode || cloudMode ? t("输入模型 ID") : t("例如 qwen2.5:7b"),
       hint: t("点击右侧箭头可展开候选列表；列表中没有的模型也可手动输入。"),
     },
   );
@@ -1259,7 +1268,7 @@ export function renderModelsPage(host: HTMLElement): void {
     // 旧版本的「测试通过」只说明接口通了，没确认过能不能看图，这里点明，免得当成已验过。
     // 只跟着「测试通过 / 测试失败」一起出现：换了模型又换回来时，旧结论还记着，但胶囊已回到
     // 「未测试」，这时再写「不能识别图片」读起来自相矛盾（开始任务时照样会按旧结论提醒）。
-    if (role === "cleaner" && !configProblem && availability === "available") {
+    if (REVIEW_MODEL_ROLES.includes(role) && !configProblem && availability === "available") {
       const imageInput = text(availabilitySource.image_input);
       const imageLabel = imageInput === "yes"
         ? t("能识别图片")
@@ -1273,7 +1282,7 @@ export function renderModelsPage(host: HTMLElement): void {
         imageChip.title = imageInput === "yes"
           ? t("测试连接时发了一张写着字的图，模型读出了图里的字才算能识别图片。")
           : imageInput
-            ? t("做 PDF 图像翻译时会跳过逐页审核，译文照常输出，其他用途不受影响。")
+            ? t("轻度复核和统一与复核的模型都不能识别图片时，PDF 图像翻译会跳过逐页审核，译文照常输出。")
             : t("这次测试结果来自旧版本，没有确认模型能否识别图片。点击「测试连接」重新测试。");
         statusRow.append(imageChip);
       }
@@ -1357,6 +1366,11 @@ export function renderModelsPage(host: HTMLElement): void {
     const nextSeg = buildRoleSeg();
     seg.replaceWith(nextSeg);
     seg = nextSeg;
+    if (reviewModels) {
+      const next = buildReviewModelsSection();
+      reviewModels.replaceWith(next);
+      reviewModels = next;
+    }
     const nextList = buildConnectionListCard(role);
     listCard.replaceWith(nextList);
     listCard = nextList;
@@ -1549,17 +1563,98 @@ function selectConnection(role: string, connectionId: string | null): void {
   delete modelAccessDraft[role];
 }
 
+/** 换到另一个用途的连接；没保存的表单草稿留给原来那个用途。 */
+function switchModelRole(role: string): void {
+  const draft = snapshotModelFormDraft();
+  if (draft) modelFormDrafts[modelRole] = draft;
+  setModelRole(role);
+  setModelPillSettingsRole(modelRole);
+  renderBody();
+  const roleDraft = modelFormDrafts[role];
+  // 草稿只用一次。留着它的话，之后每次切回这个角色都会把那一刻的旧值再糊一遍，
+  // 盖掉期间已经保存（或被导入、被跟随来源改动）的新值，下一次失焦又把旧值写回去。
+  delete modelFormDrafts[role];
+  if (roleDraft) restoreModelFormDraft(roleDraft);
+  // 用途卡就是这一页的页签：卡片原地不动，下面换成这个用途的连接，和翻译参数换文件类型同一种。
+  riseBelow(".roles-sec");
+}
+
+// 统一与复核里有两个模型：大量、重复的检查用轻度复核，其余用统一与复核。
+const LIGHT_REVIEW_ROLE = "light_review";
+const REVIEW_MODEL_ROLES = [LIGHT_REVIEW_ROLE, "cleaner"];
+
+/** 「跟随文本翻译 · 模型名」；没填模型名时写明缺什么。 */
+function reviewModelSummary(role: string, missing = t("缺少模型名称")): string {
+  const primary = roleConnections(role)[0];
+  const source = primary?.connection_mode === "follow" ? primary.source_role || "translation" : "";
+  return [
+    source ? t("跟随{0}", MODEL_ROLE_SHORT_LABELS[source] || source) : "",
+    primary?.model || missing,
+  ].filter(Boolean).join(" · ");
+}
+
+/** 轻度复核用不了、逐页审核改用统一与复核时，写明为什么。 */
+function lightReviewNote(): string {
+  const primary = roleConnections(LIGHT_REVIEW_ROLE)[0];
+  if (["no", "unseen"].includes(text(primary?.image_input))) {
+    return primary?.connection_mode === "follow" && !primary.own_model
+      ? t("文本翻译的模型不能识别图片，逐页审核改用统一与复核模型。")
+      : t("这个模型不能识别图片，逐页审核改用统一与复核模型。");
+  }
+  if (primary?.connection_mode === "cloud" && (!primary.has_api_key || !primary.model)) {
+    return t("缺少模型名称或密钥，逐页审核暂时用统一与复核模型。");
+  }
+  return "";
+}
+
+function buildReviewModelsSection(): HTMLElement {
+  const section = sec({ title: t("统一与复核的模型"), desc: t("点选一项，在下方设置它的连接。") });
+  const list = document.createElement("div");
+  list.className = "review-models";
+  list.setAttribute("role", "tablist");
+  const labels: Record<string, string> = { [LIGHT_REVIEW_ROLE]: t("轻度复核模型"), cleaner: t("统一与复核模型") };
+  for (const role of REVIEW_MODEL_ROLES) {
+    const row = document.createElement("button");
+    row.type = "button";
+    row.className = role === modelRole ? "role on" : "role";
+    row.setAttribute("role", "tab");
+    row.setAttribute("aria-selected", String(role === modelRole));
+    const name = document.createElement("b");
+    name.textContent = labels[role];
+    const model = document.createElement("span");
+    model.className = "review-model-name";
+    model.textContent = reviewModelSummary(role);
+    const purpose = document.createElement("span");
+    purpose.className = "role-sub";
+    purpose.textContent = MODEL_ROLE_PURPOSES[role];
+    row.append(name, model, purpose);
+    const note = role === LIGHT_REVIEW_ROLE ? lightReviewNote() : "";
+    if (note) {
+      const line = document.createElement("span");
+      line.className = "review-model-note";
+      line.textContent = note;
+      row.append(line);
+    }
+    row.addEventListener("click", () => { if (role !== modelRole) switchModelRole(role); });
+    list.append(row);
+  }
+  section.body.append(list);
+  return section.root;
+}
+
 function buildRoleSeg(): HTMLElement {
   const seg = document.createElement("div");
   seg.className = "roles";
   seg.setAttribute("role", "tablist");
   for (const role of MODEL_ROLE_ORDER) {
+    if (role === LIGHT_REVIEW_ROLE) continue; // 它和统一与复核共用一张卡
+    const chosen = role === modelRole || (role === "cleaner" && modelRole === LIGHT_REVIEW_ROLE);
     const payload = record(modelRoles[role]);
     const card = document.createElement("button");
     card.type = "button";
-    card.className = role === modelRole ? "role on" : "role";
+    card.className = chosen ? "role on" : "role";
     card.setAttribute("role", "tab");
-    card.setAttribute("aria-selected", String(role === modelRole));
+    card.setAttribute("aria-selected", String(chosen));
     const b = document.createElement("b");
     b.textContent = MODEL_ROLE_SHORT_LABELS[role] || role;
     // 卡片上是短名称（写全、放不下就折行），完整名字悬停可见。
@@ -1590,6 +1685,13 @@ function buildRoleSeg(): HTMLElement {
     }
     const summary = document.createElement("i");
     summary.textContent = [scope, modeSummary].filter(Boolean).join(" · ");
+    if (role === "cleaner") {
+      const light = document.createElement("i");
+      light.className = "role-uses";
+      light.textContent = t("轻度复核：{0}", reviewModelSummary(LIGHT_REVIEW_ROLE));
+      span.append(light);
+      summary.textContent = t("统一与复核：{0}", reviewModelSummary(role, ""));  // 没填模型名时下面另有标记
+    }
     span.append(summary);
     // 有连接但模型名还空着：跟随行尤其容易漏——卡片写着「跟随…」看起来已经配好，
     // 真用到这个用途时才报错。在卡片上直接标出来；放不下时它换到摘要下面一行。
@@ -1610,19 +1712,7 @@ function buildRoleSeg(): HTMLElement {
     ].filter(Boolean).join(" · ");
     card.append(b, span);
     card.addEventListener("click", () => {
-      if (modelRole === role) return;
-      const draft = snapshotModelFormDraft();
-      if (draft) modelFormDrafts[modelRole] = draft;
-      setModelRole(role);
-      setModelPillSettingsRole(modelRole);
-      renderBody();
-      const roleDraft = modelFormDrafts[role];
-      // 草稿只用一次。留着它的话，之后每次切回这个角色都会把那一刻的旧值再糊一遍，
-      // 盖掉期间已经保存（或被导入、被跟随来源改动）的新值，下一次失焦又把旧值写回去。
-      delete modelFormDrafts[role];
-      if (roleDraft) restoreModelFormDraft(roleDraft);
-      // 用途卡就是这一页的页签：卡片原地不动，下面换成这个用途的连接，和翻译参数换文件类型同一种。
-      riseBelow(".roles-sec");
+      if (!chosen) switchModelRole(role);
     });
     seg.append(card);
   }
@@ -1671,7 +1761,11 @@ function buildConnectionListCard(role: string): HTMLElement {
     dot.className = `cd ${tone}`;
     const name = document.createElement("b");
     name.className = FIT_CLIP;
-    name.textContent = tx(connection.display_label) || t("连接 {0}", index + 1);
+    // 没设置过的轻度复核：名称直接写「跟随文本翻译」，不再另挂同样意思的胶囊。
+    const plainFollow = role === LIGHT_REVIEW_ROLE && connection.connection_mode === "follow" && !connection.label;
+    name.textContent = plainFollow
+      ? t("跟随{0}", MODEL_ROLE_SHORT_LABELS.translation)
+      : tx(connection.display_label) || t("连接 {0}", index + 1);
     // 灰字「服务商 · 模型」：跟随行显示的是来源连接的服务商。
     const meta = document.createElement("span");
     meta.className = `conn-meta ${FIT_CLIP}`;
@@ -1685,7 +1779,7 @@ function buildConnectionListCard(role: string): HTMLElement {
     // 没起名的跟随行，名称本身就是「跟随…」（见 saveModel），再挂一个同样文字的胶囊是重复。
     // 两边比的都是显示文字：name 显示的是 tx(display_label)，这里同样是翻译后的说法。
     const followChip = t("跟随{0}", MODEL_ROLE_LABELS[connection.source_role || ""] || connection.source_role || t("其他用途"));
-    if (connection.connection_mode === "follow" && name.textContent !== followChip) chips.push(createChip({ label: followChip, tone: "tint" }));
+    if (connection.connection_mode === "follow" && !plainFollow && name.textContent !== followChip) chips.push(createChip({ label: followChip, tone: "tint" }));
     if (connection.connection_mode === "local") chips.push(createChip({ label: t("本地"), tone: "mute" }));
     if (isSub && subStatus) {
       chips.push(createChip({ label: t("订阅账号"), tone: "tint" }));
@@ -1769,7 +1863,7 @@ async function saveModel(
   const body: JsonObject = {
     connection_mode: connectionMode,
     source_role: form.sourceRole,
-    label: form.connectionLabel || (following ? `跟随${MODEL_ROLE_LABELS_ZH[form.sourceRole] || form.sourceRole}` : ""), // i18n-ignore 存进设置的连接名用中文原文，显示时 tx()
+    label: form.connectionLabel || (following && role !== LIGHT_REVIEW_ROLE ? `跟随${MODEL_ROLE_LABELS_ZH[form.sourceRole] || form.sourceRole}` : ""), // i18n-ignore 存进设置的连接名用中文原文，显示时 tx()
     model: form.model,
   };
   // 跟随行的端点属于来源连接。把界面上展示的有效端点一并提交，会把它写进本行的

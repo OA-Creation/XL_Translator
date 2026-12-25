@@ -397,8 +397,8 @@ class _CompressedRebuildFailed(RuntimeError):
 
 # 任务中途发现模型不收图 / 生成不了图时说的话（core/image_input_check.py 的保底）。
 REVIEW_SWITCHED_OFF_MESSAGE = (
-    "统一与复核模型不能识别图片，之后的页面不再审核，已生成的译图照常保留。"
-    "请在设置中为统一与复核更换一个能识别图片的模型。"
+    "逐页审核模型不能识别图片，之后的页面不再审核，已生成的译图照常保留。"
+    "请在「设置 → 模型服务 → 统一与复核」里更换能识别图片的模型。"
 )
 _IMAGE_MODEL_REJECTED_KEPT_REASON = "图像翻译模型无法生成图片，这一页需要图像翻译，已保留原样"
 
@@ -2956,7 +2956,7 @@ class PdfImageTranslationRunner(
             if getattr(self._settings.pdf, "generate_bilingual_pdf", False):
                 self._log("INFO", "另生成一份原文和译文并排的双语对照 PDF")
             if review_enabled:
-                self._log("INFO", "已开启逐页审核：每页译图先经统一与复核模型检查，通过后再采用。")
+                self._log("INFO", "已开启逐页审核：每页译图先经逐页审核模型检查，通过后再采用。")
                 self._emit_review_status()
             elif self._settings.pdf.review_level == LEVEL_OFF:
                 self._log("INFO", "审核档位为「关闭」：图像翻译的页画完直接用，不核对数字和漏译。")
@@ -5403,10 +5403,10 @@ class PdfImageTranslationRunner(
             )
             if not provider_supports_capability(config.provider, "vision_text"):
                 raise PdfReviewModelUnavailableError(
-                    unsupported_capability_message("统一与复核模型", config.provider, "vision_text")
+                    unsupported_capability_message("逐页审核模型", config.provider, "vision_text")
                 )
             if not config.model:
-                raise PdfReviewModelUnavailableError("统一与复核模型的名称不能为空")
+                raise PdfReviewModelUnavailableError("逐页审核模型的名称不能为空")
             return chosen
         except PdfReviewModelUnavailableError as exc:
             reason = str(exc)
@@ -5419,8 +5419,8 @@ class PdfImageTranslationRunner(
             )
         except Exception as exc:  # noqa: BLE001 - init converted to UI error.
             logger.debug(f"[PDF] 解析审核模型配置失败原始错误：{exc!r}")
-            reason = user_facing_reason(exc, fallback="请在设置中检查统一与复核模型的连接。")
-        self._queue.put(ErrorMsg(message=f"统一与复核模型的设置不可用：{reason}"))
+            reason = user_facing_reason(exc, fallback="请在设置中检查逐页审核模型的连接。")
+        self._queue.put(ErrorMsg(message=f"逐页审核模型的设置不可用：{reason}"))
         return None
 
     def _task_issues(self, file_records: list[PdfFileRecord]) -> list[dict[str, Any]]:

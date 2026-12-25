@@ -12,7 +12,7 @@ import type { ViewId, ViewParams } from "../router";
 import { hasView, navigate } from "../router";
 import { setTopbar, setTaskBadge, setTaskPill } from "../shell";
 import { setRunningTaskModels } from "../model-pill";
-import type { RunningTaskModels } from "../running-models";
+import { roleInUse, type RunningTaskModels } from "../running-models";
 import {
   clearElement,
   patchKeyedChildren,
@@ -522,12 +522,14 @@ const ROLE_LABELS: Record<string, string> = localized(() => ({
   pdf_review: t("统一与复核模型"),
   review: t("统一与复核模型"),
   cleaner: t("统一与复核模型"),
+  light_review: t("轻度复核模型"),
 }));
 // 「记忆库清洗」改名「统一与复核」、「图像翻译审核」并入它以后，旧任务记录里存着的还是旧名字：
 // 这几个用途一律按现在的叫法显示。
 const RENAMED_ROLES = new Set(["pdf_review", "review", "cleaner"]);
 
-function snapshotRoleName(role: string, label: unknown): string {
+function snapshotRoleName(rawRole: string, label: unknown): string {
+  const role = roleInUse(rawRole, label);
   if (RENAMED_ROLES.has(role)) return ROLE_LABELS[role];
   return tx(redactedText(label, ROLE_LABELS[role] ?? role));
 }

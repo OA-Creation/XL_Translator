@@ -35,10 +35,6 @@
     "en": "A model checks each page and problems are generated again, even small flaws.",
     "fr": "Un modèle relit chaque page et les problèmes sont régénérés, même les petits défauts."
   },
-  "只用于图像翻译的页，文字页和图纸有自己的检查。除「关闭」外，每页都请统一与复核模型看图审核，另有费用。重新生成后仍有问题的页，采用问题最少的一版并标记待复核。": {
-    "en": "Applies only to image translation pages; text pages and drawings have their own checks. Except with Off, the Consistency & review model looks at each page, at extra cost. If a page still has problems after being generated again, the version with the fewest problems is kept and marked as needing review.",
-    "fr": "Concerne seulement les pages en traduction d'image ; les pages de texte et les plans ont leurs propres vérifications. Sauf avec Désactivé, le modèle Cohérence et vérification relit chaque page, avec un coût supplémentaire. Si une page a encore des problèmes après une nouvelle génération, la version qui en a le moins est gardée et marquée à vérifier."
-  },
   "- 审核档位：关闭": {
     "en": "- Review level: Off",
     "fr": "- Niveau de contrôle : Désactivé"
@@ -110,5 +106,9 @@
   "绿：已生成，或你点过「没问题」": {
     "en": "Green: generated, or you chose “Looks fine”",
     "fr": "Vert : générée, ou marquée « C’est correct »"
+  },
+  "只用于图像翻译的页，文字页和图纸有自己的检查。除「关闭」外，每页都请模型看图审核，另有费用。重新生成后仍有问题的页，采用问题最少的一版并标记待复核。": {
+    "en": "Applies only to image translation pages; text pages and drawings have their own checks. Except with Off, a model looks at each page, at extra cost. If a page still has problems after being generated again, the version with the fewest problems is kept and marked as needing review.",
+    "fr": "Concerne seulement les pages en traduction d'image ; les pages de texte et les plans ont leurs propres vérifications. Sauf avec Désactivé, un modèle relit chaque page, avec un coût supplémentaire. Si une page a encore des problèmes après une nouvelle génération, la version qui en a le moins est gardée et marquée à vérifier."
   }
 }

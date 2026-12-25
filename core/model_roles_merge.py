@@ -11,6 +11,7 @@
    用户以后可以自己「设为主用」。跟统一与复核已有连接完全一样的，不再重复添加。
 3. 原来跟随审核的连接（例如文本翻译设成「跟随图像翻译审核」）改成一条独立连接，
    端点、协议和密钥都取自当时跟随的那条审核连接，模型名还是它自己的，用的模型不变。
+4. 审核原来的主用模型同时设成轻度复核：逐页审核接着用用户为它选的那个模型。
 
 升级（读到早于 v44 的设置文件）和导入旧配置文件走的是同一个函数。
 """
@@ -24,6 +25,7 @@ from loguru import logger
 
 from core.model_roles import (
     ROLE_CLEANER,
+    ROLE_LIGHT_REVIEW,
     ROLE_PDF_REVIEW,
     ROLE_TRANSLATION,
     SOURCE_INDEPENDENT,
@@ -51,6 +53,8 @@ class ReviewMergeReport:
     skipped_duplicates: int = 0
     # 审核单独配过、但搬不过去的连接（本地、模型名空着、解析不了）：写回后就没了。
     dropped: int = 0
+    # 原来的审核模型有没有设成轻度复核：逐页审核接着用它。
+    light_review_set: bool = False
 
 
 def _endpoint_key(config: EffectiveModelConfig) -> tuple[str, ...]:
@@ -235,6 +239,30 @@ def _move_review_connections(
         report.moved_models.append(config.model)
 
 
+def _keep_review_as_light(
+    settings: AppSettings, config: EffectiveModelConfig | None, original: Any, report: ReviewMergeReport,
+    *, carry_keys: bool,
+) -> None:
+    """审核单独选过模型的，轻度复核就用它。已经有轻度复核设置的（导入到新版）不动。"""
+    if "light_review_model_role" in settings.model_fields_set:
+        return
+    if config is None or config.mode != "cloud" or not str(config.model or "").strip():
+        return
+    light = role_pool_owner(settings, ROLE_LIGHT_REVIEW)
+    # 每次读文件都会重新合并一遍，id 必须每次一样；不和挪进统一与复核的那条共用 id。
+    light.connections[0].id = f"light-{original.id}"
+    if config.follows and config.source_role == ROLE_TRANSLATION:
+        update_role_connection(settings, ROLE_LIGHT_REVIEW, light.connections[0].id, model=config.model)
+    else:
+        update_role_connection(
+            settings, ROLE_LIGHT_REVIEW, light.connections[0].id,
+            connection_mode="cloud", source_role=SOURCE_INDEPENDENT, provider=config.provider,
+            base_url=config.base_url, api_mode=config.api_mode, thinking=config.thinking, model=config.model,
+        )
+        _carry_connection_key(light.connections[0].id, config, enabled=carry_keys)
+    report.light_review_set = True
+
+
 def merge_review_into_cleaner(settings: AppSettings, *, carry_keys: bool = True) -> ReviewMergeReport:
     """把一份 v44 之前的设置（审核单独配置）就地并成新结构，并套上镜像。
 
@@ -253,6 +281,8 @@ def merge_review_into_cleaner(settings: AppSettings, *, carry_keys: bool = True)
     review_primary = review_configs[0][1] if review_configs else None
     _convert_review_followers(settings, review_primary, report, carry_keys=carry_keys)
     _move_review_connections(settings, review_configs, report, carry_keys=carry_keys)
+    if review_configs:
+        _keep_review_as_light(settings, review_primary, review_configs[0][0], report, carry_keys=carry_keys)
     settings.sync_review_with_cleaner()
     return report
 

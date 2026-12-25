@@ -5405,7 +5405,7 @@ function finishTask(surface: Surface, task: TaskStatus): void {
   // 这时不能说「全部通过」：没审的页谁也没判过。
   const reviewSwitchedOff = Array.isArray(result.issues)
     && result.issues.map(record).some((issue) => text(issue.kind) === "review_no_image_input");
-  if (reviewSwitchedOff) clauses.push(t("统一与复核模型不能识别图片，之后的页面未审核"));
+  if (reviewSwitchedOff) clauses.push(t("逐页审核模型不能识别图片，之后的页面未审核"));
   const notCheckedPages = surface === "pdf" && !reviewSwitchedOff ? producedFileResultTotal(result, "not_checked_page_count") : 0;
   if (notCheckedPages > 0) clauses.push(t("{0} 页未能审核，请自己对照看一眼", notCheckedPages));
   // CAD 的待复核是按文件记的（逐文件 status=needs_review），没有 review.total_count。

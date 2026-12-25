@@ -166,5 +166,65 @@
   "轻度复核需要能识别图片的云端模型，不支持订阅账号。": {
     "en": "Light review needs a cloud model that can read images; subscription accounts are not supported.",
     "fr": "Le contrôle léger nécessite un modèle en ligne qui lit les images ; les comptes d'abonnement ne sont pas pris en charge."
+  },
+  "逐页审核模型的设置不可用：{0}": {
+    "en": "The page review model settings are not usable: {0}",
+    "fr": "Les paramètres du modèle de contrôle des pages sont inutilisables : {0}"
+  },
+  "逐页审核模型的设置不可用：": {
+    "en": "The page review model settings are not usable: ",
+    "fr": "Les paramètres du modèle de contrôle des pages sont inutilisables : "
+  },
+  "逐页审核模型上次的看图审核测试未通过；请重新测试、关闭审核，或确认继续。": {
+    "en": "The page review model failed its last image review test. Test again, turn off review, or confirm to continue.",
+    "fr": "Le modèle de contrôle des pages a échoué à son dernier test de contrôle d’image. Refaites le test, désactivez le contrôle ou confirmez pour continuer."
+  },
+  "请重试审核或更换逐页审核模型。": {
+    "en": "Retry the review or change the page review model.",
+    "fr": "Relancez le contrôle ou changez de modèle de contrôle des pages."
+  },
+  "逐页审核模型调用成功。": {
+    "en": "page review model call succeeded.",
+    "fr": "Appel du modèle de contrôle des pages réussi."
+  },
+  "请在设置中检查逐页审核模型的连接。": {
+    "en": "Check the page review model connection in Settings.",
+    "fr": "Vérifiez la connexion du modèle de contrôle des pages dans les paramètres."
+  },
+  "逐页审核模型的名称不能为空。": {
+    "en": "The page review model name cannot be empty.",
+    "fr": "Le nom du modèle de contrôle des pages ne peut pas être vide."
+  },
+  "逐页审核模型的名称不能为空": {
+    "en": "The page review model name cannot be empty",
+    "fr": "Le nom du modèle de contrôle des pages ne peut pas être vide"
+  },
+  "逐页审核模型尚未填写 API 密钥": {
+    "en": "The page review model has no API key yet",
+    "fr": "Le modèle de contrôle des pages n’a pas encore de clé API"
+  },
+  "逐页审核模型没有可用的看图接口": {
+    "en": "The page review model has no usable image endpoint",
+    "fr": "Le modèle de contrôle des pages n’a pas d’interface image utilisable"
+  },
+  "逐页审核模型尚未填写接口地址": {
+    "en": "The page review model has no endpoint address yet",
+    "fr": "Le modèle de contrôle des pages n’a pas encore d’adresse d’API"
+  },
+  "逐页审核模型未正常响应，请检查此连接的接口地址、API 密钥和模型名称。": {
+    "en": "The page review model did not respond properly. Check this connection's address, API key and model name.",
+    "fr": "Le modèle de contrôle des pages n'a pas répondu correctement. Vérifiez l'adresse, la clé API et le nom du modèle de cette connexion."
+  },
+  "已开启逐页审核：每页译图先经逐页审核模型检查，通过后再采用。": {
+    "en": "Page-by-page review is on: each translated image is checked by the page review model before it is used.",
+    "fr": "Vérification page par page activée : chaque image traduite est contrôlée par le modèle de contrôle des pages avant d'être retenue."
+  },
+  "逐页审核模型不能识别图片，之后的页面不再审核，已生成的译图照常保留。请在「设置 → 模型服务 → 统一与复核」里更换能识别图片的模型。": {
+    "en": "The page review model cannot read images. The remaining pages will not be reviewed; translated images already made are kept. Choose a model that can read images in Settings → Model services → Consistency & review.",
+    "fr": "Le modèle de contrôle des pages ne lit pas les images. Les pages suivantes ne seront pas contrôlées ; les images traduites déjà produites sont conservées. Choisissez un modèle qui lit les images dans Paramètres → Services de modèles → Cohérence et vérification."
+  },
+  "逐页审核模型当前不可用，请在设置中检查此连接的 API 密钥、模型名称和账户额度。": {
+    "en": "The page review model is unavailable right now. Check this connection's API key, model name and account balance in Settings.",
+    "fr": "Le modèle de contrôle des pages est indisponible pour le moment. Vérifiez la clé API, le nom du modèle et le solde du compte de cette connexion dans les paramètres."
   }
 }

@@ -31,8 +31,12 @@ export interface RunningModelRow {
 }
 
 // 用途的先后：药丸上显示第一行的模型，文本翻译优先。
-// 逐页审核和统一与复核是同一个用途，排在一起，面板上只写一次用途名。
-const ROLE_ORDER = ["translation", "image", "cleaner", "pdf_review"];
+const ROLE_ORDER = ["translation", "image", "cleaner", "pdf_review", "light_review"];
+
+/** 逐页审核（pdf_review）用的可能是轻度复核，也可能是统一与复核：任务快照里的名称说明是哪个。 */
+export function roleInUse(role: string, label: unknown): string {
+  return role === "pdf_review" && label === "轻度复核模型" ? "light_review" : role; // i18n-ignore 与后端存的原文比较
+}
 
 /** 用途的正式名（设置页用途卡的叫法，去掉「模型」二字）。 */
 export function roleUseLabel(role: string): string {
@@ -41,7 +45,9 @@ export function roleUseLabel(role: string): string {
       return t("文本翻译");
     case "image":
       return t("图像翻译");
-    // 逐页审核用的就是统一与复核的模型（旧版本叫「图像翻译审核」「记忆库清洗」）。
+    case "light_review":
+      return t("轻度复核");
+    // 旧版本叫「图像翻译审核」「记忆库清洗」。
     case "pdf_review":
     case "cleaner":
       return t("统一与复核");
@@ -73,6 +79,7 @@ export function summarizeRunningModels(running: RunningTaskModels[]): RunningMod
     for (const [role, raw] of Object.entries(snapshot)) {
       const frozen = record(raw);
       const frozenModel = str(frozen.model);
+      const use = roleInUse(role, frozen.label);
       if (!frozenModel) continue;
       const startedOn = str(frozen.pool_connection_id);
       const now = record(live[role]);
@@ -83,10 +90,10 @@ export function summarizeRunningModels(running: RunningTaskModels[]): RunningMod
       const model = str(frozen.mode) === "local" ? t("本地 · {0}", modelName) : modelName;
       const connectionLabel = switched ? str(now.connection_label) : str(frozen.pool_connection_label);
       const connectionKey = switched ? nowId : startedOn || connectionLabel;
-      const key = `${role}\u0000${model}\u0000${connectionKey}\u0000${switched ? 1 : 0}`;
+      const key = `${use}\u0000${model}\u0000${connectionKey}\u0000${switched ? 1 : 0}`;
       let row = rows.get(key);
       if (!row) {
-        row = { role, model, connectionLabel, switched, tasks: [] };
+        row = { role: use, model, connectionLabel, switched, tasks: [] };
         rows.set(key, row);
       }
       const counted = row.tasks.find((item) => item.label === label);
