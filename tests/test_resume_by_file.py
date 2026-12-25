@@ -52,7 +52,7 @@ class AnotherFileInTheSameFolder(OfficeTaskCase):
                     document.add_paragraph(text)
                 document.save(path)
         folder = self._output_dir(self._run(surface, first))
-        self.assertEqual(Path(folder), self.tmp)
+        self.assertEqual(Path(folder).resolve(), self.tmp.resolve())  # Windows 的临时目录可能是短路径写法
         self._crash(folder, kind, keep_files=True)
         for path in self.tmp.glob(f"a_*{suffix}"):  # 停下时译文还没写出来
             path.unlink()
