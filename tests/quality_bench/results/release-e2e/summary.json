@@ -1,0 +1,72 @@
+{
+ "setup": {
+  "seconds": 29,
+  "result": {
+   "pdf": "installed",
+   "reflow": "installed",
+   "ocr": "installed",
+   "fresh_review_level": "standard",
+   "light_review": {
+    "mode": "cloud",
+    "provider": "custom_openai",
+    "model": "gpt-6-luna"
+   },
+   "cleaner": {
+    "mode": "cloud",
+    "provider": "custom_openai",
+    "model": "gpt-6.1-terra"
+   },
+   "translation": {
+    "mode": "cloud",
+    "provider": "custom_openai",
+    "model": "gpt-6-luna"
+   }
+  },
+  "use": {}
+ },
+ "light": {
+  "seconds": 2,
+  "result": {
+   "save": 200,
+   "test": 200,
+   "answer": "",
+   "test_answer": "{\"ok\":true,\"message\":\"连接测试通过。\",\"detail\":\"模型读出了测试图中的文字，能识别图片。\",\"status\":\"ok\"}"
+  },
+  "use": {
+   "claude-haiku-5-5 text": {
+    "calls": 1,
+    "failed": 0,
+    "in": 172,
+    "out": 7
+   }
+  }
+ },
+ "scan_default": {
+  "seconds": 72,
+  "result": {
+   "state": "done",
+   "task_id": "fde2519795f848209ff00f09c554b69e",
+   "message": ""
+  },
+  "use": {
+   "gpt-6-luna text": {
+    "calls": 3,
+    "failed": 0,
+    "in": 9737,
+    "out": 1032
+   },
+   "gpt-image-2.6-sunburst image": {
+    "calls": 1,
+    "failed": 0,
+    "in": 0,
+    "out": 0
+   },
+   "claude-haiku-5-5 text": {
+    "calls": 1,
+    "failed": 0,
+    "in": 9311,
+    "out": 758
+   }
+  }
+ }
+}

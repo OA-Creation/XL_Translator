@@ -1,0 +1,6 @@
+{"t": 1798175121.1, "path": "/claude/v1/messages", "model": "claude-haiku-5-5", "phase": "light", "status": 200, "seconds": 0.5, "usage": {"input_tokens": 172, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0, "output_tokens": 7}}
+{"t": 1798175142.3, "path": "/v1/responses", "model": "gpt-6-luna", "phase": "scan_default", "status": 200, "seconds": 28.2, "usage": {"input_tokens": 7622, "output_tokens": 714, "total_tokens": 8336}}
+{"t": 1798175170.5, "path": "/v1/chat/completions", "model": "gpt-6-luna", "phase": "scan_default", "status": 200, "seconds": 4.2, "usage": {"prompt_tokens": 449, "completion_tokens": 99, "total_tokens": 548}}
+{"t": 1798175174.7, "path": "/v1/chat/completions", "model": "gpt-6-luna", "phase": "scan_default", "status": 200, "seconds": 9.3, "usage": {"prompt_tokens": 1666, "completion_tokens": 219, "total_tokens": 1885}}
+{"t": 1798175184.1, "path": "/v1/images/edits", "model": "gpt-image-2.6-sunburst", "phase": "scan_default", "replayed": true}
+{"t": 1798175186.0, "path": "/claude/v1/messages", "model": "claude-haiku-5-5", "phase": "scan_default", "status": 200, "seconds": 5.0, "usage": {"input_tokens": 9311, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0, "output_tokens": 758}}
