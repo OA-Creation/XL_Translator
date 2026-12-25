@@ -1,0 +1,7 @@
+{"t": 1798174406.4, "path": "/claude/v1/messages", "model": "claude-haiku-5-5", "phase": "light", "status": 200, "seconds": 0.5, "usage": {"input_tokens": 172, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0, "output_tokens": 6}}
+{"t": 1798174424.7, "path": "/v1/responses", "model": "gpt-6-luna", "phase": "scan_default", "status": 200, "seconds": 25.7, "usage": {"input_tokens": 7601, "output_tokens": 689, "total_tokens": 8290}}
+{"t": 1798174450.5, "path": "/v1/chat/completions", "model": "gpt-6-luna", "phase": "scan_default", "status": 200, "seconds": 6.9, "usage": {"prompt_tokens": 449, "completion_tokens": 113, "total_tokens": 562}}
+{"t": 1798174457.4, "path": "/v1/chat/completions", "model": "gpt-6-luna", "phase": "scan_default", "status": 200, "seconds": 8.8, "usage": {"prompt_tokens": 1680, "completion_tokens": 234, "total_tokens": 1914}}
+{"t": 1798174466.3, "path": "/v1/images/edits", "model": "gpt-image-2.6-sunburst", "phase": "scan_default", "status": 200, "seconds": 30.9, "usage": {}}
+{"t": 1798174499.8, "path": "/v1/images/edits", "model": "gpt-image-2.6-sunburst", "phase": "scan_default", "status": 200, "seconds": 32.7, "usage": {}}
+{"t": 1798174535.1, "path": "/v1/images/edits", "model": "gpt-image-2.6-sunburst", "phase": "scan_default", "status": 200, "seconds": 31.6, "usage": {}}

@@ -1,0 +1,563 @@
+{
+ "task_id": "efb6e951eab74b3d9f72af1f9b346144",
+ "surface": "pdf",
+ "source_label": "sample_fr_scan.pdf",
+ "state": "completed_with_issues",
+ "terminal": true,
+ "created_at": 1798174409.3479476,
+ "updated_at": 1798174583.9623647,
+ "model_snapshot": {
+  "image": {
+   "role": "image",
+   "label": "图像翻译模型",
+   "capability": "image",
+   "mode": "cloud",
+   "provider": "custom_openai",
+   "model": "gpt-image-2.6-sunburst",
+   "base_url": "http://e2e.test:18990/v1",
+   "source_role": "independent",
+   "follows": false,
+   "api_scope": "custom_openai::http://e2e.test:18990/v1",
+   "connection_id": "0e693a7d8025a40f",
+   "pool_connection_id": "pool-image",
+   "pool_connection_label": "自定义配置 · e2e.test",
+   "pool_connection_chain": [
+    "pool-image"
+   ],
+   "throughput": {
+    "concurrency": 16,
+    "concurrency_start": 10
+   }
+  },
+  "pdf_review": {
+   "role": "pdf_review",
+   "label": "轻度复核模型",
+   "capability": "vision_text",
+   "mode": "cloud",
+   "provider": "claude",
+   "model": "claude-haiku-5-5",
+   "base_url": "http://e2e.test:18990/claude/v1",
+   "source_role": "independent",
+   "follows": false,
+   "api_scope": "claude::http://e2e.test:18990/claude/v1",
+   "connection_id": "faedd2be22dd3229",
+   "pool_connection_id": "pool-light_review",
+   "pool_connection_label": "Anthropic · e2e.test",
+   "pool_connection_chain": [
+    "pool-light_review"
+   ],
+   "throughput": {
+    "concurrency": 32,
+    "concurrency_start": 10
+   }
+  },
+  "translation": {
+   "role": "translation",
+   "label": "文本翻译模型",
+   "capability": "text",
+   "mode": "cloud",
+   "provider": "custom_openai",
+   "model": "gpt-6-luna",
+   "base_url": "http://e2e.test:18990/v1",
+   "source_role": "independent",
+   "follows": false,
+   "api_scope": "custom_openai::http://e2e.test:18990/v1",
+   "connection_id": "0e693a7d8025a40f",
+   "pool_connection_id": "pool-translation",
+   "pool_connection_label": "自定义配置 · e2e.test",
+   "pool_connection_chain": [
+    "pool-translation"
+   ],
+   "throughput": {
+    "batch_size": 20,
+    "concurrency": 64,
+    "concurrency_start": 20
+   }
+  }
+ },
+ "live_connections": {},
+ "task_snapshot": {
+  "surface": "pdf",
+  "source_lang": "auto",
+  "target_lang": "zh",
+  "domain_preset": "",
+  "connections": [
+   {
+    "role": "image",
+    "connection_id": "0e693a7d8025a40f",
+    "mode": "cloud",
+    "provider": "custom_openai",
+    "base_url": "http://e2e.test:18990/v1",
+    "pool_connection_id": "pool-image",
+    "pool_connection_label": "自定义配置 · e2e.test",
+    "pool_connection_count": 1,
+    "throughput": {
+     "concurrency": 16,
+     "concurrency_start": 10
+    }
+   },
+   {
+    "role": "pdf_review",
+    "connection_id": "faedd2be22dd3229",
+    "mode": "cloud",
+    "provider": "claude",
+    "base_url": "http://e2e.test:18990/claude/v1",
+    "pool_connection_id": "pool-light_review",
+    "pool_connection_label": "Anthropic · e2e.test",
+    "pool_connection_count": 1,
+    "throughput": {
+     "concurrency": 32,
+     "concurrency_start": 10
+    }
+   },
+   {
+    "role": "translation",
+    "connection_id": "0e693a7d8025a40f",
+    "mode": "cloud",
+    "provider": "custom_openai",
+    "base_url": "http://e2e.test:18990/v1",
+    "pool_connection_id": "pool-translation",
+    "pool_connection_label": "自定义配置 · e2e.test",
+    "pool_connection_count": 1,
+    "throughput": {
+     "batch_size": 20,
+     "concurrency": 64,
+     "concurrency_start": 20
+    }
+   }
+  ],
+  "pdf": {
+   "target_lang": "zh",
+   "page_retry_attempts": 1,
+   "review_level": "standard",
+   "review_enabled": true,
+   "generate_compressed_pdf": true,
+   "generate_bilingual_pdf": false,
+   "image_review_pages": true,
+   "include_images": true,
+   "skip_oversized_pages": true,
+   "translation_route": "auto",
+   "also_save_word": false,
+   "oversized_page_threshold": "A3",
+   "smart_context": true,
+   "inplace_font": "sans",
+   "inplace_overflow_policy": "write_translation",
+   "inplace_fit_default_scale": 0.7,
+   "inplace_fit_min_scale": 0.4,
+   "inplace_fit_default_scale_zh": 1.0,
+   "inplace_fit_min_scale_zh": 0.4
+  },
+  "pdf_output": {
+   "use_custom_output_dir": false,
+   "translate_output_filename": false,
+   "custom_output_dir": "",
+   "output_mode": "source_folder"
+  },
+  "selected_file_count": 1,
+  "pdf_file_count": 1,
+  "image_file_count": 0,
+  "tm": {
+   "enabled": false
+  }
+ },
+ "logs": [
+  {
+   "event_id": 4,
+   "level": "INFO",
+   "stage": "runner",
+   "message": "扫描到 1 个 PDF 文件、0 个图片文件"
+  },
+  {
+   "event_id": 5,
+   "level": "INFO",
+   "stage": "runner",
+   "message": "输出目录：release-e2e-93t6kx64"
+  },
+  {
+   "event_id": 6,
+   "level": "INFO",
+   "stage": "runner",
+   "message": "同时生成 10 页起，请求顺利时自动加到最多 16 页（自动），被限速时自动减少"
+  },
+  {
+   "event_id": 7,
+   "level": "INFO",
+   "stage": "runner",
+   "message": "将生成高清 PDF；有图片页时另生成压缩 PDF"
+  },
+  {
+   "event_id": 8,
+   "level": "INFO",
+   "stage": "runner",
+   "message": "已开启逐页审核：每页译图先经逐页审核模型检查，通过后再采用。"
+  },
+  {
+   "event_id": 11,
+   "level": "INFO",
+   "stage": "runner",
+   "message": "[sample_fr_scan.pdf] 判断为扫描件，按页处理。"
+  },
+  {
+   "event_id": 12,
+   "level": "INFO",
+   "stage": "runner",
+   "message": "[sample_fr_scan.pdf] 自动识别场景：这份 PDF 没有文字层（扫描件或文字已转成线条），读出前几页的字后再写文档说明"
+  },
+  {
+   "event_id": 23,
+   "level": "INFO",
+   "stage": "runner",
+   "message": "[sample_fr_scan.pdf] 第 1 页 先读这一页的字、翻好，再交给图像模型照着画……"
+  },
+  {
+   "event_id": 26,
+   "level": "INFO",
+   "stage": "runner",
+   "message": "[sample_fr_scan.pdf] 自动识别场景：读完第 1 页的字，正在写这份文件的文档说明……"
+  },
+  {
+   "event_id": 27,
+   "level": "INFO",
+   "stage": "runner",
+   "message": "自动识别场景：已读过 17 条文字，文档说明：这是法语工程量清单及施工技术条款，涉及土方、混凝土、检查井、试验与工程验收，适用于市政或土木工程。易误译项：m³、m²为立方米、平方米；U 为个（计量单位）；N° 为编号；DH 为摩洛哥迪拉姆；Unité、Quantité、Désignation分别为单位、数量、项目名称；Enduit étanche 指防水抹面层。"
+  },
+  {
+   "event_id": 28,
+   "level": "INFO",
+   "stage": "runner",
+   "message": "[sample_fr_scan.pdf] 第 1 页 先读出 30 处文字（文本翻译模型），翻好 26 处，交给图像模型照着画"
+  },
+  {
+   "event_id": 29,
+   "level": "INFO",
+   "stage": "runner",
+   "message": "正在等待 1 页生成结果，已等待 57 秒"
+  },
+  {
+   "event_id": 30,
+   "level": "INFO",
+   "stage": "runner",
+   "message": "正在等待 1 页生成结果，已等待 87 秒"
+  },
+  {
+   "event_id": 32,
+   "level": "WARN",
+   "stage": "runner",
+   "message": "[sample_fr_scan.pdf] 第 1 页 第 1/3 次自动检查未通过：译图与原页的长宽比相差过大（超过 1.5%），重绘重试。"
+  },
+  {
+   "event_id": 33,
+   "level": "INFO",
+   "stage": "runner",
+   "message": "正在等待 1 页生成结果，已等待 117 秒"
+  },
+  {
+   "event_id": 35,
+   "level": "WARN",
+   "stage": "runner",
+   "message": "[sample_fr_scan.pdf] 第 1 页 第 2/3 次自动检查未通过：译图与原页的长宽比相差过大（超过 1.5%），重绘重试。"
+  },
+  {
+   "event_id": 36,
+   "level": "INFO",
+   "stage": "runner",
+   "message": "正在等待 1 页生成结果，已等待 147 秒"
+  },
+  {
+   "event_id": 37,
+   "level": "WARN",
+   "stage": "runner",
+   "message": "[sample_fr_scan.pdf] 第 1 页 第 3/3 次自动检查未通过：译图与原页的长宽比相差过大（超过 1.5%），重绘次数已用尽。"
+  },
+  {
+   "event_id": 39,
+   "level": "WARN",
+   "stage": "runner",
+   "message": "[sample_fr_scan.pdf] 第 1 页 已自动修正页面比例（共 1 项待复核），用时 106.1 秒"
+  },
+  {
+   "event_id": 47,
+   "level": "OK",
+   "stage": "runner",
+   "message": "[sample_fr_scan.pdf] 已生成压缩 PDF：sample_fr_scan_简体中文_压缩.pdf"
+  },
+  {
+   "event_id": 48,
+   "level": "OK",
+   "stage": "runner",
+   "message": "[sample_fr_scan.pdf] 已生成高清 PDF：sample_fr_scan_简体中文.pdf"
+  },
+  {
+   "event_id": 52,
+   "level": "INFO",
+   "stage": "runner",
+   "message": "已写入翻译报告：pdf_translation_report.md"
+  }
+ ],
+ "file_progress": {
+  "revision": 54,
+  "files": [
+   {
+    "file_id": "91327bdb0f6c1817e2fe40fdfcd30c60f59d7e5ea57afb8fa04405d5cada4123",
+    "name": "sample_fr_scan.pdf",
+    "relative_path": "sample_fr_scan.pdf",
+    "state": "generated",
+    "phase": "generate",
+    "completed": 1,
+    "total": 1,
+    "result": {
+     "file_id": "91327bdb0f6c1817e2fe40fdfcd30c60f59d7e5ea57afb8fa04405d5cada4123",
+     "name": "sample_fr_scan.pdf",
+     "source_type": "pdf",
+     "success": true,
+     "status": "needs_review",
+     "detail": "1 页自动检查发现问题，待复核",
+     "error": "",
+     "all_pages_skipped_oversize": false,
+     "untranslated": false,
+     "quality_flagged_page_count": 1,
+     "ratio_letterboxed_page_count": 0,
+     "render_downscaled_page_count": 0,
+     "output": "/tmp/release-e2e-93t6kx64/sample_fr_scan_简体中文.pdf",
+     "output_format": "pdf",
+     "word_output": "",
+     "document_kind": "scan",
+     "compressed_output": "/tmp/release-e2e-93t6kx64/sample_fr_scan_简体中文_压缩.pdf",
+     "bilingual_output": "",
+     "translated_image_path": "",
+     "translated_image_format": "",
+     "page_count": 1,
+     "placeholder_page_count": 0,
+     "skipped_oversize_page_count": 0,
+     "emergency_ratio_normalized_count": 1,
+     "review_enabled": true,
+     "not_checked_page_count": 0,
+     "reviewed_page_count": 0,
+     "review_passed_page_count": 0,
+     "review_repaired_page_count": 0,
+     "review_failed_page_count": 0,
+     "suspect_adopted_page_count": 1,
+     "review_retry_count": 0,
+     "review_minor_suggestion_count": 0,
+     "high_quality_pdf_size_bytes": 35228970,
+     "compressed_pdf_size_bytes": 28613579,
+     "image_review": {
+      "mode": "review_pages",
+      "source_pages": [
+       1
+      ]
+     }
+    },
+    "revision": 54
+   }
+  ]
+ },
+ "progress": {
+  "phase_index": 4,
+  "phase_total": 4,
+  "phase_name": "生成文件",
+  "stage_percent": 100.0,
+  "overall_percent": 100.0,
+  "step_done": 1,
+  "step_total": 1
+ },
+ "stop_requested": false,
+ "result": {
+  "output_dir": "/tmp/release-e2e-93t6kx64",
+  "file_results": [
+   {
+    "file_id": "91327bdb0f6c1817e2fe40fdfcd30c60f59d7e5ea57afb8fa04405d5cada4123",
+    "name": "sample_fr_scan.pdf",
+    "source_type": "pdf",
+    "success": true,
+    "status": "needs_review",
+    "detail": "1 页自动检查发现问题，待复核",
+    "error": "",
+    "all_pages_skipped_oversize": false,
+    "untranslated": false,
+    "quality_flagged_page_count": 1,
+    "ratio_letterboxed_page_count": 0,
+    "render_downscaled_page_count": 0,
+    "output": "/tmp/release-e2e-93t6kx64/sample_fr_scan_简体中文.pdf",
+    "output_format": "pdf",
+    "word_output": "",
+    "document_kind": "scan",
+    "compressed_output": "/tmp/release-e2e-93t6kx64/sample_fr_scan_简体中文_压缩.pdf",
+    "bilingual_output": "",
+    "translated_image_path": "",
+    "translated_image_format": "",
+    "page_count": 1,
+    "placeholder_page_count": 0,
+    "skipped_oversize_page_count": 0,
+    "emergency_ratio_normalized_count": 1,
+    "review_enabled": true,
+    "not_checked_page_count": 0,
+    "reviewed_page_count": 0,
+    "review_passed_page_count": 0,
+    "review_repaired_page_count": 0,
+    "review_failed_page_count": 0,
+    "suspect_adopted_page_count": 1,
+    "review_retry_count": 0,
+    "review_minor_suggestion_count": 0,
+    "high_quality_pdf_size_bytes": 35228970,
+    "compressed_pdf_size_bytes": 28613579,
+    "image_review": {
+     "mode": "review_pages",
+     "source_pages": [
+      1
+     ]
+    }
+   }
+  ],
+  "elapsed_sec": 174.580127,
+  "tm_hit_count": 0,
+  "api_call_count": 3,
+  "issues": [
+   {
+    "file": "sample_fr_scan.pdf",
+    "location_label": "第 1 页",
+    "severity": "needs_review",
+    "problem": "译图与原页的长宽比相差过大（超过 1.5%）；模型输出比例异常，已自动修正，请核对整页内容是否完整",
+    "status": "已自动修正页面比例",
+    "source_image_path": "[path]",
+    "translated_image_path": "[path]",
+    "file_key": "8fcccd4b4f77"
+   }
+  ],
+  "report_path": "/tmp/release-e2e-93t6kx64/app-data/logs/process/1798174409356627617-pdf-c86d4e2caad14a208b45cad0a0e43a78/pdf_translation_report.md",
+  "manifest_path": "/tmp/release-e2e-93t6kx64/app-data/logs/process/1798174409356627617-pdf-c86d4e2caad14a208b45cad0a0e43a78/pdf_translation_manifest.json",
+  "report_warning": "",
+  "files": [],
+  "kpi": {
+   "file_count": 1,
+   "total_page_count": 1,
+   "generated_pdf_count": 1,
+   "placeholder_page_count": 0,
+   "suspect_adopted_page_count": 1
+  },
+  "recovery": {},
+  "review": {},
+  "full_review": {},
+  "connections": {},
+  "language": {},
+  "error": {},
+  "terms": {
+   "profile": "这是法语工程量清单及施工技术条款，涉及土方、混凝土、检查井、试验与工程验收，适用于市政或土木工程。易误译项：m³、m²为立方米、平方米；U 为个（计量单位）；N° 为编号；DH 为摩洛哥迪拉姆；Unité、Quantité、Désignation分别为单位、数量、项目名称；Enduit étanche 指防水抹面层。",
+   "hits": {
+    "always": 0,
+    "scene": 0,
+    "segment": 0
+   },
+   "applied_direct": 0,
+   "applied_after_retry": 0,
+   "not_applied": [],
+   "auto_saved": [],
+   "scene_choices": [],
+   "manual_terms_total": 0,
+   "manual_terms_hit": 0,
+   "manual_hit_ids": [],
+   "retry_attempts": 2,
+   "marked_in": "pdf_pages"
+  },
+  "stop": {},
+  "translated_dir": "",
+  "review_dir": "",
+  "summary_path": "",
+  "checkpoint_path": "",
+  "ledger": {
+   "calls": 6,
+   "discarded": 0,
+   "partial": 0,
+   "discarded_share": 0.0,
+   "reasons": {},
+   "by_purpose": {
+    "pdf_read": 1,
+    "profile": 1,
+    "translate": 1,
+    "pdf_page": 3
+   },
+   "input_tokens": 2129,
+   "output_tokens": 347,
+   "cached_tokens": 0,
+   "tokens_by_use": {
+    "pdf_read|gpt-6-luna": {
+     "in": 0,
+     "out": 0
+    },
+    "profile|gpt-6-luna": {
+     "in": 449,
+     "out": 113,
+     "cached": 0
+    },
+    "translate|gpt-6-luna": {
+     "in": 1680,
+     "out": 234,
+     "cached": 0
+    },
+    "pdf_page|gpt-image-2.6-sunburst": {
+     "in": 0,
+     "out": 0
+    }
+   },
+   "estimated": true,
+   "seconds": 174.594,
+   "phases": [
+    [
+     "准备",
+     0.01
+    ],
+    [
+     "读取文件",
+     0.106
+    ],
+    [
+     "翻译",
+     162.87
+    ],
+    [
+     "生成文件",
+     11.609
+    ]
+   ],
+   "model_wait": {
+    "total": 142.18,
+    "by_purpose": {
+     "pdf_read": 25.803,
+     "profile": 6.924,
+     "translate": 8.804,
+     "pdf_page": 100.649
+    }
+   },
+   "gaps": {
+    "batches": 0,
+    "items": 0,
+    "truncated": 0
+   }
+  },
+  "output_fallback": "",
+  "image_review": {
+   "mode": "review_pages",
+   "source_pages": [
+    1
+   ]
+  },
+  "local_operations": [
+   {
+    "action": "open_output",
+    "path": "/tmp/release-e2e-93t6kx64"
+   },
+   {
+    "action": "open_report",
+    "path": "/tmp/release-e2e-93t6kx64/app-data/logs/process/1798174409356627617-pdf-c86d4e2caad14a208b45cad0a0e43a78/pdf_translation_report.md"
+   },
+   {
+    "action": "open_manifest",
+    "path": "/tmp/release-e2e-93t6kx64/app-data/logs/process/1798174409356627617-pdf-c86d4e2caad14a208b45cad0a0e43a78/pdf_translation_manifest.json"
+   },
+   {
+    "action": "copy_output_path",
+    "path": "/tmp/release-e2e-93t6kx64"
+   }
+  ]
+ }
+}

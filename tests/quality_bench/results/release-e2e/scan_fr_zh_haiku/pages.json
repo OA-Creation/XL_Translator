@@ -1,0 +1,118 @@
+{
+ "task_id": "efb6e951eab74b3d9f72af1f9b346144",
+ "state": "completed_with_issues",
+ "terminal": true,
+ "actionable": false,
+ "review_enabled": true,
+ "rerun_actionable": true,
+ "check_actionable": true,
+ "rerun": {
+  "active": false,
+  "relative_path": "",
+  "page_number": 0,
+  "error": ""
+ },
+ "files": [
+  {
+   "name": "sample_fr_scan.pdf",
+   "relative_path": "sample_fr_scan.pdf",
+   "source_type": "pdf",
+   "status": "needs_review",
+   "error": "",
+   "page_count": 1,
+   "document_kind": "scan",
+   "translated_docx_path": "",
+   "review_pages_out_of_step": false,
+   "pages": [
+    {
+     "page_number": 1,
+     "status": "emergency_normalized",
+     "review_status": "skipped",
+     "attempts": 3,
+     "placeholder": false,
+     "skipped_oversize": false,
+     "inplace_requested": false,
+     "inplace_status": "",
+     "inplace_active": false,
+     "inplace_written": 0,
+     "inplace_kept": 0,
+     "inplace_review": 0,
+     "inplace_overflow": 0,
+     "inplace_untranslated": 0,
+     "inplace_term_review": 0,
+     "inplace_review_items": [],
+     "inplace_message": "",
+     "kept_reason": "",
+     "kept_by_setting": "",
+     "blank_page": false,
+     "word_requested": false,
+     "word_status": "",
+     "word_message": "",
+     "babeldoc_status": "",
+     "babeldoc_message": "",
+     "route_note": "",
+     "error": "译图与原页的长宽比相差过大（超过 1.5%）；模型输出比例异常，已自动修正，请核对整页内容是否完整",
+     "quality_flagged": true,
+     "quality_message": "模型输出比例异常，已自动修正，请核对整页内容是否完整",
+     "emergency_ratio_normalized": true,
+     "review_summary": "译图与原页的长宽比相差过大（超过 1.5%）；模型输出比例异常，已自动修正，请核对整页内容是否完整",
+     "pending_action": "",
+     "user_skipped": false,
+     "retry_active": false,
+     "has_source_image": true,
+     "has_translated_image": true,
+     "has_previous_image": false,
+     "checked": false,
+     "can_check": true,
+     "version": "fe5b6b0e61ad1eff",
+     "doubts": [
+      {
+       "id": 1,
+       "severity": "error",
+       "kind": "emergency_ratio_normalized",
+       "source": "整页比例与内容完整性",
+       "printed": "模型输出比例异常，已自动修正，请核对整页内容是否完整",
+       "note": "模型输出比例异常，已自动修正，请核对整页内容是否完整",
+       "source_box": null,
+       "box": null
+      },
+      {
+       "id": 2,
+       "severity": "error",
+       "kind": "page",
+       "source": "",
+       "printed": "",
+       "note": "模型输出比例异常，已自动修正，请核对整页内容是否完整",
+       "source_box": null,
+       "box": null
+      },
+      {
+       "id": 3,
+       "severity": "error",
+       "kind": "page",
+       "source": "",
+       "printed": "",
+       "note": "译图与原页的长宽比相差过大（超过 1.5%）；模型输出比例异常，已自动修正，请核对整页内容是否完整",
+       "source_box": null,
+       "box": null
+      },
+      {
+       "id": 4,
+       "severity": "error",
+       "kind": "page",
+       "source": "",
+       "printed": "",
+       "note": "已自动修正页面比例，请对照原页看有没有缺内容。",
+       "source_box": null,
+       "box": null
+      }
+     ],
+     "check_state": "not_run",
+     "check_notes": [
+      "没能请模型审核这一页。请自己对照看一眼。"
+     ]
+    }
+   ]
+  }
+ ]
+}
