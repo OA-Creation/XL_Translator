@@ -11,13 +11,13 @@ import { markMorphBoundary, setReusableClick } from "../morph";
 import { FIT_CLIP } from "../text-fit";
 import { getClient, rerender, type LocalTask, type Surface } from "./workspace";
 import { pageActionButtons, pageActionsNote, pageQueued } from "./workspace-pdf-page-actions";
-import { noPageImageReason, openPdfPageCompareModal, pageIsProblem, pageIsUnfinished, pageNote, reviewResultChip } from "./workspace-pdf-pages";
+import { noPageImageReason, openPdfPageCompareModal, pageIsProblem, pageIsUnfinished, pageIsUnreviewed, pageNote, reviewResultChip } from "./workspace-pdf-pages";
 import { el, redactedText } from "./workspace-util";
 import "./workspace-pdf-grid.css";
 
 type Entry = { key: string; file: PdfPageFile; page: PdfPage };
 type Group = "todo" | "arranged" | "rest";
-type Cell = "dgr" | "warn" | "queued" | "run" | "ok" | "mute" | "idle";
+type Cell = "dgr" | "warn" | "queued" | "run" | "ok" | "mute" | "unseen" | "idle";
 
 /** 面板的界面状态。换任务时整个作废。 */
 interface PanelState {
@@ -48,7 +48,8 @@ export function cellOf(page: PdfPage): Cell {
   if (pageIsProblem(page, false)) return "warn";
   if (page.inplace_active || page.review_status === "retrying" || page.status === "rendered") return "run";
   if (pageIsUnfinished(page)) return "idle";
-  return page.skipped_oversize && page.inplace_status !== "done" && page.word_status !== "done" && page.babeldoc_status !== "done" ? "mute" : "ok";
+  return page.skipped_oversize && page.inplace_status !== "done" && page.word_status !== "done" && page.babeldoc_status !== "done" ? "mute"
+    : pageIsUnreviewed(page) ? "unseen" : "ok";
 }
 
 function pageChip(page: PdfPage, snapshot: PdfPagesSnapshot): HTMLElement {
@@ -115,7 +116,7 @@ export function buildPdfRunPanel(surface: Surface, local: LocalTask, buildLog: (
   };
   addGroup(t("要处理 {0} 页", groups.todo.length), groups.todo);
   addGroup(t("已安排 {0} 页", groups.arranged.length), groups.arranged);
-  addGroup(groups.todo.length + groups.arranged.length ? t("其余 {0} 页", groups.rest.length) : t("共 {0} 页", groups.rest.length), groups.rest, buildLegend(snapshot.review_enabled));
+  addGroup(groups.todo.length + groups.arranged.length ? t("其余 {0} 页", groups.rest.length) : t("共 {0} 页", groups.rest.length), groups.rest, buildLegend(snapshot.review_enabled, groups.rest.some(({ page }) => cellOf(page) === "unseen")));
   card.append(map, buildDetail(surface, taskId, snapshot, groups.todo, all, current, multiFile));
   return card;
 }
@@ -166,9 +167,9 @@ function buildCells(surface: Surface, entries: Entry[], selected: string, multiF
   return box;
 }
 
-function buildLegend(reviewEnabled: boolean): HTMLElement {
+function buildLegend(reviewEnabled: boolean, someUnseen: boolean): HTMLElement {
   const legend = el("span", "pdf-map-legend");
-  const kinds: [Cell, string][] = [["ok", reviewEnabled ? t("通过") : t("已生成")], ["run", t("生成中")], ["idle", t("未开始")]];
+  const kinds: [Cell, string][] = [["ok", reviewEnabled ? t("通过") : t("已生成")], ["run", t("生成中")], ...(someUnseen ? [["unseen", t("未审核")] as [Cell, string]] : []), ["idle", t("未开始")]];
   for (const [kind, label] of kinds) {
     const item = el("span");
     item.append(el("i", kind), label);

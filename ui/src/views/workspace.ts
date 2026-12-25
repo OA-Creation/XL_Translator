@@ -606,7 +606,7 @@ export interface SurfaceState {
   pdfRoute: PdfRoute;
   /** 整份文件都转 Word 翻译时，除了 PDF 另存一份 Word。 */
   pdfAlsoSaveWord: boolean;
-  /** 审核档位：关闭、简略（只在本机核对）、标准、严格（再请模型审核）。 */
+  /** 审核档位：关闭；标准、严格请模型审核。 */
   pdfReviewLevel: PdfReviewLevel;
   /** Word 未接受的修订怎么处理：skip（默认，保持原文）/ translate（连修订一起翻，标记保留）。
    *  每次点「开始翻译」弹一次窗，选择对整批生效（样张②/④）。 */
@@ -668,7 +668,7 @@ function freshState(surface: Surface): SurfaceState {
     cadResumeDir: "",
     pdfRoute: "auto",
     pdfAlsoSaveWord: false,
-    pdfReviewLevel: "brief",
+    pdfReviewLevel: "standard",
     revisionMode: "skip",
   };
 }
@@ -4141,7 +4141,7 @@ function domainOptionsFor(surface: Exclude<Surface, "pdf">, current: string): st
 // ---------------------------------------------------------------------------
 
 export type PdfRoute = "image" | "auto";
-export type PdfReviewLevel = "off" | "brief" | "standard" | "strict";
+export type PdfReviewLevel = "off" | "standard" | "strict";
 
 function oneOf<T extends string>(value: string, allowed: readonly T[], fallback: T): T {
   return (allowed as readonly string[]).includes(value) ? (value as T) : fallback;
@@ -5406,6 +5406,8 @@ function finishTask(surface: Surface, task: TaskStatus): void {
   const reviewSwitchedOff = Array.isArray(result.issues)
     && result.issues.map(record).some((issue) => text(issue.kind) === "review_no_image_input");
   if (reviewSwitchedOff) clauses.push(t("统一与复核模型不能识别图片，之后的页面未审核"));
+  const notCheckedPages = surface === "pdf" && !reviewSwitchedOff ? producedFileResultTotal(result, "not_checked_page_count") : 0;
+  if (notCheckedPages > 0) clauses.push(t("{0} 页未能审核，请自己对照看一眼", notCheckedPages));
   // CAD 的待复核是按文件记的（逐文件 status=needs_review），没有 review.total_count。
   const reviewFiles = surface === "cad"
     ? fileResults.filter((entry) => fileResultProduced(entry) && fileResultPendingReview(entry) > 0).length
@@ -5486,13 +5488,14 @@ function finishTask(surface: Surface, task: TaskStatus): void {
   // （每一页都没翻）仍会落到「其余全部通过」——正是上面这句注释要防的那件事。
   const totalPages = producedFileResultTotal(result, "page_count");
   const untranslatedPages = pageProblems + skippedOversizePages;
-  const everyPageHasProblem = totalPages > 0 && untranslatedPages >= totalPages;
+  // 没审核的页前面也点过名了，同样不算「其余」。
+  const everyPageHasProblem = totalPages > 0 && untranslatedPages + notCheckedPages >= totalPages;
   // PDF 没开逐页审核时谁也没判过「通过」：逐文件的 review_enabled 一个都不为真（旧记录
   // 没有这个键，也按没开算——说「已生成」不会错，说「通过」可能是错的）。
   const pdfUnreviewed = surface === "pdf"
     && (reviewSwitchedOff || !fileResults.some((entry) => record(entry).review_enabled === true));
   if (failed === 0 && generated > 0 && !everyPageHasProblem && untranslatedFiles === 0 && reviewFiles < generated && unfinishedTexts === 0 && !unfinishedUnknown) {
-    const hasOther = review > 0 || autoFixed > 0 || pageProblems > 0 || hints > 0 || openIssues > 0 || reviewFiles > 0;
+    const hasOther = review > 0 || autoFixed > 0 || pageProblems > 0 || hints > 0 || openIssues > 0 || reviewFiles > 0 || notCheckedPages > 0;
     clauses.push(
       pdfUnreviewed
         ? hasOther ? t("其余页面已生成") : task.state === "stopped" ? t("已处理到的页面均已生成") : t("全部页面已生成")

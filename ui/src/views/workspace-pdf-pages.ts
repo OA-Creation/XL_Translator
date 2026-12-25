@@ -21,7 +21,7 @@ import {
   type ReviewEditSummary,
 } from "../api-client";
 import { createButton, createChip, openModal, showToast, type ModalHandle } from "../components";
-import { t, tx } from "../i18n";
+import { isChineseLocale, t, tx } from "../i18n";
 import { icon } from "../icons";
 import { onNavigate } from "../router";
 import { getClient, refreshTerminalTask, rerender, stateOf, surfaceLabel, type LocalTask, type Surface } from "./workspace";
@@ -438,6 +438,11 @@ function focusFailingPages(ui: PdfReviewUiState, handles: PdfGroupHandle[], firs
   firstFailingRow?.scrollIntoView({ block: "center", behavior: "smooth" });
 }
 
+/** 有译文，但审核模型没看过：没有能用的模型，或没审成。 */
+export function pageIsUnreviewed(page: PdfPage): boolean {
+  return !page.checked && page.review_status !== "passed" && (page.check_state === "not_run" || page.check_state === "no_model");
+}
+
 /** 这一页跑完了没有。后端的三个中间态：pending 还没轮到、rendered 页图已渲染正在等
  *  模型、placeholder_pending 等着补占位页。三个的 chip 都是灰的（reviewResultChip），
  *  既不是失败也不是「有问题」——小结要是不单独数它们，就会把它们算进「通过」。 */
@@ -487,9 +492,12 @@ function buildGroupSummaryNodes(file: PdfPageFile, taskStopped: boolean, reviewE
   const isSkippedOversize = (page: PdfPage): boolean =>
     Boolean(page.skipped_oversize) && page.inplace_status !== "done" && !inplacePending(page) && !page.kept_reason && page.word_status !== "done" && page.babeldoc_status !== "done";
   const oversize = pages.filter((page) => !pageNeedsRerun(page) && !stoppedSet.has(page) && !flagged.includes(page) && !unfinished.includes(page) && isSkippedOversize(page));
-  const passed = pages.length - failed.length - stoppedSet.size - flagged.length - unfinished.length - oversize.length;
+  const placed = new Set([...failed, ...stoppedSet, ...flagged, ...unfinished, ...oversize]);
+  // 审核模型没看过的页不能算进「通过」。
+  const unreviewed = pages.filter((page) => !placed.has(page) && pageIsUnreviewed(page));
+  const passed = pages.length - placed.size - unreviewed.length;
 
-  if (failed.length === 0 && stoppedSet.size === 0 && flagged.length === 0 && unfinished.length === 0 && oversize.length === 0) {
+  if (passed === pages.length) {
     const all = el("span");
     // 没开逐页审核时谁也没判过「通过」，只能说「已生成」。
     all.textContent = reviewEnabled ? t("{0} 页全部通过", pages.length) : t("{0} 页已生成", pages.length);
@@ -507,6 +515,7 @@ function buildGroupSummaryNodes(file: PdfPageFile, taskStopped: boolean, reviewE
   if (flagged.length > 0) push(t("{0} 建议复核", flagged.length), "flag");
   if (unfinished.length > 0) push(t("{0} 待处理", unfinished.length));
   if (oversize.length > 0) push(t("{0} 原样保留", oversize.length));
+  if (unreviewed.length > 0) push(t("{0} 未审核", unreviewed.length));
   if (passed > 0) push(reviewEnabled ? t("{0} 通过", passed) : t("{0} 已生成", passed));
 
   const out: HTMLElement[] = [];
@@ -1066,6 +1075,7 @@ export function reviewResultChip(page: PdfPage, taskStopped: boolean, reviewEnab
   if (!page.review_status || page.review_status === "skipped") {
     // 这次根本没开审核：这一页正常生成了，就说「已生成」。「未审核」留给开了审核
     // 却没轮到审核的页——那才是值得提一句的事。
+    if (regenerated && pageIsUnreviewed(page)) return createChip({ label: t("已重新生成 · 未审核"), tone: "mute" });
     if (regenerated) return createChip({ label: t("已重新生成"), tone: "ok" });
     return reviewEnabled
       ? createChip({ label: t("未审核"), tone: "mute" })
@@ -1110,6 +1120,8 @@ function inplaceNote(page: PdfPage): string {
 export function pageNote(page: PdfPage, taskStopped: boolean, reviewEnabled: boolean): string {
   if (page.checked) return t("你看过这一页，点了「没问题」。");
   let base = reviewNote(page, taskStopped, reviewEnabled);
+  const unchecked = checkNoteText(page);
+  if (unchecked && !base.includes(unchecked)) base = base ? t("{0}。{1}", base.replace(/[。.]+\s*$/, ""), unchecked) : unchecked;
   const keyItems = hasVisibleKeyInfoReview(page)
     ? page.inplace_review_items?.filter((item) => item.kind === "key_info") ?? []
     : [];
@@ -1123,6 +1135,11 @@ export function pageNote(page: PdfPage, taskStopped: boolean, reviewEnabled: boo
   if (!page.route_note) return base;
   const reason = tx(page.route_note);
   return base ? t("{0}。{1}", reason, base) : reason;
+}
+
+/** 这一页没审核、没核对全，或没读到用户的改正；都没有就是空。 */
+export function checkNoteText(page: PdfPage): string {
+  return page.check_state ? (page.check_notes ?? []).map((note) => tx(note)).join(isChineseLocale() ? "" : " ") : "";
 }
 
 function reviewNote(page: PdfPage, taskStopped: boolean, reviewEnabled = true): string {
@@ -1164,8 +1181,11 @@ function reviewNote(page: PdfPage, taskStopped: boolean, reviewEnabled = true): 
   }
   // 「版式一致，文本完整」是一句审核结论，只有审核模型真的判过并通过了才能写。9.2.6 把它
   // 当成兜底文案，于是页面还没生成、审核还关着的时候，每一页都摆着这句凭空的好消息。
-  if (page.review_status === "passed") return t("版式一致，文本完整");
+  const notes = checkNoteText(page);
+  if (page.review_status === "passed") return notes || t("版式一致，文本完整");
   if (!page.review_status || page.review_status === "skipped") {
+    // 只在这一页没审核（或没核对全）时说；「关闭」的页照旧只说已生成。
+    if (notes) return notes;
     return reviewEnabled ? t("本次未使用审核模型检查该页。") : t("译文页已生成。");
   }
   return "";

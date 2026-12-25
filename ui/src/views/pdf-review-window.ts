@@ -9,10 +9,10 @@ import { createBusyButton, createButton, createChip, createSegmented, openModal,
 import { fmtNum, t, tx } from "../i18n";
 import { NOT_LEAVING, leaveAndRemove } from "../motion";
 import { notifyReviewRewriteComplete, onReviewRewriteComplete, resolveEditablePagesForFile, shouldShowPdfPageEditButton } from "../review-edit/pdf-helpers";
-import { onNavigate } from "../router";
+import { navigate, onNavigate } from "../router";
 import { FIT_CLIP } from "../text-fit";
 import { cellOf } from "./workspace-pdf-grid";
-import { askPdfPageRerun, fileProducedOutput, noPageImageReason, pageIsProblem, pageNote, reviewResultChip } from "./workspace-pdf-pages";
+import { askPdfPageRerun, checkNoteText, fileProducedOutput, noPageImageReason, pageIsProblem, pageNote, reviewResultChip } from "./workspace-pdf-pages";
 import { el, redactedText } from "./workspace-util";
 import "./workspace-pdf-grid.css";
 import "./pdf-review-window.css";
@@ -93,7 +93,7 @@ function shownValue(doubt: PdfPageDoubt, value: string): string {
 
 /** 疑点里写着字的才能照着改；说整页的，用「改别的地方」。 */
 function canCorrect(doubt: PdfPageDoubt): boolean {
-  return doubt.kind !== "page" && doubt.kind !== "review" && Boolean(shownValue(doubt, doubt.source) || shownValue(doubt, doubt.printed));
+  return doubt.kind !== "page" && Boolean(shownValue(doubt, doubt.source) || shownValue(doubt, doubt.printed));
 }
 
 /** 一个数值，可以带单位。只有它照抄就对：别的原文是外文，或是软件写的说明，不能抄进译文。 */
@@ -157,7 +157,8 @@ export function openPdfReviewWindow(options: PdfReviewWindowOptions, first: PdfP
   side.tabIndex = -1;
   const panes = el("div", "rvw-panes");
   body.append(panes, side);
-  root.append(head, map, body);
+  const noModel = el("div", "rvw-no-model");
+  root.append(head, noModel, map, body);
   backdrop.append(root);
   // 在正写着的那一格里点一下，焦点没变，还算在这一格上。
   root.addEventListener("mousedown", (event) => { lastStop = (event.target as HTMLElement).closest<HTMLElement>("input")?.dataset.stop; }, true);
@@ -338,8 +339,21 @@ export function openPdfReviewWindow(options: PdfReviewWindowOptions, first: PdfP
     const open = todo();
     if (!entries.some((entry) => entry.key === selected)) selected = (open[0] ?? entries[0]).key;
     renderHead(open);
+    renderNoModel();
     renderMap(open);
     renderBody(open);
+  }
+
+  /** 没有能用的审核模型：整个任务说一次，不在每一页上重复提醒。 */
+  function renderNoModel(): void {
+    const count = entries.filter(({ page }) => page.check_state === "no_model").length;
+    noModel.hidden = !count;
+    if (!count) return;
+    const note = el("span");
+    note.textContent = t("没有能用的审核模型，{0} 页译文没有审核。设好以后，新任务会自动审核。", fmtNum(count));
+    noModel.replaceChildren(note, named(createButton({
+      label: t("去设置"), size: "mini", onClick: () => navigate("settings", { page: "models", role: "cleaner" }),
+    }), "models"));
   }
 
   function renderHead(open: Entry[]): void {
@@ -359,7 +373,7 @@ export function openPdfReviewWindow(options: PdfReviewWindowOptions, first: PdfP
     const rest = entries.filter((entry) => !open.includes(entry));
     map.replaceChildren(
       ...(open.length ? group(t("要处理 {0} 页", fmtNum(open.length)), t("红：没有译文　橙：有疑点"), open) : []),
-      ...(rest.length ? group(t("其余 {0} 页", fmtNum(rest.length)), t("绿：通过，或你点过「没问题」"), rest) : []),
+      ...(rest.length ? group(t("其余 {0} 页", fmtNum(rest.length)), snapshot.review_enabled ? t("绿：通过，或你点过「没问题」　灰：未审核") : t("绿：已生成，或你点过「没问题」"), rest) : []),
     );
     map.scrollTop = scroll;
   }
@@ -459,7 +473,11 @@ export function openPdfReviewWindow(options: PdfReviewWindowOptions, first: PdfP
     const doubts = page.doubts ?? [];
     for (const doubt of doubts) list.append(buildDoubt(entry, doubt));
     draft?.others.forEach((_other, index) => list.append(buildOther(entry, index)));
-    if (!doubts.length && !page.checked) list.append(paragraph(pageNote(page, false, snapshot.review_enabled)));
+    if (!page.checked) {
+      // 疑点已经逐条列在上面，下面只补「没审核」「没读到改正」这类说明
+      const note = doubts.length ? checkNoteText(page) : pageNote(page, false, snapshot.review_enabled);
+      if (note || !doubts.length) list.append(paragraph(note));
+    }
 
     const scroll = samePage ? before?.scrollTop ?? 0 : 0;
     side.replaceChildren(bar, list, foot);
@@ -559,6 +577,8 @@ export function openPdfReviewWindow(options: PdfReviewWindowOptions, first: PdfP
       (card.lastElementChild === name ? name : card.lastElementChild ?? card).append(fix);
     }
     if (doubt.note) card.append(paragraph(tx(redactedText(doubt.note))));
+    // 审核意见按模型抄下的字去找位置；找不到就不画框，免得框错地方。
+    if (doubt.kind === "review" && !doubt.source_box && !doubt.box) card.append(paragraph(t("没找到准确位置，图上没有画框。")));
     card.addEventListener("click", () => {
       doubtId = doubt.id;
       for (const node of body.querySelectorAll<HTMLElement>(".rvw-doubt, .rvw-box")) node.classList.remove("on");

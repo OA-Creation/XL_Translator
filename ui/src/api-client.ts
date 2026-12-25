@@ -375,6 +375,9 @@ export type PdfPage = {
   /** 用户看的是哪一版：标「没问题」时带回去，页变过就不算数。 */
   version?: string;
   doubts?: PdfPageDoubt[];
+  /** 审核有没有做成：not_run 这一页没审成，no_model 整个任务没有能用的审核模型，partial 只核对了一部分。 */
+  check_state?: "" | "not_run" | "no_model" | "partial";
+  check_notes?: string[];
 };
 
 /** 一处疑点。框是页图上的像素，对不上页图的没有框。 */

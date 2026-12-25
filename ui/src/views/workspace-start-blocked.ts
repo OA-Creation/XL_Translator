@@ -330,21 +330,26 @@ export function showStartBlockedModal(surface: Surface, st: SurfaceState, payloa
   }
   if (apiErrorReason(error) === "pdf_review_model_unavailable") {
     openModal({
+      wide: true,
       tone: "warn",
       icon: "warn",
       title: t("统一与复核模型上次的看图测试未通过"),
       body: [
         t("逐页审核已开启，但本机最近一次测试统一与复核模型能否看图时失败。如现在开始，页面将正常翻译，但审核步骤很可能在每一页都出错。"),
-        t("建议先在「设置 → 模型服务 → 统一与复核」中重新测试，或将审核档位改为「简略」后再开始。"),
-        t("也可忽略测试结果直接开始：仅影响本次任务，设置不会被修改。"),
+        t("建议先在「设置 → 模型服务 → 统一与复核」中重新测试，或将审核档位改为「关闭」后再开始。"),
+        t("也可以跳过审核直接开始，或忽略测试结果照常审核。两种都只影响本次任务，设置不会被修改。"),
       ],
       actions: [
         { label: t("取消") },
         { label: t("前往设置重新测试"), onClick: () => navigate("settings", { page: "models", role: "cleaner" }) },
         {
           label: t("忽略并开始"),
-          variant: "primary",
           onClick: () => void preflightAndSubmit(surface, st, { ...payload, allow_known_review_failure: true }),
+        },
+        {
+          label: t("跳过审核，直接开始"),
+          variant: "primary",
+          onClick: () => void preflightAndSubmit(surface, st, { ...payload, allow_skip_pdf_review: true }),
         },
       ],
     });
@@ -367,6 +372,8 @@ export function showStartBlockedModal(surface: Surface, st: SurfaceState, payloa
   if (missingRole) {
     // 以前这里和其他拦截一样只有「知道了」：用户读完「尚未填写模型名称」还得自己去找
     // 设置在哪。直接给一个去「设置 › 模型服务」对应角色的主按钮。
+    // 只缺审核模型时照样能翻译（新装默认开着审核）：另给一个这次不审核、直接开始的按钮。
+    const canSkip = missingRole === "cleaner";
     openModal({
       tone: "warn",
       icon: "warn",
@@ -374,9 +381,13 @@ export function showStartBlockedModal(surface: Surface, st: SurfaceState, payloa
       body: [
         redactedText((error as Error)?.message, t("尚未填写翻译所用的模型。")),
         missingModelGuidance(error),
+        ...(canSkip ? [t("跳过审核只影响这一次任务，设置不会被修改。")] : []),
       ],
       actions: [
         { label: t("取消") },
+        ...(canSkip
+          ? [{ label: t("跳过审核，直接开始"), onClick: () => void preflightAndSubmit(surface, st, { ...payload, allow_skip_pdf_review: true }) }]
+          : []),
         { label: t("前往设置"), variant: "primary", onClick: () => navigate("settings", { page: "models", role: missingRole }) },
       ],
     });

@@ -23,29 +23,21 @@
     "en": "The review found a name or title that cannot be recognised ({0}); check it against the source",
     "fr": "Le contrôle a trouvé un nom ou un titre illisible ({0}) ; comparez avec le texte source"
   },
-  "简略": {
-    "en": "Quick",
-    "fr": "Rapide"
-  },
   "画完直接用，不核对。数字画错也不会提示。": {
     "en": "Pages are used as drawn, without checks. Wrong numbers are not reported.",
     "fr": "Pages utilisées telles quelles, sans vérification. Un nombre erroné n'est pas signalé."
   },
-  "在本机核对数字、单位和漏译，不请模型审核。": {
-    "en": "Numbers, units and missing text are checked on this computer, without a model.",
-    "fr": "Nombres, unités et oublis vérifiés sur cet ordinateur, sans modèle."
+  "请模型看一遍，有问题就重新生成，看得懂的小瑕疵放过。": {
+    "en": "A model checks each page and problems are generated again; small flaws that can be understood are accepted.",
+    "fr": "Un modèle relit chaque page et les problèmes sont régénérés ; les petits défauts lisibles sont acceptés."
   },
-  "核对后再请模型看一遍，看得懂的小瑕疵放过。": {
-    "en": "A model also reviews each page; small flaws that can be understood are accepted.",
-    "fr": "Un modèle relit aussi chaque page ; les petits défauts lisibles sont acceptés."
+  "请模型看一遍，有问题就重新生成，小瑕疵也不放过。": {
+    "en": "A model checks each page and problems are generated again, even small flaws.",
+    "fr": "Un modèle relit chaque page et les problèmes sont régénérés, même les petits défauts."
   },
-  "核对后再请模型看一遍，小瑕疵也重新生成。": {
-    "en": "A model also reviews each page; small flaws are generated again too.",
-    "fr": "Un modèle relit aussi chaque page ; même un petit défaut la fait régénérer."
-  },
-  "只用于图像翻译的页，文字页和图纸有自己的检查。简略用本机的文字识别组件，没安装时大部分数字核对做不了。标准和严格还会请统一与复核模型逐页审核，另有费用。重新生成后仍有问题的页，采用问题最少的一版并标记待复核。": {
-    "en": "Applies only to image translation pages; text pages and drawings have their own checks. Quick uses the text recognition component on this computer; without it, most number checks cannot run. Standard and Strict also ask the Consistency & review model to review each page, at extra cost. If a page still has problems after being generated again, the version with the fewest problems is kept and marked as needing review.",
-    "fr": "Concerne seulement les pages en traduction d'image ; les pages de texte et les plans ont leurs propres vérifications. Rapide utilise le composant de reconnaissance de texte de cet ordinateur ; sans lui, la plupart des nombres ne peuvent pas être vérifiés. Standard et Strict font aussi relire chaque page par le modèle Cohérence et vérification, avec un coût supplémentaire. Si une page a encore des problèmes après une nouvelle génération, la version qui en a le moins est gardée et marquée à vérifier."
+  "只用于图像翻译的页，文字页和图纸有自己的检查。除「关闭」外，每页都请统一与复核模型看图审核，另有费用。重新生成后仍有问题的页，采用问题最少的一版并标记待复核。": {
+    "en": "Applies only to image translation pages; text pages and drawings have their own checks. Except with Off, the Consistency & review model looks at each page, at extra cost. If a page still has problems after being generated again, the version with the fewest problems is kept and marked as needing review.",
+    "fr": "Concerne seulement les pages en traduction d'image ; les pages de texte et les plans ont leurs propres vérifications. Sauf avec Désactivé, le modèle Cohérence et vérification relit chaque page, avec un coût supplémentaire. Si une page a encore des problèmes après une nouvelle génération, la version qui en a le moins est gardée et marquée à vérifier."
   },
   "- 审核档位：关闭": {
     "en": "- Review level: Off",
@@ -58,5 +50,65 @@
   "[{0}] 第 {1} 页 已自动修正页面比例（共 {2} 项待复核）{3}": {
     "en": "[{0}] Page {1}: the page proportions were corrected automatically ({2} {2|item|items} to review){3}",
     "fr": "[{0}] Page {1} : proportions de la page corrigées automatiquement ({2} {2|élément|éléments} à vérifier){3}"
+  },
+  "{0} 页未能审核，请自己对照看一眼": {
+    "en": "{0} {0|page|pages} could not be reviewed; please compare with the original",
+    "fr": "{0} {0|page n'a pas pu être contrôlée|pages n'ont pas pu être contrôlées} ; comparez avec l'original"
+  },
+  "没有能用的审核模型，{0} 页译文没有审核。设好以后，新任务会自动审核。": {
+    "en": "No usable review model: {0} translated {0|page was|pages were} not reviewed. Once one is set, new tasks are reviewed automatically.",
+    "fr": "Aucun modèle de contrôle utilisable : {0} {0|page traduite non contrôlée|pages traduites non contrôlées}. Une fois réglé, les nouvelles tâches seront contrôlées."
+  },
+  "没找到准确位置，图上没有画框。": {
+    "en": "The exact place was not found, so no box is drawn.",
+    "fr": "L'endroit exact n'a pas été trouvé ; aucun cadre n'est tracé."
+  },
+  "没能请模型审核这一页。请自己对照看一眼。": {
+    "en": "The model could not review this page. Please compare it with the original.",
+    "fr": "Le modèle n'a pas pu contrôler cette page. Comparez-la avec l'original."
+  },
+  "这次没有能用的审核模型，这一页没有审核。": {
+    "en": "There was no usable review model, so this page was not reviewed.",
+    "fr": "Aucun modèle de contrôle utilisable : cette page n'a pas été contrôlée."
+  },
+  "{0} 未审核": {
+    "en": "{0} not checked",
+    "fr": "{0} {0|non contrôlée|non contrôlées}"
+  },
+  "已重新生成 · 未审核": {
+    "en": "Regenerated · Not checked",
+    "fr": "Régénérée · Non contrôlée"
+  },
+  "没有安装本地文字识别，这页没有核对。请自己对照看一眼。": {
+    "en": "Local text recognition is not installed, so this page was not checked. Please compare it with the original.",
+    "fr": "La reconnaissance de texte locale n'est pas installée : cette page n'a pas été contrôlée. Comparez-la avec l'original."
+  },
+  "原文里的字没读出来，这页没有核对。请自己对照看一眼。": {
+    "en": "The text of the original could not be read, so this page was not checked. Please compare it with the original.",
+    "fr": "Le texte de l'original n'a pas pu être lu : cette page n'a pas été contrôlée. Comparez-la avec l'original."
+  },
+  "译文图没有核对成。请自己对照看一眼。": {
+    "en": "The translated page could not be checked. Please compare it with the original.",
+    "fr": "La page traduite n'a pas pu être contrôlée. Comparez-la avec l'original."
+  },
+  "原文有 {0} 行带数字的字没看清，这 {0} 行没有核对。": {
+    "en": "{0} {0|line|lines} with numbers in the original could not be read clearly and {0|was|were} not checked.",
+    "fr": "{0} {0|ligne contenant des nombres n'a pas pu être lue|lignes contenant des nombres n'ont pas pu être lues} clairement dans l'original et {0|n'a pas été contrôlée|n'ont pas été contrôlées}."
+  },
+  "看图模型没读成，这页的原文用的是文字识别的结果，可能有错漏。": {
+    "en": "The vision model could not read this page, so its original text comes from text recognition and may contain mistakes or gaps.",
+    "fr": "Le modèle de vision n'a pas pu lire cette page : le texte d'origine vient de la reconnaissance de texte et peut contenir des erreurs ou des oublis."
+  },
+  "- 未审核的页，请自己对照看一眼：{0}": {
+    "en": "- Pages not reviewed, please compare them with the original: {0}",
+    "fr": "- Pages non contrôlées, à comparer avec l'original : {0}"
+  },
+  "没能读出译图上的字，不知道你的改正有没有写上，请对照看一眼。": {
+    "en": "The text on the translated page could not be read, so it is not known whether your corrections are on it. Please take a look.",
+    "fr": "Le texte de la page traduite n'a pas pu être lu : on ne sait pas si vos corrections y figurent. Veuillez vérifier."
+  },
+  "绿：已生成，或你点过「没问题」": {
+    "en": "Green: generated, or you chose “Looks fine”",
+    "fr": "Vert : générée, ou marquée « C’est correct »"
   }
 }

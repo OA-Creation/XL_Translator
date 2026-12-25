@@ -184,7 +184,7 @@ export function pdfPromptAnatomy(input: PdfAnatomyInput): PromptAnatomy {
         { title: t("原页面图片"), state: t("每页一张"), sent: true, content: t("当前页面的图片。") },
         {
           title: t("审核意见"),
-          state: input.reviewEnabled ? t("仅在审核未通过、重新生成时发送") : t("未使用模型审核，不发送"),
+          state: input.reviewEnabled ? t("仅在审核未通过、重新生成时发送") : t("当前审核档位不重新生成，不发送"),
           sent: input.reviewEnabled,
           content: t("审核模型指出的问题，要求只改正这些问题，其余保持不变。"),
         },

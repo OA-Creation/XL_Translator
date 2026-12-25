@@ -1415,9 +1415,9 @@
     "en": "Each page is converted to an image and sent to the image model, which generates the translated page; with the review level at Standard or Strict, pages that fail review are regenerated with the review comments.",
     "fr": "Chaque page est convertie en image et envoyée au modèle d'image, qui génère la page traduite ; au niveau de contrôle Standard ou Strict, une page refusée est régénérée avec les remarques du contrôle."
   },
-  "未使用模型审核，不发送": {
-    "en": "No model review, not sent",
-    "fr": "Pas de contrôle par modèle, non envoyé"
+  "当前审核档位不重新生成，不发送": {
+    "en": "This review level does not redraw pages, not sent",
+    "fr": "Ce niveau de contrôle ne régénère pas les pages, non envoyé"
   },
   "本批涉及的词条": {
     "en": "Entries in this batch",
