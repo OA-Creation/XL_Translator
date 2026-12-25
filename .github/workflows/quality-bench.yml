@@ -265,9 +265,12 @@ jobs:
           RELAY_BASE_URL: ${{ secrets.RELAY_BASE_URL }}
           RELAY_LUNA_API_KEY: ${{ secrets.RELAY_LUNA_API_KEY }}
           RELAY_TERRA_API_KEY: ${{ secrets.RELAY_TERRA_API_KEY }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           README_ONLY: ${{ inputs.docs }}
           README_ENV: ${{ inputs.switches }}
-        run: python tests/quality_bench/readme_samples/run.py
+        run: |
+          echo "127.0.0.1 e2e.test" | sudo tee -a /etc/hosts
+          python tests/quality_bench/release_e2e/run.py
       - name: Push results to a branch
         if: always()
         env:
