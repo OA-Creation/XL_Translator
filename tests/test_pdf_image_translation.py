@@ -2378,7 +2378,8 @@ class PdfImageTranslationTests(unittest.TestCase):
                 thread = threading.Thread(target=runner._run)
                 thread.start()
                 try:
-                    self.assertTrue(runner.pause_wait_entered.wait(3))
+                    # 机器慢时光准备就超过 3 秒；没等到就走，暂停着的任务会留到后面的测试里
+                    self.assertTrue(runner.pause_wait_entered.wait(30))
                     paused_snapshot = runner.pdf_page_snapshot()
                     accepted = runner.request_page_regenerate(
                         relative_path="source.pdf",
@@ -2446,7 +2447,8 @@ class PdfImageTranslationTests(unittest.TestCase):
                 thread = threading.Thread(target=runner._run)
                 thread.start()
                 try:
-                    self.assertTrue(runner.pause_wait_entered.wait(3))
+                    # 机器慢时光准备就超过 3 秒；没等到就走，暂停着的任务会留到后面的测试里
+                    self.assertTrue(runner.pause_wait_entered.wait(30))
                     paused_snapshot = runner.pdf_page_snapshot()
                     with self.assertRaises(PdfPageActionError):
                         # The second page has not been generated yet.
