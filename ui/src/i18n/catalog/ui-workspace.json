@@ -1299,9 +1299,9 @@
     "en": "Retest it first in “Settings → Models → Image translation review”, or turn off page review before starting.",
     "fr": "Retestez-le d'abord dans « Paramètres → Modèles → Vérification des images », ou désactivez la vérification page par page avant de lancer."
   },
-  "也可忽略测试结果直接开始：仅影响本次任务，设置不会被修改。": {
-    "en": "You can also start anyway: this affects only this task, and your settings will not change.",
-    "fr": "Vous pouvez aussi lancer quand même : cela ne concerne que cette tâche et vos réglages ne changent pas."
+  "也可以跳过审核直接开始，或忽略测试结果照常审核。两种都只影响本次任务，设置不会被修改。": {
+    "en": "You can also start without the review, or ignore the test and review anyway. Both affect this task only; your settings stay as they are.",
+    "fr": "Vous pouvez aussi commencer sans la vérification, ou ignorer le test et vérifier quand même. Les deux ne concernent que cette tâche ; vos réglages ne changent pas."
   },
   "前往设置重新测试": {
     "en": "Retest in Settings",

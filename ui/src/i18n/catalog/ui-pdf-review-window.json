@@ -51,9 +51,9 @@
     "en": "Red: no translation · Orange: has doubts",
     "fr": "Rouge : pas de traduction · Orange : doutes"
   },
-  "绿：通过，或你点过「没问题」": {
-    "en": "Green: passed, or you marked it “Looks fine”",
-    "fr": "Vert : validée, ou marquée « C’est correct »"
+  "绿：通过，或你点过「没问题」　灰：未审核": {
+    "en": "Green: passed, or you marked it “Looks fine”　Grey: not reviewed",
+    "fr": "Vert : validée, ou marquée « C’est correct »　Gris : non contrôlé"
   },
   "{0} 处疑点": {
     "en": "{0} {0|doubt|doubts}",

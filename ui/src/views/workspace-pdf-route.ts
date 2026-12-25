@@ -203,16 +203,15 @@ function offLabel(): string {
   return off.charAt(0).toUpperCase() + off.slice(1);
 }
 
-/** 「审核档位」四档，只管图像翻译的页（maple 2026-12-24）；选中哪档，下面用一行话说明它做什么。 */
+/** 「审核档位」三档，只管图像翻译的页（maple 2026-12-24）；选中哪档，下面用一行话说明它做什么。 */
 const PDF_REVIEW_LEVELS: Array<{ value: PdfReviewLevel; label: string; note: string }> = localized(() => ([
   { value: "off", label: offLabel(), note: t("画完直接用，不核对。数字画错也不会提示。") },
-  { value: "brief", label: t("简略"), note: t("在本机核对数字、单位和漏译，不请模型审核。") },
-  { value: "standard", label: t("标准"), note: t("核对后再请模型看一遍，看得懂的小瑕疵放过。") },
-  { value: "strict", label: t("严格"), note: t("核对后再请模型看一遍，小瑕疵也重新生成。") },
+  { value: "standard", label: t("标准"), note: t("请模型看一遍，有问题就重新生成，看得懂的小瑕疵放过。") },
+  { value: "strict", label: t("严格"), note: t("请模型看一遍，有问题就重新生成，小瑕疵也不放过。") },
 ]));
 
 export function pdfReviewLevelOf(value: unknown): PdfReviewLevel {
-  return PDF_REVIEW_LEVELS.find((level) => level.value === value)?.value ?? "brief";
+  return PDF_REVIEW_LEVELS.find((level) => level.value === value)?.value ?? "standard";
 }
 
 export function buildPdfReviewLevel(st: SurfaceState, active: boolean): HTMLElement {
@@ -226,7 +225,7 @@ export function buildPdfReviewLevel(st: SurfaceState, active: boolean): HTMLElem
   });
   const field = createField(t("审核档位"), seg);
   field.classList.add("review-level");
-  field.querySelector("label")?.append(createHintBadge(t("只用于图像翻译的页，文字页和图纸有自己的检查。简略用本机的文字识别组件，没安装时大部分数字核对做不了。标准和严格还会请统一与复核模型逐页审核，另有费用。重新生成后仍有问题的页，采用问题最少的一版并标记待复核。")));
+  field.querySelector("label")?.append(createHintBadge(t("只用于图像翻译的页，文字页和图纸有自己的检查。除「关闭」外，每页都请统一与复核模型看图审核，另有费用。重新生成后仍有问题的页，采用问题最少的一版并标记待复核。")));
   const note = el("div", "review-level-note");
   note.textContent = PDF_REVIEW_LEVELS.find((level) => level.value === st.pdfReviewLevel)?.note ?? "";
   field.append(note);

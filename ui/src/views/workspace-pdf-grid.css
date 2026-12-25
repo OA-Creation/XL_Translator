@@ -75,6 +75,7 @@
 .pdf-cell.run, .pdf-map-legend .run { background: var(--tint); color: var(--tint-ink); }
 .pdf-cell.ok, .pdf-map-legend .ok { background: var(--ok-t); color: var(--ok); }
 .pdf-cell.mute { background: var(--surface); color: var(--ink-3); border-color: var(--line-2); }
+.pdf-cell.unseen, .pdf-map-legend .unseen { background: var(--surface-3); color: var(--ink-2); border: 1px solid var(--ink-3); }
 .pdf-cell.idle, .pdf-map-legend .idle { background: var(--surface-3); color: var(--ink-3); }
 
 .pdf-now {
