@@ -714,7 +714,8 @@ class PdfEmergencyAspectFallbackTests(unittest.TestCase):
                 self.assertIn("复核页 · 原文第 2 页", review_text)
                 self.assertIn(EMERGENCY_RATIO_REVIEW_TEXT, review_text_flat)
                 self.assertIn(preread_issue, review_text_flat)
-                self.assertIn("54819", review_text_flat)
+                # 页脚裁掉了：普通页丢没丢内容由审核模型看，本机不再比对数字
+                self.assertNotIn("54819", review_text_flat)
 
 
 if __name__ == "__main__":
