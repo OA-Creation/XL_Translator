@@ -1,6 +1,6 @@
 [package]
 name = "translator"
-version = "11.5.1"
+version = "11.6.0"
 description = "Translator desktop shell"
 authors = ["OA"]
 license = "MIT"
