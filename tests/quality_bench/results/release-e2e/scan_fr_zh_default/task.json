@@ -1,0 +1,576 @@
+{
+ "task_id": "89ee668c173648c998849c94b5d8035a",
+ "surface": "pdf",
+ "source_label": "sample_fr_scan.pdf",
+ "state": "done",
+ "terminal": true,
+ "created_at": 1798166676.9260592,
+ "updated_at": 1798167107.061396,
+ "model_snapshot": {
+  "image": {
+   "role": "image",
+   "label": "图像翻译模型",
+   "capability": "image",
+   "mode": "cloud",
+   "provider": "custom_openai",
+   "model": "gpt-image-2.6-sunburst",
+   "base_url": "http://e2e.test:18990/v1",
+   "source_role": "independent",
+   "follows": false,
+   "api_scope": "custom_openai::http://e2e.test:18990/v1",
+   "connection_id": "0e693a7d8025a40f",
+   "pool_connection_id": "pool-image",
+   "pool_connection_label": "自定义配置 · e2e.test",
+   "pool_connection_chain": [
+    "pool-image"
+   ],
+   "throughput": {
+    "concurrency": 16,
+    "concurrency_start": 10
+   }
+  },
+  "pdf_review": {
+   "role": "pdf_review",
+   "label": "轻度复核模型",
+   "capability": "vision_text",
+   "mode": "cloud",
+   "provider": "custom_openai",
+   "model": "gpt-6-luna",
+   "base_url": "http://e2e.test:18990/v1",
+   "source_role": "translation",
+   "follows": true,
+   "api_scope": "custom_openai::http://e2e.test:18990/v1",
+   "connection_id": "0e693a7d8025a40f",
+   "pool_connection_id": "pool-light_review",
+   "pool_connection_label": "自定义配置",
+   "pool_connection_chain": [
+    "pool-light_review"
+   ],
+   "throughput": {
+    "concurrency": 32,
+    "concurrency_start": 10
+   }
+  },
+  "translation": {
+   "role": "translation",
+   "label": "文本翻译模型",
+   "capability": "text",
+   "mode": "cloud",
+   "provider": "custom_openai",
+   "model": "gpt-6-luna",
+   "base_url": "http://e2e.test:18990/v1",
+   "source_role": "independent",
+   "follows": false,
+   "api_scope": "custom_openai::http://e2e.test:18990/v1",
+   "connection_id": "0e693a7d8025a40f",
+   "pool_connection_id": "pool-translation",
+   "pool_connection_label": "自定义配置 · e2e.test",
+   "pool_connection_chain": [
+    "pool-translation"
+   ],
+   "throughput": {
+    "batch_size": 20,
+    "concurrency": 64,
+    "concurrency_start": 20
+   }
+  }
+ },
+ "live_connections": {},
+ "task_snapshot": {
+  "surface": "pdf",
+  "source_lang": "auto",
+  "target_lang": "zh",
+  "domain_preset": "",
+  "connections": [
+   {
+    "role": "image",
+    "connection_id": "0e693a7d8025a40f",
+    "mode": "cloud",
+    "provider": "custom_openai",
+    "base_url": "http://e2e.test:18990/v1",
+    "pool_connection_id": "pool-image",
+    "pool_connection_label": "自定义配置 · e2e.test",
+    "pool_connection_count": 1,
+    "throughput": {
+     "concurrency": 16,
+     "concurrency_start": 10
+    }
+   },
+   {
+    "role": "pdf_review",
+    "connection_id": "0e693a7d8025a40f",
+    "mode": "cloud",
+    "provider": "custom_openai",
+    "base_url": "http://e2e.test:18990/v1",
+    "pool_connection_id": "pool-light_review",
+    "pool_connection_label": "自定义配置",
+    "pool_connection_count": 1,
+    "throughput": {
+     "concurrency": 32,
+     "concurrency_start": 10
+    }
+   },
+   {
+    "role": "translation",
+    "connection_id": "0e693a7d8025a40f",
+    "mode": "cloud",
+    "provider": "custom_openai",
+    "base_url": "http://e2e.test:18990/v1",
+    "pool_connection_id": "pool-translation",
+    "pool_connection_label": "自定义配置 · e2e.test",
+    "pool_connection_count": 1,
+    "throughput": {
+     "batch_size": 20,
+     "concurrency": 64,
+     "concurrency_start": 20
+    }
+   }
+  ],
+  "pdf": {
+   "target_lang": "zh",
+   "page_retry_attempts": 1,
+   "review_level": "standard",
+   "review_enabled": true,
+   "generate_compressed_pdf": true,
+   "generate_bilingual_pdf": false,
+   "image_review_pages": true,
+   "include_images": true,
+   "skip_oversized_pages": true,
+   "translation_route": "auto",
+   "also_save_word": false,
+   "oversized_page_threshold": "A3",
+   "smart_context": true,
+   "inplace_font": "sans",
+   "inplace_overflow_policy": "write_translation",
+   "inplace_fit_default_scale": 0.7,
+   "inplace_fit_min_scale": 0.4,
+   "inplace_fit_default_scale_zh": 1.0,
+   "inplace_fit_min_scale_zh": 0.4
+  },
+  "pdf_output": {
+   "use_custom_output_dir": false,
+   "translate_output_filename": false,
+   "custom_output_dir": "",
+   "output_mode": "source_folder"
+  },
+  "selected_file_count": 1,
+  "pdf_file_count": 1,
+  "image_file_count": 0,
+  "tm": {
+   "enabled": false
+  }
+ },
+ "logs": [
+  {
+   "event_id": 4,
+   "level": "INFO",
+   "stage": "runner",
+   "message": "扫描到 1 个 PDF 文件、0 个图片文件"
+  },
+  {
+   "event_id": 5,
+   "level": "INFO",
+   "stage": "runner",
+   "message": "输出目录：release-e2e-w559qzhm"
+  },
+  {
+   "event_id": 6,
+   "level": "INFO",
+   "stage": "runner",
+   "message": "同时生成 10 页起，请求顺利时自动加到最多 16 页（自动），被限速时自动减少"
+  },
+  {
+   "event_id": 7,
+   "level": "INFO",
+   "stage": "runner",
+   "message": "将生成高清 PDF；有图片页时另生成压缩 PDF"
+  },
+  {
+   "event_id": 8,
+   "level": "INFO",
+   "stage": "runner",
+   "message": "已开启逐页审核：每页译图先经逐页审核模型检查，通过后再采用。"
+  },
+  {
+   "event_id": 11,
+   "level": "INFO",
+   "stage": "runner",
+   "message": "[sample_fr_scan.pdf] 判断为扫描件，按页处理。"
+  },
+  {
+   "event_id": 12,
+   "level": "INFO",
+   "stage": "runner",
+   "message": "[sample_fr_scan.pdf] 自动识别场景：这份 PDF 没有文字层（扫描件或文字已转成线条），读出前几页的字后再写文档说明"
+  },
+  {
+   "event_id": 23,
+   "level": "INFO",
+   "stage": "runner",
+   "message": "[sample_fr_scan.pdf] 第 1 页 先读这一页的字、翻好，再交给图像模型照着画……"
+  },
+  {
+   "event_id": 26,
+   "level": "INFO",
+   "stage": "runner",
+   "message": "[sample_fr_scan.pdf] 自动识别场景：读完第 1 页的字，正在写这份文件的文档说明……"
+  },
+  {
+   "event_id": 27,
+   "level": "INFO",
+   "stage": "runner",
+   "message": "自动识别场景：已读过 17 条文字，文档说明：这是法语建筑工程量清单及施工技术条款，涉及土方、混凝土、管沟回填、压实试验和竣工验收，场景为摩洛哥工程。 易误译词：U=单位；N°=编号；DH=摩洛哥迪拉姆；Enduit étanche=防水抹层；Regard de visite=检查井；maître d’œuvre=项目监理/工程师；réception provisoire=临时验收；réserves=整改保留意见。"
+  },
+  {
+   "event_id": 28,
+   "level": "INFO",
+   "stage": "runner",
+   "message": "[sample_fr_scan.pdf] 第 1 页 先读出 30 处文字（文本翻译模型），翻好 26 处，交给图像模型照着画"
+  },
+  {
+   "event_id": 29,
+   "level": "INFO",
+   "stage": "runner",
+   "message": "正在等待 1 页生成结果，已等待 89 秒"
+  },
+  {
+   "event_id": 31,
+   "level": "INFO",
+   "stage": "runner",
+   "message": "正在等待 1 页生成结果，已等待 119 秒"
+  },
+  {
+   "event_id": 32,
+   "level": "INFO",
+   "stage": "runner",
+   "message": "正在等待 1 页生成结果，已等待 149 秒"
+  },
+  {
+   "event_id": 33,
+   "level": "INFO",
+   "stage": "runner",
+   "message": "正在等待 1 页生成结果，已等待 179 秒"
+  },
+  {
+   "event_id": 34,
+   "level": "INFO",
+   "stage": "runner",
+   "message": "正在等待 1 页生成结果，已等待 209 秒"
+  },
+  {
+   "event_id": 35,
+   "level": "INFO",
+   "stage": "runner",
+   "message": "正在等待 1 页生成结果，已等待 239 秒"
+  },
+  {
+   "event_id": 37,
+   "level": "WARN",
+   "stage": "runner",
+   "message": "[sample_fr_scan.pdf] 第 1 页 第 1/2 轮审核未通过：Two meaning errors were found: the compaction requirement in section 4.1 and the concrete specification in table row 4.02. The rest of the translated text and table content appear accurate and readable."
+  },
+  {
+   "event_id": 39,
+   "level": "INFO",
+   "stage": "runner",
+   "message": "正在等待 1 页生成结果，已等待 269 秒"
+  },
+  {
+   "event_id": 41,
+   "level": "INFO",
+   "stage": "runner",
+   "message": "正在等待 1 页生成结果，已等待 299 秒"
+  },
+  {
+   "event_id": 42,
+   "level": "INFO",
+   "stage": "runner",
+   "message": "正在等待 1 页生成结果，已等待 329 秒"
+  },
+  {
+   "event_id": 43,
+   "level": "INFO",
+   "stage": "runner",
+   "message": "正在等待 1 页生成结果，已等待 359 秒"
+  },
+  {
+   "event_id": 44,
+   "level": "INFO",
+   "stage": "runner",
+   "message": "正在等待 1 页生成结果，已等待 389 秒"
+  },
+  {
+   "event_id": 45,
+   "level": "INFO",
+   "stage": "runner",
+   "message": "正在等待 1 页生成结果，已等待 419 秒"
+  },
+  {
+   "event_id": 48,
+   "level": "OK",
+   "stage": "runner",
+   "message": "[sample_fr_scan.pdf] 第 1 页 第 2/2 次生成成功，审核通过，用时 340.1 秒"
+  },
+  {
+   "event_id": 57,
+   "level": "OK",
+   "stage": "runner",
+   "message": "[sample_fr_scan.pdf] 已生成压缩 PDF：sample_fr_scan_简体中文_压缩.pdf"
+  },
+  {
+   "event_id": 58,
+   "level": "OK",
+   "stage": "runner",
+   "message": "[sample_fr_scan.pdf] 已生成高清 PDF：sample_fr_scan_简体中文.pdf"
+  },
+  {
+   "event_id": 62,
+   "level": "INFO",
+   "stage": "runner",
+   "message": "已写入翻译报告：pdf_translation_report.md"
+  }
+ ],
+ "file_progress": {
+  "revision": 64,
+  "files": [
+   {
+    "file_id": "f3bfea1db6f0235322db094c35d9c40469ba7e45cd93d612810f6d4c15374944",
+    "name": "sample_fr_scan.pdf",
+    "relative_path": "sample_fr_scan.pdf",
+    "state": "generated",
+    "phase": "generate",
+    "completed": 1,
+    "total": 1,
+    "result": {
+     "file_id": "f3bfea1db6f0235322db094c35d9c40469ba7e45cd93d612810f6d4c15374944",
+     "name": "sample_fr_scan.pdf",
+     "source_type": "pdf",
+     "success": true,
+     "status": "completed",
+     "detail": "",
+     "error": "",
+     "all_pages_skipped_oversize": false,
+     "untranslated": false,
+     "quality_flagged_page_count": 0,
+     "ratio_letterboxed_page_count": 0,
+     "render_downscaled_page_count": 0,
+     "output": "/tmp/release-e2e-w559qzhm/sample_fr_scan_简体中文.pdf",
+     "output_format": "pdf",
+     "word_output": "",
+     "document_kind": "scan",
+     "compressed_output": "/tmp/release-e2e-w559qzhm/sample_fr_scan_简体中文_压缩.pdf",
+     "bilingual_output": "",
+     "translated_image_path": "",
+     "translated_image_format": "",
+     "page_count": 1,
+     "placeholder_page_count": 0,
+     "skipped_oversize_page_count": 0,
+     "emergency_ratio_normalized_count": 0,
+     "review_enabled": true,
+     "not_checked_page_count": 0,
+     "reviewed_page_count": 1,
+     "review_passed_page_count": 1,
+     "review_repaired_page_count": 1,
+     "review_failed_page_count": 0,
+     "suspect_adopted_page_count": 0,
+     "review_retry_count": 1,
+     "review_minor_suggestion_count": 0,
+     "high_quality_pdf_size_bytes": 3578204,
+     "compressed_pdf_size_bytes": 364296
+    },
+    "revision": 64
+   }
+  ]
+ },
+ "progress": {
+  "phase_index": 4,
+  "phase_total": 4,
+  "phase_name": "生成文件",
+  "stage_percent": 100.0,
+  "overall_percent": 100.0,
+  "step_done": 1,
+  "step_total": 1
+ },
+ "stop_requested": false,
+ "result": {
+  "output_dir": "/tmp/release-e2e-w559qzhm",
+  "file_results": [
+   {
+    "file_id": "f3bfea1db6f0235322db094c35d9c40469ba7e45cd93d612810f6d4c15374944",
+    "name": "sample_fr_scan.pdf",
+    "source_type": "pdf",
+    "success": true,
+    "status": "completed",
+    "detail": "",
+    "error": "",
+    "all_pages_skipped_oversize": false,
+    "untranslated": false,
+    "quality_flagged_page_count": 0,
+    "ratio_letterboxed_page_count": 0,
+    "render_downscaled_page_count": 0,
+    "output": "/tmp/release-e2e-w559qzhm/sample_fr_scan_简体中文.pdf",
+    "output_format": "pdf",
+    "word_output": "",
+    "document_kind": "scan",
+    "compressed_output": "/tmp/release-e2e-w559qzhm/sample_fr_scan_简体中文_压缩.pdf",
+    "bilingual_output": "",
+    "translated_image_path": "",
+    "translated_image_format": "",
+    "page_count": 1,
+    "placeholder_page_count": 0,
+    "skipped_oversize_page_count": 0,
+    "emergency_ratio_normalized_count": 0,
+    "review_enabled": true,
+    "not_checked_page_count": 0,
+    "reviewed_page_count": 1,
+    "review_passed_page_count": 1,
+    "review_repaired_page_count": 1,
+    "review_failed_page_count": 0,
+    "suspect_adopted_page_count": 0,
+    "review_retry_count": 1,
+    "review_minor_suggestion_count": 0,
+    "high_quality_pdf_size_bytes": 3578204,
+    "compressed_pdf_size_bytes": 364296
+   }
+  ],
+  "elapsed_sec": 430.10025,
+  "tm_hit_count": 0,
+  "api_call_count": 2,
+  "issues": [],
+  "report_path": "/tmp/release-e2e-w559qzhm/app-data/logs/process/1798166676933811765-pdf-abe4fe5e70c84f84b8572dd8c79b2fc0/pdf_translation_report.md",
+  "manifest_path": "/tmp/release-e2e-w559qzhm/app-data/logs/process/1798166676933811765-pdf-abe4fe5e70c84f84b8572dd8c79b2fc0/pdf_translation_manifest.json",
+  "report_warning": "",
+  "files": [],
+  "kpi": {
+   "file_count": 1,
+   "total_page_count": 1,
+   "generated_pdf_count": 1,
+   "placeholder_page_count": 0
+  },
+  "recovery": {},
+  "review": {},
+  "full_review": {},
+  "connections": {},
+  "language": {},
+  "error": {},
+  "terms": {
+   "profile": "这是法语建筑工程量清单及施工技术条款，涉及土方、混凝土、管沟回填、压实试验和竣工验收，场景为摩洛哥工程。\n易误译词：U=单位；N°=编号；DH=摩洛哥迪拉姆；Enduit étanche=防水抹层；Regard de visite=检查井；maître d’œuvre=项目监理/工程师；réception provisoire=临时验收；réserves=整改保留意见。",
+   "hits": {
+    "always": 0,
+    "scene": 0,
+    "segment": 0
+   },
+   "applied_direct": 0,
+   "applied_after_retry": 0,
+   "not_applied": [],
+   "auto_saved": [],
+   "scene_choices": [],
+   "manual_terms_total": 0,
+   "manual_terms_hit": 0,
+   "manual_hit_ids": [],
+   "retry_attempts": 2,
+   "marked_in": "pdf_pages"
+  },
+  "stop": {},
+  "translated_dir": "",
+  "review_dir": "",
+  "summary_path": "",
+  "checkpoint_path": "",
+  "ledger": {
+   "calls": 7,
+   "discarded": 0,
+   "partial": 0,
+   "discarded_share": 0.0,
+   "reasons": {},
+   "by_purpose": {
+    "pdf_read": 1,
+    "profile": 1,
+    "translate": 1,
+    "pdf_page": 2,
+    "pdf_review": 2
+   },
+   "input_tokens": 2139,
+   "output_tokens": 495,
+   "cached_tokens": 0,
+   "tokens_by_use": {
+    "pdf_read|gpt-6-luna": {
+     "in": 0,
+     "out": 0
+    },
+    "profile|gpt-6-luna": {
+     "in": 472,
+     "out": 278,
+     "cached": 0
+    },
+    "translate|gpt-6-luna": {
+     "in": 1667,
+     "out": 217,
+     "cached": 0
+    },
+    "pdf_page|gpt-image-2.6-sunburst": {
+     "in": 0,
+     "out": 0
+    },
+    "pdf_review|gpt-6-luna": {
+     "in": 0,
+     "out": 0
+    }
+   },
+   "estimated": true,
+   "seconds": 430.117,
+   "phases": [
+    [
+     "准备",
+     0.008
+    ],
+    [
+     "读取文件",
+     0.092
+    ],
+    [
+     "翻译",
+     429.361
+    ],
+    [
+     "生成文件",
+     0.655
+    ]
+   ],
+   "model_wait": {
+    "total": 412.553,
+    "by_purpose": {
+     "pdf_read": 42.02,
+     "profile": 23.539,
+     "translate": 11.092,
+     "pdf_page": 48.092,
+     "pdf_review": 287.809
+    }
+   },
+   "gaps": {
+    "batches": 0,
+    "items": 0,
+    "truncated": 0
+   }
+  },
+  "output_fallback": "",
+  "image_review": {},
+  "local_operations": [
+   {
+    "action": "open_output",
+    "path": "/tmp/release-e2e-w559qzhm"
+   },
+   {
+    "action": "open_report",
+    "path": "/tmp/release-e2e-w559qzhm/app-data/logs/process/1798166676933811765-pdf-abe4fe5e70c84f84b8572dd8c79b2fc0/pdf_translation_report.md"
+   },
+   {
+    "action": "open_manifest",
+    "path": "/tmp/release-e2e-w559qzhm/app-data/logs/process/1798166676933811765-pdf-abe4fe5e70c84f84b8572dd8c79b2fc0/pdf_translation_manifest.json"
+   },
+   {
+    "action": "copy_output_path",
+    "path": "/tmp/release-e2e-w559qzhm"
+   }
+  ]
+ }
+}

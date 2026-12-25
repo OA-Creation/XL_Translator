@@ -1,0 +1,728 @@
+{
+ "task_id": "14325846cd0545abb230b58c6164baa6",
+ "surface": "word",
+ "source_label": "sample_zh.docx",
+ "state": "done",
+ "terminal": true,
+ "created_at": 1798166555.1038089,
+ "updated_at": 1798166662.9815884,
+ "model_snapshot": {
+  "translation": {
+   "role": "translation",
+   "label": "文本翻译模型",
+   "capability": "text",
+   "mode": "cloud",
+   "provider": "custom_openai",
+   "model": "gpt-6-luna",
+   "base_url": "http://e2e.test:18990/v1",
+   "source_role": "independent",
+   "follows": false,
+   "api_scope": "custom_openai::http://e2e.test:18990/v1",
+   "connection_id": "0e693a7d8025a40f",
+   "pool_connection_id": "pool-translation",
+   "pool_connection_label": "自定义配置 · e2e.test",
+   "pool_connection_chain": [
+    "pool-translation"
+   ],
+   "throughput": {
+    "batch_size": 8,
+    "concurrency": 64,
+    "concurrency_start": 20
+   }
+  }
+ },
+ "live_connections": {},
+ "task_snapshot": {
+  "surface": "word",
+  "source_lang": "zh",
+  "target_lang": "fr",
+  "domain_preset": "无",
+  "smart_context": true,
+  "connections": [
+   {
+    "role": "translation",
+    "connection_id": "0e693a7d8025a40f",
+    "mode": "cloud",
+    "provider": "custom_openai",
+    "base_url": "http://e2e.test:18990/v1",
+    "pool_connection_id": "pool-translation",
+    "pool_connection_label": "自定义配置 · e2e.test",
+    "pool_connection_count": 1,
+    "throughput": {
+     "batch_size": 8,
+     "concurrency": 64,
+     "concurrency_start": 20
+    }
+   }
+  ],
+  "word_output": {
+   "use_custom_output_dir": false,
+   "translate_output_filename": false,
+   "custom_output_dir": "",
+   "output_mode": "source_folder",
+   "output_translation_only": false
+  },
+  "rate": {
+   "concurrency": 64,
+   "batch_items": 8,
+   "batch_chars": 1000,
+   "request_retry": 2,
+   "item_retry": 3,
+   "formula_batch": 5
+  },
+  "word_review": {
+   "highlight_unresolved": true,
+   "highlight_color": "FFF2CC",
+   "mark_colors": {
+    "unresolved": "FCE4D6",
+    "foreign_noise": "F4CCCC"
+   },
+   "existing_highlight_policy": "red_underline"
+  },
+  "word_conversion": {
+   "use_native_preprocessing": true,
+   "prefer_native_word": true
+  },
+  "tm": {
+   "max_len": 25
+  },
+  "doc_conversion_mode": "high_fidelity",
+  "selected_file_count": 1,
+  "doc_file_count": 0
+ },
+ "logs": [
+  {
+   "event_id": 3,
+   "level": "INFO",
+   "stage": "runner",
+   "message": "扫描到 1 个 Word 文件"
+  },
+  {
+   "event_id": 4,
+   "level": "INFO",
+   "stage": "runner",
+   "message": "[前置内容保护] 已启用：每个文件从开头到第一个正文标题之前的内容（封面、目录、前言等）默认不翻译，找不到正文标题的文件不受影响。"
+  },
+  {
+   "event_id": 8,
+   "level": "INFO",
+   "stage": "runner",
+   "message": "读取文件：sample_zh（1/1）"
+  },
+  {
+   "event_id": 10,
+   "level": "INFO",
+   "stage": "runner",
+   "message": "sample_zh 准备完成"
+  },
+  {
+   "event_id": 11,
+   "level": "INFO",
+   "stage": "runner",
+   "message": "→ [前置内容保护] sample_zh：跳过开头 1 段，正文从「第一章 总则」开始。"
+  },
+  {
+   "event_id": 12,
+   "level": "INFO",
+   "stage": "runner",
+   "message": "→ sample_zh：39 处待翻译段落位置"
+  },
+  {
+   "event_id": 15,
+   "level": "OK",
+   "stage": "runner",
+   "message": "读取完成：全部文档合计 39 处待翻译文本，相同内容仅翻译一次"
+  },
+  {
+   "event_id": 17,
+   "level": "INFO",
+   "stage": "runner",
+   "message": "自动识别场景：已读过 39 条文字，文档说明：这是泵房给排水工程的施工与设备材料表，涉及设备安装、管道试压及施工管理。易误译词：个/台/套/面分别为 pièce/appareil/ensemble/panneau；“三用一备”指三台运行、一台备用（3 en service, 1 en réserve）；“缓闭式”为 à fermeture lente；“监理”为 supervision des travaux；DN/PN为公称直径/公称压力。"
+  },
+  {
+   "event_id": 19,
+   "level": "INFO",
+   "stage": "runner",
+   "message": "有 1 处内容夹杂多种语言，会单独翻译，不使用记忆库。"
+  },
+  {
+   "event_id": 20,
+   "level": "INFO",
+   "stage": "runner",
+   "message": "记忆库已有译文 0 处，需要模型翻译 38 处，夹杂多种语言 1 处"
+  },
+  {
+   "event_id": 24,
+   "level": "INFO",
+   "stage": "runner",
+   "message": "开始翻译 38 处内容（相同内容只翻译一次）：分 5 批发送，每次同时发送 5 批"
+  },
+  {
+   "event_id": 27,
+   "level": "INFO",
+   "stage": "runner",
+   "message": "第 3/5 批已返回：8 处，用时 10.9 秒"
+  },
+  {
+   "event_id": 29,
+   "level": "INFO",
+   "stage": "runner",
+   "message": "第 5/5 批已返回：8 处，用时 11.2 秒"
+  },
+  {
+   "event_id": 30,
+   "level": "INFO",
+   "stage": "runner",
+   "message": "第 4/5 批已返回：8 处，用时 12.8 秒"
+  },
+  {
+   "event_id": 31,
+   "level": "INFO",
+   "stage": "runner",
+   "message": "第 2/5 批已返回：6 处，用时 20.6 秒"
+  },
+  {
+   "event_id": 32,
+   "level": "INFO",
+   "stage": "runner",
+   "message": "第 1/5 批已返回：8 处，用时 21.5 秒"
+  },
+  {
+   "event_id": 33,
+   "level": "INFO",
+   "stage": "runner",
+   "message": "模型输入共 9,498 tokens，其中缓存命中 0（0%）"
+  },
+  {
+   "event_id": 34,
+   "level": "INFO",
+   "stage": "runner",
+   "message": "夹杂多种语言的内容 1 处：已有双语 0 处，原文疑似有误 0 处，待人工确认 0 处，复查后采用 0 处"
+  },
+  {
+   "event_id": 35,
+   "level": "OK",
+   "stage": "runner",
+   "message": "模型翻译完成，共 39 处"
+  },
+  {
+   "event_id": 36,
+   "level": "INFO",
+   "stage": "runner",
+   "message": "标题、页眉页脚：2 句含有相同的词，正在请模型复查这些句子的译法是否一致。"
+  },
+  {
+   "event_id": 37,
+   "level": "INFO",
+   "stage": "runner",
+   "message": "复查完成，这些句子的译法无需修改。"
+  },
+  {
+   "event_id": 38,
+   "level": "INFO",
+   "stage": "runner",
+   "message": "正在进行全文审校：按段通读译文，检查指代、前后连贯和用词是否一致…"
+  },
+  {
+   "event_id": 39,
+   "level": "OK",
+   "stage": "runner",
+   "message": "全文审校完成：改了 1 处译文。"
+  },
+  {
+   "event_id": 40,
+   "level": "INFO",
+   "stage": "runner",
+   "message": "4 段译文按目标语言的标点和空格习惯做了归一"
+  },
+  {
+   "event_id": 41,
+   "level": "INFO",
+   "stage": "runner",
+   "message": "已存入记忆库 18 条"
+  },
+  {
+   "event_id": 42,
+   "level": "INFO",
+   "stage": "runner",
+   "message": "记忆库：已自动保存 9 个短词在本文档场景中的译法，备注取自文档说明"
+  },
+  {
+   "event_id": 43,
+   "level": "OK",
+   "stage": "runner",
+   "message": "翻译完成，开始生成文件"
+  },
+  {
+   "event_id": 49,
+   "level": "INFO",
+   "stage": "runner",
+   "message": "生成文件：sample_zh（1/1）"
+  },
+  {
+   "event_id": 51,
+   "level": "OK",
+   "stage": "runner",
+   "message": "已输出：sample_zh_法文_双语.docx（段落 15，表格单元格 23）"
+  },
+  {
+   "event_id": 52,
+   "level": "OK",
+   "stage": "runner",
+   "message": "文件完成：sample_zh"
+  },
+  {
+   "event_id": 54,
+   "level": "OK",
+   "stage": "runner",
+   "message": "全部 Word 文件已生成"
+  }
+ ],
+ "file_progress": {
+  "revision": 55,
+  "files": [
+   {
+    "file_id": "f8572f4e2c94f5953fefdb2049bfd7222c8620277e6e7e8118d9b731708c1f17",
+    "name": "sample_zh.docx",
+    "relative_path": "sample_zh.docx",
+    "state": "generated",
+    "phase": "generate",
+    "completed": 0,
+    "total": 0,
+    "result": {
+     "name": "sample_zh",
+     "output": "/tmp/release-e2e-w559qzhm/sample_zh_法文_双语.docx",
+     "success": true,
+     "source_text_count": 39,
+     "preprocess": {
+      "hidden_content": {
+       "content_control_count": 0,
+       "tracked_insertion_count": 0,
+       "inline_control_count": 0,
+       "textbox_count": 0,
+       "footnote_count": 0,
+       "toc_control_count": 0,
+       "ruby_count": 0,
+       "header_control_count": 0,
+       "header_ruby_count": 0,
+       "total": 0
+      },
+      "method": "自动编号：未检测到",
+      "labels_seen": 0,
+      "labels_prepended": 0,
+      "conversion_method": "not_required",
+      "conversion_fidelity": "not_required",
+      "conversion_fallback_messages": [],
+      "numbering_method": "not_needed",
+      "numbering_fallback_messages": []
+     },
+     "front_matter": {
+      "requested": true,
+      "found": true,
+      "protected_paragraph_count": 1,
+      "heading_text": "第一章 总则"
+     },
+     "revisions": {
+      "mode": "skip",
+      "count": 0,
+      "label": "跳过了 0 处修订（保持原文）"
+     },
+     "numbering": {
+      "method": "not_needed",
+      "fallback_messages": [],
+      "labels_seen": 0,
+      "labels_materialized": 0
+     },
+     "issues": [],
+     "file_id": "f8572f4e2c94f5953fefdb2049bfd7222c8620277e6e7e8118d9b731708c1f17",
+     "source_relative_path": "sample_zh.docx",
+     "format": "docx",
+     "status": "succeeded",
+     "conversion": {
+      "required": false,
+      "path": "not_required",
+      "method": "not_required",
+      "fidelity": "not_required",
+      "fallback_messages": []
+     },
+     "review_items": [],
+     "error": ""
+    },
+    "revision": 55
+   }
+  ]
+ },
+ "progress": {
+  "phase_index": 3,
+  "phase_total": 3,
+  "phase_name": "生成文件",
+  "stage_percent": 100.0,
+  "overall_percent": 100.0,
+  "step_done": 1,
+  "step_total": 1
+ },
+ "stop_requested": false,
+ "result": {
+  "output_dir": "/tmp/release-e2e-w559qzhm",
+  "file_results": [
+   {
+    "name": "sample_zh",
+    "output": "/tmp/release-e2e-w559qzhm/sample_zh_法文_双语.docx",
+    "success": true,
+    "source_text_count": 39,
+    "preprocess": {
+     "hidden_content": {
+      "content_control_count": 0,
+      "tracked_insertion_count": 0,
+      "inline_control_count": 0,
+      "textbox_count": 0,
+      "footnote_count": 0,
+      "toc_control_count": 0,
+      "ruby_count": 0,
+      "header_control_count": 0,
+      "header_ruby_count": 0,
+      "total": 0
+     },
+     "method": "自动编号：未检测到",
+     "labels_seen": 0,
+     "labels_prepended": 0,
+     "conversion_method": "not_required",
+     "conversion_fidelity": "not_required",
+     "conversion_fallback_messages": [],
+     "numbering_method": "not_needed",
+     "numbering_fallback_messages": []
+    },
+    "front_matter": {
+     "requested": true,
+     "found": true,
+     "protected_paragraph_count": 1,
+     "heading_text": "第一章 总则"
+    },
+    "revisions": {
+     "mode": "skip",
+     "count": 0,
+     "label": "跳过了 0 处修订（保持原文）"
+    },
+    "numbering": {
+     "kept_paragraphs": 0,
+     "deep_text_paragraphs": 0,
+     "deepest_level": 0,
+     "flattened_paragraphs": 0,
+     "templates_translated": 0
+    },
+    "issues": [],
+    "file_id": "f8572f4e2c94f5953fefdb2049bfd7222c8620277e6e7e8118d9b731708c1f17"
+   }
+  ],
+  "elapsed_sec": 107.861766,
+  "tm_hit_count": 0,
+  "api_call_count": 39,
+  "issues": [],
+  "report_path": "/tmp/release-e2e-w559qzhm/app-data/logs/process/1798166555110205438-word-5b05b7db2c1d41aa8b6f1168a4c61210/word_translation_report.md",
+  "manifest_path": "",
+  "report_warning": "",
+  "files": [
+   {
+    "name": "sample_zh",
+    "source_relative_path": "sample_zh.docx",
+    "format": "docx",
+    "status": "succeeded",
+    "success": true,
+    "source_text_count": 39,
+    "output": "/tmp/release-e2e-w559qzhm/sample_zh_法文_双语.docx",
+    "conversion": {
+     "required": false,
+     "path": "not_required",
+     "method": "not_required",
+     "fidelity": "not_required",
+     "fallback_messages": []
+    },
+    "numbering": {
+     "method": "not_needed",
+     "fallback_messages": [],
+     "labels_seen": 0,
+     "labels_materialized": 0
+    },
+    "front_matter": {
+     "requested": true,
+     "found": true,
+     "protected_paragraph_count": 1,
+     "heading_text": "第一章 总则"
+    },
+    "review_items": [],
+    "error": "",
+    "file_id": "f8572f4e2c94f5953fefdb2049bfd7222c8620277e6e7e8118d9b731708c1f17"
+   }
+  ],
+  "kpi": {
+   "selected_file_count": 1,
+   "succeeded_file_count": 1,
+   "failed_file_count": 0,
+   "unstarted_file_count": 0,
+   "output_dir": "/tmp/release-e2e-w559qzhm",
+   "elapsed_sec": 107.861766,
+   "tm_hit_count": 0,
+   "model_translation_text_count": 39,
+   "review_text_count": 0,
+   "auto_recovered_text_count": 0
+  },
+  "recovery": {
+   "strict_retry_attempts": 3,
+   "recovered_count": 0,
+   "unresolved_count": 0,
+   "semantic_checked_count": 0,
+   "semantic_accepted_count": 0,
+   "semantic_unaccepted_count": 0,
+   "request_batch_count": 5,
+   "request_unit_count": 38,
+   "split_source_count": 0,
+   "batch_retry_count": 0
+  },
+  "review": {
+   "counts": {},
+   "total_count": 0,
+   "items": []
+  },
+  "full_review": {
+   "changes": [
+    {
+     "location": "正文段落 16",
+     "kind": "用词不一",
+     "reason": "“测试”应译为“test”，而不是“indicatif”，否则改变了数量仅用于测试的含义。",
+     "before": "Remarque : les quantités ci-dessus sont données à titre indicatif uniquement ; les plans font foi.",
+     "after": "Remarque : les quantités ci-dessus sont données à titre de test uniquement ; les plans font foi."
+    }
+   ],
+   "windows": 4,
+   "failed_windows": 0,
+   "rejected": 0,
+   "skipped_reason": "",
+   "too_many_changes": false
+  },
+  "connections": {},
+  "language": {
+   "mode": "manual",
+   "selected_source_lang": "zh",
+   "target_lang": "fr",
+   "files": [
+    {
+     "preflight": {
+      "source_langs": [
+       "zh"
+      ],
+      "requested": false,
+      "request_count": 0
+     },
+     "candidate_text_count": 39,
+     "actual_source_counts": {},
+     "model_source_reports": "manual_authority"
+    }
+   ]
+  },
+  "error": {},
+  "terms": {
+   "profile": "这是泵房给排水工程的施工与设备材料表，涉及设备安装、管道试压及施工管理。易误译词：个/台/套/面分别为 pièce/appareil/ensemble/panneau；“三用一备”指三台运行、一台备用（3 en service, 1 en réserve）；“缓闭式”为 à fermeture lente；“监理”为 supervision des travaux；DN/PN为公称直径/公称压力。",
+   "hits": {
+    "always": 0,
+    "scene": 0,
+    "segment": 0
+   },
+   "applied_direct": 0,
+   "applied_after_retry": 0,
+   "not_applied": [],
+   "auto_saved": [
+    {
+     "id": 19,
+     "term": "序号",
+     "target": "N° d'ordre",
+     "note": "表格中项目排序编号",
+     "lang_pair": "zh-fr",
+     "count": 1
+    },
+    {
+     "id": 20,
+     "term": "名称",
+     "target": "Désignation",
+     "note": "设备或材料的名称栏",
+     "lang_pair": "zh-fr",
+     "count": 1
+    },
+    {
+     "id": 21,
+     "term": "单位",
+     "target": "Unité",
+     "note": "工程量计量单位栏",
+     "lang_pair": "zh-fr",
+     "count": 1
+    },
+    {
+     "id": 22,
+     "term": "数量",
+     "target": "Quantité",
+     "note": "设备材料的数量栏",
+     "lang_pair": "zh-fr",
+     "count": 1
+    },
+    {
+     "id": 23,
+     "term": "备注",
+     "target": "Remarques",
+     "note": "补充说明或特殊要求",
+     "lang_pair": "zh-fr",
+     "count": 1
+    },
+    {
+     "id": 24,
+     "term": "台",
+     "target": "Appareil",
+     "note": "泵房设备按台计数时",
+     "lang_pair": "zh-fr",
+     "count": 1
+    },
+    {
+     "id": 25,
+     "term": "个",
+     "target": "pièce",
+     "note": "单件物品按个计数时",
+     "lang_pair": "zh-fr",
+     "count": 1
+    },
+    {
+     "id": 26,
+     "term": "套",
+     "target": "Ensemble",
+     "note": "成套设备按套计数时",
+     "lang_pair": "zh-fr",
+     "count": 1
+    },
+    {
+     "id": 27,
+     "term": "面",
+     "target": "Panneau",
+     "note": "控制柜或配电柜按面计数时",
+     "lang_pair": "zh-fr",
+     "count": 1
+    }
+   ],
+   "scene_choices": [],
+   "manual_terms_total": 0,
+   "manual_terms_hit": 0,
+   "manual_hit_ids": [],
+   "retry_attempts": 2
+  },
+  "stop": {},
+  "translated_dir": "",
+  "review_dir": "",
+  "summary_path": "",
+  "checkpoint_path": "",
+  "ledger": {
+   "calls": 25,
+   "discarded": 0,
+   "partial": 0,
+   "discarded_share": 0.0,
+   "reasons": {},
+   "by_purpose": {
+    "profile": 1,
+    "mixed": 1,
+    "translate": 5,
+    "heading_review": 1,
+    "review_quiz": 12,
+    "full_review": 4,
+    "scene_note": 1
+   },
+   "input_tokens": 26329,
+   "output_tokens": 4678,
+   "cached_tokens": 0,
+   "tokens_by_use": {
+    "profile|gpt-6-luna": {
+     "in": 785,
+     "out": 567,
+     "cached": 0
+    },
+    "mixed|gpt-6-luna": {
+     "in": 1174,
+     "out": 28,
+     "cached": 0
+    },
+    "translate|gpt-6-luna": {
+     "in": 8324,
+     "out": 1345,
+     "cached": 0
+    },
+    "heading_review|gpt-6-luna": {
+     "in": 469,
+     "out": 38,
+     "cached": 0
+    },
+    "review_quiz|gpt-6-luna": {
+     "in": 9957,
+     "out": 1332,
+     "cached": 0
+    },
+    "full_review|gpt-6-luna": {
+     "in": 5305,
+     "out": 1140,
+     "cached": 0
+    },
+    "scene_note|gpt-6-luna": {
+     "in": 315,
+     "out": 228,
+     "cached": 0
+    }
+   },
+   "estimated": false,
+   "seconds": 107.869,
+   "phases": [
+    [
+     "准备",
+     0.008
+    ],
+    [
+     "读取文件",
+     26.647
+    ],
+    [
+     "翻译",
+     81.146
+    ],
+    [
+     "生成文件",
+     0.068
+    ]
+   ],
+   "model_wait": {
+    "total": 107.633,
+    "by_purpose": {
+     "profile": 26.538,
+     "mixed": 8.909,
+     "translate": 21.508,
+     "heading_review": 14.814,
+     "review_quiz": 15.899,
+     "full_review": 15.435,
+     "scene_note": 13.438
+    }
+   },
+   "gaps": {
+    "batches": 0,
+    "items": 0,
+    "truncated": 0
+   }
+  },
+  "output_fallback": "",
+  "image_review": {},
+  "local_operations": [
+   {
+    "action": "open_output",
+    "path": "/tmp/release-e2e-w559qzhm"
+   },
+   {
+    "action": "open_report",
+    "path": "/tmp/release-e2e-w559qzhm/app-data/logs/process/1798166555110205438-word-5b05b7db2c1d41aa8b6f1168a4c61210/word_translation_report.md"
+   },
+   {
+    "action": "copy_output_path",
+    "path": "/tmp/release-e2e-w559qzhm"
+   }
+  ]
+ }
+}

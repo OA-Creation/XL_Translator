@@ -1,0 +1,191 @@
+{
+ "setup": {
+  "seconds": 41,
+  "result": {
+   "pdf": "installed",
+   "reflow": "installed",
+   "ocr": "installed",
+   "fresh_review_level": "standard",
+   "light_review": {
+    "mode": "cloud",
+    "provider": "custom_openai",
+    "model": "gpt-6-luna"
+   },
+   "cleaner": {
+    "mode": "cloud",
+    "provider": "custom_openai",
+    "model": "gpt-6.1-terra"
+   },
+   "translation": {
+    "mode": "cloud",
+    "provider": "custom_openai",
+    "model": "gpt-6-luna"
+   }
+  },
+  "use": {}
+ },
+ "word": {
+  "seconds": 110,
+  "result": {
+   "state": "done",
+   "task_id": "14325846cd0545abb230b58c6164baa6",
+   "message": ""
+  },
+  "use": {
+   "gpt-6-luna text": {
+    "calls": 25,
+    "failed": 0,
+    "in": 26329,
+    "out": 4678
+   }
+  }
+ },
+ "scan_default": {
+  "seconds": 444,
+  "result": {
+   "state": "done",
+   "task_id": "89ee668c173648c998849c94b5d8035a",
+   "message": ""
+  },
+  "use": {
+   "gpt-6-luna text": {
+    "calls": 6,
+    "failed": 0,
+    "in": 38512,
+    "out": 2292
+   },
+   "gpt-image-2.6-sunburst image": {
+    "calls": 2,
+    "failed": 0,
+    "in": 9177,
+    "out": 4636
+   }
+  }
+ },
+ "light": {
+  "seconds": 1,
+  "result": {
+   "save": 200,
+   "test": 200,
+   "answer": "",
+   "test_answer": "{\"ok\":false,\"message\":\"轻度复核模型连接测试失败：逐页审核需要能识别图片的模型，请换一个支持图片输入的模型。\",\"detail\":\"接口上找不到此模型，请在设置中确认模型名称是否正确。\",\"status\":\"failed\"}"
+  },
+  "use": {
+   "claude-haiku-5-5 text": {
+    "calls": 3,
+    "failed": 3,
+    "in": 0,
+    "out": 0
+   }
+  }
+ },
+ "mixed": {
+  "seconds": 358,
+  "result": {
+   "state": "completed_with_issues",
+   "task_id": "334af72283c748b7a540f77762320280",
+   "message": ""
+  },
+  "use": {
+   "claude-haiku-5-5 text": {
+    "calls": 1,
+    "failed": 1,
+    "in": 0,
+    "out": 0
+   },
+   "gpt-6.1-terra text": {
+    "calls": 4,
+    "failed": 1,
+    "in": 42879,
+    "out": 1137
+   },
+   "gpt-6-luna text": {
+    "calls": 25,
+    "failed": 0,
+    "in": 48180,
+    "out": 9464
+   },
+   "gpt-image-2.6-sunburst image": {
+    "calls": 3,
+    "failed": 0,
+    "in": 11040,
+    "out": 4800
+   }
+  }
+ },
+ "correct": {
+  "seconds": 32,
+  "result": {
+   "rerun": 200,
+   "detail": "",
+   "rerun_state": {
+    "active": false,
+    "relative_path": "",
+    "page_number": 0,
+    "error": ""
+   },
+   "check": [
+    200,
+    ""
+   ],
+   "sync": [
+    200,
+    ""
+   ]
+  },
+  "use": {
+   "gpt-image-2.6-sunburst image": {
+    "calls": 1,
+    "failed": 0,
+    "in": 3869,
+    "out": 1600
+   },
+   "claude-haiku-5-5 text": {
+    "calls": 1,
+    "failed": 1,
+    "in": 0,
+    "out": 0
+   }
+  }
+ },
+ "resume": {
+  "seconds": 168,
+  "result": {
+   "found": true,
+   "summary": {
+    "full": 0,
+    "partial": 1,
+    "none": 0,
+    "found": 0,
+    "diverged": 0,
+    "page_done": 3,
+    "page_total": 4,
+    "last_task_stopped": false,
+    "last_time_label": "12-25 02:58"
+   },
+   "state": "completed_with_issues",
+   "task_id": "cc575c8a1af242fc83794ff7be5b16e4",
+   "message": ""
+  },
+  "use": {
+   "claude-haiku-5-5 text": {
+    "calls": 1,
+    "failed": 1,
+    "in": 0,
+    "out": 0
+   },
+   "gpt-6.1-terra text": {
+    "calls": 1,
+    "failed": 0,
+    "in": 138,
+    "out": 6
+   },
+   "gpt-6-luna text": {
+    "calls": 10,
+    "failed": 0,
+    "in": 11754,
+    "out": 3691
+   }
+  }
+ }
+}

@@ -1,0 +1,48 @@
+[32m2026-12-25 02:42:33.839[0m | [1mINFO    [0m | [36mapi.surfaces.adapter[0m:[36mregister_bundled_adapters[0m:[36m467[0m - [1m[扩展] 已注册随应用提供的翻译类型：ext:pptx, ext:subtitle, ext:text[0m
+[32m2026-12-25 02:42:34.372[0m | [1mINFO    [0m | [36mcore.word_document[0m:[36mscan_word_sources[0m:[36m542[0m - [1mWord 扫描完成：/tmp/release-e2e-w559qzhm/sample_zh.docx，可选 1，跳过 0[0m
+[32m2026-12-25 02:42:34.438[0m | [1mINFO    [0m | [36mcore.tm_manager[0m:[36m_init_db_locked[0m:[36m377[0m - [1mTM 数据库就绪：/tmp/release-e2e-w559qzhm/app-data/tm.db[0m
+[32m2026-12-25 02:42:35.112[0m | [1mINFO    [0m | [36mcore.word_task_runner[0m:[36m_run_task[0m:[36m1040[0m - [1m[诊断] source_root=/tmp/release-e2e-w559qzhm | custom_output_dir=None | output_dir=/tmp/release-e2e-w559qzhm[0m
+[32m2026-12-25 02:42:35.112[0m | [1mINFO    [0m | [36mcore.runner_base[0m:[36m_log[0m:[36m193[0m - [1m[INFO] 扫描到 1 个 Word 文件[0m
+[32m2026-12-25 02:42:35.112[0m | [1mINFO    [0m | [36mcore.runner_base[0m:[36m_log[0m:[36m193[0m - [1m[INFO] [前置内容保护] 已启用：每个文件从开头到第一个正文标题之前的内容（封面、目录、前言等）默认不翻译，找不到正文标题的文件不受影响。[0m
+[32m2026-12-25 02:42:35.112[0m | [1mINFO    [0m | [36mcore.runner_base[0m:[36m_log[0m:[36m193[0m - [1m[INFO] 读取文件：sample_zh（1/1）[0m
+[32m2026-12-25 02:42:35.177[0m | [1mINFO    [0m | [36mcore.word_task_runner[0m:[36m_collect_file_texts[0m:[36m2884[0m - [1mWord 预处理完成 sample_zh，使用 自动编号：未检测到，自动编号 0 段，物化 0 段，耗时 0.06s[0m
+[32m2026-12-25 02:42:35.177[0m | [1mINFO    [0m | [36mcore.runner_base[0m:[36m_log[0m:[36m193[0m - [1m[INFO] sample_zh 准备完成[0m
+[32m2026-12-25 02:42:35.203[0m | [1mINFO    [0m | [36mcore.runner_base[0m:[36m_log[0m:[36m193[0m - [1m[INFO]   → [前置内容保护] sample_zh：跳过开头 1 段，正文从「第一章 总则」开始。[0m
+[32m2026-12-25 02:42:35.203[0m | [1mINFO    [0m | [36mcore.runner_base[0m:[36m_log[0m:[36m193[0m - [1m[INFO]   → sample_zh：39 处待翻译段落位置[0m
+[32m2026-12-25 02:42:35.204[0m | [1mINFO    [0m | [36mcore.runner_base[0m:[36m_log[0m:[36m193[0m - [1m[OK] 读取完成：全部文档合计 39 处待翻译文本，相同内容仅翻译一次[0m
+[32m2026-12-25 02:43:01.743[0m | [1mINFO    [0m | [36mcore.runner_base[0m:[36m_log[0m:[36m193[0m - [1m[INFO] 自动识别场景：已读过 39 条文字，文档说明：这是泵房给排水工程的施工与设备材料表，涉及设备安装、管道试压及施工管理。易误译词：个/台/套/面分别为 pièce/appareil/ensemble/panneau；“三用一备”指三台运行、一台备用（3 en service, 1 en réserve）；“缓闭式”为 à fermeture lente；“监理”为 supervision des travaux；DN/PN为公称直径/公称压力。[0m
+[32m2026-12-25 02:43:01.744[0m | [1mINFO    [0m | [36mcore.translation_core.task_flow[0m:[36msheet[0m:[36m64[0m - [1m[Word] 本次工序单（15 道）：R1.4、R3.5、R4.9、R4.10、R7.1、R6.2、R7.2、R7.3、R7.7、R7.5、Q7、R6.12、R5.12、R9.1、R9.5[0m
+[32m2026-12-25 02:43:01.754[0m | [1mINFO    [0m | [36mcore.unit_order[0m:[36mlog_summary[0m:[36m135[0m - [1m[有序组批] Word：39 条，5 个块，1 个文件，用时 0.01 秒；类型 {'heading': 4, 'paragraph': 11, 'table_cell': 24}[0m
+[32m2026-12-25 02:43:01.754[0m | [1mINFO    [0m | [36mcore.word_task_runner[0m:[36mbuild_order[0m:[36m5040[0m - [1m[上下文包] Word：{'level': 2, 'units': 39, 'skeleton_first': False, 'skeleton': 10, 'near': 17, 'repeated': 1}[0m
+[32m2026-12-25 02:43:01.754[0m | [1mINFO    [0m | [36mcore.runner_base[0m:[36m_log[0m:[36m193[0m - [1m[INFO] 有 1 处内容夹杂多种语言，会单独翻译，不使用记忆库。[0m
+[32m2026-12-25 02:43:01.757[0m | [1mINFO    [0m | [36mcore.runner_base[0m:[36m_log[0m:[36m193[0m - [1m[INFO] 记忆库已有译文 0 处，需要模型翻译 38 处，夹杂多种语言 1 处[0m
+[32m2026-12-25 02:43:01.759[0m | [1mINFO    [0m | [36mcore.word_task_runner[0m:[36m_translate_with_model[0m:[36m1774[0m - [1mWord 批次策略：每批最多 8 段，字符预算 1000，长段按字符预算自动拆分，临时故障重发 2 次，失败严格重试 3 轮[0m
+[32m2026-12-25 02:43:01.760[0m | [1mINFO    [0m | [36mcore.runner_base[0m:[36m_log[0m:[36m193[0m - [1m[INFO] 开始翻译 38 处内容（相同内容只翻译一次）：分 5 批发送，每次同时发送 5 批[0m
+[32m2026-12-25 02:43:12.668[0m | [1mINFO    [0m | [36mcore.runner_base[0m:[36m_log[0m:[36m193[0m - [1m[INFO] 第 3/5 批已返回：8 处，用时 10.9 秒[0m
+[32m2026-12-25 02:43:12.961[0m | [1mINFO    [0m | [36mcore.runner_base[0m:[36m_log[0m:[36m193[0m - [1m[INFO] 第 5/5 批已返回：8 处，用时 11.2 秒[0m
+[32m2026-12-25 02:43:14.610[0m | [1mINFO    [0m | [36mcore.runner_base[0m:[36m_log[0m:[36m193[0m - [1m[INFO] 第 4/5 批已返回：8 处，用时 12.8 秒[0m
+[32m2026-12-25 02:43:22.374[0m | [1mINFO    [0m | [36mcore.runner_base[0m:[36m_log[0m:[36m193[0m - [1m[INFO] 第 2/5 批已返回：6 处，用时 20.6 秒[0m
+[32m2026-12-25 02:43:23.271[0m | [1mINFO    [0m | [36mcore.runner_base[0m:[36m_log[0m:[36m193[0m - [1m[INFO] 第 1/5 批已返回：8 处，用时 21.5 秒[0m
+[32m2026-12-25 02:43:23.281[0m | [1mINFO    [0m | [36mcore.runner_base[0m:[36m_log[0m:[36m193[0m - [1m[INFO] 模型输入共 9,498 tokens，其中缓存命中 0（0%）[0m
+[32m2026-12-25 02:43:23.281[0m | [1mINFO    [0m | [36mcore.word_task_runner[0m:[36m_translate_with_model[0m:[36m1927[0m - [1mWord 实际请求：5 批，38 个请求片段，长段拆分 0 段，缩小重试 0 次[0m
+[32m2026-12-25 02:43:23.281[0m | [1mINFO    [0m | [36mcore.runner_base[0m:[36m_log[0m:[36m193[0m - [1m[INFO] 夹杂多种语言的内容 1 处：已有双语 0 处，原文疑似有误 0 处，待人工确认 0 处，复查后采用 0 处[0m
+[32m2026-12-25 02:43:23.283[0m | [1mINFO    [0m | [36mcore.runner_base[0m:[36m_log[0m:[36m193[0m - [1m[OK] 模型翻译完成，共 39 处[0m
+[32m2026-12-25 02:43:23.284[0m | [1mINFO    [0m | [36mcore.runner_base[0m:[36m_log[0m:[36m193[0m - [1m[INFO] 标题、页眉页脚：2 句含有相同的词，正在请模型复查这些句子的译法是否一致。[0m
+[32m2026-12-25 02:43:38.099[0m | [1mINFO    [0m | [36mcore.runner_base[0m:[36m_log[0m:[36m193[0m - [1m[INFO] 复查完成，这些句子的译法无需修改。[0m
+[32m2026-12-25 02:43:54.001[0m | [1mINFO    [0m | [36mcore.review_quiz[0m:[36m_test_now[0m:[36m346[0m - [1m审校小测验（openai/gpt-6-luna）：错题查出 7/8，没错的误改 0/4，及格[0m
+[32m2026-12-25 02:43:54.001[0m | [1mINFO    [0m | [36mcore.runner_base[0m:[36m_log[0m:[36m193[0m - [1m[INFO] 正在进行全文审校：按段通读译文，检查指代、前后连贯和用词是否一致…[0m
+[32m2026-12-25 02:44:09.438[0m | [1mINFO    [0m | [36mcore.full_review[0m:[36mrun_full_review[0m:[36m750[0m - [1m[全文审校] {'windows': 4, 'reviewed': 4, 'failed': 0, 'dropped': 0, 'split': 0, 'units': 15, 'skipped_long': 0, 'suggested': 1, 'adopted': 1, 'rejected': 0, 'stopped': False, 'skipped_reason': '', 'kinds': {'用词不一': 1}}[0m
+[32m2026-12-25 02:44:09.438[0m | [1mINFO    [0m | [36mcore.runner_base[0m:[36m_log[0m:[36m193[0m - [1m[OK] 全文审校完成：改了 1 处译文。[0m
+[32m2026-12-25 02:44:09.441[0m | [1mINFO    [0m | [36mcore.runner_base[0m:[36m_log[0m:[36m193[0m - [1m[INFO] 4 段译文按目标语言的标点和空格习惯做了归一[0m
+[32m2026-12-25 02:44:09.451[0m | [34m[1mDEBUG   [0m | [36mcore.tm_manager[0m:[36minsert_batch[0m:[36m1770[0m - [34m[1mTM 自动写入 18 条（zh-fr）[0m
+[32m2026-12-25 02:44:09.451[0m | [1mINFO    [0m | [36mcore.runner_base[0m:[36m_log[0m:[36m193[0m - [1m[INFO] 已存入记忆库 18 条[0m
+[32m2026-12-25 02:44:22.903[0m | [1mINFO    [0m | [36mcore.runner_base[0m:[36m_log[0m:[36m193[0m - [1m[INFO] 记忆库：已自动保存 9 个短词在本文档场景中的译法，备注取自文档说明[0m
+[32m2026-12-25 02:44:22.904[0m | [1mINFO    [0m | [36mcore.word_task_runner[0m:[36m_run_task[0m:[36m1292[0m - [1mWord 阶段 2 耗时 81.16s[0m
+[32m2026-12-25 02:44:22.904[0m | [1mINFO    [0m | [36mcore.runner_base[0m:[36m_log[0m:[36m193[0m - [1m[OK] 翻译完成，开始生成文件[0m
+[32m2026-12-25 02:44:22.905[0m | [1mINFO    [0m | [36mcore.runner_base[0m:[36m_log[0m:[36m193[0m - [1m[INFO] 生成文件：sample_zh（1/1）[0m
+[32m2026-12-25 02:44:22.965[0m | [1mINFO    [0m | [36mcore.runner_base[0m:[36m_log[0m:[36m193[0m - [1m[OK] 已输出：sample_zh_法文_双语.docx（段落 15，表格单元格 23）[0m
+[32m2026-12-25 02:44:22.966[0m | [1mINFO    [0m | [36mcore.runner_base[0m:[36m_log[0m:[36m193[0m - [1m[OK] 文件完成：sample_zh[0m
+[32m2026-12-25 02:44:22.966[0m | [1mINFO    [0m | [36mcore.word_task_runner[0m:[36m_run_task[0m:[36m1384[0m - [1mWord 阶段 3 耗时 0.06s[0m
+[32m2026-12-25 02:44:22.966[0m | [1mINFO    [0m | [36mcore.runner_base[0m:[36m_log[0m:[36m193[0m - [1m[OK] 全部 Word 文件已生成[0m
+[32m2026-12-25 02:44:22.973[0m | [1mINFO    [0m | [36mcore.runner_base[0m:[36m_observe_for_ledger[0m:[36m189[0m - [1m[账本] 本次 25 次模型调用。[0m
+[32m2026-12-25 02:44:22.974[0m | [1mINFO    [0m | [36mcore.runner_base[0m:[36m_observe_for_ledger[0m:[36m189[0m - [1m[账本] 各阶段用时：读取文件 26.6 秒，翻译 81.1 秒，生成文件 0.1 秒；其中等模型 108 秒（文档说明 26.5、翻译 21.5、审校小测验 15.9、全文审校 15.4、标题审校 14.8、场景备注 13.4、混合语言 8.9）。[0m

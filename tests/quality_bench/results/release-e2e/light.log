@@ -1,0 +1,10 @@
+[32m2026-12-25 02:51:48.381[0m | [1mINFO    [0m | [36mapi.surfaces.adapter[0m:[36mregister_bundled_adapters[0m:[36m467[0m - [1m[扩展] 已注册随应用提供的翻译类型：ext:pptx, ext:subtitle, ext:text[0m
+[32m2026-12-25 02:51:48.556[0m | [34m[1mDEBUG   [0m | [36msettings[0m:[36msave_settings[0m:[36m3601[0m - [34m[1m配置已保存：/tmp/release-e2e-w559qzhm/app-data/settings.json[0m
+[32m2026-12-25 02:51:48.709[0m | [34m[1mDEBUG   [0m | [36mcore.image_input_check[0m:[36mprobe_image_input[0m:[36m375[0m - [34m[1m[识图检查] 请求失败：HTTPStatusError("Client error '404 Not Found' for url 'http://e2e.test:18990/claude/messages'\nFor more information check: <url>")[0m
+[32m2026-12-25 02:51:48.830[0m | [34m[1mDEBUG   [0m | [36mcore.image_input_check[0m:[36mprobe_image_input[0m:[36m375[0m - [34m[1m[识图检查] 请求失败：HTTPStatusError("Client error '404 Not Found' for url 'http://e2e.test:18990/claude/messages'\nFor more information check: <url>")[0m
+[32m2026-12-25 02:51:48.925[0m | [34m[1mDEBUG   [0m | [36mcore.image_input_check[0m:[36mprobe_image_input[0m:[36m375[0m - [34m[1m[识图检查] 请求失败：HTTPStatusError("Client error '404 Not Found' for url 'http://e2e.test:18990/claude/messages'\nFor more information check: <url>")[0m
+[32m2026-12-25 02:51:48.925[0m | [34m[1mDEBUG   [0m | [36mcore.formats.pdf.pdf_review[0m:[36m_sanitize_error[0m:[36m685[0m - [34m[1m[PDF审核] 连接测试失败原始错误：Client error '404 Not Found' for url 'http://e2e.test:18990/claude/messages'
+For more information check: <url>
+HTTPStatusError
+404[0m
+[32m2026-12-25 02:51:48.938[0m | [34m[1mDEBUG   [0m | [36msettings[0m:[36msave_settings[0m:[36m3601[0m - [34m[1m配置已保存：/tmp/release-e2e-w559qzhm/app-data/settings.json[0m

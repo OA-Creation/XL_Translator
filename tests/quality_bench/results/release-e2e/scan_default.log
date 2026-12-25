@@ -1,0 +1,44 @@
+[32m2026-12-25 02:44:24.106[0m | [1mINFO    [0m | [36mapi.surfaces.adapter[0m:[36mregister_bundled_adapters[0m:[36m467[0m - [1m[扩展] 已注册随应用提供的翻译类型：ext:pptx, ext:subtitle, ext:text[0m
+[32m2026-12-25 02:44:24.552[0m | [1mINFO    [0m | [36mcore.formats.pdf.pdf_image_translation[0m:[36mscan_pdf_sources[0m:[36m553[0m - [1mPDF/图片扫描完成：/tmp/release-e2e-w559qzhm/sample_fr_scan.pdf，可选 1，跳过 0，图片输入 开启[0m
+[32m2026-12-25 02:44:24.950[0m | [1mINFO    [0m | [36mcore.formats.pdf.pdf_component[0m:[36m_try_site_dir[0m:[36m573[0m - [1m[PDF 处理组件] 已从 /tmp/release-e2e-w559qzhm/app-data/plugins/pdf-component/2-04d0b88a/site-packages 加载 PyMuPDF 1.28.2[0m
+[32m2026-12-25 02:44:36.936[0m | [1mINFO    [0m | [36mcore.formats.pdf.pdf_image_translation[0m:[36m_log[0m:[36m2731[0m - [1m[PDF][INFO] 扫描到 1 个 PDF 文件、0 个图片文件[0m
+[32m2026-12-25 02:44:36.936[0m | [1mINFO    [0m | [36mcore.formats.pdf.pdf_image_translation[0m:[36m_log[0m:[36m2731[0m - [1m[PDF][INFO] 输出目录：release-e2e-w559qzhm[0m
+[32m2026-12-25 02:44:36.936[0m | [1mINFO    [0m | [36mcore.formats.pdf.pdf_image_translation[0m:[36m_run_pdf_task[0m:[36m2930[0m - [1m[PDF] 页面以 300 DPI 渲染为 PNG，图片按模型返回格式输出[0m
+[32m2026-12-25 02:44:36.937[0m | [1mINFO    [0m | [36mcore.formats.pdf.pdf_image_translation[0m:[36m_log[0m:[36m2731[0m - [1m[PDF][INFO] 同时生成 10 页起，请求顺利时自动加到最多 16 页（自动），被限速时自动减少[0m
+[32m2026-12-25 02:44:36.937[0m | [1mINFO    [0m | [36mcore.formats.pdf.pdf_image_translation[0m:[36m_log[0m:[36m2731[0m - [1m[PDF][INFO] 将生成高清 PDF；有图片页时另生成压缩 PDF[0m
+[32m2026-12-25 02:44:36.937[0m | [1mINFO    [0m | [36mcore.formats.pdf.pdf_image_translation[0m:[36m_log[0m:[36m2731[0m - [1m[PDF][INFO] 已开启逐页审核：每页译图先经逐页审核模型检查，通过后再采用。[0m
+[32m2026-12-25 02:44:36.938[0m | [34m[1mDEBUG   [0m | [36mcore.formats.pdf.pdf_image_translation[0m:[36m_prepare_pdf_file_records[0m:[36m3367[0m - [34m[1m[PDF] [sample_fr_scan.pdf] 已复制源文件到过程目录[0m
+[32m2026-12-25 02:44:36.961[0m | [1mINFO    [0m | [36mcore.formats.pdf.pdf_image_translation[0m:[36m_log[0m:[36m2731[0m - [1m[PDF][INFO] [sample_fr_scan.pdf] 判断为扫描件，按页处理。[0m
+[32m2026-12-25 02:44:36.962[0m | [1mINFO    [0m | [36mcore.formats.pdf.pdf_image_translation[0m:[36m_log[0m:[36m2731[0m - [1m[PDF][INFO] [sample_fr_scan.pdf] 自动识别场景：这份 PDF 没有文字层（扫描件或文字已转成线条），读出前几页的字后再写文档说明[0m
+[32m2026-12-25 02:44:41.018[0m | [1mINFO    [0m | [36mcore.formats.pdf.pdf_image_translation[0m:[36m_log[0m:[36m2731[0m - [1m[PDF][INFO] [sample_fr_scan.pdf] 第 1 页已渲染[0m
+[32m2026-12-25 02:44:41.019[0m | [1mINFO    [0m | [36mcore.formats.pdf.pdf_image_translation[0m:[36m_log[0m:[36m2731[0m - [1m[PDF][INFO] [sample_fr_scan.pdf] 第 1 页 先读这一页的字、翻好，再交给图像模型照着画……[0m
+[32m2026-12-25 02:44:41.019[0m | [1mINFO    [0m | [36mcore.formats.pdf.pdf_image_translation[0m:[36m_log[0m:[36m2731[0m - [1m[PDF][INFO] [sample_fr_scan.pdf] 第 1 页已提交图像生成[0m
+[32m2026-12-25 02:45:31.651[0m | [1mINFO    [0m | [36mcore.formats.pdf.pdf_image_translation[0m:[36m_log[0m:[36m2731[0m - [1m[PDF][INFO] [sample_fr_scan.pdf] 自动识别场景：读完第 1 页的字，正在写这份文件的文档说明……[0m
+[32m2026-12-25 02:45:55.193[0m | [1mINFO    [0m | [36mcore.formats.pdf.pdf_image_translation[0m:[36m_log[0m:[36m2731[0m - [1m[PDF][INFO] 自动识别场景：已读过 17 条文字，文档说明：这是法语建筑工程量清单及施工技术条款，涉及土方、混凝土、管沟回填、压实试验和竣工验收，场景为摩洛哥工程。
+易误译词：U=单位；N°=编号；DH=摩洛哥迪拉姆；Enduit étanche=防水抹层；Regard de visite=检查井；maître d’œuvre=项目监理/工程师；réception provisoire=临时验收；réserves=整改保留意见。[0m
+[32m2026-12-25 02:45:55.200[0m | [34m[1mDEBUG   [0m | [36mcore.translation_core.page_flow[0m:[36msheet[0m:[36m212[0m - [34m[1m[PDF 原位替换] 本次工序单（11 道）：P4.1、P3.1、R3.2P、R7.1、R5.8、R5.9、R5.11、R6.13、Q7、R5.12、R9.5[0m
+[32m2026-12-25 02:45:55.206[0m | [1mINFO    [0m | [36mcore.tm_manager[0m:[36m_init_db_locked[0m:[36m377[0m - [1mTM 数据库就绪：/tmp/release-e2e-w559qzhm/app-data/tm.db[0m
+[32m2026-12-25 02:46:06.323[0m | [1mINFO    [0m | [36mcore.formats.pdf.pdf_image_translation[0m:[36m_log[0m:[36m2731[0m - [1m[PDF][INFO] [sample_fr_scan.pdf] 第 1 页 先读出 30 处文字（文本翻译模型），翻好 26 处，交给图像模型照着画[0m
+[32m2026-12-25 02:46:06.325[0m | [1mINFO    [0m | [36mcore.formats.pdf.pdf_image_translation[0m:[36m_log[0m:[36m2731[0m - [1m[PDF][INFO] [sample_fr_scan.pdf] 第 1 页 当前模型仅支持固定尺寸输出，比例不符时将补充白边以保持原比例，不再重试。[0m
+[32m2026-12-25 02:46:06.582[0m | [1mINFO    [0m | [36mcore.formats.pdf.pdf_image_translation[0m:[36m_log[0m:[36m2731[0m - [1m[PDF][INFO] 正在等待 1 页生成结果，已等待 89 秒[0m
+[32m2026-12-25 02:46:33.303[0m | [34m[1mDEBUG   [0m | [36mcore.image_generation[0m:[36m_generate_page_with_images_edit[0m:[36m361[0m - [34m[1m[图像生成] 第 1/4 档参数成功，参数键：['model', 'n', 'output_format', 'prompt', 'quality', 'size']；请求 1440x2048 → 返回 1447x2048[0m
+[32m2026-12-25 02:46:36.622[0m | [1mINFO    [0m | [36mcore.formats.pdf.pdf_image_translation[0m:[36m_log[0m:[36m2731[0m - [1m[PDF][INFO] 正在等待 1 页生成结果，已等待 119 秒[0m
+[32m2026-12-25 02:47:06.632[0m | [1mINFO    [0m | [36mcore.formats.pdf.pdf_image_translation[0m:[36m_log[0m:[36m2731[0m - [1m[PDF][INFO] 正在等待 1 页生成结果，已等待 149 秒[0m
+[32m2026-12-25 02:47:36.642[0m | [1mINFO    [0m | [36mcore.formats.pdf.pdf_image_translation[0m:[36m_log[0m:[36m2731[0m - [1m[PDF][INFO] 正在等待 1 页生成结果，已等待 179 秒[0m
+[32m2026-12-25 02:48:06.653[0m | [1mINFO    [0m | [36mcore.formats.pdf.pdf_image_translation[0m:[36m_log[0m:[36m2731[0m - [1m[PDF][INFO] 正在等待 1 页生成结果，已等待 209 秒[0m
+[32m2026-12-25 02:48:36.663[0m | [1mINFO    [0m | [36mcore.formats.pdf.pdf_image_translation[0m:[36m_log[0m:[36m2731[0m - [1m[PDF][INFO] 正在等待 1 页生成结果，已等待 239 秒[0m
+[32m2026-12-25 02:49:06.509[0m | [1mINFO    [0m | [36mcore.formats.pdf.pdf_image_translation[0m:[36m_log[0m:[36m2731[0m - [1m[PDF][WARN] [sample_fr_scan.pdf] 第 1 页 第 1/2 轮审核未通过：Two meaning errors were found: the compaction requirement in section 4.1 and the concrete specification in table row 4.02. The rest of the translated text and table content appear accurate and readable.[0m
+[32m2026-12-25 02:49:06.673[0m | [1mINFO    [0m | [36mcore.formats.pdf.pdf_image_translation[0m:[36m_log[0m:[36m2731[0m - [1m[PDF][INFO] 正在等待 1 页生成结果，已等待 269 秒[0m
+[32m2026-12-25 02:49:27.622[0m | [34m[1mDEBUG   [0m | [36mcore.image_generation[0m:[36m_generate_page_with_images_edit[0m:[36m361[0m - [34m[1m[图像生成] 第 1/4 档参数成功，参数键：['model', 'n', 'output_format', 'prompt', 'quality', 'size']；请求 1440x2048 → 返回 1440x2048[0m
+[32m2026-12-25 02:49:36.683[0m | [1mINFO    [0m | [36mcore.formats.pdf.pdf_image_translation[0m:[36m_log[0m:[36m2731[0m - [1m[PDF][INFO] 正在等待 1 页生成结果，已等待 299 秒[0m
+[32m2026-12-25 02:50:06.693[0m | [1mINFO    [0m | [36mcore.formats.pdf.pdf_image_translation[0m:[36m_log[0m:[36m2731[0m - [1m[PDF][INFO] 正在等待 1 页生成结果，已等待 329 秒[0m
+[32m2026-12-25 02:50:36.704[0m | [1mINFO    [0m | [36mcore.formats.pdf.pdf_image_translation[0m:[36m_log[0m:[36m2731[0m - [1m[PDF][INFO] 正在等待 1 页生成结果，已等待 359 秒[0m
+[32m2026-12-25 02:51:06.713[0m | [1mINFO    [0m | [36mcore.formats.pdf.pdf_image_translation[0m:[36m_log[0m:[36m2731[0m - [1m[PDF][INFO] 正在等待 1 页生成结果，已等待 389 秒[0m
+[32m2026-12-25 02:51:36.722[0m | [1mINFO    [0m | [36mcore.formats.pdf.pdf_image_translation[0m:[36m_log[0m:[36m2731[0m - [1m[PDF][INFO] 正在等待 1 页生成结果，已等待 419 秒[0m
+[32m2026-12-25 02:51:46.387[0m | [1mINFO    [0m | [36mcore.formats.pdf.pdf_image_translation[0m:[36m_log[0m:[36m2731[0m - [1m[PDF][OK] [sample_fr_scan.pdf] 第 1 页 第 2/2 次生成成功，审核通过，用时 340.1 秒[0m
+[32m2026-12-25 02:51:47.027[0m | [1mINFO    [0m | [36mcore.formats.pdf.pdf_image_translation[0m:[36m_log[0m:[36m2731[0m - [1m[PDF][OK] [sample_fr_scan.pdf] 已生成压缩 PDF：sample_fr_scan_简体中文_压缩.pdf[0m
+[32m2026-12-25 02:51:47.027[0m | [1mINFO    [0m | [36mcore.formats.pdf.pdf_image_translation[0m:[36m_log[0m:[36m2731[0m - [1m[PDF][OK] [sample_fr_scan.pdf] 已生成高清 PDF：sample_fr_scan_简体中文.pdf[0m
+[32m2026-12-25 02:51:47.030[0m | [1mINFO    [0m | [36mcore.formats.pdf.pdf_image_translation[0m:[36m_run_pdf_task[0m:[36m3209[0m - [1m[PDF] 已写入进度记录：pdf_translation_manifest.json[0m
+[32m2026-12-25 02:51:47.030[0m | [1mINFO    [0m | [36mcore.formats.pdf.pdf_image_translation[0m:[36m_log[0m:[36m2731[0m - [1m[PDF][INFO] 已写入翻译报告：pdf_translation_report.md[0m
+[32m2026-12-25 02:51:47.044[0m | [1mINFO    [0m | [36mcore.runner_base[0m:[36m_observe_for_ledger[0m:[36m189[0m - [1m[账本] 本次 7 次模型调用。[0m
+[32m2026-12-25 02:51:47.044[0m | [1mINFO    [0m | [36mcore.runner_base[0m:[36m_observe_for_ledger[0m:[36m189[0m - [1m[账本] 各阶段用时：读取文件 0.1 秒，翻译 429 秒，生成文件 0.7 秒；其中等模型 413 秒（PDF 页面复查 288、PDF 页面 48.1、PDF 扫描页读字 42.0、文档说明 23.5、翻译 11.1）。[0m
