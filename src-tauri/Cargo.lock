@@ -4446,7 +4446,7 @@ dependencies = [
 
 [[package]]
 name = "translator"
-version = "11.6.0"
+version = "11.5.2"
 dependencies = [
  "serde",
  "serde_json",
