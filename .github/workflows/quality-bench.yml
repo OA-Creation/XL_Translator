@@ -239,45 +239,44 @@ jobs:
           path: tests/quality_bench/results/
           if-no-files-found: warn
 
-  readme:
-    # README「翻译效果」。PDF 处理组件和段落重排组件由 run.py 一键安装（有 Linux 版）。
-    # 不装 LibreOffice：以前在 macOS 上跑时也没有 Word，这里保持同样的路线。
-    name: README samples
+  package-upgrade:
+    name: Packaged app, 11.5.1 to 11.5.2 (made-up data)
     if: inputs.command == 'readme'
-    runs-on: ubuntu-latest
-    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {runner: windows-latest, artifact: Translator_Windows_x64_unsigned-test}
+          - {runner: macos-15, artifact: Translator_macOS_arm64_unsigned-test}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 75
+    permissions:
+      contents: read
+      actions: read
     steps:
       - uses: actions/checkout@v6.0.3
+        with:
+          persist-credentials: false
       - uses: actions/setup-python@v6.2.0
         with:
-          python-version: "3.11"
-          cache: pip
-          cache-dependency-path: |
-            requirements.txt
-            constraints-release-py311.txt
-      - name: Install dependencies
-        run: python -m pip install --constraint constraints-release-py311.txt --requirement requirements.txt
-      # 原位替换写回中文要一款中文字体；macOS 自带，Linux 要装。用 Noto：文泉驿缺 ◦、∆，带这些字的整行会留原文。
-      - name: Install a Chinese font
-        run: sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends fonts-noto-cjk
-      - name: Translate the samples
+          python-version: "3.12"
+      - run: python -m pip install --quiet websocket-client==1.8.0 certifi pillow ${{ runner.os == 'macOS' && 'pyobjc-framework-ApplicationServices' || '' }}
+      - name: Wait for the test package
+        shell: bash
         env:
-          RELAY_BASE_URL: ${{ secrets.RELAY_BASE_URL }}
-          RELAY_LUNA_API_KEY: ${{ secrets.RELAY_LUNA_API_KEY }}
-          RELAY_TERRA_API_KEY: ${{ secrets.RELAY_TERRA_API_KEY }}
-          README_ONLY: ${{ inputs.docs }}
-          README_ENV: ${{ inputs.switches }}
-        run: python tests/quality_bench/readme_samples/run.py
-      - name: Push results to a branch
-        if: always()
-        env:
-          BRANCH: quality-bench-results/${{ github.run_id }}
+          GH_TOKEN: ${{ github.token }}
         run: |
-          [ -d tests/quality_bench/results ] || exit 0
-          git config user.name "github-actions[bot]"
-          git config user.email "41898283+github-actions[bot]@users.noreply.github.com"
-          git fetch -q --depth=1 origin main
-          git checkout -q -b "$BRANCH" FETCH_HEAD
-          git add -f tests/quality_bench/results
-          git commit -q -m "README samples, run ${{ github.run_id }}" || exit 0
-          git push -q origin "$BRANCH"
+          for i in $(seq 80); do
+            gh api "repos/$GITHUB_REPOSITORY/actions/runs/51768827160/artifacts" --jq '.artifacts[].name' | tr -d '\r' | grep -qx "${{ matrix.artifact }}" && exit 0
+            sleep 30
+          done
+          exit 1
+      - uses: actions/download-artifact@v8.0.0
+        with:
+          name: ${{ matrix.artifact }}
+          path: package
+          run-id: 51768827160
+          github-token: ${{ github.token }}
+      - name: Install, upgrade, open, translate
+        env: {PYTHONUTF8: "1", PYTHONIOENCODING: utf-8}
+        run: python -u tests/quality_bench/release_e2e/packaged_upgrade.py package tests/quality_bench/readme_samples "${{ runner.temp }}/e2e-out"
