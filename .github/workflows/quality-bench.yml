@@ -267,7 +267,7 @@ jobs:
           RELAY_TERRA_API_KEY: ${{ secrets.RELAY_TERRA_API_KEY }}
           README_ONLY: ${{ inputs.docs }}
           README_ENV: ${{ inputs.switches }}
-        run: python tests/quality_bench/release_e2e/size_check.py
+        run: python tests/quality_bench/readme_samples/run.py
       - name: Push results to a branch
         if: always()
         env:
@@ -281,38 +281,3 @@ jobs:
           git add -f tests/quality_bench/results
           git commit -q -m "README samples, run ${{ github.run_id }}" || exit 0
           git push -q origin "$BRANCH"
-
-  mac-upgrade:
-    name: Upgrade scripts on macOS (made-up data)
-    if: inputs.command == 'readme'
-    runs-on: macos-15
-    timeout-minutes: 60
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@v6.0.3
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-      - uses: actions/setup-python@v6.2.0
-        with:
-          python-version: "3.11"
-      - name: Install
-        run: |
-          python -m venv "$RUNNER_TEMP/venv"
-          "$RUNNER_TEMP/venv/bin/pip" install -q -c constraints-release-py311.txt -r requirements.txt -r requirements-test.txt ezdxf
-          mkdir "$RUNNER_TEMP/tools"; cp tests/quality_bench/release_e2e/*check.py "$RUNNER_TEMP/tools/"
-      - name: Upgrade check, four old versions
-        run: |
-          "$RUNNER_TEMP/venv/bin/python" "$RUNNER_TEMP/tools/upgrade_check.py" --repo . --new 288d5dd311816268d3ee7c6e464de938a8587d4d --python "$RUNNER_TEMP/venv/bin/python" --out "$RUNNER_TEMP/out" --old v11.5.1 v11.4.2 v11.2.0 v11.0.0
-      - name: Copy check in the macOS sandbox, made-up source
-        if: always()
-        run: |
-          S=$(mktemp -d); PY="$RUNNER_TEMP/venv/bin/python"
-          git worktree add -q --detach "$RUNNER_TEMP/old" v11.5.1
-          "$PY" - "$S" "$RUNNER_TEMP/tools" "$RUNNER_TEMP/old" <<'P'
-          import sys, types; from pathlib import Path
-          sys.path.insert(0, sys.argv[2]); import upgrade_check as u
-          h = Path(sys.argv[1]); u.run_phase(types.SimpleNamespace(python=sys.executable, out=h/"out"), Path(sys.argv[3]), h, h/"data", "seed")
-          P
-          "$PY" "$RUNNER_TEMP/tools/real_copy_check.py" --repo . --python "$PY" --source "$S/data" --old v11.5.1 --new 288d5dd311816268d3ee7c6e464de938a8587d4d
