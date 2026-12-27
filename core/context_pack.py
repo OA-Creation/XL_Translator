@@ -86,9 +86,10 @@ def skeleton_enabled() -> bool:
 
 
 def with_context_note(prompt: str) -> str:
+    from core import prompt_v2
     from core.prompt_cache import append_head_block
 
-    return append_head_block(prompt, CONTEXT_NOTE)
+    return append_head_block(prompt, prompt_v2.CONTEXT_NOTE if prompt_v2.on() else CONTEXT_NOTE)
 
 
 # ---------------------------------------------------------------------------

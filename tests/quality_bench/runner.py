@@ -238,11 +238,11 @@ def rescore(run: dict) -> dict:
     lists keeps old and new runs comparable; the translations themselves are
     never changed.
     """
-    from tests.quality_bench.samples import all_docs, format_docs, xlong_docs
+    from tests.quality_bench.samples import all_docs, format_docs, fresh_docs, xlong_docs
 
     # format_docs too: without them, loading a run with PPT / text / CAD samples
     # silently dropped their checkpoints and terms (found 2026-12-03).
     ids = {job.split("@")[0] for job in run.get("jobs", {})}
-    docs = [doc for doc in all_docs() + format_docs() + xlong_docs() if doc.id in ids]
+    docs = [doc for doc in all_docs() + format_docs() + xlong_docs() + fresh_docs() if doc.id in ids]
     translations = {key: job.get("units") or {} for key, job in run.get("jobs", {}).items() if job.get("ok")}
     return {**run, "checks": score_checks(docs, translations), "terms": score_terms(docs, translations)}

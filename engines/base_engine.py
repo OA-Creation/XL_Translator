@@ -32,6 +32,7 @@ from core.numbered_batch import (
     json_output_enabled,
     translate_numbered,
 )
+from core import prompt_v2
 from core.prompt_cache import append_batch_block, compose_system
 from core.zh_hant import is_traditional_chinese, to_traditional
 
@@ -489,13 +490,14 @@ class BatchTranslateMixin:
 
         source_lang_name = get_source_lang_name(source_lang)
         target_lang_name = get_target_lang_name(target_lang)
-        instruction = TASK_INSTRUCTION.format(
+        v2 = prompt_v2.on()
+        instruction = (prompt_v2.TASK_ARRAY if v2 else TASK_INSTRUCTION).format(
             source_lang_name=source_lang_name,
             target_lang_name=target_lang_name,
         )
         if numbered_for(self):
             # 带编号返回（工作包 2b）：缺哪条只补哪条，见 core.numbered_batch。
-            instruction = TASK_INSTRUCTION_NUMBERED.format(
+            instruction = (prompt_v2.TASK_NUMBERED if v2 else TASK_INSTRUCTION_NUMBERED).format(
                 source_lang_name=source_lang_name,
                 target_lang_name=target_lang_name,
             )
@@ -584,14 +586,18 @@ class TranslationEngine(ABC):
         if numbered_for(self):
             full_system = translation_system(
                 system_prompt,
-                TASK_INSTRUCTION_WITH_SOURCE_NUMBERED.format(target_lang_name=target_lang_name),
+                (
+                    prompt_v2.TASK_NUMBERED_WITH_SOURCE if prompt_v2.on() else TASK_INSTRUCTION_WITH_SOURCE_NUMBERED
+                ).format(target_lang_name=target_lang_name),
                 target_lang,
             )
             with json_answer(json_output_enabled()):
                 return _numbered_with_sources(
                     lambda user: self.chat(full_system, user), texts, target_lang, self.engine_name
                 )
-        instruction = TASK_INSTRUCTION_WITH_SOURCE.format(
+        instruction = (
+            prompt_v2.TASK_ARRAY_WITH_SOURCE if prompt_v2.on() else TASK_INSTRUCTION_WITH_SOURCE
+        ).format(
             target_lang_name=target_lang_name,
         )
         full_system = translation_system(system_prompt, instruction, target_lang)

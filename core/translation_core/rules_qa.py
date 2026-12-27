@@ -27,6 +27,7 @@ from typing import Any
 
 from loguru import logger
 
+from core import prompt_v2
 from core.strong_retry import is_final_round
 from core.translation_filter import missing_number_tokens
 from core.translation_core.qa_checks import (
@@ -183,6 +184,8 @@ def deterministic_qa_issues(
 def build_qa_correction_prompt(base_prompt: str, previous: str, issues: Iterable[QaIssue]) -> str:
     """构造带明确确定性纠错要求的自愈重译提示词。"""
     items = list(issues)
+    if prompt_v2.on():
+        return prompt_v2.with_revision(base_prompt, [issue.hint for issue in items], previous=previous)
     hints = "\n".join(f"- {issue.hint}" for issue in items if issue.hint)
     return (
         f"{base_prompt}\n\n"

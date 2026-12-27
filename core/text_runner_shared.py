@@ -16,6 +16,7 @@ import threading
 from pathlib import Path
 from types import ModuleType
 from typing import Any
+from core import prompt_v2
 from core.call_ledger import with_purpose
 from core.language_preflight import LanguagePreflightResult, stable_sample_order
 
@@ -42,11 +43,14 @@ class TextRunnerSharedMixin:
         if total := self._runner_module().settle_rewritten_units(units, translations, quality_issues):
             self._log("INFO", f"  → {total} 处重新翻译的结果与已有译文完全相同，未重复写入。")  # type: ignore[attr-defined]
 
-    def _start_document_profile(self, engine, texts, target_lang):
+    def _start_document_profile(self, engine, texts, target_lang, *, in_order=()):
         """「自动识别场景」：在后台请模型通读全部文字、写文档说明，返回 Future。"""
         m = self._runner_module()
         # 集合的顺序每次启动都不同，一样长的句子取哪几条会跟着变：先排好。
-        texts = sorted(texts)
+        # 第二版提示词按原文先后给（``in_order`` 是按先后排的原文），不在里面的接在后面。
+        found = set(texts)
+        ordered = [text for text in in_order if text in found] if prompt_v2.on() else []
+        texts = [*ordered, *sorted(found.difference(ordered))]
         replaying = m.review_replay.current() is not None
 
         def run() -> str:

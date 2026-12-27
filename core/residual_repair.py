@@ -26,6 +26,7 @@ from loguru import logger
 
 from core.call_ledger import with_purpose
 from core.api_scheduler import API_REQUEST_CATEGORY_RECOVERY
+from core import prompt_v2
 from core.prompt_cache import carry_meter
 from core.residual_classifier import (
     CATEGORY_CN_DATE_UNIT,
@@ -87,7 +88,7 @@ def build_surgical_repair_messages(
 ) -> tuple[str, str]:
     """构造外科修补请求。返回 (system, user)，回复协议为 JSON {"repaired": ...}。"""
     lang_name = get_target_lang_name(target_lang)
-    system = (
+    system = prompt_v2.surgical_repair(lang_name) if prompt_v2.on() else (
         "你是一名专业技术文档译审。给你一段中文源文、它的当前译文"
         f"（目标语言：{lang_name}），以及译文中残留未翻译的中文片段。\n"
         "任务：只把残留片段替换为正确的目标语言译法，其余内容一个字都不许改。\n"

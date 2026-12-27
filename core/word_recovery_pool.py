@@ -32,7 +32,7 @@ from core.translation_filter import (
     validate_translation,
 )
 from core.translation_protocol import extract_replace_translation, is_replace_translation
-from core import call_ledger
+from core import call_ledger, prompt_v2
 from core.translation_review import (
     ECHO_OBJECTION,
     ReviewItem,
@@ -971,7 +971,7 @@ class _WordRecoveryPool:
         if foreign:
             fragments = "、".join(f"«{text}»" for text in foreign)
             return (
-                f"{self._retry_prompt}\n5. 上一稿译文夹杂了原文和目标语言都不用的文字：{fragments}。"
+                f"{self._retry_prompt}\n{prompt_v2.retry_item()}上一稿译文夹杂了原文和目标语言都不用的文字：{fragments}。"
                 "本稿必须把整段完整翻译成目标语言，不得出现这类文字。"
             )
         residual = summarize_residuals(last_candidate, target_lang=self._target_lang)
@@ -985,7 +985,7 @@ class _WordRecoveryPool:
         if span_chars / non_space_len > 0.5:
             return self._retry_prompt
         note = build_feedback_note([span.text for span in residual.spans])
-        return f"{self._retry_prompt}\n5. {note}"
+        return f"{self._retry_prompt}\n{prompt_v2.retry_item()}{note}"
 
     @call_ledger.with_purpose("retranslate")
     def _run_retry_attempt(self, ticket: _WordRecoveryTicket) -> None:
@@ -1147,6 +1147,7 @@ class _WordRecoveryPool:
             problem=describe_validation(validation),
             context=self._review_contexts.get(source, ""),
             history=history,
+            document_note=prompt_v2.brief_of(self._retry_prompt),
         )
         with self._condition:
             # 记账已经由本函数接手，_future_done 不再兜底复位
@@ -1285,6 +1286,7 @@ def _run_semantic_arbitration(
     problem: str = "",
     context: str = "",
     history: tuple[str, ...] = (),
+    document_note: str = "",
 ) -> _SemanticArbitrationResult:
     """一条译文的「意思是否一致」复查：请求、提示词和解析都在 core/translation_review，
     与 Excel、CAD、PDF 原位替换、扩展格式共用。拿不准、出错一律 uncertain。"""
@@ -1303,6 +1305,7 @@ def _run_semantic_arbitration(
         should_stop=should_stop,
         error_callback=error_callback,
         context_label="Word 复查",
+        document_note=document_note,
     ).get("1")
     if verdict is None:
         return _SemanticArbitrationResult(_SEMANTIC_VERDICT_UNCERTAIN, "", answered=False)

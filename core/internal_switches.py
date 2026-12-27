@@ -170,7 +170,12 @@ PAGE_DOCUMENT_TERMS = "page_document_terms"
 #: 同上，用于 PDF 原位替换，只看可信的文字层，识别出来的字不重译。
 PAGE_TARGET_LANGUAGE_CHECK = "page_target_language_check"
 
+#: 第二版翻译提示词（core/prompt_v2.py）：规则去重、按语言对取舍，文档说明分栏，复查和审校共用同一份约定。
+#: 会改译文；原型，新旧对比结果出来、maple 定了才考虑打开。
+PROMPT_V2 = "prompt_v2"
+
 _DEFAULTS: dict[str, bool] = {
+    PROMPT_V2: False,
     PAGE_TARGET_LANGUAGE_CHECK: True,
     PAGE_DOCUMENT_TERMS: True,
     PAGE_KEY_INFO: True,
