@@ -12,7 +12,7 @@ import { notifyReviewRewriteComplete, onReviewRewriteComplete, resolveEditablePa
 import { navigate, onNavigate } from "../router";
 import { FIT_CLIP } from "../text-fit";
 import { cellOf } from "./workspace-pdf-grid";
-import { askPdfPageRerun, checkNoteText, fileProducedOutput, noPageImageReason, pageIsProblem, pageNote, reviewResultChip } from "./workspace-pdf-pages";
+import { askPdfPageRerun, checkNoteText, fileProducedOutput, noPageImageReason, pageNeedsLook, pageNote, reviewResultChip } from "./workspace-pdf-pages";
 import { el, redactedText } from "./workspace-util";
 import "./workspace-pdf-grid.css";
 import "./pdf-review-window.css";
@@ -43,12 +43,6 @@ const savedDrafts = new Map<string, Map<string, Draft>>();
 
 const pageKey = (file: PdfPageFile, page: PdfPage): string => JSON.stringify([file.relative_path, page.page_number]);
 const hasTranslation = (page: PdfPage): boolean => Boolean(page.can_check);
-
-/** 还要用户看的页：没有译文、结果有疑点，或有一处明确的错；点过「没问题」的不算。 */
-export function pageNeedsLook(page: PdfPage): boolean {
-  if (page.checked) return false;
-  return pageIsProblem(page, false) || Boolean(page.doubts?.some((doubt) => doubt.severity === "error"));
-}
 
 /** 有逐页记录、能在复核窗口里看的任务：以前版本的记录没有逐页版本号。正在重画的页暂时也没有。 */
 export function hasPageRecords(snapshot: PdfPagesSnapshot): boolean {

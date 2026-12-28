@@ -69,9 +69,9 @@ import { createTaskFeedbackButton } from "../task-feedback";
 import { normalizeUserPath, showPathWithMiddleEllipsis } from "../path-input";
 import { dispatchPaths, ownerSurfaceOf } from "../drop-dispatch";
 
-import { buildPdfRunPanel, releasePdfThumbs } from "./workspace-pdf-grid";
+import { buildPdfDonePanel } from "./workspace-pdf-done";
+import { buildPdfRunPanel, releasePdfThumbs, showPdfPanelTab } from "./workspace-pdf-grid";
 import {
-  buildPdfReviewCard,
   fetchPdfPagesSnapshot,
   openPdfTaskReview,
   schedulePdfSnapshotRefresh,
@@ -1517,7 +1517,7 @@ async function openReview(surface: Surface, st: SurfaceState, opener: HTMLElemen
   navigate("tasks", { taskId });
 }
 
-function buildResultCard(surface: Surface, st: SurfaceState): HTMLElement {
+function buildResultCard(surface: Surface, st: SurfaceState, compact: boolean): HTMLElement {
   const info = st.bannerInfo!;
   const actions: HTMLElement[] = [];
   // Excel / Word 停止后已经写出了一部分：直接从这里接着翻，不用先去「重新读取」才能
@@ -1595,8 +1595,11 @@ function buildResultCard(surface: Surface, st: SurfaceState): HTMLElement {
     subtitle: info.subtitle,
     note: info.note,
     tone: info.tone,
+    compact,
     actions,
     onClose: () => {
+      // 关掉结果多半是要再翻一次：换到文件清单去勾选。
+      if (compact && st.lastTaskId) showPdfPanelTab(st.lastTaskId, "other");
       st.showBanner = false;
       rerender(surface);
     },
@@ -1648,12 +1651,15 @@ function buildColLeft(surface: Surface, st: SurfaceState, active: boolean): HTML
     col.append(buildDropZone(surface, st));
     return col;
   }
+  // PDF 结束后和进行中同一个样子：结果压成一条，下面是逐页面板，文件清单在面板的标签里。
+  const tableCard = buildTableCard(surface, st);
+  const donePanel = surface === "pdf" && local?.task.terminal ? buildPdfDonePanel(surface, local, st.files.length, tableCard) : null;
   if (st.showBanner && st.bannerInfo) {
-    col.append(buildResultCard(surface, st));
+    col.append(buildResultCard(surface, st, Boolean(donePanel)));
     // 结果卡只说做了什么，这一张说没做什么（图片里的字、批注）。
     if (surface === "excel" && st.excelDoneNotice) col.append(buildExcelDoneCard(st.excelDoneNotice));
   }
-  if (st.files.length) col.append(buildStatsRow(surface, st));
+  if (st.files.length && !donePanel) col.append(buildStatsRow(surface, st));
   const readyNote = buildReadyNote(surface, st);
   if (readyNote) col.append(readyNote);
   if (surface === "cad") {
@@ -1670,30 +1676,17 @@ function buildColLeft(surface: Surface, st: SurfaceState, active: boolean): HTML
   // 续译改为非阻断内联续译条贴在文件表正上方（默认走断点续译，可一键切换「重新完整翻译」）。
   const resumeInlineBar = buildResumeInlineBar(surface, st);
   if (resumeInlineBar) col.append(resumeInlineBar);
-  const tableCard = buildTableCard(surface, st);
-  col.append(tableCard);
+  col.append(donePanel ?? tableCard);
   // 拖着文件经过清单时盖上的投放区（drop-glow 把清单区换成它来点亮），平时不显示。
   const overlay = buildDropOverlay(surface);
   if (overlay) {
     col.classList.add("can-drop-over");
     col.append(overlay);
   }
-  // 逐页表格以前只在运行中的那半边存在，任务一结束整块就消失了。结果页恰恰是用户
-  // 看出某一页翻坏了的地方，看出来了却连表格都回不去，只能整份重翻。终态照样把它
-  // 渲染出来——终态的可操作项只有「重新生成某一页」，由卡片自己按快照判断。
-  if (surface === "pdf" && local?.task.terminal) {
-    if (local.pdfPagesUnavailable) {
-      const note = el("p", "ws-note");
-      note.textContent = t("此历史任务的逐页记录已不可用。文件结果仍可在完整报告中查看。");
-      col.append(note);
-    }
-    const reviewCard = buildPdfReviewCard(surface, local);
-    if (reviewCard) {
-      // 两张卡片对半分这一栏的高度。任务清单默认 min-height:0，逐页表一展开就把它
-      // 挤得只剩标题，所以这里给它留一个能看到几行文件的下限。
-      tableCard.style.minHeight = "200px";
-      col.append(reviewCard);
-    }
+  if (surface === "pdf" && local?.task.terminal && local.pdfPagesUnavailable) {
+    const note = el("p", "ws-note");
+    note.textContent = t("此历史任务的逐页记录已不可用。文件结果仍可在完整报告中查看。");
+    col.append(note);
   }
   return col;
 }
@@ -5732,13 +5725,15 @@ function fileResultPendingReview(item: JsonObject): number {
     if (text(record(raw).severity) === "needs_review") pending += 1;
   }
   if (pending > 0) return pending;
+  const pages = num(item.placeholder_page_count) + num(item.suspect_adopted_page_count);
+  if (pages > 0) return pages;
   // CAD：逐条未解决的文字 + 写回后仍像外文的残留文字。
   if (item.status === "needs_review") {
     const stats = record(item.stats);
     const unresolved = Array.isArray(item.unresolved) ? item.unresolved.length : 0;
     return Math.max(1, unresolved + num(stats.residual_foreign_text_count) + num(stats.replacement_characters));
   }
-  return num(item.placeholder_page_count) + num(item.suspect_adopted_page_count);
+  return 0;
 }
 
 function fileResultProduced(item: JsonObject): boolean {
