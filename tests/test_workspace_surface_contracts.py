@@ -63,7 +63,8 @@ def test_per_surface_tables_cover_every_surface():
     assert "Partial<Record<Surface" not in source and "Partial<Record<BuiltinSurface" not in source
     assert "Record<Surface," not in source, "运行时注册的类型进不了编译期的表，按 surface 存的运行时状态用 Map"
     tables = re.findall(r"^const (\w+): Record<BuiltinSurface, ", source, flags=re.M)
-    assert len(tables) >= 9, tables
+    # 下限只防正则失效而漏查；SURFACE_EMPTY_SUBTITLE（空状态副标题）已随界面精简删除，9 → 8。
+    assert len(tables) >= 8, tables
     for table in tables:
         reads = re.findall(rf"\b{table}\[", source)
         assert len(reads) == 1, f"{table} 只能经它的访问函数读取，找到 {len(reads)} 处直接下标"
