@@ -24,6 +24,9 @@ class PageKind:
     # 伪乱码文本层（缺失 ToUnicode / PUA / 控制符乱码，Item 103 A-04）：静默降级为扫描/OCR 路线。
     garbled_text_layer: bool = False
     garbled_reason: str = ""
+    # 看得见的字多半画成了曲线、文字层只有一小条（core.formats.pdf.pdf_outlined_text）：按图纸处理并识别文字。
+    # 只在用 PyMuPDF 判断时才标（原位替换和识别都要用「PDF 处理组件」）。
+    outlined_text: bool = False
 
 
 __all__ = ["PageKind"]
