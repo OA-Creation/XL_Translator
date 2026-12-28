@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from tests.quality_bench.samples import blind_e, en_a, en_c, fr_a, fr_c, fr_d, fresh_v, hard_h, long_l, wrap_r, xlong_x, zh_a, zh_c, zh_d
+from tests.quality_bench.samples import blind_e, en_a, en_c, fr_a, fr_c, fr_d, fresh_v, hard_h, long_l, sealed_s, wrap_r, xlong_x, zh_a, zh_c, zh_d
 
 
 def all_docs():
@@ -53,7 +53,7 @@ def fresh_docs():
 
 def extra_docs():
     """Sets that are not part of a default run, by the name ``--docs`` picks them with."""
-    return {"xlong": xlong_docs(), "fresh": fresh_docs()}
+    return {"xlong": xlong_docs(), "fresh": fresh_docs(), "sealed": sealed_s.sealed_docs()}
 
 
 def every_doc():
