@@ -163,7 +163,8 @@ def request_document_profile(
     if rows:
         user += "\n\n短词在原文中和相邻文字连起来的样子（按出现次数）：\n" + "\n".join(rows)
     try:
-        profile = _clean_profile(chat(system, user))
+        reply = chat(system, user)
+        profile = _clean_profile(prompt_v2.tidy_profile(str(reply or ""), target_language) if v2 else reply)
     except Exception as exc:  # noqa: BLE001 - the profile is optional, translation goes on
         if log:
             reason = humanize_error(exc, fallback="模型服务返回了错误")

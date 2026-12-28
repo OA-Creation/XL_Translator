@@ -160,13 +160,15 @@ _SAMPLE_HEAD = 2000
 PROFILE_SYSTEM = (
     "你在翻译开始前通读文档，给译者写一份简短的说明。译者一次只看得到二十来条文字，看不到全文，靠这份说明统一理解。"
     "用户给出文档里的文字，每行一条，尽量按原文先后排列（长文档只有一部分）。\n"
-    "用中文写，按下面几栏，每栏一行，没有内容的栏整栏不写：\n"
+    "用中文写说明，按下面几栏，每栏一行，没有内容的栏整栏不写；同一项只写在一栏里：\n"
     "文档：是什么文件，属于什么专业，写给谁看。\n"
-    "各方：文中的当事方和角色各指谁，以及在{target}里该专业通行的称呼（原文 → 译法）。\n"
-    "简称：文中给出过全称、或能从上下文确定的简称和字母缩写（原文 = 含义 → 译法）。\n"
-    "短词：单独出现时容易译错的单字、短词和表格短格子，在本文档里的意思（原文 = 含义 → 译法）。\n"
-    "术语：反复出现、逐字直译会译错的专业词（原文 → 该专业通行译法）。\n"
-    "译法写{target}。只写原文能支持的，拿不准的不写；普通词不写；每栏最多 10 项，全文不超过 400 字。"
+    "各方：合同里的当事方和有职责的角色，在这个专业里通行的称呼。\n"
+    "简称：文中给出过全称、或能从上下文确定的简称和字母缩写。\n"
+    "短词：单独出现时容易译错的单字、短词和表格短格子，按本文档的意思。\n"
+    "术语：逐字直译会译错的专业词。\n"
+    "后四栏的每一项都写成「原文 → {target}译法」，意思不明显的在后面用括号注一句，各项用分号隔开；"
+    "箭头后面必须是{target}，写不出就不写这一项。只写原文能支持的，拿不准的不写；普通词、编号、型号、单位和标准号不写；"
+    "每栏最多 10 项，全文不超过 400 字。\n"
     "如果后面附了「短词在原文中和相邻文字连起来的样子」，按这些连读判断短词的意思。\n"
     "只输出说明正文，不要翻译全文，不要解释推理。"
 )
@@ -210,6 +212,40 @@ def profile_sample(texts: Iterable[str]) -> list[str]:
     take(range(0, len(lines), step), _SAMPLE_BUDGET)
     take(range(step // 2, len(lines), step), _SAMPLE_BUDGET)
     return [lines[index] for index in sorted(picked)]
+
+
+_ITEM_ROW = re.compile(r"^\W*(各方|简称|短词|术语)\W*[：:]\s*(.*)$")
+
+
+_CJK = re.compile(r"[\u3400-\u9fff]")
+
+
+def _is_rendering(source: str, target: str, language: str) -> bool:
+    """箭头后面是不是目标语言的译法：译成中文的要有汉字，译成西文的不能是汉字（括号里的注解不算）。"""
+    target = re.sub(r"[（(][^）)]*[）)]", "", target).strip(" 。")
+    if not target or source.strip().casefold() == target.casefold():
+        return False
+    if "中文" in language:
+        return bool(_CJK.search(target))
+    return "日" in language or "韩" in language or not _CJK.search(target)
+
+
+def tidy_profile(text: str, target_language: str = "") -> str:
+    """对照栏里没写出目标语言译法的项会误导译者，去掉；整栏都没有就去掉整栏。"""
+    kept: list[str] = []
+    for line in text.splitlines():
+        match = _ITEM_ROW.match(line.strip())
+        if not match:
+            kept.append(line)
+            continue
+        items = []
+        for item in re.split(r"[；;]", match[2]):
+            source, arrow, target = item.partition("→")
+            if arrow and _is_rendering(source, target, target_language):
+                items.append(item.strip(" 。"))
+        if items:
+            kept.append(f"{match[1]}：{'；'.join(items)}")
+    return "\n".join(kept)
 
 
 def brief_of(prompt: str) -> str:

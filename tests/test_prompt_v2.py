@@ -123,3 +123,10 @@ def test_profile_request_uses_the_structured_brief(v2):
     note = request_document_profile(engine.chat, ["甲方", "乙方"], target_language="英文")
     assert "各方：" in engine.calls[0][0] and engine.calls[0][1] == "甲方\n乙方"
     assert len(note) == prompt_v2.PROFILE_MAX_CHARS + 1
+
+
+def test_profile_items_without_a_translation_are_dropped():
+    text = "文档：合同\n**各方**：乙方；监理\n短词：钝 → blunt；C30 → C30；松\n- 术语：盘车 → hand winding。"
+    assert prompt_v2.tidy_profile(text) == "文档：合同\n短词：钝 → blunt\n术语：盘车 → hand winding"
+    assert prompt_v2.tidy_profile("简称：procès-verbal → PV；OS → 开工令（ordre）", "中文") == "简称：OS → 开工令（ordre）"
+    assert prompt_v2.tidy_profile("各方：乙方 → 承包商；监理 → supervisor（监理）", "英文") == "各方：监理 → supervisor（监理）"
