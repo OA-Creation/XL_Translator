@@ -16,7 +16,7 @@
 .rva-box.wait, .rva-box.off { background: var(--surface-2); cursor: default; }
 .rva-box.wait:hover, .rva-box.off:hover { border-color: var(--line-3); }
 .rva-box .busy, .rva-same .busy { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--ink-2); }
-.rva-spin { width: 12px; height: 12px; border-radius: 99px; border: 2px solid var(--accent); border-top-color: transparent; flex: none; animation: ut-sp var(--t-spin) linear infinite; }
+.rva-spin { --spin-ring: var(--accent); animation: ut-sp var(--t-spin) linear infinite; }
 .rve-input.locked { border-color: var(--line); background: var(--surface-2); color: var(--ink-2); }
 
 /* 回来以后 */
