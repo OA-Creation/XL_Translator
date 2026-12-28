@@ -873,7 +873,8 @@ export function createPdfReview(options: PdfReviewOptions, first: PdfPagesSnapsh
     while (opened.get(taskId) === turn) {
       try {
         const now = await client.getPdfPages(taskId);
-        if (!now.rerun.active) return opened.get(taskId) === turn ? now : null;
+        // 批量重新生成的两页之间也算没空：这时更新会让下一页发不出去。
+        if (!now.rerun.active && !options.locked?.()) return opened.get(taskId) === turn ? now : null;
         missed = 0;
       } catch (error) {
         missed += 1;
@@ -937,9 +938,9 @@ export function createPdfReview(options: PdfReviewOptions, first: PdfPagesSnapsh
 
   let settling: Promise<void> | null = null;
   async function settle(): Promise<void> {
-    if (settling) return settling;
     if (busy) await saving;
-    if (settling) return settling;
+    // 正在更新的那一次可能没赶上刚存的标记：等它完，再看一遍。
+    while (settling) await settling;
     // 批量重新生成也在改同一份文件：等它结束、离开时再更新。
     if (closed || options.locked?.() || (!touched && !snapshot.files.some((file) => file.review_pages_out_of_step))) return;
     settling = settleOutput().finally(() => { settling = null; });

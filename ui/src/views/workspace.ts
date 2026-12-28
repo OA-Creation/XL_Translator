@@ -74,6 +74,7 @@ import { buildDoneMain, buildDoneSide, canReviewHere, closeDoneReview, mountDone
 import { buildPdfRunPanel, releasePdfThumbs, showPdfPanelTab } from "./workspace-pdf-grid";
 import {
   fetchPdfPagesSnapshot,
+  pdfBatchRerunState,
   type PdfReviewStart,
   schedulePdfSnapshotRefresh,
   stopPdfRerunTicker,
@@ -4180,6 +4181,8 @@ function rescanAfterScanInputChange(surface: Surface): void {
   const st = stateOf(surface);
   if (!normalizeUserPath(st.sourcePath)) return;
   if (st.task && !st.task.task.terminal) return;
+  // 设置已经存下，下次开始前会重新读取；现在读会让正在批量重画的页停下。
+  if (batchRedrawing(surface)) return;
   void runScan(surface);
 }
 
@@ -4231,19 +4234,28 @@ export async function handlePdfRouteChange<K extends "pdfRoute" | "pdfAlsoSaveWo
   );
 }
 
+/** 这一页的任务正在批量重新生成失败的页。 */
+function batchRedrawing(surface: Surface): boolean {
+  const batch = pdfBatchRerunState[surface];
+  return Boolean(batch && batch.taskId === stateOf(surface).task?.task.task_id);
+}
+
 function buildRightFoot(surface: Surface, st: SurfaceState, active: boolean): HTMLElement {
   if (!active) {
     const busy = submittingSurfaces.has(surface);
     // 完成后：「再翻译一次」= 按当前来源重新读取，读完直接开始。
-    // 完成页里打开了文件清单、或只勾了几个：按勾选开始，不整批再翻一遍。
-    const picking = reviewsHere(surface, st) && (pickingFiles() || st.selected.size < st.files.length);
-    if (st.showBanner && st.bannerInfo && !busy && !picking) {
+    if (st.showBanner && st.bannerInfo && !busy) {
+      // PDF 完成页里打开了文件清单、或只勾了几个：同样先重新读取（停过的能接着翻），但只翻勾着的。
+      const picking = reviewsHere(surface, st) && (pickingFiles() || st.selected.size < st.files.length);
+      // 重新读取会换掉这个任务，排在后面的页就不再重画。
+      const batch = batchRedrawing(surface);
+      const unticked = picking ? new Set(st.files.map((file) => file.path).filter((path) => !st.selected.has(path))) : undefined;
       return createTaskControlFoot({ idle: {
-        label: t("再翻译一次"),
-        icon: "restart",
-        variant: "default",
-        disabled: !normalizeUserPath(st.sourcePath) || scanBusy.has(surface),
-        onClick: () => void translateAgain(surface, st),
+        label: picking ? t("开始翻译（{0} 个文件）", st.selected.size) : t("再翻译一次"),
+        icon: picking ? undefined : "restart",
+        variant: picking ? "primary" : "default",
+        disabled: !normalizeUserPath(st.sourcePath) || scanBusy.has(surface) || batch || (picking && !st.selected.size),
+        onClick: () => void translateAgain(surface, st, unticked),
       } });
     }
     const disabled = st.selected.size === 0 || !st.sourcePath.trim() || scanBusy.has(surface) || busy;
@@ -4279,8 +4291,8 @@ function buildRightFoot(surface: Surface, st: SurfaceState, active: boolean): HT
 
 /** 「再翻译一次」：重新读取再开始。读到上次的产出时会先弹「接着上次继续」的选择，
  *  这时等用户选完自己点「开始翻译」，不替他做这个决定。 */
-async function translateAgain(surface: Surface, st: SurfaceState): Promise<void> {
-  await runScan(surface);
+async function translateAgain(surface: Surface, st: SurfaceState, unticked?: Set<string>): Promise<void> {
+  await runScan(surface, undefined, false, unticked);
   if (st.resumeInfo || !st.selected.size || (st.task && !st.task.task.terminal)) return;
   await startTask(surface, st);
 }
