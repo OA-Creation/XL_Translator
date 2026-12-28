@@ -246,6 +246,17 @@ def work(args) -> int:
                     continue
                 return wait(what, *procs)
 
+        if args.judge:  # 只盲评已经翻好的结果（别的模型翻的），不翻译
+            for old, new in (pair.split(":") for pair in args.judge):
+                say(f"盲评 {old} 对 {new}")
+                wait("盲评", worker("new", "judge", old, new))
+                report = [f"# {old} 对 {new}，裁判 {MODEL}", ""]
+                for i in (1, 2, 3):
+                    for half in ("all", "holdout"):
+                        report += [(out / "reports" / f"{old}-{i}__{new}-{i}__{half}.md").read_text(encoding="utf-8"), ""]
+                (out / f"盲评-{old}.md").write_text("\n".join(report), encoding="utf-8")
+            say(cost_table(base))
+            return 0
         if not (out / "runs" / "probe-new.json").exists() or not (out / "runs" / "probe-old.json").exists():
             say("先用一份小样本试两版（几分钱以内）")
             wait("小样本", worker("old", "run", "probe-old", picked=["zh-a2"]), worker("new", "run", "probe-new", picked=["zh-a2"]))
@@ -304,6 +315,7 @@ def main() -> int:
         p.add_argument("--fake", action="store_true")
         p.add_argument("--go-on", action="store_true", help="第一遍后估价超上限也接着跑，到上限照样停")
         p.add_argument("--docs", nargs="*", help="只跑这几份（试跑用）")
+        p.add_argument("--judge", nargs="*", help="旧:新，结果已在 runs/ 里，只做盲评")
     sub.add_parser("status")
     sub.add_parser("stop")
     args = parser.parse_args()
