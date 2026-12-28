@@ -20,7 +20,7 @@ from collections.abc import Callable
 
 import numpy as np
 
-from core.formats.pdf.ppocr_engine import PPOCR, crop_quad, logical_order
+from core.formats.pdf.ppocr_engine import PPOCR, _cv2, crop_quad, logical_order
 
 from .common import join_words
 
@@ -199,7 +199,53 @@ def _words(read, box: _Box, mode: str, crop_len: float, cuts: tuple[float, ...] 
 INK = 160             # gray level counted as lettering ink when tightening boxes
 
 
-def _ink(g: np.ndarray, box: _Box, thick: float, vertical: bool, level: int = INK) -> np.ndarray:
+LIGHT_CONTRAST = 60    # gray levels light lettering must stand above its ground
+WALL_CONTRAST = 35     # gray levels between a wall and the dark ground it stands on
+WALL_MAX = 0.3         # on a dark ground a wall is at most this share of the line's thickness wide
+LIGHT_MIN_SHARE = 0.02  # ... and the least of the box it covers
+
+
+class _LightInk:
+    """The page as one box of light lettering on a dark ground sees it: the ground (and anything
+    darker) comes out white, the letters dark; ``g`` stays the page as it is.
+    Indexed like the page itself; only the part asked for is worked out."""
+
+    def __init__(self, g: np.ndarray, ground: float, light: float):
+        self.g, self.ground, self.light, self.shape = g, ground, light, g.shape
+
+    def __getitem__(self, key) -> np.ndarray:
+        apart = (self.g[key].astype(np.float32) - self.ground) / (self.light - self.ground)
+        return 255 - np.clip(apart * 255, 0, 255).astype(np.uint8)
+
+
+def _inked(g: np.ndarray, box: _Box) -> np.ndarray | _LightInk:
+    """The page to measure ``box`` on: ``g``, or for light lettering on a dark ground ``_LightInk``.
+
+    Everything measured after the reading (rules through a line, tight boxes) takes dark pixels
+    for ink.  On a title band or a dark photo that is the ground: it looked like one table wall
+    after another, and a line read whole was cut into single letters."""
+    part = g[int(max(0, box.y0)):int(box.y1 + 1), int(max(0, box.x0)):int(box.x1 + 1)]
+    if part.size == 0:
+        return g
+    ground = float(np.median(part))
+    if ground >= INK:
+        return g
+    # heavy dark lettering can fill more than half of its box: the margin tells the ground from the ink
+    m = max(1, min(part.shape) // 14)
+    edge = np.ones(part.shape, bool)
+    edge[m:-m, m:-m] = False
+    if abs(float(np.median(part[edge])) - ground) > LIGHT_CONTRAST:
+        return g
+    lighter = int(np.count_nonzero(part > ground + LIGHT_CONTRAST))
+    # dark letters stand free inside the box; a shadow or a rule runs on past its edge
+    _n, patch = _cv2().connectedComponents((part < ground - LIGHT_CONTRAST).astype(np.uint8))
+    darker = int(np.count_nonzero(~np.isin(patch, patch[edge]) & (patch > 0)))
+    if lighter < LIGHT_MIN_SHARE * part.size or lighter <= darker:
+        return g
+    return _LightInk(g, ground, float(np.median(part[part > ground + LIGHT_CONTRAST])))
+
+
+def _ink(g: np.ndarray | _LightInk, box: _Box, thick: float, vertical: bool, level: int = INK) -> np.ndarray:
     """Ink mask of the box region without the lines running through it.
 
     A detection box is about a third of a character larger than the letters on
@@ -207,8 +253,6 @@ def _ink(g: np.ndarray, box: _Box, thick: float, vertical: bool, level: int = IN
     character -- rules, dimension and leader lines crossing the label -- are
     taken out first so they do not stretch it.
     """
-    from core.formats.pdf.ppocr_engine import _cv2
-
     cv2 = _cv2()
     x0, y0 = int(max(0, box.x0)), int(max(0, box.y0))
     x1, y1 = int(min(g.shape[1], box.x1 + 1)), int(min(g.shape[0], box.y1 + 1))
@@ -246,7 +290,7 @@ def _grow(proj: np.ndarray, lo: int, hi: int, gap_lo: int, gap_hi: int | None = 
     return lo, hi
 
 
-def _ink_proj(g: np.ndarray, box: _Box, vertical: bool) -> tuple[np.ndarray, int] | None:
+def _ink_proj(g: np.ndarray | _LightInk, box: _Box, vertical: bool) -> tuple[np.ndarray, int] | None:
     """1-D ink projection along ``box``'s reading axis and its pixel origin, or ``None`` if blank."""
     thick = (box.x1 - box.x0) if vertical else (box.y1 - box.y0)
     origin = int(max(0, box.y0 if vertical else box.x0))
@@ -285,7 +329,7 @@ _INK_LEVELS = (INK, 215)
 RTL_GROW_GAP = 1.2
 
 
-def _tighten(g: np.ndarray, box: _Box, words: list[dict], vertical: bool,
+def _tighten(g: np.ndarray | _LightInk, box: _Box, words: list[dict], vertical: bool,
              *, grow_lo: float = 0.6, grow_hi: float = 0.6) -> list[float]:
     """Shrink the row box and the word boxes onto the letters; returns the row box.
 
@@ -458,14 +502,12 @@ def _part_box(b: _Box, part: list[dict], mode: str, em: float,
     return sub
 
 
-def _rules_across(g: np.ndarray, box: _Box, mode: str) -> tuple[float, ...]:
+def _rules_across(g: np.ndarray | _LightInk, box: _Box, mode: str) -> tuple[float, ...]:
     """Positions along the crop where a straight stroke runs right across the line
     (a table wall between two cells).  Detection boxes leave a margin above and
     below the letters, so no glyph stroke spans one."""
     if mode == "col":
         return ()
-    from core.formats.pdf.ppocr_engine import _cv2
-
     vertical = mode != "h"
     thick = (box.x1 - box.x0) if vertical else (box.y1 - box.y0)
     over = 0.1 * thick                 # table rows are often not much taller than their text
@@ -475,18 +517,38 @@ def _rules_across(g: np.ndarray, box: _Box, mode: str) -> tuple[float, ...]:
     else:
         x0, x1 = int(max(0, box.x0)), int(min(g.shape[1], box.x1 + 1))
         y0, y1 = int(max(0, box.y0 - over)), int(min(g.shape[0], box.y1 + over + 1))
-    mask = (g[y0:y1, x0:x1] < INK).astype(np.uint8)
-    if mask.size == 0:
+    if y1 <= y0 or x1 <= x0:
         return ()
+    if isinstance(g, _LightInk):
+        part = g.g[y0:y1, x0:x1].astype(np.int16) - int(g.ground)
+        level = np.percentile(part, 20, axis=1 if vertical else 0)   # along the line, letters left out
+        out = max(2, int(0.1 * thick))
+        found = []
+        for side in (1, -1):                                    # lighter, then darker than the ground
+            for run in _runs((side * part >= WALL_CONTRAST).astype(np.uint8), vertical):
+                # a drawn line ends sharply on both sides; the shading of a photo does not
+                # (looked for right beside it: the next line of a double border is not far)
+                beside = [side * level[max(0, run[0] - out):run[0]], side * level[run[-1] + 1:run[-1] + 1 + out]]
+                if len(run) <= WALL_MAX * thick and all(
+                        n.size and side * np.median(level[run]) - n.min() >= WALL_CONTRAST for n in beside):
+                    found.append(run)
+        return _along(found, box, mode, x0, y0)
+    mask = (g[y0:y1, x0:x1] < INK).astype(np.uint8)
+    return _along(_runs(mask, vertical), box, mode, x0, y0)
+
+
+def _runs(mask: np.ndarray, vertical: bool) -> list[np.ndarray]:
+    """The strokes in ``mask`` that run right across the line: the pixels each takes along it."""
     span = mask.shape[1] if vertical else mask.shape[0]
     kernel = np.ones((1, max(3, int(0.9 * span))) if vertical else (max(3, int(0.9 * span)), 1), np.uint8)
     lines = _cv2().morphologyEx(mask, _cv2().MORPH_OPEN, kernel)
-    hit = lines.any(axis=1) if vertical else lines.any(axis=0)
-    idx = np.nonzero(hit)[0]
-    if not idx.size:
-        return ()
-    runs = np.split(idx, np.nonzero(np.diff(idx) > 1)[0] + 1)
-    pos = [float(r.mean()) + (y0 if vertical else x0) for r in runs]
+    idx = np.nonzero(lines.any(axis=1) if vertical else lines.any(axis=0))[0]
+    return np.split(idx, np.nonzero(np.diff(idx) > 1)[0] + 1) if idx.size else []
+
+
+def _along(runs: list[np.ndarray], box: _Box, mode: str, x0: int, y0: int) -> tuple[float, ...]:
+    """The middle of each run as a position along the crop (the runs start at page ``x0``, ``y0``)."""
+    pos = [float(r.mean()) + (x0 if mode == "h" else y0) for r in runs]
     if mode == "h":
         return tuple(x - box.x0 for x in pos)
     if mode == "up":
@@ -494,7 +556,7 @@ def _rules_across(g: np.ndarray, box: _Box, mode: str) -> tuple[float, ...]:
     return tuple(y - box.y0 for y in pos)
 
 
-def _extended(g: np.ndarray, b: _Box, boxes: list[_Box]) -> _Box | None:
+def _extended(g: np.ndarray | _LightInk, b: _Box, boxes: list[_Box]) -> _Box | None:
     """A horizontal box that detection ended inside the lettering ('Worksh' of
     'Workshop'): the box grown over the ink that runs on past its ends, up to the
     next detected box.  None when the lettering stops inside the box."""
@@ -574,9 +636,10 @@ def ppocr_rows(gray, engine: PPOCR, progress: Callable[[int, int], None] | None 
         if progress:
             progress(n, total)
     boxes = merge_tiles(boxes)
+    seen = [_inked(g, b) for b in boxes]
     # detection sometimes ends a box inside the lettering: the box grown over the ink
     # that runs on is read too, and its reading wins when it reads more ('Worksh')
-    grown = {i: e for i, b in enumerate(boxes) if (e := _extended(g, b, boxes)) is not None}
+    grown = {i: e for i, b in enumerate(boxes) if (e := _extended(seen[i], b, boxes)) is not None}
     crops, plan = [], []
     for i, b in enumerate(boxes):
         c = crop_quad(g, b.quad)
@@ -622,7 +685,7 @@ def ppocr_rows(gray, engine: PPOCR, progress: Callable[[int, int], None] | None 
     rows = []
     for i, (_key, mode, r, length) in best.items():
         b = boxes[i]
-        raw_words = _words(r, b, mode, length, _rules_across(g, b, mode))
+        raw_words = _words(r, b, mode, length, _rules_across(seen[i], b, mode))
         words = trim_marks(raw_words)
         if not words:
             continue
@@ -631,7 +694,7 @@ def ppocr_rows(gray, engine: PPOCR, progress: Callable[[int, int], None] | None 
         # Only RTL recognisers (e.g. Arabic) systematically skip embedded digits and short adjacent
         # tokens; keep non-RTL splitting and tightening identical so charts/bullets/vertical math stay exact.
         rtl_horiz = bool(r.rtl and not vertical)
-        ink_proj = _ink_proj(g, b, vertical) if rtl_horiz and len(words) >= 2 else None
+        ink_proj = _ink_proj(seen[i], b, vertical) if rtl_horiz and len(words) >= 2 else None
         parts = split_at_gaps(words, mode, em, ink_proj=ink_proj)
         trimmed_start = rtl_horiz and (words[0]["text"], words[0]["box"]) != (raw_words[0]["text"], raw_words[0]["box"])
         trimmed_end = rtl_horiz and (words[-1]["text"], words[-1]["box"]) != (raw_words[-1]["text"], raw_words[-1]["box"])
@@ -645,7 +708,7 @@ def ppocr_rows(gray, engine: PPOCR, progress: Callable[[int, int], None] | None 
             keep_hi = rtl_horiz and pi == len(parts) - 1 and not trimmed_end
             sub = b if len(parts) == 1 else _part_box(b, part, mode, em, keep_lo=keep_lo, keep_hi=keep_hi)
             box = _tighten(
-                g, sub, part, vertical=vertical,
+                seen[i], sub, part, vertical=vertical,
                 grow_lo=RTL_GROW_GAP if keep_lo else 0.6,
                 grow_hi=RTL_GROW_GAP if keep_hi else 0.6,
             )
