@@ -18,6 +18,7 @@ Word 失败、本机没有 Word……）程序自己选保底：能用整页图�
 （maple 2026-10-21）：扫描页不论多大都是扫描页；可提取文字的页放得进 Word 就按文字页
 处理；线条密集、字都是零散标注的图纸页，以及大到放不进 Word 的文字页，才算「图纸和
 大图」。成段正文配一张插图的页线条再密也是文字页（_PROSE_MIN_SHARE，反馈 #34）。
+看得见的字多半画成了曲线、文字层只有一小条的页也按图纸处理，并识别文字（pdf_outlined_text）。
 """
 from __future__ import annotations
 
@@ -29,6 +30,7 @@ from typing import Any
 from loguru import logger
 
 from core.formats.pdf import pdf_component
+from core.formats.pdf.pdf_outlined_text import mostly_outlined
 from core.parse_cache import register_memory_cache_clearer
 from core.formats.pdf.pdf_parse_cache import get_or_build_pdf_doc_kinds
 from core.formats.pdf.pdf_routes_types import PageKind
@@ -171,9 +173,12 @@ def needs_ocr(page: PageKind) -> bool:
     """原位替换这一页要不要跑文字识别（找画成线条、嵌在图片里的字）。
 
     能直接读到文字、线条也不密的页（文字页，或只因为放不进 Word 才算图纸的大页面）不跑：
-    BitCloud E-001 这类大图纸上识别只认出符号乱码和公司标志，却要在慢电脑上多等几分钟
-    （maple 2026-10-21）。线条密的图纸常有画成线条的字，读不到文字的页只能靠识别。
+    符号密集、字都在文字层里的大图纸上，识别只认出符号乱码和公司标志，却要在慢电脑上多等几分钟
+    （maple 2026-10-21）。线条密的图纸常有画成线条的字，读不到文字的页只能靠识别；线条不算密、
+    但看得见的字多半画成了曲线的页（outlined_text）也要识别，不然只译出文字层那一小条。
     """
+    if page.outlined_text:
+        return True
     if page.kind == KIND_TEXT:
         return False
     dense = _dense_lines(page.vector_items, page.slanted_items)
@@ -251,6 +256,10 @@ def classify_page(page, page_number: int, *, oversized: bool) -> PageKind:
         prose_share = 0.0
     kind = _kind_from_counts(page_number, oversized=oversized, visible=visible, has_ink=has_ink,
                              words=words, items=items, slanted=slanted, prose_share=prose_share)
+    if kind.kind in (KIND_TEXT, KIND_DRAWING) and visible >= _VISIBLE_MIN_CHARS and not _dense_lines(items, slanted):
+        if mostly_outlined(drawings, page.get_text("words"), visible=visible, slanted=slanted):
+            # 段落重排、转 Word 都看不见画成曲线的字，和图纸一样用原位替换
+            kind.kind, kind.outlined_text = KIND_DRAWING, True
     kind.image_grid = image_grid and kind.kind == KIND_TEXT
     kind.layout = (kind.kind == KIND_TEXT and not kind.image_grid and not oversized
                    and prose_share < _LAYOUT_MAX_PROSE)
