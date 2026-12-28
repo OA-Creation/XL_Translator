@@ -172,6 +172,7 @@ export function buildPdfPagePanel(surface: Surface, taskId: string, snapshot: Pd
     const cells = buildCells(surface, entries, current.key, multiFile, mode);
     // 矮窗口里每组格子各自滚（workspace-pdf-grid.css），重画后留在原位。
     cells.dataset.keepScroll = `pdf-map-${entries === groups.todo ? "todo" : entries === groups.arranged ? "arranged" : "rest"}`;
+    cells.dataset.key = cells.dataset.keepScroll;
     map.append(head, cells);
   };
   map.dataset.groups = String([groups.todo, groups.arranged, groups.rest].filter((entries) => entries.length).length);
