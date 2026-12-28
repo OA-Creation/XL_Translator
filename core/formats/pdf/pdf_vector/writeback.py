@@ -174,7 +174,7 @@ def sample_color(rgb: Image.Image, box, ground: tuple[int, int, int] | None = No
     if ground is not None:
         ink = [p for p in px if sum(abs(c - g) for c, g in zip(p, ground)) > 150]
     else:
-        ink = [p for p in px if (765 - sum(p)) > 150 or (max(p) - min(p)) > 90]
+        ink = [p for p in px if _counts_as_ink(p)]
     if not ink:
         return (0.0, 0.0, 0.0)
     buckets: dict = {}
@@ -186,6 +186,31 @@ def sample_color(rgb: Image.Image, box, ground: tuple[int, int, int] | None = No
     if max(c) - min(c) < 0.1 and max(c) < 0.5:
         return (0.0, 0.0, 0.0)
     return c
+
+
+def line_colour(rgb: Image.Image, row: dict) -> tuple[float, float, float]:
+    """The letters' colour of a line read from strokes.
+
+    On white or nearly white ground this is ``sample_color``.  A caption box, a title band or a
+    dark photo counts as ink there, and is commoner than the letters: the translation came out
+    in the box's own colour, invisible.  Such a line is measured against the ground it sits on,
+    and black or white takes over where the colour found would not show."""
+    boxes = row.get("line_boxes") or [row["display_box"]]
+    x0, y0, x1, y1 = boxes[0]
+    pad = 0.15 * min(x1 - x0, y1 - y0)  # a rim of ground: heavy letters may fill half the tight box
+    around = clamp_box((x0 - pad, y0 - pad, x1 + pad, y1 + pad), rgb)
+    if around[2] <= around[0] or around[3] <= around[1]:
+        return (0.0, 0.0, 0.0)
+    levels = rgb.crop(around).convert("L").histogram()
+    white = sum(levels[245:]) * 2 > sum(levels)  # the usual paper: no need to go through the pixels
+    found = None if white else line_backdrop(rgb, around)
+    if found is None or not _counts_as_ink(found[0]):
+        return sample_color(rgb, row["display_box"])
+    return text_colour(rgb, boxes, found[0], min_contrast=LINE_MIN_CONTRAST)
+
+
+def _counts_as_ink(p) -> bool:
+    return (765 - sum(p)) > 150 or (max(p) - min(p)) > 90
 
 
 # ----------------------------------------------------------------- text
@@ -526,6 +551,7 @@ PAINT_MIN_SHARE = 0.4      # share of the line box that must be its ground colou
 PAINT_SAME = 60            # sum of the three channel differences still counted as the same colour
 PAINT_INK = 30             # sum of channel differences from the ground that counts as ink
 PAINT_STRONG = 90          # ... and as the letters' own colour (not a pale rim) when sampling it
+LINE_MIN_CONTRAST = 2.0    # line_colour: white on an orange band (2.3:1) stays white, as the source has it
 PAINT_GROW = 2             # ink widened by this many pixels
 PAINT_BELOW = 0.45         # the cleaning area reaches this many line heights below the line
 RUN_SAME = 12              # channel-sum difference within one straight run
@@ -669,10 +695,10 @@ def split_ink(crop: Image.Image, ground, thick: float, same: int = RUN_SAME) -> 
     return ink, kept
 
 
-def text_colour(rgb: Image.Image, boxes, ground, scan: bool = False) -> tuple[float, float, float]:
+def text_colour(rgb: Image.Image, boxes, ground, scan: bool = False, min_contrast: float = 3.0) -> tuple[float, float, float]:
     """The letters' colour over the line ``boxes`` (display px) on ``ground``: the commonest
     colour well apart from the ground, leaving out long runs (the white beyond a band that
-    a box reaches into).  Lower than 3:1 contrast against the ground: black or white.  ``scan``: the
+    a box reaches into).  Lower than ``min_contrast`` against the ground: black or white.  ``scan``: the
     letters' cores (the quarter of the ink furthest from the ground; a scan blurs their edges)."""
     picked: list = []
     for box in boxes:
@@ -695,7 +721,7 @@ def text_colour(rgb: Image.Image, boxes, ground, scan: bool = False) -> tuple[fl
         # strongest bucket; ties go to the colour furthest from the ground
         top = max(buckets.values(), key=lambda v: (len(v), _diff(v[0], ground)))
         colour = tuple(sorted(q[i] for q in top)[len(top) // 2] / 255.0 for i in range(3))
-    if _contrast(colour, tuple(v / 255.0 for v in ground)) < 3.0:
+    if _contrast(colour, tuple(v / 255.0 for v in ground)) < min_contrast:
         light = _luminance(tuple(v / 255.0 for v in ground)) > 0.4
         colour = (0.0, 0.0, 0.0) if light else (1.0, 1.0, 1.0)
     return colour
@@ -1410,7 +1436,7 @@ def run(source: Path, manifest: Path, output: Path, preview: Path, report: Path,
             if found is not None:
                 r["_color"] = r.get("color") or text_colour(src_rgb, boxes, found[0], scan=bool(r.get("scan_line")))
                 continue
-        r["_color"] = r.get("color") or sample_color(src_rgb, r["display_box"])
+        r["_color"] = r.get("color") or line_colour(src_rgb, r)
 
     # 1) trial removal on a copy; repeat while a row would alter real graphics
     protect = [r["display_box"] for r in rows if r["id"] not in cand_ids and r.get("origin") == "ocr"]
