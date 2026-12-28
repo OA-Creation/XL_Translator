@@ -7,7 +7,7 @@
 
 import { clearElement, navigate, type ViewParams } from "../router";
 import { setTopbar } from "../shell";
-import { createButton, createCard, createStatus, flashCopied, reserveCopied, showToast, createHintBadge, joinSentences } from "../components";
+import { createButton, createCard, createFold, createHintBadge, createStatus, flashCopied, joinSentences, reserveCopied, showToast } from "../components";
 import { icon } from "../icons";
 import { t } from "../i18n";
 import { ApiClient, sidecarExecutable } from "../api-client";
@@ -150,15 +150,10 @@ function connectCard(executable: string, fallback: boolean): HTMLElement {
 
   if (fallback) body.append(note(t("未获取到本机路径，接入说明中为默认安装位置。")));
 
-  const preview = document.createElement("details");
-  preview.className = "mcp-details";
-  const summary = document.createElement("summary");
-  summary.textContent = t("查看接入说明");
   const pre = document.createElement("pre");
   pre.className = "mcp-code-body";
   pre.textContent = prompt;
-  preview.append(summary, pre);
-  body.append(preview);
+  body.append(createFold({ title: t("查看接入说明"), content: pre }).root);
 
   card.append(body);
   return card;
@@ -243,18 +238,17 @@ function note(text: string): HTMLElement {
 
 function manualCard(executable: string): HTMLElement {
   const card = createCard([]);
-  const details = document.createElement("details");
-  details.className = "mcp-details mcp-manual";
-  const summary = document.createElement("summary");
-  summary.textContent = t("高级：手动配置与命令行");
   const grid = document.createElement("div");
   grid.className = "mcp-code-grid";
   grid.append(
     codeBlock(t("MCP 配置（加入智能体的 MCP 配置文件）"), mcpConfig(executable)),
     codeBlock(t("命令行示例"), cliExample(executable)),
   );
-  details.append(summary, codeBlock(t("程序位置"), executable), grid);
-  card.append(details);
+  const content = document.createElement("div");
+  content.append(codeBlock(t("程序位置"), executable), grid);
+  const fold = createFold({ title: t("高级：手动配置与命令行"), content });
+  fold.root.classList.add("mcp-manual");
+  card.append(fold.root);
   return card;
 }
 

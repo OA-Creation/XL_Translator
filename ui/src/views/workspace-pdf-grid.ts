@@ -79,6 +79,7 @@ export function buildPdfRunPanel(surface: Surface, local: LocalTask, buildLog: (
     value: panel.tab,
     ariaLabel: t("逐页结果"),
     motionKey: "pdf-run-tab",
+    tabs: true,
     onChange: (value) => {
       panel.tab = value === "log" ? "log" : "pages";
       rerender(surface);

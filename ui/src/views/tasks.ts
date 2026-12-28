@@ -22,6 +22,7 @@ import {
   createBusyButton, createButton,
   createEmptyState,
   createHintBadge,
+  createMenuButton,
   createProgressBar,
   flashCopied,
   reserveCopied,
@@ -256,7 +257,7 @@ const TONE_MAP: Record<string, ChipTone> = {
   done: "ok",
   completed_with_issues: "warn",
   error: "dgr",
-  stopped: "mute",
+  stopped: "warn",
   interrupted: "dgr",
 };
 
@@ -1056,7 +1057,7 @@ const FILE_STATUS_LABELS: Record<string, { label: string; tone: ChipTone }> = lo
   skipped: { label: t("已跳过"), tone: "mute" },
   // 跟任务级状态词保持同一个动词（见 task-state-labels.ts）：任务写「已停止」、
   // 它下面的文件写「已中止」，同一屏之内就是两个说法。
-  stopped: { label: t("已停止"), tone: "mute" },
+  stopped: { label: t("已停止"), tone: "warn" },
 }));
 
 function fileRows(task: TaskStatus): FileRow[] {
@@ -2759,9 +2760,8 @@ function renderDetail(): void {
   }
   if (moreItems.length) {
     actions.append(
-      createButton({
+      createMenuButton({
         label: t("更多"),
-        icon: "chev",
         size: "mini",
         onClick: (event) => openMenu(event.currentTarget as HTMLElement, moreItems),
       }),

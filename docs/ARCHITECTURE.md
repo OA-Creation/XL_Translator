@@ -209,8 +209,12 @@
   内置四种加每个 `ext:` 类型各一个（标签用类型名，顺序同「扩展」页，隐藏的也保留）：目标语言、源语言写
   `extensions.<id>`；提示词卡片走 `/api/domains/ext:<id>`（只认已注册的类型），其中「内置规则」可以改
   （存 `extensions.<id>.prompt`，与默认相同或清空存成空），「恢复默认」回到清单的 `prompt`，没有则是
-  `CORE_TRANSLATION_PROMPT`；速率与重试只有一句说明。发给模型的基础段由 `engine_dispatcher.core_prompt_for`
+  通用的那份；速率与重试只有一句说明。发给模型的基础段由 `engine_dispatcher.core_prompt_for`
   依次取：用户改过的 → 清单 → 通用的那份，再接补充要求、文档说明和固定术语；内置四种始终是通用的那份。
+  通用的那份在 `prompt_brief` 关着时是 `CORE_TRANSLATION_PROMPT`，开着时是 `core/prompt_v2.py` 按原文语言和目标语言
+  取舍的规则，清单开头照抄 `CORE_TRANSLATION_PROMPT` 的那段也换成它（`prompt_v2.extension_prompt`）。页签里显示的
+  取自 `GET /api/domains/builtin-prompts` 的 `rules`，和发出去的是同一份；用户改过、规则已不完整的，
+  发送时在后面另接一段兜底（`prompt_v2.extension_backstop`），和返回格式一样不在页签里显示。
   翻译参数配置包带 `extensions` 节（不含侧栏的 `pinned` / `order`），导入时按类型逐项合并；单独导出的
   提示词文件只带各类型的语言和提示词。
 - **测试**：`tests/fixtures/sample_surface.py` 注册仅测试用的 `ext:sample`（扫描 `.txt`，原样写出，
@@ -611,6 +615,8 @@ status | stop`（源码里 `./.venv/bin/python3 -m cli …`）。`scripts/launch
 | `ui/src/views/library-checkup.ts` | 记忆库体检（tm_clean 任务的 checkup 模式）：确认框、建议复核、采纳与撤销 |
 | `ui/src/views/library.ts` | 记忆库视图（对应样张屏⑦）—— 语言对/搜索/增删改/导入导出/记忆库体检/译法冲突（可交给模型判断） |
 | `ui/src/views/mcp.ts` | MCP 视图 —— 让智能体（Claude Code、Cursor、Claude Desktop 等）调用 Translator 翻译文件 |
+| `ui/src/views/mcp.ts` | MCP 视图 —— 让智能体（Claude Code、Cursor、Claude Desktop 等）调用 Translator 翻译文件 |
+| `ui/src/views/mcp.ts` | MCP 视图 —— 让智能体（Claude Code、Cursor、Claude Desktop 等）调用 Translator 翻译文件 |
 | `ui/src/views/pdf-review-window.ts` | PDF 翻译完的复核窗口（样子 maple 2026-12-24 按样图定）：上面是全部页码，要处理的排最前；下面左右对照看一页， 有疑点的地方画框编号；右边逐条列出疑点，看过点「… |
 | `ui/src/views/pdf.ts` | PDF 与图片翻译视图 —— 薄封装 |
 | `ui/src/views/plugins.ts` | 插件管理视图 —— 管理三种可选插件的安装、检测与连接： 1. |
@@ -628,6 +634,8 @@ status | stop`（源码里 `./.venv/bin/python3 -m cli …`）。`scripts/launch
 | `ui/src/views/tasks-review-edit.ts` | 任务详情 ·「复核译文」：逐条看译文、直接改，改完「按修改写回」 |
 | `ui/src/views/tasks-review-position.ts` | 复核表「位置」列的章节写法（后端 core/word_positions.py 给结构化的 position，这里按界面语言拼） |
 | `ui/src/views/tasks-user-rules.ts` | 任务详情「我的规则」一节：这次任务用到的每条规则命中几次、怎么处理的（result.user_rules， 由 core/user_rules/session.RuleSessio… |
+| `ui/src/views/tasks.ts` | 任务中心视图 —— 列表 + 任务详情，唯一全量任务视图（对应样张屏⑥） |
+| `ui/src/views/tasks.ts` | 任务中心视图 —— 列表 + 任务详情，唯一全量任务视图（对应样张屏⑥） |
 | `ui/src/views/tasks.ts` | 任务中心视图 —— 列表 + 任务详情，唯一全量任务视图（对应样张屏⑥） |
 | `ui/src/views/tm-switches.ts` | 记忆库的三个开关（settings.tm）的名称、说明和默认值，只在记忆库页的「更多 · 记忆库设置」里、 打开高级模式后显示 |
 | `ui/src/views/word.ts` | Word 工作区视图 —— 薄封装 |

@@ -106,7 +106,7 @@ export function mount(container: HTMLElement, params: ViewParams): void {
   const focus = params.focus;
   focusKey = focus === "oda" || focus === "ocr" || focus === "pdf" || focus === "babeldoc" ? focus : null;
   focusStart = performance.now();
-  // 从别处点「安装 ↗ 组件」跳到某一项时把大类展开，那一项才看得见。
+  // 从别处点「安装组件 ↗」跳到某一项时把大类展开，那一项才看得见。
   if (focusKey === "ocr" || focusKey === "babeldoc") groupExpanded = true;
   render();
   const loads = Promise.allSettled([refresh(), refreshOcr(), refreshWord(), refreshBabeldoc(), refreshGroup()]);
@@ -1018,7 +1018,7 @@ function groupItemName(item: PdfComponentsItem): string {
   return t("图纸与扫描线条字识别");
 }
 
-/** 大类里的一项：序号代替大图标，标题小一号；data-component 供「安装 ↗ 组件」定位。 */
+/** 大类里的一项：序号代替大图标，标题小一号；data-component 供「安装组件 ↗」定位。 */
 function itemShell(index: number, key: string): { body: HTMLElement; titleRow: HTMLElement; copy: HTMLElement; title: HTMLElement } {
   const body = document.createElement("div");
   body.className = "plugins-item";

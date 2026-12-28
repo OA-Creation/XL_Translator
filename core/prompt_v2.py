@@ -82,18 +82,57 @@ def _fidelity(source_lang: str, target_lang: str) -> str:
     return _FIDELITY + _NAMES + (_NAMES_CJK if cjk_target else "") + "。\n" + from_chinese
 
 
-def core_prompt(source_lang: str = "", target_lang: str = "", *, custom: str = "", legacy: str = "") -> str:
-    """内置规则。源语言没定（自动识别）时，中文原文的规则也带上。
-
-    ``custom`` 是扩展格式自己的提示词。前面照抄第一版内置规则 ``legacy`` 的（PPT、字幕），换成第二版、
-    留下它后面写的那几句；完全自己写的，补上「内容不增不减」那一段（第一版由返回格式兜底）。
-    """
-    fidelity = _fidelity(source_lang, target_lang)
+def core_prompt(source_lang: str = "", target_lang: str = "", *, scene: str = "") -> str:
+    """内置规则。源语言没定（自动识别）时，中文原文的规则也带上。``scene`` 是格式自己的说明（PPT、字幕）。"""
     shown = examples(_base(source_lang), _base(target_lang)) if is_enabled(PROMPT_EXAMPLES) else ""
-    if custom and not (legacy and custom.startswith(legacy)):
-        return f"{custom}\n\n{fidelity.strip()}" + (f"\n{shown.rstrip()}" if shown else "")
-    scene = custom[len(legacy):].strip() if custom else ""
-    return _CORE_HEAD + fidelity + (f"\n{scene}\n" if scene else "") + shown + _PRIORITY
+    return _CORE_HEAD + _fidelity(source_lang, target_lang) + (f"\n{scene}\n" if scene else "") + shown + _PRIORITY
+
+
+def _refit(custom: str, source_lang: str, target_lang: str) -> str:
+    """用户在显示出来的全文上改过：软件自己写的那两段（按语言取舍的规则、对错示例）换成这一对语言的。
+
+    那两段里有改动的就对不上，照用户的发。没有第 4 条（中文计量用语）的那份正好是有第 4 条的那份的开头，
+    所以先认长的。规则那一段后面本来空一行：认出短的、下一行却还有字，多半是第 4 条改过，也照发。
+    整条删掉第 4 条的认不出来（和本来就没有这一条的语言一样），会补回来：少了它，「万」「亿」容易译错。
+    """
+    codes = ("", "zh", "en", "fr", "ja", "ko", "de", "x-custom")  # 每一类取舍各有一个代表
+    for write in (_fidelity, lambda source, target: examples(_base(source), _base(target))):
+        for known in sorted({write(a, b).strip() for a in codes for b in codes}, key=len, reverse=True):
+            before, found, after = custom.partition(known)
+            if found:
+                short = write is _fidelity and "原文的中文计量用语" not in known
+                if after[:1] in {"", "\n"} and not (
+                    short and (after[:2] not in {"", "\n\n"} or "原文的中文计量用语" in after)
+                ):
+                    custom = before + write(source_lang, target_lang).strip() + after
+                break
+    return custom
+
+
+def extension_prompt(source_lang: str, target_lang: str, *, custom: str, default: str, legacy: str) -> str:
+    """扩展格式这一次发的内置规则，设置页里显示的也是它：``custom`` 是用户存下来的，``default`` 是清单自带的。
+
+    开头照抄第一版 ``legacy`` 的换成第二版，后面写的留下；别的都照原样，不往里加字，加的见 ``extension_backstop``。
+    """
+    text = custom or default
+    if not text or text.startswith(legacy):
+        return core_prompt(source_lang, target_lang, scene=text[len(legacy):].strip())
+    return _refit(text, source_lang, target_lang)
+
+
+def extension_backstop(prompt: str, source_lang: str, target_lang: str, *, legacy: str) -> str:
+    """接在扩展格式的规则后面、不在设置页显示的一段：第一版由返回格式兜底的那几句，第二版的返回格式里没有。
+
+    规则那一段还完整的不用接；从软件给的规则改来的（还留着其中任何一行）只接一句，不和用户改过的矛盾；
+    完全自己写的接整段规则和示例。
+    """
+    if _fidelity(source_lang, target_lang).strip() in prompt:
+        return ""
+    ours = {line for line in f"{legacy}\n{core_prompt()}\n{core_prompt('zh', 'en')}".splitlines() if len(line) > 12}
+    if ours.intersection(prompt.splitlines()):
+        return "\n\n译文不增加、不遗漏原文的内容，数值不变。"
+    shown = examples(_base(source_lang), _base(target_lang)) if is_enabled(PROMPT_EXAMPLES) else ""
+    return "\n\n" + (_fidelity(source_lang, target_lang) + shown).strip()
 
 
 #: PDF 原位替换的场景说明，接在内置规则后面（开关 ``pdf_short_labels``）。
@@ -105,7 +144,7 @@ _DRAWING_SCENE = (
 
 
 def drawing_prompt(source_lang: str, target_lang: str) -> str:
-    return core_prompt(source_lang, target_lang, custom=f"\n{_DRAWING_SCENE}", legacy="\n")
+    return core_prompt(source_lang, target_lang, scene=_DRAWING_SCENE)
 
 
 def rules_language(detected: Sequence[str]) -> str:

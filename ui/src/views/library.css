@@ -11,7 +11,6 @@
 .lib-top { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .lib-top .acts { margin-left: auto; display: flex; gap: 6px; flex-wrap: wrap; }
 .lib-top .btn { white-space: nowrap; }
-.lib-more .ic { margin-right: -3px; }
 
 /* 语言对组合控件：两个可搜索语言选择器夹一个交换按钮，整框一个边、一个聚焦光。 */
 .lib .pair {
@@ -100,6 +99,8 @@
   flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column;
   border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--surface);
 }
+/* 空着时不画框，和别的页面的空状态一样。 */
+.lib-scroll.bare { border-color: transparent; background: none; }
 .lib-scroll > .tbl { flex: none; }
 .lib .tbl th { text-transform: none; letter-spacing: 0; z-index: 1; }
 .lib .tbl td.lib-src { font-weight: var(--fw-550); }

@@ -242,6 +242,7 @@ svg.ic.lg { width: 22px; height: 22px; }
 .btn.ghost { border-color: transparent; background: transparent; color: var(--ink-2); }
 .btn.ghost:hover:not(:disabled) { background: var(--surface-2); color: var(--ink); }
 .btn.big { height: 40px; width: 100%; font-size: 13.5px; border-radius: var(--r-md); }
+.btn.menu-btn .ic { margin-right: -3px; }
 .btn.mini { height: 28px; padding: 0 10px; font-size: 12px; border-radius: 7px; }
 /* 记忆库页样式已移至 views/library.css */
 .tablecard { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
@@ -394,6 +395,11 @@ table.review-tbl { table-layout: fixed; }
 /* 滑块宽度按选项数算（--seg-n 由 createSegmented 写上）：只剩一项时铺满，四五项时也对得上。 */
 .seg .thumb { position: absolute; top: 3px; bottom: 3px; left: 3px; width: calc((100% - 6px) / var(--seg-n, 2)); border-radius: 6px; background: var(--surface); box-shadow: var(--sh-sm), 0 0 0 1px var(--line); transition: transform var(--t-base) var(--ease-snap); }
 /* 排成几行几列的（createSegmented 的 columns）：格子等宽等高，滑块是一格大小，在格子间平移。 */
+/* 页签：宽度跟着字走，各格一样宽；滑块的大小和位置由 createSegmented 量好写上。 */
+.seg[role="tablist"] { flex: none; align-self: flex-start; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); width: max-content; max-width: 100%; }
+/* 重画时先画出来、再量位置：这一步不能有过渡，否则滑块每次都从最左边滑过来。切换时的滑动由 createSegmented 播。 */
+.seg[role="tablist"] .thumb { bottom: auto; transition: none; }
+.seg[role="tablist"] button { padding: 4px 16px; }
 .seg.grid { display: grid; grid-template-columns: repeat(var(--seg-cols), minmax(0, 1fr)); grid-auto-rows: 1fr; }
 .seg.grid .thumb { bottom: auto; width: calc((100% - 6px) / var(--seg-cols)); height: calc((100% - 6px) / var(--seg-rows)); }
 .radio-row { display: flex; gap: 6px 14px; font-size: 12.5px; align-items: center; color: var(--ink); }

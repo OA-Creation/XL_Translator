@@ -59,7 +59,7 @@
   "安装已取消。": {"en": "Installation cancelled.", "fr": "Installation annulée."},
   "组件安装失败。": {"en": "The component could not be installed.", "fr": "L'installation du composant a échoué."},
   "卸载将删除已下载的 PDF 处理组件，再次使用需重新下载。确定要卸载吗？": {"en": "Uninstalling deletes the downloaded PDF processing component. It will need to be downloaded again to be used. Uninstall?", "fr": "La désinstallation supprime le composant de traitement PDF téléchargé. Il faudra le télécharger à nouveau pour l'utiliser. Désinstaller ?"},
-  "安装 ↗ 组件": {"en": "Install ↗ Components", "fr": "Installer ↗ Composants"},
+  "安装组件 ↗": {"en": "Install components ↗", "fr": "Installer les composants ↗"},
   "重新安装 ↗ 组件": {"en": "Reinstall ↗ Components", "fr": "Réinstaller ↗ Composants"},
   "本机还没有安装「PDF 处理组件」": {"en": "The PDF processing component is not installed on this computer", "fr": "Le composant de traitement PDF n'est pas installé sur cet ordinateur"},
   "所选文件中有页面要用「PDF 处理组件」，本机还没有安装。": {"en": "Some pages in the selected files need the PDF processing component, which is not installed on this computer.", "fr": "Certaines pages des fichiers sélectionnés nécessitent le composant de traitement PDF, qui n'est pas installé sur cet ordinateur."},

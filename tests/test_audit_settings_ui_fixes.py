@@ -16,6 +16,7 @@ tsc --noEmit），沿用 test_config_crypto.py::CorruptDetailContractTests 已�
 
 from __future__ import annotations
 
+import os
 import re
 import tempfile
 import unittest
@@ -27,7 +28,10 @@ from fastapi.testclient import TestClient
 import config
 import settings as settings_module
 from api.app import create_app
+from api.surfaces import all_surfaces
 from core import diagnostics, tm_manager
+from core.engine_dispatcher import get_system_prompt
+from core.internal_switches import PROMPT_EXAMPLES, PROMPT_V2, env_name
 
 SETTINGS_TS_PATH = Path(__file__).resolve().parents[1] / "ui" / "src" / "views" / "settings.ts"
 
@@ -71,10 +75,32 @@ class BuiltinDomainPromptsEndpointTests(unittest.TestCase):
         """回归签名：内置规则必须原样吐出，不能是精简/摘要过的版本。"""
         response = self.client.get("/api/domains/builtin-prompts")
         self.assertEqual(response.status_code, 200, response.text)
-        self.assertEqual(
-            response.json(),
-            {"core_prompt": config.CORE_TRANSLATION_PROMPT, "extra_header": config.EXTRA_PROMPT_HEADER},
+        payload = response.json()
+        self.assertEqual(payload["core_prompt"], config.CORE_TRANSLATION_PROMPT)
+        self.assertEqual(payload["extra_header"], config.EXTRA_PROMPT_HEADER)
+        self.assertEqual(payload["rules"]["excel"]["sent"], config.CORE_TRANSLATION_PROMPT)
+
+    def test_every_page_shows_the_rules_it_really_sends(self) -> None:
+        """按那一页存着的语言取，和翻译时拼提示词的开头是同一份；两版提示词都要对得上。"""
+        slides = next(item for item in all_surfaces() if item.key == "ext:pptx")
+        extension = settings_module.ExtensionSettings(source_lang="fr", target_lang="zh", prompt=slides.default_prompt + "\n只译标题。")
+        settings = settings_module.AppSettings(
+            source_lang="de", target_lang="ja", excel_source_lang="zh", excel_target_lang="fr",
+            cad_source_lang="en", cad_target_lang="zh", extensions={"pptx": extension},
         )
+        settings_module.save_settings(settings)
+        pages = (("excel", "", "zh", "fr"), ("cad", "", "en", "zh"), ("ext:pptx", slides.default_prompt, "fr", "zh"))
+        for switch in ("0", "1"):
+            with patch.dict(os.environ, {env_name(PROMPT_V2): switch, env_name(PROMPT_EXAMPLES): switch}):
+                rules = self.client.get("/api/domains/builtin-prompts").json()["rules"]
+                for key, default, source, target in pages:
+                    prompt = get_system_prompt(
+                        settings, target_lang=target, source_lang=source, page_key=key, default_core_prompt=default
+                    )
+                    self.assertEqual(prompt, rules[key]["sent"], key)
+                self.assertEqual(rules["excel"]["sent"], rules["excel"]["default"])
+                self.assertIn("只译标题。", rules["ext:pptx"]["sent"])
+                self.assertNotIn("只译标题。", rules["ext:pptx"]["default"])
 
     def test_route_is_registered_ahead_of_the_surface_route_and_not_shadowed(self) -> None:
         """`/api/domains/{surface}` 声明在后面就会把这条路由吃掉，变成

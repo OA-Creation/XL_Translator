@@ -13,6 +13,7 @@ import {
   createSegmented,
   createSwitch,
   createEmptyState,
+  createMenuButton,
   openMenu,
   openModal,
   showToast,
@@ -203,7 +204,7 @@ function render(): void {
     createButton({ label: t("导入"), icon: "down", onClick: () => pickImportFile() }),
     createBusyButton({ label: t("导出"), busyLabel: t("导出中…"), busyKey: "export:rules", icon: "upload", onClick: () => exportPacks([]) }),
   );
-  const more = createButton({ label: t("更多"), icon: "chev" });
+  const more = createMenuButton({ label: t("更多") });
   more.addEventListener("click", () => openMenu(more, [{ label: t("新建规则包"), onSelect: () => void createPack() }]));
   top.append(more);
   page.append(top);

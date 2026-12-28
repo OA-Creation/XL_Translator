@@ -50,12 +50,13 @@ maple 定，定了以后把结论补到这里。
 | 按钮 | `createButton` | 主按钮一屏最多一个 |
 | 要等结果的按钮（测试、获取、保存、导出、重新检测） | `createBusyButton` | onClick 返回 Promise；给 `busyKey`，请求途中整块重画也接着转 |
 | 弹窗（确认、说明、表单） | `openModal` | 不在页面里自己写遮罩 |
-| 按钮弹出的菜单 | `openMenu` | 再点一次触发按钮要能收起 |
+| 按钮弹出的菜单 | `openMenu`，按钮用 `createMenuButton` | 再点一次触发按钮要能收起；小箭头在文字后面 |
 | 下拉框、可输入的下拉 | `createDropdown`、`createSelectField` | 所有下拉都能打字筛选 |
 | 语言选择 | `createLanguagePicker`、`createLanguageField` | |
 | 自己定位的浮层 | `placePopover` | 只在上面几种都不合适时用 |
 | 开关、带说明的开关行 | `createSwitch`、`createSwitchRow` | |
 | 二选一、三选一 | `createSegmented` | 选项多于 4 个改用下拉 |
+| 页签（切换整块内容） | `createSegmented`，加 `tabs: true` | 同一种滑块，不另画下划线 |
 | 问号说明 | `createHintBadge` | 说明文字写全，不用省略。只有一种画法，页面样式只许改外边距；气泡箭头正对问号中间，隔 8px（`ui_popup_toggle_check.mjs` 逐个量） |
 | 顶部提示条 | `showToast`，提前收掉用 `dismissToast` | 只报结果，不放需要用户决定的事；能撤回的操作可带「撤回」按钮，有快捷键就写在按钮后面（`key-undo.ts`） |
 | 要用户决定的顶部卡片（软件有新版、组件可更新） | `update-toast.ts` 的 `updateCardParts` | 「稍后」只管这次运行，下次启动照样提醒 |
@@ -63,7 +64,7 @@ maple 定，定了以后把结论补到这里。
 | 折叠块（「高级」） | `createFold` | 不做高度动画，见第四节 |
 | 进度条 | `createProgressBar` | 进度只按真正完成的量走，不估算 |
 | 复制后的对勾 | `reserveCopied` 加 `flashCopied` | 所有复制都用这一对，按钮宽度不变 |
-| 空状态 | `createEmptyState` | |
+| 空状态 | `createEmptyState` | 不画外框；能拖入文件的区域除外 |
 | 卡片、标签、状态胶囊 | `createCard`、`createChip`、`createStatus`、`createPill` | |
 | 表单的一行 | `createField`、`createTextField` | |
 
