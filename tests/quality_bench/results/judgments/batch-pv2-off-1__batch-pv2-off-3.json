@@ -1,0 +1,11072 @@
+{
+ "cache": {
+  "en-a1/p11@zh#a47735398f015702": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "en-zh",
+   "half": "dev",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "en-a1/p12@zh#6cdee8c1247ab684": {
+   "answers": [
+    null,
+    "tie"
+   ],
+   "direction": "en-zh",
+   "half": "holdout",
+   "reasons": [
+    "",
+    "两者均准确通顺，含义无实质差异"
+   ],
+   "winner": "error"
+  },
+  "en-a1/p19@zh#37af6ad8e4722612": {
+   "answers": [
+    null,
+    "new"
+   ],
+   "direction": "en-zh",
+   "half": "holdout",
+   "reasons": [
+    "",
+    "“按以下要求处理”更符合技术语境"
+   ],
+   "winner": "error"
+  },
+  "en-a1/p23@zh#e7b37534a7a6a4b9": {
+   "answers": [
+    null,
+    "tie"
+   ],
+   "direction": "en-zh",
+   "half": "dev",
+   "reasons": [
+    "",
+    "两者均准确，指代和技术含义一致"
+   ],
+   "winner": "error"
+  },
+  "en-a1/p25@zh#ffe19eadc7f0aad3": {
+   "answers": [
+    null,
+    "tie"
+   ],
+   "direction": "en-zh",
+   "half": "holdout",
+   "reasons": [
+    "",
+    "两者均准确，前者指代明确"
+   ],
+   "winner": "error"
+  },
+  "en-a1/p26@zh#deedf612aa47f4ff": {
+   "answers": [
+    null,
+    "old"
+   ],
+   "direction": "en-zh",
+   "half": "dev",
+   "reasons": [
+    "",
+    "“试压”更符合管道工程习惯说法"
+   ],
+   "winner": "error"
+  },
+  "en-a1/p29@zh#9ac8d2200f07be0a": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "en-zh",
+   "half": "holdout",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "en-a1/p2@zh#29923651b8af78fa": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "en-zh",
+   "half": "dev",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "en-a1/p31@zh#024a4c4f019e1671": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "en-zh",
+   "half": "holdout",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "en-a1/p8@zh#f3496e96d0e18161": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "en-zh",
+   "half": "holdout",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "en-d1/s0!B10@zh#c91a9258193cce26": {
+   "answers": [
+    null,
+    "old"
+   ],
+   "direction": "en-zh",
+   "half": "holdout",
+   "reasons": [
+    "",
+    "“主用”符合设备角色语境；译文1增添启动含义"
+   ],
+   "winner": "error"
+  },
+  "en-d1/s0!B11@zh#8c214b4f05f8375b": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "en-zh",
+   "half": "holdout",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "en-d1/s0!B3@zh#e00e5fefa48457cd": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "en-zh",
+   "half": "dev",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "en-d1/s0!B4@zh#1b14c452d8a2f4dc": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "en-zh",
+   "half": "dev",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "en-d1/s0!B5@zh#c24fd0f97073564a": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "en-zh",
+   "half": "dev",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "en-d1/s0!C12@zh#4ef9a326ad4de951": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "en-zh",
+   "half": "holdout",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "en-d1/s1!D4@zh#5def56c55bc6677b": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "en-zh",
+   "half": "dev",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "en-h1/s0!B3@zh#0942c359b8fd5adf": {
+   "answers": [
+    "new",
+    null
+   ],
+   "direction": "en-zh",
+   "half": "dev",
+   "reasons": [
+    "“手动”准确对应原文，未额外添加“模式”",
+    ""
+   ],
+   "winner": "error"
+  },
+  "en-h1/s0!B5@zh#c00b07a6ee93a60f": {
+   "answers": [
+    null,
+    "old"
+   ],
+   "direction": "en-zh",
+   "half": "holdout",
+   "reasons": [
+    "",
+    "选择开关的Off通常译为“关闭”"
+   ],
+   "winner": "error"
+  },
+  "en-h1/s0!C3@zh#54bf03dff7abed6b": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "en-zh",
+   "half": "holdout",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "en-h1/s0!C5@zh#aab5b9e41f6a399c": {
+   "answers": [
+    null,
+    "new"
+   ],
+   "direction": "en-zh",
+   "half": "dev",
+   "reasons": [
+    "",
+    "“第二后启泵”较准确表达第二顺位后启"
+   ],
+   "winner": "error"
+  },
+  "en-r1/p11@zh#ac27684e74357498": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "en-zh",
+   "half": "dev",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "en-r1/p2@zh#253f3787312a667c": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "en-zh",
+   "half": "dev",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "en-r1/p4@zh#7019f7d0174855ec": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "en-zh",
+   "half": "holdout",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "en-r1/p6@zh#7a4d1e2325d123e3": {
+   "answers": [
+    "tie",
+    null
+   ],
+   "direction": "en-zh",
+   "half": "dev",
+   "reasons": [
+    "两者意思一致，均准确通顺。",
+    ""
+   ],
+   "winner": "error"
+  },
+  "en-v1/p10@zh#d4a5935003c349fa": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "en-zh",
+   "half": "dev",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "en-v1/p12@zh#0b797433528d6d92": {
+   "answers": [
+    null,
+    "tie"
+   ],
+   "direction": "en-zh",
+   "half": "holdout",
+   "reasons": [
+    "",
+    "两者均准确传达备份加密及季度测试"
+   ],
+   "winner": "error"
+  },
+  "en-v1/p14@zh#bfd37a985503e3d1": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "en-zh",
+   "half": "holdout",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "en-v1/p3@zh#2ce5763dd73e03c3": {
+   "answers": [
+    "old",
+    "new"
+   ],
+   "direction": "en-zh",
+   "half": "dev",
+   "reasons": [
+    "明确指代生产环境和预生产环境，更清晰",
+    "译文1忠实保留前后指代，未引入上下文内容。"
+   ],
+   "winner": "tie"
+  },
+  "en-v1/p5@zh#55bb8bf0a2f02321": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "en-zh",
+   "half": "holdout",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "en-v1/p7@zh#3578af00d01dbf7d": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "en-zh",
+   "half": "dev",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "en-v1/p8@zh#f9afdd7ebbdbacb1": {
+   "answers": [
+    null,
+    "new"
+   ],
+   "direction": "en-zh",
+   "half": "holdout",
+   "reasons": [
+    "",
+    "“达60天”更准确对应 remains unpaid for 60 days"
+   ],
+   "winner": "error"
+  },
+  "fr-a1-pptx/p11@zh#206c2b2bfad59ad6": {
+   "answers": [
+    "tie",
+    null
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "两译均准确表达整层高一次浇筑，差异仅在措辞",
+    ""
+   ],
+   "winner": "error"
+  },
+  "fr-a1-pptx/p12@zh#1cbe399954fe9c33": {
+   "answers": [
+    "tie",
+    null
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "reasons": [
+    "两者均准确表达本分项负责预留孔洞",
+    ""
+   ],
+   "winner": "error"
+  },
+  "fr-a1-pptx/p13@zh#16c77b0af8f279b0": {
+   "answers": [
+    "tie",
+    null
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "两者均准确表达预留钢筋长度",
+    ""
+   ],
+   "winner": "error"
+  },
+  "fr-a1-pptx/p15@zh#9a6073da5fe32c72": {
+   "answers": [
+    "tie",
+    null
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "reasons": [
+    "两者均准确表达遮蔽存放和木垫块垫起",
+    ""
+   ],
+   "winner": "error"
+  },
+  "fr-a1-pptx/p16@zh#d3da52b4dfbc6094": {
+   "answers": [
+    "old",
+    null
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "译文1体现了审核签认，译文2漏译签认",
+    ""
+   ],
+   "winner": "error"
+  },
+  "fr-a1-pptx/p17@zh#e36be2489e1e4644": {
+   "answers": [
+    "tie",
+    "tie"
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "reasons": [
+    "两者均准确表达混凝土施工缝的处理",
+    "两者均准确表达原意，术语自然"
+   ],
+   "winner": "tie"
+  },
+  "fr-a1-pptx/p19@zh#6b6cc54566108fa9": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "fr-a1-pptx/p22@zh#a597026e86c900e4": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "fr-a1-pptx/p2@zh#900320c139b8a786": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "fr-a1-pptx/p4@zh#9067a76505787e13": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "fr-a1-pptx/p6@zh#c88935bcaeb5239d": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "fr-a1-pptx/p8@zh#787f351f2dd26b51": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "fr-a1/p11@zh#8ac2c8da00ef8f5a": {
+   "answers": [
+    null,
+    "tie"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "",
+    "两译均准确表达混凝土墙按整个层高一次浇筑。"
+   ],
+   "winner": "error"
+  },
+  "fr-a1/p13@zh#34013ce750f62dc6": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "fr-a1/p15@zh#9395115219a2b86d": {
+   "answers": [
+    "tie",
+    "tie"
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "reasons": [
+    "两译均准确传达遮蔽存放及木垫块垫起。",
+    "两译均准确自然，含义一致。"
+   ],
+   "winner": "tie"
+  },
+  "fr-a1/p16@zh#31d1cdad678d2b90": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "fr-a1/p17@zh#91cb039ca18acb1c": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "fr-a1/p26@zh#32ab56265eeedced": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "fr-a1/p2@zh#633b7331c5e3fb51": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "fr-a1/p4@zh#17c782fca09b1f41": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "fr-a1/p8@zh#ceba908fa2b60bf9": {
+   "answers": [
+    "tie",
+    null
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "reasons": [
+    "两译均准确通顺，仅“工程”是否省略的表达差异",
+    ""
+   ],
+   "winner": "error"
+  },
+  "fr-a2-txt/p11@zh#b4573bd402100a49": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "fr-a2-txt/p12@zh#337073cd4ac7c884": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "fr-a2-txt/p14@zh#0ad78e247ca5c923": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "fr-a2-txt/p15@zh#859b5cb4aa20dd9b": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "fr-a2-txt/p17@zh#82a8ecac7fae9f9a": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "fr-a2-txt/p18@zh#dc2181638dd3fd19": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "fr-a2-txt/p3@zh#77d02e7d6aadc38e": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "fr-a2-txt/p5@zh#f19f0d85aca1639d": {
+   "answers": [
+    "old",
+    null
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "完整体现OPC的统筹、管理与协调职能。",
+    ""
+   ],
+   "winner": "error"
+  },
+  "fr-a2-txt/p7@zh#05924210c83805ab": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "fr-a2-txt/p9@zh#80e9f1b324a2410d": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "fr-a2/p11@zh#1dffe1f48f4f1768": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "fr-a2/p12@zh#312c641a02172929": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "fr-a2/p14@zh#f54f6c023dcddde8": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "fr-a2/p15@zh#a4cb0fccf5080c3a": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "fr-a2/p17@zh#cf5ed5af422638ea": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "fr-a2/p18@zh#6538c04050d3135b": {
+   "answers": [
+    "new",
+    null
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "“其他规定”更准确对应原文。",
+    ""
+   ],
+   "winner": "error"
+  },
+  "fr-a2/p2@zh#b9aa4868c9d333ca": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "fr-a2/p3@zh#893c0b22044c70f5": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "fr-a2/p5@zh#180d20002d7f5151": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "fr-a2/p7@zh#d093a5972604fd13": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "fr-d1-dxf/s0!B3@zh#df67351eafde9a9c": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "fr-d1-dxf/s0!C2@zh#47b53c9b17ea1ce5": {
+   "answers": [
+    null,
+    "old"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "",
+    "“ff”表示包干总价，译文2更简洁贴切。"
+   ],
+   "winner": "error"
+  },
+  "fr-d1-dxf/s0!F3@zh#6af0c6720feebe80": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "fr-d1-dxf/s0!F6@zh#93526b8c8db2b86d": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "fr-d1-dxf/s1!A3@zh#aa032d946b20524a": {
+   "answers": [
+    null,
+    "new"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "",
+    "Mise en eau 指充水，蓄水含义不同"
+   ],
+   "winner": "error"
+  },
+  "fr-d1-dxf/s1!A4@zh#dc5ebac361123f5b": {
+   "answers": [
+    null,
+    "new"
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "reasons": [
+    "",
+    "译文2增添了原文未明确提及的强度"
+   ],
+   "winner": "error"
+  },
+  "fr-d1-pdf/s0!B3@zh#df67351eafde9a9c": {
+   "answers": [
+    null,
+    "new"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "",
+    "准确译出人行道及路缘石"
+   ],
+   "winner": "error"
+  },
+  "fr-d1-pdf/s0!C6@zh#4dc1af3f1b4e5389": {
+   "answers": [
+    null,
+    "old"
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "reasons": [
+    "",
+    "将单位缩写译为中文单位"
+   ],
+   "winner": "error"
+  },
+  "fr-d1-pdf/s1!A3@zh#613e720bb85c0547": {
+   "answers": [
+    "old",
+    "old"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "“注水”忠实原文；译文2增添了“试验”",
+    "原文指注水，译文1增添试验"
+   ],
+   "winner": "old"
+  },
+  "fr-d1-pdf/s1!A4@zh#b48fc7c12e399749": {
+   "answers": [
+    null,
+    "old"
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "reasons": [
+    "",
+    "明确表达28天龄期，含义更准确"
+   ],
+   "winner": "error"
+  },
+  "fr-d1-pdf/s1!D4@zh#237d1f82f84df4de": {
+   "answers": [
+    null,
+    "new"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "",
+    "返工已表达原意，整改有所增译"
+   ],
+   "winner": "error"
+  },
+  "fr-d1/s0!C2@zh#1433dd2f2af712df": {
+   "answers": [
+    null,
+    "old"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "",
+    "包干对应缩写，未额外限定总价"
+   ],
+   "winner": "error"
+  },
+  "fr-d1/s0!C6@zh#19e6fa4063216200": {
+   "answers": [
+    null,
+    "old"
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "reasons": [
+    "",
+    "套是此处更常用的计量单位"
+   ],
+   "winner": "error"
+  },
+  "fr-d1/s0!F2@zh#4d7f20adee2aeb88": {
+   "answers": [
+    null,
+    "old"
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "reasons": [
+    "",
+    "主体土建涵盖范围更贴近原文"
+   ],
+   "winner": "error"
+  },
+  "fr-d1/s0!F3@zh#8c703c53e6a81ea4": {
+   "answers": [
+    null,
+    "tie"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "",
+    "两者均准确表达道路及室外管网"
+   ],
+   "winner": "error"
+  },
+  "fr-d1/s1!A3@zh#8a4e838e4b885839": {
+   "answers": [
+    null,
+    "old"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "",
+    "注水更贴近原文，蓄水含义较窄"
+   ],
+   "winner": "error"
+  },
+  "fr-d1/s1!A4@zh#8be20c2a0e29a958": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "fr-d2/s0!A3@zh#300ed15cb9316d3b": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "fr-d2/s0!D7@zh#f580fbde07fb3293": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "fr-d2/s1!A6@zh#fee12c1e099825aa": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "fr-d2/s1!A8@zh#7404268c34283a7f": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "fr-d2/s1!B2@zh#2c0331465ad5ed6a": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "fr-e/p0@zh#862216a9ff940d31": {
+   "answers": [
+    "old",
+    "new"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "Notice d'exploitation更接近“运行规程”",
+    "“运行手册”更符合操作说明文件的常见译法"
+   ],
+   "winner": "tie"
+  },
+  "fr-e/p10@zh#07cb7b156b4850e0": {
+   "answers": [
+    null,
+    "new"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "",
+    "“取下”比“拆除”更符合挂锁操作习惯。"
+   ],
+   "winner": "error"
+  },
+  "fr-e/p11@zh#3edfa756f74729e9": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "fr-e/p14@zh#715dbd663150a7cc": {
+   "answers": [
+    null,
+    "tie"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "",
+    "两译文意思一致，均准确通顺。"
+   ],
+   "winner": "error"
+  },
+  "fr-e/p15@zh#68f3d5f8385a1b30": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "fr-e/p16@zh#094476b047591702": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "fr-e/p1@zh#5e1334896ee79355": {
+   "answers": [
+    "tie",
+    null
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "reasons": [
+    "两译意思准确，术语和表达均自然",
+    ""
+   ],
+   "winner": "error"
+  },
+  "fr-e/p3@zh#75c6645c54ecbeb5": {
+   "answers": [
+    "new",
+    null
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "reasons": [
+    "“加氯间”更符合水处理行业习惯",
+    ""
+   ],
+   "winner": "error"
+  },
+  "fr-e/p4@zh#c37091ba735255fc": {
+   "answers": [
+    "new",
+    null
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "明确指室内作业人员，指代更清楚",
+    ""
+   ],
+   "winner": "error"
+  },
+  "fr-e/p5@zh#c78839d32f97e59c": {
+   "answers": [
+    "old",
+    null
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "reasons": [
+    "明确对应氯气间，避免“室内”指代含混",
+    ""
+   ],
+   "winner": "error"
+  },
+  "fr-e/p6@zh#418f1ddd696c38fb": {
+   "answers": [
+    "new",
+    null
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "“瓶帽”和“满氯瓶”更符合专业表达",
+    ""
+   ],
+   "winner": "error"
+  },
+  "fr-e/p8@zh#c23c44c07896fe3a": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "fr-e/p9@zh#e5f7d865d06a2464": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "fr-h1/p10@zh#0cff6d777e6d81b3": {
+   "answers": [
+    null,
+    "new"
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "reasons": [
+    "",
+    "准确表达验收可有或无保留意见，措辞更自然"
+   ],
+   "winner": "error"
+  },
+  "fr-h1/p11@zh#ca331f3dd5eaee63": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "fr-h1/p12@zh#2c5d318a605b83f7": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "fr-h1/p2@zh#3a158f1d3b4d97d0": {
+   "answers": [
+    "tie",
+    null
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "两者均准确通顺，差异不影响意思",
+    ""
+   ],
+   "winner": "error"
+  },
+  "fr-h1/p3@zh#d96731daf8789945": {
+   "answers": [
+    "new",
+    null
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "reasons": [
+    "“拒收材料”更符合工程语境",
+    ""
+   ],
+   "winner": "error"
+  },
+  "fr-h1/p4@zh#d3ed660c491d5bf5": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "“采购人”更符合采购领域习惯",
+    "“采购人”符合采购领域惯用称谓，未限定机构性质。"
+   ],
+   "winner": "new"
+  },
+  "fr-h1/p7@zh#79d02ad82bc1a596": {
+   "answers": [
+    "tie",
+    null
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "reasons": [
+    "两种称谓均可，意思一致",
+    ""
+   ],
+   "winner": "error"
+  },
+  "fr-h1/p8@zh#b866c36b5108aeb0": {
+   "answers": [
+    "old",
+    null
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "译文2的“可”弱化了顺延的确定性",
+    ""
+   ],
+   "winner": "error"
+  },
+  "fr-r1/p11@zh#1e4ffb86aa1c17ed": {
+   "answers": [
+    "old",
+    "tie"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "施工图更贴合原文，详图范围偏窄",
+    "两种说法均符合原文，意思相当"
+   ],
+   "winner": "tie"
+  },
+  "fr-r1/p13@zh#60e223ccadf7150c": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "fr-r1/p2@zh#974002da286a2880": {
+   "answers": [
+    "tie",
+    null
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "两者含义一致，均通顺准确",
+    ""
+   ],
+   "winner": "error"
+  },
+  "fr-r1/p4@zh#207c9f8724a458de": {
+   "answers": [
+    "new",
+    null
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "reasons": [
+    "更准确体现任何新浇筑之前",
+    ""
+   ],
+   "winner": "error"
+  },
+  "fr-r1/p6@zh#34b55ae23526ce81": {
+   "answers": [
+    "tie",
+    null
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "两者含义一致，均准确通顺",
+    ""
+   ],
+   "winner": "error"
+  },
+  "fr-r1/p8@zh#5b345369ee11a6ea": {
+   "answers": [
+    "tie",
+    null
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "reasons": [
+    "两者含义一致，差异不影响准确性",
+    ""
+   ],
+   "winner": "error"
+  },
+  "fr-v1-txt/p11@zh#9bf898d30de03142": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "fr-v1-txt/p13@zh#7fdc59022e549ed2": {
+   "answers": [
+    "tie",
+    null
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "两译意思一致，数字写法均可。",
+    ""
+   ],
+   "winner": "error"
+  },
+  "fr-v1-txt/p15@zh#1dba7b4a1df8cd36": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "fr-v1-txt/p2@zh#a8ae3beacc8cde8b": {
+   "answers": [
+    null,
+    "new"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "",
+    "“合同供应商”更贴合合同相对方，译文2无据添加“中标”。"
+   ],
+   "winner": "error"
+  },
+  "fr-v1-txt/p4@zh#4d6c2dc1a9a4fdfc": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "fr-v1-txt/p6@zh#0e031e1c95d06991": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "fr-v1-txt/p8@zh#89376c9f122d6430": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "fr-v1/p11@zh#0481f4d35c6d2689": {
+   "answers": [
+    "old",
+    null
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "reasons": [
+    "“应”更符合合同义务的常用表述",
+    ""
+   ],
+   "winner": "error"
+  },
+  "fr-v1/p14@zh#be40e338a28918b0": {
+   "answers": [
+    "old",
+    null
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "reasons": [
+    "“从尾款中抵扣”更自然、规范",
+    ""
+   ],
+   "winner": "error"
+  },
+  "fr-v1/p15@zh#f30fd6c4414a5450": {
+   "answers": [
+    "tie",
+    null
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "两者均准确表达未达成友好协议的条件",
+    ""
+   ],
+   "winner": "error"
+  },
+  "fr-v1/p2@zh#7ede414aa676458f": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "fr-v1/p4@zh#22ad6195adea633f": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "fr-v1/p6@zh#77b6ff95ac2e8230": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "fr-v1/p8@zh#eb78150e6d47e4da": {
+   "answers": [
+    null,
+    "old"
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "reasons": [
+    "",
+    "“验收通过”更贴合原文，“正式”有所增译。"
+   ],
+   "winner": "error"
+  },
+  "fr-v1/p9@zh#d3f24da4484bca75": {
+   "answers": [
+    "tie",
+    "tie"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "“质保”和“保修”均可准确表达 garantie",
+    "两译均准确通顺，保修与质保均可。"
+   ],
+   "winner": "tie"
+  },
+  "fr-v2/s0!B3@zh#d379a073149d7514": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "fr-v2/s0!B4@zh#57525c43acb68093": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "fr-v2/s0!D2@zh#42766ac4f74dd9c1": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "fr-v2/s1!B3@zh#eea1ae62809f79e4": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "fr-v2/s1!C5@zh#f7a137253409a71c": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "fr-v2/s1!D4@zh#1319b9869a51daf8": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-a1-pptx/p12@en#8dcf9ccbf845183e": {
+   "answers": [
+    null,
+    "new"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "",
+    "混凝土保护层的专业术语更准确"
+   ],
+   "winner": "error"
+  },
+  "zh-a1-pptx/p12@fr#90af36170f148ee7": {
+   "answers": [
+    null,
+    "tie"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "",
+    "两译均准确表达各部位保护层厚度"
+   ],
+   "winner": "error"
+  },
+  "zh-a1-pptx/p13@en#8f2d9d17ead7b15d": {
+   "answers": [
+    null,
+    "old"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "",
+    "更准确表达钢筋接头截面面积百分率"
+   ],
+   "winner": "error"
+  },
+  "zh-a1-pptx/p13@fr#abb07add6cc664a6": {
+   "answers": [
+    null,
+    "old"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "",
+    "明确接头面积占受力钢筋总面积的比例"
+   ],
+   "winner": "error"
+  },
+  "zh-a1-pptx/p15@en#adee04510c847cc5": {
+   "answers": [
+    null,
+    "new"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "",
+    "“油污”译为 oil contamination 更准确"
+   ],
+   "winner": "error"
+  },
+  "zh-a1-pptx/p15@fr#e89d2248f04418a9": {
+   "answers": [
+    null,
+    "tie"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "",
+    "两译文意思相同，仅语序不同"
+   ],
+   "winner": "error"
+  },
+  "zh-a1-pptx/p20@en#5daf08e03e9ae2fd": {
+   "answers": [
+    null,
+    "new"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "",
+    "完整准确，符合规范书面表达"
+   ],
+   "winner": "error"
+  },
+  "zh-a1-pptx/p21@en#71649dae380d4d3e": {
+   "answers": [
+    "new",
+    null
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "准确表达施工缝处理要求，符合工程规范措辞",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-a1-pptx/p23@en#0ee2ba5499726a10": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-a1-pptx/p23@fr#98d46925a18d1a3c": {
+   "answers": [
+    null,
+    "old"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "",
+    "明确译出池壁，指代更准确"
+   ],
+   "winner": "error"
+  },
+  "zh-a1-pptx/p26@en#88c15e16e09f524f": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-a1-pptx/p26@fr#76b6b7c28a47f1bf": {
+   "answers": [
+    "old",
+    "new"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "译文2从上下文增补了水泵信息",
+    "明确译出机组轴线偏差"
+   ],
+   "winner": "tie"
+  },
+  "zh-a1-pptx/p28@en#93da22129e010a0e": {
+   "answers": [
+    "tie",
+    null
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "两译均准确传达安装完成并检测合格的要求",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-a1-pptx/p28@fr#a43141165bb246e2": {
+   "answers": [
+    null,
+    "tie"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "",
+    "两译文均准确表达轨道安装及检测要求"
+   ],
+   "winner": "error"
+  },
+  "zh-a1-pptx/p30@en#a437c698eb180fd5": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-a1-pptx/p31@en#372f894180b34006": {
+   "answers": [
+    null,
+    "tie"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "",
+    "两译均准确表达有关现行国家标准"
+   ],
+   "winner": "error"
+  },
+  "zh-a1-pptx/p3@en#bdd0c9991a759ba1": {
+   "answers": [
+    null,
+    "tie"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "",
+    "两者均准确表达各出水管的配置要求"
+   ],
+   "winner": "error"
+  },
+  "zh-a1-pptx/p5@en#be223139483c1766": {
+   "answers": [
+    null,
+    "tie"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "",
+    "两者均准确表达液位自动启停和远程操作"
+   ],
+   "winner": "error"
+  },
+  "zh-a1-pptx/p5@fr#1094871218f61b80": {
+   "answers": [
+    null,
+    "tie"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "",
+    "两译均准确表达自动启停及远程操作"
+   ],
+   "winner": "error"
+  },
+  "zh-a1-pptx/p7@en#ebb1264b945d5714": {
+   "answers": [
+    null,
+    "old"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "",
+    "定冠词准确指代前文提及的压力表"
+   ],
+   "winner": "error"
+  },
+  "zh-a1-pptx/p7@fr#1d98aaefb5c61b6e": {
+   "answers": [
+    null,
+    "old"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "",
+    "精度等级为1.6级或更高，表达更明确"
+   ],
+   "winner": "error"
+  },
+  "zh-a1-pptx/p9@en#fd07958f4c60a9fe": {
+   "answers": [
+    "tie",
+    "tie"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "两译文均准确自然，含义一致",
+    "两者均准确自然，表达无实质差异"
+   ],
+   "winner": "tie"
+  },
+  "zh-a1-pptx/p9@fr#1934dae974a9851e": {
+   "answers": [
+    null,
+    "tie"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "",
+    "两译均准确表达互备及全负荷供电"
+   ],
+   "winner": "error"
+  },
+  "zh-a1/p12@fr#74f607394d6ab22e": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-a1/p13@en#ce855afc3fb5dc79": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-a1/p15@en#6b5c3d4d76d0d05d": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-a1/p15@fr#66ede550c615d95b": {
+   "answers": [
+    "tie",
+    null
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "两译均准确传达清除对象、内容和时间。",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-a1/p20@fr#3a7f57036668789d": {
+   "answers": [
+    null,
+    "tie"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "",
+    "两者均准确自然地表达养护不少于14天。"
+   ],
+   "winner": "error"
+  },
+  "zh-a1/p21@fr#7e1510636a0db3c8": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-a1/p23@fr#d40da6c7383ff6f7": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-a1/p28@en#2b74e7423db18cd2": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-a1/p28@fr#36ed536c774aff9c": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-a1/p30@fr#cdadacd4a3fd2afb": {
+   "answers": [
+    "tie",
+    null
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "两译意思一致，均准确通顺。",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-a1/p31@en#5302ea2e8de63df9": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-a1/p31@fr#57ce2d516daeaa2c": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-a1/p3@en#9efca0f5a9caa916": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-a1/p3@fr#52558dc227b35c07": {
+   "answers": [
+    null,
+    "tie"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "",
+    "两译文意思一致，术语准确自然。"
+   ],
+   "winner": "error"
+  },
+  "zh-a1/p5@en#b0fefa448054a112": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-a1/p5@fr#29e6db14d44941f2": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-a1/p7@en#9fcf889788650a68": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-a1/p7@fr#27e4dc7ed55179fe": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-a1/p9@en#69ed3e67f545841f": {
+   "answers": [
+    "tie",
+    null
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "两译均准确表达互为备用及故障时全负荷供电。",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-a1/p9@fr#4d3f29beeb4fc8c0": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-a2-txt/p12@en#52388166f83a28a5": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-a2-txt/p12@fr#6754d58456a1f45c": {
+   "answers": [
+    null,
+    "new"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "",
+    "准确表达保护定值核定后整定"
+   ],
+   "winner": "error"
+  },
+  "zh-a2-txt/p14@en#5fa1468270dc3875": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-a2-txt/p16@en#c79b42ff17f41f47": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-a2-txt/p16@fr#931369a18a8205f8": {
+   "answers": [
+    null,
+    "new"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "",
+    "准确表达隐蔽验收，法语更自然"
+   ],
+   "winner": "error"
+  },
+  "zh-a2-txt/p18@en#e197d40972c58e2c": {
+   "answers": [
+    null,
+    "old"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "",
+    "指代前文的两台变压器，应使用复数。"
+   ],
+   "winner": "error"
+  },
+  "zh-a2-txt/p21@fr#25aaade036a01da9": {
+   "answers": [
+    null,
+    "tie"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "",
+    "两译均准确表达缩缝间距及切缝深度"
+   ],
+   "winner": "error"
+  },
+  "zh-a2-txt/p23@fr#d7933ef202597ab1": {
+   "answers": [
+    null,
+    "new"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "",
+    "初步验收不宜直接译为临时验收"
+   ],
+   "winner": "error"
+  },
+  "zh-a2-txt/p25@en#3decb45385be477f": {
+   "answers": [
+    null,
+    "tie"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "",
+    "两者均准确指代成活率要求。"
+   ],
+   "winner": "error"
+  },
+  "zh-a2-txt/p25@fr#3b631f48535932ce": {
+   "answers": [
+    null,
+    "tie"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "",
+    "两译意思一致，均准确自然"
+   ],
+   "winner": "error"
+  },
+  "zh-a2-txt/p26@en#ced97b5a7ef1efc4": {
+   "answers": [
+    null,
+    "tie"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "",
+    "两者均准确自然，语义一致。"
+   ],
+   "winner": "error"
+  },
+  "zh-a2-txt/p27@fr#64920951e6a20c8a": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-a2-txt/p2@en#6823d6a164c72592": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-a2-txt/p2@fr#301cf3b89a90680f": {
+   "answers": [
+    null,
+    "old"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "",
+    "保留原文代词，未将上下文内容写入译文。"
+   ],
+   "winner": "error"
+  },
+  "zh-a2-txt/p4@en#bf6e539e3ebea3e2": {
+   "answers": [
+    null,
+    "tie"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "",
+    "两译均准确指代监理人，术语均可接受"
+   ],
+   "winner": "error"
+  },
+  "zh-a2-txt/p6@en#71aecd802f134554": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-a2-txt/p8@fr#11bf860be2e10b19": {
+   "answers": [
+    null,
+    "tie"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "",
+    "两种表达均准确且符合法律语体。"
+   ],
+   "winner": "error"
+  },
+  "zh-a2-txt/p9@en#7fb54c670efe20bd": {
+   "answers": [
+    "old",
+    null
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "“计价”应译为priced separately，译文2偏为单独支付",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-a2-txt/t0r1c2@en#968b5ce27a37ef4a": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-a2/p12@fr#9fbddd3b61122dc1": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-a2/p16@en#9bddfbfc88b3ca45": {
+   "answers": [
+    "tie",
+    null
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "两译均准确表达测试合格后隐蔽及填写验收记录。",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-a2/p16@fr#49c6d142430e0231": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-a2/p18@fr#89e625e47ea2830c": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-a2/p23@en#13ba812f73f97a74": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-a2/p23@fr#16086d965d857202": {
+   "answers": [
+    "tie",
+    null
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "两者含义一致，仅数字写法不同。",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-a2/p25@en#3d7181f20968d105": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-a2/p25@fr#279fe16137684f0d": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-a2/p26@en#ffe2790b54093f92": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-a2/p26@fr#6117ded85f87c605": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-a2/p2@en#a9e9dae449e757d9": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-a2/p2@fr#92397f78081c7fe5": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-a2/p4@fr#6e5f7590449ef433": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-a2/p8@fr#6ec47a6674f5ac5f": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-a2/t0r1c2@en#098da42813df1c1e": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-a2/t0r2c1@en#99f8b1a80e0a57aa": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-d1-dxf/s0!C5@en#6c2cd0cc038ebcda": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-d1-dxf/s0!D2@fr#0d5c42c0ba376809": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-d1-dxf/s0!D4@en#35a425caf1ccf76a": {
+   "answers": [
+    null,
+    "tie"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "",
+    "两者均准确表达常亮，且用法自然。"
+   ],
+   "winner": "error"
+  },
+  "zh-d1-dxf/s1!A2@en#2b634ec13198979a": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-d1-dxf/s1!A5@en#1879c6d16f11224f": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-d1-pdf/s0!D2@fr#0d5c42c0ba376809": {
+   "answers": [
+    null,
+    "tie"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "",
+    "两者意思一致，均自然准确"
+   ],
+   "winner": "error"
+  },
+  "zh-d1-pdf/s0!D4@en#f735269920f5fcd9": {
+   "answers": [
+    null,
+    "old"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "",
+    "Maintained 是应急照明常亮状态的惯用说法"
+   ],
+   "winner": "error"
+  },
+  "zh-d1-pdf/s1!A2@fr#fe6f72fe322ad58f": {
+   "answers": [
+    null,
+    "tie"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "",
+    "两者均为接地电阻的常用说法"
+   ],
+   "winner": "error"
+  },
+  "zh-d1-pdf/s1!A5@en#6ff80516ed47e965": {
+   "answers": [
+    null,
+    "tie"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "",
+    "两种说法均可表示严密性试验"
+   ],
+   "winner": "error"
+  },
+  "zh-d1-pdf/s1!D5@en#d2c03ef2e7b6894a": {
+   "answers": [
+    null,
+    "tie"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "",
+    "两者均准确表达不合格及需返修"
+   ],
+   "winner": "error"
+  },
+  "zh-d1/s0!C4@fr#cb4d35377c45b8c0": {
+   "answers": [
+    "tie",
+    "tie"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "两者均准确表达明装，符合设备安装语境。",
+    "两种说法均可表示明装"
+   ],
+   "winner": "tie"
+  },
+  "zh-d1/s0!C5@en#44f1e67d7bb8c4a0": {
+   "answers": [
+    null,
+    "old"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "",
+    "Flush-mounted是暗装的常用说法"
+   ],
+   "winner": "error"
+  },
+  "zh-d1/s0!C5@fr#c3f731584b61551a": {
+   "answers": [
+    null,
+    "tie"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "",
+    "两种说法均可表示暗装"
+   ],
+   "winner": "error"
+  },
+  "zh-d1/s0!D2@fr#8f3bd5cbe2f0d853": {
+   "answers": [
+    null,
+    "old"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "",
+    "译文1增添了原文未提及的泵"
+   ],
+   "winner": "error"
+  },
+  "zh-d1/s1!A2@en#faf689a46c47b491": {
+   "answers": [
+    null,
+    "tie"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "",
+    "两种说法均可表示接地电阻"
+   ],
+   "winner": "error"
+  },
+  "zh-d2/s0!C3@fr#8d7b095f56c8d7f5": {
+   "answers": [
+    null,
+    "new"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "",
+    "Haut可表示上方位置，Haute性数不合"
+   ],
+   "winner": "error"
+  },
+  "zh-d2/s0!C6@fr#640aeb9a31debdd8": {
+   "answers": [
+    null,
+    "new"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "",
+    "Arrêt更符合开关档位的标注习惯"
+   ],
+   "winner": "error"
+  },
+  "zh-d2/s0!E10@fr#d22490ecb85f758b": {
+   "answers": [
+    "old",
+    "old"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "准确表达退场，译文2易理解为被疏散。",
+    "译文1暗含被撤离，译文2更中性"
+   ],
+   "winner": "old"
+  },
+  "zh-d2/s1!D2@en#0fa64a7a779a4a3c": {
+   "answers": [
+    null,
+    "tie"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "",
+    "两者仅为美式与英式拼写差异"
+   ],
+   "winner": "error"
+  },
+  "zh-d2/s2!A8@fr#691c29c19ae8c6d4": {
+   "answers": [
+    null,
+    "new"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "",
+    "明确表述表面麻面，更贴合原文"
+   ],
+   "winner": "error"
+  },
+  "zh-e/p0@fr#1d5aec35babf5eea": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-e/p10@fr#341ecb84c74fab57": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-e/p11@en#4d9d61897a10deb6": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-e/p12@fr#7d752a631a268b1a": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-e/p13@fr#3f948fbcdcfbab47": {
+   "answers": [
+    "tie",
+    null
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "两者均准确自然，均可表达“冬季运行”",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-e/p14@en#669d76d713aafff4": {
+   "answers": [
+    null,
+    "new"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "",
+    "语气更符合规范要求，含义准确自然"
+   ],
+   "winner": "error"
+  },
+  "zh-e/p14@fr#8b89972cd3ac43ca": {
+   "answers": [
+    "old",
+    "tie"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "重复指明伴热，且准确体现加药管道",
+    "两译均准确表达加药管道伴热及巡检要求"
+   ],
+   "winner": "tie"
+  },
+  "zh-e/p15@en#0a29a1e49f3fa46b": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-e/p15@fr#b8886dedc5c32196": {
+   "answers": [
+    "new",
+    null
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "“裂纹”比“损坏”更准确对应冻裂",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-e/p16@en#47ea7bd9155bfb09": {
+   "answers": [
+    null,
+    "new"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "",
+    "译文2增加了原文未明确指定的管道"
+   ],
+   "winner": "error"
+  },
+  "zh-e/p16@fr#bd2751941a4e7154": {
+   "answers": [
+    "old",
+    null
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "“保温”译为隔热，术语更准确",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-e/p17@en#8f0014a8fac07a74": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-e/p17@fr#a0e7027c945eb44c": {
+   "answers": [
+    "old",
+    null
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "表述更正式，准确体现较严格者优先",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-e/p1@en#0a59638386728a0b": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-e/p1@fr#ce8d04d4e96426c1": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-e/p2@en#6db3f5854abe8cf3": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-e/p2@fr#4bf3d1427c9e4616": {
+   "answers": [
+    null,
+    "old"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "",
+    "两者均准确，jar-test 更符合水处理领域习惯。"
+   ],
+   "winner": "error"
+  },
+  "zh-e/p3@en#0b2d2bf5867da0b2": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-e/p3@fr#17b2b47336d109f9": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-e/p4@en#c049c058b1e939c7": {
+   "answers": [
+    null,
+    "tie"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "",
+    "两译文均准确表达不得同时排空两格"
+   ],
+   "winner": "error"
+  },
+  "zh-e/p4@fr#3c46386f8740388c": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-e/p5@fr#4ebc9dbfc2238457": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-e/p6@en#ac8ebd6c55f0da0c": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-e/p6@fr#d5846f254e90e81e": {
+   "answers": [
+    null,
+    "tie"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "",
+    "两译均准确完整，表述自然。"
+   ],
+   "winner": "error"
+  },
+  "zh-e/p7@en#2e2042d70313784f": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-e/p8@fr#72b483ee3a113271": {
+   "answers": [
+    null,
+    "new"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "",
+    "“Relève de poste”更准确对应交接班，译文2偏向交接指令"
+   ],
+   "winner": "error"
+  },
+  "zh-e/p9@en#d2e8292b8fd026ff": {
+   "answers": [
+    "old",
+    null
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "译文2增添了原文未要求记录的处理措施。",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-e/p9@fr#87e42de6e946fcff": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-h1/p11@en#6cdfdfe08447fae5": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-h1/p11@fr#9cff0494173050fd": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-h1/p15@en#adcb9da147872c3b": {
+   "answers": [
+    null,
+    "old"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "",
+    "mud content 更准确对应含泥量"
+   ],
+   "winner": "error"
+  },
+  "zh-h1/p15@fr#5382703fc0c9153d": {
+   "answers": [
+    "tie",
+    null
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "两译均准确表达逐批检验粒径和含泥量。",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-h1/p18@en#9050512f3b7603f5": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-h1/p18@fr#988fed43d22a23cc": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-h1/p2@en#a02748436417e862": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-h1/p2@fr#632761c07c8de6dc": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-h1/p4@en#1e8f5ee21a363cec": {
+   "answers": [
+    "new",
+    null
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "译文2未将驱动装置限定为刮泥机，指代更忠实。",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-h1/p4@fr#2a73d9ee7605e572": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-h1/p9@fr#cda31811a95dd0eb": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-l1/p115@en#1827db8d03aa9e81": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-l1/p116@en#188b6bf9ecbf659c": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-l1/p116@fr#4b97c4f544ad5422": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-l1/p11@en#c074ad9b4f79e5d6": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-l1/p11@fr#aa57ec97fbd703f0": {
+   "answers": [
+    "tie",
+    null
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "两译均准确传达验槽及相关单位",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-l1/p27@en#8367e04c5a7cce1f": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-l1/p27@fr#1c743c30209361ef": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-l1/p49@en#15dbf90cc518471e": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-l1/p73@en#9efca0f5a9caa916": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-l1/p73@fr#d37f319250a2e9de": {
+   "answers": [
+    "tie",
+    null
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "两译均准确表达阀门配置，术语自然。",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-l1/p76@en#4ba648e372db85a3": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-l1/p76@fr#858836122d931ce9": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-l1/p93@en#b6f9313e249539cd": {
+   "answers": [
+    null,
+    "tie"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "",
+    "两译文均准确完整，表达自然。"
+   ],
+   "winner": "error"
+  },
+  "zh-l1/p93@fr#45ef17158c7c27a5": {
+   "answers": [
+    null,
+    "old"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "",
+    "“assurer un secours mutuel”更符合电气工程法语习惯"
+   ],
+   "winner": "error"
+  },
+  "zh-r1/p11@fr#ef5ba8ce5e1cac64": {
+   "answers": [
+    null,
+    "new"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "",
+    "译文2遗漏机组，并增添轴线对中之意"
+   ],
+   "winner": "error"
+  },
+  "zh-r1/p14@fr#73398973893884a1": {
+   "answers": [
+    null,
+    "tie"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "",
+    "两译意思一致，指代均明确"
+   ],
+   "winner": "error"
+  },
+  "zh-r1/p16@en#a1a5fb1b3d42c7fd": {
+   "answers": [
+    null,
+    "new"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "",
+    "译出断路器处于分闸位置"
+   ],
+   "winner": "error"
+  },
+  "zh-r1/p16@fr#e468569c9e82616b": {
+   "answers": [
+    null,
+    "tie"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "",
+    "两译均准确表达分闸、挂牌上锁及操作顺序"
+   ],
+   "winner": "error"
+  },
+  "zh-r1/p2@en#91e20e4b206f64ea": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-r1/p2@fr#cb25a76d73c527c6": {
+   "answers": [
+    null,
+    "old"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "",
+    "明确译出满水试验"
+   ],
+   "winner": "error"
+  },
+  "zh-r1/p4@en#4f81fe06d7763579": {
+   "answers": [
+    null,
+    "tie"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "",
+    "两者准确且表达自然"
+   ],
+   "winner": "error"
+  },
+  "zh-r1/p4@fr#a04650dfa0ddbfbe": {
+   "answers": [
+    null,
+    "tie"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "",
+    "两者均准确表达细石混凝土"
+   ],
+   "winner": "error"
+  },
+  "zh-r1/p6@en#3c63c202c445285e": {
+   "answers": [
+    null,
+    "old"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "",
+    "准确译出“养护”，未重复前文洒水"
+   ],
+   "winner": "error"
+  },
+  "zh-r1/p6@fr#62a2f4424aad0786": {
+   "answers": [
+    null,
+    "tie"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "",
+    "两译忠实准确，表达均自然"
+   ],
+   "winner": "error"
+  },
+  "zh-r1/p9@fr#0af638665d75d84e": {
+   "answers": [
+    null,
+    "new"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "",
+    "译文2遗漏了检修蝶阀的组成部分"
+   ],
+   "winner": "error"
+  },
+  "zh-v1/p11@en#a8c066eb74434278": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-v1/p11@fr#d658f653675416ab": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-v1/p12@en#37a9700d677dd7e5": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-v1/p14@fr#c9bcef7b7755bffd": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-v1/p16@en#7197129d3e900117": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-v1/p16@fr#250aa41738621ff8": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-v1/p5@en#001b865c731d18ba": {
+   "answers": [
+    null,
+    "new"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "",
+    "安全钳用safety gear更符合术语习惯"
+   ],
+   "winner": "error"
+  },
+  "zh-v1/p5@fr#4fafebf0e9acdaf8": {
+   "answers": [
+    "tie",
+    null
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "两译文意思一致，术语和频次均准确。",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-v1/p7@en#fc9864f19315e5c4": {
+   "answers": [
+    null,
+    "tie"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "",
+    "均准确指代检验合格标志，表达通顺"
+   ],
+   "winner": "error"
+  },
+  "zh-v1/p7@fr#031c546b3311621b": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-v1/p9@en#89668ad1b6008857": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "译文1擅自写入双方公司名称，译文2忠实准确。",
+    "译文2添加了原文未给出的公司名称"
+   ],
+   "winner": "new"
+  },
+  "zh-v2-pptx/p10@en#80284383bfaf6d0d": {
+   "answers": [
+    null,
+    "old"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "",
+    "明确采用蒲福风力等级，表达更规范"
+   ],
+   "winner": "error"
+  },
+  "zh-v2-pptx/p10@fr#edb3df8dcc0efd53": {
+   "answers": [
+    null,
+    "old"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "",
+    "表达自然简洁，未额外添加原文没有的“布里格风级”信息。"
+   ],
+   "winner": "error"
+  },
+  "zh-v2-pptx/p11@en#63baa4a9d613f713": {
+   "answers": [
+    null,
+    "old"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "",
+    "power shutdown更符合停电检修语境"
+   ],
+   "winner": "error"
+  },
+  "zh-v2-pptx/p11@fr#1a25d6aa49a1f4a4": {
+   "answers": [
+    null,
+    "new"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "",
+    "“Enclenchement interdit”更符合电气设备禁止合闸的专业说法。"
+   ],
+   "winner": "error"
+  },
+  "zh-v2-pptx/p13@en#aadf9574b9877daf": {
+   "answers": [
+    null,
+    "tie"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "",
+    "两译均准确自然，仅格式和措辞略有差异"
+   ],
+   "winner": "error"
+  },
+  "zh-v2-pptx/p13@fr#deed57ee38903d3b": {
+   "answers": [
+    null,
+    "new"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "",
+    "“prévisionnelle”更准确对应“预计”，术语表达更规范。"
+   ],
+   "winner": "error"
+  },
+  "zh-v2-pptx/p14@en#e95ebbb7dc3c2bbe": {
+   "answers": [
+    null,
+    "tie"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "",
+    "两译均准确表达以关口表读数为准"
+   ],
+   "winner": "error"
+  },
+  "zh-v2-pptx/p14@fr#47239f236a20e97b": {
+   "answers": [
+    "tie",
+    "new"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "两者均准确表达以上网计量表读数为准",
+    "“point de livraison”更准确对应电力计量中的“关口”。"
+   ],
+   "winner": "tie"
+  },
+  "zh-v2-pptx/p2@en#7a4f525fed8feea3": {
+   "answers": [
+    null,
+    "tie"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "",
+    "两者意思一致，冠词差异不影响准确性"
+   ],
+   "winner": "error"
+  },
+  "zh-v2-pptx/p2@fr#b6dfa0f8707a551b": {
+   "answers": [
+    null,
+    "new"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "",
+    "“doivent”准确体现规范要求"
+   ],
+   "winner": "error"
+  },
+  "zh-v2-pptx/p4@en#259d3ec9559d9301": {
+   "answers": [
+    null,
+    "new"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "",
+    "明确更换对象为散热风扇"
+   ],
+   "winner": "error"
+  },
+  "zh-v2-pptx/p4@fr#327468cdacf2a44e": {
+   "answers": [
+    null,
+    "tie"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "",
+    "两译均准确自然，含义无实质差异"
+   ],
+   "winner": "error"
+  },
+  "zh-v2-pptx/p6@en#d436ff8401bfd2fc": {
+   "answers": [
+    null,
+    "tie"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "",
+    "两者均准确，单复数差异不影响原意"
+   ],
+   "winner": "error"
+  },
+  "zh-v2-pptx/p6@fr#86fcbef7f1b6efbe": {
+   "answers": [
+    null,
+    "new"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "",
+    "“branche”和“connexions”更贴合原文"
+   ],
+   "winner": "error"
+  },
+  "zh-v2-pptx/p9@fr#d5fbf5f11d34f023": {
+   "answers": [
+    null,
+    "new"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "",
+    "“前者、后者”指代明确，且准确表达现场巡检需两人同行。"
+   ],
+   "winner": "error"
+  },
+  "zh-v2/p10@fr#5e7b6588216d0c8a": {
+   "answers": [
+    null,
+    "tie"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "",
+    "均准确表达雷雨及六级以上风力"
+   ],
+   "winner": "error"
+  },
+  "zh-v2/p11@en#76948c674a048b2e": {
+   "answers": [
+    "new",
+    null
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "during a power outage 更自然",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-v2/p11@fr#29cf5437e02731cb": {
+   "answers": [
+    null,
+    "tie"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "",
+    "两种标示牌表述均准确自然"
+   ],
+   "winner": "error"
+  },
+  "zh-v2/p13@en#431c2b18acf35470": {
+   "answers": [
+    "tie",
+    null
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "两者意思和表达均相当",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-v2/p13@fr#9ca67f98cb1042a3": {
+   "answers": [
+    null,
+    "tie"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "",
+    "两译均准确表达发电量和衰减率"
+   ],
+   "winner": "error"
+  },
+  "zh-v2/p14@en#c91e90f5ea2fc964": {
+   "answers": [
+    "old",
+    null
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "术语准确，表达更简洁自然",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-v2/p14@fr#b0f61c1504153fa5": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-v2/p2@en#01f6070818c54991": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-v2/p4@en#8dc87478b5713258": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-v2/p6@en#42fe2969d76cc9bd": {
+   "answers": [
+    "tie",
+    null
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "两者意思准确，术语用法均可",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-v2/p6@fr#39fa40dcbf85963d": {
+   "answers": [
+    null,
+    "new"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "",
+    "connecteurs 更准确对应接头"
+   ],
+   "winner": "error"
+  },
+  "zh-v2/p9@en#1a33ed44f2ca9991": {
+   "answers": [
+    "tie",
+    null
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "两者指代均准确，表达方式不同",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-v2/p9@fr#bde950d7c2145b58": {
+   "answers": [
+    null,
+    "old"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "",
+    "保留前者、后者指代，未引入上下文"
+   ],
+   "winner": "error"
+  },
+  "zh-v3/s0!D3@fr#bb26e3f1d4233831": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-v3/s0!D4@fr#c77a18b7185260d3": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-v3/s0!D5@fr#1f23dc20a22e1c6c": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  }
+ },
+ "errors": 332,
+ "judge": "gpt-6.1-terra",
+ "new": "batch-pv2-off-3",
+ "old": "batch-pv2-off-1",
+ "verdicts": {
+  "en-a1/p11@zh": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "en-zh",
+   "half": "dev",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "en-a1/p12@zh": {
+   "answers": [
+    null,
+    "tie"
+   ],
+   "direction": "en-zh",
+   "half": "holdout",
+   "reasons": [
+    "",
+    "两者均准确通顺，含义无实质差异"
+   ],
+   "winner": "error"
+  },
+  "en-a1/p15@zh": {
+   "answers": [
+    "same"
+   ],
+   "direction": "en-zh",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "en-a1/p16@zh": {
+   "answers": [
+    "same"
+   ],
+   "direction": "en-zh",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "en-a1/p17@zh": {
+   "answers": [
+    "same"
+   ],
+   "direction": "en-zh",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "en-a1/p18@zh": {
+   "answers": [
+    "same"
+   ],
+   "direction": "en-zh",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "en-a1/p19@zh": {
+   "answers": [
+    null,
+    "new"
+   ],
+   "direction": "en-zh",
+   "half": "holdout",
+   "reasons": [
+    "",
+    "“按以下要求处理”更符合技术语境"
+   ],
+   "winner": "error"
+  },
+  "en-a1/p23@zh": {
+   "answers": [
+    null,
+    "tie"
+   ],
+   "direction": "en-zh",
+   "half": "dev",
+   "reasons": [
+    "",
+    "两者均准确，指代和技术含义一致"
+   ],
+   "winner": "error"
+  },
+  "en-a1/p25@zh": {
+   "answers": [
+    null,
+    "tie"
+   ],
+   "direction": "en-zh",
+   "half": "holdout",
+   "reasons": [
+    "",
+    "两者均准确，前者指代明确"
+   ],
+   "winner": "error"
+  },
+  "en-a1/p26@zh": {
+   "answers": [
+    null,
+    "old"
+   ],
+   "direction": "en-zh",
+   "half": "dev",
+   "reasons": [
+    "",
+    "“试压”更符合管道工程习惯说法"
+   ],
+   "winner": "error"
+  },
+  "en-a1/p29@zh": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "en-zh",
+   "half": "holdout",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "en-a1/p2@zh": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "en-zh",
+   "half": "dev",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "en-a1/p30@zh": {
+   "answers": [
+    "same"
+   ],
+   "direction": "en-zh",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "en-a1/p31@zh": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "en-zh",
+   "half": "holdout",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "en-a1/p4@zh": {
+   "answers": [
+    "same"
+   ],
+   "direction": "en-zh",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "en-a1/p7@zh": {
+   "answers": [
+    "same"
+   ],
+   "direction": "en-zh",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "en-a1/p8@zh": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "en-zh",
+   "half": "holdout",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "en-a1/t0r2c1@zh": {
+   "answers": [
+    "same"
+   ],
+   "direction": "en-zh",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "en-d1/s0!B10@zh": {
+   "answers": [
+    null,
+    "old"
+   ],
+   "direction": "en-zh",
+   "half": "holdout",
+   "reasons": [
+    "",
+    "“主用”符合设备角色语境；译文1增添启动含义"
+   ],
+   "winner": "error"
+  },
+  "en-d1/s0!B11@zh": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "en-zh",
+   "half": "holdout",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "en-d1/s0!B3@zh": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "en-zh",
+   "half": "dev",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "en-d1/s0!B4@zh": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "en-zh",
+   "half": "dev",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "en-d1/s0!B5@zh": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "en-zh",
+   "half": "dev",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "en-d1/s0!C12@zh": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "en-zh",
+   "half": "holdout",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "en-d1/s0!E10@zh": {
+   "answers": [
+    "same"
+   ],
+   "direction": "en-zh",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "en-d1/s0!E11@zh": {
+   "answers": [
+    "same"
+   ],
+   "direction": "en-zh",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "en-d1/s0!F3@zh": {
+   "answers": [
+    "same"
+   ],
+   "direction": "en-zh",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "en-d1/s0!F4@zh": {
+   "answers": [
+    "same"
+   ],
+   "direction": "en-zh",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "en-d1/s1!B2@zh": {
+   "answers": [
+    "same"
+   ],
+   "direction": "en-zh",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "en-d1/s1!C2@zh": {
+   "answers": [
+    "same"
+   ],
+   "direction": "en-zh",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "en-d1/s1!D4@zh": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "en-zh",
+   "half": "dev",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "en-h1/s0!B3@zh": {
+   "answers": [
+    "new",
+    null
+   ],
+   "direction": "en-zh",
+   "half": "dev",
+   "reasons": [
+    "“手动”准确对应原文，未额外添加“模式”",
+    ""
+   ],
+   "winner": "error"
+  },
+  "en-h1/s0!B5@zh": {
+   "answers": [
+    null,
+    "old"
+   ],
+   "direction": "en-zh",
+   "half": "holdout",
+   "reasons": [
+    "",
+    "选择开关的Off通常译为“关闭”"
+   ],
+   "winner": "error"
+  },
+  "en-h1/s0!C3@zh": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "en-zh",
+   "half": "holdout",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "en-h1/s0!C5@zh": {
+   "answers": [
+    null,
+    "new"
+   ],
+   "direction": "en-zh",
+   "half": "dev",
+   "reasons": [
+    "",
+    "“第二后启泵”较准确表达第二顺位后启"
+   ],
+   "winner": "error"
+  },
+  "en-h1/s0!F4@zh": {
+   "answers": [
+    "same"
+   ],
+   "direction": "en-zh",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "en-r1/p11@zh": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "en-zh",
+   "half": "dev",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "en-r1/p14@zh": {
+   "answers": [
+    "same"
+   ],
+   "direction": "en-zh",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "en-r1/p2@zh": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "en-zh",
+   "half": "dev",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "en-r1/p4@zh": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "en-zh",
+   "half": "holdout",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "en-r1/p6@zh": {
+   "answers": [
+    "tie",
+    null
+   ],
+   "direction": "en-zh",
+   "half": "dev",
+   "reasons": [
+    "两者意思一致，均准确通顺。",
+    ""
+   ],
+   "winner": "error"
+  },
+  "en-r1/p9@zh": {
+   "answers": [
+    "same"
+   ],
+   "direction": "en-zh",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "en-v1/p10@zh": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "en-zh",
+   "half": "dev",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "en-v1/p12@zh": {
+   "answers": [
+    null,
+    "tie"
+   ],
+   "direction": "en-zh",
+   "half": "holdout",
+   "reasons": [
+    "",
+    "两者均准确传达备份加密及季度测试"
+   ],
+   "winner": "error"
+  },
+  "en-v1/p13@zh": {
+   "answers": [
+    "same"
+   ],
+   "direction": "en-zh",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "en-v1/p14@zh": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "en-zh",
+   "half": "holdout",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "en-v1/p3@zh": {
+   "answers": [
+    "old",
+    "new"
+   ],
+   "direction": "en-zh",
+   "half": "dev",
+   "reasons": [
+    "明确指代生产环境和预生产环境，更清晰",
+    "译文1忠实保留前后指代，未引入上下文内容。"
+   ],
+   "winner": "tie"
+  },
+  "en-v1/p5@zh": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "en-zh",
+   "half": "holdout",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "en-v1/p7@zh": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "en-zh",
+   "half": "dev",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "en-v1/p8@zh": {
+   "answers": [
+    null,
+    "new"
+   ],
+   "direction": "en-zh",
+   "half": "holdout",
+   "reasons": [
+    "",
+    "“达60天”更准确对应 remains unpaid for 60 days"
+   ],
+   "winner": "error"
+  },
+  "fr-a1-pptx/p11@zh": {
+   "answers": [
+    "tie",
+    null
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "两译均准确表达整层高一次浇筑，差异仅在措辞",
+    ""
+   ],
+   "winner": "error"
+  },
+  "fr-a1-pptx/p12@zh": {
+   "answers": [
+    "tie",
+    null
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "reasons": [
+    "两者均准确表达本分项负责预留孔洞",
+    ""
+   ],
+   "winner": "error"
+  },
+  "fr-a1-pptx/p13@zh": {
+   "answers": [
+    "tie",
+    null
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "两者均准确表达预留钢筋长度",
+    ""
+   ],
+   "winner": "error"
+  },
+  "fr-a1-pptx/p15@zh": {
+   "answers": [
+    "tie",
+    null
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "reasons": [
+    "两者均准确表达遮蔽存放和木垫块垫起",
+    ""
+   ],
+   "winner": "error"
+  },
+  "fr-a1-pptx/p16@zh": {
+   "answers": [
+    "old",
+    null
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "译文1体现了审核签认，译文2漏译签认",
+    ""
+   ],
+   "winner": "error"
+  },
+  "fr-a1-pptx/p17@zh": {
+   "answers": [
+    "tie",
+    "tie"
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "reasons": [
+    "两者均准确表达混凝土施工缝的处理",
+    "两者均准确表达原意，术语自然"
+   ],
+   "winner": "tie"
+  },
+  "fr-a1-pptx/p19@zh": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "fr-a1-pptx/p22@zh": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "fr-a1-pptx/p23@zh": {
+   "answers": [
+    "same"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "fr-a1-pptx/p25@zh": {
+   "answers": [
+    "same"
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "fr-a1-pptx/p26@zh": {
+   "answers": [
+    "same"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "fr-a1-pptx/p2@zh": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "fr-a1-pptx/p4@zh": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "fr-a1-pptx/p6@zh": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "fr-a1-pptx/p8@zh": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "fr-a1/p11@zh": {
+   "answers": [
+    null,
+    "tie"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "",
+    "两译均准确表达混凝土墙按整个层高一次浇筑。"
+   ],
+   "winner": "error"
+  },
+  "fr-a1/p12@zh": {
+   "answers": [
+    "same"
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "fr-a1/p13@zh": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "fr-a1/p15@zh": {
+   "answers": [
+    "tie",
+    "tie"
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "reasons": [
+    "两译均准确传达遮蔽存放及木垫块垫起。",
+    "两译均准确自然，含义一致。"
+   ],
+   "winner": "tie"
+  },
+  "fr-a1/p16@zh": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "fr-a1/p17@zh": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "fr-a1/p19@zh": {
+   "answers": [
+    "same"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "fr-a1/p22@zh": {
+   "answers": [
+    "same"
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "fr-a1/p23@zh": {
+   "answers": [
+    "same"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "fr-a1/p25@zh": {
+   "answers": [
+    "same"
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "fr-a1/p26@zh": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "fr-a1/p2@zh": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "fr-a1/p4@zh": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "fr-a1/p6@zh": {
+   "answers": [
+    "same"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "fr-a1/p8@zh": {
+   "answers": [
+    "tie",
+    null
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "reasons": [
+    "两译均准确通顺，仅“工程”是否省略的表达差异",
+    ""
+   ],
+   "winner": "error"
+  },
+  "fr-a2-txt/p11@zh": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "fr-a2-txt/p12@zh": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "fr-a2-txt/p14@zh": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "fr-a2-txt/p15@zh": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "fr-a2-txt/p17@zh": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "fr-a2-txt/p18@zh": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "fr-a2-txt/p2@zh": {
+   "answers": [
+    "same"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "fr-a2-txt/p3@zh": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "fr-a2-txt/p5@zh": {
+   "answers": [
+    "old",
+    null
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "完整体现OPC的统筹、管理与协调职能。",
+    ""
+   ],
+   "winner": "error"
+  },
+  "fr-a2-txt/p7@zh": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "fr-a2-txt/p9@zh": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "fr-a2-txt/t0r1c1@zh": {
+   "answers": [
+    "same"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "fr-a2-txt/t0r2c2@zh": {
+   "answers": [
+    "same"
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "fr-a2/p11@zh": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "fr-a2/p12@zh": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "fr-a2/p14@zh": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "fr-a2/p15@zh": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "fr-a2/p17@zh": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "fr-a2/p18@zh": {
+   "answers": [
+    "new",
+    null
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "“其他规定”更准确对应原文。",
+    ""
+   ],
+   "winner": "error"
+  },
+  "fr-a2/p2@zh": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "fr-a2/p3@zh": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "fr-a2/p5@zh": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "fr-a2/p7@zh": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "fr-a2/p9@zh": {
+   "answers": [
+    "same"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "fr-a2/t0r1c1@zh": {
+   "answers": [
+    "same"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "fr-a2/t0r2c2@zh": {
+   "answers": [
+    "same"
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "fr-d1-dxf/s0!B3@zh": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "fr-d1-dxf/s0!C2@zh": {
+   "answers": [
+    null,
+    "old"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "",
+    "“ff”表示包干总价，译文2更简洁贴切。"
+   ],
+   "winner": "error"
+  },
+  "fr-d1-dxf/s0!C3@zh": {
+   "answers": [
+    "same"
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "fr-d1-dxf/s0!C6@zh": {
+   "answers": [
+    "same"
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "fr-d1-dxf/s0!F2@zh": {
+   "answers": [
+    "same"
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "fr-d1-dxf/s0!F3@zh": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "fr-d1-dxf/s0!F4@zh": {
+   "answers": [
+    "same"
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "fr-d1-dxf/s0!F5@zh": {
+   "answers": [
+    "same"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "fr-d1-dxf/s0!F6@zh": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "fr-d1-dxf/s1!A2@zh": {
+   "answers": [
+    "same"
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "fr-d1-dxf/s1!A3@zh": {
+   "answers": [
+    null,
+    "new"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "",
+    "Mise en eau 指充水，蓄水含义不同"
+   ],
+   "winner": "error"
+  },
+  "fr-d1-dxf/s1!A4@zh": {
+   "answers": [
+    null,
+    "new"
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "reasons": [
+    "",
+    "译文2增添了原文未明确提及的强度"
+   ],
+   "winner": "error"
+  },
+  "fr-d1-dxf/s1!D4@zh": {
+   "answers": [
+    "same"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "fr-d1-pdf/s0!B3@zh": {
+   "answers": [
+    null,
+    "new"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "",
+    "准确译出人行道及路缘石"
+   ],
+   "winner": "error"
+  },
+  "fr-d1-pdf/s0!C2@zh": {
+   "answers": [
+    "same"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "fr-d1-pdf/s0!C3@zh": {
+   "answers": [
+    "same"
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "fr-d1-pdf/s0!C6@zh": {
+   "answers": [
+    null,
+    "old"
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "reasons": [
+    "",
+    "将单位缩写译为中文单位"
+   ],
+   "winner": "error"
+  },
+  "fr-d1-pdf/s0!F2@zh": {
+   "answers": [
+    "same"
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "fr-d1-pdf/s0!F3@zh": {
+   "answers": [
+    "same"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "fr-d1-pdf/s0!F4@zh": {
+   "answers": [
+    "same"
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "fr-d1-pdf/s0!F5@zh": {
+   "answers": [
+    "same"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "fr-d1-pdf/s0!F6@zh": {
+   "answers": [
+    "same"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "fr-d1-pdf/s1!A2@zh": {
+   "answers": [
+    "same"
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "fr-d1-pdf/s1!A3@zh": {
+   "answers": [
+    "old",
+    "old"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "“注水”忠实原文；译文2增添了“试验”",
+    "原文指注水，译文1增添试验"
+   ],
+   "winner": "old"
+  },
+  "fr-d1-pdf/s1!A4@zh": {
+   "answers": [
+    null,
+    "old"
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "reasons": [
+    "",
+    "明确表达28天龄期，含义更准确"
+   ],
+   "winner": "error"
+  },
+  "fr-d1-pdf/s1!D4@zh": {
+   "answers": [
+    null,
+    "new"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "",
+    "返工已表达原意，整改有所增译"
+   ],
+   "winner": "error"
+  },
+  "fr-d1/s0!B3@zh": {
+   "answers": [
+    "same"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "fr-d1/s0!C2@zh": {
+   "answers": [
+    null,
+    "old"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "",
+    "包干对应缩写，未额外限定总价"
+   ],
+   "winner": "error"
+  },
+  "fr-d1/s0!C3@zh": {
+   "answers": [
+    "same"
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "fr-d1/s0!C6@zh": {
+   "answers": [
+    null,
+    "old"
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "reasons": [
+    "",
+    "套是此处更常用的计量单位"
+   ],
+   "winner": "error"
+  },
+  "fr-d1/s0!F2@zh": {
+   "answers": [
+    null,
+    "old"
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "reasons": [
+    "",
+    "主体土建涵盖范围更贴近原文"
+   ],
+   "winner": "error"
+  },
+  "fr-d1/s0!F3@zh": {
+   "answers": [
+    null,
+    "tie"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "",
+    "两者均准确表达道路及室外管网"
+   ],
+   "winner": "error"
+  },
+  "fr-d1/s0!F4@zh": {
+   "answers": [
+    "same"
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "fr-d1/s0!F5@zh": {
+   "answers": [
+    "same"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "fr-d1/s0!F6@zh": {
+   "answers": [
+    "same"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "fr-d1/s1!A2@zh": {
+   "answers": [
+    "same"
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "fr-d1/s1!A3@zh": {
+   "answers": [
+    null,
+    "old"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "",
+    "注水更贴近原文，蓄水含义较窄"
+   ],
+   "winner": "error"
+  },
+  "fr-d1/s1!A4@zh": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "fr-d1/s1!D4@zh": {
+   "answers": [
+    "same"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "fr-d2/s0!A3@zh": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "fr-d2/s0!A6@zh": {
+   "answers": [
+    "same"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "fr-d2/s0!D3@zh": {
+   "answers": [
+    "same"
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "fr-d2/s0!D6@zh": {
+   "answers": [
+    "same"
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "fr-d2/s0!D7@zh": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "fr-d2/s1!A5@zh": {
+   "answers": [
+    "same"
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "fr-d2/s1!A6@zh": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "fr-d2/s1!A8@zh": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "fr-d2/s1!B2@zh": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "fr-d2/s1!C5@zh": {
+   "answers": [
+    "same"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "fr-d2/s1!D2@zh": {
+   "answers": [
+    "same"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "fr-e/p0@zh": {
+   "answers": [
+    "old",
+    "new"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "Notice d'exploitation更接近“运行规程”",
+    "“运行手册”更符合操作说明文件的常见译法"
+   ],
+   "winner": "tie"
+  },
+  "fr-e/p10@zh": {
+   "answers": [
+    null,
+    "new"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "",
+    "“取下”比“拆除”更符合挂锁操作习惯。"
+   ],
+   "winner": "error"
+  },
+  "fr-e/p11@zh": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "fr-e/p12@zh": {
+   "answers": [
+    "same"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "fr-e/p13@zh": {
+   "answers": [
+    "same"
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "fr-e/p14@zh": {
+   "answers": [
+    null,
+    "tie"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "",
+    "两译文意思一致，均准确通顺。"
+   ],
+   "winner": "error"
+  },
+  "fr-e/p15@zh": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "fr-e/p16@zh": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "fr-e/p1@zh": {
+   "answers": [
+    "tie",
+    null
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "reasons": [
+    "两译意思准确，术语和表达均自然",
+    ""
+   ],
+   "winner": "error"
+  },
+  "fr-e/p2@zh": {
+   "answers": [
+    "same"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "fr-e/p3@zh": {
+   "answers": [
+    "new",
+    null
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "reasons": [
+    "“加氯间”更符合水处理行业习惯",
+    ""
+   ],
+   "winner": "error"
+  },
+  "fr-e/p4@zh": {
+   "answers": [
+    "new",
+    null
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "明确指室内作业人员，指代更清楚",
+    ""
+   ],
+   "winner": "error"
+  },
+  "fr-e/p5@zh": {
+   "answers": [
+    "old",
+    null
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "reasons": [
+    "明确对应氯气间，避免“室内”指代含混",
+    ""
+   ],
+   "winner": "error"
+  },
+  "fr-e/p6@zh": {
+   "answers": [
+    "new",
+    null
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "“瓶帽”和“满氯瓶”更符合专业表达",
+    ""
+   ],
+   "winner": "error"
+  },
+  "fr-e/p7@zh": {
+   "answers": [
+    "same"
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "fr-e/p8@zh": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "fr-e/p9@zh": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "fr-h1/p10@zh": {
+   "answers": [
+    null,
+    "new"
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "reasons": [
+    "",
+    "准确表达验收可有或无保留意见，措辞更自然"
+   ],
+   "winner": "error"
+  },
+  "fr-h1/p11@zh": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "fr-h1/p12@zh": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "fr-h1/p2@zh": {
+   "answers": [
+    "tie",
+    null
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "两者均准确通顺，差异不影响意思",
+    ""
+   ],
+   "winner": "error"
+  },
+  "fr-h1/p3@zh": {
+   "answers": [
+    "new",
+    null
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "reasons": [
+    "“拒收材料”更符合工程语境",
+    ""
+   ],
+   "winner": "error"
+  },
+  "fr-h1/p4@zh": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "“采购人”更符合采购领域习惯",
+    "“采购人”符合采购领域惯用称谓，未限定机构性质。"
+   ],
+   "winner": "new"
+  },
+  "fr-h1/p7@zh": {
+   "answers": [
+    "tie",
+    null
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "reasons": [
+    "两种称谓均可，意思一致",
+    ""
+   ],
+   "winner": "error"
+  },
+  "fr-h1/p8@zh": {
+   "answers": [
+    "old",
+    null
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "译文2的“可”弱化了顺延的确定性",
+    ""
+   ],
+   "winner": "error"
+  },
+  "fr-r1/p11@zh": {
+   "answers": [
+    "old",
+    "tie"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "施工图更贴合原文，详图范围偏窄",
+    "两种说法均符合原文，意思相当"
+   ],
+   "winner": "tie"
+  },
+  "fr-r1/p13@zh": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "fr-r1/p15@zh": {
+   "answers": [
+    "same"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "fr-r1/p18@zh": {
+   "answers": [
+    "same"
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "fr-r1/p2@zh": {
+   "answers": [
+    "tie",
+    null
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "两者含义一致，均通顺准确",
+    ""
+   ],
+   "winner": "error"
+  },
+  "fr-r1/p4@zh": {
+   "answers": [
+    "new",
+    null
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "reasons": [
+    "更准确体现任何新浇筑之前",
+    ""
+   ],
+   "winner": "error"
+  },
+  "fr-r1/p6@zh": {
+   "answers": [
+    "tie",
+    null
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "两者含义一致，均准确通顺",
+    ""
+   ],
+   "winner": "error"
+  },
+  "fr-r1/p8@zh": {
+   "answers": [
+    "tie",
+    null
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "reasons": [
+    "两者含义一致，差异不影响准确性",
+    ""
+   ],
+   "winner": "error"
+  },
+  "fr-v1-txt/p11@zh": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "fr-v1-txt/p13@zh": {
+   "answers": [
+    "tie",
+    null
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "两译意思一致，数字写法均可。",
+    ""
+   ],
+   "winner": "error"
+  },
+  "fr-v1-txt/p14@zh": {
+   "answers": [
+    "same"
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "fr-v1-txt/p15@zh": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "fr-v1-txt/p2@zh": {
+   "answers": [
+    null,
+    "new"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "",
+    "“合同供应商”更贴合合同相对方，译文2无据添加“中标”。"
+   ],
+   "winner": "error"
+  },
+  "fr-v1-txt/p4@zh": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "fr-v1-txt/p6@zh": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "fr-v1-txt/p8@zh": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "fr-v1-txt/p9@zh": {
+   "answers": [
+    "same"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "fr-v1/p11@zh": {
+   "answers": [
+    "old",
+    null
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "reasons": [
+    "“应”更符合合同义务的常用表述",
+    ""
+   ],
+   "winner": "error"
+  },
+  "fr-v1/p13@zh": {
+   "answers": [
+    "same"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "fr-v1/p14@zh": {
+   "answers": [
+    "old",
+    null
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "reasons": [
+    "“从尾款中抵扣”更自然、规范",
+    ""
+   ],
+   "winner": "error"
+  },
+  "fr-v1/p15@zh": {
+   "answers": [
+    "tie",
+    null
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "两者均准确表达未达成友好协议的条件",
+    ""
+   ],
+   "winner": "error"
+  },
+  "fr-v1/p2@zh": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "fr-v1/p4@zh": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "fr-v1/p6@zh": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "fr-v1/p8@zh": {
+   "answers": [
+    null,
+    "old"
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "reasons": [
+    "",
+    "“验收通过”更贴合原文，“正式”有所增译。"
+   ],
+   "winner": "error"
+  },
+  "fr-v1/p9@zh": {
+   "answers": [
+    "tie",
+    "tie"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "“质保”和“保修”均可准确表达 garantie",
+    "两译均准确通顺，保修与质保均可。"
+   ],
+   "winner": "tie"
+  },
+  "fr-v2/s0!B2@zh": {
+   "answers": [
+    "same"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "fr-v2/s0!B3@zh": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "fr-v2/s0!B4@zh": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "fr-v2/s0!C2@zh": {
+   "answers": [
+    "same"
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "fr-v2/s0!D2@zh": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "fr-v2/s0!D4@zh": {
+   "answers": [
+    "same"
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "fr-v2/s1!A3@zh": {
+   "answers": [
+    "same"
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "fr-v2/s1!B3@zh": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "fr-v2/s1!B4@zh": {
+   "answers": [
+    "same"
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "fr-v2/s1!B5@zh": {
+   "answers": [
+    "same"
+   ],
+   "direction": "fr-zh",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "fr-v2/s1!C5@zh": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "fr-v2/s1!D2@zh": {
+   "answers": [
+    "same"
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "fr-v2/s1!D4@zh": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "fr-zh",
+   "half": "dev",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-a1-pptx/p12@en": {
+   "answers": [
+    null,
+    "new"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "",
+    "混凝土保护层的专业术语更准确"
+   ],
+   "winner": "error"
+  },
+  "zh-a1-pptx/p12@fr": {
+   "answers": [
+    null,
+    "tie"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "",
+    "两译均准确表达各部位保护层厚度"
+   ],
+   "winner": "error"
+  },
+  "zh-a1-pptx/p13@en": {
+   "answers": [
+    null,
+    "old"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "",
+    "更准确表达钢筋接头截面面积百分率"
+   ],
+   "winner": "error"
+  },
+  "zh-a1-pptx/p13@fr": {
+   "answers": [
+    null,
+    "old"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "",
+    "明确接头面积占受力钢筋总面积的比例"
+   ],
+   "winner": "error"
+  },
+  "zh-a1-pptx/p15@en": {
+   "answers": [
+    null,
+    "new"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "",
+    "“油污”译为 oil contamination 更准确"
+   ],
+   "winner": "error"
+  },
+  "zh-a1-pptx/p15@fr": {
+   "answers": [
+    null,
+    "tie"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "",
+    "两译文意思相同，仅语序不同"
+   ],
+   "winner": "error"
+  },
+  "zh-a1-pptx/p18@en": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "zh-a1-pptx/p18@fr": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "zh-a1-pptx/p20@en": {
+   "answers": [
+    null,
+    "new"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "",
+    "完整准确，符合规范书面表达"
+   ],
+   "winner": "error"
+  },
+  "zh-a1-pptx/p20@fr": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "zh-a1-pptx/p21@en": {
+   "answers": [
+    "new",
+    null
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "准确表达施工缝处理要求，符合工程规范措辞",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-a1-pptx/p21@fr": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "zh-a1-pptx/p23@en": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-a1-pptx/p23@fr": {
+   "answers": [
+    null,
+    "old"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "",
+    "明确译出池壁，指代更准确"
+   ],
+   "winner": "error"
+  },
+  "zh-a1-pptx/p26@en": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-a1-pptx/p26@fr": {
+   "answers": [
+    "old",
+    "new"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "译文2从上下文增补了水泵信息",
+    "明确译出机组轴线偏差"
+   ],
+   "winner": "tie"
+  },
+  "zh-a1-pptx/p28@en": {
+   "answers": [
+    "tie",
+    null
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "两译均准确传达安装完成并检测合格的要求",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-a1-pptx/p28@fr": {
+   "answers": [
+    null,
+    "tie"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "",
+    "两译文均准确表达轨道安装及检测要求"
+   ],
+   "winner": "error"
+  },
+  "zh-a1-pptx/p30@en": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-a1-pptx/p30@fr": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "zh-a1-pptx/p31@en": {
+   "answers": [
+    null,
+    "tie"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "",
+    "两译均准确表达有关现行国家标准"
+   ],
+   "winner": "error"
+  },
+  "zh-a1-pptx/p31@fr": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "zh-a1-pptx/p3@en": {
+   "answers": [
+    null,
+    "tie"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "",
+    "两者均准确表达各出水管的配置要求"
+   ],
+   "winner": "error"
+  },
+  "zh-a1-pptx/p3@fr": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "zh-a1-pptx/p5@en": {
+   "answers": [
+    null,
+    "tie"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "",
+    "两者均准确表达液位自动启停和远程操作"
+   ],
+   "winner": "error"
+  },
+  "zh-a1-pptx/p5@fr": {
+   "answers": [
+    null,
+    "tie"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "",
+    "两译均准确表达自动启停及远程操作"
+   ],
+   "winner": "error"
+  },
+  "zh-a1-pptx/p7@en": {
+   "answers": [
+    null,
+    "old"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "",
+    "定冠词准确指代前文提及的压力表"
+   ],
+   "winner": "error"
+  },
+  "zh-a1-pptx/p7@fr": {
+   "answers": [
+    null,
+    "old"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "",
+    "精度等级为1.6级或更高，表达更明确"
+   ],
+   "winner": "error"
+  },
+  "zh-a1-pptx/p9@en": {
+   "answers": [
+    "tie",
+    "tie"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "两译文均准确自然，含义一致",
+    "两者均准确自然，表达无实质差异"
+   ],
+   "winner": "tie"
+  },
+  "zh-a1-pptx/p9@fr": {
+   "answers": [
+    null,
+    "tie"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "",
+    "两译均准确表达互备及全负荷供电"
+   ],
+   "winner": "error"
+  },
+  "zh-a1-pptx/t0r2c1@en": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "zh-a1-pptx/t0r2c1@fr": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "zh-a1/p12@en": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "zh-a1/p12@fr": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-a1/p13@en": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-a1/p13@fr": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "zh-a1/p15@en": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-a1/p15@fr": {
+   "answers": [
+    "tie",
+    null
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "两译均准确传达清除对象、内容和时间。",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-a1/p18@en": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "zh-a1/p18@fr": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "zh-a1/p20@en": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "zh-a1/p20@fr": {
+   "answers": [
+    null,
+    "tie"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "",
+    "两者均准确自然地表达养护不少于14天。"
+   ],
+   "winner": "error"
+  },
+  "zh-a1/p21@en": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "zh-a1/p21@fr": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-a1/p23@en": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "zh-a1/p23@fr": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-a1/p26@en": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "zh-a1/p26@fr": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "zh-a1/p28@en": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-a1/p28@fr": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-a1/p30@en": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "zh-a1/p30@fr": {
+   "answers": [
+    "tie",
+    null
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "两译意思一致，均准确通顺。",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-a1/p31@en": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-a1/p31@fr": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-a1/p3@en": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-a1/p3@fr": {
+   "answers": [
+    null,
+    "tie"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "",
+    "两译文意思一致，术语准确自然。"
+   ],
+   "winner": "error"
+  },
+  "zh-a1/p5@en": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-a1/p5@fr": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-a1/p7@en": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-a1/p7@fr": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-a1/p9@en": {
+   "answers": [
+    "tie",
+    null
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "两译均准确表达互为备用及故障时全负荷供电。",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-a1/p9@fr": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-a1/t0r2c1@en": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "zh-a1/t0r2c1@fr": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "zh-a2-txt/p12@en": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-a2-txt/p12@fr": {
+   "answers": [
+    null,
+    "new"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "",
+    "准确表达保护定值核定后整定"
+   ],
+   "winner": "error"
+  },
+  "zh-a2-txt/p14@en": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-a2-txt/p14@fr": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "zh-a2-txt/p16@en": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-a2-txt/p16@fr": {
+   "answers": [
+    null,
+    "new"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "",
+    "准确表达隐蔽验收，法语更自然"
+   ],
+   "winner": "error"
+  },
+  "zh-a2-txt/p18@en": {
+   "answers": [
+    null,
+    "old"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "",
+    "指代前文的两台变压器，应使用复数。"
+   ],
+   "winner": "error"
+  },
+  "zh-a2-txt/p18@fr": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "zh-a2-txt/p21@en": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "zh-a2-txt/p21@fr": {
+   "answers": [
+    null,
+    "tie"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "",
+    "两译均准确表达缩缝间距及切缝深度"
+   ],
+   "winner": "error"
+  },
+  "zh-a2-txt/p23@en": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "zh-a2-txt/p23@fr": {
+   "answers": [
+    null,
+    "new"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "",
+    "初步验收不宜直接译为临时验收"
+   ],
+   "winner": "error"
+  },
+  "zh-a2-txt/p25@en": {
+   "answers": [
+    null,
+    "tie"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "",
+    "两者均准确指代成活率要求。"
+   ],
+   "winner": "error"
+  },
+  "zh-a2-txt/p25@fr": {
+   "answers": [
+    null,
+    "tie"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "",
+    "两译意思一致，均准确自然"
+   ],
+   "winner": "error"
+  },
+  "zh-a2-txt/p26@en": {
+   "answers": [
+    null,
+    "tie"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "",
+    "两者均准确自然，语义一致。"
+   ],
+   "winner": "error"
+  },
+  "zh-a2-txt/p26@fr": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "zh-a2-txt/p27@en": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "zh-a2-txt/p27@fr": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-a2-txt/p2@en": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-a2-txt/p2@fr": {
+   "answers": [
+    null,
+    "old"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "",
+    "保留原文代词，未将上下文内容写入译文。"
+   ],
+   "winner": "error"
+  },
+  "zh-a2-txt/p4@en": {
+   "answers": [
+    null,
+    "tie"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "",
+    "两译均准确指代监理人，术语均可接受"
+   ],
+   "winner": "error"
+  },
+  "zh-a2-txt/p4@fr": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "zh-a2-txt/p6@en": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-a2-txt/p6@fr": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "zh-a2-txt/p8@en": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "zh-a2-txt/p8@fr": {
+   "answers": [
+    null,
+    "tie"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "",
+    "两种表达均准确且符合法律语体。"
+   ],
+   "winner": "error"
+  },
+  "zh-a2-txt/p9@en": {
+   "answers": [
+    "old",
+    null
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "“计价”应译为priced separately，译文2偏为单独支付",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-a2-txt/p9@fr": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "zh-a2-txt/t0r1c2@en": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-a2-txt/t0r1c2@fr": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "zh-a2-txt/t0r2c1@en": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "zh-a2-txt/t0r2c1@fr": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "zh-a2/p12@en": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "zh-a2/p12@fr": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-a2/p14@en": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "zh-a2/p14@fr": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "zh-a2/p16@en": {
+   "answers": [
+    "tie",
+    null
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "两译均准确表达测试合格后隐蔽及填写验收记录。",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-a2/p16@fr": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-a2/p18@en": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "zh-a2/p18@fr": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-a2/p21@en": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "zh-a2/p21@fr": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "zh-a2/p23@en": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-a2/p23@fr": {
+   "answers": [
+    "tie",
+    null
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "两者含义一致，仅数字写法不同。",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-a2/p25@en": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-a2/p25@fr": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-a2/p26@en": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-a2/p26@fr": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-a2/p27@en": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "zh-a2/p27@fr": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "zh-a2/p2@en": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-a2/p2@fr": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-a2/p4@en": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "zh-a2/p4@fr": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-a2/p6@en": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "zh-a2/p6@fr": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "zh-a2/p8@en": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "zh-a2/p8@fr": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-a2/p9@en": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "zh-a2/p9@fr": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "zh-a2/t0r1c2@en": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-a2/t0r1c2@fr": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "zh-a2/t0r2c1@en": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-a2/t0r2c1@fr": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "zh-d1-dxf/s0!C4@en": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "zh-d1-dxf/s0!C4@fr": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "zh-d1-dxf/s0!C5@en": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-d1-dxf/s0!C5@fr": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "zh-d1-dxf/s0!D2@en": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "zh-d1-dxf/s0!D2@fr": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-d1-dxf/s0!D4@en": {
+   "answers": [
+    null,
+    "tie"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "",
+    "两者均准确表达常亮，且用法自然。"
+   ],
+   "winner": "error"
+  },
+  "zh-d1-dxf/s0!D4@fr": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "zh-d1-dxf/s0!D5@en": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "zh-d1-dxf/s0!D5@fr": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "zh-d1-dxf/s0!D6@en": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "zh-d1-dxf/s0!D6@fr": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "zh-d1-dxf/s0!D7@en": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "zh-d1-dxf/s0!D7@fr": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "zh-d1-dxf/s0!I2@en": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "zh-d1-dxf/s0!I2@fr": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "zh-d1-dxf/s0!I3@en": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "zh-d1-dxf/s0!I3@fr": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "zh-d1-dxf/s1!A2@en": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-d1-dxf/s1!A2@fr": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "zh-d1-dxf/s1!A5@en": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-d1-dxf/s1!A5@fr": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "zh-d1-dxf/s1!D5@en": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "zh-d1-dxf/s1!D5@fr": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "zh-d1-pdf/s0!C4@en": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "zh-d1-pdf/s0!C4@fr": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "zh-d1-pdf/s0!C5@en": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "zh-d1-pdf/s0!C5@fr": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "zh-d1-pdf/s0!D2@en": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "zh-d1-pdf/s0!D2@fr": {
+   "answers": [
+    null,
+    "tie"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "",
+    "两者意思一致，均自然准确"
+   ],
+   "winner": "error"
+  },
+  "zh-d1-pdf/s0!D4@en": {
+   "answers": [
+    null,
+    "old"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "",
+    "Maintained 是应急照明常亮状态的惯用说法"
+   ],
+   "winner": "error"
+  },
+  "zh-d1-pdf/s0!D4@fr": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "zh-d1-pdf/s0!D5@en": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "zh-d1-pdf/s0!D5@fr": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "zh-d1-pdf/s0!D6@en": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "zh-d1-pdf/s0!D6@fr": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "zh-d1-pdf/s0!D7@en": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "zh-d1-pdf/s0!D7@fr": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "zh-d1-pdf/s0!I2@en": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "zh-d1-pdf/s0!I2@fr": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "zh-d1-pdf/s0!I3@en": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "zh-d1-pdf/s0!I3@fr": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "zh-d1-pdf/s1!A2@en": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "zh-d1-pdf/s1!A2@fr": {
+   "answers": [
+    null,
+    "tie"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "",
+    "两者均为接地电阻的常用说法"
+   ],
+   "winner": "error"
+  },
+  "zh-d1-pdf/s1!A5@en": {
+   "answers": [
+    null,
+    "tie"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "",
+    "两种说法均可表示严密性试验"
+   ],
+   "winner": "error"
+  },
+  "zh-d1-pdf/s1!A5@fr": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "zh-d1-pdf/s1!D5@en": {
+   "answers": [
+    null,
+    "tie"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "",
+    "两者均准确表达不合格及需返修"
+   ],
+   "winner": "error"
+  },
+  "zh-d1-pdf/s1!D5@fr": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "zh-d1/s0!C4@en": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "zh-d1/s0!C4@fr": {
+   "answers": [
+    "tie",
+    "tie"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "两者均准确表达明装，符合设备安装语境。",
+    "两种说法均可表示明装"
+   ],
+   "winner": "tie"
+  },
+  "zh-d1/s0!C5@en": {
+   "answers": [
+    null,
+    "old"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "",
+    "Flush-mounted是暗装的常用说法"
+   ],
+   "winner": "error"
+  },
+  "zh-d1/s0!C5@fr": {
+   "answers": [
+    null,
+    "tie"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "",
+    "两种说法均可表示暗装"
+   ],
+   "winner": "error"
+  },
+  "zh-d1/s0!D2@en": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "zh-d1/s0!D2@fr": {
+   "answers": [
+    null,
+    "old"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "",
+    "译文1增添了原文未提及的泵"
+   ],
+   "winner": "error"
+  },
+  "zh-d1/s0!D4@en": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "zh-d1/s0!D4@fr": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "zh-d1/s0!D5@en": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "zh-d1/s0!D5@fr": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "zh-d1/s0!D6@en": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "zh-d1/s0!D6@fr": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "zh-d1/s0!D7@en": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "zh-d1/s0!D7@fr": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "zh-d1/s0!I2@en": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "zh-d1/s0!I2@fr": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "zh-d1/s0!I3@en": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "zh-d1/s0!I3@fr": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "zh-d1/s1!A2@en": {
+   "answers": [
+    null,
+    "tie"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "",
+    "两种说法均可表示接地电阻"
+   ],
+   "winner": "error"
+  },
+  "zh-d1/s1!A2@fr": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "zh-d1/s1!A5@en": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "zh-d1/s1!A5@fr": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "zh-d1/s1!D5@en": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "zh-d1/s1!D5@fr": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "zh-d2/s0!C3@en": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "zh-d2/s0!C3@fr": {
+   "answers": [
+    null,
+    "new"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "",
+    "Haut可表示上方位置，Haute性数不合"
+   ],
+   "winner": "error"
+  },
+  "zh-d2/s0!C6@en": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "zh-d2/s0!C6@fr": {
+   "answers": [
+    null,
+    "new"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "",
+    "Arrêt更符合开关档位的标注习惯"
+   ],
+   "winner": "error"
+  },
+  "zh-d2/s0!E10@en": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "zh-d2/s0!E10@fr": {
+   "answers": [
+    "old",
+    "old"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "准确表达退场，译文2易理解为被疏散。",
+    "译文1暗含被撤离，译文2更中性"
+   ],
+   "winner": "old"
+  },
+  "zh-d2/s0!E9@en": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "zh-d2/s0!E9@fr": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "zh-d2/s0!F3@en": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "zh-d2/s0!F3@fr": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "zh-d2/s0!F5@en": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "zh-d2/s0!F5@fr": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "zh-d2/s1!C4@en": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "zh-d2/s1!C4@fr": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "zh-d2/s1!D2@en": {
+   "answers": [
+    null,
+    "tie"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "",
+    "两者仅为美式与英式拼写差异"
+   ],
+   "winner": "error"
+  },
+  "zh-d2/s1!D2@fr": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "zh-d2/s2!A8@en": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "zh-d2/s2!A8@fr": {
+   "answers": [
+    null,
+    "new"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "",
+    "明确表述表面麻面，更贴合原文"
+   ],
+   "winner": "error"
+  },
+  "zh-d2/s2!A9@en": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "zh-d2/s2!A9@fr": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "zh-d2/s2!D1@en": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "zh-d2/s2!D1@fr": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "zh-d2/s2!D2@en": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "zh-d2/s2!D2@fr": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "zh-e/p0@en": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "zh-e/p0@fr": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-e/p10@en": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "zh-e/p10@fr": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-e/p11@en": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-e/p11@fr": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "zh-e/p12@en": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "zh-e/p12@fr": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-e/p13@en": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "zh-e/p13@fr": {
+   "answers": [
+    "tie",
+    null
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "两者均准确自然，均可表达“冬季运行”",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-e/p14@en": {
+   "answers": [
+    null,
+    "new"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "",
+    "语气更符合规范要求，含义准确自然"
+   ],
+   "winner": "error"
+  },
+  "zh-e/p14@fr": {
+   "answers": [
+    "old",
+    "tie"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "重复指明伴热，且准确体现加药管道",
+    "两译均准确表达加药管道伴热及巡检要求"
+   ],
+   "winner": "tie"
+  },
+  "zh-e/p15@en": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-e/p15@fr": {
+   "answers": [
+    "new",
+    null
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "“裂纹”比“损坏”更准确对应冻裂",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-e/p16@en": {
+   "answers": [
+    null,
+    "new"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "",
+    "译文2增加了原文未明确指定的管道"
+   ],
+   "winner": "error"
+  },
+  "zh-e/p16@fr": {
+   "answers": [
+    "old",
+    null
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "“保温”译为隔热，术语更准确",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-e/p17@en": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-e/p17@fr": {
+   "answers": [
+    "old",
+    null
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "表述更正式，准确体现较严格者优先",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-e/p1@en": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-e/p1@fr": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-e/p2@en": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-e/p2@fr": {
+   "answers": [
+    null,
+    "old"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "",
+    "两者均准确，jar-test 更符合水处理领域习惯。"
+   ],
+   "winner": "error"
+  },
+  "zh-e/p3@en": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-e/p3@fr": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-e/p4@en": {
+   "answers": [
+    null,
+    "tie"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "",
+    "两译文均准确表达不得同时排空两格"
+   ],
+   "winner": "error"
+  },
+  "zh-e/p4@fr": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-e/p5@en": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "zh-e/p5@fr": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-e/p6@en": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-e/p6@fr": {
+   "answers": [
+    null,
+    "tie"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "",
+    "两译均准确完整，表述自然。"
+   ],
+   "winner": "error"
+  },
+  "zh-e/p7@en": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-e/p7@fr": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "zh-e/p8@en": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "zh-e/p8@fr": {
+   "answers": [
+    null,
+    "new"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "",
+    "“Relève de poste”更准确对应交接班，译文2偏向交接指令"
+   ],
+   "winner": "error"
+  },
+  "zh-e/p9@en": {
+   "answers": [
+    "old",
+    null
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "译文2增添了原文未要求记录的处理措施。",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-e/p9@fr": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-h1/p11@en": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-h1/p11@fr": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-h1/p13@en": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "zh-h1/p13@fr": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "zh-h1/p15@en": {
+   "answers": [
+    null,
+    "old"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "",
+    "mud content 更准确对应含泥量"
+   ],
+   "winner": "error"
+  },
+  "zh-h1/p15@fr": {
+   "answers": [
+    "tie",
+    null
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "两译均准确表达逐批检验粒径和含泥量。",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-h1/p18@en": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-h1/p18@fr": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-h1/p2@en": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-h1/p2@fr": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-h1/p4@en": {
+   "answers": [
+    "new",
+    null
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "译文2未将驱动装置限定为刮泥机，指代更忠实。",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-h1/p4@fr": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-h1/p6@en": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "zh-h1/p6@fr": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "zh-h1/p9@en": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "zh-h1/p9@fr": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-l1/p114@en": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "zh-l1/p114@fr": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "zh-l1/p115@en": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-l1/p115@fr": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "zh-l1/p116@en": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-l1/p116@fr": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-l1/p11@en": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-l1/p11@fr": {
+   "answers": [
+    "tie",
+    null
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "两译均准确传达验槽及相关单位",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-l1/p27@en": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-l1/p27@fr": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-l1/p42@en": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "zh-l1/p42@fr": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "zh-l1/p49@en": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-l1/p49@fr": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "zh-l1/p73@en": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-l1/p73@fr": {
+   "answers": [
+    "tie",
+    null
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "两译均准确表达阀门配置，术语自然。",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-l1/p76@en": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-l1/p76@fr": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-l1/p93@en": {
+   "answers": [
+    null,
+    "tie"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "",
+    "两译文均准确完整，表达自然。"
+   ],
+   "winner": "error"
+  },
+  "zh-l1/p93@fr": {
+   "answers": [
+    null,
+    "old"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "",
+    "“assurer un secours mutuel”更符合电气工程法语习惯"
+   ],
+   "winner": "error"
+  },
+  "zh-l1/t0r2c1@en": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "zh-l1/t0r2c1@fr": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "zh-r1/p11@en": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "zh-r1/p11@fr": {
+   "answers": [
+    null,
+    "new"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "",
+    "译文2遗漏机组，并增添轴线对中之意"
+   ],
+   "winner": "error"
+  },
+  "zh-r1/p14@en": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "zh-r1/p14@fr": {
+   "answers": [
+    null,
+    "tie"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "",
+    "两译意思一致，指代均明确"
+   ],
+   "winner": "error"
+  },
+  "zh-r1/p16@en": {
+   "answers": [
+    null,
+    "new"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "",
+    "译出断路器处于分闸位置"
+   ],
+   "winner": "error"
+  },
+  "zh-r1/p16@fr": {
+   "answers": [
+    null,
+    "tie"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "",
+    "两译均准确表达分闸、挂牌上锁及操作顺序"
+   ],
+   "winner": "error"
+  },
+  "zh-r1/p2@en": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-r1/p2@fr": {
+   "answers": [
+    null,
+    "old"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "",
+    "明确译出满水试验"
+   ],
+   "winner": "error"
+  },
+  "zh-r1/p4@en": {
+   "answers": [
+    null,
+    "tie"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "",
+    "两者准确且表达自然"
+   ],
+   "winner": "error"
+  },
+  "zh-r1/p4@fr": {
+   "answers": [
+    null,
+    "tie"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "",
+    "两者均准确表达细石混凝土"
+   ],
+   "winner": "error"
+  },
+  "zh-r1/p6@en": {
+   "answers": [
+    null,
+    "old"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "",
+    "准确译出“养护”，未重复前文洒水"
+   ],
+   "winner": "error"
+  },
+  "zh-r1/p6@fr": {
+   "answers": [
+    null,
+    "tie"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "",
+    "两译忠实准确，表达均自然"
+   ],
+   "winner": "error"
+  },
+  "zh-r1/p9@en": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "zh-r1/p9@fr": {
+   "answers": [
+    null,
+    "new"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "",
+    "译文2遗漏了检修蝶阀的组成部分"
+   ],
+   "winner": "error"
+  },
+  "zh-v1/p11@en": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-v1/p11@fr": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-v1/p12@en": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-v1/p12@fr": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "zh-v1/p14@en": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "zh-v1/p14@fr": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-v1/p16@en": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-v1/p16@fr": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-v1/p17@en": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "zh-v1/p17@fr": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "zh-v1/p2@en": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "zh-v1/p2@fr": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "zh-v1/p5@en": {
+   "answers": [
+    null,
+    "new"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "",
+    "安全钳用safety gear更符合术语习惯"
+   ],
+   "winner": "error"
+  },
+  "zh-v1/p5@fr": {
+   "answers": [
+    "tie",
+    null
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "两译文意思一致，术语和频次均准确。",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-v1/p7@en": {
+   "answers": [
+    null,
+    "tie"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "",
+    "均准确指代检验合格标志，表达通顺"
+   ],
+   "winner": "error"
+  },
+  "zh-v1/p7@fr": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-v1/p9@en": {
+   "answers": [
+    "new",
+    "new"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "译文1擅自写入双方公司名称，译文2忠实准确。",
+    "译文2添加了原文未给出的公司名称"
+   ],
+   "winner": "new"
+  },
+  "zh-v1/p9@fr": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "zh-v2-pptx/p10@en": {
+   "answers": [
+    null,
+    "old"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "",
+    "明确采用蒲福风力等级，表达更规范"
+   ],
+   "winner": "error"
+  },
+  "zh-v2-pptx/p10@fr": {
+   "answers": [
+    null,
+    "old"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "",
+    "表达自然简洁，未额外添加原文没有的“布里格风级”信息。"
+   ],
+   "winner": "error"
+  },
+  "zh-v2-pptx/p11@en": {
+   "answers": [
+    null,
+    "old"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "",
+    "power shutdown更符合停电检修语境"
+   ],
+   "winner": "error"
+  },
+  "zh-v2-pptx/p11@fr": {
+   "answers": [
+    null,
+    "new"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "",
+    "“Enclenchement interdit”更符合电气设备禁止合闸的专业说法。"
+   ],
+   "winner": "error"
+  },
+  "zh-v2-pptx/p13@en": {
+   "answers": [
+    null,
+    "tie"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "",
+    "两译均准确自然，仅格式和措辞略有差异"
+   ],
+   "winner": "error"
+  },
+  "zh-v2-pptx/p13@fr": {
+   "answers": [
+    null,
+    "new"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "",
+    "“prévisionnelle”更准确对应“预计”，术语表达更规范。"
+   ],
+   "winner": "error"
+  },
+  "zh-v2-pptx/p14@en": {
+   "answers": [
+    null,
+    "tie"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "",
+    "两译均准确表达以关口表读数为准"
+   ],
+   "winner": "error"
+  },
+  "zh-v2-pptx/p14@fr": {
+   "answers": [
+    "tie",
+    "new"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "两者均准确表达以上网计量表读数为准",
+    "“point de livraison”更准确对应电力计量中的“关口”。"
+   ],
+   "winner": "tie"
+  },
+  "zh-v2-pptx/p2@en": {
+   "answers": [
+    null,
+    "tie"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "",
+    "两者意思一致，冠词差异不影响准确性"
+   ],
+   "winner": "error"
+  },
+  "zh-v2-pptx/p2@fr": {
+   "answers": [
+    null,
+    "new"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "",
+    "“doivent”准确体现规范要求"
+   ],
+   "winner": "error"
+  },
+  "zh-v2-pptx/p4@en": {
+   "answers": [
+    null,
+    "new"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "",
+    "明确更换对象为散热风扇"
+   ],
+   "winner": "error"
+  },
+  "zh-v2-pptx/p4@fr": {
+   "answers": [
+    null,
+    "tie"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "",
+    "两译均准确自然，含义无实质差异"
+   ],
+   "winner": "error"
+  },
+  "zh-v2-pptx/p6@en": {
+   "answers": [
+    null,
+    "tie"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "",
+    "两者均准确，单复数差异不影响原意"
+   ],
+   "winner": "error"
+  },
+  "zh-v2-pptx/p6@fr": {
+   "answers": [
+    null,
+    "new"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "",
+    "“branche”和“connexions”更贴合原文"
+   ],
+   "winner": "error"
+  },
+  "zh-v2-pptx/p9@en": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "zh-v2-pptx/p9@fr": {
+   "answers": [
+    null,
+    "new"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "",
+    "“前者、后者”指代明确，且准确表达现场巡检需两人同行。"
+   ],
+   "winner": "error"
+  },
+  "zh-v2/p10@en": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "zh-v2/p10@fr": {
+   "answers": [
+    null,
+    "tie"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "",
+    "均准确表达雷雨及六级以上风力"
+   ],
+   "winner": "error"
+  },
+  "zh-v2/p11@en": {
+   "answers": [
+    "new",
+    null
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "during a power outage 更自然",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-v2/p11@fr": {
+   "answers": [
+    null,
+    "tie"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "",
+    "两种标示牌表述均准确自然"
+   ],
+   "winner": "error"
+  },
+  "zh-v2/p13@en": {
+   "answers": [
+    "tie",
+    null
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "两者意思和表达均相当",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-v2/p13@fr": {
+   "answers": [
+    null,
+    "tie"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "",
+    "两译均准确表达发电量和衰减率"
+   ],
+   "winner": "error"
+  },
+  "zh-v2/p14@en": {
+   "answers": [
+    "old",
+    null
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "术语准确，表达更简洁自然",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-v2/p14@fr": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-v2/p2@en": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-v2/p2@fr": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "zh-v2/p4@en": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-v2/p4@fr": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "zh-v2/p6@en": {
+   "answers": [
+    "tie",
+    null
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "reasons": [
+    "两者意思准确，术语用法均可",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-v2/p6@fr": {
+   "answers": [
+    null,
+    "new"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "",
+    "connecteurs 更准确对应接头"
+   ],
+   "winner": "error"
+  },
+  "zh-v2/p9@en": {
+   "answers": [
+    "tie",
+    null
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "reasons": [
+    "两者指代均准确，表达方式不同",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-v2/p9@fr": {
+   "answers": [
+    null,
+    "old"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "",
+    "保留前者、后者指代，未引入上下文"
+   ],
+   "winner": "error"
+  },
+  "zh-v3/s0!C3@en": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "zh-v3/s0!C3@fr": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "zh-v3/s0!D3@en": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "zh-v3/s0!D3@fr": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-v3/s0!D4@en": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "zh-v3/s0!D4@fr": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-v3/s0!D5@en": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "zh-v3/s0!D5@fr": {
+   "answers": [
+    null,
+    null
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "reasons": [
+    "",
+    ""
+   ],
+   "winner": "error"
+  },
+  "zh-v3/s0!E3@en": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "zh-v3/s0!E3@fr": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "zh-v3/s1!A3@en": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "zh-v3/s1!A3@fr": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "zh-v3/s1!A4@en": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-en",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "zh-v3/s1!A4@fr": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-fr",
+   "half": "dev",
+   "winner": "tie"
+  },
+  "zh-v3/s1!B2@en": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "zh-v3/s1!B2@fr": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "zh-v3/s1!D3@en": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "zh-v3/s1!D3@fr": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "zh-v3/s1!D5@en": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-en",
+   "half": "holdout",
+   "winner": "tie"
+  },
+  "zh-v3/s1!D5@fr": {
+   "answers": [
+    "same"
+   ],
+   "direction": "zh-fr",
+   "half": "holdout",
+   "winner": "tie"
+  }
+ }
+}
