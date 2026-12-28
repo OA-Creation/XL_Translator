@@ -25,6 +25,7 @@
   "确认本页": {"en":"Confirm page","fr":"Confirmer la page"},
   "数字未能写入，已保留上一版译文。": {"en":"The numbers could not be applied. The previous translation was kept.","fr":"Les nombres n’ont pas pu être appliqués. La traduction précédente est conservée."},
   "译图中的数字与确认的读法不一致，已保留上一版译文。": {"en":"The regenerated page does not match the confirmed numbers. The previous translation was kept.","fr":"La page régénérée ne correspond pas aux nombres confirmés. La traduction précédente est conservée."},
+  "画出来的图不完整，没有采用。PDF 里这一页先放原文。": {"en":"The drawn page was incomplete and was not used. The PDF shows the original page for now.","fr":"La page dessinée était incomplète et n’a pas été utilisée. Le PDF contient pour l’instant la page d’origine."},
   "本页未能重新生成，已保留上一版。": {"en":"The page could not be regenerated. The previous version was kept.","fr":"La page n’a pas pu être régénérée. La version précédente est conservée."},
   "页图或数字记录已经更新，请重新核对。": {"en":"The page or its numbers have changed. Check them again.","fr":"La page ou ses nombres ont changé. Vérifiez-les à nouveau."},
   "新页图已经生成并保存，写进译文不再收取生图费用。当前译文将保留为「上一版」。": {"en":"The new page image is already saved. Applying it does not pay for the image again. The current translation will be saved as the previous version.","fr":"La nouvelle image est déjà enregistrée. L’appliquer ne refacture pas l’image. La traduction actuelle sera conservée comme version précédente."},

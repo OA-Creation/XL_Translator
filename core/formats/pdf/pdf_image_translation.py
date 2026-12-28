@@ -144,6 +144,7 @@ from core.parse_cache import task_scope
 from core.formats.pdf.pdf_output_publish import publish_pdf_set
 from core.output_guard import DeliveredOutputs, replace_output
 from core.formats.pdf import pdf_component
+from core.formats.pdf.pdf_incomplete_page import write_untranslated_page
 from core.formats.pdf.pdf_annot_overlay import NAVIGATION_FAILED_NOTE, AnnotationGaps, drawn_pages
 from core.formats.pdf.pdf_bilingual import BILINGUAL_VARIANT_LABEL, bilingual_page_pairs, build_side_by_side_pdf
 from core.formats.pdf.pdf_navigation import Placement, carry, segment_placements
@@ -1847,6 +1848,7 @@ def pdf_page_snapshot_entry(
         "review_status": page.review_status if page is not None else "skipped",
         "attempts": int(page.attempts) if page is not None else 0,
         "placeholder": bool(page.placeholder) if page is not None else False,
+        "incomplete": bool(page.incomplete) if page is not None else False,
         # 「跳过大幅面页」命中的页面：前端要能区分「未翻译，原样保留」和普通
         # 失败/占位页，不能只靠 status 字符串。
         "skipped_oversize": bool(page.skipped_oversize) if page is not None else False,
@@ -2082,6 +2084,8 @@ class PdfImageTranslationRunner(
         # Pages taken off the queue to run again, with the old result to go back to if the
         # task stops before a new one exists; see ``_claim_retry`` and ``_restore_retry``.
         self._requeued_pages: dict[tuple[str, int], PageBeforeRetry] = {}
+        # The good result before a page that was delivered without its review (outage); kept until that review.
+        self._before_late_review: dict[tuple[str, int], PageBeforeRetry] = {}
         self._user_skipped_pages: set[tuple[str, int]] = set()
         # Single-page rerun of a task that already ended (see ``rerun_page``).
         # ``_run`` is over by then, so the rerun needs its own thread and its
@@ -4039,6 +4043,11 @@ class PdfImageTranslationRunner(
                             )
                             page_record.attempts = max_attempts
                             self._record_page_placeholder(page_record)
+                        if self._retry_worse(page_record):
+                            self._restore_retry(prepared, page_record.page_number)
+                            self._page_finished(str(prepared.record.source_path), page_record)
+                            self._push_translation_progress(total_pages)
+                            continue
                         if (
                             page_record.status == PDF_PAGE_STATUS_STOPPED_UNSTARTED
                             or self._retry_withdrawn(page_record)
@@ -5482,15 +5491,19 @@ class PdfImageTranslationRunner(
                 record.page_count,
                 failed=True,
             )
-            create_failure_placeholder_page(
-                page_number=page.page_number,
-                failure_ordinal=failure_ordinal,
-                error_summary=page.error,
-                source_image_path=page.source_image_path or "（无法读取此页，无原页图像）",
-                placeholder_path=placeholder_path,
-                width=page.source_width_px,
-                height=page.source_height_px,
-            )
+            if page.incomplete and Path(page.source_image_path or "").is_file():
+                write_untranslated_page(
+                    page.source_image_path, placeholder_path, page_number=page.page_number, load_font=_load_placeholder_font)
+            else:
+                create_failure_placeholder_page(
+                    page_number=page.page_number,
+                    failure_ordinal=failure_ordinal,
+                    error_summary=page.error,
+                    source_image_path=page.source_image_path or "（无法读取此页，无原页图像）",
+                    placeholder_path=placeholder_path,
+                    width=page.source_width_px,
+                    height=page.source_height_px,
+                )
             page.status = "placeholder"
             page.placeholder = True
             page.failure_ordinal = failure_ordinal
@@ -6333,6 +6346,7 @@ _PAGE_VERSION_FIELDS = (
     "quality_flags",
     "quality_message",
     "placeholder",
+    "incomplete",
     "failure_ordinal",
     "output_width_px",
     "output_height_px",

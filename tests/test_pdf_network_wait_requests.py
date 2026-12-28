@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 import threading
 import time
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -13,9 +14,9 @@ import pytest
 
 from api.surfaces.pdf import _document_profile_requester, _inplace_hooks
 from core.batch_errors import PartialBatchError
-from core.formats.pdf.pdf_image_translation import PdfImageTranslationRunner
+from core.formats.pdf.pdf_image_translation import ImageModelUnavailableError, PdfImageTranslationRunner
 from core.formats.pdf.pdf_network_wait import NETWORK_PAUSED, SERVICE_FAULT_LIMIT, PageRequests
-from core.formats.pdf.pdf_review import PdfPageReviewResult
+from core.formats.pdf.pdf_review import PdfPageReviewResult, PdfReviewIssue
 from core.formats.pdf.pdf_scan_scene import ScanSceneGate
 from core.model_roles import SOURCE_INDEPENDENT
 from core.network_wait import FAULT_DROPPED, FAULT_UNSENT, NetworkWaitLeft, network_fault
@@ -200,6 +201,82 @@ def test_a_pause_does_not_give_a_page_another_resend(tmp_path, times, status):
         _finish(client, thread)
         assert reviewer.sent == 2 and client.pages == [1]
         assert _page(runner, 1)["review_status"] == status
+
+
+@pytest.mark.parametrize("ending", ["redrawn", "fatal"])
+def test_a_page_reviewed_after_a_pause_fails_when_it_is_only_a_part(tmp_path, ending):
+    """The page delivered during the outage is the picture that turns out to be a crop: it must not come back."""
+    network = _Network()
+    client, reviewer = _Client(network), _BreaksOff(network, 1, cut=True)
+    inner = reviewer.review_page
+
+    def review_page(**kwargs):
+        inner(**kwargs)
+        return PdfPageReviewResult(passed=False, whole_page=False, blocking_issues=[PdfReviewIssue(problem="only a crop")])
+
+    reviewer.review_page = review_page
+    with _task(tmp_path, client, 1, limit=0.3, runner_type=_reviewing(reviewer)) as (runner, thread):
+        _wait_for_own_pause(runner, NETWORK_PAUSED)
+        _until(lambda: runner._pending_page_actions)
+        assert _page(runner, 1)["status"] == "success"
+        if ending == "fatal":
+            def gone(**_kwargs):
+                raise ImageModelUnavailableError("made-up: model gone")
+
+            client.generate_page = gone
+        network.kind = ""
+        runner.resume()
+        _finish(client, thread)
+        page = runner._prepared_files[0].record.pages[0]
+        assert page.incomplete and page.placeholder and page.review_issues[0]["problem"] == "only a crop"
+
+
+@pytest.mark.parametrize("late", ["partial", "partial, then fatal", "partial, offline twice", "passed", "stopped"])
+def test_the_good_page_survives_a_retry_reviewed_after_a_pause(tmp_path, late):
+    network = _Network()
+    client, reviewer = _Client(network, gated={2}), _BreaksOff(network, 0, cut=True)
+    inner, cuts = reviewer.review_page, []
+
+    def review_page(**kwargs):
+        cut = client.pages == [1, 2, 1] and not cuts
+        cuts.extend([True] if cut else [])
+        reviewer.times = 99 if cut else 0
+        result = inner(**kwargs)
+        if late.startswith("partial") and runner._requeued_pages:
+            return PdfPageReviewResult(passed=False, whole_page=False, blocking_issues=[PdfReviewIssue(problem="only a crop")])
+        return result
+
+    reviewer.review_page = review_page
+    with _task(tmp_path, client, 2, limit=0.3, runner_type=_reviewing(reviewer)) as (runner, thread):
+        assert client.started[2].wait(5)
+        first = Path(runner._prepared_files[0].record.pages[0].translated_image_path)
+        first.write_bytes(good := first.read_bytes() + b"the good one")
+        runner.request_page_regenerate(**KEY, page_number=1)
+        client.gates[2].set()
+        _wait_for_own_pause(runner, NETWORK_PAUSED)
+        _until(lambda: any(action.page_number == 1 for action in runner._pending_page_actions))
+        assert _page(runner, 1)["review_status"] == "skipped" and runner._before_late_review
+        if late.endswith("fatal"):
+            def gone(**_kwargs):
+                raise ImageModelUnavailableError("made-up: model gone")
+
+            client.generate_page = gone
+        if late.endswith("twice"):
+            runner.resume()
+            _until(lambda: not runner._pending_page_actions)
+            _wait_for_own_pause(runner, NETWORK_PAUSED)
+            _until(lambda: any(action.page_number == 1 for action in runner._pending_page_actions))
+            assert runner._before_late_review
+        network.kind = ""
+        if late == "stopped":
+            runner.stop()
+        else:
+            runner.resume()
+        _finish(client, thread)
+        page = next(item for item in runner._prepared_files[0].record.pages if item.page_number == 1)
+        assert page.status == "success" and not page.incomplete
+        assert (Path(page.translated_image_path).read_bytes() == good) is late.startswith("partial")
+        assert not list(first.parent.glob(".rerun_backup.*")) and not runner._before_late_review
 
 
 def _delivered_unreviewed(runner, client, reviewer):

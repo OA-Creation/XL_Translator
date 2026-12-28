@@ -477,6 +477,32 @@ def test_a_paid_retry_is_kept_when_another_page_ends_the_task(tmp_path):
         assert runner._completed_page_count == 2
 
 
+def test_the_old_page_comes_back_when_the_task_ends_during_a_bad_retry(tmp_path):
+    client = _GatedClient(fail=set(), gated={2})
+    calls: list[int] = []
+
+    class Runner(PdfImageTranslationRunner):
+        def _generate_page_with_retries(self, page_record, *args, **kwargs):
+            calls.append(page_record.page_number)
+            if page_record.page_number == 3:
+                assert client.started[1].wait(5)
+                _until(lambda: calls.count(1) == 2)
+                raise ImageModelUnavailableError("made-up: model gone")
+            if calls.count(1) == 2 and page_record.page_number == 1:
+                assert self._stop_event.wait(5)
+                page_record.status, page_record.placeholder, page_record.incomplete = "placeholder_pending", True, True
+                return page_record
+            return super()._generate_page_with_retries(page_record, *args, **kwargs)
+
+    with _running(tmp_path, client, 4, Runner, workers=2) as (runner, thread):
+        assert client.started[2].wait(5)
+        _until(lambda: _page(runner, 1)["status"] == "success")
+        runner.request_page_regenerate(**KEY, page_number=1)
+        _finish(client, thread)
+        page = next(item for item in runner._prepared_files[0].record.pages if item.page_number == 1)
+        assert page.status == "success" and not page.incomplete and Path(page.translated_image_path).is_file()
+
+
 def test_an_image_file_that_fails_again_is_counted_once(tmp_path):
     client = _GatedClient(fail={1, 3}, gated={2})
     (tmp_path / "photo.png").write_bytes(_png_bytes(1200, 1600))
