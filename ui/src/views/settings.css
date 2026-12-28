@@ -292,6 +292,9 @@
 .set-body .seg.seg-narrow { max-width: 360px; }
 .set-body .seg.seg-motion { width: 180px; }
 
+/* 文件类型多、名称长（PowerPoint、装上的扩展）：各按自己的字宽，放不下整格换行。 */
+.set-body .params-head .seg { display: flex; flex-wrap: wrap; }
+.set-body .params-head .seg button { flex: none; }
 .set-body .params-head .sec-b { gap: 0; }
 
 /* 折叠块（内置规则、高级）：节内用，不再额外留上边距。 */

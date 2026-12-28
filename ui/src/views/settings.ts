@@ -1936,7 +1936,6 @@ function renderParamsPage(host: HTMLElement): void {
     value: paramsTab,
     ariaLabel: t("翻译参数"),
     motionKey: "params-tab",
-    columns: 7,
     tabs: true,
     onChange: (value) => {
       paramsTab = value as ParamsSurface;

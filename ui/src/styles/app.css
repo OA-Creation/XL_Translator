@@ -393,9 +393,9 @@ table.review-tbl { table-layout: fixed; }
 /* 滑块宽度按选项数算（--seg-n 由 createSegmented 写上）：只剩一项时铺满，四五项时也对得上。 */
 .seg .thumb { position: absolute; top: 3px; bottom: 3px; left: 3px; width: calc((100% - 6px) / var(--seg-n, 2)); border-radius: 6px; background: var(--surface); box-shadow: var(--sh-sm), 0 0 0 1px var(--line); transition: transform var(--t-base) var(--ease-snap); }
 /* 排成几行几列的（createSegmented 的 columns）：格子等宽等高，滑块是一格大小，在格子间平移。 */
-/* 页签：宽度跟着字走，每格按最长的那个等宽，滑块（按格数平分）才对得上。 */
-.seg[role="tablist"] { flex: none; align-self: flex-start; display: grid; width: max-content; max-width: 100%; }
-.seg[role="tablist"]:not(.grid) { grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); }
+/* 页签：宽度跟着字走，各格一样宽；滑块的大小和位置由 createSegmented 量好写上。 */
+.seg[role="tablist"] { flex: none; align-self: flex-start; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); width: max-content; max-width: 100%; }
+.seg[role="tablist"] .thumb { bottom: auto; }
 .seg[role="tablist"] button { padding: 4px 16px; }
 .seg.grid { display: grid; grid-template-columns: repeat(var(--seg-cols), minmax(0, 1fr)); grid-auto-rows: 1fr; }
 .seg.grid .thumb { bottom: auto; width: calc((100% - 6px) / var(--seg-cols)); height: calc((100% - 6px) / var(--seg-rows)); }
