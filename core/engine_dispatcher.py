@@ -39,6 +39,7 @@ from config import (
     OLLAMA_BASE_URL,
     REQUEST_RETRY_ATTEMPTS_DEFAULT,
 )
+from core import prompt_v2
 from core.api_scheduler import (
     API_CONCURRENCY_ACTION_REDUCED,
     API_REQUEST_CATEGORY_NORMAL,
@@ -551,7 +552,9 @@ def build_role_engine(
     )
 
 
-def core_prompt_for(settings: AppSettings, page_key: str = "", default: str = "") -> str:
+def core_prompt_for(
+    settings: AppSettings, page_key: str = "", default: str = "", *, source_lang: str = "", target_lang: str = ""
+) -> str:
     """这一页发给模型的内置规则。
 
     内置页面一律是 ``CORE_TRANSLATION_PROMPT``，用户改不了。运行时注册的类型依次取：
@@ -559,9 +562,12 @@ def core_prompt_for(settings: AppSettings, page_key: str = "", default: str = ""
     adapter.json 的 ``prompt``）→ ``CORE_TRANSLATION_PROMPT``。清空即回到默认。
     """
     if is_extension_key(page_key):
-        custom = str(surface_setting(settings, page_key, "prompt", "") or "").strip()
-        return custom or str(default or "").strip() or CORE_TRANSLATION_PROMPT
-    return CORE_TRANSLATION_PROMPT
+        custom = str(surface_setting(settings, page_key, "prompt", "") or "").strip() or str(default or "").strip()
+        if custom:
+            if not prompt_v2.on():
+                return custom
+            return prompt_v2.core_prompt(source_lang, target_lang, custom=custom, legacy=CORE_TRANSLATION_PROMPT)
+    return prompt_v2.core_prompt(source_lang, target_lang) if prompt_v2.on() else CORE_TRANSLATION_PROMPT
 
 
 def get_system_prompt(
@@ -607,7 +613,9 @@ def get_system_prompt(
             (surface_setting(settings, page, "custom_prompt", settings.custom_prompt) if page else settings.custom_prompt)
             or ""
         ).strip()
-    prompt = core_prompt_for(settings, page, default_core_prompt)
+    prompt = core_prompt_for(
+        settings, page, default_core_prompt, source_lang=source_lang, target_lang=target_lang
+    )
     if extra:
         prompt = f"{prompt}\n\n{EXTRA_PROMPT_HEADER}\n{extra}"
     return append_prompt_block(

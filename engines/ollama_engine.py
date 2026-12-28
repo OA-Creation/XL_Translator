@@ -10,7 +10,7 @@ import math
 from loguru import logger
 
 from config import OLLAMA_BASE_URL, OLLAMA_TIMEOUT, RETRY_MAX_ATTEMPTS
-from core import system_proxy
+from core import prompt_v2, system_proxy
 from core.prompt_cache import plain_system
 from core.thinking_capabilities import (
     is_thinking_unsupported,
@@ -82,7 +82,7 @@ class OllamaEngine(TranslationEngine):
     ) -> dict[str, str]:
         source_lang_name = get_source_lang_name(source_lang)
         target_lang_name = get_target_lang_name(target_lang)
-        instruction = TASK_INSTRUCTION.format(
+        instruction = (prompt_v2.TASK_ARRAY if prompt_v2.on() else TASK_INSTRUCTION).format(
             source_lang_name=source_lang_name,
             target_lang_name=target_lang_name,
         )

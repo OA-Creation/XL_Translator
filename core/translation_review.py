@@ -40,6 +40,7 @@ from dataclasses import dataclass
 
 from loguru import logger
 
+from core import prompt_v2
 from core.call_ledger import parsing_answer, with_purpose
 from core.prompt_cache import carry_meter
 from core.strong_retry import is_final_round
@@ -589,6 +590,8 @@ def retranslation_hint(previous: str, reasons: str | Sequence[str], *, source: s
     history = [reasons] if isinstance(reasons, str) else list(reasons)
     history = [str(item).strip() for item in history if str(item or "").strip()]
     revise = bool(previous) and not (source and is_kept_as_is(source, previous))
+    if prompt_v2.on():
+        return prompt_v2.with_revision("", history, previous=previous if revise else "")
     if revise:
         lines = [
             "",

@@ -16,6 +16,7 @@ import threading
 from pathlib import Path
 from types import ModuleType
 from typing import Any
+from core import prompt_v2
 from core.call_ledger import with_purpose
 from core.language_preflight import LanguagePreflightResult, stable_sample_order
 
@@ -154,7 +155,7 @@ class TextRunnerSharedMixin:
             system_prompt = m.get_system_prompt(
                 settings,
                 target_lang=target_lang,
-                source_lang=source_lang,
+                source_lang=prompt_v2.rules_language(detected_sources),
                 page_key=page_key,
             )
         else:

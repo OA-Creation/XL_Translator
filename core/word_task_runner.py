@@ -23,7 +23,7 @@ from typing import Any, Callable, Iterable
 from loguru import logger
 
 from core.call_ledger import with_purpose
-from core import tm_manager
+from core import prompt_v2, tm_manager
 from core.source_layout import SourceLayout
 from core.local_endpoint import runtime_mode, settings_runs_locally
 from core.zh_hant import fix_translation, is_traditional_chinese, to_traditional
@@ -192,6 +192,7 @@ from core.nothing_translated import NothingTranslatedError, nothing_translated_m
 from core.unit_order import build_word_order as build_word_unit_order
 from core import typography_step
 from core.context_pack import ContextPack, has_anaphora
+from core.prompt_cache import append_batch_block
 from translator_adapter.labels import normalize_label
 from core.translation_core.rules_memory import final_text as tm_final_text
 from core.translation_core.rules_memory import store_pairs, write_memory_safely
@@ -4858,7 +4859,7 @@ def _build_term_unify_prompt(retry_prompt: str, terms: list[tuple[str, str]]) ->
     pairs = "；".join(f"「{source}」已译作「{target}」" for source, target in terms)
     return (
         f"{retry_prompt}\n"
-        f"5. 统一译法：本文档里{pairs}。本段中的这些原文必须用同样的译法（大小写可随句子调整），"
+        f"{prompt_v2.retry_item()}统一译法：本文档里{pairs}。本段中的这些原文必须用同样的译法（大小写可随句子调整），"
         "其余内容照常完整翻译。"
     )
 
@@ -4866,13 +4867,15 @@ def _build_term_unify_prompt(retry_prompt: str, terms: list[tuple[str, str]]) ->
 def _build_cell_lines_retry_prompt(retry_prompt: str, line_count: int) -> str:
     return (
         f"{retry_prompt}\n"
-        f"5. 当前输入是表格的一格，原文共 {line_count} 行（以换行分隔）。译文必须正好 {line_count} 行，"
+        f"{prompt_v2.retry_item()}当前输入是表格的一格，原文共 {line_count} 行（以换行分隔）。译文必须正好 {line_count} 行，"
         "按顺序一行对一行：不要把一行拆成几行，也不要把几行并成一行；原文同一行里有几个条目"
         "（例如两个「•」），译文也留在同一行。"
     )
 
 
 def _build_word_batch_prompt(system_prompt: str) -> str:
+    if prompt_v2.on():
+        return system_prompt  # 逐条对应、数字照原文已经在共用规则里
     # 带编号返回（工作包 2b）：返回的是编号对照，不说「数组长度」。
     items = (
         "2. 必须完整翻译每个词条，不能跳过、合并、摘要或只翻译前半段。\n"
@@ -4888,6 +4891,8 @@ def _build_word_batch_prompt(system_prompt: str) -> str:
 
 
 def _build_word_retry_prompt(system_prompt: str) -> str:
+    if prompt_v2.on():
+        return append_batch_block(system_prompt, prompt_v2.WORD_RETRY)
     return (
         f"{system_prompt}\n\n"
         "Word 文档段落重试规则：\n"
