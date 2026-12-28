@@ -7,7 +7,7 @@ import re
 
 import pytest
 
-from config import CORE_TRANSLATION_PROMPT
+from config import CORE_TRANSLATION_PROMPT, SUPPORTED_LANGS
 from core import prompt_v2
 from core.context_pack import with_context_note
 from core.document_profile import append_profile, request_document_profile
@@ -227,17 +227,18 @@ def test_numbered_note_lines_are_kept():
     assert prompt_v2.tidy_profile("1. 文档：合同\n2. 各方：乙方 → Contractor", "英文") == "文档：合同\n各方：乙方 → Contractor"
 
 
-@pytest.mark.parametrize("target", ["ja", "ko", "ru", "ar", "de"])
+@pytest.mark.parametrize("target", ["ja", "ko", "ru", "ar", "de", "x-custom-1"])
 def test_other_target_languages_keep_their_own_way_of_writing(monkeypatch, target):
     """日文照写年月日、「万」；中文人名只在拉丁字母的语言里写成拼音。"""
     _switch(monkeypatch, PROMPT_EXAMPLES)
     prompt = prompt_v2.core_prompt("zh", target)
     assert "按目标语言的习惯写" in prompt and "拉丁字母书写的语言时用汉语拼音" in prompt
     assert "等）不留在译文里" not in prompt and "人名用汉语拼音" not in prompt
-    assert ("「1.2 亿度」" in prompt) == (target not in {"ja", "ko"})
+    assert ("「1.2 亿度」" in prompt) == (target not in {"ja", "ko", "x-custom-1"})
     assert "等）不留在译文里" in prompt_v2.core_prompt("zh", "en")
 
 
 def test_note_items_for_a_language_the_user_added_are_kept():
     assert prompt_v2.tidy_profile("各方：乙方 → 承建商", "粤语") == "各方：乙方 → 承建商"
-    assert prompt_v2.tidy_profile("各方：乙方 → 承包商", "法语") == ""
+    for name in ["法语", *(name for name in SUPPORTED_LANGS if not re.search("中文|日|韩", name))]:
+        assert prompt_v2.tidy_profile("各方：乙方 → 承包商", name) == "", name

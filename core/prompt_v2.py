@@ -18,6 +18,7 @@ from __future__ import annotations
 import re
 from collections.abc import Callable, Iterable, Sequence
 
+from config import SUPPORTED_LANGS
 from core.internal_switches import PDF_SHORT_LABELS, PROMPT_EXAMPLES, PROMPT_V2, is_enabled
 from core.language_registry import EXPLICIT_LANGUAGE_ALIAS_GROUPS
 from core.prompt_cache import append_batch_block, context_text
@@ -267,6 +268,9 @@ _ABOUT_ROW = re.compile(r"^[\W\d]*文档\W*[：:]\s*")
 _CJK = re.compile(r"[\u3400-\u9fff]")
 
 
+_KNOWN_LANGUAGES = {*SUPPORTED_LANGS, *(name for names in EXPLICIT_LANGUAGE_ALIAS_GROUPS.values() for name in names)}
+
+
 def _is_rendering(source: str, target: str, language: str) -> bool:
     """箭头后面是不是目标语言的译法：译成中文的要有汉字，译成西文的不能是汉字（括号里的注解不算）。"""
     target = re.sub(r"[（(][^）)]*[）)]", "", target).strip(" 。")
@@ -277,7 +281,7 @@ def _is_rendering(source: str, target: str, language: str) -> bool:
     if not _CJK.search(target) or "日" in language or "韩" in language:
         return True
     # 自定义的语言（「粤语」）不知道用什么文字，不拦。
-    return bool(language) and not any(language in names for names in EXPLICIT_LANGUAGE_ALIAS_GROUPS.values())
+    return bool(language) and language not in _KNOWN_LANGUAGES
 
 
 def tidy_profile(text: str, target_language: str = "") -> str:

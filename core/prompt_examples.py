@@ -93,7 +93,7 @@ def examples(source: str, target: str) -> str:
         note = ""
     else:
         body = _ZH_FR if target == "fr" else _ZH_EN
-        if target in {"ja", "ko"}:  # 这两种语言自己就用「万」「亿」
+        if target in {"ja", "ko", "x"}:  # 日文、韩文自己就用「万」「亿」；自定义的语言（x-custom-…）说不准
             body = "".join(line for line in body.splitlines(keepends=True) if not line.startswith("- 「万」「亿」"))
         note = "" if target in {"fr", "en"} else "（例子的译文用英文写，译成别的语言时照同样的做法。）\n"
     return "\n" + _INTRO + note + body + _OUTPUT
