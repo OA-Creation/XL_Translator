@@ -4,12 +4,12 @@
 // 画完再把同一份放进去，放大的位置、正在写的改正都留着。
 
 import type { PdfPagesSnapshot } from "../api-client";
-import { createButton, createSegmented, openMenu, type MenuItem } from "../components";
+import { createBusyButton, createButton, createSegmented, openMenu, type MenuItem } from "../components";
 import { fmtNum, t } from "../i18n";
 import { markMorphBoundary, markMorphOpaque } from "../morph";
 import { FIT_CLIP } from "../text-fit";
 import { createPdfReview, hasPageRecords, type PdfReview } from "./pdf-review";
-import { getClient, rerender, type LocalTask } from "./workspace";
+import { getClient, refreshTerminalTask, rerender, type LocalTask } from "./workspace";
 import { buildNotices, failedPagesToRedraw } from "./workspace-pdf-done";
 import { numberBadge } from "./workspace-pdf-numbers";
 import { confirmPdfBatchRerun, openPdfWorkspaceReviewEdit, pageNeedsLook, pdfBatchRerunState, watchPdfPagesSnapshot } from "./workspace-pdf-pages";
@@ -73,6 +73,11 @@ export function closeDoneReview(): void {
   closing?.review?.close();
 }
 
+/** 正开着文件清单，在挑要重翻的文件。 */
+export function pickingFiles(): boolean {
+  return Boolean(shown?.files);
+}
+
 /** 左栏：一条结果、要说的话、逐页对照（或文件清单）。 */
 export function buildDoneMain(local: LocalTask, bar: DoneBar, files: HTMLElement): HTMLElement[] {
   const state = current(local);
@@ -101,20 +106,26 @@ function buildBar(local: LocalTask, state: DoneReview, bar: DoneBar): HTMLElemen
   const total = el("span", `rvw-total ${FIT_CLIP}`);
   total.textContent = t("共 {0} 页", fmtNum(state.total));
   const actions = el("span", "rvw-head-actions");
-  const failed = failedPagesToRedraw(local.pdfPagesSnapshot!);
-  const more = createButton({ label: "⋯", size: "mini", title: t("更多"), onClick: () => openMenu(more, [
-    // 只有一页时，那一页自己的「重新生成这一页」就够了。
-    ...(failed.length > 1 && !pdfBatchRerunState.pdf ? [{ label: t("仅重新生成这 {0} 页", failed.length), description: t("翻译失败的页"), onSelect: () => confirmPdfBatchRerun("pdf", state.taskId, failed) }] : []),
-    { label: state.files ? t("回到逐页对照") : t("文件清单"), onSelect: () => {
-      Object.assign(state, state.files ? { files: false, tab: "issues" } : { files: true, tab: "settings" });
-      rerender("pdf");
-    } },
-    ...bar.menu,
-  ]) });
+  const batch = pdfBatchRerunState.pdf?.taskId === state.taskId;
+  const more = createButton({ label: "⋯", size: "mini", title: t("更多"), onClick: () => {
+    // 在复核里重画好的页不能再列进来，所以看复核手上那份；有页正在重画、记录清理过时不给。
+    const now = state.review?.snapshot() ?? local.pdfPagesSnapshot!;
+    const failed = pdfBatchRerunState.pdf || now.rerun.active || !now.rerun_actionable ? [] : failedPagesToRedraw(now);
+    openMenu(more, [
+      // 只有一页时，那一页自己的「重新生成这一页」就够了。
+      ...(failed.length > 1 ? [{ label: t("仅重新生成这 {0} 页", failed.length), description: t("翻译失败的页"), onSelect: () => confirmPdfBatchRerun("pdf", state.taskId, failed) }] : []),
+      { label: state.files ? t("回到逐页对照") : t("文件清单"), onSelect: () => {
+        Object.assign(state, state.files ? { files: false, tab: "issues" } : { files: true, tab: "settings" });
+        rerender("pdf");
+      } },
+      ...bar.menu,
+    ]);
+  } });
   more.setAttribute("aria-label", t("更多"));
   actions.append(
-    createButton({ label: t("打开输出文件夹"), size: "mini", onClick: () => void openSettled(state, bar.openOutput) }),
-    createButton({ label: t("翻译别的文件"), size: "mini", onClick: bar.another }),
+    createBusyButton({ label: t("打开输出文件夹"), busyLabel: t("打开输出文件夹"), busyKey: `done-output:${state.taskId}`, size: "mini", onClick: () => openSettled(state, bar.openOutput) }),
+    // 换掉这批文件会让排在后面的页不再重画。
+    createButton({ label: t("翻译别的文件"), size: "mini", disabled: batch, title: batch ? t("正在批量重新生成，完成或停止后再换文件。") : "", onClick: bar.another }),
     more,
   );
   head.append(dot, title, total, actions);
@@ -189,6 +200,7 @@ async function open(state: DoneReview, local: LocalTask, openOutput: () => void)
     locked: () => pdfBatchRerunState.pdf?.taskId === taskId ? t("正在批量重新生成失败页，请待完成后再单独操作该页；如需提前停止，请点击上方的「停止」。") : "",
     editText: (file, page) => openPdfWorkspaceReviewEdit("pdf", taskId, file, page),
     finish: { label: t("打开输出文件夹"), run: () => openSettled(state, openOutput) },
+    onRedrawn: () => void refreshTerminalTask("pdf", taskId),
     onChange: (todo, total) => {
       if (todo === state.todo && total === state.total) return;
       const done = !todo && state.todo > 0;

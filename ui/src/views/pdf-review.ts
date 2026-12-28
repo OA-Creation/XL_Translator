@@ -36,6 +36,8 @@ export interface PdfReviewOptions {
   onChange?: (todo: number, total: number) => void;
   /** 用户停止的任务：没轮到的页写「停止前未处理」。 */
   stopped?: boolean;
+  /** 在这里重画、换回了一页：外面的结果和报告也要刷新。 */
+  onRedrawn?: () => void;
   /** 外面正在批量重新生成时，这里不能动的原因。 */
   locked?: () => string;
 }
@@ -43,7 +45,9 @@ export interface PdfReviewOptions {
 export interface PdfReview {
   main: HTMLElement;
   side: HTMLElement;
-  /** 外面知道有变化：重新取一次。 */
+  /** 手上最新的逐页状态：在这里重画过的页，外面那份还没跟上。 */
+  snapshot(): PdfPagesSnapshot;
+  /** 外面知道有变化：先按现在的画，再重新取一次。 */
   refresh(): void;
   /** 标记过的页现在就从输出文件附的复核页里去掉，不等离开。 */
   settle(): Promise<void>;
@@ -177,6 +181,7 @@ export function createPdfReview(options: PdfReviewOptions, first: PdfPagesSnapsh
     snapshot.rerun.active && snapshot.rerun.relative_path === file.relative_path && snapshot.rerun.page_number === page.page_number;
 
   function accept(next: PdfPagesSnapshot): void {
+    const finished = snapshot.rerun.active && !next.rerun.active;
     snapshot = next;
     entries = next.files.flatMap((file) => file.pages.map((page) => ({ key: pageKey(file, page), file, page })));
     stale = false;
@@ -187,6 +192,8 @@ export function createPdfReview(options: PdfReviewOptions, first: PdfPagesSnapsh
     if (active && page_number > 0) redrawn = JSON.stringify([relative_path, page_number]);
     window.clearTimeout(timer);
     if (active) timer = window.setTimeout(() => void reload(true), POLL_MS);
+    // 批量重新生成由外面自己跟着。
+    if (finished && !options.locked?.()) options.onRedrawn?.();
   }
 
   async function reload(quiet = false): Promise<void> {
@@ -226,8 +233,14 @@ export function createPdfReview(options: PdfReviewOptions, first: PdfPagesSnapsh
     return [...order.slice(at + 1), ...order.slice(0, Math.max(at, 0))].find(({ page }) => pageNeedsLook(page));
   }
 
-  async function run(action: () => Promise<void>, failed: string, lock = false): Promise<void> {
-    if (busy) return;
+  /** 正在存的那一次：打开输出文件夹前先等它。 */
+  let saving: Promise<void> = Promise.resolve();
+  function run(action: () => Promise<void>, failed: string, lock = false): Promise<void> {
+    if (!busy) saving = save(action, failed, lock);
+    return saving;
+  }
+
+  async function save(action: () => Promise<void>, failed: string, lock: boolean): Promise<void> {
     busy = true;
     // 从确认框里发起的，这里的按钮要马上锁住；其余由按钮自己转圈。
     if (lock) render();
@@ -302,6 +315,7 @@ export function createPdfReview(options: PdfReviewOptions, first: PdfPagesSnapsh
               page.version = "";
               page.doubts = [];
               showToast({ message: t("已换回上一版，输出文件已重新合成。") });
+              options.onRedrawn?.();
             }, t("换回上一版失败。"), true);
           },
         },
@@ -915,14 +929,23 @@ export function createPdfReview(options: PdfReviewOptions, first: PdfPagesSnapsh
   }, () => {
     // 取不到就不给「改文字」，其余照常。
   });
+  function refresh(): void {
+    if (closed) return;
+    render();
+    void reload(true);
+  }
+
   let settling: Promise<void> | null = null;
   async function settle(): Promise<void> {
     if (settling) return settling;
-    if (closed || busy || (!touched && !snapshot.files.some((file) => file.review_pages_out_of_step))) return;
+    if (busy) await saving;
+    if (settling) return settling;
+    // 批量重新生成也在改同一份文件：等它结束、离开时再更新。
+    if (closed || options.locked?.() || (!touched && !snapshot.files.some((file) => file.review_pages_out_of_step))) return;
     settling = settleOutput().finally(() => { settling = null; });
     return settling;
   }
-  return { main, side, refresh: () => void reload(true), settle, close };
+  return { main, side, snapshot: () => snapshot, refresh, settle, close };
 }
 
 /** 任务记录里的复核：盖住列表和详情，上面一条是「返回任务」。返回关掉它的办法。 */

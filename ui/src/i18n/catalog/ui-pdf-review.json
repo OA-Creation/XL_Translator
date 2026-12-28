@@ -518,5 +518,9 @@
   "问题 {0} 页": {
     "en": "To check: {0}",
     "fr": "À voir : {0}"
+  },
+  "正在批量重新生成，完成或停止后再换文件。": {
+    "en": "Pages are being redone. Change files after it ends or after you stop it.",
+    "fr": "Des pages sont en cours de régénération. Changez de fichiers après la fin ou l’arrêt."
   }
 }

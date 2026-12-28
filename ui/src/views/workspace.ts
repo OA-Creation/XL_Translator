@@ -70,7 +70,7 @@ import { normalizeUserPath, showPathWithMiddleEllipsis } from "../path-input";
 import { dispatchPaths, ownerSurfaceOf } from "../drop-dispatch";
 
 import { buildPdfDonePanel } from "./workspace-pdf-done";
-import { buildDoneMain, buildDoneSide, canReviewHere, closeDoneReview, mountDoneReview } from "./workspace-pdf-review";
+import { buildDoneMain, buildDoneSide, canReviewHere, closeDoneReview, mountDoneReview, pickingFiles } from "./workspace-pdf-review";
 import { buildPdfRunPanel, releasePdfThumbs, showPdfPanelTab } from "./workspace-pdf-grid";
 import {
   fetchPdfPagesSnapshot,
@@ -1377,7 +1377,7 @@ function renderInto(container: HTMLElement, surface: Surface): void {
     container.removeAttribute("style");
     container.append(ws);
   }
-  if (surface === "pdf") mountDoneReview(container, st.task, reviewsHere(surface, st), () => openTaskLocalFile(st.lastOutputPath, true));
+  if (surface === "pdf") mountDoneReview(container, st.task, reviewsHere(surface, st), openTaskOutput(st));
   restoreLogScroll(container, logScroll);
   restoreKeptScrolls(container, keptScrolls);
   restoreKeptFocus(container, keptFocus);
@@ -1516,12 +1516,18 @@ function taskFeedbackOptions(surface: Surface, st: SurfaceState): TaskFeedbackOp
   };
 }
 
+/** 路径先记下：打开前要等一小会儿，这期间可能已经换了文件。 */
+function openTaskOutput(st: SurfaceState): () => void {
+  const path = st.lastOutputPath;
+  return () => openTaskLocalFile(path, true);
+}
+
 function buildReviewHere(surface: Surface, st: SurfaceState, local: LocalTask): HTMLElement[] {
   const info = st.bannerInfo!;
   return buildDoneMain(local, {
     title: info.unusual ? info.title : undefined,
     note: [info.unusual ? info.subtitle : "", info.note].filter(Boolean).join(" · "),
-    openOutput: () => openTaskLocalFile(st.lastOutputPath, true),
+    openOutput: openTaskOutput(st),
     another: () => {
       clearWorkspaceInput(surface);
       st.sourcePath = "";
@@ -4229,7 +4235,9 @@ function buildRightFoot(surface: Surface, st: SurfaceState, active: boolean): HT
   if (!active) {
     const busy = submittingSurfaces.has(surface);
     // 完成后：「再翻译一次」= 按当前来源重新读取，读完直接开始。
-    if (st.showBanner && st.bannerInfo && !busy) {
+    // 完成页里打开了文件清单、或只勾了几个：按勾选开始，不整批再翻一遍。
+    const picking = reviewsHere(surface, st) && (pickingFiles() || st.selected.size < st.files.length);
+    if (st.showBanner && st.bannerInfo && !busy && !picking) {
       return createTaskControlFoot({ idle: {
         label: t("再翻译一次"),
         icon: "restart",
@@ -5651,7 +5659,7 @@ function finishTask(surface: Surface, task: TaskStatus): void {
       reviewCount,
     };
   }
-  st.bannerInfo.unusual = tone === "fail" || task.state === "stopped" || failed > 0 || savedToDesktop || Boolean(rateLimited) || reviewSwitchedOff;
+  st.bannerInfo.unusual = tone === "fail" || task.state === "stopped" || failed > 0 || savedToDesktop || Boolean(rateLimited) || reviewSwitchedOff || untranslatedFiles > 0;
   st.showBanner = true;
   // 清单、勾选、来源路径都保留：任务结束正是用户要重跑失败文件、或换个设置再来一遍的
   // 时候。以前这里全部清空，等于把「再来一次」的入口一起删了，他只能重新选路径重扫。

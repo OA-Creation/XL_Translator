@@ -2508,7 +2508,7 @@ async function startPdfReview(taskId: string, params: ViewParams): Promise<void>
     }
   } catch (error) {
     reviewed.add(params);
-    showToast(reviewUnavailable("failed"));
+    if (mounted && selectedId === taskId) showToast(reviewUnavailable("failed"));
     console.debug("[tasks] review not opened", error);
   }
 }

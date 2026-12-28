@@ -1841,9 +1841,10 @@ async function pdf_review_marks_pages_and_moves_on() {
 
 /** 完成页里直接复核：外面重画时复核不重来；计数跟着标记走；批量重新生成时锁上；收起后不再留着。 */
 async function pdf_done_page_reviews_in_place() {
-  const { buildDoneMain, buildDoneSide, canReviewHere, closeDoneReview, mountDoneReview } = await loadUi("views/workspace-pdf-review.ts");
+  const { buildDoneMain, buildDoneSide, canReviewHere, closeDoneReview, mountDoneReview, pickingFiles } = await loadUi("views/workspace-pdf-review.ts");
   const { pdfBatchRerunState } = await loadUi("views/workspace-pdf-pages.ts");
   Object.assign(globalThis, { ResizeObserver: undefined });
+  Object.assign(window, { cancelAnimationFrame: noop, requestAnimationFrame: noop });
   const doubt = { id: 1, severity: "error", kind: "number", source: "20", printed: "2", note: "", source_box: null, box: null };
   const page = (number, extra = {}) => ({
     page_number: number, status: "success", review_status: "passed", attempts: 1, placeholder: false, error: "", review_summary: "",
@@ -1903,18 +1904,30 @@ async function pdf_done_page_reviews_in_place() {
   root = draw();
   await settle();
   assert.equal(button("没问题，看下一页").disabled, true, "批量重新生成时不能标");
+  assert.equal(button("翻译别的文件").disabled, true, "换掉文件会让后面的页不再重画");
   pdfBatchRerunState.pdf = undefined;
   root = draw();
   await settle();
   assert.equal(button("没问题，看下一页").disabled, false);
 
+  assert.equal(button("翻译别的文件").disabled, false);
+
+  // 刚点完就开文件夹：等这一次存好、附的复核页更新好再开。
   button("没问题，看下一页").click();
+  button("打开输出文件夹").click();
   await settle();
   root = draw();
   assert.ok(textOf(root).includes("完成，2 页要看"));
-  button("打开输出文件夹").click();
-  await settle();
   assert.deepEqual([synced.length, opened], [1, 1], "先更新附的复核页，再打开文件夹");
+
+  assert.equal(pickingFiles(), false);
+  button("⋯").click();
+  const menu = buttonsIn(documentStub.body);
+  assert.ok(menu.some((node) => textOf(node).includes("仅重新生成这 2 页")));
+  menu.find((node) => textOf(node) === "文件清单").click();
+  root = draw();
+  assert.equal(pickingFiles(), true, "挑文件时按勾选开始，不整批重翻");
+  assert.ok(findAll(root, (node) => node === files).length);
 
   mountDoneReview(root, null, false, noop);
   root = draw();
