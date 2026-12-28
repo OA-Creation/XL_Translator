@@ -30,6 +30,7 @@ from core.formats.pdf.pdf_page_corrections import (
 )
 from core.formats.pdf.pdf_scan_numbers import remember_output, redraw_instructions
 from core.formats.pdf.pdf_number_forms import drawn_rows_with_points
+from core.formats.pdf.pdf_review_list import list_note
 from core.formats.pdf.pdf_page_check_notes import ReadImages, drawn_checked, model_checked, no_review_model, start_notes
 from core.formats.pdf.pdf_image_number_guard import (
     PDF_QC_INVENTED_TEXT,
@@ -561,7 +562,8 @@ class PdfImageGenerationMixin:
                     review_request_error: Exception | None = None
                     try:
                         review_result = self._request_page_review(
-                            page_record, candidate_path, target_language, review_scheduler, review_model_config, page_key, corrections)
+                            page_record, candidate_path, target_language, review_scheduler, review_model_config, page_key, corrections,
+                            page_translations)
                     except _pit.ApiSchedulerAcquireCancelled:
                         self._finish_page_review()
                         break
@@ -1041,13 +1043,15 @@ class PdfImageGenerationMixin:
     def _request_page_review(
         self: PdfImageTranslationRunner, page_record: PdfPageRecord, candidate_path: Path,
         target_language: str, review_scheduler: Any, review_model_config: Any, page_key: tuple[str, int],
-        corrections: Any = None,
+        corrections: Any = None, page_translations: Sequence[tuple[str, str]] = (),
     ) -> Any:
+        note = list_note(page_translations, self._settings.pdf.review_level,
+                         corrections=review_note(corrections) if corrections else "")
         if corrections:
             # The picture is paid for and the person waits for it: it is delivered, marked, when nobody can review it.
             try:
                 return self._ask_page_review(page_record, candidate_path, target_language, review_scheduler, review_model_config, page_key,
-                                             user_note=review_note(corrections))
+                                             user_note=note)
             except Exception as exc:
                 if isinstance(exc, (NetworkWaitLeft, _pit.ApiSchedulerAcquireCancelled, _pit.PdfReviewModelUnavailableError)) or (
                     _pit.is_model_unavailable_error(exc)
@@ -1055,7 +1059,8 @@ class PdfImageGenerationMixin:
                     raise RuntimeError("corrected page not reviewed") from exc
                 raise
         try:
-            return self._ask_page_review(page_record, candidate_path, target_language, review_scheduler, review_model_config, page_key)
+            return self._ask_page_review(page_record, candidate_path, target_language, review_scheduler, review_model_config, page_key,
+                                         **({"user_note": note} if note else {}))
         except (NetworkWaitLeft, _pit.ApiSchedulerAcquireCancelled) as exc:
             if self._number_redraw or self._retry_withdrawn(page_record):
                 raise
