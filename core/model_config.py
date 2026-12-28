@@ -30,6 +30,7 @@ from core.model_roles import (
     ROLE_PDF_REVIEW,
     ROLE_TRANSLATION,
     SOURCE_INDEPENDENT,
+    normalize_source_role,
     reset_all_model_role_availability,
     resolve_effective_model_config,
     role_label,
@@ -499,6 +500,13 @@ def _model_profiles_for_export(
     for profile_key, role in MODEL_PROFILE_ROLES:
         setting_key = MODEL_PROFILE_SETTING_KEY_BY_ROLE[role]
         owner = dict(payload.get(setting_key) or {})
+        primary_key, primary_status = _primary_key_for_export(
+            owner,
+            get_api_key=get_api_key,
+            get_scoped_api_key=get_scoped_api_key,
+            is_imported_api_key=is_imported_api_key,
+            is_imported_scoped_api_key=is_imported_scoped_api_key,
+        )
         profile: dict[str, Any] = {
             "role": role,
             "label": role_label(role),
@@ -512,15 +520,8 @@ def _model_profiles_for_export(
                 # connection-scoped key must be exported here or a with-keys
                 # round-trip loses it.  这里拿到的已经是过滤后的结果：主用连接的
                 # Key 若是导入来的，就当作「没有可导出的 Key」。
-                scoped_api_key=_primary_key_for_export(
-                    owner,
-                    get_api_key=get_api_key,
-                    get_scoped_api_key=get_scoped_api_key,
-                    is_imported_api_key=is_imported_api_key,
-                    is_imported_scoped_api_key=is_imported_scoped_api_key,
-                )
-                if include_api_key
-                else "",
+                scoped_api_key=primary_key if include_api_key else "",
+                primary_key_exported=primary_status == API_KEY_EXPORT_INCLUDED,
                 include_api_key=include_api_key,
             ),
             "effective": _effective_profile_for_export(settings, role),
@@ -538,6 +539,7 @@ def _model_profiles_for_export(
             is_imported_scoped_api_key=is_imported_scoped_api_key,
             include_api_key=include_api_key,
             api_key_report=api_key_report,
+            payload=payload,
         )
         profile["mode"] = str(owner.get("mode") or "cloud").strip() or "cloud"
         profile["source_role"] = str(
@@ -668,6 +670,7 @@ def _connections_for_export(
     is_imported_scoped_api_key: ImportedScopedApiKeyCheck,
     include_api_key: bool,
     api_key_report: list[dict[str, str]] | None = None,
+    payload: dict[str, Any] | None = None,
 ) -> list[dict[str, Any]]:
     """Export a role's whole connection pool, not only its primary.
 
@@ -741,17 +744,74 @@ def _connections_for_export(
                 )
                 if api_key:
                     entry["api_key"] = api_key
+                source_role = _followed_role(raw, role)
+                report_name = _connection_report_name(raw, index, base_url)
+                if api_key_report is not None and source_role:
+                    # 跟随的连接用的是来源那把密钥。上面查到的是它自己以前那个地址的
+                    # 密钥，回执照那把说，会把用户自己填的密钥说成导入来的。
+                    source_key, source_status = _followed_key_for_export(
+                        payload or {},
+                        source_role,
+                        get_api_key=get_api_key,
+                        get_scoped_api_key=get_scoped_api_key,
+                        is_imported_api_key=is_imported_api_key,
+                        is_imported_scoped_api_key=is_imported_scoped_api_key,
+                    )
+                    if api_key and api_key != source_key:
+                        # 自己以前那把也随文件带走了，单列一行，不能悄悄带走。
+                        api_key_report.append({
+                            "kind": API_KEY_EXPORT_KIND_CONNECTION,
+                            "role": role,
+                            "role_label": role_label(role),
+                            "connection": base_url or provider,
+                            "provider": provider,
+                            "status": status,
+                        })
+                    status = source_status
+                    report_name = _connection_report_name(
+                        raw, index, f"跟随{role_label(source_role)}"
+                    )
                 if api_key_report is not None:
                     api_key_report.append({
                         "kind": API_KEY_EXPORT_KIND_CONNECTION,
                         "role": role,
                         "role_label": role_label(role) if role else "",
-                        "connection": _connection_report_name(raw, index, base_url),
+                        "connection": report_name,
                         "provider": provider,
                         "status": status,
                     })
         entries.append(entry)
     return entries
+
+
+def _followed_role(raw: dict[str, Any], role: str) -> str:
+    """这条连接跟随哪个用途；不跟随（或存着已不合法的来源，按独立连接用）时返回空。"""
+    if str(raw.get("connection_mode") or "").strip() != "follow":
+        return ""
+    source = normalize_source_role(role, str(raw.get("source_role") or "").strip())
+    return "" if source == SOURCE_INDEPENDENT else source
+
+
+def _followed_key_for_export(
+    payload: dict[str, Any],
+    source_role: str,
+    **key_access: Any,
+) -> tuple[str, str]:
+    """跟随 ``source_role`` 的连接实际用的密钥和它的回执状态；来源也在跟随时接着往下找。"""
+    seen: set[str] = set()
+    while source_role not in seen:
+        seen.add(source_role)
+        owner = dict(payload.get(MODEL_PROFILE_SETTING_KEY_BY_ROLE.get(source_role, "")) or {})
+        connections = owner.get("connections") or []
+        primary = connections[0] if connections and isinstance(connections[0], dict) else {}
+        following = _followed_role(primary, source_role)
+        if following:
+            source_role = following
+            continue
+        if str(primary.get("connection_mode") or "").strip() == "local":
+            break
+        return _primary_key_for_export(owner, **key_access)
+    return "", API_KEY_EXPORT_MISSING
 
 
 def _primary_key_for_export(
@@ -761,8 +821,8 @@ def _primary_key_for_export(
     get_scoped_api_key: ScopedApiKeyGetter,
     is_imported_api_key: ImportedApiKeyCheck,
     is_imported_scoped_api_key: ImportedScopedApiKeyCheck,
-) -> str:
-    """主用连接真正会被导出的那把 Key（导入来的已经在这里被过滤掉）。
+) -> tuple[str, str]:
+    """主用连接真正会被导出的那把 Key（导入来的已经在这里被过滤掉）和它的回执状态。
 
     导出文件的 ``cloud`` 块描述的就是连接池里的第 0 条（见 settings.py 的
     ``_sync_connection_pool``），所以它带的 Key 必须和那条连接的判定结果一致，
@@ -771,13 +831,13 @@ def _primary_key_for_export(
     connections = list(owner.get("connections") or [])
     primary = connections[0] if connections and isinstance(connections[0], dict) else {}
     if str(primary.get("connection_mode") or "").strip() == "subscription":
-        return ""
+        return "", API_KEY_EXPORT_MISSING
     provider = str(owner.get("cloud_provider") or "").strip()
     base_url = normalize_cloud_base_url(
         provider,
         str(owner.get("cloud_base_url") or "").strip(),
     )
-    api_key, _status = _exportable_connection_key(
+    return _exportable_connection_key(
         str(primary.get("id") or "").strip(),
         provider,
         base_url,
@@ -786,7 +846,6 @@ def _primary_key_for_export(
         is_imported_api_key=is_imported_api_key,
         is_imported_scoped_api_key=is_imported_scoped_api_key,
     )
-    return api_key
 
 
 def _cloud_profile_for_export(
@@ -796,6 +855,7 @@ def _cloud_profile_for_export(
     get_api_key: ApiKeyGetter,
     is_imported_api_key: ImportedApiKeyCheck,
     scoped_api_key: str = "",
+    primary_key_exported: bool = False,
     include_api_key: bool,
     api_key_report: list[dict[str, str]] | None = None,
 ) -> dict[str, Any]:
@@ -812,6 +872,7 @@ def _cloud_profile_for_export(
             is_imported_api_key=is_imported_api_key,
             include_api_key=include_api_key,
             api_key_report=api_key_report,
+            primary_key_exported=primary_key_exported,
         ),
     }
     # The connection-scoped key is what the primary actually resolves, so it
@@ -832,6 +893,7 @@ def _provider_configs_for_export(
     is_imported_api_key: ImportedApiKeyCheck,
     include_api_key: bool,
     api_key_report: list[dict[str, str]] | None = None,
+    primary_key_exported: bool = False,
 ) -> dict[str, dict[str, str]]:
     cloud_providers = set(CLOUD_ENGINES.values())
     provider_configs = dict(owner.get("cloud_provider_configs") or {})
@@ -845,6 +907,13 @@ def _provider_configs_for_export(
                 "api_mode": str(owner.get("api_mode") or "auto").strip() or "auto",
             },
         )
+
+    connections = owner.get("connections") or []
+    primary = connections[0] if connections and isinstance(connections[0], dict) else {}
+    follows = bool(_followed_role(primary, role))
+    primary_base_url = normalize_cloud_base_url(
+        current_provider, str(owner.get("cloud_base_url") or "").strip()
+    )
 
     profiles: dict[str, dict[str, str]] = {}
     for provider, raw_config in sorted(provider_configs.items()):
@@ -872,7 +941,19 @@ def _provider_configs_for_export(
                 get_api_key=get_api_key,
                 is_imported_api_key=is_imported_api_key,
             )
-            if api_key_report is not None and status == API_KEY_EXPORT_WITHHELD_IMPORTED:
+            # 两种情况不进回执，文件里照样不写这把导入来的密钥：
+            # 跟随其他用途时，这些记忆眼下用不到，界面上也没有地方重填；
+            # 主用连接就在这个地址上、用的是自己填的那把，已经随文件带走了。
+            irrelevant = follows or (
+                primary_key_exported
+                and provider == current_provider
+                and base_url == primary_base_url
+            )
+            if (
+                api_key_report is not None
+                and status == API_KEY_EXPORT_WITHHELD_IMPORTED
+                and not irrelevant
+            ):
                 api_key_report.append({
                     "kind": API_KEY_EXPORT_KIND_PROVIDER_MEMORY,
                     "role": role,
