@@ -47,6 +47,7 @@ from loguru import logger
 from PIL import Image, ImageDraw, ImageFont
 
 from config import normalize_cloud_base_url
+from core import prompt_v2
 from core.internal_switches import PAGE_KEY_INFO, PAGE_TARGET_LANGUAGE_CHECK, SCAN_NUMBER_CONFIRM, is_enabled
 from core.network_wait import LEFT, READY, engines_wait, network_fault
 from core.task_runner_messages import StatusMsg
@@ -254,11 +255,14 @@ def text_layer_rows(source_pdf: Path, page_index: int) -> list[dict]:
                 rows = []
                 start = 0
                 numbers = is_enabled(SCAN_NUMBER_CONFIRM)
-                check = numbers or is_enabled(PAGE_KEY_INFO) or is_enabled(PAGE_TARGET_LANGUAGE_CHECK)
+                short = prompt_v2.short_labels()
+                check = numbers or short or is_enabled(PAGE_KEY_INFO) or is_enabled(PAGE_TARGET_LANGUAGE_CHECK)
                 for line in str(text or "").splitlines():
                     cleaned = line.strip()
                     if cleaned:
                         row: dict[str, Any] = {"source_text": cleaned, "origin": "native", "display_rotation": 0}
+                        if short:
+                            row["unseen_text"] = True  # 找到字框、确认看得见才去掉，见 classify 的短格子
                         if check:
                             # Bounded text omits cropped headers. Search in page character
                             # order so hidden text and repeated lines don't shift the box.
@@ -268,7 +272,10 @@ def text_layer_rows(source_pdf: Path, page_index: int) -> list[dict]:
                                     box = _line_box(page, textpage, *match)
                                     if box:
                                         row["display_box"] = box
-                                        if numbers and pdfium.raw.FPDFText_GetTextRenderMode(textpage, match[0]) == 3:
+                                        hidden = (numbers or short) and pdfium.raw.FPDFText_GetTextRenderMode(textpage, match[0]) == 3
+                                        if not hidden:
+                                            row.pop("unseen_text", None)
+                                        if numbers and hidden:
                                             row["scan_size"] = tuple(v * READ_DPI / 72 for v in page.get_size())
                                             angle = pdfium.raw.FPDFText_GetCharAngle(textpage, match[0])
                                             row["display_rotation"] = (round(math.degrees(angle) / 90) * 90 - page.get_rotation()) % 360

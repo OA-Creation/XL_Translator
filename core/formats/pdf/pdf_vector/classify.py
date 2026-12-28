@@ -39,6 +39,7 @@ from pathlib import Path
 
 from loguru import logger
 
+from core import prompt_v2
 from core.text_language import (
     NON_LATIN_SCRIPT_RE,
     TARGET,
@@ -47,7 +48,7 @@ from core.text_language import (
     target_script_pattern,
 )
 
-from core.translation_core.page_job import PageFormat, PageJob
+from core.translation_core.page_job import PageFormat, PageJob, trusted_native
 
 from .common import clean_text, norm_text, numbers
 from .neighbours import neighbour_block, review_contexts
@@ -430,6 +431,20 @@ def _range_word(tokens: list[str], lang: str) -> bool:
     return False
 
 
+def _short_label(text: str) -> bool:
+    """只有字母、至少两个字母的短格子（表头「Dés.」、单位「ml」、专业代号「GO」）：是不是代号让模型判断。
+
+    带数字的（C1518、HA12）仍是编号；单个字母多半是轴线号，不送。"""
+    if not prompt_v2.short_labels() or any(ch.isdigit() for ch in text) or NON_LATIN_SCRIPT_RE.search(text):
+        return False
+    return any(len(word) >= 2 for word in WORD_RE.findall(text))
+
+
+def _short_code(text: str) -> bool:
+    """短格子里没有一个像单词的：模型原样退回就是认为该保留。"""
+    return _short_label(text) and not any(wordlike(word) for word in WORD_RE.findall(text))
+
+
 def classify(row: dict, min_ocr: float, lang: str = "fr", strong_texts: set | None = None,
              target_lang: str = "zh") -> tuple[str, str]:
     t = row["source_text"]
@@ -440,7 +455,9 @@ def classify(row: dict, min_ocr: float, lang: str = "fr", strong_texts: set | No
         return "keep_source", "retained_formula"
     words = [w for w in WORD_RE.findall(t) if wordlike(w)]
     if not words and not NON_LATIN_SCRIPT_RE.search(t):
-        if row.get("origin") != "ocr" and _range_word(t.split(), lang):
+        if row.get("origin") != "ocr" and (
+                # 短格子只认可信的文字层：识别、看图重读和扫描件的隐藏文字层里，两三个字母的字不可靠
+                _range_word(t.split(), lang) or (trusted_native(row) and not row.get("unseen_text") and _short_label(t))):
             return "translate", "candidate"
         return "keep_source", "retained_identifier"
     if classify_text_language(t, target_lang) == TARGET:
@@ -527,6 +544,18 @@ def _sig(t: str) -> tuple:
     return (re.sub(r"\D", "", t), "".join(sorted(re.findall(r"[<>≤≥=±%/×x*+-]", t))))
 
 
+def _unit_words(t: str) -> list[str]:
+    """大小写混写的短词，多半是单位：mW、MPa、kWh。"""
+    return [w for w in WORD_RE.findall(t) if len(w) <= 4 and any(c.isupper() for c in w[1:]) and any(c.islower() for c in w)]
+
+
+def _case_differs(a: str, b: str) -> bool:
+    """字母相同、大小写不同的两条是不是两个意思（MW 兆瓦、mW 毫瓦，MPa 兆帕、mPa 毫帕）：是就各问各的。"""
+    if a == b or not prompt_v2.short_labels():
+        return False
+    return _unit_words(a) != _unit_words(b) or (_short_code(a) and _short_code(b))
+
+
 def _letters_key(t: str) -> str:
     # letters of every script count (Chinese labels differ only in their characters)
     return "".join(c for c in strip_accents(t.casefold()) if c.isalnum())
@@ -565,7 +594,7 @@ def canonicalize(rows: list[dict]) -> dict[str, str]:
             if _sig(h) != st:
                 continue
             kh = _letters_key(h)
-            if kt == kh:
+            if kt == kh and not _case_differs(h, t):
                 hit = h
                 break
             short = min(len(kt), len(kh))
@@ -622,6 +651,9 @@ def translation_problem(source: str, translation: str, target_lang: str) -> str:
     """译文能不能写回：空串可以；``retained_by_model`` 是模型原样退回或没译成目标语言的
     文字（保留原文），``residual_source`` 是译文里还夹着原文的文字（列进复核）。"""
     if norm_text(translation).casefold() == norm_text(source).casefold():
+        if prompt_v2.short_labels() and target_script_pattern(target_lang) is None and is_residual_foreign_text(translation, target_lang):
+            # 译成西文时，汉字原样退回（台、套）不会是代号：列进复核，不当作有意保留
+            return "residual_source"
         return "retained_by_model"
     if glosses_source(source, translation):
         # 「玛丽安娜·路易丝(MARIANNE LOUISE)」：模型自己也觉得这是要原样留下的名字、代码，
@@ -674,14 +706,20 @@ def request_error_reason(exc: BaseException) -> str:
 
 def needs_another_try(text: str, translated: str | None) -> bool:
     """Words that came back missing or untouched get one more try (core.translation_core.page_send)."""
+    if translated and _short_code(text):
+        return False  # 短字母代号原样退回就是模型认为该保留，不再追问
     has_words = bool(WORD_RE.search(text)) or bool(NON_LATIN_SCRIPT_RE.search(text))
     return has_words and (not translated or norm_text(translated) == norm_text(text))
 
 
 def page_format(source_lang: str, target_lang: str) -> PageFormat:
     """这一页交给统一核心的格式专属判断（``PageJob.fmt``）。"""
+    if prompt_v2.short_labels():
+        prompt = prompt_v2.drawing_prompt(source_lang, target_lang)
+    else:
+        prompt = PROMPT.format(src=SOURCE_LANG_NAMES.get(source_lang, "外文"), dst=target_language_name(target_lang))
     return PageFormat(
-        prompt=PROMPT.format(src=SOURCE_LANG_NAMES.get(source_lang, "外文"), dst=target_language_name(target_lang)),
+        prompt=prompt,
         named_source=source_lang in SOURCE_LANG_NAMES,
         norm_text=norm_text,
         clean_text=clean_text,
@@ -689,6 +727,7 @@ def page_format(source_lang: str, target_lang: str) -> PageFormat:
         translation_problem=lambda src, dst: translation_problem(src, dst, target_lang),
         page_rule_problem=lambda src, dst: page_rule_problem(src, dst, target_lang),
         needs_another_try=needs_another_try,
+        keeps_unconfirmed=_short_code,
         neighbour_block=neighbour_block,
         review_contexts=review_contexts,
         error_reason=request_error_reason,
