@@ -49,7 +49,7 @@ class _ReviewingEngine:
                 if text == ACCEPT:
                     out[text] = "Three floors in total"
                 elif text == FIX:
-                    out[text] = "Mortar screed 1:2.5" if "【改稿要求】" not in system_prompt else "Mortar screed 1:2.5, 25 mm thick"
+                    out[text] = "Mortar screed 1:2.5" if "上一次的译文没有通过检查" not in system_prompt else "Mortar screed 1:2.5, 25 mm thick"
                 elif text == UNSURE:
                     out[text] = "Equipment"
                 else:

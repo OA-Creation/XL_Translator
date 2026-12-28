@@ -186,7 +186,7 @@ def test_request_carries_ids_and_the_numbered_instruction():
     result = model.translate_batch(TEXTS[:2], "en", "SYSTEM", source_lang="zh")
     assert result == {t: tr(t) for t in TEXTS[:2]}
     assert model.calls == [[{"id": "1", "text": TEXTS[0]}, {"id": "2", "text": TEXTS[1]}]]
-    assert "键是词条的 id" in model.systems[0]
+    assert "键是 id" in model.systems[0]
     assert TASK_INSTRUCTION_NUMBERED.split("翻译规则：")[1].split("  6.")[0] == TASK_INSTRUCTION.split("翻译规则：")[1].split("  6.")[0]
 
 
@@ -476,7 +476,7 @@ def test_with_sources_uses_numbered_objects_and_fills_gaps():
     items = model.translate_batch_with_sources(TEXTS[:3], "zh", "S")
     assert [item.translation for item in items] == [tr(t) for t in TEXTS[:3]]
     assert all(item.source_lang == "fr" for item in items)
-    assert "source_lang" in model.systems[0] and "键是词条的 id" in model.systems[0]
+    assert "source_lang" in model.systems[0] and "键是 id" in model.systems[0]
 
 
 def test_translate_numbered_maps_duplicate_texts_once():

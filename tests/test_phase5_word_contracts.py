@@ -838,7 +838,7 @@ class WordTaskResultContractTests(IsolatedAppDataTestCase):
 
                 def chat(self, system: str, user: str) -> str:
                     self.calls.append((system, user))
-                    return "防火门技术说明。「甲」指甲级防火门，常译 Class A。"
+                    return "文档：防火门技术说明。\n短词：甲 → Class A（甲级防火门）"
 
             engine = _ProfileEngine()
             prompts: list[str] = []

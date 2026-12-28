@@ -272,7 +272,7 @@ def test_one_resend_does_not_prevent_retry_of_other_input():
 
     run(rows, translate)
     assert rows[0]["translation"] == FRENCH
-    assert rows[1]["decision"] == "keep_source"
+    assert rows[1]["decision"] == "review"  # 中文原样退回，不当成「该保留」
     assert model.calls[1][0] == [ENGLISH]
 
 

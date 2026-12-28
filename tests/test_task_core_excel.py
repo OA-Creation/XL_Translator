@@ -133,7 +133,7 @@ class _Engine:
             )
         if "residual" in str(user) or "测试" in str(user):
             return "residual test"
-        return "工程清单。"
+        return "文档：工程清单。"
 
 
 _QA_SOURCE = "水泵(备用)"

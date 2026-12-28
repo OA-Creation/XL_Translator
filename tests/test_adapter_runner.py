@@ -25,7 +25,6 @@ from api.surfaces import unregister_surface
 from api.surfaces.adapter import AdapterSurface
 from api.surfaces.base import RunnerRequest
 from api.task_contracts import TaskOptions
-from config import CORE_TRANSLATION_PROMPT
 from core import tm_manager
 from core.adapter_runner import REVIEW_LIST_NAME, mask_protected, unmask_protected
 from core.format_adapter import AdapterError, InProcessAdapterHost, load_manifest
@@ -168,7 +167,7 @@ class AdapterRunnerTests(IsolatedAppDataTestCase):
         path = self._file("a.txt", "Hello\n")
         engine = FakeEngine()
         self._run(engine, [path])
-        assert engine.prompts[0].startswith(CORE_TRANSLATION_PROMPT)
+        assert engine.prompts[0].startswith("你是专业文档译者。")
 
         manifest = self.manifest.model_copy(update={"prompt": "逐行翻译回声文本。"})
         self.surface = AdapterSurface(manifest, InProcessAdapterHost(ECHO_DIR, manifest))
@@ -178,7 +177,7 @@ class AdapterRunnerTests(IsolatedAppDataTestCase):
         engine = FakeEngine()
         self._run(engine, [path])
         assert engine.prompts[0].startswith("逐行翻译回声文本。")
-        assert CORE_TRANSLATION_PROMPT not in engine.prompts[0]
+        assert "你是专业文档译者。" not in engine.prompts[0]
 
         tm_manager.discard_database()
         tm_manager.init_db()

@@ -153,7 +153,7 @@ class _Engine:
             )
         if "residual" in str(user) or "测试" in str(user):
             return "residual test"
-        return "工程报告。"
+        return "文档：工程报告。"
 
 
 def _document(path: Path, paragraphs, *, table: bool, header: str | None, footer: str, bold: bool) -> Path:

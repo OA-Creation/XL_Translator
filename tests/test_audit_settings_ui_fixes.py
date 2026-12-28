@@ -32,6 +32,7 @@ from api.surfaces import all_surfaces
 from core import diagnostics, tm_manager
 from core.engine_dispatcher import get_system_prompt
 from core.internal_switches import PROMPT_EXAMPLES, PROMPT_V2, env_name
+from core.prompt_v2 import core_prompt
 
 SETTINGS_TS_PATH = Path(__file__).resolve().parents[1] / "ui" / "src" / "views" / "settings.ts"
 
@@ -76,9 +77,9 @@ class BuiltinDomainPromptsEndpointTests(unittest.TestCase):
         response = self.client.get("/api/domains/builtin-prompts")
         self.assertEqual(response.status_code, 200, response.text)
         payload = response.json()
-        self.assertEqual(payload["core_prompt"], config.CORE_TRANSLATION_PROMPT)
+        self.assertEqual(payload["core_prompt"], core_prompt())
         self.assertEqual(payload["extra_header"], config.EXTRA_PROMPT_HEADER)
-        self.assertEqual(payload["rules"]["excel"]["sent"], config.CORE_TRANSLATION_PROMPT)
+        self.assertTrue(payload["rules"]["excel"]["sent"].startswith("你是专业文档译者。"))
 
     def test_every_page_shows_the_rules_it_really_sends(self) -> None:
         """按那一页存着的语言取，和翻译时拼提示词的开头是同一份；两版提示词都要对得上。"""
@@ -113,7 +114,8 @@ class BuiltinDomainPromptsEndpointTests(unittest.TestCase):
     def test_core_prompt_keeps_the_two_required_rules(self) -> None:
         """内置规则只有一份中文主版本；其中两条关键规则必须继续存在。"""
         served = self.client.get("/api/domains/builtin-prompts").json()["core_prompt"]
-        self.assertIn("一个字符都不能改动", served)
+        self.assertIn("所有数值不变", served)
+        self.assertIn("照抄", served)
         self.assertIn("中文计量用语", served)
 
     def test_unknown_surface_still_404s_after_adding_the_sibling_route(self) -> None:

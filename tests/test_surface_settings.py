@@ -14,7 +14,7 @@ import unittest
 import pytest
 
 import settings as settings_module
-from config import CORE_TRANSLATION_PROMPT, NO_EXTRA_PROMPT, SETTINGS_SCHEMA_VERSION
+from config import NO_EXTRA_PROMPT, SETTINGS_SCHEMA_VERSION
 from core.engine_dispatcher import (
     activate_translation_surface,
     core_prompt_for,
@@ -23,6 +23,7 @@ from core.engine_dispatcher import (
 )
 from core.model_api_identity import task_model_roles_for_page
 from core.model_roles import ROLE_TRANSLATION
+from core.prompt_v2 import core_prompt
 from core.surface_settings import (
     EXTENSION_PAGE_KEY,
     extension_id,
@@ -135,20 +136,20 @@ def test_prompt_and_auto_detect_follow_the_extension_entry():
 
 def test_extension_pages_can_replace_the_core_rules_and_built_in_pages_cannot():
     settings = _tuned()
-    assert core_prompt_for(settings, "ext:srt") == CORE_TRANSLATION_PROMPT
+    assert core_prompt_for(settings, "ext:srt") == core_prompt()
     # The manifest's prompt is the default for its type.
     assert core_prompt_for(settings, "ext:srt", "只译台词。") == "只译台词。"
     set_surface_setting(settings, "ext:srt", "prompt", "  只译对白，不译音效说明。 ")
     assert core_prompt_for(settings, "ext:srt", "只译台词。") == "只译对白，不译音效说明。"
     prompt = get_system_prompt(settings, target_lang="en", page_key="ext:srt", default_core_prompt="只译台词。")
     assert prompt.startswith("只译对白，不译音效说明。")
-    assert CORE_TRANSLATION_PROMPT not in prompt
+    assert "你是专业文档译者" not in prompt
     # The selected 补充要求 is still appended after the replaced rules.
     assert "每行不超过 42 个字符" in prompt
     # Other types keep their defaults; built-in pages ignore both.
-    assert core_prompt_for(settings, "ext:md") == CORE_TRANSLATION_PROMPT
-    assert core_prompt_for(settings, "excel", "只译台词。") == CORE_TRANSLATION_PROMPT
-    assert get_system_prompt(settings, target_lang="en", page_key="excel").startswith(CORE_TRANSLATION_PROMPT)
+    assert core_prompt_for(settings, "ext:md") == core_prompt()
+    assert core_prompt_for(settings, "excel", "只译台词。") == core_prompt()
+    assert get_system_prompt(settings, target_lang="en", page_key="excel").startswith(core_prompt("zh", "en"))
     # Clearing the box goes back to the default.
     set_surface_setting(settings, "ext:srt", "prompt", "   ")
     assert core_prompt_for(settings, "ext:srt", "只译台词。") == "只译台词。"

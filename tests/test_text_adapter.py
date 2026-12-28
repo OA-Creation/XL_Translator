@@ -20,7 +20,6 @@ from unittest.mock import patch
 import pytest
 
 from api.surfaces import get_surface
-from config import CORE_TRANSLATION_PROMPT
 from api.surfaces.adapter import AdapterSurface, register_bundled_adapters
 from api.surfaces.base import RunnerRequest
 from api.task_contracts import TaskOptions
@@ -539,10 +538,10 @@ class TextTypeRunTests(IsolatedAppDataTestCase):
 
     def test_edited_core_rules_lead_every_request(self) -> None:
         _done, engine = self._run({})
-        assert engine.prompts and all(prompt.startswith(CORE_TRANSLATION_PROMPT) for prompt in engine.prompts)
+        assert engine.prompts and all(prompt.startswith("你是专业文档译者。") for prompt in engine.prompts)
 
         _done, engine = self._run({}, prompt="只译正文，保留 Markdown 标记。")
         assert engine.prompts
         for prompt in engine.prompts:
             assert prompt.startswith("只译正文，保留 Markdown 标记。")
-            assert CORE_TRANSLATION_PROMPT not in prompt
+            assert "你是专业文档译者。" not in prompt

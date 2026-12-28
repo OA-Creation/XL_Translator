@@ -64,12 +64,12 @@ class RequestProfileTests(unittest.TestCase):
 
         def chat(system: str, user: str) -> str:
             calls.append((system, user))
-            return "```\n建筑施工图。\n「甲」指甲级防火门。\n```"
+            return "```\n好的。\n文档：建筑施工图。\n短词：甲 → Class A（甲级防火门）\n```"
 
         profile = request_document_profile(
             chat, ["甲", "防火门"], target_language="英文", log=lambda *args: logs.append(args)
         )
-        self.assertEqual(profile, "建筑施工图。\n「甲」指甲级防火门。")
+        self.assertEqual(profile, "文档：建筑施工图。\n短词：甲 → Class A（甲级防火门）")
         self.assertIn("英文", calls[0][0])
         self.assertEqual(calls[0][1], "甲\n防火门")
         self.assertEqual(logs[0][0], "INFO")
@@ -122,7 +122,7 @@ class SmartPresetTests(unittest.TestCase):
             self.assertEqual(getattr(settings, key), "无", key)
         self.assertTrue(settings.pdf.smart_context)
         prompt = get_system_prompt(settings, target_lang="en", source_lang="zh", page_key="cad")
-        self.assertIn("文档说明为准", prompt)
+        self.assertIn("结合文档说明", prompt)
 
 
 class LockedTmLookupTests(unittest.TestCase):

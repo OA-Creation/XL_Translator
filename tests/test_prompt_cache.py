@@ -29,7 +29,7 @@ from core.prompt_cache import (
 from core.request_log import BatchRequestLog
 from core.term_engine import TermAwareEngine
 from core.tm_terms import TermIndex
-from engines.base_engine import TASK_INSTRUCTION, TASK_INSTRUCTION_NUMBERED
+from core.prompt_v2 import TASK_ARRAY, TASK_NUMBERED
 from engines.claude_engine import ClaudeEngine
 from engines.openai_engine import OpenAIEngine
 from tests.fixtures.model_answers import reply, texts_of
@@ -244,8 +244,8 @@ def test_openai_engine_with_terms_sends_fixed_prefix_then_batch_terms() -> None:
         engine.translate_batch(["乙级防火门"], "fr", append_batch_block(prompt, "本批文字中出现的记忆库词条：Y"))
     first, second = (payload["messages"][0]["content"] for payload in seen)
     assert _no_marks(first) and _no_marks(second)
-    # 旧格式和带编号返回（工作包 2b）的任务指令开头相同。
-    instruction_head = os.path.commonprefix([TASK_INSTRUCTION, TASK_INSTRUCTION_NUMBERED]).split("{", 1)[0]
+    # 两种返回格式的任务指令开头相同。
+    instruction_head = os.path.commonprefix([TASK_ARRAY, TASK_NUMBERED]).split("{", 1)[0]
     assert first.index("内置规则") < first.index(instruction_head) < first.index("本文档说明") < first.index("记忆库词条：X")
     shared = first[: first.index("本批文字中出现")]
     assert second.startswith(shared)
