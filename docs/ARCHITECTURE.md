@@ -67,6 +67,7 @@
 | `core/formats/pdf/`（`pdf_image_translation.py`、`pdf_*.py`、`pdf_vector/`、`pdf2docx_*.py`、`babeldoc_*.py`、`ocr_*.py`、`ppocr_*.py`、`wrapped_lines.py`、`review_edit/pdf_*.py`） | PDF 与图片格式专属包：逐页流水线（按页出图、原位替换、段落重排、转 Word、复核、单页重跑、路由判定、截图/审图、PDF 复核台账与重渲染写回、折行续行及 PDF/OCR/BabelDOC 外部组件） |
 | `core/formats/pdf/pdf_inplace_pool.py` | 原位替换的逐页写回与自检进程池，主进程按页翻译、按序收取结果，失败时串行重试 |
 | `core/formats/pdf/pdf_review_levels.py` | 「审核档位」三档（设置 `pdf.review_level`，新装默认标准），只管图像翻译的页：关闭（画完直接用）、标准和严格（没过就重画再审）；标准档的审核要求和问题分轻重（重画 / 标待复核 / 放过）也在这里，严格档的要求在 `pdf_review.py`。标不标由审核模型决定，本地文字识别不做标记、不重画，只有按确认过的数字重画的页才在本机核对。审核模型没答上来或回复两次都读不懂时，不算有问题，页上写明没核对（`pdf_page_check_notes.py`）。审核一直没过时交问题最少的一版。`pdf.review_enabled` 由档位决定，留给旧版软件和旧配置 |
+| `core/formats/pdf/pdf_review_list.py` | 审核图像页时把「原文 => 译文」清单一起交给审核模型：公司名、编号、日期、金额和清单、原图都对不上的算没过，小字看不清的要说出来（标准档标待复核）。没有清单的页照旧只看两张图 |
 | `core/formats/pdf/pdf_review_locate.py` | 按审核模型抄下来的那几个字，在本地认出的字里找到位置，给出复核框的坐标；只认位置，不判断对错。比较时不计重音、大小写和一般标点，数字之间的分隔要对得上；8 个字以上时 o/0、l/i/1 算同一个字。表格里靠那一行第一格分清；找不到或分不清是哪一处就不给框。 |
 | `core/formats/pdf/pdf_review_marks.py` | 审核模型说的问题怎样变成复核标记：用 `pdf_review_locate.py` 给两张页图各找一个框，写成复核页的条目；找不到位置的标记照样列出，只是没有框。 |
 | `core/formats/pdf/pdf_repair_wording.py` | 自动改图像页的数字前，看从原文页裁来的那块带不带原文的词：译图那里没有的词最多一个（单位、货币或短标签）才贴；再多就是一句话，不贴，译文留着，原值和印出值列为一条待复核。不列单位词表，不分语言。 |
