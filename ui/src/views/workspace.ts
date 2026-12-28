@@ -564,8 +564,8 @@ export interface SurfaceState {
   advancedOpen: boolean;
   /** 本次启动里用户亲手开合过「高级」：之后进出这一页都照用户留下的样子，不再按默认收起。 */
   advancedTouched: boolean;
-  /** 进行中状态区里「运行日志」的开合（默认展开），同样要跨重绘记住。 */
-  logOpen: boolean;
+  /** 进行中看「文件」还是「运行日志」，同样要跨重绘记住。 */
+  runTab: "files" | "log";
   /** 本次扫描检测到的历史产物；没有检测结果时为 null。每次扫描整体重置。 */
   resumeInfo: PreviousOutput | null;
   /** 用户对这份检测结果的决定。null = 弹窗还没弹或还没回应。 */
@@ -644,7 +644,7 @@ function freshState(surface: Surface): SurfaceState {
     libreofficeAvailable: false,
     advancedOpen: false,
     advancedTouched: false,
-    logOpen: true,
+    runTab: "files",
     resumeInfo: null,
     resumeDecision: null,
     resumeDetectedLang: "",
@@ -1505,7 +1505,7 @@ async function openReview(surface: Surface, st: SurfaceState, opener: HTMLElemen
   navigate("tasks", { taskId });
 }
 
-function buildResultCard(surface: Surface, st: SurfaceState, compact: boolean): HTMLElement {
+function buildResultCard(surface: Surface, st: SurfaceState): HTMLElement {
   const info = st.bannerInfo!;
   const actions: HTMLElement[] = [];
   // Excel / Word 停止后已经写出了一部分：直接从这里接着翻，不用先去「重新读取」才能
@@ -1583,11 +1583,10 @@ function buildResultCard(surface: Surface, st: SurfaceState, compact: boolean): 
     subtitle: info.subtitle,
     note: info.note,
     tone: info.tone,
-    compact,
     actions,
     onClose: () => {
       // 关掉结果多半是要再翻一次：换到文件清单去勾选。
-      if (compact && st.lastTaskId) showPdfPanelTab(st.lastTaskId, "other");
+      if (st.lastTaskId) showPdfPanelTab(st.lastTaskId, "other");
       st.showBanner = false;
       rerender(surface);
     },
@@ -1614,7 +1613,8 @@ function buildColLeft(surface: Surface, st: SurfaceState, active: boolean): HTML
     // PDF 有逐页结果后，进度压成一条，日志收进逐页面板的标签里。
     const pagePanel = surface === "pdf" ? buildPdfRunPanel(surface, local, () => buildLogBody(local)) : null;
     if (pagePanel) cards.push(pagePanel);
-    col.append(buildRunBox(surface, st, local, Boolean(pagePanel)), ...cards);
+    else cards.push(buildRunPanel(surface, st, local));
+    col.append(buildRunBox(surface, local, Boolean(pagePanel)), ...cards);
     return col;
   }
   if (st.historyOnly) {
@@ -1639,11 +1639,11 @@ function buildColLeft(surface: Surface, st: SurfaceState, active: boolean): HTML
     col.append(buildDropZone(surface, st));
     return col;
   }
-  // PDF 结束后和进行中同一个样子：结果压成一条，下面是逐页面板，文件清单在面板的标签里。
+  // PDF 结束后和进行中同一个样子：结果下面是逐页面板，文件清单在面板的标签里。
   const tableCard = buildTableCard(surface, st);
   const donePanel = surface === "pdf" && local?.task.terminal ? buildPdfDonePanel(surface, local, st.files.length, tableCard, (opener, file, page) => void openReview(surface, st, opener, { file, page })) : null;
   if (st.showBanner && st.bannerInfo) {
-    col.append(buildResultCard(surface, st, Boolean(donePanel)));
+    col.append(buildResultCard(surface, st));
     // 结果卡只说做了什么，这一张说没做什么（图片里的字、批注）。
     if (surface === "excel" && st.excelDoneNotice) col.append(buildExcelDoneCard(st.excelDoneNotice));
   }
@@ -3138,7 +3138,7 @@ function showSkipReportModal(surface: Surface, st: SurfaceState): void {
 // 左栏 · 运行中：进度卡 / 恢复卡（聚合数据，PDF 见下方数据缺口说明）/ 日志+逐文件卡
 // ---------------------------------------------------------------------------
 
-function buildRunBox(surface: Surface, st: SurfaceState, local: LocalTask, compact: boolean): HTMLElement {
+function buildRunBox(surface: Surface, local: LocalTask, compact: boolean): HTMLElement {
   let note: string | undefined;
   if (local.streamState === "reconnecting") {
     note = t("与后台服务的连接暂时中断，正在自动重新连接；已有进度不会丢失，也不会重复处理。");
@@ -3160,14 +3160,6 @@ function buildRunBox(surface: Surface, st: SurfaceState, local: LocalTask, compa
           : t("已等待 {0} 秒：此批内容已发送至模型，正在等待返回译文，程序仍在正常运行。", silence);
     }
   }
-  const log = compact ? undefined : createFold({
-    title: t("运行日志"),
-    meta: t("实时"),
-    content: buildLogBody(local),
-    open: st.logOpen,
-    onToggle: (open) => { st.logOpen = open; },
-  });
-  log?.root.classList.add("log-fold");
   return createTaskRunBox({
     compact,
     steps: pipelineSteps(surface, local),
@@ -3177,8 +3169,33 @@ function buildRunBox(surface: Surface, st: SurfaceState, local: LocalTask, compa
     state: local.task.state,
     monitor: buildMonChips(surface, local),
     note,
-    footer: log?.root,
   });
+}
+
+/** 进度下面的面板：「文件」和「运行日志」两个页签，和 PDF 的逐页面板同一个样子。 */
+function buildRunPanel(surface: Surface, st: SurfaceState, local: LocalTask): HTMLElement {
+  const card = markMorphBoundary(el("div", "card pdf-run run-files"));
+  const tabs = el("div", "pdf-run-tabs");
+  const rows = runFileRows(local);
+  tabs.append(createSegmented({
+    options: [{ value: "files", label: [t("文件"), rows.length].join(" ") }, { value: "log", label: t("运行日志") }],
+    value: st.runTab,
+    ariaLabel: t("文件"),
+    motionKey: "run-tab",
+    tabs: true,
+    onChange: (value) => {
+      st.runTab = value === "log" ? "log" : "files";
+      rerender(surface);
+    },
+  }));
+  if (st.runTab === "log") {
+    const body = el("div", "log-body");
+    body.append(buildLogLines(local));
+    card.append(tabs, body);
+  } else {
+    card.append(tabs, buildRunFiles(local, rows));
+  }
+  return card;
 }
 
 /** 没收到事件的阶段先按后端的固定叫法占位（task_runner / word_task_runner / pdf_image_translation
@@ -3376,16 +3393,15 @@ const LOG_VIEW_LIMIT = 200;
 let nextLogSeq = 1;
 
 /** 运行日志的内容：日志行 + 每个文件一行状态。放在折叠块里，或 PDF 逐页面板的标签里。 */
-function buildLogBody(local: LocalTask): HTMLElement {
-  const body = el("div", "log-body");
-  body.append(createTaskLogLines({
+function buildLogLines(local: LocalTask): HTMLElement {
+  return createTaskLogLines({
     entries: local.logs.map((entry) => ({ seq: entry.seq, time: entry.time, message: entry.message, level: entry.level })),
     limit: LOG_VIEW_LIMIT,
-  }));
-  // 文件很多时这一块不能无限往下长：日志会被挤没，整页还会跟着出现滚动条。
-  const fileList = el("div", "log-files");
-  fileList.dataset.keepScroll = "log-files";
-  const result = record(local.task.result);
+  });
+}
+
+/** 这次任务的文件和各自的进度；还没有进度时先列出选中的文件。 */
+function runFileRows(local: LocalTask) {
   const rows = [...local.fileProgress.values()];
   if (!rows.length) {
     const state = stateOf(local.task.surface as Surface);
@@ -3394,6 +3410,14 @@ function buildLogBody(local: LocalTask): HTMLElement {
       rows.push({ file_id: file.file_id, name: file.name ?? file.path.split(/[\\/]/).pop() ?? file.path, relative_path: file.relative_path ?? "", state: "waiting", phase: "", completed: 0, total: 0, result: {}, revision: 0 });
     }
   }
+  return rows;
+}
+
+/** 文件很多时这一块自己滚，不把整页撑长。 */
+function buildRunFiles(local: LocalTask, rows: ReturnType<typeof runFileRows>): HTMLElement {
+  const fileList = el("div", "log-files");
+  fileList.dataset.keepScroll = "log-files";
+  const result = record(local.task.result);
   for (const progress of rows) {
     const row = el("div", "filerow");
     row.append(createChip({ label: fileProgressLabel(progress, local.task.state), tone: fileProgressTone(progress, local.task.state) }));
@@ -3405,7 +3429,15 @@ function buildLogBody(local: LocalTask): HTMLElement {
     for (const chip of buildFileSkipChips(result, progress.relative_path || progress.name)) row.append(chip);
     fileList.append(row);
   }
-  if (rows.length) body.append(fileList);
+  return fileList;
+}
+
+/** PDF 逐页面板里的「运行日志」页签：日志下面带着文件清单。 */
+function buildLogBody(local: LocalTask): HTMLElement {
+  const body = el("div", "log-body");
+  body.append(buildLogLines(local));
+  const rows = runFileRows(local);
+  if (rows.length) body.append(buildRunFiles(local, rows));
   return body;
 }
 

@@ -11,6 +11,9 @@
   padding: 10px 14px;
   border-bottom: 1px solid var(--line);
 }
+/* 没有逐页结果时（workspace.ts buildRunPanel）：同一块面板，里面是文件和运行日志。 */
+.ws-main > .pdf-run.run-files { min-height: 220px; }
+.pdf-run > .log-files { flex: 1; min-height: 0; max-height: none; margin: 0; border: 0; border-radius: 0; }
 .pdf-run > .log-body {
   flex: 1;
   min-height: 0;
@@ -148,20 +151,6 @@
 /* 失败页的提示条在面板里不铺底色，和进行中的面板一样素；要紧的数字仍是红的。 */
 .pdf-run > .pdf-fixbar { flex: none; background: none; border-bottom-color: var(--line); padding: 8px 16px; }
 
-/* 结束后的结果和进行中的进度一样压成一条白底的，颜色只留在左边的标记上：标题和按钮一行，小结在下面。 */
-.ws-main > .res.compact { padding: 12px 16px; gap: 6px 10px; background: var(--surface); border-color: var(--line); }
-.res.compact .mk { width: 24px; height: 24px; }
-.res.compact .mk .ic { width: 14px; height: 14px; }
-.res.compact .tx { display: contents; }
-.res.compact b { flex: 1 1 auto; font-size: 15px; }
-.res.compact .acts { margin-right: 22px; gap: 6px; }
-.res.compact .sub { order: 1; flex: 1 0 100%; margin: 0; }
-/* 右边放不下按钮时：先小结，再另起一行放按钮。 */
-@media (max-width: 1240px) {
-  .ws-main > .res.compact .sub { order: 0; }
-  .ws-main > .res.compact .acts { order: 1; margin: 0; }
-  .ws-main > .res.compact b { padding-right: 22px; }
-}
 /* 结果那一条比进度高，矮窗口里面板保住当前页那几行和按钮，整栏往下滚。 */
 @media (max-height: 819px) {
   .ws-main > .pdf-run.ended { min-height: 420px; }

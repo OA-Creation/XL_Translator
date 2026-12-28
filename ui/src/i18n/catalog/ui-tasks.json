@@ -139,7 +139,6 @@
   "处理中": {"en": "Processing", "fr": "En cours"},
   "运行日志": {"en": "Activity log", "fr": "Journal d'activité"},
   "已归档": {"en": "Archived", "fr": "Archivé"},
-  "实时": {"en": "Live", "fr": "En direct"},
   "等待任务开始…": {"en": "Waiting for the task to start…", "fr": "En attente du démarrage…"},
   "任务清单": {"en": "Task list", "fr": "Liste des tâches"},
   "正在暂停…": {"en": "Pausing…", "fr": "Mise en pause…"},
