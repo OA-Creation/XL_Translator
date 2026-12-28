@@ -1026,16 +1026,9 @@ input.ws-swatch-input::-webkit-color-swatch {
   color: var(--tint-ink);
 }
 .pdf-fixbar .spin {
-  width: 13px;
-  height: 13px;
-  border: 2px solid var(--tint-line);
-  border-top-color: var(--accent);
-  border-radius: 99px;
-  animation: pdf-fixbar-spin .7s linear infinite;
-  flex: none;
-}
-@keyframes pdf-fixbar-spin {
-  to { transform: rotate(360deg); }
+  --spin-ring: var(--tint-line);
+  --spin-gap: var(--accent);
+  animation: ut-sp var(--t-spin) linear infinite;
 }
 
 .grp {
