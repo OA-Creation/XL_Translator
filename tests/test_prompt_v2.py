@@ -17,7 +17,7 @@ from core import prompt_v2
 from core.concurrent_calls import run_in_background
 from core.context_pack import with_context_note
 from core.document_profile import append_profile, request_document_profile
-from core.engine_dispatcher import get_system_prompt
+from core.engine_dispatcher import core_prompt_for, get_system_prompt
 from core.formats.pdf.pdf_page_text_list import text_layer_rows
 from core.formats.pdf.pdf_vector import classify
 from core.internal_switches import PDF_SHORT_LABELS, PROMPT_EXAMPLES, PROMPT_V2, env_name, is_enabled
@@ -37,7 +37,7 @@ from core.word_task_runner import (
     _file_result_identity,
 )
 from engines.base_engine import TranslationEngine, translation_system
-from settings import AppSettings
+from settings import AppSettings, ExtensionSettings
 from tests.quality_bench.samples import every_doc
 
 
@@ -110,6 +110,62 @@ def test_adapter_prompts_move_to_the_second_version(v2):
         AppSettings(), target_lang="zh", source_lang="en", page_key="ext:foo", default_core_prompt="只译台词。"
     )
     assert own.startswith("只译台词。") and "所有数值不变" in own and "音译（原文）" in own
+
+
+@pytest.mark.parametrize("with_examples", ["0", "1"])
+def test_rules_edited_from_the_shown_text(v2, monkeypatch, with_examples):
+    """设置页给用户看、给用户改的是全文：存下来再打开字数不变，软件写的那两段跟着语言换。"""
+    monkeypatch.setenv(env_name(PROMPT_EXAMPLES), with_examples)
+    manifest = CORE_TRANSLATION_PROMPT + "\n这是演示文稿里的文字。"
+    pairs = (("zh", "en"), ("fr", "zh"), ("zh", "ja"), ("en", "fr"), ("auto", "zh"), ("de", "x-custom-1"))
+
+    def shown(custom, source, target, default=manifest):
+        settings = AppSettings(extensions={"pptx": ExtensionSettings(prompt=custom)})
+        return core_prompt_for(settings, "ext:pptx", default, source_lang=source, target_lang=target)
+
+    def sent(custom, source, target, default=manifest):
+        settings = AppSettings(extensions={"pptx": ExtensionSettings(prompt=custom)})
+        return get_system_prompt(settings, target, source, "ext:pptx", default)
+
+    for default in (manifest, ""):
+        for before in pairs:
+            for after in pairs:
+                more = shown(shown("", *before, default) + "\n标题不加句号。", *after, default)
+                assert more == shown("", *after, default) + "\n标题不加句号。" == sent(more, *after, default)
+    # 规则那一段下面另起一行加一条，或者删掉最后一段：前面没动过的照样跟着语言换
+    for change in (
+        lambda text: text.replace(prompt_v2._fidelity(*pair).strip(), prompt_v2._fidelity(*pair).strip() + "\n5. 公司简称不译。"),
+        lambda text: text[:text.index("\n依据不一致时")].strip(),
+    ):
+        pair = ("zh", "en")
+        changed = change(shown("", *pair))
+        pair = ("zh", "ja")
+        assert shown(changed, *pair) == change(shown("", *pair))
+    # 第一版时加过一句，在新的全文后面又加一句：两句都在，规则照样换
+    first = manifest + "\n句甲。"
+    twice = shown(shown(first, "zh", "en") + "\n句乙。", "fr", "zh")
+    assert twice == shown(first, "fr", "zh") + "\n句乙。" and "句甲。" in twice
+    # 用户改过的照原样显示，不管改的是哪一处；发送时只在后面补一句
+    full = shown("", "zh", "en")
+    for old, new in (
+        ("中文人名用汉语拼音", "中文人名照抄"), ("内容不增不减：\n", ""), ("短格子里的话也译全", "短格子里的话照抄"),
+        ("，不音译。\n", "，不音译。公司简称除外。\n"), ("\n4. 原文的中文", "\n我的话。\n4. 原文的中文"), ("\n4. 原文的中文", "\n4、原文的中文"),
+        ("4. 原文的中文计量用语", "4. 中文计量用语可以保留，"), ("原文的中文计量用语（年、月、日、时、分、岁、元等）不留在译文里；", ""),
+        ("\n4. 原文的中文", "\n\n我的话。\n4. 原文的中文"),
+        (full[full.index("内容不增不减"):full.index("2. 所有数值")], ""),
+    ):
+        edited = full.replace(old, new)
+        assert edited != full and shown(edited, "zh", "en") == edited
+        assert shown(edited, "fr", "zh").count("原文的中文计量用语") <= 1
+        assert sent(edited, "zh", "en") == edited + "\n\n译文不增加、不遗漏原文的内容，数值不变。"
+    assert shown(re.sub("\n4. 原文的中文.*", "", full), "zh", "en") == full
+    older = CORE_TRANSLATION_PROMPT.replace("术语前后一致", "术语一致")
+    assert older != CORE_TRANSLATION_PROMPT and shown(older, "zh", "fr") == older
+    assert sent(older, "zh", "fr") == older + "\n\n译文不增加、不遗漏原文的内容，数值不变。"
+    # 完全自己写的：显示的就是那几个字，发送时后面接整段规则
+    own = sent("", "fr", "zh", "只译台词。")
+    assert shown("", "fr", "zh", "只译台词。") == "只译台词。" and own.startswith("只译台词。\n\n内容不增不减：")
+    assert own.count("音译（原文）") == 1 and ("常见的错误" in own) == (with_examples == "1")
 
 
 def test_mixed_sources_keep_the_chinese_rules(monkeypatch):

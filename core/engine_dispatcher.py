@@ -562,11 +562,14 @@ def core_prompt_for(
     adapter.json 的 ``prompt``）→ ``CORE_TRANSLATION_PROMPT``。清空即回到默认。
     """
     if is_extension_key(page_key):
-        custom = str(surface_setting(settings, page_key, "prompt", "") or "").strip() or str(default or "").strip()
-        if custom:
-            if not prompt_v2.on():
-                return custom
-            return prompt_v2.core_prompt(source_lang, target_lang, custom=custom, legacy=CORE_TRANSLATION_PROMPT)
+        custom = str(surface_setting(settings, page_key, "prompt", "") or "").strip()
+        default = str(default or "").strip()
+        if prompt_v2.on():
+            return prompt_v2.extension_prompt(
+                source_lang, target_lang, custom=custom, default=default, legacy=CORE_TRANSLATION_PROMPT
+            )
+        if custom or default:
+            return custom or default
     return prompt_v2.core_prompt(source_lang, target_lang) if prompt_v2.on() else CORE_TRANSLATION_PROMPT
 
 
@@ -616,6 +619,8 @@ def get_system_prompt(
     prompt = core_prompt_for(
         settings, page, default_core_prompt, source_lang=source_lang, target_lang=target_lang
     )
+    if prompt_v2.on() and is_extension_key(page):
+        prompt += prompt_v2.extension_backstop(prompt, source_lang, target_lang, legacy=CORE_TRANSLATION_PROMPT)
     if extra:
         prompt = f"{prompt}\n\n{EXTRA_PROMPT_HEADER}\n{extra}"
     return append_prompt_block(

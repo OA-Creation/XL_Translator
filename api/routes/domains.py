@@ -10,11 +10,10 @@ from loguru import logger
 from core.model_roles import (
     ROLE_TRANSLATION,
 )
-from core.engine_dispatcher import build_role_engine
+from core.engine_dispatcher import build_role_engine, core_prompt_for
 from core.language_registry import get_target_lang_display
 from core.surface_settings import is_extension_key, set_surface_setting, surface_setting
 from config import (
-    CORE_TRANSLATION_PROMPT,
     EXTRA_PROMPT_HEADER,
     NO_EXTRA_PROMPT,
     RESERVED_EXTRA_PROMPT_NAMES,
@@ -55,9 +54,24 @@ def register(app: FastAPI) -> None:
 
         必须注册在 `/api/domains/{surface}` 之前——否则会被那条参数路由吃掉，
         变成 404「Unknown translation surface.」。前端不再自己存一份内置文本，
-        config.py 改了当场生效，不需要跟着发前端版本。
+        后端改了当场生效，不需要跟着发前端版本。
+
+        ``rules`` 是「翻译参数」每个页签用的：按那一页存着的原文语言和目标语言，``sent`` 是真正会发的，
+        ``default`` 是没改过时会发的（内置页面两份相同）。
         """
-        return {"core_prompt": CORE_TRANSLATION_PROMPT, "extra_header": EXTRA_PROMPT_HEADER}
+        settings = load_settings()
+        rules: dict[str, dict[str, str]] = {}
+        for key, default in (("excel", ""), ("word", ""), ("cad", ""), *(
+            (item.key, item.default_prompt) for item in all_surfaces() if is_extension_key(item.key)
+        )):
+            languages = {name: str(surface_setting(settings, key, name)) for name in ("source_lang", "target_lang")}
+            rules[key] = {
+                "sent": core_prompt_for(settings, key, default, **languages),
+                "default": core_prompt_for(AppSettings(), key, default, **languages),
+            }
+        return {
+            "core_prompt": core_prompt_for(settings), "extra_header": EXTRA_PROMPT_HEADER, "rules": rules,
+        }
 
     @app.get("/api/domains/{surface}")
     def get_domain_settings(surface: str) -> dict[str, Any]:
