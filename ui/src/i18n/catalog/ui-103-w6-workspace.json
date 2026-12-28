@@ -35,6 +35,7 @@
     "en": "{0} {0|page|pages} ({1} scanned); no image model configured, so scanned pages will be kept as-is.",
     "fr": "{0} {0|page|pages} ({1} {1|page scannée|pages scannées}) ; aucun modèle image configuré, les pages scannées seront conservées telles quelles."
   },
+  "复核这一页": {"en": "Review this page", "fr": "Vérifier cette page"},
   "复核这 {0} 处": {
     "en": "Review {0} {0|item|items}",
     "fr": "Vérifier {0} {0|point|points}"

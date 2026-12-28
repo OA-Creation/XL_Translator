@@ -88,6 +88,9 @@ class PdfPageGridTests(unittest.TestCase):
     def test_page_images_follow_a_redraw_and_a_failed_download(self) -> None:
         _run_scenario("pdf_page_grid_refreshes_page_images")
 
+    def test_finished_pdf_panel_survives_a_missing_last_snapshot(self) -> None:
+        _run_scenario("finished_pdf_panel_survives_a_missing_last_snapshot")
+
     def test_review_window_marks_a_page_and_moves_on(self) -> None:
         _run_scenario("pdf_review_window_marks_pages_and_moves_on")
 

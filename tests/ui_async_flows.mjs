@@ -405,7 +405,7 @@ async function batch_rerun_skips_the_slot_wait_after_a_failure() {
     ],
   };
 
-  const { buildPdfReviewCard } = await import(pathToFileURL(resolvePath(UI, "views/workspace-pdf-pages.ts")).href);
+  const { buildPdfDonePanel } = await import(pathToFileURL(resolvePath(UI, "views/workspace-pdf-done.ts")).href);
   const { stateOf } = await import(pathToFileURL(resolvePath(UI, "views/workspace.ts")).href);
   stateOf("pdf").task = {
     task: { task_id: "task-1", surface: "pdf", state: "done", terminal: true },
@@ -422,8 +422,8 @@ async function batch_rerun_skips_the_slot_wait_after_a_failure() {
     pdfPagesSnapshot: snapshot,
   };
 
-  const card = buildPdfReviewCard("pdf", stateOf("pdf").task);
-  assert.ok(card, "终态任务应当渲染出逐页卡片");
+  const card = buildPdfDonePanel("pdf", stateOf("pdf").task, 1, document.createElement("div"));
+  assert.ok(card, "终态任务应当渲染出逐页面板");
   const batchButton = buttonsIn(card).find((button) => textOf(button).includes("重新生成"));
   assert.ok(batchButton, "卡片上应当有「仅重新生成这 N 页」按钮");
   batchButton.click();
@@ -1075,7 +1075,7 @@ async function review_buttons_come_back_after_a_failed_summary() {
   unmount();
 
   // PDF 页面卡片上的「改文字」是另一份缓存，同样的规矩。
-  const { buildPdfReviewCard } = await import(pathToFileURL(resolvePath(UI, "views/workspace-pdf-pages.ts")).href);
+  const { buildPdfDonePanel } = await import(pathToFileURL(resolvePath(UI, "views/workspace-pdf-done.ts")).href);
   const { stateOf } = await import(pathToFileURL(resolvePath(UI, "views/workspace.ts")).href);
   const page = { page_number: 1, status: "success", review_status: "passed", inplace_status: "done", inplace_requested: true, inplace_review: 1 };
   stateOf("pdf").task = {
@@ -1088,7 +1088,7 @@ async function review_buttons_come_back_after_a_failed_summary() {
     },
   };
   answers.pages[1] = () => okResponse({ ...available, kind: "pdf", editable_pages_by_file: { "a.pdf": [1] } });
-  const editable = () => buttonsIn(buildPdfReviewCard("pdf", stateOf("pdf").task)).some((node) => textOf(node) === "改文字");
+  const editable = () => buttonsIn(buildPdfDonePanel("pdf", stateOf("pdf").task, 1, document.createElement("div"))).some((node) => textOf(node) === "改文字");
   assert.equal(editable(), false);
   await sleep(10);
   assert.equal(editable(), false);
@@ -1964,6 +1964,64 @@ async function pdf_review_window_redraws_with_corrections() {
 }
 
 /** 页图：重画后要换成新的（次数、状态可能一模一样）；取图失败要说出来，过一会儿再取。 */
+async function finished_pdf_panel_survives_a_missing_last_snapshot() {
+  globalThis.fetch = async () => okResponse({});
+  const { buildPdfDonePanel } = await import(pathToFileURL(resolvePath(UI, "views/workspace-pdf-done.ts")).href);
+  const page = (number, extra = {}) => ({
+    page_number: number, status: "success", review_status: "passed", attempts: 1, placeholder: false, error: "", review_summary: "",
+    pending_action: "", has_source_image: true, has_translated_image: true, version: `v${number}`, ...extra,
+  });
+  const snapshot = {
+    task_id: "end-1", state: "running", terminal: false, review_enabled: true, rerun_actionable: true,
+    rerun: { active: false, relative_path: "", page_number: 0, error: "" },
+    files: [{ relative_path: "a.pdf", name: "a.pdf", page_count: 2, status: "completed", error: "", pages: [page(1), page(2, { review_status: "failed" })] }],
+  };
+  const local = { task: { task_id: "end-1", surface: "pdf", state: "completed_with_issues", terminal: true }, pdfPagesSnapshot: snapshot };
+  const asked = [];
+  const draw = () => buildPdfDonePanel("pdf", local, 1, new FakeNode("div"), (_opener, file, one) => asked.push([file.relative_path, one.page_number]));
+  const button = (card, label) => buttonsIn(card).find((node) => textOf(node) === label);
+  const frames = (card) => buttonsIn(card).filter((node) => node.className === "pdf-thumb-frame").map((node) => Boolean(node.disabled));
+
+  let card = draw();
+  assert.ok(card, "最后一次逐页状态没取到时，逐页面板还在");
+  assert.ok(card.className.includes("ended"));
+  assert.equal(button(card, "重新生成").disabled, true, "取到以前只能看");
+  assert.equal(button(card, "复核这一页"), undefined);
+
+  snapshot.terminal = true;
+  card = draw();
+  assert.equal(Boolean(button(card, "重新生成").disabled), false);
+  assert.deepEqual(frames(card), [false, false]);
+  button(card, "复核这一页").click();
+  assert.deepEqual(asked, [["a.pdf", 2]], "复核的是眼前这一页");
+  buttonsIn(card).find((node) => node.className.startsWith("pdf-cell") && textOf(node) === "1").click();
+  assert.equal(button(draw(), "复核这一页"), undefined, "没有问题的页不给");
+  buttonsIn(card).find((node) => node.className.startsWith("pdf-cell") && textOf(node) === "2").click();
+
+  snapshot.rerun = { active: true, relative_path: "a.pdf", page_number: 2, error: "" };
+  card = draw();
+  assert.deepEqual([button(card, "复核这一页").disabled, button(card, "查看对比").disabled, ...frames(card)], [true, true, true, true], "正在重画的页打不开旧图");
+
+  // 重新生成已经发出，紧接着那次逐页状态没取到：这一页仍锁着，自己接着取，取到再放开。
+  snapshot.rerun = { active: false, relative_path: "", page_number: 0, error: "" };
+  const { stateOf } = await import(pathToFileURL(resolvePath(UI, "views/workspace.ts")).href);
+  const { confirmPdfPageRerun } = await import(pathToFileURL(resolvePath(UI, "views/workspace-pdf-pages.ts")).href);
+  Object.assign(stateOf("pdf"), { task: local, renderer: noop });
+  let online = false;
+  globalThis.fetch = async (url) => !String(url).endsWith("/pdf-pages") ? okResponse({}) : online ? okResponse(structuredClone(snapshot)) : failedResponse(500, "offline");
+  const files = snapshot.files[0];
+  confirmPdfPageRerun("pdf", "end-1", files, files.pages[1]);
+  buttonsIn(documentStub.body).filter((node) => textOf(node) === "重新生成").at(-1).click();
+  await sleep(20);
+  card = draw();
+  assert.deepEqual([button(card, "复核这一页").disabled, button(card, "重新生成").disabled, ...frames(card)], [true, true, true, true], "没取到状态时不放开旧图");
+  online = true;
+  await runTimers(4);
+  await sleep(20);
+  assert.deepEqual(frames(draw()), [false, false], "取到以后放开");
+  stateOf("pdf").renderer = null;
+}
+
 async function pdf_page_grid_refreshes_page_images() {
   let fetched = 0;
   let offline = false;
@@ -2183,6 +2241,7 @@ const SCENARIOS = {
   cleanup_ticks_clear_only_what_was_confirmed,
   memory_switches_save_in_order,
   pdf_page_grid_refreshes_page_images,
+  finished_pdf_panel_survives_a_missing_last_snapshot,
   pdf_review_window_marks_pages_and_moves_on,
   pdf_review_text_editor_closes_on_navigation,
   pdf_review_window_redraws_with_corrections,
