@@ -493,7 +493,7 @@ export function renderTmParamsCard(): HTMLElement {
   const tm = record(settings?.tm);
   const { root, body } = sec({
     title: t("记忆库"),
-    desc: surfaceDescriptors().some((item) => isExtSurface(item.key))
+    hint: surfaceDescriptors().some((item) => isExtSurface(item.key))
       ? t("适用于 Excel、Word、PDF、CAD 和扩展类型")
       : t("适用于 Excel、Word、PDF、CAD"),
   });

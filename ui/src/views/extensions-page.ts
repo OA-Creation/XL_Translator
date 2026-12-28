@@ -178,7 +178,7 @@ function typeRow(key: string, index: number, count: number, visibleCount: number
 
 function render(): void {
   if (!mounted || !rootEl) return;
-  if (!embedded) setTopbar({ title: t("扩展"), subtitle: t("设置侧栏里显示哪些翻译类型，以及它们的顺序") });
+  if (!embedded) setTopbar({ title: t("扩展") });
   rootEl.classList.add("extensions-content");
   clearElement(rootEl);
 

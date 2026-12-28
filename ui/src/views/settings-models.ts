@@ -24,6 +24,7 @@ import {
   openModal,
   showToast,
   type ModalHandle,
+  joinSentences,
 } from "../components";
 import { icon } from "../icons";
 import { offerKeyUndo } from "../key-undo";
@@ -101,7 +102,7 @@ import {
 } from "./settings";
 import { version as PACKAGE_VERSION } from "../../package.json";
 import { ApiError } from "../api-client";
-import { isChineseLocale, localeTag, t, tx, localized } from "../i18n";
+import { localeTag, t, tx, localized } from "../i18n";
 import { motionAllowed } from "../motion";
 import { FIT_CLIP } from "../text-fit";
 import {
@@ -621,7 +622,7 @@ export function renderModelsPage(host: HTMLElement): void {
   ], { width: 300 }));
   const rolesSec = sec({
     title: t("用途"),
-    desc: t("每种用途可以指定不同的模型；「跟随」表示借用另一用途的连接，再单独填写模型名称；轻度复核可以连模型名称一起跟随。"),
+    hint: t("每种用途可以指定不同的模型；「跟随」表示借用另一用途的连接，再单独填写模型名称；轻度复核可以连模型名称一起跟随。"),
     actions: [exportBtn, createButton({ label: t("导入配置"), icon: "down", size: "mini", onClick: () => importModelConfig() })],
     className: "roles-sec",
   });
@@ -712,12 +713,9 @@ export function renderModelsPage(host: HTMLElement): void {
   let reviewModels = twoModels;
   const connSec = sec({
     title: t("连接"),
-    // 两句拼在一起：英法文句号后要空一格，中文不空。
-    desc: [t("{0}当前使用的连接。", MODEL_ROLE_SHORT_LABELS[role] || role), role === LIGHT_REVIEW_ROLE
+    hint: joinSentences(t("{0}当前使用的连接。", MODEL_ROLE_SHORT_LABELS[role] || role), role === LIGHT_REVIEW_ROLE
       ? t("未设置时跟随文本翻译，服务商、地址、密钥和模型都相同。")
-      : twoModels ? "" : MODEL_ROLE_PURPOSES[role] ?? ""]
-      .filter(Boolean)
-      .join(isChineseLocale() ? "" : " "),
+      : twoModels ? "" : MODEL_ROLE_PURPOSES[role] ?? ""),
     actions: [buildAddConnectionButton(role)],
   });
   let listCard = buildConnectionListCard(role);
@@ -1609,7 +1607,7 @@ function lightReviewNote(): string {
 }
 
 function buildReviewModelsSection(): HTMLElement {
-  const section = sec({ title: t("统一与复核的模型"), desc: t("点选一项，在下方设置它的连接。") });
+  const section = sec({ title: t("统一与复核的模型"), hint: t("点选一项，在下方设置它的连接。") });
   const list = document.createElement("div");
   list.className = "review-models";
   list.setAttribute("role", "tablist");

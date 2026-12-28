@@ -193,7 +193,7 @@ export function summarizePdfRoutePlan(input: {
     }
     return { text: t("共 {0} 页正文与表格，已就绪。", total), warn: false };
   }
-  return { text: t("自动区分正文、图纸与扫描页，按页匹配最佳排版方式。"), warn: false };
+  return { text: "", warn: false };
 }
 
 /** 「关闭」在英法界面里是「关上窗口」的意思，这里要的是「不开」。 */
@@ -203,7 +203,7 @@ function offLabel(): string {
   return off.charAt(0).toUpperCase() + off.slice(1);
 }
 
-/** 「审核档位」三档，只管图像翻译的页（maple 2026-12-24）；选中哪档，下面用一行话说明它做什么。 */
+/** 「审核档位」三档，只管图像翻译的页（maple 2026-12-24）；每档做什么写在「?」里，选了「关闭」才在下面提醒一句。 */
 const PDF_REVIEW_LEVELS: Array<{ value: PdfReviewLevel; label: string; note: string }> = localized(() => ([
   { value: "off", label: offLabel(), note: t("画完直接用，不核对。数字画错也不会提示。") },
   { value: "standard", label: t("标准"), note: t("请模型看一遍，有问题就重新生成，看得懂的小瑕疵放过。") },
@@ -225,10 +225,11 @@ export function buildPdfReviewLevel(st: SurfaceState, active: boolean): HTMLElem
   });
   const field = createField(t("审核档位"), seg);
   field.classList.add("review-level");
-  field.querySelector("label")?.append(createHintBadge(t("只用于图像翻译的页，文字页和图纸有自己的检查。除「关闭」外，每页都请模型看图审核，另有费用。重新生成后仍有问题的页，采用问题最少的一版并标记待复核。")));
-  const note = el("div", "review-level-note");
-  note.textContent = PDF_REVIEW_LEVELS.find((level) => level.value === st.pdfReviewLevel)?.note ?? "";
-  field.append(note);
+  field.querySelector("label")?.append(createHintBadge([
+    ...PDF_REVIEW_LEVELS.map((level) => t("{0}：{1}", level.label, level.note)),
+    t("只用于图像翻译的页，文字页和图纸有自己的检查。除「关闭」外，每页都请模型看图审核，另有费用。重新生成后仍有问题的页，采用问题最少的一版并标记待复核。"),
+  ].join("\n")));
+  if (st.pdfReviewLevel === "off") field.append(note(PDF_REVIEW_LEVELS[0].note, true));
   return field;
 }
 
@@ -269,7 +270,8 @@ export function buildPdfRouteSection(st: SurfaceState, active: boolean): HTMLEle
       : summary.action === "setup_image_model"
         ? { label: t("去设置 ↗"), onClick: () => navigate("settings", { page: "models", role: "image" }) }
         : undefined;
-  wrap.append(note(summary.text, summary.warn, link));
+  // 没选文件时没有要报的数，「翻译方式」的「?」已经说清楚它怎么选。
+  if (summary.text) wrap.append(note(summary.text, summary.warn, link));
 
   const sw = createSwitchRow({
     label: t("同时输出 Word"),

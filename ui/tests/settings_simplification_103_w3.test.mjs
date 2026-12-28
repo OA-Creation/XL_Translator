@@ -328,7 +328,10 @@ test("BUG-09/BUG-14/BUG-15: narrow nav indicator, wide desktop nav column, and l
 
   // BUG-14: 英法外观说明不再混用 Liuguang，英法短词示例改用 Aa（中文键保留「甲」）
   const settingsCatalog = JSON.parse(readFileSync(resolvePath(UI_SRC, "i18n/catalog/ui-settings.json"), "utf8"));
-  const paletteDesc = settingsCatalog["「流光」是新的默认配色；原有方案保留，可随时换回。"];
+  // 那句外观说明 2026-12-28 删了，配色名还在。
+  const paletteCatalog = Object.assign({}, ...readdirSync(resolvePath(UI_SRC, "i18n/catalog"))
+    .map((name) => JSON.parse(readFileSync(resolvePath(UI_SRC, "i18n/catalog", name), "utf8"))));
+  const paletteDesc = paletteCatalog["流光"];
   assert.ok(paletteDesc.en.includes("Lumen") && !paletteDesc.en.includes("Liuguang"));
   assert.ok(paletteDesc.fr.includes("Lumen") && !paletteDesc.fr.includes("Liuguang"));
 

@@ -54,7 +54,6 @@
 
 /* ---- 筛选行 ---- */
 .lib-filters { display: flex; align-items: center; gap: 6px 12px; flex-wrap: wrap; }
-.lib-rule { font-size: 12px; color: var(--ink-3); line-height: 1.5; }
 .lib-meta { margin-left: auto; font-size: 12px; color: var(--ink-3); white-space: nowrap; font-variant-numeric: tabular-nums; }
 .lib-meta .attn { color: var(--warn); font-weight: var(--fw-600); }
 

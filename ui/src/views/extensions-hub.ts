@@ -35,7 +35,7 @@ function isHubTab(value: unknown): value is HubTab {
 
 export function mount(container: HTMLElement, params: ViewParams): void {
   if (isHubTab(params.tab)) activeTab = params.tab;
-  setTopbar({ title: t("扩展"), subtitle: t("文件类型、可选组件与智能体接入都在这里管理") });
+  setTopbar({ title: t("扩展") });
   container.classList.add("xhub");
 
   const tabs = document.createElement("div");

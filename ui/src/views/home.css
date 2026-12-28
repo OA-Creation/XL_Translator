@@ -48,13 +48,6 @@
   letter-spacing: -.01em;
   color: var(--ink);
 }
-.hero p {
-  margin: 0;
-  color: var(--ink-3);
-  font-size: 12.5px;
-  line-height: 1.6;
-  max-width: 460px;
-}
 .hero .types {
   display: flex;
   gap: 6px;

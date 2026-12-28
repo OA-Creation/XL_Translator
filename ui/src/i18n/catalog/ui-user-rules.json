@@ -203,10 +203,6 @@
     "en": "{0} of my rules",
     "fr": "{0} de mes règles"
   },
-  "按您设定的规则处理特定写法，仅在本机生效。": {
-    "en": "Handles specific patterns by your rules. Applies on this computer only.",
-    "fr": "Traite certaines écritures selon vos règles. S'applique sur cet ordinateur uniquement."
-  },
   "按正则表达式匹配。不支持嵌套重复和反向引用。": {
     "en": "Matches a regular expression. Nested repeats and backreferences are not supported.",
     "fr": "Correspondance par expression régulière. Les répétitions imbriquées et les références arrière ne sont pas prises en charge."
@@ -242,10 +238,6 @@
   "新建规则包": {
     "en": "New rule pack",
     "fr": "Nouveau pack de règles"
-  },
-  "新建规则，或导入规则包（.xltrules）。": {
-    "en": "Create a rule or import a rule pack (.xltrules).",
-    "fr": "Créez une règle ou importez un pack de règles (.xltrules)."
   },
   "未匹配。": {
     "en": "No match.",

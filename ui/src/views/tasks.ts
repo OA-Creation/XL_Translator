@@ -21,6 +21,7 @@ import {
   createChip,
   createBusyButton, createButton,
   createEmptyState,
+  createHintBadge,
   createProgressBar,
   flashCopied,
   reserveCopied,
@@ -1467,7 +1468,7 @@ function entryBucket(entry: TaskEntry): "active" | "review" | "failed" | "other"
 /** 顶栏副标题，只读登记册：有任务在跑时说结果会留在这里；否则数今天发起的任务，
  *  有需复核、失败的把「全部完成」换成各自的条数；今天还没有任务时沿用原来的说明。 */
 function topbarSubtitle(): string {
-  if (activeCount() > 0) return t("正在翻译，完成后结果会留在这里");
+  if (activeCount() > 0) return "";
   const today = new Date().setHours(0, 0, 0, 0) / 1000;
   let total = 0;
   let review = 0;
@@ -1480,7 +1481,7 @@ function topbarSubtitle(): string {
     if (bucket === "review") review += 1;
     else if (bucket === "failed") failed += 1;
   }
-  if (!total) return t("运行中的任务与最近结果");
+  if (!total) return "";
   const parts = [t("今天 {0} 个任务", total)];
   if (review) parts.push(t("{0} 个需复核", review));
   if (failed) parts.push(t("{0} 个失败", failed));
@@ -2330,7 +2331,6 @@ function renderList(): void {
       ? createEmptyState({ title: t("没有符合条件的任务"), icon: "tasks" })
       : createEmptyState({
           title: t("当前没有可显示的任务"),
-          description: t("开始 Excel、Word、PDF / 图片、CAD 图纸翻译或记忆库清洗后，进度和结果将显示在此处。"),
           icon: "tasks",
         });
     empty.style.flex = "1";
@@ -2464,6 +2464,7 @@ function renderReviewHead(task: TaskStatus, reviewTotal: number, summary: Review
   const titleEl = document.createElement("span");
   titleEl.className = "rv-title";
   titleEl.textContent = t("需要复核的位置");
+  if (reviewTotal) titleEl.append(createHintBadge(t("需复核项在前 · 每行一个位置，同一位置的多条判定已合并")));
   const countEl = document.createElement("span");
   countEl.className = "rv-count";
   const editable = canOpenReviewEdit(task, summary);
@@ -2635,7 +2636,6 @@ function renderDetail(): void {
   if (!entry) {
     const empty = createEmptyState({
       title: t("选择左侧任务查看详情"),
-      description: t("此处显示结果统计、需复核的位置和生成的文件。"),
       icon: "tasks",
     });
     empty.style.flex = "1";
@@ -2916,11 +2916,6 @@ function renderDetail(): void {
     detailRootEl.append(emptyNote);
   }
   if (reviews.length) {
-    const hint = document.createElement("p");
-    hint.className = "tk-note";
-    hint.textContent = t("需复核项在前 · 每行一个位置，同一位置的多条判定已合并");
-    detailRootEl.append(hint);
-
     const table = document.createElement("table");
     table.className = "tbl review-tbl";
     // Excel 那一路的复核项不带原文摘录（定位靠工作表 + 单元格，文件里还有底色标记），

@@ -365,6 +365,8 @@ table.review-tbl { table-layout: fixed; }
 /* 文字和「?」之间留 6px。.field label 是块级，靠外边距；本身是 flex 的标签（设置页的
    .field label、.accessbar-label）用 gap，见各自的规则。 */
 .field label > .hint { margin-left: 6px; }
+/* 标题后面的「?」：标题排成一行弹性盒，问号和字上下居中、隔 6px。 */
+.set-body .sec .sh h3, .tc-head > b, .mcp-copy h2, .rv-title { display: inline-flex; align-items: center; gap: 6px; }
 /* .sw 在应用里用真实 <button role="switch"> 实现（样张是纯展示 div），补一份控件重置。 */
 .sw { appearance: none; -webkit-appearance: none; border: 0; padding: 0; margin-left: auto; width: 30px; height: 18px; border-radius: 99px; background: var(--line-2); position: relative; flex: none; cursor: pointer; transition: background-color var(--t-base) var(--ease-out); }
 .sw::after { content: ""; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 99px; background: #fff; box-shadow: 0 1px 2px rgb(0 0 0 / 30%); transition: transform var(--t-base) var(--ease-spring); }
@@ -541,7 +543,7 @@ table.review-tbl { table-layout: fixed; }
   position: fixed; z-index: 260; max-width: 260px; padding: 8px 11px;
   background: var(--surface); color: var(--ink-2); border: 1px solid var(--line-2);
   border-radius: 10px; box-shadow: var(--sh-lg);
-  font-size: 12px; line-height: 1.6; white-space: normal;
+  font-size: 12px; line-height: 1.6; white-space: pre-line; /* 逐个选项的说明一项一行 */
   /* 两端对齐：中英混排时英文单词不能拆，左对齐会让每行右边参差不齐。最后一行照常靠左。
      网址由 JS 包成 .tip-url 单独成行、在「/」后可断；break-word 兜底：一段仍放不下时
      才在任意字符处断开，绝不伸出框外。 */

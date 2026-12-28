@@ -18,7 +18,7 @@ import type { ViewParams } from "../router";
 import { setTopbar } from "../shell";
 import { ApiClient, type BabeldocPluginStatus, type CadCapabilityStatus, type ComponentInstallProgress, type OcrPluginStatus, type Pdf2DocxPluginStatus, type PdfComponentsItem, type PdfComponentsStatus } from "../api-client";
 import { clearElement, createBusyButton,
-  createButton, createCard, createHintBadge, createProgressBar, createStatus, openModal, showToast } from "../components";
+  createButton, createCard, createHintBadge, createProgressBar, createStatus, openModal, showToast, joinSentences } from "../components";
 import { icon } from "../icons";
 import { motionAllowed } from "../motion";
 import { isChineseLocale, t, tx } from "../i18n";
@@ -1454,9 +1454,9 @@ function renderPdfGroupCard(): HTMLElement {
   const title = document.createElement("h2");
   title.textContent = t("PDF 完整排版引擎");
   title.append(createHintBadge(t("一站式本地 PDF 排版与识别能力，全部在本机运行、不上传文件：自动处理文字页保持原排版、工程图纸原位译字与扫描线条字识别。底层按依赖顺序自动安装，若个别模块需要重试或手动指定路径，可展开「高级明细」处理。")));
-  const desc = document.createElement("p");
-  desc.textContent = t("一站启用 PDF 保持原排版、图纸原位译字与扫描线条字识别；全部在本机运行，不上传文件。");
-  copy.append(title, desc);
+  const local = document.createElement("p");
+  local.textContent = t("只在本机运行，不上传文件。");
+  copy.append(title, local);
   titleRow.append(iconBox, copy);
   const chip = groupStatusChip();
   if (chip) titleRow.append(chip);
@@ -1530,7 +1530,7 @@ function actionButtons(): HTMLElement {
 
 function render(): void {
   if (!mounted || !rootEl) return;
-  if (!embedded) setTopbar({ title: t("插件"), status: { label: statusLabel(), tone: statusTone() }, subtitle: t("连接翻译时用到的可选组件") });
+  if (!embedded) setTopbar({ title: t("插件"), status: { label: statusLabel(), tone: statusTone() } });
   rootEl.classList.add("plugins-content");
   clearElement(rootEl);
 
@@ -1550,10 +1550,8 @@ function render(): void {
   const title = document.createElement("h2");
   title.textContent = t("图纸转换工具");
   const officialUrl = localizedOfficialCadUrl(capability?.official_download_url);
-  title.append(createHintBadge(t("软件名称：ODA File Converter（Open Design Alliance 免费提供，不是开源软件）。一键安装：确认 ODA 的使用条款后，从 ODA 官网下载安装包，核对 ODA 的数字签名并试转换一张图纸，通过后安装到本软件的数据目录。也可以自行从官网下载安装，再选择它的安装位置；装在系统默认位置的会自动找到。未安装时：DXF 图纸照常翻译，DWG 图纸需要它才能翻译。官方下载：{0}", officialUrl)));
-  const desc = document.createElement("p");
-  desc.textContent = t("把 DWG 转为可翻译的 DXF，完成翻译后再转回 DWG。");
-  copy.append(title, desc);
+  title.append(createHintBadge(joinSentences(t("把 DWG 转为可翻译的 DXF，完成翻译后再转回 DWG。"), t("软件名称：ODA File Converter（Open Design Alliance 免费提供，不是开源软件）。一键安装：确认 ODA 的使用条款后，从 ODA 官网下载安装包，核对 ODA 的数字签名并试转换一张图纸，通过后安装到本软件的数据目录。也可以自行从官网下载安装，再选择它的安装位置；装在系统默认位置的会自动找到。未安装时：DXF 图纸照常翻译，DWG 图纸需要它才能翻译。官方下载：{0}", officialUrl))));
+  copy.append(title);
   titleRow.append(iconBox, copy);
   if (capability) titleRow.append(createStatus({ label: statusLabel(), tone: statusTone() }));
   titleRow.append(actionButtons());
