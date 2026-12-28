@@ -1556,7 +1556,7 @@ export function sectionLabel(labelText: string): HTMLDivElement {
 }
 
 export function hintBadge(hint: string): HTMLSpanElement {
-  return createHintBadge(hint, "swrow-hint");
+  return createHintBadge(hint);
 }
 
 export function fieldWithHint(labelText: string, control: HTMLElement, hint?: string): HTMLDivElement {

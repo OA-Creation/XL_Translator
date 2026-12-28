@@ -99,7 +99,7 @@ function buildRouteRow(opts: {
   const row = el("div", "selrow");
   const name = el("span", "selrow-label");
   name.textContent = opts.label;
-  row.append(name, createHintBadge(opts.hint, "hint", opts.hintAction));
+  row.append(name, createHintBadge(opts.hint, opts.hintAction));
   const dropdown = createDropdown({
     options: opts.options,
     value: opts.value,

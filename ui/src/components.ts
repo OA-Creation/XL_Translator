@@ -7,6 +7,7 @@ import { fmtNum, localeTag, t, tx } from "./i18n";
 import { icon, type IconName } from "./icons";
 import { EASE_SNAP, NOT_LEAVING, T_BASE, appearOnce, fadeIn, leaveAndRemove, motionAllowed } from "./motion";
 import { morphChildren, setReusableClick, syncAttributes } from "./morph";
+import { applyWordBreaks } from "./word-wrap";
 
 /** 清空一个元素的子节点；不用 replaceChildren（Safari 15.1 不支持）。 */
 export function clearElement(el: HTMLElement): void {
@@ -422,6 +423,7 @@ interface ActiveTip {
 let activeTip: ActiveTip | null = null;
 let hoverTimer = 0;
 let tipListenersInstalled = false;
+let followFrame = 0;
 
 /** 每个「?」角标对应的提示文字。视图重绘后靠它找到「同一个」角标的新节点。 */
 const badgeMessages = new WeakMap<HTMLElement, string>();
@@ -435,6 +437,7 @@ const badgeActions = new WeakMap<HTMLElement, HintAction>();
 /** 关闭当前提示浮层；没有打开时是空操作。视图重建前也可以主动调用。 */
 export function hideHint(): void {
   window.clearTimeout(hoverTimer);
+  window.cancelAnimationFrame(followFrame);
   if (!activeTip) return;
   leaveAndRemove(activeTip.element, "tip");
   activeTip = null;
@@ -466,6 +469,27 @@ function followAnchor(): void {
   // 换绑到新节点、原地挪位置，不重建浮层：重建会重放淡入动画，每次重绘都闪一下。
   activeTip.anchor = next;
   placeTip(activeTip);
+}
+
+/**
+ * 气泡开着时每帧看一眼问号还在不在原处。上方内容变高、折叠块展开、窗格重排、字体刚加载完，
+ * 都会把问号推走而不触发滚动或重绘，气泡留在原地就离问号很远（实测能差几十到上百像素）。
+ */
+function watchAnchor(): void {
+  window.cancelAnimationFrame(followFrame);
+  followFrame = window.requestAnimationFrame(() => {
+    if (!activeTip) return;
+    followAnchor();
+    if (!activeTip) return;
+    const rect = activeTip.anchor.getBoundingClientRect();
+    if (!rect.width || !rect.height) {
+      // 问号被收进折叠块或整页切走：没有地方可指了。
+      hideHint();
+      return;
+    }
+    if (rect.left !== activeTip.anchorRect.left || rect.top !== activeTip.anchorRect.top) placeTip(activeTip);
+    watchAnchor();
+  });
 }
 
 function installTipListeners(): void {
@@ -511,6 +535,10 @@ function placeTip(state: ActiveTip): void {
   const margin = 8;
   const rect = anchor.getBoundingClientRect();
   state.anchorRect = { left: rect.left, top: rect.top };
+  // 先切好中文断行点再量：切完行数可能变，量早了浮层会离问号差一行。
+  applyWordBreaks(tip);
+  // 回到最左边量，宽度才不受上次位置右边剩多少地方影响。
+  tip.style.left = "0px";
   const width = tip.offsetWidth;
   const height = tip.offsetHeight;
 
@@ -522,11 +550,13 @@ function placeTip(state: ActiveTip): void {
   if (below) top = rect.bottom + gap;
   tip.classList.toggle("below", below);
 
-  tip.style.left = `${Math.round(left)}px`;
+  left = Math.round(left);
+  tip.style.left = `${left}px`;
   tip.style.top = `${Math.round(top)}px`;
-  // 箭头跟着锚点走，浮层被视口夹住时也不会指偏。
+  // 箭头跟着锚点走，浮层被视口夹住时也不会指偏。不取整，并扣掉左边框：
+  // 伪元素的 left 从边框内侧算起。
   const arrowX = Math.max(12, Math.min(rect.left + rect.width / 2 - left, width - 12));
-  tip.style.setProperty("--tip-arrow", `${Math.round(arrowX)}px`);
+  tip.style.setProperty("--tip-arrow", `${arrowX - tip.clientLeft}px`);
 }
 
 const TIP_URL = /https?:\/\/[^\s，。；、）)]+/g;
@@ -589,14 +619,14 @@ function showHint(anchor: HTMLElement, message: string, pinned: boolean): void {
   document.body.append(tip);
   activeTip = { element: tip, anchor: target, message, pinned, anchorRect: { left: 0, top: 0 } };
   placeTip(activeTip);
+  watchAnchor();
 }
 
 /**
- * 「?」提示角标。className 用来复用两套等价皮肤：右栏开关行用 "hint"，
- * 设置页 label 里用 "swrow-hint"。
+ * 「?」提示角标。全软件只有这一种画法（app.css 的 .hint），页面样式只管它放在哪。
  */
-export function createHintBadge(message: string, className = "hint", action?: HintAction): HTMLSpanElement {
-  const badge = el("span", { className, text: "?" });
+export function createHintBadge(message: string, action?: HintAction): HTMLSpanElement {
+  const badge = el("span", { className: "hint", text: "?" });
   badge.tabIndex = 0;
   badge.setAttribute("role", "button");
   badge.setAttribute("aria-label", t("说明：{0}", message));

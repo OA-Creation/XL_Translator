@@ -5,7 +5,6 @@
 .types-row:first-child, .types-row.head + .types-row { border-top: 0; }
 .types-row.head { padding-top: 10px; padding-bottom: 4px; font-size: 11px; color: var(--ink-3); }
 .types-row.head > div { display: flex; align-items: center; gap: 5px; }
-.types-row.head .hint { color: var(--ink-3); cursor: help; font-size: 10px; border: 1px solid var(--line-2); border-radius: 99px; width: 14px; height: 14px; display: inline-flex; align-items: center; justify-content: center; flex: none; font-weight: var(--fw-600); }
 .types-icon { width: 30px; height: 30px; border-radius: 9px; background: var(--tint); color: var(--tint-ink); display: grid; place-items: center; }
 .types-name { min-width: 0; }
 .types-name b { font-size: 13px; font-weight: var(--fw-600); }
