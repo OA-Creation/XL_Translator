@@ -1,0 +1,1354 @@
+{"at": 1798435117.2, "kind": "reserve", "id": 1, "usd": 0.0841645}
+{"at": 1798435119.4, "kind": "reserve", "id": 2, "usd": 0.084871}
+{"at": 1798435119.5, "kind": "reserve", "id": 3, "usd": 0.084913}
+{"at": 1798435120.0, "kind": "reserve", "id": 4, "usd": 0.0841645}
+{"at": 1798435120.7, "kind": "reserve", "id": 5, "usd": 0.085681}
+{"at": 1798435121.0, "kind": "reserve", "id": 6, "usd": 0.084871}
+{"at": 1798435121.2, "kind": "settle", "id": 1, "usd": 0.005414, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 442, "write": 0, "read": 0, "out": 453}
+{"at": 1798435121.3, "kind": "reserve", "id": 7, "usd": 0.0849745}
+{"at": 1798435121.3, "kind": "settle", "id": 3, "usd": 0.0034, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 625, "write": 0, "read": 0, "out": 215}
+{"at": 1798435121.4, "kind": "reserve", "id": 8, "usd": 0.085681}
+{"at": 1798435121.4, "kind": "reserve", "id": 9, "usd": 0.085699}
+{"at": 1798435121.4, "kind": "reserve", "id": 10, "usd": 0.084913}
+{"at": 1798435121.5, "kind": "reserve", "id": 11, "usd": 0.089473}
+{"at": 1798435121.6, "kind": "reserve", "id": 12, "usd": 0.091339}
+{"at": 1798435121.6, "kind": "reserve", "id": 13, "usd": 0.090958}
+{"at": 1798435121.6, "kind": "reserve", "id": 14, "usd": 0.0907255}
+{"at": 1798435121.6, "kind": "reserve", "id": 15, "usd": 0.091219}
+{"at": 1798435121.6, "kind": "reserve", "id": 16, "usd": 0.090754}
+{"at": 1798435121.7, "kind": "reserve", "id": 17, "usd": 0.091327}
+{"at": 1798435121.7, "kind": "reserve", "id": 18, "usd": 0.0908965}
+{"at": 1798435122.6, "kind": "reserve", "id": 19, "usd": 0.0849925}
+{"at": 1798435122.6, "kind": "reserve", "id": 20, "usd": 0.085699}
+{"at": 1798435122.6, "kind": "reserve", "id": 21, "usd": 0.0849745}
+{"at": 1798435122.7, "kind": "reserve", "id": 22, "usd": 0.0856195}
+{"at": 1798435123.0, "kind": "settle", "id": 10, "usd": 0.00312, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 625, "write": 0, "read": 0, "out": 187}
+{"at": 1798435123.0, "kind": "reserve", "id": 23, "usd": 0.0856195}
+{"at": 1798435123.3, "kind": "settle", "id": 4, "usd": 0.004714, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 442, "write": 0, "read": 0, "out": 383}
+{"at": 1798435123.4, "kind": "reserve", "id": 24, "usd": 0.0849925}
+{"at": 1798435123.8, "kind": "settle", "id": 7, "usd": 0.004476, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 653, "write": 0, "read": 0, "out": 317}
+{"at": 1798435123.9, "kind": "reserve", "id": 25, "usd": 0.090604}
+{"at": 1798435124.5, "kind": "settle", "id": 11, "usd": 0.004476, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 2, "stop": "end_turn", "in": 163, "write": 1548, "read": 0, "out": 28}
+{"at": 1798435124.5, "kind": "reserve", "id": 26, "usd": 0.090775}
+{"at": 1798435124.8, "kind": "settle", "id": 2, "usd": 0.008482, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 606, "write": 0, "read": 0, "out": 727}
+{"at": 1798435124.8, "kind": "reserve", "id": 27, "usd": 0.0910975}
+{"at": 1798435124.9, "kind": "settle", "id": 15, "usd": 0.0063205, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 2, "stop": "end_turn", "in": 384, "write": 1789, "read": 0, "out": 108}
+{"at": 1798435124.9, "kind": "reserve", "id": 28, "usd": 0.0912055}
+{"at": 1798435125.4, "kind": "settle", "id": 26, "usd": 0.0015501, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 287, "write": 0, "read": 1761, "out": 80}
+{"at": 1798435125.4, "kind": "reserve", "id": 29, "usd": 0.0906325}
+{"at": 1798435125.4, "kind": "settle", "id": 8, "usd": 0.006004, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 817, "write": 0, "read": 0, "out": 437}
+{"at": 1798435125.4, "kind": "reserve", "id": 30, "usd": 0.0914935}
+{"at": 1798435125.7, "kind": "settle", "id": 25, "usd": 0.0068445, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 246, "write": 1761, "read": 0, "out": 195}
+{"at": 1798435125.7, "kind": "reserve", "id": 31, "usd": 0.0896275}
+{"at": 1798435125.8, "kind": "settle", "id": 27, "usd": 0.0018280999999999998, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 381, "write": 0, "read": 1761, "out": 89}
+{"at": 1798435125.8, "kind": "reserve", "id": 32, "usd": 0.0911125}
+{"at": 1798435126.0, "kind": "settle", "id": 5, "usd": 0.008854, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 817, "write": 0, "read": 0, "out": 722}
+{"at": 1798435126.0, "kind": "reserve", "id": 33, "usd": 0.091009}
+{"at": 1798435126.0, "kind": "settle", "id": 19, "usd": 0.005354, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 627, "write": 0, "read": 0, "out": 410}
+{"at": 1798435126.1, "kind": "reserve", "id": 34, "usd": 0.0907555}
+{"at": 1798435126.3, "kind": "settle", "id": 31, "usd": 0.0045025, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 160, "write": 1601, "read": 0, "out": 18}
+{"at": 1798435126.3, "kind": "reserve", "id": 35, "usd": 0.0911545}
+{"at": 1798435126.5, "kind": "settle", "id": 29, "usd": 0.0014661, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 240, "write": 0, "read": 1761, "out": 81}
+{"at": 1798435126.5, "kind": "reserve", "id": 36, "usd": 0.090238}
+{"at": 1798435126.6, "kind": "settle", "id": 28, "usd": 0.0029241, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 399, "write": 0, "read": 1761, "out": 195}
+{"at": 1798435126.6, "kind": "reserve", "id": 37, "usd": 0.0908185}
+{"at": 1798435127.0, "kind": "settle", "id": 24, "usd": 0.005504, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 627, "write": 0, "read": 0, "out": 425}
+{"at": 1798435127.0, "kind": "reserve", "id": 38, "usd": 0.0929515}
+{"at": 1798435127.0, "kind": "settle", "id": 34, "usd": 0.0060085, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 263, "write": 1789, "read": 0, "out": 101}
+{"at": 1798435127.0, "kind": "reserve", "id": 39, "usd": 0.0948175}
+{"at": 1798435127.1, "kind": "settle", "id": 6, "usd": 0.009062, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 606, "write": 0, "read": 0, "out": 785}
+{"at": 1798435127.1, "kind": "reserve", "id": 40, "usd": 0.0944365}
+{"at": 1798435127.2, "kind": "settle", "id": 32, "usd": 0.0069765, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 567, "write": 1601, "read": 0, "out": 184}
+{"at": 1798435127.2, "kind": "reserve", "id": 41, "usd": 0.093142}
+{"at": 1798435127.3, "kind": "settle", "id": 21, "usd": 0.004446, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 2, "stop": "end_turn", "in": 653, "write": 0, "read": 0, "out": 314}
+{"at": 1798435127.3, "kind": "reserve", "id": 42, "usd": 0.0929515}
+{"at": 1798435127.5, "kind": "settle", "id": 30, "usd": 0.0081045, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 661, "write": 1601, "read": 0, "out": 278}
+{"at": 1798435127.5, "kind": "reserve", "id": 43, "usd": 0.0928885}
+{"at": 1798435127.6, "kind": "settle", "id": 9, "usd": 0.009832, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 791, "write": 0, "read": 0, "out": 825}
+{"at": 1798435127.6, "kind": "reserve", "id": 44, "usd": 0.0932875}
+{"at": 1798435128.0, "kind": "settle", "id": 38, "usd": 0.0068685, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 163, "write": 2425, "read": 0, "out": 48}
+{"at": 1798435128.0, "kind": "reserve", "id": 45, "usd": 0.092371}
+{"at": 1798435128.1, "kind": "settle", "id": 23, "usd": 0.008898, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 789, "write": 0, "read": 0, "out": 732}
+{"at": 1798435128.1, "kind": "reserve", "id": 46, "usd": 0.088405}
+{"at": 1798435128.5, "kind": "settle", "id": 36, "usd": 0.0020709, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 121, "write": 0, "read": 1789, "out": 165}
+{"at": 1798435128.5, "kind": "reserve", "id": 47, "usd": 0.0933415}
+{"at": 1798435128.6, "kind": "settle", "id": 37, "usd": 0.0030069000000000003, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 284, "write": 0, "read": 1789, "out": 226}
+{"at": 1798435128.6, "kind": "reserve", "id": 48, "usd": 0.093487}
+{"at": 1798435128.9, "kind": "settle", "id": 43, "usd": 0.0078725, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 260, "write": 2301, "read": 0, "out": 160}
+{"at": 1798435128.9, "kind": "reserve", "id": 49, "usd": 0.093088}
+{"at": 1798435129.4, "kind": "settle", "id": 14, "usd": 0.0024269, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 3, "stop": "end_turn", "in": 249, "write": 0, "read": 1789, "out": 175}
+{"at": 1798435129.4, "kind": "reserve", "id": 50, "usd": 0.093151}
+{"at": 1798435129.4, "kind": "settle", "id": 40, "usd": 0.0105225, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 570, "write": 2425, "read": 0, "out": 332}
+{"at": 1798435129.4, "kind": "reserve", "id": 51, "usd": 0.0925705}
+{"at": 1798435129.8, "kind": "settle", "id": 39, "usd": 0.0118405, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 664, "write": 2425, "read": 0, "out": 445}
+{"at": 1798435129.8, "kind": "reserve", "id": 52, "usd": 0.091177}
+{"at": 1798435129.8, "kind": "settle", "id": 20, "usd": 0.008062, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 2, "stop": "end_turn", "in": 791, "write": 0, "read": 0, "out": 648}
+{"at": 1798435129.8, "kind": "reserve", "id": 53, "usd": 0.0909085}
+{"at": 1798435129.9, "kind": "settle", "id": 22, "usd": 0.008798, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 2, "stop": "end_turn", "in": 789, "write": 0, "read": 0, "out": 722}
+{"at": 1798435129.9, "kind": "reserve", "id": 54, "usd": 0.0908065}
+{"at": 1798435129.9, "kind": "settle", "id": 13, "usd": 0.0037948, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 3, "stop": "end_turn", "in": 570, "write": 0, "read": 1548, "out": 250}
+{"at": 1798435129.9, "kind": "reserve", "id": 55, "usd": 0.0906145}
+{"at": 1798435130.0, "kind": "settle", "id": 49, "usd": 0.0017454, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 263, "write": 0, "read": 2394, "out": 98}
+{"at": 1798435130.0, "kind": "reserve", "id": 56, "usd": 0.0908485}
+{"at": 1798435130.2, "kind": "settle", "id": 18, "usd": 0.0033789000000000002, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 3, "stop": "end_turn", "in": 290, "write": 0, "read": 1789, "out": 262}
+{"at": 1798435130.2, "kind": "reserve", "id": 57, "usd": 0.0904675}
+{"at": 1798435130.3, "kind": "settle", "id": 51, "usd": 0.0009414, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 121, "write": 0, "read": 2394, "out": 46}
+{"at": 1798435130.3, "kind": "reserve", "id": 58, "usd": 0.0910825}
+{"at": 1798435130.6, "kind": "settle", "id": 46, "usd": 0.006358, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 219, "write": 1260, "read": 0, "out": 277}
+{"at": 1798435130.6, "kind": "reserve", "id": 59, "usd": 0.09052}
+{"at": 1798435130.8, "kind": "settle", "id": 35, "usd": 0.0040389, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 2, "stop": "end_turn", "in": 365, "write": 0, "read": 1789, "out": 313}
+{"at": 1798435130.8, "kind": "reserve", "id": 60, "usd": 0.090712}
+{"at": 1798435130.9, "kind": "settle", "id": 12, "usd": 0.005732800000000001, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 3, "stop": "end_turn", "in": 664, "write": 0, "read": 1548, "out": 425}
+{"at": 1798435130.9, "kind": "reserve", "id": 61, "usd": 0.090754}
+{"at": 1798435131.0, "kind": "settle", "id": 42, "usd": 0.0029920999999999997, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 2, "stop": "end_turn", "in": 281, "write": 0, "read": 2301, "out": 220}
+{"at": 1798435131.0, "kind": "reserve", "id": 62, "usd": 0.090814}
+{"at": 1798435131.2, "kind": "settle", "id": 41, "usd": 0.0031181, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 2, "stop": "end_turn", "in": 324, "write": 0, "read": 2301, "out": 224}
+{"at": 1798435131.2, "kind": "reserve", "id": 63, "usd": 0.09448}
+{"at": 1798435131.3, "kind": "settle", "id": 54, "usd": 0.0066465, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 262, "write": 1789, "read": 0, "out": 165}
+{"at": 1798435131.3, "kind": "reserve", "id": 64, "usd": 0.094861}
+{"at": 1798435131.5, "kind": "settle", "id": 44, "usd": 0.0118965, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 362, "write": 2301, "read": 0, "out": 542}
+{"at": 1798435131.5, "kind": "reserve", "id": 65, "usd": 0.092995}
+{"at": 1798435131.6, "kind": "settle", "id": 50, "usd": 0.0037374, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 284, "write": 0, "read": 2394, "out": 293}
+{"at": 1798435131.6, "kind": "reserve", "id": 66, "usd": 0.090877}
+{"at": 1798435131.7, "kind": "settle", "id": 57, "usd": 0.006199, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 92, "write": 1866, "read": 0, "out": 135}
+{"at": 1798435131.7, "kind": "reserve", "id": 67, "usd": 0.0910225}
+{"at": 1798435131.8, "kind": "settle", "id": 52, "usd": 0.0072905, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 354, "write": 1789, "read": 0, "out": 211}
+{"at": 1798435131.8, "kind": "reserve", "id": 68, "usd": 0.0906865}
+{"at": 1798435132.0, "kind": "settle", "id": 53, "usd": 0.0077445, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 291, "write": 1789, "read": 0, "out": 269}
+{"at": 1798435132.0, "kind": "reserve", "id": 69, "usd": 0.0906235}
+{"at": 1798435132.0, "kind": "settle", "id": 59, "usd": 0.0064285, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 228, "write": 1765, "read": 0, "out": 156}
+{"at": 1798435132.0, "kind": "reserve", "id": 70, "usd": 0.090106}
+{"at": 1798435132.2, "kind": "settle", "id": 65, "usd": 0.006685, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 160, "write": 2434, "read": 0, "out": 28}
+{"at": 1798435132.2, "kind": "reserve", "id": 71, "usd": 0.084472}
+{"at": 1798435132.4, "kind": "settle", "id": 61, "usd": 0.0067605, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 289, "write": 1765, "read": 0, "out": 177}
+{"at": 1798435132.4, "kind": "reserve", "id": 72, "usd": 0.093709}
+{"at": 1798435132.8, "kind": "settle", "id": 63, "usd": 0.009279, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 567, "write": 2434, "read": 0, "out": 206}
+{"at": 1798435132.8, "kind": "settle", "id": 47, "usd": 0.013709, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 327, "write": 2394, "read": 0, "out": 707}
+{"at": 1798435132.8, "kind": "reserve", "id": 73, "usd": 0.0933385}
+{"at": 1798435132.8, "kind": "reserve", "id": 74, "usd": 0.0934405}
+{"at": 1798435132.8, "kind": "settle", "id": 48, "usd": 0.012035, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 365, "write": 2394, "read": 0, "out": 532}
+{"at": 1798435132.8, "kind": "reserve", "id": 75, "usd": 0.0933805}
+{"at": 1798435133.0, "kind": "settle", "id": 55, "usd": 0.0010689, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 2, "stop": "end_turn", "in": 225, "write": 0, "read": 1789, "out": 44}
+{"at": 1798435133.0, "kind": "reserve", "id": 76, "usd": 0.0931465}
+{"at": 1798435133.0, "kind": "settle", "id": 69, "usd": 0.0015444, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 260, "write": 0, "read": 1744, "out": 85}
+{"at": 1798435133.0, "kind": "reserve", "id": 77, "usd": 0.093976}
+{"at": 1798435133.2, "kind": "settle", "id": 56, "usd": 0.0019409000000000002, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 2, "stop": "end_turn", "in": 286, "write": 0, "read": 1789, "out": 119}
+{"at": 1798435133.2, "kind": "reserve", "id": 78, "usd": 0.093403}
+{"at": 1798435133.3, "kind": "settle", "id": 62, "usd": 0.0036545, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 294, "write": 0, "read": 1765, "out": 289}
+{"at": 1798435133.3, "kind": "reserve", "id": 79, "usd": 0.093868}
+{"at": 1798435133.3, "kind": "settle", "id": 64, "usd": 0.010057, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 661, "write": 2434, "read": 0, "out": 265}
+{"at": 1798435133.3, "kind": "reserve", "id": 80, "usd": 0.0933745}
+{"at": 1798435133.5, "kind": "settle", "id": 68, "usd": 0.006842, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 281, "write": 1744, "read": 0, "out": 192}
+{"at": 1798435133.5, "kind": "reserve", "id": 81, "usd": 0.0935455}
+{"at": 1798435133.6, "kind": "settle", "id": 70, "usd": 0.0019204, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 118, "write": 0, "read": 1744, "out": 151}
+{"at": 1798435133.6, "kind": "reserve", "id": 82, "usd": 0.0854275}
+{"at": 1798435133.6, "kind": "settle", "id": 67, "usd": 0.007404, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 362, "write": 1744, "read": 0, "out": 232}
+{"at": 1798435133.6, "kind": "reserve", "id": 83, "usd": 0.093589}
+{"at": 1798435133.8, "kind": "settle", "id": 60, "usd": 0.0096025, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 265, "write": 1765, "read": 0, "out": 466}
+{"at": 1798435133.8, "kind": "reserve", "id": 84, "usd": 0.0932185}
+{"at": 1798435133.8, "kind": "settle", "id": 76, "usd": 0.00119, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 228, "write": 0, "read": 2440, "out": 49}
+{"at": 1798435133.8, "kind": "reserve", "id": 85, "usd": 0.0933205}
+{"at": 1798435133.9, "kind": "settle", "id": 66, "usd": 0.008068, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 324, "write": 1744, "read": 0, "out": 306}
+{"at": 1798435133.9, "kind": "reserve", "id": 86, "usd": 0.0932605}
+{"at": 1798435134.5, "kind": "settle", "id": 79, "usd": 0.007917, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 381, "write": 2410, "read": 0, "out": 113}
+{"at": 1798435134.5, "kind": "reserve", "id": 87, "usd": 0.0930265}
+{"at": 1798435134.7, "kind": "settle", "id": 72, "usd": 0.009614, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 357, "write": 2440, "read": 0, "out": 280}
+{"at": 1798435134.7, "kind": "reserve", "id": 88, "usd": 0.0933085}
+{"at": 1798435134.7, "kind": "settle", "id": 78, "usd": 0.007925, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 240, "write": 2410, "read": 0, "out": 142}
+{"at": 1798435134.7, "kind": "reserve", "id": 89, "usd": 0.093337}
+{"at": 1798435134.7, "kind": "settle", "id": 71, "usd": 0.004314, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 557, "write": 0, "read": 0, "out": 320}
+{"at": 1798435134.7, "kind": "reserve", "id": 90, "usd": 0.093802}
+{"at": 1798435134.8, "kind": "settle", "id": 81, "usd": 0.007679, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 287, "write": 2410, "read": 0, "out": 108}
+{"at": 1798435134.8, "kind": "reserve", "id": 91, "usd": 0.09391}
+{"at": 1798435135.0, "kind": "settle", "id": 80, "usd": 0.008347, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 246, "write": 2410, "read": 0, "out": 183}
+{"at": 1798435135.0, "kind": "reserve", "id": 92, "usd": 0.0934795}
+{"at": 1798435135.2, "kind": "settle", "id": 85, "usd": 0.008157, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 291, "write": 2374, "read": 0, "out": 164}
+{"at": 1798435135.2, "kind": "reserve", "id": 93, "usd": 0.084358}
+{"at": 1798435135.3, "kind": "settle", "id": 83, "usd": 0.008723, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 354, "write": 2374, "read": 0, "out": 208}
+{"at": 1798435135.3, "kind": "reserve", "id": 94, "usd": 0.0840415}
+{"at": 1798435135.4, "kind": "settle", "id": 86, "usd": 0.008037, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 286, "write": 2374, "read": 0, "out": 153}
+{"at": 1798435135.4, "kind": "reserve", "id": 95, "usd": 0.087619}
+{"at": 1798435135.6, "kind": "settle", "id": 87, "usd": 0.0017874000000000002, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 225, "write": 0, "read": 2374, "out": 110}
+{"at": 1798435135.6, "kind": "reserve", "id": 96, "usd": 0.087622}
+{"at": 1798435135.7, "kind": "settle", "id": 73, "usd": 0.01092, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 265, "write": 2440, "read": 0, "out": 429}
+{"at": 1798435135.7, "kind": "reserve", "id": 97, "usd": 0.0874585}
+{"at": 1798435135.8, "kind": "settle", "id": 75, "usd": 0.010398, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 289, "write": 2440, "read": 0, "out": 372}
+{"at": 1798435135.8, "kind": "reserve", "id": 98, "usd": 0.087622}
+{"at": 1798435135.8, "kind": "settle", "id": 84, "usd": 0.009319, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 262, "write": 2374, "read": 0, "out": 286}
+{"at": 1798435135.8, "kind": "reserve", "id": 99, "usd": 0.0874195}
+{"at": 1798435135.9, "kind": "settle", "id": 90, "usd": 0.0079705, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 384, "write": 2457, "read": 0, "out": 106}
+{"at": 1798435135.9, "kind": "reserve", "id": 100, "usd": 0.0874255}
+{"at": 1798435136.0, "kind": "settle", "id": 92, "usd": 0.0075725, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 290, "write": 2457, "read": 0, "out": 85}
+{"at": 1798435136.0, "kind": "reserve", "id": 101, "usd": 0.0873805}
+{"at": 1798435136.1, "kind": "settle", "id": 74, "usd": 0.011878, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 294, "write": 2440, "read": 0, "out": 519}
+{"at": 1798435136.1, "kind": "reserve", "id": 102, "usd": 0.0873955}
+{"at": 1798435136.4, "kind": "settle", "id": 77, "usd": 0.011273, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 399, "write": 2410, "read": 0, "out": 445}
+{"at": 1798435136.4, "kind": "reserve", "id": 103, "usd": 0.087601}
+{"at": 1798435136.7, "kind": "settle", "id": 94, "usd": 0.001782, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 411, "write": 0, "read": 0, "out": 96}
+{"at": 1798435136.8, "kind": "reserve", "id": 104, "usd": 0.087427}
+{"at": 1798435136.8, "kind": "settle", "id": 100, "usd": 0.0010652, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 196, "write": 0, "read": 1032, "out": 57}
+{"at": 1798435136.8, "kind": "reserve", "id": 105, "usd": 0.0874285}
+{"at": 1798435136.8, "kind": "settle", "id": 95, "usd": 0.0021452, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 211, "write": 0, "read": 1032, "out": 162}
+{"at": 1798435136.8, "kind": "reserve", "id": 106, "usd": 0.087451}
+{"at": 1798435136.8, "kind": "settle", "id": 97, "usd": 0.0015272, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 197, "write": 0, "read": 1032, "out": 103}
+{"at": 1798435136.9, "kind": "reserve", "id": 107, "usd": 0.08698}
+{"at": 1798435137.0, "kind": "settle", "id": 99, "usd": 0.0017472, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 202, "write": 0, "read": 1032, "out": 124}
+{"at": 1798435137.0, "kind": "reserve", "id": 108, "usd": 0.0867775}
+{"at": 1798435137.1, "kind": "settle", "id": 82, "usd": 0.005322, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 771, "write": 0, "read": 0, "out": 378}
+{"at": 1798435137.1, "kind": "reserve", "id": 109, "usd": 0.086977}
+{"at": 1798435137.2, "kind": "settle", "id": 96, "usd": 0.0023212, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 204, "write": 0, "read": 1032, "out": 181}
+{"at": 1798435137.2, "kind": "reserve", "id": 110, "usd": 0.08698}
+{"at": 1798435137.6, "kind": "settle", "id": 104, "usd": 0.0008572, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 202, "write": 0, "read": 1032, "out": 35}
+{"at": 1798435137.6, "kind": "reserve", "id": 111, "usd": 0.0868165}
+{"at": 1798435137.7, "kind": "settle", "id": 101, "usd": 0.0024311999999999997, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 184, "write": 0, "read": 1032, "out": 196}
+{"at": 1798435137.7, "kind": "reserve", "id": 112, "usd": 0.0867535}
+{"at": 1798435137.8, "kind": "settle", "id": 88, "usd": 0.0111305, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 249, "write": 2457, "read": 0, "out": 449}
+{"at": 1798435137.8, "kind": "reserve", "id": 113, "usd": 0.0867385}
+{"at": 1798435137.9, "kind": "settle", "id": 16, "usd": 0.0026349, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 4, "stop": "end_turn", "in": 243, "write": 0, "read": 1789, "out": 197}
+{"at": 1798435137.9, "kind": "reserve", "id": 114, "usd": 0.0867865}
+{"at": 1798435138.3, "kind": "settle", "id": 108, "usd": 0.003794, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 202, "write": 884, "read": 0, "out": 118}
+{"at": 1798435138.3, "kind": "reserve", "id": 115, "usd": 0.086809}
+{"at": 1798435138.5, "kind": "settle", "id": 98, "usd": 0.0038812, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 249, "write": 0, "read": 1032, "out": 328}
+{"at": 1798435138.5, "kind": "reserve", "id": 116, "usd": 0.086785}
+{"at": 1798435138.7, "kind": "settle", "id": 105, "usd": 0.0023732, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 180, "write": 0, "read": 1032, "out": 191}
+{"at": 1798435138.7, "kind": "reserve", "id": 117, "usd": 0.086959}
+{"at": 1798435138.8, "kind": "settle", "id": 89, "usd": 0.0032216999999999997, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 2, "stop": "end_turn", "in": 243, "write": 0, "read": 2457, "out": 249}
+{"at": 1798435138.8, "kind": "reserve", "id": 118, "usd": 0.0867835}
+{"at": 1798435138.8, "kind": "settle", "id": 112, "usd": 0.0008104, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 196, "write": 0, "read": 884, "out": 33}
+{"at": 1798435138.8, "kind": "reserve", "id": 119, "usd": 0.085585}
+{"at": 1798435139.1, "kind": "settle", "id": 102, "usd": 0.0009252, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 2, "stop": "end_turn", "in": 196, "write": 0, "read": 1032, "out": 43}
+{"at": 1798435139.1, "kind": "reserve", "id": 120, "usd": 0.08698}
+{"at": 1798435139.1, "kind": "settle", "id": 111, "usd": 0.003624, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 197, "write": 884, "read": 0, "out": 102}
+{"at": 1798435139.1, "kind": "reserve", "id": 121, "usd": 0.086977}
+{"at": 1798435139.5, "kind": "settle", "id": 58, "usd": 0.0044205, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 3, "stop": "end_turn", "in": 357, "write": 0, "read": 1765, "out": 353}
+{"at": 1798435139.5, "kind": "reserve", "id": 122, "usd": 0.0867775}
+{"at": 1798435139.6, "kind": "settle", "id": 106, "usd": 0.0037792, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 203, "write": 0, "read": 1032, "out": 327}
+{"at": 1798435139.6, "kind": "reserve", "id": 123, "usd": 0.08698}
+{"at": 1798435139.7, "kind": "settle", "id": 114, "usd": 0.0020084, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 180, "write": 0, "read": 884, "out": 156}
+{"at": 1798435139.7, "kind": "reserve", "id": 124, "usd": 0.0867865}
+{"at": 1798435139.9, "kind": "settle", "id": 118, "usd": 0.0012104000000000001, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 196, "write": 0, "read": 884, "out": 73}
+{"at": 1798435139.9, "kind": "reserve", "id": 125, "usd": 0.0868165}
+{"at": 1798435140.3, "kind": "settle", "id": 117, "usd": 0.0025164000000000002, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 234, "write": 0, "read": 884, "out": 196}
+{"at": 1798435140.3, "kind": "reserve", "id": 126, "usd": 0.0867385}
+{"at": 1798435140.7, "kind": "settle", "id": 115, "usd": 0.0031144000000000002, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 203, "write": 0, "read": 884, "out": 262}
+{"at": 1798435140.7, "kind": "reserve", "id": 127, "usd": 0.086809}
+{"at": 1798435141.2, "kind": "settle", "id": 125, "usd": 0.0015124000000000001, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 197, "write": 0, "read": 884, "out": 103}
+{"at": 1798435141.2, "kind": "reserve", "id": 128, "usd": 0.086959}
+{"at": 1798435141.3, "kind": "settle", "id": 124, "usd": 0.0020284, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 180, "write": 0, "read": 884, "out": 158}
+{"at": 1798435141.3, "kind": "reserve", "id": 129, "usd": 0.086785}
+{"at": 1798435141.4, "kind": "settle", "id": 119, "usd": 0.005176, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 833, "write": 0, "read": 0, "out": 351}
+{"at": 1798435141.4, "kind": "reserve", "id": 130, "usd": 0.0867535}
+{"at": 1798435141.6, "kind": "settle", "id": 113, "usd": 0.0024464, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 2, "stop": "end_turn", "in": 184, "write": 0, "read": 884, "out": 199}
+{"at": 1798435141.6, "kind": "reserve", "id": 131, "usd": 0.0867835}
+{"at": 1798435141.9, "kind": "settle", "id": 123, "usd": 0.0033164, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 249, "write": 0, "read": 884, "out": 273}
+{"at": 1798435141.9, "kind": "reserve", "id": 132, "usd": 0.086041}
+{"at": 1798435142.0, "kind": "settle", "id": 120, "usd": 0.0031664, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 204, "write": 0, "read": 884, "out": 267}
+{"at": 1798435142.0, "kind": "reserve", "id": 133, "usd": 0.087622}
+{"at": 1798435142.4, "kind": "settle", "id": 126, "usd": 0.0029564, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 184, "write": 0, "read": 884, "out": 250}
+{"at": 1798435142.4, "kind": "reserve", "id": 134, "usd": 0.0874195}
+{"at": 1798435142.7, "kind": "settle", "id": 132, "usd": 0.002435, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 75, "write": 814, "read": 0, "out": 25}
+{"at": 1798435142.7, "kind": "reserve", "id": 135, "usd": 0.087619}
+{"at": 1798435142.8, "kind": "settle", "id": 121, "usd": 0.0021004, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 2, "stop": "end_turn", "in": 211, "write": 0, "read": 884, "out": 159}
+{"at": 1798435142.8, "kind": "reserve", "id": 136, "usd": 0.0874585}
+{"at": 1798435143.3, "kind": "settle", "id": 45, "usd": 0.0009661, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 4, "stop": "end_turn", "in": 118, "write": 0, "read": 2301, "out": 50}
+{"at": 1798435143.3, "kind": "reserve", "id": 137, "usd": 0.087622}
+{"at": 1798435143.3, "kind": "settle", "id": 129, "usd": 0.0008024, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 202, "write": 0, "read": 884, "out": 31}
+{"at": 1798435143.3, "kind": "reserve", "id": 138, "usd": 0.0873805}
+{"at": 1798435143.8, "kind": "settle", "id": 134, "usd": 0.0021872, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 202, "write": 0, "read": 1032, "out": 168}
+{"at": 1798435143.8, "kind": "reserve", "id": 139, "usd": 0.0874255}
+{"at": 1798435143.9, "kind": "settle", "id": 136, "usd": 0.0015172, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 197, "write": 0, "read": 1032, "out": 102}
+{"at": 1798435143.9, "kind": "reserve", "id": 140, "usd": 0.087427}
+{"at": 1798435144.2, "kind": "settle", "id": 103, "usd": 0.0022911999999999997, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 3, "stop": "end_turn", "in": 234, "write": 0, "read": 1032, "out": 172}
+{"at": 1798435144.2, "kind": "reserve", "id": 141, "usd": 0.0874285}
+{"at": 1798435144.2, "kind": "settle", "id": 133, "usd": 0.0031512, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 204, "write": 0, "read": 1032, "out": 264}
+{"at": 1798435144.2, "kind": "reserve", "id": 142, "usd": 0.087451}
+{"at": 1798435144.6, "kind": "settle", "id": 91, "usd": 0.0060897, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 3, "stop": "end_turn", "in": 402, "write": 0, "read": 2457, "out": 504}
+{"at": 1798435144.6, "kind": "reserve", "id": 143, "usd": 0.087601}
+{"at": 1798435144.7, "kind": "settle", "id": 139, "usd": 0.0011652000000000001, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 196, "write": 0, "read": 1032, "out": 67}
+{"at": 1798435144.7, "kind": "reserve", "id": 144, "usd": 0.0873955}
+{"at": 1798435144.9, "kind": "settle", "id": 109, "usd": 0.0021304, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 3, "stop": "end_turn", "in": 211, "write": 0, "read": 884, "out": 162}
+{"at": 1798435144.9, "kind": "reserve", "id": 145, "usd": 0.0874585}
+{"at": 1798435145.4, "kind": "settle", "id": 107, "usd": 0.0029664, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 3, "stop": "end_turn", "in": 204, "write": 0, "read": 884, "out": 247}
+{"at": 1798435145.4, "kind": "reserve", "id": 146, "usd": 0.087619}
+{"at": 1798435145.5, "kind": "settle", "id": 144, "usd": 0.0008752, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 196, "write": 0, "read": 1032, "out": 38}
+{"at": 1798435145.5, "kind": "reserve", "id": 147, "usd": 0.0874195}
+{"at": 1798435146.0, "kind": "settle", "id": 143, "usd": 0.0021211999999999997, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 234, "write": 0, "read": 1032, "out": 155}
+{"at": 1798435146.0, "kind": "reserve", "id": 148, "usd": 0.087622}
+{"at": 1798435146.2, "kind": "settle", "id": 141, "usd": 0.0025932, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 180, "write": 0, "read": 1032, "out": 213}
+{"at": 1798435146.2, "kind": "reserve", "id": 149, "usd": 0.087622}
+{"at": 1798435146.2, "kind": "settle", "id": 131, "usd": 0.0017304, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 2, "stop": "end_turn", "in": 196, "write": 0, "read": 884, "out": 125}
+{"at": 1798435146.2, "kind": "reserve", "id": 150, "usd": 0.0873805}
+{"at": 1798435146.3, "kind": "settle", "id": 135, "usd": 0.0021652, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 2, "stop": "end_turn", "in": 211, "write": 0, "read": 1032, "out": 164}
+{"at": 1798435146.3, "kind": "reserve", "id": 151, "usd": 0.087427}
+{"at": 1798435146.6, "kind": "settle", "id": 137, "usd": 0.0045011999999999995, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 249, "write": 0, "read": 1032, "out": 390}
+{"at": 1798435146.6, "kind": "reserve", "id": 152, "usd": 0.0874285}
+{"at": 1798435146.7, "kind": "settle", "id": 146, "usd": 0.0020651999999999997, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 211, "write": 0, "read": 1032, "out": 154}
+{"at": 1798435146.7, "kind": "reserve", "id": 153, "usd": 0.087601}
+{"at": 1798435146.8, "kind": "settle", "id": 140, "usd": 0.0007372, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 2, "stop": "end_turn", "in": 202, "write": 0, "read": 1032, "out": 23}
+{"at": 1798435146.8, "kind": "reserve", "id": 154, "usd": 0.087451}
+{"at": 1798435147.1, "kind": "settle", "id": 138, "usd": 0.0021812, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 2, "stop": "end_turn", "in": 184, "write": 0, "read": 1032, "out": 171}
+{"at": 1798435147.1, "kind": "reserve", "id": 155, "usd": 0.0873955}
+{"at": 1798435147.2, "kind": "settle", "id": 142, "usd": 0.0044691999999999996, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 203, "write": 0, "read": 1032, "out": 396}
+{"at": 1798435147.2, "kind": "reserve", "id": 156, "usd": 0.0874255}
+{"at": 1798435147.2, "kind": "settle", "id": 147, "usd": 0.0024471999999999996, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 202, "write": 0, "read": 1032, "out": 194}
+{"at": 1798435147.2, "kind": "reserve", "id": 157, "usd": 0.087622}
+{"at": 1798435147.9, "kind": "settle", "id": 155, "usd": 0.0008552000000000001, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 196, "write": 0, "read": 1032, "out": 36}
+{"at": 1798435147.9, "kind": "reserve", "id": 158, "usd": 0.0873805}
+{"at": 1798435148.1, "kind": "settle", "id": 153, "usd": 0.0022411999999999996, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 234, "write": 0, "read": 1032, "out": 167}
+{"at": 1798435148.1, "kind": "reserve", "id": 159, "usd": 0.087619}
+{"at": 1798435148.1, "kind": "settle", "id": 156, "usd": 0.0009552, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 196, "write": 0, "read": 1032, "out": 46}
+{"at": 1798435148.1, "kind": "reserve", "id": 160, "usd": 0.0874195}
+{"at": 1798435148.2, "kind": "settle", "id": 149, "usd": 0.0028412, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 204, "write": 0, "read": 1032, "out": 233}
+{"at": 1798435148.2, "kind": "reserve", "id": 161, "usd": 0.0874585}
+{"at": 1798435148.2, "kind": "settle", "id": 145, "usd": 0.0017572, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 2, "stop": "end_turn", "in": 197, "write": 0, "read": 1032, "out": 126}
+{"at": 1798435148.2, "kind": "reserve", "id": 162, "usd": 0.087622}
+{"at": 1798435148.5, "kind": "settle", "id": 152, "usd": 0.0025331999999999998, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 180, "write": 0, "read": 1032, "out": 207}
+{"at": 1798435148.5, "kind": "reserve", "id": 163, "usd": 0.087601}
+{"at": 1798435148.6, "kind": "settle", "id": 130, "usd": 0.0005804, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 3, "stop": "end_turn", "in": 196, "write": 0, "read": 884, "out": 10}
+{"at": 1798435148.6, "kind": "reserve", "id": 164, "usd": 0.087451}
+{"at": 1798435149.2, "kind": "settle", "id": 151, "usd": 0.0008572, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 2, "stop": "end_turn", "in": 202, "write": 0, "read": 1032, "out": 35}
+{"at": 1798435149.2, "kind": "reserve", "id": 165, "usd": 0.087427}
+{"at": 1798435149.2, "kind": "settle", "id": 128, "usd": 0.0021064, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 3, "stop": "end_turn", "in": 234, "write": 0, "read": 884, "out": 155}
+{"at": 1798435149.2, "kind": "reserve", "id": 166, "usd": 0.0874285}
+{"at": 1798435149.3, "kind": "settle", "id": 154, "usd": 0.0039992, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 203, "write": 0, "read": 1032, "out": 349}
+{"at": 1798435149.3, "kind": "reserve", "id": 167, "usd": 0.0873955}
+{"at": 1798435149.4, "kind": "settle", "id": 161, "usd": 0.0016372000000000001, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 197, "write": 0, "read": 1032, "out": 114}
+{"at": 1798435149.4, "kind": "reserve", "id": 168, "usd": 0.0874255}
+{"at": 1798435149.5, "kind": "settle", "id": 160, "usd": 0.0019672, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 202, "write": 0, "read": 1032, "out": 146}
+{"at": 1798435149.5, "kind": "reserve", "id": 169, "usd": 0.08698}
+{"at": 1798435149.8, "kind": "settle", "id": 150, "usd": 0.0022312, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 2, "stop": "end_turn", "in": 184, "write": 0, "read": 1032, "out": 176}
+{"at": 1798435149.8, "kind": "reserve", "id": 170, "usd": 0.086977}
+{"at": 1798435149.9, "kind": "settle", "id": 165, "usd": 0.0006972, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 202, "write": 0, "read": 1032, "out": 19}
+{"at": 1798435149.9, "kind": "reserve", "id": 171, "usd": 0.08698}
+{"at": 1798435150.0, "kind": "settle", "id": 163, "usd": 0.0025112, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 234, "write": 0, "read": 1032, "out": 194}
+{"at": 1798435150.0, "kind": "reserve", "id": 172, "usd": 0.0867835}
+{"at": 1798435150.1, "kind": "settle", "id": 159, "usd": 0.0027251999999999997, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 211, "write": 0, "read": 1032, "out": 220}
+{"at": 1798435150.1, "kind": "reserve", "id": 173, "usd": 0.086785}
+{"at": 1798435150.1, "kind": "settle", "id": 167, "usd": 0.0008852, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 196, "write": 0, "read": 1032, "out": 39}
+{"at": 1798435150.1, "kind": "reserve", "id": 174, "usd": 0.0867385}
+{"at": 1798435150.2, "kind": "settle", "id": 148, "usd": 0.0031011999999999997, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 2, "stop": "end_turn", "in": 249, "write": 0, "read": 1032, "out": 250}
+{"at": 1798435150.2, "kind": "reserve", "id": 175, "usd": 0.0867535}
+{"at": 1798435150.3, "kind": "settle", "id": 168, "usd": 0.0009552, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 196, "write": 0, "read": 1032, "out": 46}
+{"at": 1798435150.3, "kind": "reserve", "id": 176, "usd": 0.0867775}
+{"at": 1798435150.6, "kind": "settle", "id": 166, "usd": 0.0019032, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 180, "write": 0, "read": 1032, "out": 144}
+{"at": 1798435150.6, "kind": "reserve", "id": 177, "usd": 0.0867865}
+{"at": 1798435151.0, "kind": "settle", "id": 173, "usd": 0.0007124, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 202, "write": 0, "read": 884, "out": 22}
+{"at": 1798435151.0, "kind": "reserve", "id": 178, "usd": 0.0868165}
+{"at": 1798435151.0, "kind": "settle", "id": 157, "usd": 0.0024111999999999996, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 2, "stop": "end_turn", "in": 204, "write": 0, "read": 1032, "out": 190}
+{"at": 1798435151.0, "kind": "reserve", "id": 179, "usd": 0.086959}
+{"at": 1798435151.1, "kind": "settle", "id": 175, "usd": 0.0005804, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 196, "write": 0, "read": 884, "out": 10}
+{"at": 1798435151.1, "kind": "reserve", "id": 180, "usd": 0.086809}
+{"at": 1798435151.1, "kind": "settle", "id": 172, "usd": 0.0010504000000000002, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 196, "write": 0, "read": 884, "out": 57}
+{"at": 1798435151.1, "kind": "reserve", "id": 181, "usd": 0.084331}
+{"at": 1798435151.4, "kind": "settle", "id": 158, "usd": 0.0020811999999999996, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 2, "stop": "end_turn", "in": 184, "write": 0, "read": 1032, "out": 161}
+{"at": 1798435151.4, "kind": "reserve", "id": 182, "usd": 0.0867775}
+{"at": 1798435151.5, "kind": "settle", "id": 170, "usd": 0.0023204000000000002, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 211, "write": 0, "read": 884, "out": 181}
+{"at": 1798435151.5, "kind": "reserve", "id": 183, "usd": 0.086977}
+{"at": 1798435151.6, "kind": "settle", "id": 174, "usd": 0.0020464000000000003, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 184, "write": 0, "read": 884, "out": 159}
+{"at": 1798435151.6, "kind": "reserve", "id": 184, "usd": 0.08698}
+{"at": 1798435151.7, "kind": "settle", "id": 169, "usd": 0.0028064, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 204, "write": 0, "read": 884, "out": 231}
+{"at": 1798435151.7, "kind": "reserve", "id": 185, "usd": 0.0868165}
+{"at": 1798435152.1, "kind": "settle", "id": 181, "usd": 0.001604, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 452, "write": 0, "read": 0, "out": 70}
+{"at": 1798435152.1, "kind": "reserve", "id": 186, "usd": 0.0867385}
+{"at": 1798435152.2, "kind": "settle", "id": 178, "usd": 0.0014524000000000002, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 197, "write": 0, "read": 884, "out": 97}
+{"at": 1798435152.2, "kind": "reserve", "id": 187, "usd": 0.08698}
+{"at": 1798435152.4, "kind": "settle", "id": 179, "usd": 0.0021264, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 234, "write": 0, "read": 884, "out": 157}
+{"at": 1798435152.6, "kind": "reserve", "id": 188, "usd": 0.086959}
+{"at": 1798435152.7, "kind": "settle", "id": 93, "usd": 0.00472, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 4, "stop": "end_turn", "in": 515, "write": 0, "read": 0, "out": 369}
+{"at": 1798435152.7, "kind": "reserve", "id": 189, "usd": 0.0867865}
+{"at": 1798435152.9, "kind": "settle", "id": 182, "usd": 0.0018624000000000002, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 202, "write": 0, "read": 884, "out": 137}
+{"at": 1798435152.9, "kind": "reserve", "id": 190, "usd": 0.086809}
+{"at": 1798435153.1, "kind": "settle", "id": 183, "usd": 0.0020104000000000003, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 211, "write": 0, "read": 884, "out": 150}
+{"at": 1798435153.1, "kind": "reserve", "id": 191, "usd": 0.086785}
+{"at": 1798435153.1, "kind": "settle", "id": 185, "usd": 0.0017924, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 197, "write": 0, "read": 884, "out": 131}
+{"at": 1798435153.1, "kind": "reserve", "id": 192, "usd": 0.0867835}
+{"at": 1798435153.6, "kind": "settle", "id": 164, "usd": 0.0042192, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 2, "stop": "end_turn", "in": 203, "write": 0, "read": 1032, "out": 371}
+{"at": 1798435153.6, "kind": "reserve", "id": 193, "usd": 0.0867535}
+{"at": 1798435153.7, "kind": "settle", "id": 186, "usd": 0.0021764, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 184, "write": 0, "read": 884, "out": 172}
+{"at": 1798435153.7, "kind": "reserve", "id": 194, "usd": 0.0843175}
+{"at": 1798435153.8, "kind": "settle", "id": 176, "usd": 0.0017224, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 2, "stop": "end_turn", "in": 202, "write": 0, "read": 884, "out": 123}
+{"at": 1798435153.8, "kind": "reserve", "id": 195, "usd": 0.087619}
+{"at": 1798435153.8, "kind": "settle", "id": 17, "usd": 0.0045229, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 5, "stop": "end_turn", "in": 402, "write": 0, "read": 1789, "out": 354}
+{"at": 1798435153.8, "kind": "reserve", "id": 196, "usd": 0.087622}
+{"at": 1798435154.0, "kind": "settle", "id": 116, "usd": 0.0006824, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 4, "stop": "end_turn", "in": 202, "write": 0, "read": 884, "out": 19}
+{"at": 1798435154.0, "kind": "reserve", "id": 197, "usd": 0.0874585}
+{"at": 1798435154.2, "kind": "settle", "id": 191, "usd": 0.0007324, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 202, "write": 0, "read": 884, "out": 24}
+{"at": 1798435154.2, "kind": "reserve", "id": 198, "usd": 0.087622}
+{"at": 1798435154.3, "kind": "settle", "id": 188, "usd": 0.0020764, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 234, "write": 0, "read": 884, "out": 152}
+{"at": 1798435154.3, "kind": "reserve", "id": 199, "usd": 0.087601}
+{"at": 1798435154.3, "kind": "settle", "id": 192, "usd": 0.0012704, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 196, "write": 0, "read": 884, "out": 79}
+{"at": 1798435154.3, "kind": "reserve", "id": 200, "usd": 0.0873805}
+{"at": 1798435154.5, "kind": "settle", "id": 193, "usd": 0.0008704, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 196, "write": 0, "read": 884, "out": 39}
+{"at": 1798435154.5, "kind": "reserve", "id": 201, "usd": 0.0874195}
+{"at": 1798435154.7, "kind": "settle", "id": 194, "usd": 0.001518, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 449, "write": 0, "read": 0, "out": 62}
+{"at": 1798435154.7, "kind": "reserve", "id": 202, "usd": 0.087451}
+{"at": 1798435155.2, "kind": "settle", "id": 122, "usd": 0.0017924, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 4, "stop": "end_turn", "in": 202, "write": 0, "read": 884, "out": 130}
+{"at": 1798435155.2, "kind": "reserve", "id": 203, "usd": 0.0874285}
+{"at": 1798435155.8, "kind": "settle", "id": 199, "usd": 0.0020711999999999996, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 234, "write": 0, "read": 1032, "out": 150}
+{"at": 1798435155.8, "kind": "reserve", "id": 204, "usd": 0.0873955}
+{"at": 1798435155.9, "kind": "settle", "id": 200, "usd": 0.0021712, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 184, "write": 0, "read": 1032, "out": 170}
+{"at": 1798435155.9, "kind": "reserve", "id": 205, "usd": 0.087427}
+{"at": 1798435156.2, "kind": "settle", "id": 184, "usd": 0.0032564, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 2, "stop": "end_turn", "in": 204, "write": 0, "read": 884, "out": 276}
+{"at": 1798435156.2, "kind": "reserve", "id": 206, "usd": 0.0874255}
+{"at": 1798435156.2, "kind": "settle", "id": 198, "usd": 0.0031011999999999997, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 249, "write": 0, "read": 1032, "out": 250}
+{"at": 1798435156.2, "kind": "reserve", "id": 207, "usd": 0.0905125}
+{"at": 1798435156.4, "kind": "settle", "id": 171, "usd": 0.0045763999999999996, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 2, "stop": "end_turn", "in": 249, "write": 0, "read": 884, "out": 399}
+{"at": 1798435156.4, "kind": "reserve", "id": 208, "usd": 0.0907555}
+{"at": 1798435156.6, "kind": "settle", "id": 204, "usd": 0.0008752, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 196, "write": 0, "read": 1032, "out": 38}
+{"at": 1798435156.6, "kind": "reserve", "id": 209, "usd": 0.090142}
+{"at": 1798435156.6, "kind": "settle", "id": 205, "usd": 0.0006972, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 202, "write": 0, "read": 1032, "out": 19}
+{"at": 1798435156.6, "kind": "reserve", "id": 210, "usd": 0.087619}
+{"at": 1798435156.9, "kind": "settle", "id": 187, "usd": 0.0033864, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 2, "stop": "end_turn", "in": 249, "write": 0, "read": 884, "out": 280}
+{"at": 1798435156.9, "kind": "reserve", "id": 211, "usd": 0.0874195}
+{"at": 1798435157.0, "kind": "settle", "id": 203, "usd": 0.0024532, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 180, "write": 0, "read": 1032, "out": 199}
+{"at": 1798435157.0, "kind": "reserve", "id": 212, "usd": 0.087622}
+{"at": 1798435157.2, "kind": "settle", "id": 196, "usd": 0.0018512000000000001, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 2, "stop": "end_turn", "in": 204, "write": 0, "read": 1032, "out": 134}
+{"at": 1798435157.2, "kind": "reserve", "id": 213, "usd": 0.087622}
+{"at": 1798435157.2, "kind": "settle", "id": 197, "usd": 0.0015072, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 2, "stop": "end_turn", "in": 197, "write": 0, "read": 1032, "out": 101}
+{"at": 1798435157.2, "kind": "reserve", "id": 214, "usd": 0.0874255}
+{"at": 1798435157.3, "kind": "settle", "id": 202, "usd": 0.0036891999999999997, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 203, "write": 0, "read": 1032, "out": 318}
+{"at": 1798435157.3, "kind": "reserve", "id": 215, "usd": 0.0873805}
+{"at": 1798435157.7, "kind": "settle", "id": 207, "usd": 0.0034571999999999997, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 992, "write": 0, "read": 1032, "out": 137}
+{"at": 1798435157.7, "kind": "reserve", "id": 216, "usd": 0.0874585}
+{"at": 1798435157.8, "kind": "settle", "id": 209, "usd": 0.0027932, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 900, "write": 0, "read": 1032, "out": 89}
+{"at": 1798435157.8, "kind": "reserve", "id": 217, "usd": 0.0874285}
+{"at": 1798435158.0, "kind": "settle", "id": 208, "usd": 0.0037832, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 1055, "write": 0, "read": 1032, "out": 157}
+{"at": 1798435158.0, "kind": "reserve", "id": 218, "usd": 0.087451}
+{"at": 1798435158.1, "kind": "settle", "id": 210, "usd": 0.0021252, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 211, "write": 0, "read": 1032, "out": 160}
+{"at": 1798435158.1, "kind": "reserve", "id": 219, "usd": 0.087601}
+{"at": 1798435158.1, "kind": "settle", "id": 201, "usd": 0.0019572, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 2, "stop": "end_turn", "in": 202, "write": 0, "read": 1032, "out": 145}
+{"at": 1798435158.1, "kind": "reserve", "id": 220, "usd": 0.0873955}
+{"at": 1798435158.1, "kind": "settle", "id": 214, "usd": 0.0011352, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 196, "write": 0, "read": 1032, "out": 64}
+{"at": 1798435158.1, "kind": "reserve", "id": 221, "usd": 0.087427}
+{"at": 1798435158.2, "kind": "settle", "id": 211, "usd": 0.0017772, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 202, "write": 0, "read": 1032, "out": 127}
+{"at": 1798435158.2, "kind": "reserve", "id": 222, "usd": 0.089383}
+{"at": 1798435158.3, "kind": "settle", "id": 33, "usd": 0.0052629, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 5, "stop": "end_turn", "in": 327, "write": 0, "read": 1789, "out": 443}
+{"at": 1798435158.3, "kind": "reserve", "id": 223, "usd": 0.090505}
+{"at": 1798435158.6, "kind": "settle", "id": 216, "usd": 0.0013472, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 197, "write": 0, "read": 1032, "out": 85}
+{"at": 1798435158.6, "kind": "reserve", "id": 224, "usd": 0.0903715}
+{"at": 1798435158.9, "kind": "settle", "id": 215, "usd": 0.0022711999999999997, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 184, "write": 0, "read": 1032, "out": 180}
+{"at": 1798435159.0, "kind": "reserve", "id": 225, "usd": 0.089953}
+{"at": 1798435159.3, "kind": "settle", "id": 206, "usd": 0.0010852000000000001, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 2, "stop": "end_turn", "in": 196, "write": 0, "read": 1032, "out": 59}
+{"at": 1798435159.3, "kind": "reserve", "id": 226, "usd": 0.0855235}
+{"at": 1798435159.4, "kind": "settle", "id": 223, "usd": 0.0025331999999999998, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 920, "write": 0, "read": 1032, "out": 59}
+{"at": 1798435159.4, "kind": "reserve", "id": 227, "usd": 0.0894025}
+{"at": 1798435159.6, "kind": "settle", "id": 213, "usd": 0.0034511999999999998, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 249, "write": 0, "read": 1032, "out": 285}
+{"at": 1798435159.6, "kind": "reserve", "id": 228, "usd": 0.0900325}
+{"at": 1798435159.6, "kind": "settle", "id": 219, "usd": 0.0023011999999999998, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 234, "write": 0, "read": 1032, "out": 173}
+{"at": 1798435159.6, "kind": "reserve", "id": 229, "usd": 0.0906055}
+{"at": 1798435159.7, "kind": "settle", "id": 224, "usd": 0.0025751999999999997, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 896, "write": 0, "read": 1032, "out": 68}
+{"at": 1798435159.7, "kind": "reserve", "id": 230, "usd": 0.0905155}
+{"at": 1798435159.8, "kind": "settle", "id": 217, "usd": 0.0026831999999999997, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 180, "write": 0, "read": 1032, "out": 222}
+{"at": 1798435159.8, "kind": "reserve", "id": 231, "usd": 0.0860545}
+{"at": 1798435160.0, "kind": "settle", "id": 180, "usd": 0.0035144, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 3, "stop": "end_turn", "in": 203, "write": 0, "read": 884, "out": 302}
+{"at": 1798435160.0, "kind": "reserve", "id": 232, "usd": 0.090472}
+{"at": 1798435160.1, "kind": "settle", "id": 225, "usd": 0.0023152, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 831, "write": 0, "read": 1032, "out": 55}
+{"at": 1798435160.1, "kind": "reserve", "id": 233, "usd": 0.086239}
+{"at": 1798435160.4, "kind": "settle", "id": 227, "usd": 0.0020052, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 691, "write": 0, "read": 1032, "out": 52}
+{"at": 1798435160.4, "kind": "reserve", "id": 234, "usd": 0.093007}
+{"at": 1798435160.5, "kind": "settle", "id": 231, "usd": 0.002451, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 78, "write": 814, "read": 0, "out": 26}
+{"at": 1798435160.5, "kind": "reserve", "id": 235, "usd": 0.08698}
+{"at": 1798435160.6, "kind": "settle", "id": 218, "usd": 0.0037091999999999997, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 203, "write": 0, "read": 1032, "out": 320}
+{"at": 1798435160.6, "kind": "reserve", "id": 236, "usd": 0.08698}
+{"at": 1798435160.9, "kind": "settle", "id": 228, "usd": 0.0028292, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 843, "write": 0, "read": 1032, "out": 104}
+{"at": 1798435160.9, "kind": "reserve", "id": 237, "usd": 0.086977}
+{"at": 1798435160.9, "kind": "settle", "id": 221, "usd": 0.0006072, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 2, "stop": "end_turn", "in": 202, "write": 0, "read": 1032, "out": 10}
+{"at": 1798435160.9, "kind": "reserve", "id": 238, "usd": 0.086785}
+{"at": 1798435161.2, "kind": "settle", "id": 212, "usd": 0.0028612, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 2, "stop": "end_turn", "in": 204, "write": 0, "read": 1032, "out": 235}
+{"at": 1798435161.2, "kind": "reserve", "id": 239, "usd": 0.0867775}
+{"at": 1798435161.2, "kind": "settle", "id": 220, "usd": 0.0008652, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 2, "stop": "end_turn", "in": 196, "write": 0, "read": 1032, "out": 37}
+{"at": 1798435161.2, "kind": "reserve", "id": 240, "usd": 0.0867385}
+{"at": 1798435161.2, "kind": "settle", "id": 230, "usd": 0.0033791999999999997, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 963, "write": 0, "read": 1032, "out": 135}
+{"at": 1798435161.2, "kind": "reserve", "id": 241, "usd": 0.0867865}
+{"at": 1798435161.2, "kind": "settle", "id": 232, "usd": 0.005699, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 77, "write": 1878, "read": 0, "out": 85}
+{"at": 1798435161.2, "kind": "reserve", "id": 242, "usd": 0.0868165}
+{"at": 1798435161.7, "kind": "settle", "id": 195, "usd": 0.0021552, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 3, "stop": "end_turn", "in": 211, "write": 0, "read": 1032, "out": 163}
+{"at": 1798435161.7, "kind": "reserve", "id": 243, "usd": 0.086959}
+{"at": 1798435161.9, "kind": "settle", "id": 189, "usd": 0.0038784, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 3, "stop": "end_turn", "in": 180, "write": 0, "read": 884, "out": 343}
+{"at": 1798435161.9, "kind": "reserve", "id": 244, "usd": 0.086809}
+{"at": 1798435161.9, "kind": "settle", "id": 238, "usd": 0.0008424, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 202, "write": 0, "read": 884, "out": 35}
+{"at": 1798435161.9, "kind": "reserve", "id": 245, "usd": 0.0867835}
+{"at": 1798435162.0, "kind": "settle", "id": 190, "usd": 0.0039444, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 3, "stop": "end_turn", "in": 203, "write": 0, "read": 884, "out": 345}
+{"at": 1798435162.0, "kind": "reserve", "id": 246, "usd": 0.0867535}
+{"at": 1798435162.2, "kind": "settle", "id": 235, "usd": 0.0024064, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 204, "write": 0, "read": 884, "out": 191}
+{"at": 1798435162.2, "kind": "reserve", "id": 247, "usd": 0.085825}
+{"at": 1798435162.4, "kind": "settle", "id": 242, "usd": 0.0016724, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 197, "write": 0, "read": 884, "out": 119}
+{"at": 1798435162.4, "kind": "reserve", "id": 248, "usd": 0.09001}
+{"at": 1798435162.4, "kind": "settle", "id": 237, "usd": 0.0021404, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 211, "write": 0, "read": 884, "out": 163}
+{"at": 1798435162.4, "kind": "reserve", "id": 249, "usd": 0.0903565}
+{"at": 1798435162.7, "kind": "settle", "id": 239, "usd": 0.0017624000000000001, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 202, "write": 0, "read": 884, "out": 127}
+{"at": 1798435162.8, "kind": "reserve", "id": 250, "usd": 0.0914245}
+{"at": 1798435162.9, "kind": "settle", "id": 240, "usd": 0.0023064, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 184, "write": 0, "read": 884, "out": 185}
+{"at": 1798435162.9, "kind": "reserve", "id": 251, "usd": 0.086977}
+{"at": 1798435162.9, "kind": "settle", "id": 241, "usd": 0.0022684000000000003, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 180, "write": 0, "read": 884, "out": 182}
+{"at": 1798435162.9, "kind": "reserve", "id": 252, "usd": 0.08698}
+{"at": 1798435162.9, "kind": "settle", "id": 229, "usd": 0.0063272, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 977, "write": 0, "read": 1032, "out": 427}
+{"at": 1798435162.9, "kind": "reserve", "id": 253, "usd": 0.0867385}
+{"at": 1798435163.0, "kind": "settle", "id": 234, "usd": 0.0039654, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 228, "write": 0, "read": 2394, "out": 327}
+{"at": 1798435163.0, "kind": "reserve", "id": 254, "usd": 0.0867775}
+{"at": 1798435163.0, "kind": "settle", "id": 245, "usd": 0.0011904, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 196, "write": 0, "read": 884, "out": 71}
+{"at": 1798435163.0, "kind": "reserve", "id": 255, "usd": 0.0868165}
+{"at": 1798435163.3, "kind": "settle", "id": 246, "usd": 0.0011004, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 196, "write": 0, "read": 884, "out": 62}
+{"at": 1798435163.3, "kind": "reserve", "id": 256, "usd": 0.086809}
+{"at": 1798435163.4, "kind": "settle", "id": 249, "usd": 0.0024251999999999998, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 911, "write": 0, "read": 1032, "out": 50}
+{"at": 1798435163.4, "kind": "reserve", "id": 257, "usd": 0.08698}
+{"at": 1798435163.5, "kind": "settle", "id": 226, "usd": 0.006632, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 841, "write": 0, "read": 0, "out": 495}
+{"at": 1798435163.5, "kind": "reserve", "id": 258, "usd": 0.0867865}
+{"at": 1798435164.2, "kind": "settle", "id": 243, "usd": 0.0020964, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 234, "write": 0, "read": 884, "out": 154}
+{"at": 1798435164.2, "kind": "reserve", "id": 259, "usd": 0.0867535}
+{"at": 1798435164.4, "kind": "settle", "id": 253, "usd": 0.0021264, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 184, "write": 0, "read": 884, "out": 167}
+{"at": 1798435164.4, "kind": "reserve", "id": 260, "usd": 0.086785}
+{"at": 1798435164.5, "kind": "settle", "id": 251, "usd": 0.0021504000000000002, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 211, "write": 0, "read": 884, "out": 164}
+{"at": 1798435164.5, "kind": "reserve", "id": 261, "usd": 0.086959}
+{"at": 1798435164.5, "kind": "settle", "id": 250, "usd": 0.0041672, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 1202, "write": 0, "read": 1032, "out": 166}
+{"at": 1798435164.5, "kind": "reserve", "id": 262, "usd": 0.0867835}
+{"at": 1798435164.7, "kind": "settle", "id": 244, "usd": 0.0039644, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 203, "write": 0, "read": 884, "out": 347}
+{"at": 1798435164.7, "kind": "reserve", "id": 263, "usd": 0.0903865}
+{"at": 1798435164.8, "kind": "settle", "id": 254, "usd": 0.0022724, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 202, "write": 0, "read": 884, "out": 178}
+{"at": 1798435164.8, "kind": "reserve", "id": 264, "usd": 0.090604}
+{"at": 1798435164.8, "kind": "settle", "id": 162, "usd": 0.0031812, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 4, "stop": "end_turn", "in": 249, "write": 0, "read": 1032, "out": 258}
+{"at": 1798435164.8, "kind": "reserve", "id": 265, "usd": 0.089965}
+{"at": 1798435165.0, "kind": "settle", "id": 252, "usd": 0.0026464, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 204, "write": 0, "read": 884, "out": 215}
+{"at": 1798435165.0, "kind": "reserve", "id": 266, "usd": 0.0884695}
+{"at": 1798435165.2, "kind": "settle", "id": 222, "usd": 0.0016612, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 3, "stop": "end_turn", "in": 669, "write": 0, "read": 1032, "out": 22}
+{"at": 1798435165.2, "kind": "reserve", "id": 267, "usd": 0.089128}
+{"at": 1798435165.3, "kind": "settle", "id": 258, "usd": 0.0022184, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 180, "write": 0, "read": 884, "out": 177}
+{"at": 1798435165.3, "kind": "reserve", "id": 268, "usd": 0.089008}
+{"at": 1798435165.3, "kind": "settle", "id": 236, "usd": 0.0033864, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 2, "stop": "end_turn", "in": 249, "write": 0, "read": 884, "out": 280}
+{"at": 1798435165.3, "kind": "reserve", "id": 269, "usd": 0.0878785}
+{"at": 1798435165.5, "kind": "settle", "id": 260, "usd": 0.0007124, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 202, "write": 0, "read": 884, "out": 22}
+{"at": 1798435165.5, "kind": "reserve", "id": 270, "usd": 0.093163}
+{"at": 1798435165.7, "kind": "settle", "id": 257, "usd": 0.0030564, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 249, "write": 0, "read": 884, "out": 247}
+{"at": 1798435165.7, "kind": "reserve", "id": 271, "usd": 0.093007}
+{"at": 1798435166.2, "kind": "settle", "id": 248, "usd": 0.0032572, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 2, "stop": "end_turn", "in": 842, "write": 0, "read": 1032, "out": 147}
+{"at": 1798435166.2, "kind": "reserve", "id": 272, "usd": 0.091666}
+{"at": 1798435166.2, "kind": "settle", "id": 266, "usd": 0.0021564, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 624, "write": 0, "read": 884, "out": 82}
+{"at": 1798435166.2, "kind": "reserve", "id": 273, "usd": 0.091108}
+{"at": 1798435166.3, "kind": "settle", "id": 269, "usd": 0.0014044, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 473, "write": 0, "read": 884, "out": 37}
+{"at": 1798435166.3, "kind": "reserve", "id": 274, "usd": 0.0907885}
+{"at": 1798435166.3, "kind": "settle", "id": 256, "usd": 0.0044344, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 203, "write": 0, "read": 884, "out": 394}
+{"at": 1798435166.3, "kind": "reserve", "id": 275, "usd": 0.0908905}
+{"at": 1798435166.5, "kind": "settle", "id": 233, "usd": 0.010644, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 1007, "write": 0, "read": 0, "out": 863}
+{"at": 1798435166.5, "kind": "reserve", "id": 276, "usd": 0.0910825}
+{"at": 1798435166.7, "kind": "settle", "id": 264, "usd": 0.0042712, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 959, "write": 0, "read": 1032, "out": 225}
+{"at": 1798435166.7, "kind": "reserve", "id": 277, "usd": 0.0900205}
+{"at": 1798435166.9, "kind": "settle", "id": 177, "usd": 0.0021484, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 4, "stop": "end_turn", "in": 180, "write": 0, "read": 884, "out": 170}
+{"at": 1798435166.9, "kind": "reserve", "id": 278, "usd": 0.0913855}
+{"at": 1798435167.0, "kind": "settle", "id": 268, "usd": 0.0031164, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 749, "write": 0, "read": 884, "out": 153}
+{"at": 1798435167.0, "kind": "reserve", "id": 279, "usd": 0.0903415}
+{"at": 1798435167.7, "kind": "settle", "id": 265, "usd": 0.0055872, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 827, "write": 0, "read": 1032, "out": 383}
+{"at": 1798435167.7, "kind": "reserve", "id": 280, "usd": 0.0851095}
+{"at": 1798435167.9, "kind": "settle", "id": 262, "usd": 0.0013804000000000002, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 2, "stop": "end_turn", "in": 196, "write": 0, "read": 884, "out": 90}
+{"at": 1798435167.9, "kind": "reserve", "id": 281, "usd": 0.0929875}
+{"at": 1798435168.1, "kind": "settle", "id": 276, "usd": 0.0068885, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 393, "write": 1765, "read": 0, "out": 169}
+{"at": 1798435168.1, "kind": "reserve", "id": 282, "usd": 0.08893}
+{"at": 1798435168.2, "kind": "settle", "id": 261, "usd": 0.0021064, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 2, "stop": "end_turn", "in": 234, "write": 0, "read": 884, "out": 155}
+{"at": 1798435168.2, "kind": "reserve", "id": 283, "usd": 0.089311}
+{"at": 1798435168.3, "kind": "settle", "id": 270, "usd": 0.00395, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 223, "write": 0, "read": 2440, "out": 326}
+{"at": 1798435168.3, "kind": "reserve", "id": 284, "usd": 0.089524}
+{"at": 1798435168.7, "kind": "settle", "id": 271, "usd": 0.004235399999999999, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 228, "write": 0, "read": 2394, "out": 354}
+{"at": 1798435168.7, "kind": "reserve", "id": 285, "usd": 0.085399}
+{"at": 1798435168.7, "kind": "settle", "id": 273, "usd": 0.0079105, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 399, "write": 1765, "read": 0, "out": 270}
+{"at": 1798435168.7, "kind": "reserve", "id": 286, "usd": 0.092719}
+{"at": 1798435168.7, "kind": "settle", "id": 267, "usd": 0.0026584, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 2, "stop": "end_turn", "in": 765, "write": 0, "read": 884, "out": 104}
+{"at": 1798435168.7, "kind": "reserve", "id": 287, "usd": 0.0935965}
+{"at": 1798435168.9, "kind": "settle", "id": 247, "usd": 0.008186, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 2, "stop": "end_turn", "in": 888, "write": 0, "read": 0, "out": 641}
+{"at": 1798435168.9, "kind": "reserve", "id": 288, "usd": 0.0930385}
+{"at": 1798435169.0, "kind": "settle", "id": 278, "usd": 0.0041512, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 1099, "write": 0, "read": 1032, "out": 185}
+{"at": 1798435169.0, "kind": "reserve", "id": 289, "usd": 0.092821}
+{"at": 1798435169.1, "kind": "settle", "id": 110, "usd": 0.0031764000000000002, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 5, "stop": "end_turn", "in": 249, "write": 0, "read": 884, "out": 259}
+{"at": 1798435169.1, "kind": "reserve", "id": 290, "usd": 0.093013}
+{"at": 1798435169.3, "kind": "settle", "id": 272, "usd": 0.0100685, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 538, "write": 1765, "read": 0, "out": 458}
+{"at": 1798435169.3, "kind": "reserve", "id": 291, "usd": 0.088228}
+{"at": 1798435169.9, "kind": "settle", "id": 289, "usd": 0.007086, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 348, "write": 2264, "read": 0, "out": 73}
+{"at": 1798435169.9, "kind": "reserve", "id": 292, "usd": 0.089518}
+{"at": 1798435170.0, "kind": "settle", "id": 282, "usd": 0.0031944, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 758, "write": 0, "read": 884, "out": 159}
+{"at": 1798435170.0, "kind": "reserve", "id": 293, "usd": 0.0884995}
+{"at": 1798435170.0, "kind": "settle", "id": 279, "usd": 0.0023631999999999998, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 2, "stop": "end_turn", "in": 840, "write": 0, "read": 1032, "out": 58}
+{"at": 1798435170.0, "kind": "reserve", "id": 294, "usd": 0.093163}
+{"at": 1798435170.4, "kind": "settle", "id": 290, "usd": 0.007806, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 393, "write": 2264, "read": 0, "out": 136}
+{"at": 1798435170.4, "kind": "reserve", "id": 295, "usd": 0.0929605}
+{"at": 1798435170.4, "kind": "settle", "id": 286, "usd": 0.008474, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 297, "write": 2264, "read": 0, "out": 222}
+{"at": 1798435170.4, "kind": "reserve", "id": 296, "usd": 0.089911}
+{"at": 1798435170.6, "kind": "settle", "id": 255, "usd": 0.0015624, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 3, "stop": "end_turn", "in": 197, "write": 0, "read": 884, "out": 108}
+{"at": 1798435170.6, "kind": "reserve", "id": 297, "usd": 0.093286}
+{"at": 1798435170.8, "kind": "settle", "id": 283, "usd": 0.0031824, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 852, "write": 0, "read": 884, "out": 139}
+{"at": 1798435170.8, "kind": "reserve", "id": 298, "usd": 0.0931195}
+{"at": 1798435171.0, "kind": "settle", "id": 293, "usd": 0.0018024, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 567, "write": 0, "read": 884, "out": 58}
+{"at": 1798435171.0, "kind": "reserve", "id": 299, "usd": 0.092794}
+{"at": 1798435171.1, "kind": "settle", "id": 281, "usd": 0.0041734, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 203, "write": 0, "read": 2374, "out": 353}
+{"at": 1798435171.1, "kind": "reserve", "id": 300, "usd": 0.092833}
+{"at": 1798435171.4, "kind": "settle", "id": 285, "usd": 0.004752, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 761, "write": 0, "read": 0, "out": 323}
+{"at": 1798435171.4, "kind": "reserve", "id": 301, "usd": 0.0890875}
+{"at": 1798435171.4, "kind": "settle", "id": 280, "usd": 0.006134, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 722, "write": 0, "read": 0, "out": 469}
+{"at": 1798435171.4, "kind": "reserve", "id": 302, "usd": 0.0885055}
+{"at": 1798435171.6, "kind": "settle", "id": 292, "usd": 0.0030824, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 822, "write": 0, "read": 884, "out": 135}
+{"at": 1798435171.6, "kind": "reserve", "id": 303, "usd": 0.0889495}
+{"at": 1798435171.8, "kind": "settle", "id": 299, "usd": 0.006759, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 292, "write": 2278, "read": 0, "out": 48}
+{"at": 1798435171.8, "kind": "reserve", "id": 304, "usd": 0.0879625}
+{"at": 1798435172.0, "kind": "settle", "id": 284, "usd": 0.0029344, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 2, "stop": "end_turn", "in": 908, "write": 0, "read": 884, "out": 103}
+{"at": 1798435172.0, "kind": "reserve", "id": 305, "usd": 0.0929875}
+{"at": 1798435172.0, "kind": "settle", "id": 287, "usd": 0.011536, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 538, "write": 2264, "read": 0, "out": 480}
+{"at": 1798435172.0, "kind": "reserve", "id": 306, "usd": 0.091114}
+{"at": 1798435172.3, "kind": "settle", "id": 288, "usd": 0.0023244, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 2, "stop": "end_turn", "in": 399, "write": 0, "read": 2264, "out": 130}
+{"at": 1798435172.3, "kind": "reserve", "id": 307, "usd": 0.0909475}
+{"at": 1798435172.3, "kind": "settle", "id": 263, "usd": 0.0032392, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 3, "stop": "end_turn", "in": 893, "write": 0, "read": 1032, "out": 135}
+{"at": 1798435172.7, "kind": "reserve", "id": 308, "usd": 0.090661}
+{"at": 1798435172.7, "kind": "settle", "id": 302, "usd": 0.0021564, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 629, "write": 0, "read": 884, "out": 81}
+{"at": 1798435172.7, "kind": "reserve", "id": 309, "usd": 0.090622}
+{"at": 1798435172.8, "kind": "settle", "id": 127, "usd": 0.0036744, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 5, "stop": "end_turn", "in": 203, "write": 0, "read": 884, "out": 318}
+{"at": 1798435172.8, "kind": "reserve", "id": 310, "usd": 0.090037}
+{"at": 1798435173.0, "kind": "settle", "id": 303, "usd": 0.0025424, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 707, "write": 0, "read": 884, "out": 104}
+{"at": 1798435173.0, "kind": "reserve", "id": 311, "usd": 0.0861235}
+{"at": 1798435173.0, "kind": "settle", "id": 294, "usd": 0.00445, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 223, "write": 0, "read": 2440, "out": 376}
+{"at": 1798435173.0, "kind": "reserve", "id": 312, "usd": 0.092788}
+{"at": 1798435173.1, "kind": "settle", "id": 295, "usd": 0.0039674, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 214, "write": 0, "read": 2394, "out": 330}
+{"at": 1798435173.1, "kind": "reserve", "id": 313, "usd": 0.0890815}
+{"at": 1798435173.5, "kind": "settle", "id": 275, "usd": 0.0016025, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 3, "stop": "end_turn", "in": 348, "write": 0, "read": 1765, "out": 73}
+{"at": 1798435173.5, "kind": "reserve", "id": 314, "usd": 0.0892345}
+{"at": 1798435173.5, "kind": "settle", "id": 301, "usd": 0.0038384, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 735, "write": 0, "read": 884, "out": 228}
+{"at": 1798435173.5, "kind": "reserve", "id": 315, "usd": 0.088624}
+{"at": 1798435173.6, "kind": "settle", "id": 308, "usd": 0.001501, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 313, "write": 0, "read": 1750, "out": 70}
+{"at": 1798435173.6, "kind": "reserve", "id": 316, "usd": 0.0851305}
+{"at": 1798435173.8, "kind": "settle", "id": 311, "usd": 0.00215, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 970, "write": 0, "read": 0, "out": 21}
+{"at": 1798435173.8, "kind": "reserve", "id": 317, "usd": 0.0929605}
+{"at": 1798435174.0, "kind": "settle", "id": 307, "usd": 0.007237, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 376, "write": 1750, "read": 0, "out": 211}
+{"at": 1798435174.0, "kind": "reserve", "id": 318, "usd": 0.087997}
+{"at": 1798435174.1, "kind": "settle", "id": 277, "usd": 0.0028152, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 3, "stop": "end_turn", "in": 791, "write": 0, "read": 1032, "out": 113}
+{"at": 1798435174.1, "kind": "reserve", "id": 319, "usd": 0.087994}
+{"at": 1798435174.2, "kind": "settle", "id": 296, "usd": 0.008809, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 77, "write": 1750, "read": 0, "out": 428}
+{"at": 1798435174.2, "kind": "reserve", "id": 320, "usd": 0.087622}
+{"at": 1798435174.2, "kind": "settle", "id": 298, "usd": 0.010797, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 376, "write": 2278, "read": 0, "out": 435}
+{"at": 1798435174.2, "kind": "reserve", "id": 321, "usd": 0.087619}
+{"at": 1798435174.7, "kind": "settle", "id": 315, "usd": 0.0022344, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 648, "write": 0, "read": 884, "out": 85}
+{"at": 1798435174.7, "kind": "reserve", "id": 322, "usd": 0.087427}
+{"at": 1798435174.8, "kind": "settle", "id": 313, "usd": 0.0032644, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 728, "write": 0, "read": 884, "out": 172}
+{"at": 1798435174.8, "kind": "reserve", "id": 323, "usd": 0.087451}
+{"at": 1798435175.1, "kind": "settle", "id": 304, "usd": 0.0015864000000000002, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 2, "stop": "end_turn", "in": 479, "write": 0, "read": 884, "out": 54}
+{"at": 1798435175.1, "kind": "reserve", "id": 324, "usd": 0.087601}
+{"at": 1798435175.2, "kind": "settle", "id": 306, "usd": 0.009627, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 421, "write": 1750, "read": 0, "out": 441}
+{"at": 1798435175.2, "kind": "reserve", "id": 325, "usd": 0.0874195}
+{"at": 1798435175.2, "kind": "settle", "id": 300, "usd": 0.0032038, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 2, "stop": "end_turn", "in": 313, "write": 0, "read": 2278, "out": 235}
+{"at": 1798435175.2, "kind": "reserve", "id": 326, "usd": 0.087622}
+{"at": 1798435175.3, "kind": "settle", "id": 305, "usd": 0.0043933999999999996, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 203, "write": 0, "read": 2374, "out": 375}
+{"at": 1798435175.3, "kind": "reserve", "id": 327, "usd": 0.0874585}
+{"at": 1798435175.4, "kind": "settle", "id": 310, "usd": 0.007672, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 81, "write": 1772, "read": 0, "out": 308}
+{"at": 1798435175.4, "kind": "reserve", "id": 328, "usd": 0.0873805}
+{"at": 1798435175.4, "kind": "settle", "id": 318, "usd": 0.00151, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 127, "write": 0, "read": 1260, "out": 113}
+{"at": 1798435175.4, "kind": "reserve", "id": 329, "usd": 0.0874255}
+{"at": 1798435175.5, "kind": "settle", "id": 322, "usd": 0.0007272, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 202, "write": 0, "read": 1032, "out": 22}
+{"at": 1798435175.5, "kind": "reserve", "id": 330, "usd": 0.0874285}
+{"at": 1798435175.7, "kind": "settle", "id": 321, "usd": 0.0020352, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 211, "write": 0, "read": 1032, "out": 151}
+{"at": 1798435175.7, "kind": "reserve", "id": 331, "usd": 0.0873955}
+{"at": 1798435175.8, "kind": "settle", "id": 314, "usd": 0.0032484000000000002, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 770, "write": 0, "read": 884, "out": 162}
+{"at": 1798435175.8, "kind": "reserve", "id": 332, "usd": 0.085582}
+{"at": 1798435175.9, "kind": "settle", "id": 319, "usd": 0.002048, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 126, "write": 0, "read": 1260, "out": 167}
+{"at": 1798435175.9, "kind": "reserve", "id": 333, "usd": 0.089911}
+{"at": 1798435175.9, "kind": "settle", "id": 297, "usd": 0.0057398, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 2, "stop": "end_turn", "in": 421, "write": 0, "read": 2278, "out": 467}
+{"at": 1798435175.9, "kind": "reserve", "id": 334, "usd": 0.089956}
+{"at": 1798435176.2, "kind": "settle", "id": 320, "usd": 0.0028612, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 204, "write": 0, "read": 1032, "out": 235}
+{"at": 1798435176.2, "kind": "reserve", "id": 335, "usd": 0.085126}
+{"at": 1798435176.2, "kind": "settle", "id": 316, "usd": 0.004274, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 687, "write": 0, "read": 0, "out": 290}
+{"at": 1798435176.2, "kind": "reserve", "id": 336, "usd": 0.090037}
+{"at": 1798435176.2, "kind": "settle", "id": 327, "usd": 0.0014572, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 197, "write": 0, "read": 1032, "out": 96}
+{"at": 1798435176.2, "kind": "reserve", "id": 337, "usd": 0.085111}
+{"at": 1798435176.3, "kind": "settle", "id": 312, "usd": 0.0041581000000000005, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 214, "write": 0, "read": 2301, "out": 350}
+{"at": 1798435176.3, "kind": "reserve", "id": 338, "usd": 0.0898855}
+{"at": 1798435176.3, "kind": "settle", "id": 329, "usd": 0.0011052, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 196, "write": 0, "read": 1032, "out": 61}
+{"at": 1798435176.3, "kind": "reserve", "id": 339, "usd": 0.0874195}
+{"at": 1798435176.4, "kind": "settle", "id": 325, "usd": 0.0015872, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 202, "write": 0, "read": 1032, "out": 108}
+{"at": 1798435176.4, "kind": "reserve", "id": 340, "usd": 0.087622}
+{"at": 1798435176.4, "kind": "settle", "id": 324, "usd": 0.0020312, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 234, "write": 0, "read": 1032, "out": 146}
+{"at": 1798435176.4, "kind": "reserve", "id": 341, "usd": 0.087622}
+{"at": 1798435176.5, "kind": "settle", "id": 331, "usd": 0.0009552, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 196, "write": 0, "read": 1032, "out": 46}
+{"at": 1798435176.5, "kind": "reserve", "id": 342, "usd": 0.087619}
+{"at": 1798435176.9, "kind": "settle", "id": 291, "usd": 0.0021504000000000002, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 3, "stop": "end_turn", "in": 531, "write": 0, "read": 884, "out": 100}
+{"at": 1798435176.9, "kind": "reserve", "id": 343, "usd": 0.0873805}
+{"at": 1798435177.0, "kind": "settle", "id": 328, "usd": 0.0024011999999999996, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 184, "write": 0, "read": 1032, "out": 193}
+{"at": 1798435177.0, "kind": "reserve", "id": 344, "usd": 0.087427}
+{"at": 1798435177.7, "kind": "settle", "id": 344, "usd": 0.0007372, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 202, "write": 0, "read": 1032, "out": 23}
+{"at": 1798435177.7, "kind": "reserve", "id": 345, "usd": 0.0874585}
+{"at": 1798435177.8, "kind": "settle", "id": 323, "usd": 0.0041992, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 203, "write": 0, "read": 1032, "out": 369}
+{"at": 1798435177.8, "kind": "reserve", "id": 346, "usd": 0.0874285}
+{"at": 1798435177.9, "kind": "settle", "id": 339, "usd": 0.0020072, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 202, "write": 0, "read": 1032, "out": 150}
+{"at": 1798435177.9, "kind": "reserve", "id": 347, "usd": 0.0873955}
+{"at": 1798435177.9, "kind": "settle", "id": 342, "usd": 0.0022551999999999997, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 211, "write": 0, "read": 1032, "out": 173}
+{"at": 1798435177.9, "kind": "reserve", "id": 348, "usd": 0.0874255}
+{"at": 1798435178.0, "kind": "settle", "id": 335, "usd": 0.003332, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 686, "write": 0, "read": 0, "out": 196}
+{"at": 1798435178.0, "kind": "reserve", "id": 349, "usd": 0.087451}
+{"at": 1798435178.0, "kind": "settle", "id": 332, "usd": 0.004194, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 762, "write": 0, "read": 0, "out": 267}
+{"at": 1798435178.0, "kind": "reserve", "id": 350, "usd": 0.087601}
+{"at": 1798435178.3, "kind": "settle", "id": 334, "usd": 0.007303, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 74, "write": 1758, "read": 0, "out": 276}
+{"at": 1798435178.3, "kind": "reserve", "id": 351, "usd": 0.092788}
+{"at": 1798435178.4, "kind": "settle", "id": 343, "usd": 0.0020312, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 184, "write": 0, "read": 1032, "out": 156}
+{"at": 1798435178.4, "kind": "reserve", "id": 352, "usd": 0.0844555}
+{"at": 1798435178.4, "kind": "settle", "id": 336, "usd": 0.0028391999999999996, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 81, "write": 0, "read": 1772, "out": 250}
+{"at": 1798435178.4, "kind": "reserve", "id": 353, "usd": 0.089956}
+{"at": 1798435178.4, "kind": "settle", "id": 340, "usd": 0.0028712, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 204, "write": 0, "read": 1032, "out": 236}
+{"at": 1798435178.4, "kind": "reserve", "id": 354, "usd": 0.090007}
+{"at": 1798435178.5, "kind": "settle", "id": 333, "usd": 0.003429, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 77, "write": 0, "read": 1750, "out": 310}
+{"at": 1798435178.5, "kind": "reserve", "id": 355, "usd": 0.0842635}
+{"at": 1798435178.7, "kind": "settle", "id": 347, "usd": 0.0009852, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 196, "write": 0, "read": 1032, "out": 49}
+{"at": 1798435178.8, "kind": "settle", "id": 341, "usd": 0.0034111999999999996, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 249, "write": 0, "read": 1032, "out": 281}
+{"at": 1798435178.8, "kind": "settle", "id": 338, "usd": 0.007301, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 78, "write": 1718, "read": 0, "out": 285}
+{"at": 1798435178.8, "kind": "settle", "id": 348, "usd": 0.0009852, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 196, "write": 0, "read": 1032, "out": 49}
+{"at": 1798435178.8, "kind": "reserve", "id": 356, "usd": 0.0898495}
+{"at": 1798435178.9, "kind": "settle", "id": 345, "usd": 0.0016472000000000001, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 197, "write": 0, "read": 1032, "out": 115}
+{"at": 1798435179.4, "kind": "settle", "id": 350, "usd": 0.0022012, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 234, "write": 0, "read": 1032, "out": 163}
+{"at": 1798435179.6, "kind": "settle", "id": 259, "usd": 0.0009203999999999999, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 4, "stop": "end_turn", "in": 196, "write": 0, "read": 884, "out": 44}
+{"at": 1798435179.7, "kind": "reserve", "id": 357, "usd": 0.088501}
+{"at": 1798435179.7, "kind": "reserve", "id": 358, "usd": 0.0887725}
+{"at": 1798435179.7, "kind": "reserve", "id": 359, "usd": 0.0898975}
+{"at": 1798435180.1, "kind": "settle", "id": 346, "usd": 0.0028431999999999997, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 180, "write": 0, "read": 1032, "out": 238}
+{"at": 1798435180.2, "kind": "settle", "id": 337, "usd": 0.007068, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 724, "write": 0, "read": 0, "out": 562}
+{"at": 1798435180.3, "kind": "settle", "id": 326, "usd": 0.0043612, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 2, "stop": "end_turn", "in": 249, "write": 0, "read": 1032, "out": 376}
+{"at": 1798435180.3, "kind": "reserve", "id": 360, "usd": 0.094255}
+{"at": 1798435180.3, "kind": "reserve", "id": 361, "usd": 0.0940705}
+{"at": 1798435180.4, "kind": "settle", "id": 356, "usd": 0.0063565, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 72, "write": 1713, "read": 0, "out": 193}
+{"at": 1798435180.5, "kind": "reserve", "id": 362, "usd": 0.084217}
+{"at": 1798435180.5, "kind": "settle", "id": 309, "usd": 0.002199, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 3, "stop": "end_turn", "in": 292, "write": 0, "read": 1750, "out": 144}
+{"at": 1798435180.5, "kind": "reserve", "id": 363, "usd": 0.08698}
+{"at": 1798435180.6, "kind": "reserve", "id": 364, "usd": 0.086977}
+{"at": 1798435180.6, "kind": "reserve", "id": 365, "usd": 0.08698}
+{"at": 1798435180.6, "kind": "reserve", "id": 366, "usd": 0.0867385}
+{"at": 1798435180.6, "kind": "reserve", "id": 367, "usd": 0.0868165}
+{"at": 1798435180.9, "kind": "settle", "id": 352, "usd": 0.003968, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 514, "write": 0, "read": 0, "out": 294}
+{"at": 1798435180.9, "kind": "reserve", "id": 368, "usd": 0.0867775}
+{"at": 1798435181.2, "kind": "settle", "id": 355, "usd": 0.003782, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 471, "write": 0, "read": 0, "out": 284}
+{"at": 1798435181.2, "kind": "reserve", "id": 369, "usd": 0.086785}
+{"at": 1798435181.3, "kind": "settle", "id": 354, "usd": 0.0079525, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 75, "write": 1769, "read": 0, "out": 338}
+{"at": 1798435181.3, "kind": "reserve", "id": 370, "usd": 0.086809}
+{"at": 1798435181.3, "kind": "settle", "id": 357, "usd": 0.0022944000000000003, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 618, "write": 0, "read": 884, "out": 97}
+{"at": 1798435181.3, "kind": "reserve", "id": 371, "usd": 0.0867865}
+{"at": 1798435181.6, "kind": "settle", "id": 351, "usd": 0.0044781000000000005, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 214, "write": 0, "read": 2301, "out": 382}
+{"at": 1798435181.6, "kind": "reserve", "id": 372, "usd": 0.086959}
+{"at": 1798435181.6, "kind": "settle", "id": 353, "usd": 0.0046338, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 74, "write": 0, "read": 1758, "out": 431}
+{"at": 1798435181.6, "kind": "reserve", "id": 373, "usd": 0.0867535}
+{"at": 1798435182.1, "kind": "settle", "id": 274, "usd": 0.0020005, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 4, "stop": "end_turn", "in": 297, "write": 0, "read": 1765, "out": 123}
+{"at": 1798435182.1, "kind": "reserve", "id": 374, "usd": 0.0867835}
+{"at": 1798435182.3, "kind": "settle", "id": 369, "usd": 0.0007224, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 202, "write": 0, "read": 884, "out": 23}
+{"at": 1798435182.3, "kind": "reserve", "id": 375, "usd": 0.0843835}
+{"at": 1798435182.4, "kind": "settle", "id": 360, "usd": 0.010079, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 757, "write": 2278, "read": 0, "out": 287}
+{"at": 1798435182.4, "kind": "reserve", "id": 376, "usd": 0.092734}
+{"at": 1798435182.7, "kind": "settle", "id": 362, "usd": 0.003318, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 444, "write": 0, "read": 0, "out": 243}
+{"at": 1798435182.7, "kind": "reserve", "id": 377, "usd": 0.084331}
+{"at": 1798435182.8, "kind": "settle", "id": 373, "usd": 0.0008604, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 196, "write": 0, "read": 884, "out": 38}
+{"at": 1798435182.8, "kind": "reserve", "id": 378, "usd": 0.0853465}
+{"at": 1798435182.9, "kind": "settle", "id": 349, "usd": 0.0041091999999999995, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 2, "stop": "end_turn", "in": 203, "write": 0, "read": 1032, "out": 360}
+{"at": 1798435182.9, "kind": "reserve", "id": 379, "usd": 0.0857575}
+{"at": 1798435183.1, "kind": "settle", "id": 372, "usd": 0.0021964000000000003, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 234, "write": 0, "read": 884, "out": 164}
+{"at": 1798435183.1, "kind": "reserve", "id": 380, "usd": 0.090565}
+{"at": 1798435183.2, "kind": "settle", "id": 358, "usd": 0.0023264, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 2, "stop": "end_turn", "in": 669, "write": 0, "read": 884, "out": 90}
+{"at": 1798435183.2, "kind": "reserve", "id": 381, "usd": 0.0893905}
+{"at": 1798435183.2, "kind": "settle", "id": 363, "usd": 0.0032864, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 204, "write": 0, "read": 884, "out": 279}
+{"at": 1798435183.2, "kind": "reserve", "id": 382, "usd": 0.089473}
+{"at": 1798435183.3, "kind": "settle", "id": 330, "usd": 0.0020832, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 3, "stop": "end_turn", "in": 180, "write": 0, "read": 1032, "out": 162}
+{"at": 1798435183.3, "kind": "reserve", "id": 383, "usd": 0.090409}
+{"at": 1798435183.4, "kind": "settle", "id": 359, "usd": 0.0062644, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 968, "write": 0, "read": 884, "out": 424}
+{"at": 1798435183.5, "kind": "reserve", "id": 384, "usd": 0.089737}
+{"at": 1798435183.5, "kind": "settle", "id": 317, "usd": 0.0048774, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 3, "stop": "end_turn", "in": 214, "write": 0, "read": 2394, "out": 421}
+{"at": 1798435183.5, "kind": "reserve", "id": 385, "usd": 0.0890695}
+{"at": 1798435183.5, "kind": "settle", "id": 371, "usd": 0.0025484, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 180, "write": 0, "read": 884, "out": 210}
+{"at": 1798435183.5, "kind": "reserve", "id": 386, "usd": 0.0911305}
+{"at": 1798435183.7, "kind": "settle", "id": 370, "usd": 0.0036844, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 203, "write": 0, "read": 884, "out": 319}
+{"at": 1798435183.7, "kind": "reserve", "id": 387, "usd": 0.08461}
+{"at": 1798435184.3, "kind": "settle", "id": 375, "usd": 0.003178, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 504, "write": 0, "read": 0, "out": 217}
+{"at": 1798435184.3, "kind": "reserve", "id": 388, "usd": 0.090349}
+{"at": 1798435184.3, "kind": "settle", "id": 364, "usd": 0.0020604, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 2, "stop": "end_turn", "in": 211, "write": 0, "read": 884, "out": 155}
+{"at": 1798435184.3, "kind": "reserve", "id": 389, "usd": 0.084919}
+{"at": 1798435184.3, "kind": "settle", "id": 385, "usd": 0.0019012, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 649, "write": 0, "read": 1032, "out": 50}
+{"at": 1798435184.4, "kind": "settle", "id": 368, "usd": 0.0018824, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 2, "stop": "end_turn", "in": 202, "write": 0, "read": 884, "out": 139}
+{"at": 1798435184.5, "kind": "reserve", "id": 390, "usd": 0.0850045}
+{"at": 1798435184.6, "kind": "settle", "id": 384, "usd": 0.0026552, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 811, "write": 0, "read": 1032, "out": 93}
+{"at": 1798435184.6, "kind": "settle", "id": 380, "usd": 0.0036011999999999997, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 1009, "write": 0, "read": 1032, "out": 148}
+{"at": 1798435184.6, "kind": "settle", "id": 381, "usd": 0.0027492, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 713, "write": 0, "read": 1032, "out": 122}
+{"at": 1798435184.7, "kind": "settle", "id": 366, "usd": 0.0024564, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 2, "stop": "end_turn", "in": 184, "write": 0, "read": 884, "out": 200}
+{"at": 1798435184.9, "kind": "settle", "id": 376, "usd": 0.0033621, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 201, "write": 0, "read": 2301, "out": 273}
+{"at": 1798435185.0, "kind": "reserve", "id": 391, "usd": 0.092734}
+{"at": 1798435185.1, "kind": "settle", "id": 386, "usd": 0.0040311999999999995, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 1164, "write": 0, "read": 1032, "out": 160}
+{"at": 1798435185.4, "kind": "settle", "id": 365, "usd": 0.0035164000000000003, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 2, "stop": "end_turn", "in": 249, "write": 0, "read": 884, "out": 293}
+{"at": 1798435185.6, "kind": "settle", "id": 383, "usd": 0.0042632, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 950, "write": 0, "read": 1032, "out": 226}
+{"at": 1798435185.6, "kind": "reserve", "id": 392, "usd": 0.0856705}
+{"at": 1798435186.0, "kind": "settle", "id": 389, "usd": 0.003098, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 639, "write": 0, "read": 0, "out": 182}
+{"at": 1798435186.2, "kind": "settle", "id": 361, "usd": 0.014851, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 688, "write": 2278, "read": 0, "out": 778}
+{"at": 1798435186.3, "kind": "reserve", "id": 393, "usd": 0.084853}
+{"at": 1798435186.3, "kind": "settle", "id": 382, "usd": 0.0021232, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 2, "stop": "end_turn", "in": 730, "write": 0, "read": 1032, "out": 56}
+{"at": 1798435186.7, "kind": "settle", "id": 377, "usd": 0.003214, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 2, "stop": "end_turn", "in": 487, "write": 0, "read": 0, "out": 224}
+{"at": 1798435187.6, "kind": "settle", "id": 393, "usd": 0.00252, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 650, "write": 0, "read": 0, "out": 122}
+{"at": 1798435187.7, "kind": "settle", "id": 388, "usd": 0.0064192, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 988, "write": 0, "read": 1032, "out": 434}
+{"at": 1798435187.8, "kind": "reserve", "id": 394, "usd": 0.084358}
+{"at": 1798435187.9, "kind": "reserve", "id": 395, "usd": 0.084727}
+{"at": 1798435188.2, "kind": "settle", "id": 387, "usd": 0.004034, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 2, "stop": "end_turn", "in": 562, "write": 0, "read": 0, "out": 291}
+{"at": 1798435188.5, "kind": "settle", "id": 367, "usd": 0.0015924000000000001, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 3, "stop": "end_turn", "in": 197, "write": 0, "read": 884, "out": 111}
+{"at": 1798435188.9, "kind": "settle", "id": 394, "usd": 0.001544, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 462, "write": 0, "read": 0, "out": 62}
+{"at": 1798435189.1, "kind": "settle", "id": 379, "usd": 0.006788, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 2, "stop": "end_turn", "in": 829, "write": 0, "read": 0, "out": 513}
+{"at": 1798435189.3, "kind": "settle", "id": 395, "usd": 0.002114, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 602, "write": 0, "read": 0, "out": 91}
+{"at": 1798435189.3, "kind": "reserve", "id": 396, "usd": 0.0928555}
+{"at": 1798435189.3, "kind": "reserve", "id": 397, "usd": 0.0925555}
+{"at": 1798435189.4, "kind": "reserve", "id": 398, "usd": 0.092599}
+{"at": 1798435189.4, "kind": "reserve", "id": 399, "usd": 0.0922135}
+{"at": 1798435189.5, "kind": "settle", "id": 391, "usd": 0.0034920999999999997, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 2, "stop": "end_turn", "in": 201, "write": 0, "read": 2301, "out": 286}
+{"at": 1798435189.5, "kind": "settle", "id": 374, "usd": 0.0010004, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 3, "stop": "end_turn", "in": 196, "write": 0, "read": 884, "out": 52}
+{"at": 1798435189.6, "kind": "reserve", "id": 400, "usd": 0.084838}
+{"at": 1798435189.7, "kind": "reserve", "id": 401, "usd": 0.0843955}
+{"at": 1798435189.7, "kind": "reserve", "id": 402, "usd": 0.088693}
+{"at": 1798435189.7, "kind": "reserve", "id": 403, "usd": 0.087736}
+{"at": 1798435189.7, "kind": "reserve", "id": 404, "usd": 0.0888745}
+{"at": 1798435189.7, "kind": "reserve", "id": 405, "usd": 0.087814}
+{"at": 1798435189.7, "kind": "settle", "id": 392, "usd": 0.0072, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 805, "write": 0, "read": 0, "out": 559}
+{"at": 1798435190.0, "kind": "reserve", "id": 406, "usd": 0.092701}
+{"at": 1798435190.0, "kind": "reserve", "id": 407, "usd": 0.0923125}
+{"at": 1798435190.0, "kind": "reserve", "id": 408, "usd": 0.0926815}
+{"at": 1798435190.0, "kind": "reserve", "id": 409, "usd": 0.09229}
+{"at": 1798435190.1, "kind": "settle", "id": 378, "usd": 0.002072, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 3, "stop": "end_turn", "in": 751, "write": 0, "read": 0, "out": 57}
+{"at": 1798435190.1, "kind": "settle", "id": 390, "usd": 0.009622, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 676, "write": 0, "read": 0, "out": 827}
+{"at": 1798435190.2, "kind": "reserve", "id": 410, "usd": 0.086977}
+{"at": 1798435190.2, "kind": "reserve", "id": 411, "usd": 0.0867775}
+{"at": 1798435190.3, "kind": "reserve", "id": 412, "usd": 0.0867385}
+{"at": 1798435190.3, "kind": "reserve", "id": 413, "usd": 0.0867865}
+{"at": 1798435190.3, "kind": "reserve", "id": 414, "usd": 0.08698}
+{"at": 1798435190.3, "kind": "reserve", "id": 415, "usd": 0.086959}
+{"at": 1798435190.8, "kind": "settle", "id": 399, "usd": 0.0072975, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 270, "write": 2175, "read": 0, "out": 132}
+{"at": 1798435190.8, "kind": "reserve", "id": 416, "usd": 0.0867835}
+{"at": 1798435191.0, "kind": "settle", "id": 398, "usd": 0.0079035, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 398, "write": 2175, "read": 0, "out": 167}
+{"at": 1798435191.0, "kind": "reserve", "id": 417, "usd": 0.0868165}
+{"at": 1798435191.3, "kind": "settle", "id": 400, "usd": 0.003068, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 599, "write": 0, "read": 0, "out": 187}
+{"at": 1798435191.3, "kind": "reserve", "id": 418, "usd": 0.0867535}
+{"at": 1798435191.3, "kind": "settle", "id": 409, "usd": 0.006958, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 279, "write": 2168, "read": 0, "out": 98}
+{"at": 1798435191.3, "kind": "reserve", "id": 419, "usd": 0.08698}
+{"at": 1798435191.3, "kind": "settle", "id": 402, "usd": 0.0025324, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 687, "write": 0, "read": 884, "out": 107}
+{"at": 1798435191.3, "kind": "reserve", "id": 420, "usd": 0.086809}
+{"at": 1798435191.8, "kind": "settle", "id": 410, "usd": 0.0021504000000000002, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 211, "write": 0, "read": 884, "out": 164}
+{"at": 1798435191.9, "kind": "reserve", "id": 421, "usd": 0.086785}
+{"at": 1798435191.9, "kind": "settle", "id": 396, "usd": 0.0093815, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 397, "write": 2175, "read": 0, "out": 315}
+{"at": 1798435191.9, "kind": "reserve", "id": 422, "usd": 0.0937945}
+{"at": 1798435192.0, "kind": "settle", "id": 416, "usd": 0.0012204000000000002, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 196, "write": 0, "read": 884, "out": 74}
+{"at": 1798435192.0, "kind": "reserve", "id": 423, "usd": 0.091975}
+{"at": 1798435192.0, "kind": "settle", "id": 411, "usd": 0.0021524, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 202, "write": 0, "read": 884, "out": 166}
+{"at": 1798435192.0, "kind": "reserve", "id": 424, "usd": 0.0935965}
+{"at": 1798435192.2, "kind": "settle", "id": 418, "usd": 0.0008003999999999999, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 196, "write": 0, "read": 884, "out": 32}
+{"at": 1798435192.6, "kind": "settle", "id": 417, "usd": 0.0017124, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 197, "write": 0, "read": 884, "out": 123}
+{"at": 1798435192.8, "kind": "settle", "id": 403, "usd": 0.0014864000000000001, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 2, "stop": "end_turn", "in": 464, "write": 0, "read": 884, "out": 47}
+{"at": 1798435193.0, "kind": "settle", "id": 423, "usd": 0.006102, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 191, "write": 2164, "read": 0, "out": 31}
+{"at": 1798435193.1, "kind": "settle", "id": 421, "usd": 0.0008124, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 202, "write": 0, "read": 884, "out": 32}
+{"at": 1798435193.1, "kind": "settle", "id": 401, "usd": 0.005126, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 558, "write": 0, "read": 0, "out": 401}
+{"at": 1798435193.1, "kind": "settle", "id": 397, "usd": 0.0110775, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 330, "write": 2175, "read": 0, "out": 498}
+{"at": 1798435193.3, "kind": "reserve", "id": 425, "usd": 0.087619}
+{"at": 1798435193.4, "kind": "reserve", "id": 426, "usd": 0.087622}
+{"at": 1798435193.4, "kind": "reserve", "id": 427, "usd": 0.087622}
+{"at": 1798435193.4, "kind": "reserve", "id": 428, "usd": 0.0874285}
+{"at": 1798435193.4, "kind": "reserve", "id": 429, "usd": 0.087601}
+{"at": 1798435193.4, "kind": "reserve", "id": 430, "usd": 0.0874195}
+{"at": 1798435193.4, "kind": "reserve", "id": 431, "usd": 0.0873805}
+{"at": 1798435193.6, "kind": "settle", "id": 419, "usd": 0.0033864, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 249, "write": 0, "read": 884, "out": 280}
+{"at": 1798435193.6, "kind": "reserve", "id": 432, "usd": 0.0874255}
+{"at": 1798435193.9, "kind": "settle", "id": 415, "usd": 0.0021464, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 2, "stop": "end_turn", "in": 234, "write": 0, "read": 884, "out": 159}
+{"at": 1798435193.9, "kind": "reserve", "id": 433, "usd": 0.087427}
+{"at": 1798435194.0, "kind": "settle", "id": 404, "usd": 0.0037824, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 2, "stop": "end_turn", "in": 747, "write": 0, "read": 884, "out": 220}
+{"at": 1798435194.0, "kind": "reserve", "id": 434, "usd": 0.0874585}
+{"at": 1798435194.6, "kind": "settle", "id": 432, "usd": 0.0011152, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 196, "write": 0, "read": 1032, "out": 62}
+{"at": 1798435194.6, "kind": "reserve", "id": 435, "usd": 0.087451}
+{"at": 1798435194.7, "kind": "settle", "id": 433, "usd": 0.0008172, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 202, "write": 0, "read": 1032, "out": 31}
+{"at": 1798435194.7, "kind": "reserve", "id": 436, "usd": 0.0873955}
+{"at": 1798435194.9, "kind": "settle", "id": 425, "usd": 0.0021552, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 211, "write": 0, "read": 1032, "out": 163}
+{"at": 1798435194.9, "kind": "reserve", "id": 437, "usd": 0.0913495}
+{"at": 1798435194.9, "kind": "settle", "id": 428, "usd": 0.0020932, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 180, "write": 0, "read": 1032, "out": 163}
+{"at": 1798435194.9, "kind": "reserve", "id": 438, "usd": 0.091534}
+{"at": 1798435195.1, "kind": "settle", "id": 434, "usd": 0.0015372, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 197, "write": 0, "read": 1032, "out": 104}
+{"at": 1798435195.1, "kind": "reserve", "id": 439, "usd": 0.085042}
+{"at": 1798435195.1, "kind": "settle", "id": 420, "usd": 0.0037044, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 203, "write": 0, "read": 884, "out": 321}
+{"at": 1798435195.2, "kind": "settle", "id": 426, "usd": 0.0025412, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 204, "write": 0, "read": 1032, "out": 203}
+{"at": 1798435195.5, "kind": "settle", "id": 427, "usd": 0.0033112, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 249, "write": 0, "read": 1032, "out": 271}
+{"at": 1798435195.8, "kind": "settle", "id": 436, "usd": 0.0012952, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 196, "write": 0, "read": 1032, "out": 80}
+{"at": 1798435196.8, "kind": "reserve", "id": 440, "usd": 0.084955}
+{"at": 1798435196.8, "kind": "settle", "id": 422, "usd": 0.013594, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 712, "write": 2164, "read": 0, "out": 676}
+{"at": 1798435197.0, "kind": "settle", "id": 405, "usd": 0.0011444, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 3, "stop": "end_turn", "in": 478, "write": 0, "read": 884, "out": 10}
+{"at": 1798435197.1, "kind": "settle", "id": 429, "usd": 0.0022112, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 2, "stop": "end_turn", "in": 234, "write": 0, "read": 1032, "out": 164}
+{"at": 1798435197.1, "kind": "settle", "id": 430, "usd": 0.0020172000000000002, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 2, "stop": "end_turn", "in": 202, "write": 0, "read": 1032, "out": 151}
+{"at": 1798435197.3, "kind": "settle", "id": 435, "usd": 0.0040592, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 203, "write": 0, "read": 1032, "out": 355}
+{"at": 1798435197.3, "kind": "settle", "id": 431, "usd": 0.0022711999999999997, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 2, "stop": "end_turn", "in": 184, "write": 0, "read": 1032, "out": 180}
+{"at": 1798435197.3, "kind": "settle", "id": 407, "usd": 0.0015508, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 3, "stop": "end_turn", "in": 272, "write": 0, "read": 2168, "out": 79}
+{"at": 1798435197.4, "kind": "reserve", "id": 441, "usd": 0.089185}
+{"at": 1798435197.4, "kind": "reserve", "id": 442, "usd": 0.0905965}
+{"at": 1798435197.5, "kind": "reserve", "id": 443, "usd": 0.090127}
+{"at": 1798435197.5, "kind": "settle", "id": 438, "usd": 0.009004, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 757, "write": 1576, "read": 0, "out": 355}
+{"at": 1798435198.2, "kind": "reserve", "id": 444, "usd": 0.084289}
+{"at": 1798435198.3, "kind": "settle", "id": 441, "usd": 0.0019292, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 673, "write": 0, "read": 1032, "out": 48}
+{"at": 1798435198.4, "kind": "settle", "id": 406, "usd": 0.0037028, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 3, "stop": "end_turn", "in": 363, "write": 0, "read": 2168, "out": 276}
+{"at": 1798435198.6, "kind": "settle", "id": 413, "usd": 0.0026084000000000003, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 3, "stop": "end_turn", "in": 180, "write": 0, "read": 884, "out": 216}
+{"at": 1798435198.7, "kind": "settle", "id": 442, "usd": 0.0033632, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 1015, "write": 0, "read": 1032, "out": 123}
+{"at": 1798435199.5, "kind": "settle", "id": 439, "usd": 0.006416, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 663, "write": 0, "read": 0, "out": 509}
+{"at": 1798435199.6, "kind": "reserve", "id": 445, "usd": 0.084913}
+{"at": 1798435199.7, "kind": "reserve", "id": 446, "usd": 0.090829}
+{"at": 1798435199.7, "kind": "reserve", "id": 447, "usd": 0.0908725}
+{"at": 1798435199.7, "kind": "reserve", "id": 448, "usd": 0.091129}
+{"at": 1798435199.8, "kind": "reserve", "id": 449, "usd": 0.090487}
+{"at": 1798435199.9, "kind": "settle", "id": 437, "usd": 0.0055336000000000005, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 2, "stop": "end_turn", "in": 688, "write": 0, "read": 1576, "out": 400}
+{"at": 1798435200.0, "kind": "reserve", "id": 450, "usd": 0.0839275}
+{"at": 1798435200.1, "kind": "reserve", "id": 451, "usd": 0.0856195}
+{"at": 1798435200.4, "kind": "settle", "id": 444, "usd": 0.00292, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 510, "write": 0, "read": 0, "out": 190}
+{"at": 1798435200.6, "kind": "settle", "id": 443, "usd": 0.006167199999999999, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 912, "write": 0, "read": 1032, "out": 424}
+{"at": 1798435200.6, "kind": "settle", "id": 424, "usd": 0.0049244, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 3, "stop": "end_turn", "in": 659, "write": 0, "read": 2164, "out": 339}
+{"at": 1798435200.6, "kind": "reserve", "id": 452, "usd": 0.091555}
+{"at": 1798435200.7, "kind": "reserve", "id": 453, "usd": 0.0897355}
+{"at": 1798435200.7, "kind": "reserve", "id": 454, "usd": 0.091357}
+{"at": 1798435200.7, "kind": "reserve", "id": 455, "usd": 0.0843535}
+{"at": 1798435200.7, "kind": "reserve", "id": 456, "usd": 0.0846865}
+{"at": 1798435201.2, "kind": "settle", "id": 447, "usd": 0.006936, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 398, "write": 1748, "read": 0, "out": 177}
+{"at": 1798435201.2, "kind": "settle", "id": 445, "usd": 0.00315, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 625, "write": 0, "read": 0, "out": 190}
+{"at": 1798435201.3, "kind": "settle", "id": 449, "usd": 0.00677, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 270, "write": 1748, "read": 0, "out": 186}
+{"at": 1798435201.5, "kind": "settle", "id": 446, "usd": 0.00719, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 330, "write": 1748, "read": 0, "out": 216}
+{"at": 1798435201.6, "kind": "reserve", "id": 457, "usd": 0.0885235}
+{"at": 1798435201.6, "kind": "reserve", "id": 458, "usd": 0.089998}
+{"at": 1798435201.9, "kind": "settle", "id": 448, "usd": 0.007864, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 397, "write": 1748, "read": 0, "out": 270}
+{"at": 1798435202.3, "kind": "reserve", "id": 459, "usd": 0.084913}
+{"at": 1798435202.4, "kind": "reserve", "id": 460, "usd": 0.08698}
+{"at": 1798435202.7, "kind": "reserve", "id": 461, "usd": 0.08698}
+{"at": 1798435202.7, "kind": "reserve", "id": 462, "usd": 0.0867775}
+{"at": 1798435202.7, "kind": "reserve", "id": 463, "usd": 0.086977}
+{"at": 1798435202.7, "kind": "reserve", "id": 464, "usd": 0.0867385}
+{"at": 1798435202.7, "kind": "reserve", "id": 465, "usd": 0.086809}
+{"at": 1798435202.7, "kind": "settle", "id": 457, "usd": 0.0046065, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 192, "write": 1317, "read": 0, "out": 93}
+{"at": 1798435202.7, "kind": "reserve", "id": 466, "usd": 0.0867865}
+{"at": 1798435203.2, "kind": "settle", "id": 450, "usd": 0.001652, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 2, "stop": "end_turn", "in": 391, "write": 0, "read": 0, "out": 87}
+{"at": 1798435203.2, "kind": "reserve", "id": 467, "usd": 0.0867535}
+{"at": 1798435203.9, "kind": "settle", "id": 452, "usd": 0.010159, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 712, "write": 1602, "read": 0, "out": 473}
+{"at": 1798435203.9, "kind": "reserve", "id": 468, "usd": 0.086959}
+{"at": 1798435204.2, "kind": "settle", "id": 459, "usd": 0.00352, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 625, "write": 0, "read": 0, "out": 227}
+{"at": 1798435204.2, "kind": "reserve", "id": 469, "usd": 0.0867835}
+{"at": 1798435204.3, "kind": "settle", "id": 458, "usd": 0.0086365, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 582, "write": 1317, "read": 0, "out": 418}
+{"at": 1798435204.3, "kind": "reserve", "id": 470, "usd": 0.0868165}
+{"at": 1798435204.4, "kind": "settle", "id": 467, "usd": 0.0008704, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 196, "write": 0, "read": 884, "out": 39}
+{"at": 1798435204.4, "kind": "reserve", "id": 471, "usd": 0.086785}
+{"at": 1798435205.3, "kind": "settle", "id": 469, "usd": 0.0009104, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 196, "write": 0, "read": 884, "out": 43}
+{"at": 1798435205.3, "kind": "reserve", "id": 472, "usd": 0.0856195}
+{"at": 1798435205.3, "kind": "settle", "id": 471, "usd": 0.0005924, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 202, "write": 0, "read": 884, "out": 10}
+{"at": 1798435205.3, "kind": "reserve", "id": 473, "usd": 0.0860815}
+{"at": 1798435205.6, "kind": "settle", "id": 468, "usd": 0.0021064, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 234, "write": 0, "read": 884, "out": 155}
+{"at": 1798435205.6, "kind": "reserve", "id": 474, "usd": 0.085825}
+{"at": 1798435206.0, "kind": "settle", "id": 473, "usd": 0.002413, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 84, "write": 818, "read": 0, "out": 20}
+{"at": 1798435206.0, "kind": "reserve", "id": 475, "usd": 0.053562}
+{"at": 1798435206.3, "kind": "settle", "id": 412, "usd": 0.0022464, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 4, "stop": "end_turn", "in": 184, "write": 0, "read": 884, "out": 179}
+{"at": 1798435206.3, "kind": "reserve", "id": 476, "usd": 0.0901855}
+{"at": 1798435206.6, "kind": "settle", "id": 475, "usd": 0.000404, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 172, "write": 0, "read": 0, "out": 6}
+{"at": 1798435206.6, "kind": "reserve", "id": 477, "usd": 0.088711}
+{"at": 1798435206.7, "kind": "settle", "id": 470, "usd": 0.0015524, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 197, "write": 0, "read": 884, "out": 107}
+{"at": 1798435206.7, "kind": "reserve", "id": 478, "usd": 0.08698}
+{"at": 1798435206.8, "kind": "settle", "id": 440, "usd": 0.005508, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 3, "stop": "end_turn", "in": 639, "write": 0, "read": 0, "out": 423}
+{"at": 1798435206.8, "kind": "reserve", "id": 479, "usd": 0.086977}
+{"at": 1798435206.8, "kind": "settle", "id": 460, "usd": 0.0025764, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 2, "stop": "end_turn", "in": 204, "write": 0, "read": 884, "out": 208}
+{"at": 1798435206.8, "kind": "reserve", "id": 480, "usd": 0.0868165}
+{"at": 1798435207.2, "kind": "settle", "id": 408, "usd": 0.0041668, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 4, "stop": "end_turn", "in": 350, "write": 0, "read": 2168, "out": 325}
+{"at": 1798435207.2, "kind": "reserve", "id": 481, "usd": 0.086809}
+{"at": 1798435207.7, "kind": "settle", "id": 477, "usd": 0.004895, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 195, "write": 1354, "read": 0, "out": 112}
+{"at": 1798435207.7, "kind": "reserve", "id": 482, "usd": 0.0867775}
+{"at": 1798435207.9, "kind": "settle", "id": 480, "usd": 0.0013324, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 197, "write": 0, "read": 884, "out": 85}
+{"at": 1798435207.9, "kind": "reserve", "id": 483, "usd": 0.086959}
+{"at": 1798435208.4, "kind": "settle", "id": 479, "usd": 0.0021904, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 211, "write": 0, "read": 884, "out": 168}
+{"at": 1798435208.4, "kind": "reserve", "id": 484, "usd": 0.0867835}
+{"at": 1798435208.7, "kind": "settle", "id": 478, "usd": 0.0025864, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 204, "write": 0, "read": 884, "out": 209}
+{"at": 1798435208.8, "kind": "reserve", "id": 485, "usd": 0.08698}
+{"at": 1798435208.9, "kind": "settle", "id": 451, "usd": 0.011298, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 2, "stop": "end_turn", "in": 789, "write": 0, "read": 0, "out": 972}
+{"at": 1798435208.9, "kind": "reserve", "id": 486, "usd": 0.086785}
+{"at": 1798435208.9, "kind": "settle", "id": 472, "usd": 0.006558, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 789, "write": 0, "read": 0, "out": 498}
+{"at": 1798435208.9, "kind": "reserve", "id": 487, "usd": 0.0867385}
+{"at": 1798435209.3, "kind": "settle", "id": 482, "usd": 0.0018524000000000001, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 202, "write": 0, "read": 884, "out": 136}
+{"at": 1798435209.3, "kind": "reserve", "id": 488, "usd": 0.0867865}
+{"at": 1798435209.4, "kind": "settle", "id": 474, "usd": 0.007216, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 888, "write": 0, "read": 0, "out": 544}
+{"at": 1798435209.4, "kind": "reserve", "id": 489, "usd": 0.0867535}
+{"at": 1798435209.6, "kind": "settle", "id": 483, "usd": 0.0022364, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 234, "write": 0, "read": 884, "out": 168}
+{"at": 1798435209.6, "kind": "reserve", "id": 490, "usd": 0.052758}
+{"at": 1798435209.7, "kind": "settle", "id": 481, "usd": 0.0034944, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 203, "write": 0, "read": 884, "out": 300}
+{"at": 1798435209.7, "kind": "reserve", "id": 491, "usd": 0.0851095}
+{"at": 1798435209.7, "kind": "settle", "id": 486, "usd": 0.0007224, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 202, "write": 0, "read": 884, "out": 23}
+{"at": 1798435209.7, "kind": "reserve", "id": 492, "usd": 0.0848485}
+{"at": 1798435210.7, "kind": "settle", "id": 485, "usd": 0.0026264, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 249, "write": 0, "read": 884, "out": 204}
+{"at": 1798435210.7, "kind": "reserve", "id": 493, "usd": 0.090928}
+{"at": 1798435210.7, "kind": "settle", "id": 489, "usd": 0.0010504000000000002, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 196, "write": 0, "read": 884, "out": 57}
+{"at": 1798435210.7, "kind": "reserve", "id": 494, "usd": 0.0905395}
+{"at": 1798435211.4, "kind": "settle", "id": 488, "usd": 0.0027384, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 180, "write": 0, "read": 884, "out": 229}
+{"at": 1798435211.4, "kind": "reserve", "id": 495, "usd": 0.0909085}
+{"at": 1798435211.6, "kind": "settle", "id": 484, "usd": 0.0010104, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 2, "stop": "end_turn", "in": 196, "write": 0, "read": 884, "out": 53}
+{"at": 1798435211.6, "kind": "reserve", "id": 496, "usd": 0.090517}
+{"at": 1798435211.9, "kind": "settle", "id": 476, "usd": 0.013125, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 585, "write": 1354, "read": 0, "out": 857}
+{"at": 1798435211.9, "kind": "reserve", "id": 497, "usd": 0.087622}
+{"at": 1798435212.3, "kind": "settle", "id": 496, "usd": 0.0052805, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 279, "write": 1721, "read": 0, "out": 42}
+{"at": 1798435212.3, "kind": "reserve", "id": 498, "usd": 0.087619}
+{"at": 1798435212.7, "kind": "settle", "id": 487, "usd": 0.0021664, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 2, "stop": "end_turn", "in": 184, "write": 0, "read": 884, "out": 171}
+{"at": 1798435212.7, "kind": "reserve", "id": 499, "usd": 0.087622}
+{"at": 1798435213.2, "kind": "settle", "id": 491, "usd": 0.005644, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 722, "write": 0, "read": 0, "out": 420}
+{"at": 1798435213.2, "kind": "reserve", "id": 500, "usd": 0.0874195}
+{"at": 1798435213.2, "kind": "settle", "id": 495, "usd": 0.0072925, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 350, "write": 1721, "read": 0, "out": 229}
+{"at": 1798435213.3, "kind": "reserve", "id": 501, "usd": 0.087427}
+{"at": 1798435213.6, "kind": "settle", "id": 497, "usd": 0.0023612, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 204, "write": 0, "read": 1032, "out": 185}
+{"at": 1798435213.6, "kind": "reserve", "id": 502, "usd": 0.0874285}
+{"at": 1798435213.7, "kind": "settle", "id": 494, "usd": 0.0015260999999999999, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 2, "stop": "end_turn", "in": 272, "write": 0, "read": 1721, "out": 81}
+{"at": 1798435213.7, "kind": "reserve", "id": 503, "usd": 0.0873955}
+{"at": 1798435213.8, "kind": "settle", "id": 498, "usd": 0.0021552, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 211, "write": 0, "read": 1032, "out": 163}
+{"at": 1798435213.8, "kind": "reserve", "id": 504, "usd": 0.0873805}
+{"at": 1798435213.9, "kind": "settle", "id": 492, "usd": 0.006832, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 606, "write": 0, "read": 0, "out": 562}
+{"at": 1798435213.9, "kind": "reserve", "id": 505, "usd": 0.0874255}
+{"at": 1798435213.9, "kind": "settle", "id": 501, "usd": 0.0006972, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 202, "write": 0, "read": 1032, "out": 19}
+{"at": 1798435213.9, "kind": "reserve", "id": 506, "usd": 0.087601}
+{"at": 1798435214.4, "kind": "settle", "id": 500, "usd": 0.0015572000000000001, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 202, "write": 0, "read": 1032, "out": 105}
+{"at": 1798435214.4, "kind": "reserve", "id": 507, "usd": 0.0874585}
+{"at": 1798435214.5, "kind": "settle", "id": 493, "usd": 0.0029881, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 2, "stop": "end_turn", "in": 363, "write": 0, "read": 1721, "out": 209}
+{"at": 1798435214.5, "kind": "reserve", "id": 508, "usd": 0.087451}
+{"at": 1798435214.6, "kind": "settle", "id": 503, "usd": 0.0010352, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 196, "write": 0, "read": 1032, "out": 54}
+{"at": 1798435214.6, "kind": "reserve", "id": 509, "usd": 0.0943375}
+{"at": 1798435214.9, "kind": "settle", "id": 505, "usd": 0.0012452000000000001, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 196, "write": 0, "read": 1032, "out": 75}
+{"at": 1798435214.9, "kind": "reserve", "id": 510, "usd": 0.092863}
+{"at": 1798435215.2, "kind": "settle", "id": 499, "usd": 0.0035112, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 249, "write": 0, "read": 1032, "out": 291}
+{"at": 1798435215.2, "kind": "reserve", "id": 511, "usd": 0.094336}
+{"at": 1798435215.4, "kind": "settle", "id": 502, "usd": 0.0024432, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 180, "write": 0, "read": 1032, "out": 198}
+{"at": 1798435215.4, "kind": "reserve", "id": 512, "usd": 0.0928615}
+{"at": 1798435215.5, "kind": "settle", "id": 507, "usd": 0.0015472, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 197, "write": 0, "read": 1032, "out": 105}
+{"at": 1798435215.5, "kind": "reserve", "id": 513, "usd": 0.09367}
+{"at": 1798435215.5, "kind": "settle", "id": 504, "usd": 0.0024211999999999997, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 184, "write": 0, "read": 1032, "out": 195}
+{"at": 1798435215.5, "kind": "reserve", "id": 514, "usd": 0.091864}
+{"at": 1798435216.1, "kind": "settle", "id": 453, "usd": 0.0012222000000000001, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 4, "stop": "end_turn", "in": 191, "write": 0, "read": 1602, "out": 68}
+{"at": 1798435216.1, "kind": "reserve", "id": 515, "usd": 0.053406}
+{"at": 1798435216.4, "kind": "settle", "id": 490, "usd": 0.000404, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 3, "stop": "end_turn", "in": 172, "write": 0, "read": 0, "out": 6}
+{"at": 1798435216.4, "kind": "reserve", "id": 516, "usd": 0.086977}
+{"at": 1798435216.9, "kind": "settle", "id": 510, "usd": 0.00867, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 195, "write": 2388, "read": 0, "out": 231}
+{"at": 1798435216.9, "kind": "reserve", "id": 517, "usd": 0.08698}
+{"at": 1798435217.2, "kind": "settle", "id": 512, "usd": 0.008354, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 192, "write": 2340, "read": 0, "out": 212}
+{"at": 1798435217.2, "kind": "reserve", "id": 518, "usd": 0.08698}
+{"at": 1798435217.3, "kind": "settle", "id": 508, "usd": 0.0040092, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 203, "write": 0, "read": 1032, "out": 350}
+{"at": 1798435217.3, "kind": "reserve", "id": 519, "usd": 0.0867385}
+{"at": 1798435217.4, "kind": "settle", "id": 514, "usd": 0.008074, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 172, "write": 2176, "read": 0, "out": 229}
+{"at": 1798435217.4, "kind": "reserve", "id": 520, "usd": 0.0867775}
+{"at": 1798435217.4, "kind": "settle", "id": 506, "usd": 0.0021311999999999998, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 2, "stop": "end_turn", "in": 234, "write": 0, "read": 1032, "out": 156}
+{"at": 1798435217.4, "kind": "reserve", "id": 521, "usd": 0.0867835}
+{"at": 1798435217.9, "kind": "settle", "id": 516, "usd": 0.0021504000000000002, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 211, "write": 0, "read": 884, "out": 164}
+{"at": 1798435217.9, "kind": "reserve", "id": 522, "usd": 0.0867865}
+{"at": 1798435218.8, "kind": "settle", "id": 520, "usd": 0.0017624000000000001, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 202, "write": 0, "read": 884, "out": 127}
+{"at": 1798435218.8, "kind": "reserve", "id": 523, "usd": 0.086959}
+{"at": 1798435218.8, "kind": "settle", "id": 515, "usd": 0.000404, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 2, "stop": "end_turn", "in": 172, "write": 0, "read": 0, "out": 6}
+{"at": 1798435218.8, "kind": "reserve", "id": 524, "usd": 0.0868165}
+{"at": 1798435219.1, "kind": "settle", "id": 466, "usd": 0.0026084000000000003, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 4, "stop": "end_turn", "in": 180, "write": 0, "read": 884, "out": 216}
+{"at": 1798435219.1, "kind": "reserve", "id": 525, "usd": 0.086809}
+{"at": 1798435219.3, "kind": "settle", "id": 518, "usd": 0.0029764, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 204, "write": 0, "read": 884, "out": 248}
+{"at": 1798435219.3, "kind": "reserve", "id": 526, "usd": 0.086785}
+{"at": 1798435219.4, "kind": "settle", "id": 521, "usd": 0.0008904, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 196, "write": 0, "read": 884, "out": 41}
+{"at": 1798435219.4, "kind": "settle", "id": 519, "usd": 0.0024964, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 184, "write": 0, "read": 884, "out": 204}
+{"at": 1798435219.4, "kind": "reserve", "id": 527, "usd": 0.0867535}
+{"at": 1798435219.4, "kind": "reserve", "id": 528, "usd": 0.0896425}
+{"at": 1798435219.8, "kind": "settle", "id": 517, "usd": 0.0040964, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 249, "write": 0, "read": 884, "out": 351}
+{"at": 1798435219.8, "kind": "reserve", "id": 529, "usd": 0.0883405}
+{"at": 1798435219.9, "kind": "settle", "id": 463, "usd": 0.0021604000000000003, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 4, "stop": "end_turn", "in": 211, "write": 0, "read": 884, "out": 165}
+{"at": 1798435219.9, "kind": "reserve", "id": 530, "usd": 0.08971}
+{"at": 1798435220.0, "kind": "settle", "id": 524, "usd": 0.0013524000000000001, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 197, "write": 0, "read": 884, "out": 87}
+{"at": 1798435220.0, "kind": "reserve", "id": 531, "usd": 0.087904}
+{"at": 1798435220.3, "kind": "settle", "id": 527, "usd": 0.0008803999999999999, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 196, "write": 0, "read": 884, "out": 40}
+{"at": 1798435220.3, "kind": "reserve", "id": 532, "usd": 0.0846865}
+{"at": 1798435220.4, "kind": "settle", "id": 523, "usd": 0.0021964000000000003, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 234, "write": 0, "read": 884, "out": 164}
+{"at": 1798435220.4, "kind": "reserve", "id": 533, "usd": 0.086977}
+{"at": 1798435220.5, "kind": "settle", "id": 526, "usd": 0.0008324, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 202, "write": 0, "read": 884, "out": 34}
+{"at": 1798435220.5, "kind": "reserve", "id": 534, "usd": 0.08698}
+{"at": 1798435220.9, "kind": "settle", "id": 509, "usd": 0.01732, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 585, "write": 2388, "read": 0, "out": 1018}
+{"at": 1798435220.9, "kind": "reserve", "id": 535, "usd": 0.08698}
+{"at": 1798435221.0, "kind": "settle", "id": 531, "usd": 0.0045815, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 172, "write": 1215, "read": 0, "out": 120}
+{"at": 1798435221.0, "kind": "reserve", "id": 536, "usd": 0.086809}
+{"at": 1798435221.7, "kind": "settle", "id": 528, "usd": 0.004222399999999999, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 872, "write": 0, "read": 884, "out": 239}
+{"at": 1798435221.7, "kind": "reserve", "id": 537, "usd": 0.0867865}
+{"at": 1798435221.8, "kind": "settle", "id": 513, "usd": 0.017, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 675, "write": 2176, "read": 0, "out": 1021}
+{"at": 1798435221.8, "kind": "reserve", "id": 538, "usd": 0.086785}
+{"at": 1798435221.9, "kind": "settle", "id": 525, "usd": 0.0035244, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 203, "write": 0, "read": 884, "out": 303}
+{"at": 1798435221.9, "kind": "reserve", "id": 539, "usd": 0.086959}
+{"at": 1798435222.0, "kind": "settle", "id": 414, "usd": 0.0028364, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 5, "stop": "end_turn", "in": 204, "write": 0, "read": 884, "out": 234}
+{"at": 1798435222.0, "kind": "reserve", "id": 540, "usd": 0.0867535}
+{"at": 1798435222.1, "kind": "settle", "id": 522, "usd": 0.0028584, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 2, "stop": "end_turn", "in": 180, "write": 0, "read": 884, "out": 241}
+{"at": 1798435222.1, "kind": "reserve", "id": 541, "usd": 0.0867775}
+{"at": 1798435222.1, "kind": "settle", "id": 533, "usd": 0.0020904, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 211, "write": 0, "read": 884, "out": 158}
+{"at": 1798435222.1, "kind": "reserve", "id": 542, "usd": 0.0867385}
+{"at": 1798435222.2, "kind": "settle", "id": 511, "usd": 0.008518, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 2, "stop": "end_turn", "in": 582, "write": 0, "read": 2340, "out": 712}
+{"at": 1798435222.2, "kind": "reserve", "id": 543, "usd": 0.0868165}
+{"at": 1798435223.1, "kind": "settle", "id": 540, "usd": 0.0008403999999999999, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 196, "write": 0, "read": 884, "out": 36}
+{"at": 1798435223.1, "kind": "reserve", "id": 544, "usd": 0.0867835}
+{"at": 1798435223.2, "kind": "settle", "id": 529, "usd": 0.0017704, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 2, "stop": "end_turn", "in": 531, "write": 0, "read": 884, "out": 62}
+{"at": 1798435223.2, "kind": "reserve", "id": 545, "usd": 0.0848485}
+{"at": 1798435223.2, "kind": "settle", "id": 535, "usd": 0.0031064, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 249, "write": 0, "read": 884, "out": 252}
+{"at": 1798435223.2, "kind": "reserve", "id": 546, "usd": 0.0896335}
+{"at": 1798435223.2, "kind": "settle", "id": 537, "usd": 0.0017584, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 180, "write": 0, "read": 884, "out": 131}
+{"at": 1798435223.2, "kind": "reserve", "id": 547, "usd": 0.090265}
+{"at": 1798435223.6, "kind": "settle", "id": 530, "usd": 0.0101175, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 675, "write": 1215, "read": 0, "out": 573}
+{"at": 1798435223.6, "kind": "reserve", "id": 548, "usd": 0.089716}
+{"at": 1798435223.8, "kind": "settle", "id": 542, "usd": 0.0022564, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 184, "write": 0, "read": 884, "out": 180}
+{"at": 1798435223.8, "kind": "reserve", "id": 549, "usd": 0.0891715}
+{"at": 1798435223.8, "kind": "settle", "id": 536, "usd": 0.0038344, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 203, "write": 0, "read": 884, "out": 334}
+{"at": 1798435223.8, "kind": "reserve", "id": 550, "usd": 0.0890245}
+{"at": 1798435223.9, "kind": "settle", "id": 534, "usd": 0.0030664, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 204, "write": 0, "read": 884, "out": 257}
+{"at": 1798435223.9, "kind": "reserve", "id": 551, "usd": 0.084142}
+{"at": 1798435223.9, "kind": "settle", "id": 532, "usd": 0.005428, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 549, "write": 0, "read": 0, "out": 433}
+{"at": 1798435223.9, "kind": "reserve", "id": 552, "usd": 0.087622}
+{"at": 1798435224.0, "kind": "settle", "id": 541, "usd": 0.0025224, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 202, "write": 0, "read": 884, "out": 203}
+{"at": 1798435224.0, "kind": "reserve", "id": 553, "usd": 0.0874195}
+{"at": 1798435224.1, "kind": "settle", "id": 546, "usd": 0.0023052, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 771, "write": 0, "read": 1032, "out": 66}
+{"at": 1798435224.1, "kind": "reserve", "id": 554, "usd": 0.087619}
+{"at": 1798435224.7, "kind": "settle", "id": 549, "usd": 0.0018792000000000001, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 643, "write": 0, "read": 1032, "out": 49}
+{"at": 1798435224.7, "kind": "reserve", "id": 555, "usd": 0.087601}
+{"at": 1798435224.7, "kind": "settle", "id": 548, "usd": 0.0021512, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 789, "write": 0, "read": 1032, "out": 47}
+{"at": 1798435224.7, "kind": "reserve", "id": 556, "usd": 0.0874255}
+{"at": 1798435224.7, "kind": "settle", "id": 544, "usd": 0.0016604, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 196, "write": 0, "read": 884, "out": 118}
+{"at": 1798435224.7, "kind": "reserve", "id": 557, "usd": 0.087622}
+{"at": 1798435224.7, "kind": "settle", "id": 550, "usd": 0.0017352000000000001, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 611, "write": 0, "read": 1032, "out": 41}
+{"at": 1798435224.7, "kind": "reserve", "id": 558, "usd": 0.0873805}
+{"at": 1798435225.5, "kind": "settle", "id": 553, "usd": 0.0022971999999999997, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 202, "write": 0, "read": 1032, "out": 179}
+{"at": 1798435225.5, "kind": "reserve", "id": 559, "usd": 0.0874585}
+{"at": 1798435225.5, "kind": "settle", "id": 539, "usd": 0.0021664, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 2, "stop": "end_turn", "in": 234, "write": 0, "read": 884, "out": 161}
+{"at": 1798435225.5, "kind": "reserve", "id": 560, "usd": 0.0874285}
+{"at": 1798435225.7, "kind": "settle", "id": 543, "usd": 0.0014824, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 2, "stop": "end_turn", "in": 197, "write": 0, "read": 884, "out": 100}
+{"at": 1798435225.7, "kind": "reserve", "id": 561, "usd": 0.087451}
+{"at": 1798435225.7, "kind": "settle", "id": 556, "usd": 0.0012852, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 196, "write": 0, "read": 1032, "out": 79}
+{"at": 1798435225.7, "kind": "reserve", "id": 562, "usd": 0.0873955}
+{"at": 1798435226.2, "kind": "settle", "id": 555, "usd": 0.0022212, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 234, "write": 0, "read": 1032, "out": 165}
+{"at": 1798435226.2, "kind": "reserve", "id": 563, "usd": 0.087427}
+{"at": 1798435226.2, "kind": "settle", "id": 551, "usd": 0.003314, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 442, "write": 0, "read": 0, "out": 243}
+{"at": 1798435226.2, "kind": "reserve", "id": 564, "usd": 0.087619}
+{"at": 1798435226.4, "kind": "settle", "id": 558, "usd": 0.0022611999999999997, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 184, "write": 0, "read": 1032, "out": 179}
+{"at": 1798435226.4, "kind": "reserve", "id": 565, "usd": 0.087622}
+{"at": 1798435226.5, "kind": "settle", "id": 562, "usd": 0.0009352000000000001, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 196, "write": 0, "read": 1032, "out": 44}
+{"at": 1798435226.5, "kind": "reserve", "id": 566, "usd": 0.0873805}
+{"at": 1798435226.7, "kind": "settle", "id": 547, "usd": 0.0062432, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 930, "write": 0, "read": 1032, "out": 428}
+{"at": 1798435226.7, "kind": "reserve", "id": 567, "usd": 0.087622}
+{"at": 1798435227.3, "kind": "settle", "id": 563, "usd": 0.0008872000000000001, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 202, "write": 0, "read": 1032, "out": 38}
+{"at": 1798435227.3, "kind": "reserve", "id": 568, "usd": 0.0874585}
+{"at": 1798435227.3, "kind": "settle", "id": 557, "usd": 0.0034912, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 249, "write": 0, "read": 1032, "out": 289}
+{"at": 1798435227.3, "kind": "reserve", "id": 569, "usd": 0.0874255}
+{"at": 1798435227.7, "kind": "settle", "id": 554, "usd": 0.0020951999999999998, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 2, "stop": "end_turn", "in": 211, "write": 0, "read": 1032, "out": 157}
+{"at": 1798435227.7, "kind": "reserve", "id": 570, "usd": 0.087601}
+{"at": 1798435227.9, "kind": "settle", "id": 564, "usd": 0.0021452, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 211, "write": 0, "read": 1032, "out": 162}
+{"at": 1798435227.9, "kind": "reserve", "id": 571, "usd": 0.087451}
+{"at": 1798435228.0, "kind": "settle", "id": 566, "usd": 0.0020412, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 184, "write": 0, "read": 1032, "out": 157}
+{"at": 1798435228.0, "kind": "reserve", "id": 572, "usd": 0.0874195}
+{"at": 1798435228.1, "kind": "settle", "id": 552, "usd": 0.0028612, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 2, "stop": "end_turn", "in": 204, "write": 0, "read": 1032, "out": 235}
+{"at": 1798435228.1, "kind": "reserve", "id": 573, "usd": 0.0874285}
+{"at": 1798435228.2, "kind": "settle", "id": 569, "usd": 0.0010952, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 196, "write": 0, "read": 1032, "out": 60}
+{"at": 1798435228.2, "kind": "reserve", "id": 574, "usd": 0.0873955}
+{"at": 1798435228.4, "kind": "settle", "id": 568, "usd": 0.0014872000000000002, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 197, "write": 0, "read": 1032, "out": 99}
+{"at": 1798435228.4, "kind": "reserve", "id": 575, "usd": 0.087427}
+{"at": 1798435228.4, "kind": "settle", "id": 561, "usd": 0.0039492, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 203, "write": 0, "read": 1032, "out": 344}
+{"at": 1798435228.4, "kind": "reserve", "id": 576, "usd": 0.088339}
+{"at": 1798435228.9, "kind": "settle", "id": 559, "usd": 0.0016572, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 2, "stop": "end_turn", "in": 197, "write": 0, "read": 1032, "out": 116}
+{"at": 1798435228.9, "kind": "reserve", "id": 577, "usd": 0.088957}
+{"at": 1798435229.0, "kind": "settle", "id": 538, "usd": 0.0008124, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 3, "stop": "end_turn", "in": 202, "write": 0, "read": 884, "out": 32}
+{"at": 1798435229.0, "kind": "reserve", "id": 578, "usd": 0.087667}
+{"at": 1798435229.1, "kind": "settle", "id": 575, "usd": 0.0007372, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 202, "write": 0, "read": 1032, "out": 23}
+{"at": 1798435229.1, "kind": "reserve", "id": 579, "usd": 0.0897295}
+{"at": 1798435229.2, "kind": "settle", "id": 570, "usd": 0.0022511999999999996, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 234, "write": 0, "read": 1032, "out": 168}
+{"at": 1798435229.2, "kind": "reserve", "id": 580, "usd": 0.0886975}
+{"at": 1798435229.2, "kind": "settle", "id": 572, "usd": 0.0016472000000000001, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 202, "write": 0, "read": 1032, "out": 114}
+{"at": 1798435229.2, "kind": "reserve", "id": 581, "usd": 0.0901615}
+{"at": 1798435229.4, "kind": "settle", "id": 560, "usd": 0.0022332, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 2, "stop": "end_turn", "in": 180, "write": 0, "read": 1032, "out": 177}
+{"at": 1798435229.4, "kind": "reserve", "id": 582, "usd": 0.084916}
+{"at": 1798435230.3, "kind": "settle", "id": 545, "usd": 0.006182, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 2, "stop": "end_turn", "in": 606, "write": 0, "read": 0, "out": 497}
+{"at": 1798435230.3, "kind": "reserve", "id": 583, "usd": 0.0844495}
+{"at": 1798435230.3, "kind": "settle", "id": 580, "usd": 0.0021944, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 638, "write": 0, "read": 884, "out": 83}
+{"at": 1798435230.3, "kind": "reserve", "id": 584, "usd": 0.08698}
+{"at": 1798435230.5, "kind": "settle", "id": 571, "usd": 0.0039992, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 203, "write": 0, "read": 1032, "out": 349}
+{"at": 1798435230.5, "kind": "reserve", "id": 585, "usd": 0.08698}
+{"at": 1798435231.0, "kind": "settle", "id": 582, "usd": 0.002431, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 43, "write": 558, "read": 0, "out": 95}
+{"at": 1798435231.0, "kind": "reserve", "id": 586, "usd": 0.086977}
+{"at": 1798435231.1, "kind": "settle", "id": 577, "usd": 0.0040944, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 778, "write": 0, "read": 884, "out": 245}
+{"at": 1798435231.1, "kind": "reserve", "id": 587, "usd": 0.0867385}
+{"at": 1798435231.3, "kind": "settle", "id": 579, "usd": 0.0040044, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 953, "write": 0, "read": 884, "out": 201}
+{"at": 1798435231.3, "kind": "reserve", "id": 588, "usd": 0.0867775}
+{"at": 1798435231.3, "kind": "settle", "id": 567, "usd": 0.0034111999999999996, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 2, "stop": "end_turn", "in": 249, "write": 0, "read": 1032, "out": 281}
+{"at": 1798435231.3, "kind": "reserve", "id": 589, "usd": 0.086809}
+{"at": 1798435231.6, "kind": "settle", "id": 581, "usd": 0.0046844, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 1033, "write": 0, "read": 884, "out": 253}
+{"at": 1798435231.6, "kind": "reserve", "id": 590, "usd": 0.086959}
+{"at": 1798435232.2, "kind": "settle", "id": 573, "usd": 0.0028932, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 2, "stop": "end_turn", "in": 180, "write": 0, "read": 1032, "out": 243}
+{"at": 1798435232.2, "kind": "reserve", "id": 591, "usd": 0.0867835}
+{"at": 1798435232.3, "kind": "settle", "id": 583, "usd": 0.003532, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 506, "write": 0, "read": 0, "out": 252}
+{"at": 1798435232.3, "kind": "reserve", "id": 592, "usd": 0.0867865}
+{"at": 1798435232.7, "kind": "settle", "id": 588, "usd": 0.0018024, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 202, "write": 0, "read": 884, "out": 131}
+{"at": 1798435232.7, "kind": "reserve", "id": 593, "usd": 0.0868165}
+{"at": 1798435233.0, "kind": "settle", "id": 455, "usd": 0.003968, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 5, "stop": "end_turn", "in": 459, "write": 0, "read": 0, "out": 305}
+{"at": 1798435233.0, "kind": "reserve", "id": 594, "usd": 0.086785}
+{"at": 1798435233.1, "kind": "settle", "id": 587, "usd": 0.0026464, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 184, "write": 0, "read": 884, "out": 219}
+{"at": 1798435233.1, "kind": "reserve", "id": 595, "usd": 0.0867535}
+{"at": 1798435233.2, "kind": "settle", "id": 590, "usd": 0.0022764, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 234, "write": 0, "read": 884, "out": 172}
+{"at": 1798435233.2, "kind": "reserve", "id": 596, "usd": 0.0981055}
+{"at": 1798435233.3, "kind": "settle", "id": 591, "usd": 0.0009704, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 196, "write": 0, "read": 884, "out": 49}
+{"at": 1798435233.3, "kind": "reserve", "id": 597, "usd": 0.096964}
+{"at": 1798435233.4, "kind": "settle", "id": 454, "usd": 0.0055882, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 5, "stop": "end_turn", "in": 659, "write": 0, "read": 1602, "out": 411}
+{"at": 1798435233.4, "kind": "reserve", "id": 598, "usd": 0.08398}
+{"at": 1798435233.8, "kind": "settle", "id": 586, "usd": 0.0021504000000000002, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 211, "write": 0, "read": 884, "out": 164}
+{"at": 1798435233.8, "kind": "reserve", "id": 599, "usd": 0.0847525}
+{"at": 1798435233.9, "kind": "settle", "id": 594, "usd": 0.0007624, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 202, "write": 0, "read": 884, "out": 27}
+{"at": 1798435233.9, "kind": "reserve", "id": 600, "usd": 0.0876115}
+{"at": 1798435234.0, "kind": "settle", "id": 593, "usd": 0.0014924, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 197, "write": 0, "read": 884, "out": 101}
+{"at": 1798435234.0, "kind": "reserve", "id": 601, "usd": 0.088069}
+{"at": 1798435234.0, "kind": "settle", "id": 565, "usd": 0.0020711999999999996, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 3, "stop": "end_turn", "in": 204, "write": 0, "read": 1032, "out": 156}
+{"at": 1798435234.0, "kind": "reserve", "id": 602, "usd": 0.0874735}
+{"at": 1798435234.0, "kind": "settle", "id": 595, "usd": 0.0008204, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 196, "write": 0, "read": 884, "out": 34}
+{"at": 1798435234.0, "kind": "reserve", "id": 603, "usd": 0.088147}
+{"at": 1798435234.3, "kind": "settle", "id": 584, "usd": 0.0026164, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 2, "stop": "end_turn", "in": 204, "write": 0, "read": 884, "out": 212}
+{"at": 1798435234.3, "kind": "reserve", "id": 604, "usd": 0.088729}
+{"at": 1798435234.6, "kind": "settle", "id": 461, "usd": 0.0032764, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 5, "stop": "end_turn", "in": 249, "write": 0, "read": 884, "out": 269}
+{"at": 1798435234.6, "kind": "reserve", "id": 605, "usd": 0.0899275}
+{"at": 1798435234.6, "kind": "settle", "id": 596, "usd": 0.011378, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 374, "write": 3456, "read": 0, "out": 199}
+{"at": 1798435234.6, "kind": "reserve", "id": 606, "usd": 0.091423}
+{"at": 1798435234.8, "kind": "settle", "id": 599, "usd": 0.001784, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 597, "write": 0, "read": 0, "out": 59}
+{"at": 1798435234.8, "kind": "reserve", "id": 607, "usd": 0.0846865}
+{"at": 1798435234.9, "kind": "settle", "id": 602, "usd": 0.0011284, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 360, "write": 0, "read": 884, "out": 32}
+{"at": 1798435234.9, "kind": "reserve", "id": 608, "usd": 0.087622}
+{"at": 1798435235.2, "kind": "settle", "id": 601, "usd": 0.0019524000000000002, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 512, "write": 0, "read": 884, "out": 84}
+{"at": 1798435235.2, "kind": "reserve", "id": 609, "usd": 0.087622}
+{"at": 1798435235.2, "kind": "settle", "id": 598, "usd": 0.00281, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 385, "write": 0, "read": 0, "out": 204}
+{"at": 1798435235.2, "kind": "reserve", "id": 610, "usd": 0.087619}
+{"at": 1798435235.4, "kind": "settle", "id": 574, "usd": 0.0008552000000000001, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 3, "stop": "end_turn", "in": 196, "write": 0, "read": 1032, "out": 36}
+{"at": 1798435235.4, "kind": "reserve", "id": 611, "usd": 0.0874285}
+{"at": 1798435235.5, "kind": "settle", "id": 465, "usd": 0.0043143999999999995, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 5, "stop": "end_turn", "in": 203, "write": 0, "read": 884, "out": 382}
+{"at": 1798435235.5, "kind": "reserve", "id": 612, "usd": 0.0874195}
+{"at": 1798435235.5, "kind": "settle", "id": 603, "usd": 0.0024004, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 531, "write": 0, "read": 884, "out": 125}
+{"at": 1798435235.5, "kind": "reserve", "id": 613, "usd": 0.0873805}
+{"at": 1798435235.7, "kind": "settle", "id": 604, "usd": 0.0021804000000000003, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 681, "write": 0, "read": 884, "out": 73}
+{"at": 1798435235.7, "kind": "reserve", "id": 614, "usd": 0.087451}
+{"at": 1798435235.9, "kind": "settle", "id": 605, "usd": 0.0027932, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 790, "write": 0, "read": 1032, "out": 111}
+{"at": 1798435235.9, "kind": "reserve", "id": 615, "usd": 0.087601}
+{"at": 1798435235.9, "kind": "settle", "id": 600, "usd": 0.0011944000000000002, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 388, "write": 0, "read": 884, "out": 33}
+{"at": 1798435235.9, "kind": "reserve", "id": 616, "usd": 0.0874585}
+{"at": 1798435236.1, "kind": "settle", "id": 589, "usd": 0.0035744, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 2, "stop": "end_turn", "in": 203, "write": 0, "read": 884, "out": 308}
+{"at": 1798435236.1, "kind": "reserve", "id": 617, "usd": 0.0873955}
+{"at": 1798435236.2, "kind": "settle", "id": 592, "usd": 0.0023684, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 2, "stop": "end_turn", "in": 180, "write": 0, "read": 884, "out": 192}
+{"at": 1798435236.2, "kind": "reserve", "id": 618, "usd": 0.087427}
+{"at": 1798435236.3, "kind": "settle", "id": 597, "usd": 0.0008776, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 2, "stop": "end_turn", "in": 56, "write": 0, "read": 3456, "out": 42}
+{"at": 1798435236.3, "kind": "reserve", "id": 619, "usd": 0.0874255}
+{"at": 1798435236.4, "kind": "settle", "id": 606, "usd": 0.0044732, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 1190, "write": 0, "read": 1032, "out": 199}
+{"at": 1798435236.4, "kind": "reserve", "id": 620, "usd": 0.0846595}
+{"at": 1798435236.4, "kind": "settle", "id": 578, "usd": 0.0013384, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 3, "stop": "end_turn", "in": 435, "write": 0, "read": 884, "out": 38}
+{"at": 1798435236.4, "kind": "reserve", "id": 621, "usd": 0.086077}
+{"at": 1798435236.4, "kind": "settle", "id": 609, "usd": 0.0018312, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 204, "write": 0, "read": 1032, "out": 132}
+{"at": 1798435236.4, "kind": "reserve", "id": 622, "usd": 0.093022}
+{"at": 1798435236.8, "kind": "settle", "id": 610, "usd": 0.0021552, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 211, "write": 0, "read": 1032, "out": 163}
+{"at": 1798435236.8, "kind": "reserve", "id": 623, "usd": 0.0918805}
+{"at": 1798435236.9, "kind": "settle", "id": 618, "usd": 0.0007372, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 202, "write": 0, "read": 1032, "out": 23}
+{"at": 1798435236.9, "kind": "reserve", "id": 624, "usd": 0.089398}
+{"at": 1798435237.0, "kind": "settle", "id": 616, "usd": 0.0015372, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 197, "write": 0, "read": 1032, "out": 104}
+{"at": 1798435237.0, "kind": "reserve", "id": 625, "usd": 0.0910135}
+{"at": 1798435237.1, "kind": "settle", "id": 617, "usd": 0.0011152, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 196, "write": 0, "read": 1032, "out": 62}
+{"at": 1798435237.1, "kind": "reserve", "id": 626, "usd": 0.090577}
+{"at": 1798435237.2, "kind": "settle", "id": 611, "usd": 0.0023331999999999997, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 180, "write": 0, "read": 1032, "out": 187}
+{"at": 1798435237.2, "kind": "reserve", "id": 627, "usd": 0.0838405}
+{"at": 1798435237.2, "kind": "settle", "id": 619, "usd": 0.0011152, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 196, "write": 0, "read": 1032, "out": 62}
+{"at": 1798435237.3, "kind": "reserve", "id": 628, "usd": 0.084907}
+{"at": 1798435237.3, "kind": "settle", "id": 615, "usd": 0.0022411999999999996, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 234, "write": 0, "read": 1032, "out": 167}
+{"at": 1798435237.3, "kind": "reserve", "id": 629, "usd": 0.085201}
+{"at": 1798435237.8, "kind": "settle", "id": 621, "usd": 0.003297, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 81, "write": 818, "read": 0, "out": 109}
+{"at": 1798435237.8, "kind": "reserve", "id": 630, "usd": 0.053532}
+{"at": 1798435237.8, "kind": "settle", "id": 623, "usd": 0.006137, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 56, "write": 2222, "read": 0, "out": 47}
+{"at": 1798435237.8, "kind": "reserve", "id": 631, "usd": 0.05304}
+{"at": 1798435238.1, "kind": "settle", "id": 627, "usd": 0.001132, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 346, "write": 0, "read": 0, "out": 44}
+{"at": 1798435238.4, "kind": "settle", "id": 630, "usd": 0.000404, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 172, "write": 0, "read": 0, "out": 6}
+{"at": 1798435238.5, "kind": "settle", "id": 624, "usd": 0.0030992, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 718, "write": 0, "read": 1032, "out": 156}
+{"at": 1798435238.5, "kind": "settle", "id": 614, "usd": 0.0043992, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 203, "write": 0, "read": 1032, "out": 389}
+{"at": 1798435238.6, "kind": "settle", "id": 622, "usd": 0.009013, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 374, "write": 2222, "read": 0, "out": 271}
+{"at": 1798435238.7, "kind": "reserve", "id": 632, "usd": 0.0845305}
+{"at": 1798435238.7, "kind": "reserve", "id": 633, "usd": 0.084142}
+{"at": 1798435238.7, "kind": "settle", "id": 625, "usd": 0.0042791999999999995, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 1138, "write": 0, "read": 1032, "out": 190}
+{"at": 1798435239.4, "kind": "settle", "id": 585, "usd": 0.0037264, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 3, "stop": "end_turn", "in": 249, "write": 0, "read": 884, "out": 314}
+{"at": 1798435239.4, "kind": "reserve", "id": 634, "usd": 0.0893785}
+{"at": 1798435239.4, "kind": "reserve", "id": 635, "usd": 0.0877945}
+{"at": 1798435239.4, "kind": "reserve", "id": 636, "usd": 0.0889645}
+{"at": 1798435239.5, "kind": "settle", "id": 628, "usd": 0.00447, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 655, "write": 0, "read": 0, "out": 316}
+{"at": 1798435240.4, "kind": "settle", "id": 620, "usd": 0.005946, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 563, "write": 0, "read": 0, "out": 482}
+{"at": 1798435240.4, "kind": "settle", "id": 635, "usd": 0.0014304, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 476, "write": 0, "read": 884, "out": 39}
+{"at": 1798435240.6, "kind": "settle", "id": 626, "usd": 0.0033912, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 2, "stop": "end_turn", "in": 1014, "write": 0, "read": 1032, "out": 126}
+{"at": 1798435241.3, "kind": "settle", "id": 634, "usd": 0.0032904, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 886, "write": 0, "read": 884, "out": 143}
+{"at": 1798435241.8, "kind": "settle", "id": 632, "usd": 0.00526, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 535, "write": 0, "read": 0, "out": 419}
+{"at": 1798435242.0, "kind": "settle", "id": 629, "usd": 0.004336, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 2, "stop": "end_turn", "in": 693, "write": 0, "read": 0, "out": 295}
+{"at": 1798435242.1, "kind": "reserve", "id": 637, "usd": 0.0846145}
+{"at": 1798435242.2, "kind": "settle", "id": 633, "usd": 0.005634, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 442, "write": 0, "read": 0, "out": 475}
+{"at": 1798435242.5, "kind": "reserve", "id": 638, "usd": 0.08398}
+{"at": 1798435242.6, "kind": "reserve", "id": 639, "usd": 0.053904}
+{"at": 1798435243.2, "kind": "settle", "id": 639, "usd": 0.000404, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 172, "write": 0, "read": 0, "out": 6}
+{"at": 1798435243.4, "kind": "reserve", "id": 640, "usd": 0.084361}
+{"at": 1798435243.4, "kind": "settle", "id": 613, "usd": 0.0024211999999999997, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 3, "stop": "end_turn", "in": 184, "write": 0, "read": 1032, "out": 195}
+{"at": 1798435244.2, "kind": "settle", "id": 576, "usd": 0.0019844, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 4, "stop": "end_turn", "in": 603, "write": 0, "read": 884, "out": 69}
+{"at": 1798435244.2, "kind": "reserve", "id": 641, "usd": 0.083953}
+{"at": 1798435244.4, "kind": "reserve", "id": 642, "usd": 0.083908}
+{"at": 1798435244.4, "kind": "settle", "id": 637, "usd": 0.003782, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 531, "write": 0, "read": 0, "out": 272}
+{"at": 1798435244.4, "kind": "reserve", "id": 643, "usd": 0.096631}
+{"at": 1798435245.1, "kind": "settle", "id": 641, "usd": 0.001212, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 381, "write": 0, "read": 0, "out": 45}
+{"at": 1798435245.7, "kind": "settle", "id": 638, "usd": 0.00379, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 385, "write": 0, "read": 0, "out": 302}
+{"at": 1798435245.7, "kind": "reserve", "id": 644, "usd": 0.09175}
+{"at": 1798435245.7, "kind": "reserve", "id": 645, "usd": 0.0928915}
+{"at": 1798435246.3, "kind": "settle", "id": 643, "usd": 0.0109585, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 293, "write": 3169, "read": 0, "out": 245}
+{"at": 1798435246.3, "kind": "reserve", "id": 646, "usd": 0.0845485}
+{"at": 1798435246.6, "kind": "settle", "id": 456, "usd": 0.001946, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 6, "stop": "end_turn", "in": 603, "write": 0, "read": 0, "out": 74}
+{"at": 1798435246.8, "kind": "settle", "id": 642, "usd": 0.003484, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 367, "write": 0, "read": 0, "out": 275}
+{"at": 1798435246.8, "kind": "reserve", "id": 647, "usd": 0.0916435}
+{"at": 1798435247.5, "kind": "settle", "id": 640, "usd": 0.005706, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 538, "write": 0, "read": 0, "out": 463}
+{"at": 1798435247.7, "kind": "reserve", "id": 648, "usd": 0.084043}
+{"at": 1798435248.0, "kind": "settle", "id": 646, "usd": 0.002898, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 544, "write": 0, "read": 0, "out": 181}
+{"at": 1798435248.5, "kind": "settle", "id": 644, "usd": 0.005953, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 2, "stop": "end_turn", "in": 59, "write": 2194, "read": 0, "out": 35}
+{"at": 1798435248.8, "kind": "settle", "id": 462, "usd": 0.0018124, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 6, "stop": "end_turn", "in": 202, "write": 0, "read": 884, "out": 132}
+{"at": 1798435249.1, "kind": "settle", "id": 647, "usd": 0.0082035, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 293, "write": 1983, "read": 0, "out": 266}
+{"at": 1798435249.1, "kind": "reserve", "id": 649, "usd": 0.0842485}
+{"at": 1798435249.2, "kind": "settle", "id": 464, "usd": 0.0025064, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 6, "stop": "end_turn", "in": 184, "write": 0, "read": 884, "out": 205}
+{"at": 1798435249.2, "kind": "reserve", "id": 650, "usd": 0.0886135}
+{"at": 1798435249.2, "kind": "reserve", "id": 651, "usd": 0.0877075}
+{"at": 1798435249.2, "kind": "reserve", "id": 652, "usd": 0.089107}
+{"at": 1798435250.7, "kind": "settle", "id": 648, "usd": 0.004248, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 434, "write": 0, "read": 0, "out": 338}
+{"at": 1798435250.8, "kind": "reserve", "id": 653, "usd": 0.0926095}
+{"at": 1798435250.8, "kind": "settle", "id": 649, "usd": 0.002738, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 469, "write": 0, "read": 0, "out": 180}
+{"at": 1798435251.2, "kind": "settle", "id": 645, "usd": 0.011519, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 2, "stop": "end_turn", "in": 377, "write": 2194, "read": 0, "out": 528}
+{"at": 1798435251.3, "kind": "reserve", "id": 654, "usd": 0.084466}
+{"at": 1798435251.9, "kind": "settle", "id": 607, "usd": 0.004728, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 4, "stop": "end_turn", "in": 549, "write": 0, "read": 0, "out": 363}
+{"at": 1798435252.0, "kind": "reserve", "id": 655, "usd": 0.098416}
+{"at": 1798435252.0, "kind": "reserve", "id": 656, "usd": 0.0972745}
+{"at": 1798435252.3, "kind": "settle", "id": 651, "usd": 0.0014064000000000001, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 2, "stop": "end_turn", "in": 449, "write": 0, "read": 884, "out": 42}
+{"at": 1798435252.6, "kind": "settle", "id": 652, "usd": 0.0024844, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 2, "stop": "end_turn", "in": 788, "write": 0, "read": 884, "out": 82}
+{"at": 1798435252.7, "kind": "settle", "id": 631, "usd": 0.000404, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 4, "stop": "end_turn", "in": 172, "write": 0, "read": 0, "out": 6}
+{"at": 1798435252.8, "kind": "settle", "id": 656, "usd": 0.009428, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 59, "write": 3568, "read": 0, "out": 39}
+{"at": 1798435252.9, "kind": "reserve", "id": 657, "usd": 0.0850765}
+{"at": 1798435253.4, "kind": "settle", "id": 650, "usd": 0.0033404, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 2, "stop": "end_turn", "in": 676, "write": 0, "read": 884, "out": 190}
+{"at": 1798435253.4, "kind": "reserve", "id": 658, "usd": 0.0838165}
+{"at": 1798435253.8, "kind": "settle", "id": 654, "usd": 0.004532, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 531, "write": 0, "read": 0, "out": 347}
+{"at": 1798435254.0, "kind": "settle", "id": 655, "usd": 0.012854, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 377, "write": 3568, "read": 0, "out": 318}
+{"at": 1798435254.1, "kind": "reserve", "id": 659, "usd": 0.085135}
+{"at": 1798435254.3, "kind": "settle", "id": 653, "usd": 0.0114275, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 410, "write": 2227, "read": 0, "out": 504}
+{"at": 1798435254.8, "kind": "settle", "id": 658, "usd": 0.00187, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 370, "write": 0, "read": 0, "out": 113}
+{"at": 1798435255.7, "kind": "settle", "id": 636, "usd": 0.0035664, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 4, "stop": "end_turn", "in": 769, "write": 0, "read": 884, "out": 194}
+{"at": 1798435255.8, "kind": "reserve", "id": 660, "usd": 0.0873955}
+{"at": 1798435256.3, "kind": "reserve", "id": 661, "usd": 0.083908}
+{"at": 1798435256.4, "kind": "settle", "id": 659, "usd": 0.004526, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 718, "write": 0, "read": 0, "out": 309}
+{"at": 1798435257.1, "kind": "settle", "id": 660, "usd": 0.003904, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 67, "write": 1148, "read": 0, "out": 90}
+{"at": 1798435258.1, "kind": "reserve", "id": 662, "usd": 0.0840925}
+{"at": 1798435258.2, "kind": "settle", "id": 657, "usd": 0.009088, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 704, "write": 0, "read": 0, "out": 768}
+{"at": 1798435258.3, "kind": "reserve", "id": 663, "usd": 0.0847585}
+{"at": 1798435258.9, "kind": "reserve", "id": 664, "usd": 0.0846145}
+{"at": 1798435259.6, "kind": "settle", "id": 662, "usd": 0.00255, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 440, "write": 0, "read": 0, "out": 167}
+{"at": 1798435259.6, "kind": "reserve", "id": 665, "usd": 0.091204}
+{"at": 1798435260.5, "kind": "settle", "id": 661, "usd": 0.002954, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 2, "stop": "end_turn", "in": 367, "write": 0, "read": 0, "out": 222}
+{"at": 1798435260.6, "kind": "reserve", "id": 666, "usd": 0.0918055}
+{"at": 1798435261.8, "kind": "settle", "id": 665, "usd": 0.008325, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 330, "write": 1914, "read": 0, "out": 288}
+{"at": 1798435263.0, "kind": "settle", "id": 666, "usd": 0.0093395, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 296, "write": 1999, "read": 0, "out": 375}
+{"at": 1798435263.1, "kind": "reserve", "id": 667, "usd": 0.0844}
+{"at": 1798435264.2, "kind": "settle", "id": 664, "usd": 0.005242, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 2, "stop": "end_turn", "in": 531, "write": 0, "read": 0, "out": 418}
+{"at": 1798435264.2, "kind": "reserve", "id": 668, "usd": 0.0968065}
+{"at": 1798435264.3, "kind": "settle", "id": 663, "usd": 0.00597, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 2, "stop": "end_turn", "in": 600, "write": 0, "read": 0, "out": 477}
+{"at": 1798435264.3, "kind": "reserve", "id": 669, "usd": 0.0977785}
+{"at": 1798435266.5, "kind": "settle", "id": 612, "usd": 0.0019872, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 5, "stop": "end_turn", "in": 202, "write": 0, "read": 1032, "out": 148}
+{"at": 1798435267.0, "kind": "settle", "id": 667, "usd": 0.002868, "tag": "off-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 2, "stop": "end_turn", "in": 489, "write": 0, "read": 0, "out": 189}
+{"at": 1798435267.5, "kind": "settle", "id": 608, "usd": 0.0042812, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 5, "stop": "end_turn", "in": 249, "write": 0, "read": 1032, "out": 368}
+{"at": 1798435267.6, "kind": "reserve", "id": 670, "usd": 0.0912925}
+{"at": 1798435267.6, "kind": "reserve", "id": 671, "usd": 0.089908}
+{"at": 1798435268.1, "kind": "settle", "id": 668, "usd": 0.0111195, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 2, "stop": "end_turn", "in": 296, "write": 3239, "read": 0, "out": 243}
+{"at": 1798435268.1, "kind": "reserve", "id": 672, "usd": 0.084544}
+{"at": 1798435268.6, "kind": "settle", "id": 671, "usd": 0.0023512, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 734, "write": 0, "read": 1032, "out": 78}
+{"at": 1798435269.6, "kind": "settle", "id": 670, "usd": 0.0044392, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 1088, "write": 0, "read": 1032, "out": 216}
+{"at": 1798435269.6, "kind": "reserve", "id": 673, "usd": 0.0853165}
+{"at": 1798435269.9, "kind": "settle", "id": 672, "usd": 0.003282, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 541, "write": 0, "read": 0, "out": 220}
+{"at": 1798435271.9, "kind": "settle", "id": 673, "usd": 0.004072, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 696, "write": 0, "read": 0, "out": 268}
+{"at": 1798435273.1, "kind": "settle", "id": 669, "usd": 0.0130645, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 3, "stop": "end_turn", "in": 426, "write": 3481, "read": 0, "out": 351}
+{"at": 1798435273.1, "kind": "reserve", "id": 674, "usd": 0.084565}
+{"at": 1798435274.6, "kind": "settle", "id": 674, "usd": 0.00208, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 560, "write": 0, "read": 0, "out": 96}
+{"at": 1798435278.3, "kind": "reserve", "id": 675, "usd": 0.084808}
+{"at": 1798435282.5, "kind": "settle", "id": 675, "usd": 0.006642, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 606, "write": 0, "read": 0, "out": 543}
+{"at": 1798435282.6, "kind": "reserve", "id": 676, "usd": 0.0968305}
+{"at": 1798435285.8, "kind": "settle", "id": 676, "usd": 0.0131945, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 396, "write": 3229, "read": 0, "out": 433}
+{"at": 1798435285.8, "kind": "reserve", "id": 677, "usd": 0.0844975}
+{"at": 1798435287.0, "kind": "settle", "id": 677, "usd": 0.002138, "tag": "fin-1", "model": "claude-sonnet-5-6", "status": 200, "tries": 1, "stop": "end_turn", "in": 529, "write": 0, "read": 0, "out": 108}
