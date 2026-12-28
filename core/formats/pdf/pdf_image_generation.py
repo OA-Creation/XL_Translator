@@ -1026,12 +1026,13 @@ class PdfImageGenerationMixin:
         target_language: str, review_scheduler: Any, review_model_config: Any, page_key: tuple[str, int],
         corrections: Any = None, page_translations: Sequence[tuple[str, str]] = (),
     ) -> Any:
-        expected = list_note(page_translations, self._settings.pdf.review_level)
+        note = list_note(page_translations, self._settings.pdf.review_level,
+                         corrections=review_note(corrections) if corrections else "")
         if corrections:
             # The picture is paid for and the person waits for it: it is delivered, marked, when nobody can review it.
             try:
                 return self._ask_page_review(page_record, candidate_path, target_language, review_scheduler, review_model_config, page_key,
-                                             user_note="\n".join(filter(None, (expected, review_note(corrections)))))
+                                             user_note=note)
             except Exception as exc:
                 if isinstance(exc, (NetworkWaitLeft, _pit.ApiSchedulerAcquireCancelled, _pit.PdfReviewModelUnavailableError)) or (
                     _pit.is_model_unavailable_error(exc)
@@ -1040,7 +1041,7 @@ class PdfImageGenerationMixin:
                 raise
         try:
             return self._ask_page_review(page_record, candidate_path, target_language, review_scheduler, review_model_config, page_key,
-                                         **({"user_note": expected} if expected else {}))
+                                         **({"user_note": note} if note else {}))
         except (NetworkWaitLeft, _pit.ApiSchedulerAcquireCancelled) as exc:
             if self._number_redraw or self._retry_withdrawn(page_record):
                 raise

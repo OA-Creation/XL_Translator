@@ -9,6 +9,7 @@ from unittest.mock import patch
 import pytest
 
 from core.formats.pdf.pdf_image_translation import PdfImageTranslationRunner
+from core.formats.pdf.pdf_page_corrections import review_note
 from core.formats.pdf.pdf_review import OpenAICompatiblePdfReviewClient
 from core.formats.pdf.pdf_review_list import list_note
 from tests.test_pdf_review_levels import _generate, _Images, _reply, _shade
@@ -68,6 +69,15 @@ def test_small_print_nobody_can_read_is_reported(level: str, unreadable: str) ->
     note = list_note(PAIRS, level)
     assert f"report it {unreadable} and say that it cannot be read" in note
     assert note.endswith("\nDélivré le 14 mars 2019 => 签发日期：2019年3月14日")
+
+
+def test_a_correction_the_list_could_not_take_still_wins() -> None:
+    # 同一行里 12 出现两次，清单改不准，还留着旧字
+    note = review_note([{"value": "15"}])
+    text = list_note([("Lot 12, 12 pièces", "第 12 批，12 件")], "standard", corrections=note)
+    assert text.startswith(note + "\nThose texts of the user come first")
+    assert text.index("override the list below") < text.index("The lines below") < text.index("Lot 12")
+    assert list_note([], "standard", corrections=note) == note
 
 
 def test_the_list_reaches_the_model_in_the_same_request() -> None:
