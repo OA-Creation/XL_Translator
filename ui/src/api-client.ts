@@ -317,6 +317,8 @@ export type PdfPage = {
   review_status: string;
   attempts: number;
   placeholder: boolean;
+  /** 每一版都没画全、没有采用的失败页：PDF 里放的是原页。 */
+  incomplete?: boolean;
   error: string;
   review_summary: string;
   pending_action: "" | "regenerate" | "skip";
@@ -369,7 +371,7 @@ export type PdfPage = {
   /** 这一页留着上一版译文（上一次单页重生成把旧译图顶下来时留的，只留紧邻一版）。
    *  对比弹窗靠它决定要不要出「当前版／上一版」切换和「换回这一版」。 */
   has_previous_image: boolean;
-  /** 复核窗口用（core/formats/pdf/pdf_page_checks.py）。以前版本的后台没有这几项。 */
+  /** 逐页复核用（core/formats/pdf/pdf_page_checks.py）。以前版本的后台没有这几项。 */
   checked?: boolean;
   can_check?: boolean;
   /** 用户看的是哪一版：标「没问题」时带回去，页变过就不算数。 */
@@ -416,7 +418,7 @@ export type PdfRouteCapabilities = {
 /** 一份 PDF 里按页自动选择会怎样处理的各类页（空白页不算；图纸含放不进 Word 的大页）。 */
 export type PdfPageKindCounts = { text: number; drawing: number; scan: number };
 
-/** 复核窗口里的一处改正：某条疑点（编号），或译文里现在写的字，应当改成什么。 */
+/** 逐页复核里的一处改正：某条疑点（编号），或译文里现在写的字，应当改成什么。 */
 export type PdfPageCorrection = { doubt?: number; find?: string; value: string };
 
 export type PdfPageFile = {
@@ -429,7 +431,7 @@ export type PdfPageFile = {
   /** 翻译方式（Beta 分支）：读文件时的判断 text / drawing / scan / mixed（整页图像翻译时为空）。 */
   document_kind?: string;
   translated_docx_path?: string;
-  /** 输出 PDF 里附的复核页和「没问题」标记对不上：关掉复核窗口时更新。 */
+  /** 输出 PDF 里附的复核页和「没问题」标记对不上：离开复核时更新。 */
   review_pages_out_of_step?: boolean;
   pages: PdfPage[];
 };
@@ -637,7 +639,7 @@ export type PdfPagesSnapshot = {
    *  也另算——actionable 说的是「没结束，可以排队页操作」，这一条说的是「已结束，但还能
    *  把某一页重跑一遍」。两个开关不会同时为真。 */
   rerun_actionable: boolean;
-  /** 复核窗口现在能不能标「没问题」。以前版本的后台没有这一项。 */
+  /** 现在能不能标「没问题」。以前版本的后台没有这一项。 */
   check_actionable?: boolean;
   /** 终态没有 SSE 可用（事件流在终态就结束了），这份快照是界面唯一的重生成进度来源。 */
   rerun: PdfPageRerunState;
@@ -1271,7 +1273,7 @@ export class ApiClient {
     });
   }
 
-  /** 关掉复核窗口时：点过「没问题」的页，附在输出 PDF 里的复核页去掉，撤回的放回来。不调用模型。 */
+  /** 离开逐页复核时：点过「没问题」的页，附在输出 PDF 里的复核页去掉，撤回的放回来。不调用模型。 */
   async syncPdfReviewPages(taskId: string, file: string): Promise<{ changed: boolean }> {
     return this.request<{ changed: boolean }>(`/api/tasks/${taskId}/pdf-pages/review-pages`, {
       method: "POST",

@@ -1,59 +1,61 @@
-// PDF 翻译完的复核窗口（样子 maple 2026-12-24 按样图定）：上面是全部页码，要处理的排最前；下面左右对照看一页，
-// 有疑点的地方画框编号；右边逐条列出疑点，看过点「没问题」。
+// PDF 翻译完在页面里直接复核（样子 maple 2026-12-28 按样图定，没有单独的窗口）：左边是页码、原文译文两页，
+// 右边逐条列出这一页的问题，看过点「没问题」。这里给出左右两块，由所在的页面摆放。
 //
-// 从完成横幅「复核这 N 处」和任务详情「复核译文」打开。逐页状态自己取，不依赖工作区当前开着哪个任务。
-// 标记、重新生成、换回上一版都由后端立刻写进记录；关窗时通知外面刷新计数和报告。
+// 逐页状态自己取，不依赖工作区当前开着哪个任务。标记、重新生成、换回上一版都由后端立刻写进记录；
+// 离开时通知外面刷新计数和报告。
 
 import type { ApiClient, PdfPage, PdfPageCorrection, PdfPageDoubt, PdfPageFile, PdfPagesSnapshot, ReviewEditSummary } from "../api-client";
-import { createBusyButton, createButton, createChip, createSegmented, openModal, showToast } from "../components";
+import { createBusyButton, createButton, createChip, createMenuButton, createSegmented, openModal, showToast } from "../components";
 import { fmtNum, t, tx } from "../i18n";
-import { NOT_LEAVING, leaveAndRemove } from "../motion";
 import { notifyReviewRewriteComplete, onReviewRewriteComplete, resolveEditablePagesForFile, shouldShowPdfPageEditButton } from "../review-edit/pdf-helpers";
-import { navigate, onNavigate } from "../router";
+import { navigate } from "../router";
 import { FIT_CLIP } from "../text-fit";
 import { cellOf } from "./workspace-pdf-grid";
+import { createPageView, type PageSide } from "./pdf-page-view";
 import { askPdfPageRerun, checkNoteText, fileProducedOutput, noPageImageReason, pageNeedsLook, pageNote, reviewResultChip } from "./workspace-pdf-pages";
 import { el, redactedText } from "./workspace-util";
 import "./workspace-pdf-grid.css";
-import "./pdf-review-window.css";
+import "./pdf-review.css";
 
 type Entry = { key: string; file: PdfPageFile; page: PdfPage };
-type Pane = "source" | "translated" | "previous";
+type Pane = PageSide | "previous";
 /** 一页上还没重画的改正：疑点编号 → 改成什么，和疑点之外的几处。只对看着的那一版有效。 */
 type Draft = { version: string; doubts: Map<number, string>; others: { find: string; value: string }[] };
 
-export interface PdfReviewWindowOptions {
+export interface PdfReviewOptions {
   client: ApiClient;
   taskId: string;
-  title: string;
-  opener?: HTMLElement | null;
   /** 先停在这一页；不给就从第一处问题开始。 */
   start?: { file: PdfPageFile; page: PdfPage };
   /** 文字页「改文字」：打开已有的编辑窗，写回以后这里自己刷新。 */
   editText: (file: PdfPageFile, page: PdfPage) => void;
+  /** 都看完以后主按钮做什么。 */
+  finish: { label: string; run: () => void };
+  /** 逐页状态变了：外面的「N 页要看」跟着变。 */
+  onChange?: (todo: number, total: number) => void;
+}
+
+export interface PdfReview {
+  main: HTMLElement;
+  side: HTMLElement;
+  close(): void;
 }
 
 const POLL_MS = 2000;
-/** 每个任务最近一次开的窗口：关窗后还在等着收尾时又打开了，就由新窗口关掉时收尾。 */
+/** 每个任务最近一次开的复核：离开后还在等着收尾时又打开了，就由新的那次离开时收尾。 */
 const opened = new Map<string, object>();
-const ZOOM = 2.5;
 /** 说过的「复核页没有更新」：任务和原因。 */
 const toldReasons = new Set<string>();
 
-/** 每个任务写了还没重画的改正。从搜索面板去了别的页面、窗口跟着关掉时也留着，再打开还在。 */
+/** 每个任务写了还没重画的改正。去了别的页面再回来还在。 */
 const savedDrafts = new Map<string, Map<string, Draft>>();
 
 const pageKey = (file: PdfPageFile, page: PdfPage): string => JSON.stringify([file.relative_path, page.page_number]);
 const hasTranslation = (page: PdfPage): boolean => Boolean(page.can_check);
 
-/** 有逐页记录、能在复核窗口里看的任务：以前版本的记录没有逐页版本号。正在重画的页暂时也没有。 */
+/** 有逐页记录、能在页面里复核的任务：以前版本的记录没有逐页版本号。正在重画的页暂时也没有。 */
 export function hasPageRecords(snapshot: PdfPagesSnapshot): boolean {
   return snapshot.terminal && snapshot.files.some((file) => file.pages.some((page) => page.version || snapshot.rerun.active));
-}
-
-/** 而且有要处理的页。 */
-export function canReviewPages(snapshot: PdfPagesSnapshot): boolean {
-  return hasPageRecords(snapshot) && snapshot.files.some((file) => file.pages.some(pageNeedsLook));
 }
 
 function doubtTitle(doubt: PdfPageDoubt): string {
@@ -108,8 +110,8 @@ function named<T extends HTMLElement>(button: T, stop: string): T {
   return button;
 }
 
-/** 打开窗口。快照由调用方先取好（要靠它决定开不开这个窗口）。 */
-export function openPdfReviewWindow(options: PdfReviewWindowOptions, first: PdfPagesSnapshot): { close(): void } {
+/** 快照由调用方先取好（要靠它决定能不能这样复核）。 */
+export function createPdfReview(options: PdfReviewOptions, first: PdfPagesSnapshot): PdfReview {
   const { client, taskId } = options;
   const turn = {};
   opened.set(taskId, turn);
@@ -118,50 +120,47 @@ export function openPdfReviewWindow(options: PdfReviewWindowOptions, first: PdfP
   let selected = options.start ? pageKey(options.start.file, options.start.page) : "";
   let doubtId = 0;
   let previous = false;
-  let zoomed = false;
+  /** 展开了全部页码。 */
+  let allCells = false;
   let busy = false;
   let closed = false;
   let timer = 0;
   let asked = 0;
-  /** 刚改过、还没取到新快照：取不到就接着取，不让窗口停在旧结果上。 */
+  /** 刚改过、还没取到新快照：取不到就接着取，不停在旧结果上。 */
   let stale = false;
-  /** 放大后看的位置（占能滚的比例），重画两栏后还停在原处。 */
-  let spot: [number, number] | null = null;
-  /** 左右两栏现在画的是什么：轮询回来没变就不重画，放大后滚到的位置才留得住。 */
+  /** 原文译文两页现在画的是什么：轮询回来没变就不重画，放大后滚到的位置才留得住。 */
   let shown = "";
-  /** 键盘焦点最后停在窗口里的哪个按钮；用鼠标点了别处就不算。 */
+  /** 键盘焦点最后停在哪个按钮；用鼠标点了别处就不算。 */
   let lastStop: string | undefined;
-  /** 在这个窗口里重新生成的那一页；没成时把原因写在它那里。 */
+  /** 在这里重新生成的那一页；没成时把原因写在它那里。 */
   let redrawn = "";
-  /** 在这个窗口里标记过或撤回过。 */
+  /** 在这里标记过或撤回过。 */
   let touched = false;
   const drafts = savedDrafts.get(taskId) ?? new Map<string, Draft>();
   savedDrafts.set(taskId, drafts);
   let listed = ""; // 右栏的疑点列表是照什么画的
   let texts: ReviewEditSummary | null = null;
 
-  const backdrop = el("div", "rvw-backdrop");
-  const root = el("div", "rvw");
-  root.setAttribute("role", "dialog");
-  root.setAttribute("aria-modal", "true");
-  root.setAttribute("aria-label", t("复核译文"));
-  root.tabIndex = -1;
-  const head = el("div", "rvw-head");
-  const map = el("div", "pdf-map rvw-map");
-  const body = el("div", "rvw-body");
+  const main = el("div", "rvw-main");
   const side = el("div", "rvw-side");
   side.tabIndex = -1;
-  const panes = el("div", "rvw-panes");
-  body.append(panes, side);
+  side.setAttribute("role", "region");
+  side.setAttribute("aria-label", t("复核译文"));
   const noModel = el("div", "rvw-no-model");
-  root.append(head, noModel, map, body);
-  backdrop.append(root);
-  // 在正写着的那一格里点一下，焦点没变，还算在这一格上。
-  root.addEventListener("mousedown", (event) => { lastStop = (event.target as HTMLElement).closest<HTMLElement>("input")?.dataset.stop; }, true);
-  root.addEventListener("focusin", (event) => { lastStop = (event.target as HTMLElement).dataset.stop; });
-  backdrop.addEventListener("mousedown", (event) => {
-    if (event.target === backdrop) leave();
-  });
+  const map = el("div", "rvw-map");
+  const bar = el("div", "rvw-bar");
+  const panes = el("div", "rvw-panes");
+  main.append(noModel, map, bar, panes);
+  const view = createPageView();
+  const roots = [main, side];
+  const within = (node: Node | null): boolean => roots.some((root) => root.contains(node));
+  for (const root of roots) {
+    // 在正写着的那一格里点一下，焦点没变，还算在这一格上。
+    root.addEventListener("mousedown", (event) => { lastStop = (event.target as HTMLElement).closest<HTMLElement>("input")?.dataset.stop; }, true);
+    root.addEventListener("focusin", (event) => { lastStop = (event.target as HTMLElement).dataset.stop; });
+    // 按住回车不放，不能一路把后面的页都标成「没问题」。
+    root.addEventListener("keydown", (event) => { if (event.key === "Enter" && event.repeat) event.preventDefault(); }, true);
+  }
 
   const todo = (): Entry[] => {
     const open = entries.filter(({ page }) => pageNeedsLook(page));
@@ -205,8 +204,7 @@ export function openPdfReviewWindow(options: PdfReviewWindowOptions, first: PdfP
     selected = key;
     doubtId = 0;
     previous = false;
-    zoomed = false;
-    spot = null;
+    view.reset();
     shown = "";
   }
 
@@ -225,7 +223,7 @@ export function openPdfReviewWindow(options: PdfReviewWindowOptions, first: PdfP
   async function run(action: () => Promise<void>, failed: string, lock = false): Promise<void> {
     if (busy) return;
     busy = true;
-    // 从确认框里发起的，窗口里的按钮要马上锁住；其余由按钮自己转圈。
+    // 从确认框里发起的，这里的按钮要马上锁住；其余由按钮自己转圈。
     if (lock) render();
     try {
       await action();
@@ -235,11 +233,11 @@ export function openPdfReviewWindow(options: PdfReviewWindowOptions, first: PdfP
     }
     busy = false;
     if (!closed) {
-      // 先按已经存下的画：刷新取不到时，窗口也不停在旧页上。
+      // 先按已经存下的画：刷新取不到时，也不停在旧页上。
       render();
       await reload();
     }
-    // 等的时候窗口关了：关窗那次通知取到的还是旧结果，再收尾一次；这次没成的，前面标记过的页也要更新。
+    // 等的时候离开了：离开那次通知取到的还是旧结果，再收尾一次；这次没成的，前面标记过的页也要更新。
     else void settleOutput();
   }
 
@@ -315,10 +313,10 @@ export function openPdfReviewWindow(options: PdfReviewWindowOptions, first: PdfP
     const stop = lastStop;
     const held = document.activeElement;
     // 按钮在忙时被锁住，浏览器会先把焦点丢回 body，也算还在这个按钮上。
-    const lost = !held || held === document.body || root.contains(held);
+    const lost = !held || held === document.body || within(held);
     draw();
     if (!stop || !lost || (held !== document.body && held?.isConnected)) return;
-    const again = [...root.querySelectorAll<HTMLButtonElement | HTMLInputElement>("[data-stop]")].find((node) => node.dataset.stop === stop && !node.disabled);
+    const again = roots.flatMap((root) => [...root.querySelectorAll<HTMLButtonElement | HTMLInputElement>("[data-stop]")]).find((node) => node.dataset.stop === stop && !node.disabled);
     (again ?? side).focus({ preventScroll: true });
     // 正在打字时重画的：光标还在原来的位置。
     if (again?.tagName === "INPUT") again.closest(".rvw-doubt")?.scrollIntoView({ block: "nearest" });
@@ -334,7 +332,7 @@ export function openPdfReviewWindow(options: PdfReviewWindowOptions, first: PdfP
     if (closed || !entries.length) return;
     const open = todo();
     if (!entries.some((entry) => entry.key === selected)) selected = (open[0] ?? entries[0]).key;
-    renderHead(open);
+    options.onChange?.(open.length, entries.length);
     renderNoModel();
     renderMap(open);
     renderBody(open);
@@ -352,36 +350,45 @@ export function openPdfReviewWindow(options: PdfReviewWindowOptions, first: PdfP
     }), "models"));
   }
 
-  function renderHead(open: Entry[]): void {
-    const title = el("b");
-    title.textContent = t("复核译文");
-    const name = el("span", `rvw-name ${FIT_CLIP}`);
-    name.textContent = options.title;
-    const seen = entries.filter(({ page }) => page.checked).length;
-    const count = el("span", "rvw-count");
-    count.textContent = open.length ? t("已看 {0} 页，还有 {1} 页", fmtNum(seen), fmtNum(open.length)) : t("要处理的页都看完了");
-    head.replaceChildren(title, name, count, named(createButton({ label: t("关闭"), size: "mini", onClick: leave }), "close"));
-  }
-
+  /** 一行页码，要看的在前；「全部页码」展开成整块。 */
   function renderMap(open: Entry[]): void {
-    const scroll = map.scrollTop;
-    map.style.setProperty("--digits", String(Math.max(2, ...entries.map(({ page }) => String(page.page_number).length))));
+    const scroll = map.querySelector(".rvw-cells")?.scrollTop ?? 0;
     const rest = entries.filter((entry) => !open.includes(entry));
-    map.replaceChildren(
-      ...(open.length ? group(t("要处理 {0} 页", fmtNum(open.length)), t("红：没有译文　橙：有疑点"), open) : []),
-      ...(rest.length ? group(t("其余 {0} 页", fmtNum(rest.length)), snapshot.review_enabled ? t("绿：通过，或你点过「没问题」　灰：未审核") : t("绿：已生成，或你点过「没问题」"), rest) : []),
-    );
-    map.scrollTop = scroll;
+    const cells = el("div", "rvw-cells");
+    cells.style.setProperty("--digits", String(Math.max(2, ...entries.map(({ page }) => String(page.page_number).length))));
+    if (open.length) cells.append(...group(t("要看 {0} 页", fmtNum(open.length)), "todo", open));
+    if (rest.length) cells.append(...group(open.length ? t("其余 {0} 页", fmtNum(rest.length)) : t("共 {0} 页", fmtNum(rest.length)), "", rest));
+    const more = named(createMenuButton({ label: t("全部页码"), size: "mini", variant: "ghost", onClick: () => {
+      allCells = !allCells;
+      render();
+    } }), "cells");
+    more.classList.toggle("open", allCells);
+    more.setAttribute("aria-expanded", String(allCells));
+    map.classList.toggle("open", allCells);
+    const row = el("div", "rvw-map-row");
+    row.append(cells, more);
+    map.replaceChildren(row);
+    if (allCells) {
+      const legend = el("div", "pdf-map-legend");
+      legend.textContent = [t("红：没有译文　橙：有问题"), snapshot.review_enabled ? t("绿：通过，或你点过「没问题」　灰：未审核") : t("绿：已生成，或你点过「没问题」")].join("　");
+      map.append(legend);
+      cells.scrollTop = scroll;
+    } else keepCellInSight();
   }
 
-  function group(label: string, legend: string, list: Entry[]): HTMLElement[] {
-    const title = el("div", "pdf-map-head");
-    const name = el("b");
+  /** 只露出一行时，让眼前这一页的格子在那一行里；放得下就不给「全部页码」。 */
+  function keepCellInSight(): void {
+    const cells = map.querySelector<HTMLElement>(".rvw-cells");
+    if (!cells || allCells) return;
+    const cell = cells.querySelector<HTMLElement>('[aria-pressed="true"]');
+    if (cell) cells.scrollTop = cell.offsetTop - 4;
+    map.classList.toggle("fits", cells.scrollHeight <= cells.clientHeight + 2);
+  }
+
+  function group(label: string, extra: string, list: Entry[]): HTMLElement[] {
+    const name = el("b", extra);
     name.textContent = label;
-    const hint = el("span", "pdf-map-legend");
-    hint.textContent = legend;
-    title.append(name, hint);
-    const cells = el("div", "pdf-map-cells");
+    const nodes: HTMLElement[] = [name];
     let lastFile = "";
     for (const entry of list) {
       const { key, file, page } = entry;
@@ -389,10 +396,9 @@ export function openPdfReviewWindow(options: PdfReviewWindowOptions, first: PdfP
         lastFile = file.relative_path;
         const fileName = el("span", `pdf-map-file ${FIT_CLIP}`);
         fileName.textContent = file.name;
-        cells.append(fileName);
+        nodes.push(fileName);
       }
-      const kind = redrawing(entry) ? "run" : page.checked ? "ok" : pageNeedsLook(page) && cellOf(page) !== "dgr" ? "warn" : cellOf(page);
-      const cell = el("button", `pdf-cell ${kind}`);
+      const cell = el("button", `pdf-cell ${cellKind(entry)}`);
       cell.type = "button";
       cell.dataset.stop = `cell:${key}`;
       cell.textContent = String(page.page_number);
@@ -400,25 +406,42 @@ export function openPdfReviewWindow(options: PdfReviewWindowOptions, first: PdfP
       cell.setAttribute("aria-label", cell.title);
       cell.setAttribute("aria-pressed", String(key === selected));
       cell.addEventListener("click", () => select(key));
-      cells.append(cell);
+      nodes.push(cell);
     }
-    return [title, cells];
+    return nodes;
   }
+
+  const cellKind = (entry: Entry): string => redrawing(entry) ? "run" : entry.page.checked ? "ok"
+    : pageNeedsLook(entry.page) && cellOf(entry.page) !== "dgr" ? "warn" : cellOf(entry.page);
+  const failedPage = ({ page }: Entry): boolean => page.status === "failed" || page.placeholder;
+  const issueCount = ({ page }: Entry): number => (pageNeedsLook(page) && hasTranslation(page) ? page.doubts?.length ?? 0 : 0);
 
   function chipOf(entry: Entry): HTMLElement {
     if (redrawing(entry)) return createChip({ label: t("重新生成中"), tone: "tint" });
-    const count = entry.page.doubts?.length ?? 0;
-    if (pageNeedsLook(entry.page) && hasTranslation(entry.page) && count) return createChip({ label: t("{0} 处疑点", count), tone: "warn" });
-    return reviewResultChip(entry.page, false, snapshot.review_enabled);
+    if (failedPage(entry) && !entry.page.user_skipped) return createChip({ label: t("翻译失败"), tone: "dgr" });
+    const count = issueCount(entry);
+    return count ? createChip({ label: t("{0} 处问题", fmtNum(count)), tone: "warn" }) : reviewResultChip(entry.page, false, snapshot.review_enabled);
+  }
+
+  function renderBar(entry: Entry): void {
+    const { page } = entry;
+    const title = el("b");
+    title.textContent = t("第 {0} 页", page.page_number);
+    const route = el("span", `rvw-route ${FIT_CLIP}`);
+    // 没有问题时，状态本身写的就是这几个字。
+    if (issueCount(entry)) route.textContent = page.inplace_status === "done" ? t("原位替换") : page.word_status === "done" || page.babeldoc_status === "done" ? t("重新排版") : "";
+    bar.replaceChildren(title, chipOf(entry), route, view.controls);
   }
 
   function renderBody(open: Entry[]): void {
     const entry = current();
     const noImage = noPageImageReason(entry.page);
+    renderBar(entry);
     renderSide(entry, open);
     const { page, key } = entry;
-    const now = JSON.stringify([key, page.version, page.checked, previous, redrawing(entry), busy, snapshot.rerun.active, [...images].map(([kind, image]) => [kind, image.url, image.error])]);
+    const now = JSON.stringify([key, page.version, page.checked, page.status, previous, redrawing(entry), busy, snapshot.rerun.active, [...images].map(([kind, image]) => [kind, image.url, image.error])]);
     if (now === shown) return;
+    view.controls.hidden = Boolean(noImage);
     if (noImage) {
       releaseImages();
       const empty = el("div", "rvw-plain");
@@ -428,32 +451,29 @@ export function openPdfReviewWindow(options: PdfReviewWindowOptions, first: PdfP
       panes.replaceChildren(buildPane(entry, "source"), buildPane(entry, previous ? "previous" : "translated"));
     }
     shown = now;
-    fitStages();
+    view.fit();
   }
 
   function renderSide(entry: Entry, open: Entry[]): void {
     const { file, page } = entry;
-    const order = [...open, ...entries.filter((item) => !open.includes(item))];
-    const at = order.indexOf(entry);
-    const step = (label: string, target: Entry | undefined): HTMLElement =>
-      named(createButton({ label, size: "mini", disabled: !target, onClick: () => target && select(target.key) }), label);
-    const bar = el("div", "rvw-side-head");
+    const others = open.filter((item) => item !== entry);
+    const head = el("div", "rvw-side-head");
     const title = el("b");
     title.textContent = t("第 {0} 页", page.page_number);
-    const steps = el("span", "rvw-steps");
-    steps.append(step(t("上一页"), order[at - 1]), step(t("下一页"), order[at + 1]));
-    bar.append(title, chipOf(entry), steps);
+    const count = el("span");
+    count.textContent = redrawing(entry) ? "" : failedPage(entry) ? t("失败") : issueCount(entry) ? t("{0} 处", fmtNum(issueCount(entry))) : "";
+    head.append(title, count);
 
     const draft = draftOf(entry);
     const foot = buildFoot(entry);
     // 列表没变就不动它：正在打字（输入法正在组字）时，每两秒一次的刷新不能把输入框换掉。
-    // 关窗期间没重画成的，后端不再记得是哪一页：哪一页都写。
+    // 离开期间没重画成的，后端不再记得是哪一页：哪一页都写。
     const failure = (!redrawn || redrawn === entry.key) && !redrawing(entry) ? snapshot.rerun.error : "";
     const now = JSON.stringify([entry.key, page.version, page.checked, page.doubts, canFix(entry), draft && [...draft.doubts.keys()], draft?.others.length,
-      redrawing(entry), failure, snapshot.review_enabled]);
+      redrawing(entry), failure, snapshot.review_enabled, page.status, page.incomplete, others.map((item) => [item.key, chipOf(item).textContent])]);
     const before = side.querySelector(".rvw-doubts");
     if (before && now === listed) {
-      side.querySelector(".rvw-side-head")?.replaceWith(bar);
+      side.querySelector(".rvw-side-head")?.replaceWith(head);
       side.querySelector(".rvw-foot")?.replaceWith(foot);
       return;
     }
@@ -466,18 +486,50 @@ export function openPdfReviewWindow(options: PdfReviewWindowOptions, first: PdfP
       list.append(paragraph(t("上次重新生成未成功：{0}", tx(redactedText(failure))), "rvw-error"));
     }
     if (page.checked) list.append(paragraph(t("你看过这一页，点了「没问题」。")));
-    const doubts = page.doubts ?? [];
+    const doubts = page.incomplete ? [] : page.doubts ?? [];
+    if (page.incomplete) list.append(buildIncomplete(page));
     for (const doubt of doubts) list.append(buildDoubt(entry, doubt));
     draft?.others.forEach((_other, index) => list.append(buildOther(entry, index)));
-    if (!page.checked) {
+    if (!page.checked && !page.incomplete) {
       // 疑点已经逐条列在上面，下面只补「没审核」「没读到改正」这类说明
       const note = doubts.length ? checkNoteText(page) : pageNote(page, false, snapshot.review_enabled);
       if (note || !doubts.length) list.append(paragraph(note));
     }
 
+    for (const item of others) list.append(buildOtherPage(item));
+
     const scroll = samePage ? before?.scrollTop ?? 0 : 0;
-    side.replaceChildren(bar, list, foot);
+    side.replaceChildren(head, list, foot);
     list.scrollTop = scroll;
+  }
+
+  /** 每一版都没画全的页：审核模型说的缺了什么，和「没放进 PDF」写在一起。 */
+  function buildIncomplete(page: PdfPage): HTMLElement {
+    const card = el("div", "rvw-doubt error whole");
+    const name = el("div", "rvw-doubt-head");
+    const mark = el("i");
+    mark.textContent = "!";
+    const label = el("b");
+    label.textContent = t("整页没画完整");
+    name.append(mark, label);
+    const said = (page.doubts ?? []).filter((doubt) => doubt.kind === "review" && doubt.note).map((doubt) => tx(redactedText(doubt.note)));
+    card.append(name, ...said.map((text) => paragraph(text)), paragraph(t("这张图没有放进 PDF。")));
+    return card;
+  }
+
+  function buildOtherPage(entry: Entry): HTMLElement {
+    const row = el("button", "rvw-other");
+    row.type = "button";
+    row.dataset.stop = `other:${entry.key}`;
+    const cell = el("span", `pdf-cell ${cellKind(entry)}`);
+    cell.textContent = String(entry.page.page_number);
+    const label = el("span", FIT_CLIP);
+    label.textContent = [snapshot.files.length > 1 ? entry.file.name : "", chipOf(entry).textContent].filter(Boolean).join(" · ");
+    const arrow = el("em");
+    arrow.textContent = "›";
+    row.append(cell, label, arrow);
+    row.addEventListener("click", () => select(entry.key));
+    return row;
   }
 
   function paragraph(text: string, extra = ""): HTMLElement {
@@ -550,7 +602,9 @@ export function openPdfReviewWindow(options: PdfReviewWindowOptions, first: PdfP
     const label = el("b");
     label.textContent = doubtTitle(doubt);
     name.append(number, label);
-    card.append(name);
+    const top = el("div", "rvw-doubt-top");
+    top.append(name);
+    card.append(top);
     for (const [side, value] of [[t("原文"), doubt.source], [t("译文"), doubt.printed]] as const) {
       if (!shownValue(doubt, value)) continue;
       const row = el("div", "rvw-value");
@@ -570,21 +624,29 @@ export function openPdfReviewWindow(options: PdfReviewWindowOptions, first: PdfP
         size: "mini",
         onClick: () => editDraft(entry, ({ doubts }) => { doubts.set(doubt.id, firstGuess(doubt)); }, `value:${doubt.id}`),
       }), `fix:${doubt.id}`);
-      (card.lastElementChild === name ? name : card.lastElementChild ?? card).append(fix);
+      top.append(fix);
     }
     if (doubt.note) card.append(paragraph(tx(redactedText(doubt.note))));
     // 审核意见按模型抄下的字去找位置；找不到就不画框，免得框错地方。
     if (doubt.kind === "review" && !doubt.source_box && !doubt.box) card.append(paragraph(t("没找到准确位置，图上没有画框。")));
     card.addEventListener("click", () => {
       doubtId = doubt.id;
-      for (const node of body.querySelectorAll<HTMLElement>(".rvw-doubt, .rvw-box")) node.classList.remove("on");
+      for (const node of roots.flatMap((root) => [...root.querySelectorAll<HTMLElement>(".rvw-doubt, .rvw-box")])) node.classList.remove("on");
       card.classList.add("on");
-      for (const node of body.querySelectorAll<HTMLElement>(`.rvw-box[data-id="${doubt.id}"]`)) {
-        node.classList.add("on");
-        if (zoomed) node.scrollIntoView({ block: "center", inline: "center" });
-      }
+      for (const node of panes.querySelectorAll<HTMLElement>(`.rvw-box[data-id="${doubt.id}"]`)) node.classList.add("on");
+      view.reveal(doubt.id);
     });
     return card;
+  }
+
+  function showReason(page: PdfPage): void {
+    openModal({
+      tone: "warn",
+      icon: "warn",
+      title: t("第 {0} 页为什么失败", page.page_number),
+      body: [...new Set([tx(redactedText(page.error)), pageNote(page, false, snapshot.review_enabled), page.attempts ? t("一共画了 {0} 次。", fmtNum(page.attempts)) : ""])].filter(Boolean),
+      actions: [{ label: t("关闭"), variant: "primary" }],
+    });
   }
 
   function buildFoot(entry: Entry): HTMLElement {
@@ -615,20 +677,22 @@ export function openPdfReviewWindow(options: PdfReviewWindowOptions, first: PdfP
     const needsLook = pageNeedsLook(page);
     const redrawFirst = needsLook && !hasTranslation(page) && canRedraw(entry);
 
-    if (redrawFirst) main(t("重新生成"), () => confirmRedraw(entry), locked || !snapshot.rerun_actionable, redrawReason);
+    if (redrawFirst) main(t("重新生成这一页"), () => confirmRedraw(entry), locked || !snapshot.rerun_actionable, redrawReason);
     else if (needsLook && hasTranslation(page)) {
       main(next ? t("没问题，看下一页") : t("没问题"), () => mark(entry, true), locked || !markable || previous,
         wait || lookingBack || (markable ? "" : t("该任务的逐页记录已清理，只能查看，不能标记。")));
     } else if (next) main(t("看下一处要处理的页"), () => select(next.key));
-    else main(t("完成"), leave);
+    else main(options.finish.label, options.finish.run);
 
     if (redrawFirst && next) extra(t("先看下一页"), () => select(next.key));
+    if (failedPage(entry) && page.error) extra(t("查看原因"), () => showReason(page));
     if (canRedraw(entry) && !redrawFirst) extra(t("重新生成"), () => confirmRedraw(entry), locked || !snapshot.rerun_actionable, redrawReason);
     const editable = texts?.available && shouldShowPdfPageEditButton({
       terminal: snapshot.terminal, file, page, reviewSummary: texts,
       editablePageNumbers: resolveEditablePagesForFile(texts, file, snapshot.files),
     });
     if (editable) extra(t("改文字"), () => options.editText(file, page), locked, wait);
+    if (editable && next && needsLook) extra(t("看下一页"), () => select(next.key));
     if (canFix(entry)) extra(t("改别的地方"), () => addOther(entry), locked || !snapshot.rerun_actionable, redrawReason);
     if (page.checked) extra(t("撤回「没问题」"), () => mark(entry, false), locked || !markable, wait);
     return foot;
@@ -674,6 +738,7 @@ export function openPdfReviewWindow(options: PdfReviewWindowOptions, first: PdfP
 
   function buildPane(entry: Entry, kind: Pane): HTMLElement {
     const { page } = entry;
+    const place: PageSide = kind === "source" ? "source" : "translated";
     const pane = el("div", "rvw-pane");
     const top = el("div", "rvw-pane-head");
     const label = el("span");
@@ -698,44 +763,47 @@ export function openPdfReviewWindow(options: PdfReviewWindowOptions, first: PdfP
         top.append(named(createButton({ label: busy ? t("换回中…") : t("换回上一版"), size: "mini", disabled: busy || snapshot.rerun.active, onClick: () => confirmRestore(entry) }), "restore"));
       }
     }
-    const frame = el("div", `rvw-frame${zoomed ? " zoomed" : ""}`);
-    pane.append(top, frame);
+    if (kind === "translated" && page.nearest_page) {
+      const note = el("span", FIT_CLIP);
+      note.textContent = note.title = t("重新排版后页数变了，这里是位置最近的一页。");
+      top.append(note);
+    }
+    pane.append(top);
+    const empty = (...nodes: Node[]): HTMLElement => {
+      const box = el("div", "rvw-empty");
+      box.append(...nodes);
+      pane.append(view.frame(place, box));
+      return pane;
+    };
+    if (kind === "translated" && page.placeholder && !redrawing(entry)) {
+      const title = el("b");
+      title.textContent = t("这一页没有译文");
+      return empty(title, paragraph(page.incomplete ? t("画出来的图不完整，已经不用。PDF 里这一页先放原文，并写明「未翻译」。") : pageNote(page, false, snapshot.review_enabled)));
+    }
     const has = kind === "source" ? page.has_source_image : kind === "previous" || page.has_translated_image;
     const waiting = kind !== "source" && redrawing(entry);
     const image = has && !waiting ? loadImage(entry, kind) : undefined;
     if (!image?.url) {
-      const text = el("span", "rvw-empty");
-      text.textContent = waiting ? t("正在重新生成该页")
+      return empty(document.createTextNode( waiting ? t("正在重新生成该页")
         : !has ? (kind === "source" ? t("该页尚无原文页图") : t("该页尚无译文页图"))
-        : image?.error || t("加载中…");
-      frame.append(text);
-      return pane;
+        : image?.error || t("加载中…")));
     }
-    const stage = el("div", "rvw-stage");
+    const stage = el("div", "pgv-stage");
     const picture = el("img");
+    picture.draggable = false;
     picture.alt = [label.textContent, t("第 {0} 页", page.page_number)].join(" · ");
     picture.addEventListener("load", () => {
       // 疑点说的是当前版；看上一版时两边都不画框。
       if (!previous) addBoxes(stage, picture, page, kind);
-      fitStages();
+      view.fit();
     });
     picture.src = image.url;
     stage.append(picture);
-    stage.title = zoomed ? t("点一下缩回整页") : t("点一下放大");
     stage.tabIndex = 0;
     stage.setAttribute("role", "button");
-    stage.addEventListener("click", (event) => {
-      const area = stage.getBoundingClientRect();
-      toggleZoom(stage, (event.clientX - area.left) / area.width, (event.clientY - area.top) / area.height);
-    });
-    stage.addEventListener("keydown", (event) => {
-      if (event.key !== "Enter" && event.key !== " ") return;
-      event.preventDefault();
-      if (!event.repeat) toggleZoom(stage, 0.5, 0);
-    });
+    stage.setAttribute("aria-label", t("放大"));
     named(stage, `picture:${kind}`);
-    frame.append(stage);
-    frame.addEventListener("scroll", () => followScroll(frame), { passive: true });
+    pane.append(view.frame(place, stage));
     return pane;
   }
 
@@ -759,102 +827,22 @@ export function openPdfReviewWindow(options: PdfReviewWindowOptions, first: PdfP
     }
   }
 
-  /** 整页放进框里；放大时两边同一倍数。框用百分比定位，跟着页图走。 */
-  function fitStages(): void {
-    for (const frame of body.querySelectorAll<HTMLElement>(".rvw-frame")) {
-      const stage = frame.querySelector<HTMLElement>(".rvw-stage");
-      const picture = stage?.querySelector("img");
-      if (!stage || !picture?.naturalWidth) continue;
-      const scale = Math.min((frame.clientWidth - 24) / picture.naturalWidth, (frame.clientHeight - 24) / picture.naturalHeight);
-      stage.style.width = `${Math.max(1, Math.floor(picture.naturalWidth * scale * (zoomed ? ZOOM : 1)))}px`;
-      stage.classList.toggle("small", stage.clientWidth < 360);
-      stage.style.visibility = "visible";
-      if (!zoomed || !spot) continue;
-      frame.scrollLeft = spot[0] * (frame.scrollWidth - frame.clientWidth);
-      frame.scrollTop = spot[1] * (frame.scrollHeight - frame.clientHeight);
-    }
-  }
-
-  /** x、y 是点在页图上的位置（0 到 1）。 */
-  function toggleZoom(stage: HTMLElement, x: number, y: number): void {
-    zoomed = !zoomed;
-    spot = null;
-    for (const frame of body.querySelectorAll<HTMLElement>(".rvw-frame")) frame.classList.toggle("zoomed", zoomed);
-    for (const node of body.querySelectorAll<HTMLElement>(".rvw-stage")) node.title = zoomed ? t("点一下缩回整页") : t("点一下放大");
-    fitStages();
-    const frame = stage.parentElement;
-    if (!frame || !zoomed) return;
-    // 点的那一处放到框中间。
-    frame.scrollLeft = x * frame.scrollWidth - frame.clientWidth / 2;
-    frame.scrollTop = y * frame.scrollHeight - frame.clientHeight / 2;
-  }
-
-  /** 放大后两边一起滚，看的始终是同一处。 */
-  function followScroll(from: HTMLElement): void {
-    if (!zoomed) return;
-    const share = (at: number, full: number, seen: number): number => (full > seen ? at / (full - seen) : 0);
-    spot = [share(from.scrollLeft, from.scrollWidth, from.clientWidth), share(from.scrollTop, from.scrollHeight, from.clientHeight)];
-    for (const frame of body.querySelectorAll<HTMLElement>(".rvw-frame")) {
-      if (frame === from) continue;
-      const left = spot[0] * (frame.scrollWidth - frame.clientWidth);
-      const top = spot[1] * (frame.scrollHeight - frame.clientHeight);
-      if (Math.abs(frame.scrollLeft - left) > 1) frame.scrollLeft = left;
-      if (Math.abs(frame.scrollTop - top) > 1) frame.scrollTop = top;
-    }
-  }
-
   // -------------------------------------------------------------------------
-
-  function onKey(event: KeyboardEvent): void {
-    if (closed || event.isComposing || event.keyCode === 229) return;
-    // 叠在上面的确认框、「改文字」窗口和搜索面板自己处理按键。
-    if (document.querySelector(`.overlay${NOT_LEAVING}, .rve-backdrop${NOT_LEAVING}, .cmdk`)) return;
-    if (event.key === "Escape") {
-      event.preventDefault();
-      event.stopPropagation();
-      leave();
-    } else if (event.key === "Enter" && event.repeat) {
-      // 按住回车不放，不能一路把后面的页都标成「没问题」。
-      event.preventDefault();
-    } else if (event.key === "Tab") {
-      const stops = [...root.querySelectorAll<HTMLElement>("button:not(:disabled), input, .rvw-stage")];
-      const edge = event.shiftKey ? stops[0] : stops[stops.length - 1];
-      if (document.activeElement !== edge && root.contains(document.activeElement)) return;
-      event.preventDefault();
-      (event.shiftKey ? stops[stops.length - 1] : stops[0])?.focus();
-    }
-  }
-
-  /** 用户自己关窗：写了改正还没重画，先问一句。 */
-  function leave(): void {
-    const waiting = entries.filter((entry) => draftOf(entry));
-    if (!waiting.length) return close();
-    openModal({
-      tone: "warn",
-      icon: "warn",
-      title: t("有改正还没重画，现在关闭吗？"),
-      body: [t("第 {0} 页写了改正但还没重画，关闭后不会保留。", waiting.map(({ page }) => page.page_number).join("、"))],
-      actions: [{ label: t("继续改") }, { label: t("不要了，关闭"), variant: "primary", onClick: () => { for (const { key } of waiting) drafts.delete(key); close(); } }],
-    });
-  }
 
   function close(): void {
     if (closed) return;
     closed = true;
     if (!drafts.size) savedDrafts.delete(taskId);
     window.clearTimeout(timer);
-    window.removeEventListener("resize", fitStages);
-    document.removeEventListener("keydown", onKey, true);
-    leaveAndRemove(backdrop, "modal", { inner: root, onRemoved: releaseImages });
-    if (options.opener?.isConnected) options.opener.focus();
+    resized?.disconnect();
+    releaseImages();
     stopListening();
-    stopNavigating();
     // 还有请求没回来时，等它回来再收尾（见 run）；外面先照现在的刷新一次。
     if (busy) notifyReviewRewriteComplete(taskId);
     else void settleOutput();
   }
 
-  /** 有页在重画、在写回文字时等它结束：它只管自己那一份文件，也可能没成。窗口又打开了就不等了。 */
+  /** 有页在重画、在写回文字时等它结束：它只管自己那一份文件，也可能没成。又打开了就不等了。 */
   async function whenIdle(): Promise<PdfPagesSnapshot | null> {
     let missed = 0;
     while (opened.get(taskId) === turn) {
@@ -871,7 +859,7 @@ export function openPdfReviewWindow(options: PdfReviewWindowOptions, first: PdfP
     return null;
   }
 
-  /** 关窗以后：输出文件里附的复核页跟上标记，外面的计数、报告、逐页表也刷新，和改完文字写回后是同一条路。 */
+  /** 离开以后：输出文件里附的复核页跟上标记，外面的计数、报告、逐页表也刷新，和改完文字写回后是同一条路。 */
   async function settleOutput(): Promise<void> {
     notifyReviewRewriteComplete(taskId);
     if (!touched && !snapshot.files.some((file) => file.review_pages_out_of_step)) return;
@@ -893,7 +881,7 @@ export function openPdfReviewWindow(options: PdfReviewWindowOptions, first: PdfP
       if (changed) showToast({ message: t("输出文件里附的复核页已更新。") });
     } catch (error) {
       const message = tx(redactedText((error as Error)?.message, t("输出文件里附的复核页没有更新。")));
-      // 这次打开软件后已经说过的原因，只是打开看看再关掉时不重复提示。
+      // 这次打开软件后已经说过的原因，只是打开看看再离开时不重复提示。
       const reason = JSON.stringify([taskId, message]);
       if (touched || !toldReasons.has(reason)) showToast({ message, error: true });
       toldReasons.add(reason);
@@ -903,19 +891,53 @@ export function openPdfReviewWindow(options: PdfReviewWindowOptions, first: PdfP
   const stopListening = onReviewRewriteComplete((id) => {
     if (!closed && id === taskId) void reload(true);
   });
-  // 从搜索面板去了别的页面，窗口不留在上面。
-  const stopNavigating = onNavigate(() => close());
+  const resized = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(() => {
+    view.fit();
+    keepCellInSight();
+  });
+  resized?.observe(panes);
   accept(first);
-  document.body.append(backdrop);
-  document.addEventListener("keydown", onKey, true);
-  window.addEventListener("resize", fitStages);
   render();
-  root.focus();
   void client.getReviewEditSummary(taskId).then((summary) => {
     texts = summary;
     if (!closed) keepFocus(() => renderSide(current(), todo()));
   }, () => {
     // 取不到就不给「改文字」，其余照常。
   });
-  return { close };
+  return { main, side, close };
+}
+
+/** 任务记录里的复核：盖住列表和详情，上面一条是「返回任务」。返回关掉它的办法。 */
+export function openPdfReviewPage(
+  host: HTMLElement, options: Omit<PdfReviewOptions, "finish" | "onChange"> & { title: string; actions: HTMLElement[]; onClose: () => void }, first: PdfPagesSnapshot,
+): () => void {
+  const page = el("div", "rvw-page");
+  const head = el("div", "rvw-head");
+  const name = el("b", FIT_CLIP);
+  name.textContent = name.title = options.title;
+  const state = el("span");
+  let review: PdfReview | null = null;
+  const close = (): void => {
+    if (!review) return;
+    review.close();
+    review = null;
+    page.remove();
+    host.classList.remove("reviewing");
+    options.onClose();
+  };
+  const back = createButton({ label: ["‹", t("返回任务")].join(" "), size: "mini", variant: "ghost", onClick: close });
+  const actions = el("span", "rvw-head-actions");
+  actions.append(...options.actions);
+  head.append(back, name, state, actions);
+  review = createPdfReview({
+    ...options,
+    finish: { label: t("返回任务"), run: close },
+    onChange: (todo) => state.replaceChildren(createChip(todo ? { label: t("{0} 页要看", fmtNum(todo)), tone: "warn" } : { label: t("都看完了"), tone: "ok" })),
+  }, first);
+  review.main.prepend(head);
+  page.append(review.main, review.side);
+  host.classList.add("reviewing");
+  host.append(page);
+  review.side.focus({ preventScroll: true });
+  return close;
 }
