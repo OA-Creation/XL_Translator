@@ -56,7 +56,7 @@ maple 定，定了以后把结论补到这里。
 | 自己定位的浮层 | `placePopover` | 只在上面几种都不合适时用 |
 | 开关、带说明的开关行 | `createSwitch`、`createSwitchRow` | |
 | 二选一、三选一 | `createSegmented` | 选项多于 4 个改用下拉 |
-| 问号说明 | `createHintBadge` | 说明文字写全，不用省略 |
+| 问号说明 | `createHintBadge` | 说明文字写全，不用省略。只有一种画法，页面样式只许改外边距；气泡箭头正对问号中间，隔 8px（`ui_popup_toggle_check.mjs` 逐个量） |
 | 顶部提示条 | `showToast`，提前收掉用 `dismissToast` | 只报结果，不放需要用户决定的事 |
 | 要用户决定的顶部卡片（软件有新版、组件可更新） | `update-toast.ts` 的 `updateCardParts` | 「稍后」只管这次运行，下次启动照样提醒 |
 | 任务结果横幅 | `createBanner` | 完成、需复核、失败三种颜色 |

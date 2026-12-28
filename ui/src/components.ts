@@ -7,6 +7,7 @@ import { fmtNum, localeTag, t, tx } from "./i18n";
 import { icon, type IconName } from "./icons";
 import { EASE_SNAP, NOT_LEAVING, T_BASE, appearOnce, fadeIn, leaveAndRemove, motionAllowed } from "./motion";
 import { morphChildren, setReusableClick, syncAttributes } from "./morph";
+import { applyWordBreaks } from "./word-wrap";
 
 /** 清空一个元素的子节点；不用 replaceChildren（Safari 15.1 不支持）。 */
 export function clearElement(el: HTMLElement): void {
@@ -511,6 +512,10 @@ function placeTip(state: ActiveTip): void {
   const margin = 8;
   const rect = anchor.getBoundingClientRect();
   state.anchorRect = { left: rect.left, top: rect.top };
+  // 先切好中文断行点再量：切完行数可能变，量早了浮层会离问号差一行。
+  applyWordBreaks(tip);
+  // 回到最左边量，宽度才不受上次位置右边剩多少地方影响。
+  tip.style.left = "0px";
   const width = tip.offsetWidth;
   const height = tip.offsetHeight;
 
@@ -522,11 +527,13 @@ function placeTip(state: ActiveTip): void {
   if (below) top = rect.bottom + gap;
   tip.classList.toggle("below", below);
 
-  tip.style.left = `${Math.round(left)}px`;
+  left = Math.round(left);
+  tip.style.left = `${left}px`;
   tip.style.top = `${Math.round(top)}px`;
-  // 箭头跟着锚点走，浮层被视口夹住时也不会指偏。
+  // 箭头跟着锚点走，浮层被视口夹住时也不会指偏。不取整，并扣掉左边框：
+  // 伪元素的 left 从边框内侧算起。
   const arrowX = Math.max(12, Math.min(rect.left + rect.width / 2 - left, width - 12));
-  tip.style.setProperty("--tip-arrow", `${Math.round(arrowX)}px`);
+  tip.style.setProperty("--tip-arrow", `${arrowX - tip.clientLeft}px`);
 }
 
 const TIP_URL = /https?:\/\/[^\s，。；、）)]+/g;
@@ -592,11 +599,10 @@ function showHint(anchor: HTMLElement, message: string, pinned: boolean): void {
 }
 
 /**
- * 「?」提示角标。className 用来复用两套等价皮肤：右栏开关行用 "hint"，
- * 设置页 label 里用 "swrow-hint"。
+ * 「?」提示角标。全软件只有这一种画法（app.css 的 .hint），页面样式只管它放在哪。
  */
-export function createHintBadge(message: string, className = "hint", action?: HintAction): HTMLSpanElement {
-  const badge = el("span", { className, text: "?" });
+export function createHintBadge(message: string, action?: HintAction): HTMLSpanElement {
+  const badge = el("span", { className: "hint", text: "?" });
   badge.tabIndex = 0;
   badge.setAttribute("role", "button");
   badge.setAttribute("aria-label", t("说明：{0}", message));

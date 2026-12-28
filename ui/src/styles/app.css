@@ -340,7 +340,7 @@ table.review-tbl { table-layout: fixed; }
 /* ========== 右栏运行面板 ========== */
 .rp-sec { font-size: 11px; font-weight: var(--fw-650); letter-spacing: .1em; color: var(--ink-3); text-transform: uppercase; margin: 16px 0 8px; }
 .rp-sec:first-of-type { margin-top: 2px; }
-.rp-sec .hint { margin-left: 6px; letter-spacing: 0; text-transform: none; }
+.rp-sec .hint { margin-left: 6px; }
 .field { margin-bottom: 11px; }
 .field label { display: block; font-size: 12px; color: var(--ink-2); margin-bottom: 4px; font-weight: var(--fw-550); }
 .field select, .field input[type="text"] { width: 100%; height: 32px; border: 1px solid var(--line-2); border-radius: var(--r-sm); background: var(--surface); color: var(--ink); font: inherit; font-size: 12.5px; padding: 0 10px; transition: border-color var(--t-fast) var(--ease-out), box-shadow var(--t-fast) var(--ease-out); }
@@ -360,12 +360,12 @@ table.review-tbl { table-layout: fixed; }
 .combo-caret:hover:not(:disabled) { background: var(--surface-2); color: var(--ink-2); }
 .combo-caret:disabled { cursor: default; opacity: .4; }
 .swrow { display: flex; align-items: center; gap: 9px; padding: 6.5px 0; font-size: 12.5px; color: var(--ink); }
-/* 「?」角标两套类名（右栏开关行 .hint、设置页 .swrow-hint）同一个皮肤。以前只有
-   .swrow 里的 .hint 有样式，放进 .field 标签里的就只剩一个光秃秃的问号。 */
-.hint, .swrow-hint { color: var(--ink-3); cursor: help; font-size: 11px; border: 1px solid var(--line-2); border-radius: 99px; width: 15px; height: 15px; display: inline-flex; align-items: center; justify-content: center; flex: none; vertical-align: -2px; }
+/* 「?」角标全软件一种画法，页面样式只许改外边距（tests/test_ui_hint_badge_contract.py 把关）。
+   字重、字距写死在这里：放在粗体标题或拉开字距的小节名里也长得一样。 */
+.hint { color: var(--ink-3); cursor: help; font-size: 11px; border: 1px solid var(--line-2); border-radius: 99px; width: 15px; height: 15px; display: inline-flex; align-items: center; justify-content: center; flex: none; vertical-align: -2px; font-weight: var(--fw-600); letter-spacing: 0; text-transform: none; }
 /* 文字和「?」之间留 6px。.field label 是块级，靠外边距；本身是 flex 的标签（设置页的
    .field label、.accessbar-label）用 gap，见各自的规则。 */
-.field label > .hint, .field label > .swrow-hint { margin-left: 6px; }
+.field label > .hint { margin-left: 6px; }
 /* .sw 在应用里用真实 <button role="switch"> 实现（样张是纯展示 div），补一份控件重置。 */
 .sw { appearance: none; -webkit-appearance: none; border: 0; padding: 0; margin-left: auto; width: 30px; height: 18px; border-radius: 99px; background: var(--line-2); position: relative; flex: none; cursor: pointer; transition: background-color var(--t-base) var(--ease-out); }
 .sw::after { content: ""; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 99px; background: #fff; box-shadow: 0 1px 2px rgb(0 0 0 / 30%); transition: transform var(--t-base) var(--ease-spring); }
@@ -375,7 +375,7 @@ table.review-tbl { table-layout: fixed; }
 /* 运行中锁定右栏：控件不可点，但「?」说明依旧要能看（否则用户在任务期间连开关的
  * 含义都查不到——这正是原生 title 在锁定态彻底失效的那个坑）。 */
 .dis .swrow, .dis .field { opacity: .45; pointer-events: none; }
-.dis .hint, .dis .swrow-hint { pointer-events: auto; }
+.dis .hint { pointer-events: auto; }
 /* 折叠块（「高级」「运行日志」）：上面一条发丝线，标题一行可点，右边小字说明和箭头。 */
 .fold { border-top: 1px solid var(--line); margin-top: 14px; }
 .fold-h { display: flex; align-items: center; gap: 8px; padding: 10px 0; font-size: 12.5px; font-weight: var(--fw-600); cursor: pointer; color: var(--ink-2); border-radius: 6px; transition: color var(--t-fast) var(--ease-out); }
@@ -559,7 +559,7 @@ table.review-tbl { table-layout: fixed; }
 /* 链接单独成行：跟在正文后面时，放不下会整块换行，上一行被两端对齐拉开字距。 */
 .tip .tip-link { display: block; margin-top: 2px; border: 0; background: none; padding: 0; font: inherit; font-size: 12px; color: var(--accent-ink); white-space: nowrap; text-align: left; }
 .tip::after {
-  content: ""; position: absolute; left: var(--tip-arrow, 50%); margin-left: -5px;
+  content: ""; position: absolute; left: var(--tip-arrow, 50%); margin-left: -4.5px;
   width: 9px; height: 9px; background: var(--surface);
   border-right: 1px solid var(--line-2); border-bottom: 1px solid var(--line-2);
   transform: rotate(45deg);
