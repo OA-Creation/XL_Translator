@@ -1,0 +1,3266 @@
+{
+ "checks": {},
+ "cleaner_model": "gpt-6.2-sol",
+ "commit": "1aa4bc5a80d0a9d1ac18f99287827470553f86b0",
+ "concurrency": "app default",
+ "created_at": "2026-12-03T17:36:27Z",
+ "fake": false,
+ "jobs": {
+  "zh-x1@en": {
+   "api_call_count": 367,
+   "direction": "zh-en",
+   "doc": "zh-x1",
+   "elapsed_sec": 465.5,
+   "ledger": {
+    "by_purpose": {
+     "full_review": 56,
+     "heading_review": 1,
+     "profile": 1,
+     "retranslate": 1,
+     "review": 1,
+     "review_quiz": 12,
+     "revise": 1,
+     "terms": 3,
+     "translate": 79
+    },
+    "calls": 155,
+    "discarded": 2,
+    "gaps": {
+     "batches": 0,
+     "items": 0,
+     "truncated": 0
+    },
+    "input_tokens": 535680,
+    "output_tokens": 39807,
+    "partial": 1,
+    "reasons": {
+     "rate_limited": 2,
+     "rule_failed": 1
+    },
+    "seconds": 463.712
+   },
+   "needs_review": 1,
+   "ok": true,
+   "review_items": [
+    {
+     "location": "正文段落 271",
+     "problem": "未通过自动检查，复查后采用",
+     "snippet": "接地极与扁钢的连接采用焊接，搭接长度……倍，三面施焊，焊接处做防腐处理。"
+    }
+   ],
+   "target": "en",
+   "units": {
+    "p0": "Technical Specification for Construction of the East Suburban Wastewater Treatment Plant Phase II Expansion and Supporting Pipeline Network Project",
+    "p1": "Chapter 1 General Provisions",
+    "p10": "Before placing orders for the main materials and equipment to be used in this project, the Contractor shall submit samples, product certificates of conformity, and inspection reports to the Supervising Engineer for confirmation.",
+    "p100": "If necking or pile breakage occurs during construction, replacement piles shall be installed at adjacent locations. The locations of the replacement piles shall be determined by the design entity.",
+    "p101": "During foundation pit excavation, small machinery shall be used in conjunction with manual soil removal. Excavation machinery shall not strike the pile heads. Pile heads shall be cut off using a cutting machine.",
+    "p102": "Chapter 7 Bored Cast-in-Place Piles",
+    "p103": "The support piles for the influent pump station and the foundation piles beneath the center pier of the secondary clarifier shall both be bored cast-in-place piles.",
+    "p104": "The support piles shall have a diameter of 1000 mm and a length of 22 m; the foundation piles shall have a diameter of 800 mm and a length of 28 m, with the medium sand layer as the pile-end bearing stratum.",
+    "p105": "Bored cast-in-place piles shall be formed using a rotary drilling rig. When drilling through sand layers, high-quality bentonite slurry shall be used for borehole support.",
+    "p106": "7.1 Casing",
+    "p107": "After setting out the pile positions, steel casings shall be installed. The casing inner diameter shall be 200 mm greater than the pile diameter, and the casings shall be fabricated by rolling 8 mm thick steel plates.",
+    "p108": "The casing embedment depth shall be no less than 2 m. Where the miscellaneous fill is thick, the casing shall penetrate through the fill layer and extend at least 0.5 m into undisturbed soil.",
+    "p109": "The deviation between the casing center and the pile position center shall not exceed 50 mm, and the casing verticality deviation shall not exceed 1%.",
+    "p11": "Imported equipment shall be accompanied by certificates of origin and commodity inspection certificates. Manuals and operating instructions shall also be provided in Chinese.",
+    "p110": "The top of the casing shall extend 300 mm above ground level and at least 1.5 m above the groundwater level to prevent surface water from flowing into the borehole.",
+    "p111": "The soil around the casing shall be compacted in layers using clay. During drilling, the casing shall be checked regularly for settlement or inclination.",
+    "p112": "After concrete placement is complete, the casing shall be withdrawn before the concrete begins to set. It shall be kept vertical during withdrawal and shall not be shaken.",
+    "p113": "7.2 Borehole Formation and Cleaning",
+    "p114": "The relative density of the drilling fluid should be 1.10 to 1.20 in cohesive soil and 1.20 to 1.30 in sand layers, with a viscosity of 18 s to 22 s.",
+    "p115": "During drilling, the drilling fluid level in the borehole should be at least 1.0 m above the groundwater level. If the borehole collapses, immediately backfill it with clay and resume drilling once stable.",
+    "p116": "Upon reaching the design depth, check the borehole depth, diameter, and verticality. The deviation from verticality must not exceed 1%.",
+    "p117": "Immediately after the first borehole cleaning, lower the reinforcement cage and tremie pipe, then carry out the second cleaning. The thickness of sediment at the bottom of the borehole must not exceed 50 mm.",
+    "p118": "7.3 Reinforcement Cage and Underwater Concrete",
+    "p119": "The reinforcement cage shall be fabricated in sections. Mechanical connections shall be used for the main reinforcement, with no more than 50% of the bars spliced at the same cross-section.",
+    "p12": "The existing Phase I works shall remain in normal operation during construction. Any work requiring a temporary shutdown of water or power, or a changeover of pipelines, shall be reported to the Owner in writing 7 days in advance.",
+    "p120": "One set of concrete spacer blocks shall be installed every 2 m along the reinforcement cage, with 4 blocks per set, to ensure a concrete cover thickness of at least 50 mm over the main reinforcement.",
+    "p121": "When lowering the reinforcement cage, align it with the borehole and lower it slowly. Do not allow it to strike the borehole wall. Once in position, secure it at the borehole opening.",
+    "p122": "The underwater concrete shall have a concrete strength class of C35 and a slump of 180 mm to 220 mm. The initial pour volume shall ensure that the tremie is embedded at least 1.0 m.",
+    "p123": "During concreting, maintain a tremie embedment depth of 2 m to 6 m. Concrete shall be placed continuously without interruption.",
+    "p124": "The concrete pour shall extend 1.0 m above the design pile head elevation. After the laitance is removed, the concrete at the pile head shall be dense.",
+    "p125": "One set of concrete test specimens shall be prepared for each pile; two sets shall be prepared for piles longer than 25 m.",
+    "p126": "Pile integrity testing shall be carried out using the cross-hole sonic logging method and the low-strain method. Foundation piles shall undergo single-pile vertical compressive static load testing, with the number of tests equal to 1% of the total number of piles.",
+    "p127": "Chapter 8 Reinforcement Works",
+    "p128": "Upon delivery of reinforcement to site, quality certificates shall be checked by batch, and samples shall be taken as required for testing mechanical properties and weight deviation.",
+    "p129": "Reinforcement shall be stacked by type on supports 200 mm above ground and covered with waterproof sheeting; it shall not be placed directly on the ground.",
+    "p13": "Connections between new and existing structures shall be constructed during periods of low loading at the Phase I works, and an emergency response plan shall be prepared.",
+    "p130": "Hooks and bends in load-bearing reinforcement shall meet the design requirements. The ends of stirrups shall be bent into 135° hooks, with straight lengths of not less than 10 times the stirrup diameter.",
+    "p131": "Reinforcement with a diameter of 22 mm or greater shall be mechanically connected using straight-thread couplers; reinforcement with a diameter of less than 22 mm may be connected by lapping and tying.",
+    "p132": "The tightening torque of each straight-thread joint shall be checked individually, and tensile strength tests shall be conducted on batches of 500 joints.",
+    "p133": "The concrete cover thickness for reinforcement shall be 40 mm on the water-facing side of the tank, 30 mm on the side away from water, and 50 mm on the underside of the base slab.",
+    "p134": "Concrete cover thickness shall be controlled using fine-aggregate concrete spacers of the same strength as the structure. Plastic spacers and crushed stone shall not be used.",
+    "p135": "Before concrete placement, the concrete cover thickness of the reinforcement shall be checked, and the deviation shall not exceed ±5 mm.",
+    "p136": "Tying bars shall be installed between the two layers of reinforcement mesh in the tank walls, spaced no more than 600 mm apart and arranged in a staggered pattern.",
+    "p137": "Additional reinforcement shall be installed around reserved openings in the tank walls as required by the design. Where an opening is larger than 300 mm, the main reinforcement shall not be cut; it shall be bent around the opening.",
+    "p138": "Upon completion of reinforcement installation, the Contractor shall conduct a self-inspection. After passing, the work shall be submitted to the Supervising Engineer for concealed work inspection and acceptance. Concrete placement may proceed only after acceptance.",
+    "p139": "Chapter 9 Formwork Works",
+    "p14": "1.1 Units of Measurement and Drawings",
+    "p140": "The wall formwork for the tank shall use large plywood panels, with square steel pipes as walers and tie bolts fitted with waterstop plates.",
+    "p141": "The waterstop plate on each waterstop bolt shall be continuously welded to the bolt rod. The waterstop plate shall be at least 60 mm × 60 mm × 3 mm.",
+    "p142": "After formwork removal, remove the plastic cone heads from both ends of the waterstop bolts, cut off the exposed bolt rods, and seal the recesses with polymer-modified cement mortar.",
+    "p143": "The formwork and its support shall be designed and calculated to meet the requirements for load-bearing capacity, stiffness and stability.",
+    "p144": "Before installation, the formwork shall be coated with a water-based release agent. The use of waste engine oil is strictly prohibited, and the release agent shall not contaminate the reinforcement.",
+    "p145": "Formwork joints shall be tight, with sponge sealing strips applied at the joints to prevent grout leakage.",
+    "p146": "Beam and slab formwork with a span of not less than 4 m shall be cambered. The camber shall be 1/1000 to 3/1000 of the span.",
+    "p147": "The tank wall formwork shall be removed only when the concrete is strong enough to ensure that its surface and edges are not damaged, generally no earlier than 72 h after pouring.",
+    "p148": "The removal of bottom formwork and supports shall be based on the strength of specimens cured under the same conditions; cantilevered members shall reach 100% of the design strength.",
+    "p149": "Chapter 10 Concrete Works",
+    "p15": "Dimensions and elevations in this technical specification and the drawings are in meters; all other measurements are in millimeters, unless otherwise specified.",
+    "p150": "The tank structures in this project shall use C30 waterproof concrete with a water impermeability grade of P8 and ordinary Portland cement.",
+    "p151": "The concrete strength class of other structures and buildings shall comply with the drawings; the foundation blinding layer shall be C15 plain concrete.",
+    "p152": "Ready-mixed concrete shall be used. The Contractor shall inspect the batching plant and submit an inspection report to the Supervising Engineer.",
+    "p153": "The total binder content of waterproof concrete shall be no less than 320 kg/m³, the water-to-binder ratio shall be no greater than 0.45, and the sand ratio should be 35% to 40%.",
+    "p154": "High-quality fly ash and a high-performance water-reducing admixture shall be added to the concrete. The dosage shall be determined by testing. Admixtures containing chloride salts shall not be used.",
+    "p155": "10.1 Concrete Placement",
+    "p156": "Before concrete placement, remove debris and standing water from the formwork, and inspect the formwork, reinforcement, embedded items and waterstops.",
+    "p157": "Concrete in the tank walls shall be placed in layers, each no more than 500 mm thick. The interval between placing adjacent layers shall not exceed the concrete initial setting time.",
+    "p158": "When the free-fall height of concrete exceeds 2 m, use a tremie or chute to prevent segregation.",
+    "p159": "Use an internal vibrator for vibration, inserting it quickly and withdrawing it slowly. The spacing between vibration points shall not exceed 400 mm. Vibration is sufficient when cement slurry appears on the concrete surface and no more air bubbles emerge.",
+    "p16": "All elevations in the drawings are absolute elevations. For Phase II, ±0.000 corresponds to an absolute elevation of 12.35 m.",
+    "p160": "Take particular care to compact the concrete on both sides of the waterstop. The vibrator shall not touch the waterstop.",
+    "p161": "10.2 Construction Joints",
+    "p162": "The tank base slab and walls shall be cast continuously, with no vertical construction joints. The horizontal construction joint between the walls and base slab shall be located 500 mm above the top of the base slab.",
+    "p163": "A waterstop steel plate shall be installed at construction joints. The plate shall be 300 mm wide and 3 mm thick, with joints made by continuous double-sided welding.",
+    "p164": "Before continuing concrete placement at a construction joint, the surface shall be roughened, laitance and loose aggregate removed, and the surface thoroughly washed and kept damp, with no standing water.",
+    "p165": "At construction joints, a 30 mm to 50 mm thick layer of cement mortar of the same mix proportion, with the aggregate removed, shall first be placed before casting the upper concrete layer.",
+    "p166": "The locations of construction joints between ancillary structures such as walkways and baffle walls and the tank structure shall be indicated in the method statement and submitted to the design organization for approval.",
+    "p167": "10.3 Curing",
+    "p168": "After concrete placement is completed, it shall be covered and water-cured within 12 h. The curing period for waterproof concrete shall be no less than 14 days.",
+    "p169": "Immediately after the formwork is removed from the pool walls, they shall be wrapped in plastic film or sprayed with a curing compound and kept moist.",
+    "p17": "Shop drawings prepared by the Contractor shall not be used for construction until confirmed by the Design Institute.",
+    "p170": "Temperature control measures shall be taken for mass concrete. The temperature difference between the interior and surface of the concrete shall not exceed 25 ℃, and the temperature difference between the surface and the surrounding environment shall not exceed 20 ℃.",
+    "p171": "During winter construction, the heat storage method or combined heat storage method shall be used for curing. The concrete strength before freezing shall be no less than 30% of the design strength.",
+    "p172": "Standard-cured test specimens and specimens cured under the same conditions shall be retained for the concrete in each inspection lot. Permeability test specimens shall also be retained for waterproof concrete.",
+    "p173": "Chapter Eleven: Deformation Joints and Waterproofing",
+    "p174": "The biological reactor is 96 m long, with two expansion joints along its length. The joints are 30 mm wide and filled with polyethylene closed-cell foam board.",
+    "p175": "A centrally embedded rubber waterstop shall be installed at the expansion joint, with an externally bonded waterstop added on the water-facing side. The joint opening shall be sealed with two-component polysulfide sealant.",
+    "p176": "The waterstop shall be a single continuous length. Where an extension is essential, it shall be joined by hot vulcanization. Joints shall not be located at the corners of the tank wall.",
+    "p177": "During installation, the waterstop shall be secured to the reinforcement with special steel clips to ensure accurate positioning and centering. No holes shall be drilled in the waterstop, and it shall not be secured with iron nails.",
+    "p178": "Before concrete placement, check the waterstop for damage or distortion. Any damaged sections shall be repaired or replaced.",
+    "p179": "Concrete on both sides of the expansion joint shall be placed simultaneously; alternatively, after the formwork on the side cast first has been removed, the area shall be cleaned thoroughly before concrete is placed on the other side.",
+    "p18": "The Contractor shall compile the as-built drawings on an ongoing basis during construction and submit five hard-copy sets and an electronic copy in one batch before the completion acceptance of the Works.",
+    "p180": "The foam board in the expansion joint shall be installed at the same time as concrete placement on both sides and shall not be inserted afterward.",
+    "p181": "11.1 Post-cast Strip",
+    "p182": "A post-cast strip, 1000 mm wide, shall be provided in the annular base slab of the secondary clarifier, with the reinforcement running continuously through it.",
+    "p183": "The post-cast strip shall be placed 42 days after concrete placement on both sides, using shrinkage-compensating concrete one strength grade higher than that on either side.",
+    "p184": "Before placing concrete in the post-cast strip, the concrete surfaces on both sides shall be roughened and debris removed. A waterstop steel plate shall be installed at the bottom of the post-cast strip.",
+    "p185": "11.2 External Waterproofing",
+    "p186": "Geosynthetic clay liner shall be used on the exterior of the external walls and roof slabs of underground structures, with a bentonite content of not less than 5.5 kg/m² per unit area.",
+    "p187": "The overlap width of the geosynthetic clay liner shall be not less than 150 mm. Bentonite powder shall be sprinkled at the overlaps for sealing, and the liner shall be fixed with cement nails and washers at intervals of not more than 300 mm.",
+    "p188": "The geosynthetic clay liner shall be laid after the substrate is dry and level. After laying, backfilling shall be carried out promptly to avoid prolonged exposure and rain.",
+    "p189": "Where the geosynthetic clay liner encounters a pipe penetrating a wall, it shall be cut into a ring, and the area around the pipe base shall be sealed with bentonite mastic.",
+    "p19": "1.2 Site Conditions",
+    "p190": "After laying the geosynthetic clay liner, the Contractor shall conduct a self-inspection and then notify the Supervising Engineer for concealed-work inspection and acceptance. Backfilling may proceed only after acceptance.",
+    "p191": "The floors and wall dadoes of the chemical dosing room and sludge dewatering room shall be coated with an epoxy resin anticorrosion coating with a thickness of not less than 1.0 mm.",
+    "p192": "Chapter XII Water Filling Test",
+    "p193": "After construction of the tank structure is complete and the concrete has reached the design strength, a water filling test shall be carried out. External waterproofing and backfilling may commence only after the test has passed.",
+    "p194": "Before the water filling test, temporarily seal the reserved openings, embedded pipe openings, and inlet and outlet openings in the tank, and check that the seals are watertight.",
+    "p195": "During the water filling test, fill the tank in three stages, with each stage reaching one-third of the design water depth. The interval between successive stages shall be no less than 24 h.",
+    "p196": "After each filling stage, inspect the exterior surface of the tank. If leakage occurs, stop filling and resume only after repairs have been made.",
+    "p197": "24 h after filling to the design water depth, begin measuring the water level at 24 h intervals and calculate the seepage rate.",
+    "p198": "The seepage rate of reinforced concrete tanks shall not exceed 2 L per square meter of wetted area per day, and that of masonry tanks shall not exceed 3 L.",
+    "p199": "Settlement monitoring shall be carried out concurrently during the water filling test. Differential settlement of the tank shall not exceed the allowable value specified in the design.",
+    "p2": "This technical specification applies to the civil works and equipment installation for the Phase II Expansion Project of the Dongjiao Wastewater Treatment Plant in a certain city and its supporting sewer pipeline network project.",
+    "p20": "The existing ground elevation in the plant area ranges from 10.8 m to 11.6 m. A river is located nearby on the west side, with a year-round water level of approximately 9.2 m.",
+    "p200": "The water filling test for the secondary clarifiers and biological reactors may use river water, but the water must be filtered to prevent sediment from entering the tanks.",
+    "p201": "After the water filling test is completed, the water in the tanks shall be discharged into the plant stormwater system and shall not be discharged directly into the river.",
+    "p202": "The record forms for the water filling test shall be jointly signed and confirmed by the Contractor and the Supervising Engineer, and shall serve as the basis for acceptance of concealed work.",
+    "p203": "Chapter 13 Secondary Clarifiers",
+    "p204": "There are 4 secondary clarifiers. They are radial-flow sedimentation tanks with peripheral inlet and peripheral outlet, with a diameter of 45 m and an effective water depth of 4.5 m.",
+    "p205": "Bored cast-in-place piles shall be installed beneath the center pier of each secondary clarifier. The base slab is 400 mm thick, with a slope of 0.05 toward the central sludge collection pit.",
+    "p206": "The effluent weir plates of the secondary clarifiers shall be stainless steel V-notch weirs. After installation, the level deviation of the weir crest shall not exceed ±1 mm.",
+    "p207": "The floor of each secondary clarifier shall be sloped using cement mortar. The sloping layer shall be completed before installation of the sludge scraper. Surface evenness shall be checked using a 3 m straightedge, with a deviation not exceeding 5 mm.",
+    "p208": "13.1 Sludge Scraper",
+    "p209": "The sludge scraper is a full-bridge, peripheral-drive sludge scraper and suction unit, with a bridge span of 45 m and a peripheral speed not exceeding 3 m/min.",
+    "p21": "The upper strata of the site comprise miscellaneous fill and silty clay with a thickness of 4 m to 9 m, underlain by layers of fine sand and medium sand with relatively high permeability.",
+    "p210": "Before installing the sludge scraper’s center support, recheck the elevation of the center pier and the positions of the embedded bolts; the deviation shall not exceed 2 mm.",
+    "p211": "The sludge scraper’s peripheral track shall be a concrete walkway. The level deviation of the walkway top surface shall not exceed ±5 mm around the entire circumference.",
+    "p212": "The clearance between the sludge scraper blades and the tank bottom shall be uniform, generally 10 mm to 20 mm. After installation, a test run shall be carried out with the tank empty.",
+    "p213": "During the sludge scraper test run, it shall operate continuously for 24 h. Check that it travels smoothly, that the blades scrape the tank bottom, and that the cable reels in and out properly.",
+    "p214": "The sludge scraper’s collector ring and center cable shall be provided with waterproofing measures, with a protection rating of at least IP55.",
+    "p215": "13.2 Distribution Well",
+    "p216": "The secondary clarifier distribution well distributes the influent through 4 adjustable weir gates, with a flow distribution error of no more than 5%.",
+    "p217": "After installation, the weir gates in the distribution well shall be tested for opening and closing. They shall operate smoothly without jamming, and the leakage when closed shall comply with the product standard.",
+    "p218": "Chapter 14 Biological Reactor Equipment",
+    "p219": "The biological reactor is divided into anaerobic, anoxic, and aerobic zones. Submersible mixers are installed in the anaerobic and anoxic zones, and fine-bubble diffusers are installed in the aerobic zone.",
+    "p22": "The groundwater table measured during the investigation was 0.8 m to 1.5 m below ground level. The groundwater is slightly corrosive to concrete structures.",
+    "p220": "14.1 Submersible Mixers",
+    "p221": "The submersible mixers shall have a power rating of 4 kW to 7.5 kW and impeller diameters of 580 mm to 2500 mm, and shall be made of stainless steel.",
+    "p222": "The submersible mixers shall be installed using guide bars and lifting devices. The verticality deviation of the guide bars shall not exceed 1/1000.",
+    "p223": "The installation position and angle of the submersible mixers shall be as shown on the design drawings to ensure circulating flow in the tank and prevent dead zones.",
+    "p224": "The cables of the submersible mixers shall be secured to the guide bars with stainless steel hooks. The cables shall not be under tension or come into contact with the impellers.",
+    "p225": "After installation, the submersible mixers shall undergo a test run once the tank has been filled with water to submerge them. They shall not be operated without water.",
+    "p226": "The lifting devices for the submersible mixers shall be capable of lifting the equipment out of the water for maintenance. The lifting chains shall be made of stainless steel.",
+    "p227": "14.2 Diffusers",
+    "p228": "The diffusers in the aerobic zone shall be membrane-type fine-bubble diffusers. Before installation, check that the membrane of each diffuser is intact.",
+    "p229": "The air distribution piping for the diffusers shall be installed level. The elevation deviation of the top surfaces of all diffusers in the same tank shall not exceed ±5 mm.",
+    "p23": "The Contractor shall inspect the site independently, ascertain the conditions of surrounding buildings, roads, underground pipelines and overhead lines, and take protective measures during construction.",
+    "p230": "After installation of the aeration piping is complete, fill the tank with water until the diffusers are submerged by 0.5 m, then supply air to check that air distribution is uniform and that the pipe connections are airtight.",
+    "p231": "Chapter 15 Blower Room",
+    "p232": "The blower room is equipped with 4 single-stage high-speed centrifugal blowers, 3 duty and 1 standby, each with an airflow rate of 160 m³ per minute and an outlet pressure of 75 kPa.",
+    "p233": "The blowers shall be installed on independent concrete foundations, with vibration isolation joints between the foundations and the blower room floor.",
+    "p234": "Upon delivery, the blowers shall be unpacked and inspected. The model and specifications shall be checked against the accompanying documents, and the impellers and casings shall be inspected for damage.",
+    "p235": "The blower anchor bolts shall not be tightened until the concrete foundation has reached 75% of its design strength. They shall be tightened evenly.",
+    "p236": "Filters shall be installed at the blower air inlets, with a filtration efficiency of no less than Class F7. The filter resistance alarm setpoint shall be adjustable on the control cabinet.",
+    "p237": "The blower outlet piping shall be fitted with a check valve, an electric butterfly valve and a flexible joint. The weight of the piping shall not be borne by the blower.",
+    "p238": "The walls and ceiling of the blower room shall be treated for sound absorption. Noise measured 1 m outside the room shall not exceed 85 dB(A).",
+    "p239": "Before the blower test run, check the lubricating oil level and cooling water system. Jog the blower for the first start and, after confirming the direction of rotation is correct, run it continuously.",
+    "p24": "Construction water shall be supplied from the plant water supply pipeline of Phase I, and construction power shall be drawn from the prefabricated substation designated by the Owner. Both shall be metered separately.",
+    "p240": "Each blower shall undergo a continuous test run of not less than 4 h. The bearing temperature rise and vibration values shall comply with the product technical documentation.",
+    "p241": "During integrated commissioning of the blower and aeration system, adjust the airflow rate according to the dissolved oxygen setpoint and verify the control system response.",
+    "p242": "Chapter 16 Bar Screens and Sludge Treatment Equipment",
+    "p243": "Coarse screening shall use rotary mechanical bar screens with a bar spacing of 20 mm; fine screening shall use rotary drum screens with a bar spacing of 5 mm.",
+    "p244": "Before installing the mechanical bar screen, recheck the channel width and depth. The position deviation of embedded items in the channel sidewalls shall not exceed 10 mm.",
+    "p245": "The mechanical bar screen shall be installed at an inclination of 75°. Seal the gaps between both sides and the channel walls with stainless steel baffles to prevent screenings from escaping.",
+    "p246": "The mechanical bar screen shall operate in conjunction with the belt conveyor and screw press. The operating sequence shall be configurable at the control cabinet.",
+    "p247": "16.1 Sludge Dewatering Machine",
+    "p248": "Sludge dewatering shall be carried out using horizontal decanter centrifuges. A total of 3 sludge dewatering machines shall be provided, with 2 operating and 1 standby, each with a capacity of 30 m³/h.",
+    "p249": "The sludge dewatering machines shall be installed on a steel platform fitted with vibration-isolation pads. The platform level deviation shall not exceed 0.5/1000.",
+    "p25": "Chapter 2 Surveying and Setting Out",
+    "p250": "The sludge inlet pipe, liquid outlet pipe and flushing water pipe of each sludge dewatering machine shall be connected flexibly. The weight of the piping shall not be transferred to the sludge dewatering machine.",
+    "p251": "Before the test run of the sludge dewatering machine, a clean-water test shall be carried out first, followed by a sludge test. During the sludge test, the moisture content of the dewatered sludge shall not exceed 80%.",
+    "p252": "Mechanical exhaust ventilation shall be provided in the sludge dewatering room, with at least 8 air changes per hour. Exhaust air shall be treated by a deodorization unit before discharge.",
+    "p253": "The sludge hopper discharge gate shall be interlocked with the sludge transport vehicle’s in-position signal to prevent sludge spillage.",
+    "p254": "Chapter 17 Electrical Engineering",
+    "p255": "One 10 kV substation shall be provided within the plant, equipped with two 1600 kVA dry-type transformers. The low-voltage distribution system shall use a single-busbar sectionalized arrangement.",
+    "p256": "The foundation steel for the high- and low-voltage switchgear cabinets shall be embedded during civil construction. The levelness and straightness deviation of the foundation steel shall not exceed 1 mm per meter.",
+    "p257": "After installation, the distribution cabinets shall undergo insulation resistance testing and an AC withstand voltage test. The test results shall be submitted to the Supervising Engineer.",
+    "p258": "17.1 Cable Trays",
+    "p259": "Cables throughout the plant shall be laid mainly on cable trays. Outdoor cable trays shall be hot-dip galvanized steel, and indoor cable trays shall be steel with a powder coating.",
+    "p26": "The Contractor shall establish the construction planimetric control network and elevation control network based on the survey control points handed over by the Owner.",
+    "p260": "The spacing between cable tray supports and hangers shall not exceed 2 m. Additional supports shall be provided at bends and branch points.",
+    "p261": "Where cable trays pass through fire compartments, the openings shall be sealed with firestopping material to a thickness not less than that of the wall.",
+    "p262": "Cable trays shall be reliably earthed along their entire length. Copper-core earthing conductors with a cross-sectional area of not less than 4 mm² shall be installed across both ends of the connecting plates between trays.",
+    "p263": "Outdoor cable trays shall be fitted with rainproof covers. Where cable trays are laid along the pool wall on top of a structure, they shall be welded and fixed to the embedded items in the pool wall.",
+    "p264": "Cables in cable trays shall be neatly arranged and secured at 10 m intervals and at bends, and cable identification tags shall be attached.",
+    "p265": "Where power cables and control cables are laid in the same cable tray, they shall be separated by a partition.",
+    "p266": "17.2 Earthing",
+    "p267": "A common earthing system shall be adopted for this project, with an earthing resistance not exceeding 1 Ω. One set of artificial earth electrodes shall be installed at each of the substation and the blower room.",
+    "p268": "Artificial earth electrodes shall be made of L50 × 5 hot-dip galvanized angle steel, 2.5 m long, with spacing of not less than 5 m between earth electrodes.",
+    "p269": "The top of each earth electrode shall be buried at a depth of not less than 0.8 m. The earth electrodes shall be connected by 40 mm × 4 mm hot-dip galvanized flat steel.",
+    "p27": "The survey results for the control network shall be submitted to the Supervising Engineer for review. Construction setting-out may proceed only after the results have been verified and approved.",
+    "p270": "Earth electrodes shall be connected to the flat steel by welding. The lap length shall be twice the width of the flat steel, with welding on three sides. The welded joints shall be treated for corrosion protection.",
+    "p271": "After installation of the earth electrodes, the earthing resistance shall be measured. If it does not meet the requirements, additional earth electrodes shall be installed or measures taken to reduce the resistance.",
+    "p272": "The foundation reinforcement of structures shall serve as a natural earth electrode and be reliably connected to artificial earth electrodes at no fewer than two points.",
+    "p273": "The metal enclosures of all electrical equipment, cable trays and metal pipes shall be reliably connected to the earthing main conductor.",
+    "p274": "Chapter 18 Automation and Instrumentation",
+    "p275": "A distributed control system shall be used throughout the plant. The central control room shall be equipped with two operator stations and one engineer station, and each field station shall use a programmable logic controller.",
+    "p276": "Field instrumentation includes electromagnetic flowmeters, ultrasonic level meters, dissolved oxygen meters, sludge concentration meters, and online water quality analysers.",
+    "p277": "Instrumentation shall be installed in locations that allow convenient observation and maintenance, and shall be kept away from strong electromagnetic interference, vibration, and high temperatures.",
+    "p278": "The upstream straight pipe section of the electromagnetic flowmeter shall be no shorter than 5 pipe diameters, and the downstream straight pipe section shall be no shorter than 3 pipe diameters. Both ends of the flowmeter shall be reliably earthed.",
+    "p279": "Instrumentation signal cables shall be shielded cables, with the shield earthed at one end only on the control cabinet side.",
+    "p28": "Plan survey control points shall be established in stable locations unaffected by construction, encased in concrete, and resurveyed once a month during construction.",
+    "p280": "Instrumentation shall be individually calibrated before installation, and the calibration records shall be submitted to the Supervising Engineer.",
+    "p281": "System commissioning shall be carried out in three stages: individual equipment commissioning, subsystem commissioning, and integrated system commissioning. Upon successful completion of integrated commissioning, a 72 h trial run shall be conducted.",
+    "p282": "Chapter 19 Wastewater Pipeline Network",
+    "p283": "The main off-site sewer pipe shall be a concrete pipe with reinforcement, using socket-and-spigot rubber ring joints. The pipe foundation for sections laid in open-cut trenches shall be a 180° concrete foundation.",
+    "p284": "The trench excavation width shall be calculated as the pipe outside diameter plus 500 mm on each side. Sheet pile shoring shall be used where the trench depth exceeds 3 m.",
+    "p285": "Pipe installation shall proceed from downstream to upstream, with sockets facing upstream. The pipe axis deviation shall not exceed 15 mm, and the deviation in the invert elevation shall not exceed ±10 mm.",
+    "p286": "19.1 Manholes",
+    "p287": "Manholes shall be installed in the pipeline network at intervals of 40 m to 60 m, and at pipe diameter changes, bends, and branch connections.",
+    "p288": "Manholes shall be constructed as cast-in-place reinforced concrete structures. Manhole covers shall be anti-theft ductile iron covers, with a load class of D400 beneath roadways.",
+    "p289": "The manhole chamber and shaft shall be constructed concurrently with the pipeline. The joints between the manhole walls and the pipeline shall be sealed with waterproof mortar.",
+    "p29": "At least three elevation survey control points shall be established, transferred into the site area, and cross-checked against the elevation system of Phase I.",
+    "p290": "The channel inside each manhole shall be formed by concrete placement. Its height shall be flush with the top of the pipe, and its surface shall be smooth.",
+    "p291": "Manhole covers in landscaped areas shall be 50 mm above ground level; those in roadways shall be flush with the road surface.",
+    "p292": "Manhole ladders shall use plastic-coated steel steps at 360 mm intervals, securely installed.",
+    "p293": "When backfilling around manholes, the area within 500 mm of the chamber shall be backfilled in layers and compacted using stone chippings or sand to prevent settlement of the pavement around the manhole.",
+    "p294": "19.2 Watertightness Test",
+    "p295": "After installation of the sewer pipe and before backfilling, a watertightness test shall be conducted by manhole section.",
+    "p296": "The length of each test section for the watertightness test should not exceed 1 km. Testing shall be carried out in sections between adjacent manholes; where testing with a manhole in place is not permitted, a separate plug shall be installed.",
+    "p297": "Before the watertightness test, brick masonry bulkheads shall be built inside the manholes at both ends of the test section. The bulkheads shall be capable of withstanding the test water pressure, and water shall not be introduced until 3 days after completion of the brickwork.",
+    "p298": "For the watertightness test, the water head shall be 2 m above the crown of the upstream pipe in the test section. If the opening of the upstream manhole is lower than this level, the opening shall be used as the reference level.",
+    "p299": "After the pipe has been filled with water and soaked for at least 24 h, the leakage rate shall be observed for at least 30 min.",
+    "p3": "The design capacity of the Phase II project is 100,000 cubic meters per day. The modified A²/O biological treatment process is adopted, and the effluent shall meet Class 1A standards.",
+    "p30": "After setting out the axes and corner points of each structure, the Contractor shall conduct a self-inspection and then submit them to the Supervising Engineer for alignment verification.",
+    "p300": "The allowable leakage rate for the watertightness test shall be calculated according to pipe diameter. For DN1200 pipes, it shall not exceed 43.30 m³ per kilometre per day.",
+    "p301": "For pipe sections that fail the watertightness test, the leakage location shall be identified and repaired, and the watertightness test shall be repeated until the section passes.",
+    "p302": "After the pipeline passes the watertightness test, backfill the soil promptly. Construction of the next section may begin only after backfilling to 500 mm above the top of the pipe.",
+    "p303": "Chapter 20 Pipe Jacking",
+    "p304": "The pipeline sections crossing the moat and railway siding shall be installed by slurry-balance pipe jacking using DN1800 F-type steel-socket reinforced concrete pipes.",
+    "p305": "Before pipe jacking, the Contractor shall prepare a specialized pipe jacking method statement covering the structures of the jacking shafts and receiving shafts, jacking force calculations, friction-reducing slurry, surveying and deviation correction, and emergency measures.",
+    "p306": "The method statement for pipe jacking through the railway section shall also obtain written consent from the railway administration, and monitoring shall be carried out as required by the railway administration.",
+    "p307": "20.1 Jacking Shafts and Receiving Shafts",
+    "p308": "A total of 4 jacking shafts and 5 receiving shafts are provided for this project. All will be constructed using the caisson method. The internal diameter of each jacking shaft is 8 m, and that of each receiving shaft is 6 m.",
+    "p309": "The thrust wall of each jacking shaft shall be capable of withstanding the maximum jacking force and shall be perpendicular to the pipe jacking axis, with a deviation not exceeding 5 mm.",
+    "p31": "A temporary benchmark shall be established every 100 m along the pipeline works, with two additional benchmarks established near each jacking shaft and receiving shaft in the pipe-jacking section.",
+    "p310": "The base slab of each jacking shaft shall attain the design strength before installation of the pipe jacking equipment. The guide rails shall be installed on the embedded items in the base slab, with an elevation deviation not exceeding ±3 mm.",
+    "p311": "A protective guardrail and safety net shall be provided around the opening of each jacking shaft, and a ladder shall be installed inside the shaft for access. Adequate lighting shall be provided for night work.",
+    "p312": "The reserved opening in each receiving shaft shall be broken out before the pipe jacking machine arrives. A waterstop ring shall be installed at the opening to prevent slurry from flowing into the shaft.",
+    "p313": "The pipe jacking speed shall be reduced over the last 20 m before the pipe jacking machine enters the receiving shaft, and measurements shall be taken more frequently to ensure that the machine enters the opening of the receiving shaft accurately.",
+    "p314": "After the pipe jacking machine enters the receiving shaft, the gap between the opening and the pipe section shall be sealed immediately and filled with grout.",
+    "p315": "After completion of the entire pipe-jacking section, the jacking shaft and receiving shaft shall be converted into manholes in the pipeline network, and flow channels shall be cast inside the shafts in accordance with the requirements for manholes.",
+    "p316": "20.2 Caisson",
+    "p317": "The cutting edge of the caisson shall be constructed on a firm, level sand cushion. The thickness of the sand cushion shall be determined by calculation, and a plain concrete blinding layer shall be laid.",
+    "p318": "The caisson shall be constructed in two sections. The first section shall be 6 m high. The second section may be constructed only after the concrete has reached 70% of the design strength.",
+    "p319": "During caisson sinking, soil shall be excavated evenly and symmetrically. Soil beneath the cutting edge shall be removed in layers; concentrated excavation that could cause the caisson to tilt is prohibited.",
+    "p32": "During construction of a structure, the axes and elevations shall be resurveyed and recorded once upon completion of each structural level.",
+    "p320": "During caisson sinking, measurements shall be taken at least twice per shift. Any deviation exceeding the allowable limit shall be corrected promptly.",
+    "p321": "When the caisson has sunk to within 2 m of the design elevation, the sinking rate shall be reduced and monitoring intensified to prevent oversinking.",
+    "p322": "After the caisson has sunk into position, it shall be monitored continuously for 8 h. Bottom sealing may proceed only when the amount of sinking is no greater than 10 mm.",
+    "p323": "The caisson shall be sealed using underwater concrete. The accumulated water inside the caisson may be pumped out only after the sealing concrete has reached the design strength, after which the base slab shall be constructed.",
+    "p324": "The deviation of the caisson’s final sinking elevation shall not exceed ±100 mm, and the verticality deviation of the caisson wall shall not exceed 1%.",
+    "p325": "20.3 Pipe jacking",
+    "p326": "Before pipe jacking, the pipe jacking machine, main jacking cylinders, hydraulic system, slurry system, and measuring system shall be comprehensively inspected and commissioned.",
+    "p327": "When the pipe jacking machine exits the launch shaft, a water-stop device shall be installed on the outside of the opening, and the soil outside the opening shall be reinforced to prevent water and sand inflow.",
+    "p328": "During pipe jacking, thixotropic slurry shall be injected under pressure along the outside of the pipe wall to form a complete slurry sleeve and reduce jacking resistance.",
+    "p329": "During pipe jacking, the pipe axis and elevation shall be measured every 0.5 m of advance. Alignment shall be measured frequently and corrected in small increments, with each correction angle not exceeding 0.5°.",
+    "p33": "Surveying instruments shall be used only within their calibration validity period. The calibration certificates for the total station and level shall be submitted to the Supervising Engineer for reference.",
+    "p330": "Lubricant shall be applied to the rubber rings at pipe joints. After each pipe section is positioned, the joint gap shall be uniform, and the wooden spacer shall be at least 20 mm thick.",
+    "p331": "The axis deviation of the pipe-jacking section shall not exceed 50 mm, the deviation in the elevation of the pipe invert shall not exceed ±40 mm, and the offset between adjacent pipe sections shall not exceed 15 mm.",
+    "p332": "During pipe jacking, ground settlement, railway embankments, and surrounding buildings shall be monitored twice daily.",
+    "p333": "After pipe jacking is completed, the thixotropic slurry outside the pipe shall be replaced with cement grout. Upon completion of the replacement, a watertightness test shall be carried out on the pipeline.",
+    "p334": "Chapter 21 Corrosion Protection and Insulation",
+    "p335": "Unless otherwise specified, steel pipes, steel structures and steel equipment supports within the plant shall be abrasive blast-cleaned to Sa2.5.",
+    "p336": "The external surfaces of buried steel pipes shall be protected with a three-layer polyethylene coating. Field joints at pipe welds shall be wrapped with heat-shrink tape.",
+    "p337": "Submerged steel members shall be coated with two coats of zinc-rich epoxy primer, one coat of epoxy micaceous iron oxide intermediate paint and two coats of high-build epoxy topcoat. The total dry film thickness shall be no less than 300 μm.",
+    "p338": "Exposed outdoor steel members shall be coated with zinc-rich epoxy primer and polyurethane topcoat. The topcoat color shall comply with the plant-wide color-coding scheme.",
+    "p339": "Exposed outdoor water supply and chemical dosing pipes shall be insulated with rubber-plastic insulation tubing and covered with an aluminum sheet protective layer.",
+    "p34": "Chapter 3 Construction Dewatering",
+    "p340": "Corrosion-protection coating shall be applied under dry, well-ventilated conditions. No coating work shall be carried out when the ambient temperature is below 5 ℃ or the relative humidity is above 85%.",
+    "p341": "After coating is complete, the dry film thickness and adhesion shall be inspected. There shall be at least 3 dry film thickness measurement points per 10 m².",
+    "p342": "Chapter 22 Plant Roads and Integrated Pipeline Layout",
+    "p343": "The main roads in the plant area shall be 7 m wide, and secondary roads 4 m wide. The pavement structure shall consist of a 220 mm-thick C30 concrete surface course and a 300 mm-thick cement-stabilized crushed stone base course.",
+    "p344": "Road construction shall be carried out only after all pipelines beneath the roads have been installed and the backfill compaction tests have passed.",
+    "p345": "Joints in the concrete pavement shall be saw-cut when the concrete strength reaches 25% to 30% of the design strength. The cutting depth shall be one-quarter of the slab thickness.",
+    "p346": "The spacing between stormwater inlets on both sides of the road shall be 30 m. Each inlet shall be connected to the stormwater pipe by a DN300 pipe, with a slope of at least 1%.",
+    "p347": "Where pipelines in the plant area cross, they shall be adjusted in accordance with the principles that pressure pipes give way to gravity pipes and smaller pipes give way to larger pipes. The adjustment plan shall be submitted to the design organization for confirmation.",
+    "p348": "The clear distance between pipelines and the exterior walls of structures shall be no less than 1.5 m. Pipeline construction shall not damage the external waterproofing or the geosynthetic clay liner of any structure.",
+    "p349": "Chapter 23 Safety and Civilized Construction",
+    "p35": "Before excavation of the foundation pit, tube-well dewatering shall be carried out to lower the groundwater level to at least 0.5 m below the bottom of the foundation pit.",
+    "p350": "The Contractor shall establish a work safety responsibility system and provide full-time safety officers. All workers shall receive safety training before commencing work.",
+    "p351": "Protective guardrails shall be installed around deep excavations. The guardrails shall be at least 1.2 m high and fitted with warning signs and nighttime warning lights.",
+    "p352": "When excavation monitoring data approach the alarm threshold, the Contractor shall immediately stop work in the affected area, organize the evacuation of personnel, and report to the Supervising Engineer.",
+    "p353": "Before entering a jacking shaft, receiving shaft, manhole, or tank to work, ventilation shall be provided and toxic and hazardous gases shall be tested for. Entry is permitted only after the test results are acceptable. Ventilation shall be maintained throughout the work, and a dedicated person shall be assigned to supervise the work.",
+    "p354": "A lifting plan shall be prepared before lifting operations. Crane operators and signalers shall hold the required certificates.",
+    "p355": "Temporary electricity at the construction site shall use a three-tier distribution system and two-stage leakage protection. Distribution boxes shall be protected against rain and managed by qualified electricians.",
+    "p356": "The construction site shall be enclosed by hoarding, and a vehicle washing bay shall be provided at the main entrance. Transport vehicle tires shall be washed before leaving the site; vehicles shall not track mud onto the road.",
+    "p357": "Night work shall be subject to a permit and noise reduction measures shall be implemented. Pile driving and other high-noise operations shall not be carried out between 22:00 and 6:00 the following day.",
+    "p358": "Chapter 24 Quality Acceptance",
+    "p359": "Quality acceptance for this Project shall be carried out in stages: inspection lots, sub-items, sub-sections, and unit projects.",
+    "p36": "The layout, depth and number of dewatering wells shall be determined by calculation based on the dimensions of the foundation pit and the permeability coefficient of the aquifer, and shall be specified in the specialized plan.",
+    "p360": "Upon completion of each inspection lot, the Contractor shall first conduct a self-inspection. After the self-inspection is passed, the Contractor shall complete the acceptance record and submit it to the Supervising Engineer for acceptance.",
+    "p361": "Before any concealed work is covered up, the Contractor shall notify the Supervising Engineer for acceptance and prepare the acceptance documents. Work that has not been accepted shall not be covered up.",
+    "p362": "Tank structures may undergo structural sub-section acceptance only after passing the water filling test.",
+    "p363": "Pipework may undergo pipework sub-section acceptance only after passing the watertightness test and acceptance of the manholes.",
+    "p364": "The equipment installation works may undergo acceptance only after the individual equipment test run and the integrated test run have both been passed.",
+    "p365": "Upon completion of the Project, the Contractor shall submit complete as-built documentation to the Owner, including construction records, test reports, inspection reports, concealed work acceptance records, and as-built drawings.",
+    "p366": "The warranty period shall be two years, commencing on the date the entire project passes final acceptance; the warranty period for waterproofing works shall be five years.",
+    "p37": "The borehole diameter for dewatering wells shall be no less than 600 mm. The well casing shall be made of sand-free concrete pipe and wrapped with two layers of nylon filter mesh.",
+    "p38": "The filter material shall be clean quartz sand with a particle size of 2 mm to 4 mm, placed up to 1.5 m below the wellhead; the space above shall be sealed with clay.",
+    "p39": "Upon completion of construction, dewatering wells shall be developed promptly until the discharged water is clear and its sand content meets the requirements.",
+    "p4": "The main structures include the coarse screens and influent pump station, fine screens and aerated grit chamber, biological reactor, secondary clarifier, advanced treatment building, ultraviolet disinfection channel, sludge thickening and dewatering room, and blower room.",
+    "p40": "During dewatering, the water level and discharge rate of each well shall be monitored daily. If the discharged water becomes turbid, pumping shall be stopped immediately for inspection.",
+    "p41": "The extracted groundwater shall be settled before being discharged into the plant's external stormwater pipe. It shall not be discharged directly into a river or into the wastewater system of Phase I.",
+    "p42": "Settlement monitoring points shall be installed on buildings and underground utilities around the excavation pit, and readings shall be taken once daily during dewatering.",
+    "p43": "If the cumulative settlement of the surrounding ground or buildings exceeds 20 mm, dewatering shall be suspended, measures such as recharge shall be taken, and the Supervising Engineer shall be notified.",
+    "p44": "Dewatering shall continue until backfilling of the excavation pit is complete and the structure satisfies the anti-flotation check requirements. Dewatering may be stopped only with the approval of the Supervising Engineer.",
+    "p45": "After dewatering is stopped, the dewatering wells shall be backfilled in compacted layers with medium-coarse sand, and the section within 2 m below the wellhead shall be sealed with clay.",
+    "p46": "Chapter 4 Excavation Support",
+    "p47": "The excavation pits for the biological reactor and secondary clarifier are 6.5 m to 8.2 m deep and shall be supported by sheet piles with one level of internal bracing.",
+    "p48": "The influent pump station excavation pit is 11.6 m deep and shall be supported by bored cast-in-place piles with two levels of internal bracing. A cement-soil mixing pile cutoff curtain shall be installed between the piles.",
+    "p49": "4.1 Sheet Piles",
+    "p5": "The supporting pipeline network includes approximately 6.8 kilometers of main sewer pipes ranging from DN1200 to DN1800, of which 1.2 kilometers crossing rivers and railways will be constructed by pipe jacking.",
+    "p50": "Larssen Type IV sheet piles shall be used, with pile lengths of 12 m to 15 m. Each pile shall be inspected for straightness and interlock condition before delivery to site.",
+    "p51": "Sheet piles with misaligned interlocks or pile bodies bent beyond the allowable limits shall not be used. Piles that can be corrected shall be straightened before use.",
+    "p52": "Sheet piles should be driven using a vibratory hammer. On the side adjacent to buildings, static pressing should be used instead to reduce vibration impacts.",
+    "p53": "A guide frame shall be installed before pile driving. The verticality deviation of the first pile shall not exceed 0.5%, and verticality shall be rechecked after every 10 piles are driven.",
+    "p54": "Special-shaped piles shall be used at the corners of the sheet pile wall. Grease or sealant should be applied inside the interlocks to reduce leakage.",
+    "p55": "After the sheet piles have been driven to the design elevation, the pile head elevation deviation shall be controlled within ±100 mm.",
+    "p56": "4.2 Capping Beam",
+    "p57": "A reinforced concrete capping beam shall be provided at the pile heads of the bored cast-in-place piles. The capping beam shall have a cross-section of 1000 mm × 800 mm and concrete strength class C30.",
+    "p58": "Before construction of the capping beam, the laitance at the pile heads shall be chipped off down to the design elevation. The length of the pile shaft main reinforcement anchored into the capping beam shall be no less than 35 times the reinforcement diameter.",
+    "p59": "A steel waling shall be provided at the sheet pile heads. The waling shall consist of two H-section steel members placed side by side, and the gaps between the waling and the sheet piles shall be filled with fine-aggregate concrete.",
+    "p6": "Matters not specified in this technical specification shall comply with the current national construction and acceptance codes and standards. In the event of a conflict between codes, the more stringent requirements shall prevail.",
+    "p60": "The capping beam concrete shall be poured continuously. Where construction is carried out in sections, joints shall be located between two piles and treated in accordance with the requirements for construction joints.",
+    "p61": "The next layer of earth shall not be excavated until the capping beam has reached 80% of its design strength.",
+    "p62": "Monitoring points for the excavation pit shall be located on the top surface of the capping beam at intervals of no more than 20 m. Points shall be provided at the midpoint of each side of the excavation pit and at each convex corner.",
+    "p63": "4.3 Internal Bracing",
+    "p64": "The internal bracing shall use steel pipes with a diameter of 609 mm and a wall thickness of 16 mm. Adjustable heads shall be provided at both ends of each brace for applying prestress.",
+    "p65": "Prestress shall be applied immediately after each level of internal bracing is installed. The preload axial force shall be 50% of the design value, applied in stages and properly recorded.",
+    "p66": "Steel brackets shall be provided between the steel-pipe internal bracing and the steel waling. Steel wedges shall be tightly driven into any gaps where the contact surfaces do not fit closely.",
+    "p67": "The horizontal spacing of the internal bracing shall be 6 m. A column shall be provided at the midpoint of any brace longer than 20 m, with the column extending at least 5 m below the bottom of the excavation.",
+    "p68": "Before installation of the internal bracing is complete, excavation below that level of bracing is strictly prohibited. Materials shall not be stacked on the bracing, and machinery shall not travel on it.",
+    "p69": "During foundation pit excavation, the axial force of the internal bracing shall be monitored daily. An alert shall be issued when the axial force reaches 80% of the design value.",
+    "p7": "Before commencement of the works, the Contractor shall familiarize itself with all construction drawings and this technical specification. If any discrepancy is found between the drawings and the technical specification, the Contractor shall request clarification from the Supervising Engineer in writing.",
+    "p70": "The internal bracing shall not be removed until the base slab of the main structure and the replacement bracing have reached the design strength. The removal sequence shall be the reverse of the installation sequence.",
+    "p71": "When removing the internal bracing, first release the pre-applied axial force, then lift it out in sections. Cutting it through in one operation is prohibited.",
+    "p72": "4.4 Cutoff Curtain",
+    "p73": "The cement-soil mixing pile cutoff curtain shall be constructed using a three-shaft mixing machine. The pile diameter shall be 850 mm, with adjacent piles overlapping by 250 mm.",
+    "p74": "The cement content of the cement-soil mixing piles shall be no less than 20%, and the water-cement ratio shall be 1.5 to 2.0. P.O 42.5 ordinary Portland cement shall be used.",
+    "p75": "The cement-soil mixing piles shall be constructed continuously. If construction is interrupted for more than 24 h for any reason, additional piles shall be installed at the joints.",
+    "p76": "Core sampling and testing shall be carried out 28 days after completion of the cutoff curtain construction. The unconfined compressive strength of the core samples shall be no less than 0.8 MPa.",
+    "p77": "If leakage from the cutoff curtain is detected during excavation of the foundation pit, it shall be sealed immediately by double-fluid grouting, and monitoring of the affected area shall be intensified.",
+    "p78": "Chapter 5 Earthworks",
+    "p79": "Excavate the foundation pit in layers, sections, and symmetrically. The excavation depth of each layer shall not exceed 2 m, and the principle of installing supports before excavation shall be followed.",
+    "p8": "The construction organization design and all specialized construction method statements prepared by the Contractor shall be submitted to the Supervising Engineer for approval 14 days before commencement of the relevant work sequence.",
+    "p80": "Mechanical excavation shall stop when the excavation reaches 300 mm above the bottom of the pit. The remaining earth shall be removed manually. Over-excavation and disturbance of the bottom soil are strictly prohibited.",
+    "p81": "If the bottom soil is disturbed or over-excavated, backfill and compact it with well-graded sand and gravel. Plain soil shall not be used for levelling.",
+    "p82": "After the foundation pit has been excavated to the design elevation, the excavation base shall be jointly inspected by the investigation, design, and supervision units. The blinding concrete shall be poured immediately after the inspection is passed.",
+    "p83": "During earthwork excavation, drainage ditches and sump pits shall be provided inside the pit. Rainwater and seepage shall be pumped out promptly, and water shall not be allowed to accumulate at the bottom of the pit.",
+    "p84": "Excavated soil shall be transported off site promptly. Soil shall not be stockpiled within 3 m of the edge of the foundation pit. Beyond 3 m, the stockpile height shall not exceed 1.5 m.",
+    "p85": "5.1 Backfill",
+    "p86": "Backfilling around structures shall be carried out after the water filling test has been passed and the external wall waterproofing layer has been accepted.",
+    "p87": "Silty clay should be used as backfill. It shall not contain sludge, humus, frozen soil, or stones larger than 50 mm in particle size.",
+    "p88": "Backfill shall be spread and compacted in layers, with the loose thickness of each layer not exceeding 300 mm. Areas inaccessible to machinery shall be compacted manually.",
+    "p89": "Backfill on both sides of pool walls shall be placed symmetrically, with a height difference of no more than 500 mm, to prevent unbalanced lateral pressure on the walls.",
+    "p9": "Deep excavation support, dewatering, pipe jacking, caissons, and the lifting of large equipment are high-risk subprojects; specialized plans for these works shall be subject to expert review.",
+    "p90": "Backfill on both sides of pipelines and within 500 mm above the pipe crown shall be compacted manually. A road roller shall not be used to compact these areas directly.",
+    "p91": "The compaction coefficient of backfill shall be at least 0.94 around structures, 0.95 beneath roads, and 0.90 in landscaped areas.",
+    "p92": "After each layer of backfill has been compacted, samples shall be taken to test the compaction coefficient. The next layer shall not be placed until the test results are acceptable.",
+    "p93": "Chapter VI Ground Treatment",
+    "p94": "The foundations of the advanced treatment building and sludge thickening and dewatering room shall be treated with cement-fly ash-crushed stone piles, 400 mm in diameter, arranged in a square pattern at 1.6 m spacing.",
+    "p95": "The characteristic value of the bearing capacity of the treated composite ground shall be no less than 180 kPa, as determined by static load tests. The number of test points shall be no less than 1% of the total number of piles and no fewer than 3 points.",
+    "p96": "Trial piles shall be installed before construction of the crushed stone piles. At least 2 trial piles shall be installed to determine the pile-forming process parameters and the mix proportions.",
+    "p97": "The slump of the mixture should be 160 mm to 200 mm. During pile formation, the withdrawal speed of the casing shall be controlled at 1.2 m to 1.5 m per minute.",
+    "p98": "A 300 mm-thick graded crushed stone cushion layer shall be provided at the pile heads, with a compaction factor no greater than 0.9.",
+    "p99": "Pile integrity shall be tested using the low-strain method. The number of piles tested shall be no less than 10% of the total number of piles."
+   }
+  },
+  "zh-x1@fr": {
+   "api_call_count": 367,
+   "direction": "zh-fr",
+   "doc": "zh-x1",
+   "elapsed_sec": 519.1,
+   "ledger": {
+    "by_purpose": {
+     "full_review": 64,
+     "heading_review": 1,
+     "profile": 1,
+     "review_quiz": 12,
+     "terms": 3,
+     "translate": 74
+    },
+    "calls": 155,
+    "discarded": 3,
+    "gaps": {
+     "batches": 0,
+     "items": 0,
+     "truncated": 0
+    },
+    "input_tokens": 588755,
+    "output_tokens": 51152,
+    "partial": 0,
+    "reasons": {
+     "timeout": 3
+    },
+    "seconds": 517.42
+   },
+   "needs_review": 0,
+   "ok": true,
+   "review_items": [],
+   "target": "fr",
+   "units": {
+    "p0": "Cahier des prescriptions techniques pour les travaux d’extension de la phase 2 de la station d’épuration des eaux usées de la banlieue est et de son réseau de canalisations associé",
+    "p1": "Chapitre I Dispositions générales",
+    "p10": "Avant de passer commande des principaux matériaux et équipements utilisés pour le présent projet, l’entrepreneur doit soumettre les échantillons, les certificats de conformité des produits et les rapports d’essais à l’approbation de l’ingénieur de contrôle.",
+    "p100": "En cas de rétrécissement de section ou de rupture d’un pieu pendant les travaux, un pieu de remplacement devra être réalisé à proximité. Son emplacement sera déterminé par le bureau d’études.",
+    "p101": "Lors de l’excavation de la fosse, utiliser de petits engins en complément du nettoyage manuel du sol. Il est strictement interdit de laisser les engins d’excavation heurter les têtes de pieux ; celles-ci doivent être sectionnées à l’aide d’une tronçonneuse.",
+    "p102": "Chapitre 7 Pieux forés moulés",
+    "p103": "Les pieux de soutènement du poste de pompage d’entrée et les pieux de fondation sous le pilier central du clarificateur secondaire sont tous des pieux forés moulés.",
+    "p104": "Les pieux de soutènement ont un diamètre de 1000 mm et une longueur de 22 m ; les pieux de fondation ont un diamètre de 800 mm et une longueur de 28 m, leur couche d’assise en pointe étant constituée de sable moyen.",
+    "p105": "Les pieux forés moulés sont exécutés à l’aide d’une foreuse rotative. Lors du forage dans une couche sableuse, la paroi du forage doit être stabilisée avec une boue de bentonite de haute qualité.",
+    "p106": "7.1 Tubage",
+    "p107": "Après l’implantation des pieux, un tubage en acier doit être mis en place. Le diamètre intérieur du tubage doit dépasser de 200 mm celui du pieu. Il sera fabriqué à partir de tôles d’acier de 8 mm d’épaisseur, roulées.",
+    "p108": "La profondeur d’enfouissement du tubage ne doit pas être inférieure à 2 m. Dans les zones où la couche de remblais hétérogènes est épaisse, le tubage doit traverser cette couche et pénétrer d’au moins 0.5 m dans le sol en place.",
+    "p109": "L’écart entre le centre du tubage et celui du pieu ne doit pas dépasser 50 mm, et l’écart de verticalité du tubage ne doit pas dépasser 1%.",
+    "p11": "Les équipements importés doivent être accompagnés d’un certificat d’origine et d’un certificat d’inspection des marchandises ; les notices et manuels d’utilisation doivent également être fournis en chinois.",
+    "p110": "Le sommet du tubage doit dépasser le terrain de 300 mm et se situer à plus de 1.5 m au-dessus du niveau de la nappe phréatique, afin d’empêcher les eaux de surface de pénétrer dans le forage.",
+    "p111": "La terre argileuse autour du tubage doit faire l’objet d’un compactage par couches. Pendant le forage, vérifier à tout moment si le tubage s’enfonce ou s’incline.",
+    "p112": "Après la fin du bétonnage, le tubage doit être retiré avant le début de la prise du béton. Il doit être maintenu vertical lors de son extraction, sans être secoué.",
+    "p113": "7.2 Forage du trou et nettoyage",
+    "p114": "La densité relative de la boue est de préférence comprise entre 1.10 et 1.20 dans les sols cohérents, et entre 1.20 et 1.30 dans les couches sableuses ; sa viscosité est de 18 s à 22 s.",
+    "p115": "Pendant le forage, le niveau de boue dans le trou doit dépasser le niveau de la nappe phréatique de plus de 1.0 m. En cas d’éboulement, remblayer immédiatement avec de l’argile, puis reprendre le forage une fois le terrain stabilisé.",
+    "p116": "Une fois la profondeur de conception atteinte, vérifier la profondeur, le diamètre et la verticalité du trou ; l’écart de verticalité ne doit pas dépasser 1%.",
+    "p117": "Après le premier nettoyage du trou, descendre immédiatement la cage d’armatures et le tube plongeur, puis procéder à un deuxième nettoyage. L’épaisseur des sédiments au fond du trou ne doit pas dépasser 50 mm.",
+    "p118": "7.3 Cage d’armatures et béton coulé sous l’eau",
+    "p119": "La cage d’armatures est fabriquée par tronçons. Les armatures principales sont raccordées par assemblage mécanique, et le nombre de raccords sur une même section ne doit pas dépasser 50 % du nombre total.",
+    "p12": "Pendant les travaux, la phase 1 existante doit continuer à fonctionner normalement. Toute intervention nécessitant une interruption temporaire de l’alimentation en eau ou en électricité, ou une commutation des conduites, doit faire l’objet d’un rapport écrit au maître d’ouvrage 7 jours à l’avance.",
+    "p120": "Un groupe de cales en béton est installé tous les 2 m sur la cage d’armatures, chaque groupe comprenant 4 cales, afin de garantir une épaisseur d’enrobage des armatures principales d’au moins 50 mm.",
+    "p121": "Lors de la mise en place de la cage d’armatures, celle-ci doit être alignée sur l’axe du forage et descendue lentement. Il est strictement interdit de heurter la paroi du forage. Une fois en position, elle doit être fixée à l’entrée du forage.",
+    "p122": "La classe de résistance à la compression du béton coulé sous l’eau est C35, et son affaissement est compris entre 180 mm et 220 mm. Le volume initial de béton doit garantir un enrobage du tube plongeur d’au moins 1.0 m.",
+    "p123": "Pendant le bétonnage, l’enrobage du tube plongeur doit être maintenu entre 2 m et 6 m. Le bétonnage doit être continu et ne doit pas être interrompu en cours d’exécution.",
+    "p124": "Le béton doit être coulé jusqu’à une hauteur dépassant de 1.0 m la cote de tête de pieu prévue. Après élimination de la laitance, le béton en tête de pieu doit être compact.",
+    "p125": "Un jeu d’éprouvettes de béton doit être confectionné pour chaque pieu ; deux jeux doivent être confectionnés pour les pieux de plus de 25 m de longueur.",
+    "p126": "L’intégrité des pieux est contrôlée par la méthode de transparence sonique et la méthode à faible déformation. Les pieux de fondation font l’objet d’essais statiques de chargement axial en compression sur pieu isolé, à raison de 1 % du nombre total de pieux.",
+    "p127": "Chapitre 8 Travaux d’armatures",
+    "p128": "À la réception des armatures, vérifier les certificats de qualité par lot et prélever des échantillons conformément aux prescriptions pour contrôler les propriétés mécaniques et l’écart de masse.",
+    "p129": "Les armatures doivent être triées et stockées sur des supports situés à 200 mm au-dessus du sol, puis recouvertes d’une bâche imperméable. Elles ne doivent pas être posées directement au sol.",
+    "p13": "Les travaux de raccordement entre les ouvrages nouveaux et existants doivent être réalisés pendant les périodes de faible charge de la phase 1 et faire l’objet d’un plan d’urgence.",
+    "p130": "Les crochets et pliages des armatures porteuses doivent être conformes aux exigences de conception. L’extrémité des étriers doit comporter un crochet à 135° et une partie droite d’une longueur au moins égale à 10 fois le diamètre de l’étrier.",
+    "p131": "Les armatures de diamètre égal ou supérieur à 22 mm doivent être assemblées par raccord mécanique à filetage droit ; celles de diamètre inférieur à 22 mm peuvent être assemblées par recouvrement ligaturé.",
+    "p132": "Le couple de serrage de chaque raccord à filetage droit doit être contrôlé individuellement. Des essais de résistance à la traction doivent être effectués par lot de 500 raccords.",
+    "p133": "L’épaisseur d’enrobage des armatures est de 40 mm sur la face en contact avec l’eau du bassin, de 30 mm sur la face opposée à l’eau et de 50 mm sur la face inférieure du radier.",
+    "p134": "L’épaisseur d’enrobage doit être contrôlée au moyen de cales en béton fin de même résistance que celle de la structure. L’utilisation de cales en plastique et de granulat concassé est interdite.",
+    "p135": "Avant le coulage du béton, vérifier l’épaisseur d’enrobage des armatures ; l’écart ne doit pas dépasser ±5 mm.",
+    "p136": "Des barres de liaison doivent être installées entre les deux nappes d’armatures des parois du bassin, avec un espacement maximal de 600 mm et une disposition en quinconce.",
+    "p137": "Des armatures de renfort doivent être mises en place autour des réservations dans les parois du bassin conformément aux plans. Lorsque la dimension d’une réservation dépasse 300 mm, les armatures principales ne doivent pas être coupées ; elles doivent être déviées autour de la réservation.",
+    "p138": "Une fois la pose des armatures terminée, l’entrepreneur procède à son autocontrôle. Après validation, il soumet les travaux à l’inspection de l’ingénieur de contrôle au titre des travaux cachés. Le béton ne peut être coulé qu’après acceptation.",
+    "p139": "Chapitre 9 Travaux de coffrage",
+    "p14": "1.1 Unités de mesure et plans",
+    "p140": "Le coffrage des parois du bassin sera réalisé en panneaux de contreplaqué de grandes dimensions, avec des tubes carrés en acier comme raidisseurs et des tirants munis de plaques d’étanchéité.",
+    "p141": "La plaque d’étanchéité du tirant doit être soudée en continu à la tige. Ses dimensions ne doivent pas être inférieures à 60 mm × 60 mm × 3 mm.",
+    "p142": "Après le décoffrage, retirer les cônes en plastique aux deux extrémités des tirants d’étanchéité, couper les tiges saillantes et obturer les renfoncements avec un mortier de ciment polymère.",
+    "p143": "Les coffrages et leurs supports doivent faire l’objet d’un calcul de dimensionnement et satisfaire aux exigences de résistance, de rigidité et de stabilité.",
+    "p144": "Avant la pose du coffrage, appliquer un agent de démoulage à base d’eau. L’utilisation d’huile moteur usagée est strictement interdite. L’agent de démoulage ne doit pas contaminer les armatures.",
+    "p145": "Les joints entre panneaux de coffrage doivent être étanches. Y coller des bandes de mousse pour éviter les fuites de laitance.",
+    "p146": "Les coffrages des poutres et des dalles de portée supérieure ou égale à 4 m doivent être contrefléchés. La contreflèche doit être comprise entre 1/1000 et 3/1000 de la portée.",
+    "p147": "Le décoffrage des parois du bassin doit être effectué lorsque la résistance du béton garantit que sa surface et ses arêtes ne seront pas endommagées, généralement au plus tôt 72 h après le bétonnage.",
+    "p148": "Le décoffrage des fonds de coffrage et le retrait des supports doivent être déterminés en fonction de la résistance des éprouvettes soumises à la cure du béton dans les mêmes conditions que l’ouvrage ; les éléments en porte-à-faux doivent atteindre 100% de la résistance de calcul.",
+    "p149": "Chapitre 10 Travaux de béton",
+    "p15": "Dans le présent cahier des prescriptions techniques et sur les plans, les dimensions et les cotes altimétriques sont exprimées en mètres, et toutes les autres mesures en millimètres, sauf indication contraire.",
+    "p150": "La structure des bassins du présent ouvrage est réalisée en béton étanche C30, de classe d’imperméabilité P8, avec du ciment Portland ordinaire.",
+    "p151": "La classe de résistance à la compression du béton des autres ouvrages et bâtiments doit être conforme aux plans ; la couche de propreté des fondations est en béton maigre C15.",
+    "p152": "Le béton utilisé est du béton prêt à l’emploi. L’entrepreneur doit inspecter la centrale à béton et soumettre le rapport d’inspection à l’ingénieur de contrôle.",
+    "p153": "La quantité totale de liants du béton étanche ne doit pas être inférieure à 320 kg/m³, le rapport eau/liant ne doit pas dépasser 0.45 et le dosage en sable doit être de préférence compris entre 35% et 40%.",
+    "p154": "Il convient d’ajouter au béton des cendres volantes de bonne qualité et un réducteur d’eau à haut rendement. Les dosages sont déterminés par des essais. Les adjuvants contenant des sels de chlorure sont interdits.",
+    "p155": "10.1 Coulage",
+    "p156": "Avant le coulage du béton, éliminer les débris et l’eau stagnante à l’intérieur du coffrage, puis inspecter le coffrage, les armatures, les pièces noyées et la bande d’étanchéité.",
+    "p157": "Le béton des parois du bassin doit être coulé par couches d’une épaisseur maximale de 500 mm. L’intervalle entre deux couches successives ne doit pas dépasser le temps de prise initiale du béton.",
+    "p158": "Lorsque la hauteur de chute libre du béton dépasse 2 m, utiliser un tube de descente ou une goulotte afin d’éviter la ségrégation.",
+    "p159": "Le béton doit être vibré au moyen d’aiguilles vibrantes, en les enfonçant rapidement et en les retirant lentement. L’espacement des points de vibration ne doit pas dépasser 400 mm. La vibration est suffisante lorsque la laitance apparaît en surface et qu’aucune bulle d’air ne remonte.",
+    "p16": "Les cotes altimétriques indiquées sur les plans sont des cotes absolues. Pour le projet de la phase 2, ±0.000 correspond à la cote absolue 12.35 m.",
+    "p160": "Veiller tout particulièrement à vibrer et à compacter le béton de part et d’autre de la bande d’étanchéité, sans que l’aiguille vibrante ne la touche.",
+    "p161": "10.2 Joint de reprise",
+    "p162": "Le radier et les parois du bassin doivent être bétonnés en continu, sans joint de reprise vertical ; le joint de reprise horizontal entre les parois et le radier doit être situé à 500 mm au-dessus de la face supérieure du radier.",
+    "p163": "Une tôle d’étanchéité doit être posée au niveau du joint de reprise. Elle doit mesurer 300 mm de largeur et 3 mm d’épaisseur ; les raccords doivent être réalisés par soudure continue des deux côtés.",
+    "p164": "Avant de poursuivre le bétonnage au niveau d’un joint de reprise, la surface doit être piquée afin d’éliminer la laitance et les pierres détachées, puis rincée à l’eau et maintenue humide, sans eau stagnante.",
+    "p165": "Au niveau du joint de reprise, étaler d’abord une couche de mortier de ciment de même composition, sans granulats, d’une épaisseur de 30 mm à 50 mm, puis couler le béton de la couche supérieure.",
+    "p166": "L’emplacement des joints de reprise entre les structures annexes, telles que les dalles de passage et les murs de guidage, et le bassin doit être indiqué dans le plan d’exécution et soumis à l’approbation du bureau d’études.",
+    "p167": "10.3 Cure du béton",
+    "p168": "Après le coulage du béton, celui-ci doit être couvert et arrosé pour assurer sa cure dans les 12 h. La durée de cure du béton étanche ne doit pas être inférieure à 14 jours.",
+    "p169": "Après le décoffrage du béton des parois du bassin, celui-ci doit être immédiatement enveloppé d’un film plastique ou recevoir un produit de cure par pulvérisation, et rester humide.",
+    "p17": "Les plans d’exécution détaillés établis par l’entrepreneur ne peuvent être utilisés pour les travaux qu’après validation par l’organisme de conception.",
+    "p170": "Pour le béton de masse, des mesures de contrôle thermique doivent être prises. L’écart de température entre l’intérieur et la surface du béton ne doit pas dépasser 25 ℃, et celui entre la surface du béton et l’environnement ne doit pas dépasser 20 ℃.",
+    "p171": "En cas de travaux en hiver, la cure doit être réalisée par la méthode de conservation de la chaleur ou par une méthode combinée de conservation de la chaleur. Avant que le béton ne gèle, sa résistance ne doit pas être inférieure à 30% de la résistance de calcul.",
+    "p172": "Pour chaque lot de contrôle, des éprouvettes de béton doivent être prélevées pour la cure normalisée et la cure dans les mêmes conditions. Pour le béton étanche, des éprouvettes de résistance à la pénétration de l’eau doivent également être prélevées.",
+    "p173": "Chapitre XI Joints de déformation et étanchéité",
+    "p174": "Le bassin biologique mesure 96 m de long. Deux joints de dilatation de 30 mm de largeur sont prévus dans le sens de la longueur ; ils sont remplis de panneaux de mousse de polyéthylène à cellules fermées.",
+    "p175": "Au niveau du joint de dilatation, une bande d’étanchéité en caoutchouc noyée dans le béton est installée ; une bande d’étanchéité rapportée est ajoutée côté eau. L’ouverture du joint est garnie d’un mastic polysulfure bicomposant.",
+    "p176": "La bande d’étanchéité doit être posée d’un seul tenant. Si un raccordement s’avère nécessaire, il doit être réalisé par vulcanisation à chaud ; les raccords ne doivent pas se trouver aux angles des parois du bassin.",
+    "p177": "Lors de la pose, la bande d’étanchéité doit être fixée aux armatures au moyen de pinces spéciales en acier, afin de garantir son positionnement correct et centré. Il est interdit de percer la bande ou de la fixer avec des clous en fer.",
+    "p178": "Avant le coulage du béton, vérifier que la bande d’étanchéité n’est ni endommagée ni vrillée ; si elle est endommagée, la réparer ou la remplacer.",
+    "p179": "Le béton des deux côtés du joint de dilatation doit être coulé simultanément ; à défaut, après décoffrage du côté coulé en premier, nettoyer soigneusement avant de couler l’autre côté.",
+    "p18": "L’entrepreneur doit tenir à jour les plans de récolement tout au long des travaux et en remettre en une seule fois cinq exemplaires papier ainsi qu’une version électronique avant la réception finale des travaux.",
+    "p180": "Les panneaux de mousse dans le joint de dilatation doivent être posés simultanément au coulage du béton des deux côtés ; il est interdit de les insérer après coup.",
+    "p181": "11.1 Bande de clavage",
+    "p182": "Le radier annulaire du clarificateur secondaire comporte une bande de clavage de 1000 mm de largeur ; les armatures de cette bande doivent être continues.",
+    "p183": "La bande de clavage doit être bétonnée 42 jours après le coulage du béton des deux côtés, avec un béton légèrement expansif de classe supérieure d’un niveau à celui utilisé de part et d’autre.",
+    "p184": "Avant le bétonnage de la bande de clavage, les surfaces du béton des deux côtés doivent être piquées et les débris éliminés ; une tôle d’arrêt d’eau doit être installée au fond de la bande de clavage.",
+    "p185": "11.2 Étanchéité extérieure",
+    "p186": "Les parois extérieures et les faces extérieures des dalles de couverture des ouvrages enterrés seront revêtues d’un géocomposite bentonitique, dont la teneur en bentonite par unité de surface ne sera pas inférieure à 5.5 kg/m².",
+    "p187": "Le recouvrement du géocomposite bentonitique ne sera pas inférieur à 150 mm. Les zones de recouvrement seront scellées par saupoudrage de bentonite en poudre et fixées à l’aide de clous à béton munis de rondelles, espacés de 300 mm au maximum.",
+    "p188": "Le géocomposite bentonitique sera posé lorsque le support sera sec et plan. Après la pose, le remblayage sera effectué sans délai afin d’éviter une exposition prolongée et le contact avec la pluie.",
+    "p189": "Au droit des traversées de paroi, le géocomposite bentonitique sera découpé en anneau et le pied de la conduite sera obturé avec du mastic d’étanchéité à la bentonite.",
+    "p19": "1.2 Conditions du chantier",
+    "p190": "Après la pose du géocomposite bentonitique, l’entrepreneur procédera à son autocontrôle, puis soumettra les travaux au maître d’œuvre pour réception des travaux cachés. Le remblayage ne pourra être effectué qu’après réception conforme.",
+    "p191": "Le sol et les plinthes du local de dosage des produits chimiques et du local des déshydrateurs de boues seront revêtus d’une couche de protection anticorrosion en résine époxy d’une épaisseur minimale de 1.0 mm.",
+    "p192": "Chapitre XII Essai de mise en eau",
+    "p193": "Une fois la construction de la structure du bassin achevée et le béton ayant atteint la résistance de calcul, un essai de mise en eau doit être réalisé. L’étanchéité extérieure et le remblayage ne peuvent être entrepris qu’après la réussite de l’essai.",
+    "p194": "Avant l’essai de mise en eau, les ouvertures réservées, les extrémités des conduites pré-encastrées ainsi que les arrivées et sorties d’eau du bassin doivent être obturées provisoirement, et l’étanchéité des obturations doit être vérifiée.",
+    "p195": "Lors de l’essai de mise en eau, le bassin doit être rempli en trois fois. La hauteur d’eau à chaque remplissage doit correspondre au tiers de la profondeur d’eau de calcul, et l’intervalle entre deux remplissages consécutifs ne doit pas être inférieur à 24 h.",
+    "p196": "Après chaque remplissage, la surface extérieure du bassin doit être inspectée. En cas de fuite, le remplissage doit être interrompu ; il ne pourra reprendre qu’après réparation.",
+    "p197": "24 h après que l’eau a atteint la profondeur de calcul, les mesures du niveau d’eau commencent, à intervalles de 24 h, afin de calculer le volume des fuites.",
+    "p198": "Le volume des fuites d’un bassin en béton armé ne doit pas dépasser 2 L par jour et par mètre carré de surface mouillée ; pour un bassin en maçonnerie, il ne doit pas dépasser 3 L.",
+    "p199": "Pendant l’essai de mise en eau, des mesures de tassement doivent également être effectuées. Le tassement différentiel du bassin ne doit pas dépasser la valeur admissible de calcul.",
+    "p2": "Le présent cahier des prescriptions techniques s’applique aux travaux de génie civil et à l’installation des équipements de l’extension de la phase 2 de la station d’épuration des eaux usées de la banlieue est d’une ville, ainsi qu’aux travaux du réseau de canalisations d’eaux usées associé.",
+    "p20": "Le terrain naturel du site de l’usine se situe entre les cotes 10.8 m et 11.6 m. Le côté ouest est proche d’un cours d’eau, dont le niveau d’eau est d’environ 9.2 m tout au long de l’année.",
+    "p200": "L’essai de mise en eau du clarificateur secondaire et du bassin biologique peut être réalisé avec de l’eau de rivière, mais celle-ci doit être filtrée afin d’éviter l’introduction de boues et de sable dans les bassins.",
+    "p201": "À l’issue de l’essai de mise en eau, l’eau contenue dans le bassin doit être évacuée vers le réseau d’eaux pluviales du site et ne doit pas être rejetée directement dans la rivière.",
+    "p202": "Le procès-verbal de l’essai de mise en eau doit être signé conjointement par l’entrepreneur et l’ingénieur de supervision, et servir de justificatif pour la réception des travaux cachés.",
+    "p203": "Chapitre 13 Clarificateur secondaire",
+    "p204": "Il y a 4 clarificateurs secondaires, des décanteurs circulaires à flux radial avec entrée et sortie périphériques, de 45 m de diamètre et d’une profondeur d’eau utile de 4,5 m.",
+    "p205": "Des pieux forés moulés sont prévus sous le pilier central du clarificateur secondaire. Le radier du bassin a une épaisseur de 400 mm et une pente de 0.05 en direction de la fosse centrale de collecte des boues.",
+    "p206": "Le déversoir de sortie du clarificateur secondaire est constitué d’une lame déversante triangulaire en acier inoxydable. Après installation, l’écart de niveau du seuil ne doit pas dépasser ±1 mm.",
+    "p207": "Le fond du clarificateur secondaire doit être réglé en pente au mortier de ciment. La couche de réglage de pente doit être achevée avant l’installation du pont racleur. La planéité de la surface doit être contrôlée à l’aide d’une règle de 3 m et l’écart ne doit pas dépasser 5 mm.",
+    "p208": "13.1 Pont racleur",
+    "p209": "Le pont racleur est un racleur-aspirateur à entraînement périphérique, de type pont intégral, avec une portée de 45 m ; sa vitesse linéaire périphérique ne doit pas dépasser 3 m/min.",
+    "p21": "La partie supérieure du terrain est constituée de remblais divers et d’argile limoneuse à caractère vaseux, sur une épaisseur de 4 m à 9 m ; en dessous se trouvent des couches de sable fin et de sable moyen, à forte perméabilité.",
+    "p210": "Avant l’installation du support central du pont racleur, vérifier à nouveau l’altitude du pilier central et la position des boulons pré-encastrés ; l’écart ne doit pas dépasser 2 mm.",
+    "p211": "La voie périphérique du pont racleur est constituée d’une allée en béton ; l’écart de niveau sur la face supérieure de l’allée ne doit pas dépasser ±5 mm sur toute la circonférence.",
+    "p212": "Le jeu entre les raclettes du pont racleur et le fond du bassin doit être uniforme, généralement de 10 mm à 20 mm. Après l’installation, effectuer un essai de fonctionnement à vide du bassin.",
+    "p213": "Lors de l’essai de fonctionnement du pont racleur, le faire fonctionner en continu pendant 24 h et vérifier la régularité de son déplacement, le raclage du fond du bassin par les raclettes ainsi que le bon fonctionnement de l’enroulement et du déroulement des câbles.",
+    "p214": "Les bagues collectrices et le câble central du pont racleur doivent faire l’objet de mesures d’étanchéité ; le degré de protection ne doit pas être inférieur à IP55.",
+    "p215": "13.2 Regard de répartition",
+    "p216": "Le regard de répartition du clarificateur secondaire répartit l’eau à l’entrée et comporte 4 vannes déversoirs réglables ; l’erreur de répartition ne doit pas dépasser 5 %.",
+    "p217": "Après leur installation, les vannes déversoirs du regard de répartition doivent faire l’objet d’un essai d’ouverture et de fermeture. Leur manœuvre doit être souple, sans blocage, et le débit de fuite en position fermée doit être conforme à la norme du produit.",
+    "p218": "Chapitre XIV Équipements du bassin biologique",
+    "p219": "Le bassin biologique comprend une zone anaérobie, une zone anoxique et une zone aérobie. Des agitateurs submersibles sont installés dans les zones anaérobie et anoxique, et des diffuseurs d’air à fines bulles dans la zone aérobie.",
+    "p22": "La profondeur de la nappe phréatique mesurée lors des investigations était de 0.8 m à 1.5 m. Les eaux souterraines présentent une faible agressivité vis-à-vis des structures en béton.",
+    "p220": "14.1 Agitateurs submersibles",
+    "p221": "La puissance des agitateurs submersibles est comprise entre 4 kW et 7.5 kW, et le diamètre de leur hélice entre 580 mm et 2500 mm ; ils sont tous en acier inoxydable.",
+    "p222": "Les agitateurs submersibles doivent être installés au moyen d’un rail de guidage et d’un dispositif de levage. L’écart de verticalité du rail de guidage ne doit pas dépasser 1/1000.",
+    "p223": "La position et l’angle d’installation des agitateurs submersibles doivent être conformes aux plans de conception afin d’assurer une circulation dans le bassin et d’éviter la formation de zones mortes.",
+    "p224": "Le câble de l’agitateur submersible doit être fixé au rail de guidage à l’aide de crochets en acier inoxydable. Il ne doit être soumis à aucune traction ni entrer en contact avec l’hélice.",
+    "p225": "Après l’installation de l’agitateur submersible, le bassin doit être rempli d’eau jusqu’à ce que l’agitateur soit immergé avant sa mise en service d’essai. Il est interdit de le faire fonctionner à sec.",
+    "p226": "Le dispositif de levage de l’agitateur submersible doit permettre de sortir l’équipement de l’eau pour son entretien. La chaîne de levage doit être en acier inoxydable.",
+    "p227": "14.2 Diffuseurs d’air",
+    "p228": "Les diffuseurs d’air de la zone aérobie sont des diffuseurs à membrane à fines bulles. Avant la pose, vérifier que la membrane de chaque diffuseur est intacte.",
+    "p229": "La canalisation de distribution d’air des diffuseurs doit être posée de niveau. L’écart de niveau du dessus de tous les diffuseurs d’un même bassin ne doit pas dépasser ±5 mm.",
+    "p23": "L’entrepreneur doit effectuer lui-même une reconnaissance du site, prendre connaissance de la situation des bâtiments, des routes, des canalisations enterrées et des lignes aériennes environnants, et prendre des mesures de protection pendant les travaux.",
+    "p230": "Après l’achèvement de la pose de la canalisation d’aération, remplir le bassin d’eau jusqu’à recouvrir les diffuseurs de 0.5 m, puis vérifier par insufflation d’air que la distribution est uniforme et que les raccords de canalisation ne présentent aucune fuite d’air.",
+    "p231": "Chapitre quinze : local des soufflantes",
+    "p232": "Le local des soufflantes est équipé de 4 soufflantes centrifuges monocellulaires à grande vitesse, dont 3 en service et 1 en réserve. Le débit de chaque soufflante est de 160 m³/min et la pression de refoulement est de 75 kPa.",
+    "p233": "Les soufflantes doivent être installées sur des fondations en béton indépendantes, avec un joint antivibratoire entre les fondations et le sol du local.",
+    "p234": "À leur arrivée sur le chantier, les soufflantes doivent être déballées et inspectées. Il convient de vérifier les modèles, les spécifications et les documents fournis, ainsi que l’état de la roue et du carter.",
+    "p235": "Les boulons d’ancrage des soufflantes ne doivent être serrés qu’une fois que la résistance du béton des fondations a atteint 75 %. Le couple de serrage doit être uniforme.",
+    "p236": "L’entrée d’air des soufflantes doit être équipée d’un filtre d’une efficacité de filtration au moins égale à la classe F7. Le seuil d’alarme de perte de charge du filtre doit être réglable depuis l’armoire de commande.",
+    "p237": "La conduite de refoulement des soufflantes doit être équipée d’un clapet anti-retour, d’une vanne papillon motorisée et d’un raccord flexible. Le poids de la conduite ne doit pas être supporté par la soufflante.",
+    "p238": "Les murs et le plafond du local des soufflantes doivent bénéficier d’un traitement d’absorption acoustique. Le niveau sonore à 1 m à l’extérieur du local ne doit pas dépasser 85 dB(A).",
+    "p239": "Avant la mise en marche d’essai de la soufflante, vérifier le niveau d’huile de lubrification et le circuit d’eau de refroidissement. Lors du premier démarrage, procéder par impulsions et, après avoir confirmé le bon sens de rotation, la faire fonctionner en continu.",
+    "p24": "L’eau nécessaire aux travaux sera prélevée sur la conduite d’alimentation en eau du site de l’usine de la phase 1 ; l’électricité nécessaire aux travaux sera acheminée depuis le poste de transformation en cabine désigné par le maître d’ouvrage. Les deux consommations devront faire l’objet d’un comptage séparé.",
+    "p240": "La mise en marche d’essai en continu de chaque soufflante doit durer au moins 4 h. L’échauffement des paliers et les valeurs de vibration doivent être conformes aux prescriptions des documents techniques du produit.",
+    "p241": "Lors de la mise au point conjointe de la soufflante et du système d’aération, régler le débit d’air en fonction de la consigne d’oxygène dissous et vérifier la réponse du système de commande.",
+    "p242": "Chapitre 16 Équipements de dégrillage et de traitement des boues",
+    "p243": "Le dégrillage grossier est assuré par un dégrilleur rotatif, avec un espacement entre barreaux de 20 mm ; le dégrillage fin est assuré par un dégrilleur à tambour, avec un espacement entre barreaux de 5 mm.",
+    "p244": "Avant l’installation du dégrilleur, vérifier la largeur et la profondeur du canal. L’écart de position des pièces incorporées dans les parois latérales du canal ne doit pas dépasser 10 mm.",
+    "p245": "L’angle d’inclinaison du dégrilleur est de 75°. Les interstices entre ses deux côtés et les parois du canal doivent être obturés par des plaques en acier inoxydable afin d’éviter les fuites de refus.",
+    "p246": "Le dégrilleur doit fonctionner en synchronisation avec le convoyeur à bande et la presse à vis. La séquence de fonctionnement synchronisé doit pouvoir être réglée sur l’armoire de commande.",
+    "p247": "16.1 Déshydrateur de boues",
+    "p248": "La déshydratation des boues est assurée par des déshydrateurs de boues centrifuges à vis horizontale, au nombre de 3 unités, dont 2 en service et 1 en réserve, avec une capacité de traitement de 30 m³ par heure pour chaque unité.",
+    "p249": "Le déshydrateur de boues doit être installé sur une plateforme en acier équipée de plots antivibratiles ; l’écart de nivellement de la plateforme ne doit pas dépasser 0.5/1000.",
+    "p25": "Chapitre 2 Implantation et piquetage",
+    "p250": "La conduite d’alimentation en boues, la conduite de sortie du liquide et la conduite d’eau de rinçage du déshydrateur de boues doivent être raccordées de manière flexible. Le poids des conduites ne doit pas être supporté par le déshydrateur de boues.",
+    "p251": "Avant l’essai de fonctionnement du déshydrateur de boues, effectuer d’abord un essai à l’eau claire, puis un essai avec des boues. Lors de l’essai avec des boues, la teneur en eau des boues déshydratées ne doit pas dépasser 80%.",
+    "p252": "Le local des déshydrateurs de boues doit être équipé d’une ventilation mécanique par extraction, avec au moins 8 renouvellements d’air par heure. L’air extrait doit être traité par un dispositif de désodorisation avant rejet.",
+    "p253": "La vanne de décharge de la trémie à boues doit être asservie au signal de présence du camion de transport des boues afin d’éviter tout déversement de boues.",
+    "p254": "Chapitre dix-sept : Installations électriques",
+    "p255": "Une sous-station de 10 kV est installée sur le site. Elle comprend deux transformateurs secs de 1600 kVA. La distribution basse tension est configurée en jeu de barres simple avec couplage de barres.",
+    "p256": "Les profilés en acier servant de supports aux armoires de distribution haute et basse tension doivent être incorporés lors des travaux de génie civil. Leur défaut de planéité et leur défaut de rectitude ne doivent pas dépasser 1 mm par mètre.",
+    "p257": "Après l’installation des armoires de distribution, des essais de résistance d’isolement et de tenue à la tension alternative doivent être effectués. Les résultats des essais doivent être soumis à l’ingénieur de supervision.",
+    "p258": "17.1 Chemin de câbles",
+    "p259": "Dans l’enceinte de l’usine, les câbles sont principalement posés sur des chemins de câbles ; les chemins extérieurs sont en acier galvanisé à chaud et les chemins intérieurs en acier avec revêtement en poudre.",
+    "p26": "L’entrepreneur doit établir le réseau de contrôle planimétrique et le réseau de contrôle altimétrique du chantier à partir des points d’appui topographiques remis par le maître d’ouvrage.",
+    "p260": "L’espacement entre les supports des chemins de câbles ne doit pas dépasser 2 m ; des supports supplémentaires doivent être installés aux changements de direction et aux dérivations.",
+    "p261": "Lorsqu’un chemin de câbles traverse un compartiment coupe-feu, le passage doit être obturé avec un matériau coupe-feu, sur une épaisseur au moins égale à celle du mur.",
+    "p262": "Les chemins de câbles doivent être mis à la terre de manière fiable sur toute leur longueur. Les deux extrémités des plaques de raccordement entre chemins de câbles doivent être reliées par un conducteur de terre à âme en cuivre de section au moins égale à 4 mm².",
+    "p263": "Les chemins de câbles extérieurs doivent être munis d’un couvercle pare-pluie. Lorsque les chemins de câbles sont posés le long de la paroi d’un bassin, au sommet d’un ouvrage, ils doivent être soudés et fixés aux pièces pré-encastrées dans la paroi.",
+    "p264": "Les câbles doivent être disposés proprement dans les chemins de câbles, fixés tous les 10 m ainsi qu’aux changements de direction, et munis de plaques d’identification.",
+    "p265": "Lorsque des câbles de puissance et des câbles de commande sont posés dans le même chemin de câbles, ils doivent être séparés par une cloison.",
+    "p266": "17.2 Mise à la terre",
+    "p267": "Le présent projet adopte une prise de terre commune. La résistance de terre ne doit pas dépasser 1 Ω. Un groupe de prises de terre artificielles sera installé dans le poste de transformation et un autre dans le local des soufflantes.",
+    "p268": "Les électrodes de terre artificielles seront constituées de cornières en acier galvanisé à chaud L50 × 5, de 2.5 m de longueur. L’espacement entre les électrodes de terre ne sera pas inférieur à 5 m.",
+    "p269": "La profondeur d’enfouissement du sommet des électrodes de terre ne sera pas inférieure à 0.8 m. Elles seront reliées entre elles par des plats en acier galvanisé à chaud de 40 mm × 4 mm.",
+    "p27": "Les résultats des levés du réseau de contrôle doivent être soumis à la vérification de l’ingénieur de contrôle. L’implantation des travaux ne peut commencer qu’après validation de cette vérification.",
+    "p270": "La liaison entre les prises de terre et les plats sera réalisée par soudage, avec une longueur de recouvrement égale à 2 fois la largeur du plat et une soudure sur trois côtés. Les zones soudées recevront une protection anticorrosion.",
+    "p271": "Une fois l’installation des prises de terre achevée, la résistance de terre devra être mesurée. Si elle ne satisfait pas aux exigences, des prises de terre supplémentaires seront installées ou des mesures de réduction de la résistance seront prises.",
+    "p272": "Les armatures des fondations des ouvrages serviront de prises de terre naturelles et seront reliées de manière fiable aux prises de terre artificielles, en au moins deux points.",
+    "p273": "Les enveloppes métalliques de tous les équipements électriques, les chemins de câbles et les conduites métalliques devront être reliés de manière fiable au conducteur principal de terre.",
+    "p274": "Chapitre XVIII Automatisme et instrumentation",
+    "p275": "L’ensemble de l’usine est équipé d’un système de contrôle-commande distribué. La salle de contrôle centralisée comprend deux postes opérateur et un poste ingénieur ; chaque station locale utilise un automate programmable.",
+    "p276": "L’instrumentation de terrain comprend des débitmètres électromagnétiques, des capteurs de niveau à ultrasons, des analyseurs d’oxygène dissous, un appareil de mesure de la concentration de boue et des analyseurs en ligne de la qualité de l’eau.",
+    "p277": "Les instruments doivent être installés à des emplacements permettant une observation et une maintenance aisées, à l’abri des fortes perturbations électromagnétiques, des vibrations et des températures élevées.",
+    "p278": "La longueur de la section droite en amont du débitmètre électromagnétique doit être d’au moins 5 fois le diamètre de la conduite, et celle en aval d’au moins 3 fois ce diamètre. Les deux extrémités du débitmètre doivent être mises à la terre de manière fiable.",
+    "p279": "Les câbles de signaux des instruments doivent être blindés ; le blindage doit être mis à la terre en un seul point, du côté de l’armoire de commande.",
+    "p28": "Les points d’appui planimétriques doivent être implantés à des emplacements stables, à l’abri des travaux, protégés par un enrobage en béton et contrôlés de nouveau une fois par mois pendant la durée des travaux.",
+    "p280": "Avant leur installation, les instruments doivent être étalonnés individuellement. Les procès-verbaux d’étalonnage doivent être soumis à l’ingénieur de contrôle.",
+    "p281": "La mise au point du système comprend trois phases : la mise au point de chaque équipement, celle de chaque sous-système et les essais intégrés de l’ensemble du système. Après validation des essais intégrés, une période d’essai de fonctionnement de 72 h est réalisée.",
+    "p282": "Chapitre dix-neuf Réseau de canalisations d’eaux usées",
+    "p283": "La conduite principale d’eaux usées à l’extérieur de l’usine est réalisée en tuyaux en béton armé, avec des joints à emboîtement munis de bagues en caoutchouc. Pour les tronçons posés en tranchée, la fondation des canalisations est une fondation en béton à 180°.",
+    "p284": "La largeur de la tranchée est calculée en ajoutant 500 mm de chaque côté au diamètre extérieur de la canalisation. Pour les tranchées de plus de 3 m de profondeur, un soutènement par palplanches doit être mis en place.",
+    "p285": "La pose de canalisation doit être réalisée de l’aval vers l’amont, avec les emboîtures orientées vers l’amont. L’écart de l’axe d’implantation de la canalisation ne doit pas dépasser 15 mm et l’écart d’altitude du fond de la canalisation ne doit pas dépasser ±10 mm.",
+    "p286": "19.1 Regards de visite",
+    "p287": "Le réseau de canalisations doit comporter un regard de visite tous les 40 m à 60 m. Des regards de visite doivent également être installés aux changements de diamètre et de direction des canalisations, ainsi qu’aux raccordements des conduites secondaires.",
+    "p288": "Les regards de visite sont réalisés en béton armé coulé en place. Les couvercles sont en fonte ductile et antivol. Sous les chaussées, leur classe de résistance à la charge est D400.",
+    "p289": "La chambre et la cheminée des regards de visite doivent être construites simultanément à la pose des canalisations. Le raccordement entre les parois du regard et les canalisations doit être rejointoyé au mortier d’étanchéité.",
+    "p29": "Il doit y avoir au moins trois points d’appui altimétriques, reportés à l’intérieur du site et vérifiés par recoupement avec le système altimétrique de la phase 1.",
+    "p290": "La cunette à l’intérieur des regards de visite doit être coulée en béton. Sa hauteur doit être au niveau du sommet de la canalisation et sa surface doit être lisse.",
+    "p291": "Dans les espaces verts, le couvercle du regard de visite doit dépasser le niveau du sol de 50 mm. Sur les voies, il doit être au même niveau que la chaussée.",
+    "p292": "Les échelons des regards de visite sont en acier-plastique, espacés de 360 mm et solidement fixés.",
+    "p293": "Lors du remblayage des regards de visite, la zone située dans un rayon de 500 mm autour de la chambre doit être remblayée par couches avec des gravillons ou du sable, puis compactée afin d’éviter l’affaissement de la chaussée autour du regard.",
+    "p294": "19.2 Essai d’étanchéité",
+    "p295": "La pose des canalisations d’eaux usées étant terminée et avant le remblaiement, un essai d’étanchéité doit être réalisé par tronçon entre regards.",
+    "p296": "La longueur du tronçon à essayer lors de l’essai d’étanchéité ne devrait pas dépasser 1 km. L’essai doit être réalisé par tronçons délimités par deux regards de visite adjacents ; si l’essai ne peut pas être effectué avec les regards, un obturateur distinct doit être installé.",
+    "p297": "Avant l’essai d’étanchéité, les deux extrémités du tronçon à essayer doivent être obturées dans les regards de visite au moyen de bouchons maçonnés en briques. Ceux-ci doivent pouvoir résister à la pression d’essai ; le remplissage en eau ne peut commencer que 3 jours après l’achèvement de la maçonnerie.",
+    "p298": "Pour l’essai d’étanchéité, la hauteur d’eau doit atteindre 2 m au-dessus de la génératrice supérieure de la canalisation, à l’extrémité amont du tronçon à essayer. Si l’ouverture du regard de visite amont se trouve à une hauteur inférieure, celle-ci constitue la limite à retenir.",
+    "p299": "Après un trempage de la canalisation pendant au moins 24 h, le volume d’eau infiltrée doit être mesuré pendant au moins 30 min.",
+    "p3": "La capacité de conception de la phase 2 est de 100 000 mètres cubes par jour. Le procédé biologique de traitement adopté est le procédé A²/O amélioré, et l’eau traitée doit satisfaire à la norme de classe 1A.",
+    "p30": "Après l’implantation des axes d’implantation et des angles de chaque ouvrage, l’entrepreneur procède à un autocontrôle, puis soumet l’implantation à la vérification de l’ingénieur de contrôle.",
+    "p300": "Le volume d’eau infiltrée admissible lors de l’essai d’étanchéité est calculé en fonction du diamètre de la canalisation ; pour une canalisation DN1200, il ne doit pas dépasser 43.30 m³ par kilomètre et par jour.",
+    "p301": "Pour tout tronçon de canalisation non conforme à l’essai d’étanchéité, la zone de fuite doit être localisée et réparée, puis l’essai d’étanchéité doit être répété jusqu’à obtention d’un résultat conforme.",
+    "p302": "Après réussite de l’essai d’étanchéité de la conduite, le remblayage doit être effectué sans délai. Les travaux du tronçon suivant ne peuvent commencer qu’après remblayage jusqu’à 500 mm au-dessus de la génératrice supérieure de la conduite.",
+    "p303": "Chapitre 20 Travaux de fonçage de canalisations",
+    "p304": "Le tronçon de canalisation passant sous les douves et la voie ferrée privée sera réalisé par fonçage à l’équilibre de boue. Le matériau des tuyaux est constitué de tuyaux en béton armé à emboîtement métallique de type F DN1800.",
+    "p305": "Avant les travaux de fonçage, l’entrepreneur doit élaborer un plan d’exécution spécifique comprenant la structure des puits de travail et des puits de réception, le calcul de la poussée, la boue de réduction du frottement, les levés et la correction de l’alignement, ainsi que les mesures d’urgence.",
+    "p306": "Le plan d’exécution des travaux de fonçage sous la voie ferrée doit également obtenir l’accord écrit du service gestionnaire des chemins de fer, et le suivi doit être effectué conformément à ses exigences.",
+    "p307": "20.1 Puits de travail et puits de réception",
+    "p308": "Le présent projet comprend 4 puits de travail et 5 puits de réception, tous réalisés par la méthode des puits foncés. Le diamètre intérieur des puits de travail est de 8 m et celui des puits de réception de 6 m.",
+    "p309": "Le mur de butée du puits de travail doit pouvoir résister à la poussée maximale. Il doit être perpendiculaire à l’axe d’implantation du fonçage, avec un écart ne dépassant pas 5 mm.",
+    "p31": "Pour les travaux de canalisation, un repère de nivellement temporaire doit être établi tous les 100 m ; deux repères supplémentaires doivent être installés à proximité de chacun des puits de travail et de réception du tronçon réalisé par fonçage.",
+    "p310": "Le radier du puits de travail doit avoir atteint la résistance de calcul avant l’installation de l’équipement de fonçage. Les rails de guidage doivent être fixés aux pièces incorporées dans le radier, avec un écart d’altitude ne dépassant pas ±3 mm.",
+    "p311": "L’ouverture du puits de travail doit être équipée d’un garde-corps et d’un filet de sécurité. Une échelle doit être installée à l’intérieur du puits pour permettre les montées et descentes. Un éclairage suffisant doit être assuré lors des travaux de nuit.",
+    "p312": "L’ouverture réservée dans le puits de réception doit être démolie avant l’arrivée du microtunnelier. Elle doit être équipée d’un anneau d’étanchéité afin d’empêcher les boues de pénétrer dans le puits.",
+    "p313": "À 20 m avant l’entrée du microtunnelier dans le puits de réception, la vitesse de fonçage doit être réduite et les mesures effectuées plus fréquemment, afin de garantir l’entrée précise du microtunnelier dans l’ouverture du puits de réception.",
+    "p314": "Après l’entrée du microtunnelier dans le puits de réception, l’espace entre l’ouverture et l’élément de tuyau doit être immédiatement obturé et rempli par injection de coulis.",
+    "p315": "Après l’achèvement complet du tronçon réalisé par fonçage, le puits de travail et le puits de réception sont transformés en regards de visite du réseau de canalisations. Une cunette doit être coulée à l’intérieur des regards conformément aux exigences applicables aux regards de visite.",
+    "p316": "20.2 Puits foncé",
+    "p317": "Le couteau du puits foncé doit être réalisé sur un matelas de sable ferme et nivelé, dont l’épaisseur est déterminée par calcul, et recouvert d’une couche de béton maigre.",
+    "p318": "Le puits foncé est réalisé en deux levées. La première a une hauteur de 6 m. La réalisation de la deuxième levée ne peut commencer qu’après que le béton a atteint 70 % de sa résistance de calcul.",
+    "p319": "La fouille lors du fonçage du puits doit être réalisée de manière uniforme et symétrique. La terre sous le couteau doit être retirée par couches ; il est interdit de concentrer la fouille, afin d’éviter l’inclinaison du puits foncé.",
+    "p32": "Pendant la construction des ouvrages, les axes d’implantation et les altitudes doivent être contrôlés de nouveau et consignés après l’achèvement de chaque niveau de structure.",
+    "p320": "Pendant le fonçage du puits, des mesures doivent être effectuées au moins deux fois par poste. Si l’écart de fonçage dépasse la valeur admissible, des corrections doivent être apportées sans délai.",
+    "p321": "Lorsque le puits foncé se trouve à 2 m de la cote de projet, la vitesse de fonçage doit être réduite et la surveillance renforcée afin d’éviter un fonçage excessif.",
+    "p322": "Après que le puits foncé a atteint sa position définitive, des observations continues doivent être effectuées pendant 8 h. La fermeture du fond ne peut être réalisée qu’après que le tassement ne dépasse pas 10 mm.",
+    "p323": "La fermeture du fond du puits foncé est réalisée au moyen de béton coulé sous l’eau. L’eau accumulée dans le puits ne peut être pompée et les travaux du radier ne peuvent commencer qu’après que le béton de fermeture a atteint sa résistance de calcul.",
+    "p324": "L’écart de la cote finale de fonçage du puits foncé ne doit pas dépasser ±100 mm, et l’écart de verticalité de sa paroi ne doit pas dépasser 1 %.",
+    "p325": "20.3 Fonçage",
+    "p326": "Avant le fonçage, procéder à une inspection complète et à la mise au point du microtunnelier, des vérins principaux, du système hydraulique, du système de boue et du système de mesure.",
+    "p327": "Lors de la sortie du microtunnelier, installer un dispositif d’étanchéité à l’extérieur de l’ouverture et renforcer le sol à l’extérieur de celle-ci afin d’éviter les venues d’eau et de sable.",
+    "p328": "Pendant le fonçage, injecter une boue thixotropique sous pression le long de la paroi extérieure de la conduite afin de former une gaine de boue continue et de réduire la résistance au fonçage.",
+    "p329": "Pendant le fonçage, mesurer l’axe d’implantation et l’altitude de la conduite tous les 0.5 m de fonçage. Pour corriger les écarts, effectuer des mesures fréquentes et procéder par petites corrections ; l’angle de correction à chaque intervention ne doit pas dépasser 0.5°.",
+    "p33": "Les instruments de mesure doivent être utilisés pendant leur période de validité d’étalonnage. Les certificats d’étalonnage de la station totale et du niveau doivent être soumis à l’ingénieur de contrôle pour consultation.",
+    "p330": "Appliquer un lubrifiant sur les joints en caoutchouc des raccords de conduite. Une fois les éléments de conduite en place, le jeu des raccords doit être uniforme et l’épaisseur des cales en bois ne doit pas être inférieure à 20 mm.",
+    "p331": "L’écart de l’axe d’implantation du tronçon réalisé par fonçage ne doit pas dépasser 50 mm, l’écart d’altitude du radier intérieur de la conduite ne doit pas dépasser ±40 mm et le désaffleurement entre éléments de conduite adjacents ne doit pas dépasser 15 mm.",
+    "p332": "Pendant les travaux de fonçage, surveiller les tassements du terrain, le sol support de la voie ferrée et les bâtiments avoisinants, à raison de deux relevés par jour.",
+    "p333": "À la fin du fonçage, remplacer la boue thixotrope autour du tuyau par du coulis de ciment, puis réaliser un essai d’étanchéité de la canalisation.",
+    "p334": "Chapitre vingt et un : Protection anticorrosion et isolation thermique",
+    "p335": "Sauf indication contraire, les canalisations en tube en acier, les structures en acier et les supports d’équipements en acier de l’usine doivent être décapés par sablage au degré Sa2.5.",
+    "p336": "La paroi extérieure des tubes en acier enterrés reçoit une protection anticorrosion à trois couches de polyéthylène. Les joints soudés des canalisations sont réparés sur site au moyen de bandes thermorétractables.",
+    "p337": "Les éléments en acier immergés doivent recevoir deux couches d’apprêt époxy riche en zinc, une couche de peinture intermédiaire époxy au mica ferrique et deux couches de finition époxy à forte teneur en matières sèches. L’épaisseur totale du film sec ne doit pas être inférieure à 300 μm.",
+    "p338": "Les éléments en acier apparents à l’extérieur doivent recevoir un apprêt époxy riche en zinc et une finition en polyuréthane. La couleur de finition doit respecter le code couleur de signalisation de l’ensemble de l’usine.",
+    "p339": "Les conduites d’eau et les canalisations de dosage de produits chimiques apparentes à l’extérieur doivent être calorifugées au moyen de tubes isolants en caoutchouc mousse, avec une protection extérieure en tôle d’aluminium.",
+    "p34": "Chapitre 3 Rabattement de nappe",
+    "p340": "Les travaux de protection anticorrosion doivent être réalisés dans des conditions sèches et ventilées. Ils sont interdits lorsque la température ambiante est inférieure à 5 ℃ ou que l’humidité relative est supérieure à 85%.",
+    "p341": "Une fois le revêtement achevé, l’épaisseur du film de peinture et son adhérence doivent être contrôlées. Il faut prévoir au moins 3 points de mesure de l’épaisseur du film pour chaque 10 m².",
+    "p342": "Chapitre XXII Voiries et coordination des réseaux du site",
+    "p343": "La voie principale du site a une largeur de 7 m et les voies secondaires une largeur de 4 m. La structure de la chaussée comprend une couche de roulement en béton C30 de 220 mm d’épaisseur et une couche de fondation en granulat concassé stabilisé au ciment de 300 mm d’épaisseur.",
+    "p344": "Les travaux de voirie ne doivent être entrepris qu’après l’achèvement des travaux de tous les réseaux situés sous la voirie et après validation du contrôle du degré de compactage du remblai.",
+    "p345": "Les joints de sciage de la chaussée en béton doivent être réalisés lorsque la résistance du béton atteint 25 % à 30 % de la résistance de calcul. La profondeur de sciage doit correspondre au quart de l’épaisseur de la dalle.",
+    "p346": "L’espacement entre les avaloirs situés de part et d’autre de la voirie est de 30 m. Chaque avaloir est raccordé à la canalisation d’eaux pluviales par une conduite DN300, avec une pente d’au moins 1 %.",
+    "p347": "Aux croisements des différents réseaux du site, les ajustements doivent respecter les principes suivants : les conduites sous pression cèdent le passage aux conduites gravitaires, et les petites conduites aux grandes. Le plan d’ajustement doit être soumis au concepteur pour approbation.",
+    "p348": "La distance libre entre les réseaux et les murs extérieurs des ouvrages ne doit pas être inférieure à 1.5 m. Lors des travaux sur les réseaux, il est interdit d’endommager la couche d’étanchéité extérieure des ouvrages et le géocomposite bentonitique.",
+    "p349": "Chapitre 23 Sécurité et bonnes pratiques sur le chantier",
+    "p35": "Avant l’excavation de la fouille, le rabattement de nappe doit être réalisé au moyen de puits tubulaires afin d’abaisser le niveau de la nappe phréatique à au moins 0.5 m sous le fond de la fouille.",
+    "p350": "L’entrepreneur doit mettre en place un système de responsabilité en matière de sécurité, affecter un agent de sécurité à plein temps et veiller à ce que tous les travailleurs aient suivi une formation à la sécurité avant de prendre leur poste.",
+    "p351": "Des garde-corps doivent être installés autour des fouilles profondes. Leur hauteur doit être d’au moins 1.2 m et ils doivent être munis de panneaux d’avertissement et de feux de signalisation nocturne.",
+    "p352": "Lorsque les données de surveillance de la fouille approchent le seuil d’alerte, l’entrepreneur doit immédiatement interrompre les travaux dans la zone concernée, faire évacuer le personnel et en informer l’ingénieur de contrôle.",
+    "p353": "Avant toute intervention dans un puits de travail, un puits de réception, un regard de visite ou un bassin, il faut ventiler les lieux et détecter les gaz toxiques et nocifs. L’accès n’est autorisé qu’après obtention de résultats conformes. La ventilation doit être maintenue pendant toute la durée des travaux et une personne doit assurer la surveillance.",
+    "p354": "Un plan de levage doit être établi avant les opérations de levage. Les conducteurs des engins de levage et les personnes chargées de les guider doivent être titulaires des certificats requis.",
+    "p355": "L’installation électrique provisoire du chantier doit comporter une distribution électrique à trois niveaux et une protection contre les fuites de courant à deux niveaux. Les tableaux électriques doivent être protégés contre la pluie et leur gestion doit être confiée à un électricien qualifié.",
+    "p356": "Le chantier doit être clôturé. Une aire de lavage des véhicules doit être aménagée à l’entrée principale et les pneus des véhicules de transport doivent être lavés avant leur sortie du chantier, afin qu’ils ne transportent pas de boue sur la route.",
+    "p357": "Les travaux de nuit doivent faire l’objet d’une autorisation et s’accompagner de mesures de réduction du bruit. Aucun battage de pieux ni autre travail à niveau sonore élevé ne doit être effectué entre 22 h et 6 h le lendemain.",
+    "p358": "Chapitre 24 Contrôle et réception de la qualité",
+    "p359": "La réception de la qualité des travaux s’effectue par niveaux successifs : lot de contrôle, ouvrage élémentaire, partie d’ouvrage et ouvrage complet.",
+    "p36": "L’implantation, la profondeur et le nombre des puits de rabattement de nappe doivent être déterminés par calcul en fonction des dimensions de la fouille et du coefficient de perméabilité de la couche aquifère, et précisés dans le plan d’exécution spécifique.",
+    "p360": "À l’achèvement de chaque lot de contrôle, l’entrepreneur procède d’abord à son autocontrôle. Si celui-ci est concluant, il remplit le procès-verbal de réception et le soumet à la réception de l’ingénieur de contrôle.",
+    "p361": "Avant le recouvrement d’un ouvrage caché, l’entrepreneur doit notifier l’ingénieur de contrôle afin qu’il procède à sa réception et établir les documents de réception correspondants. L’ouvrage ne peut être recouvert avant cette réception.",
+    "p362": "Les ouvrages constitués de bassins ne peuvent faire l’objet de la réception de la partie d’ouvrage structurelle qu’après réussite de l’essai de mise en eau.",
+    "p363": "Les travaux de canalisation ne peuvent faire l’objet de la réception de la partie d’ouvrage correspondante qu’après réussite de l’essai d’étanchéité et réception des regards de visite.",
+    "p364": "Les travaux d’installation des équipements ne peuvent être réceptionnés qu’après réussite des essais de fonctionnement individuel et des essais de fonctionnement intégré.",
+    "p365": "À l’achèvement des travaux, l’entrepreneur remet au maître d’ouvrage le dossier complet de fin de travaux, comprenant les comptes rendus de chantier, les rapports d’essais, les rapports de contrôle, les procès-verbaux de réception des ouvrages cachés et les plans de récolement.",
+    "p366": "La période de garantie est de deux ans à compter de la date de réception définitive conforme de l’ensemble des travaux ; la période de garantie des travaux d’étanchéité est de cinq ans.",
+    "p37": "Le diamètre de forage des puits de rabattement de nappe ne doit pas être inférieur à 600 mm. Les tubes de puits doivent être en tuyau en béton sans sable, enveloppés de deux couches de toile filtrante en nylon.",
+    "p38": "Le matériau filtrant doit être constitué de sable de quartz propre, de granulométrie comprise entre 2 mm et 4 mm, rempli jusqu’à 1.5 m sous la tête du puits ; la partie supérieure doit être obturée avec de l’argile.",
+    "p39": "Après l’achèvement des travaux sur les puits de rabattement de nappe, ceux-ci doivent être nettoyés sans délai par pompage jusqu’à ce que l’eau soit claire et que sa teneur en sable soit conforme aux exigences.",
+    "p4": "Les principaux ouvrages comprennent la grille grossière et le poste de pompage d’entrée, la grille fine et le dessableur aéré, le bassin biologique, le clarificateur secondaire, l’atelier de traitement tertiaire, le canal de désinfection par ultraviolets, le local d’épaississement et de déshydratation des boues, et le local des soufflantes.",
+    "p40": "Pendant le rabattement de nappe, le niveau d’eau et le débit de chaque puits doivent être relevés quotidiennement. Si l’eau pompée est trouble, arrêter immédiatement la pompe et procéder à une inspection.",
+    "p41": "Les eaux souterraines pompées doivent, après décantation, être évacuées dans le réseau d’eaux pluviales à l’extérieur de l’usine. Elles ne doivent être rejetées ni directement dans le cours d’eau ni dans le réseau d’eaux usées de la phase 1.",
+    "p42": "Des repères de mesure du tassement doivent être installés sur les bâtiments et les conduites enterrées situés autour de la fouille. Les mesures doivent être effectuées une fois par jour pendant le rabattement de nappe.",
+    "p43": "Lorsque le tassement cumulé du terrain ou des bâtiments environnants dépasse 20 mm, le rabattement de nappe doit être suspendu, des mesures telles que la réalimentation en eau doivent être prises et l’ingénieur de contrôle doit en être informé.",
+    "p44": "Le rabattement de nappe doit se poursuivre jusqu’à l’achèvement du remblayage de la fouille et jusqu’à ce que la vérification de la stabilité de la structure au soulèvement satisfasse aux exigences. Son arrêt est soumis à l’accord de l’ingénieur de contrôle.",
+    "p45": "Après l’arrêt du rabattement de nappe, les puits de rabattement doivent être remblayés par couches de sable moyen à grossier, compactées. La partie située dans les 2 m sous la tête du puits doit être obturée avec de l’argile.",
+    "p46": "Chapitre 4 Soutènement de fouille",
+    "p47": "Les fouilles du bassin biologique et du clarificateur secondaire ont une profondeur de 6.5 m à 8.2 m. Le soutènement est constitué de palplanches avec une rangée de butons.",
+    "p48": "La fouille du poste de pompage d’entrée a une profondeur de 11.6 m. Le soutènement est constitué de pieux forés moulés avec deux rangées de butons ; un écran étanche constitué de colonnes de sol traité au ciment est aménagé entre les pieux.",
+    "p49": "4.1 Palplanches",
+    "p5": "Le réseau de canalisations comprend environ 6.8 kilomètres de collecteurs principaux d’eaux usées de DN1200 à DN1800, dont 1.2 kilomètre franchissant des cours d’eau et des voies ferrées par fonçage.",
+    "p50": "Les palplanches seront de type Larssen IV, d’une longueur de 12 m à 15 m. Leur rectitude et leurs serrures seront contrôlées une à une avant leur arrivée sur le chantier.",
+    "p51": "Les palplanches dont les serrures ne sont pas correctement alignées ou dont la courbure du corps dépasse la limite admissible ne devront pas être utilisées. Celles qui peuvent être redressées devront l’être avant leur réutilisation.",
+    "p52": "Les palplanches seront de préférence enfoncées au marteau vibrant. Du côté des bâtiments voisins, l’enfoncement devra être effectué par pression statique afin de réduire les effets des vibrations.",
+    "p53": "Un cadre de guidage devra être installé avant l’enfoncement. L’écart de verticalité du premier pieu ne devra pas dépasser 0.5 % ; par la suite, un contrôle sera effectué tous les 10 pieux enfoncés.",
+    "p54": "Aux angles, des palplanches spéciales devront être utilisées. Il est recommandé d’appliquer de la graisse ou du mastic d’étanchéité dans les serrures afin de réduire les infiltrations.",
+    "p55": "Après l’enfoncement des palplanches jusqu’à la cote de projet, l’écart de leur cote de tête devra être maintenu dans une limite de ±100 mm.",
+    "p56": "4.2 Longrine de couronnement",
+    "p57": "Une longrine de couronnement en béton armé doit être réalisée au sommet des pieux forés moulés. Sa section est de 1000 mm × 800 mm et la classe de résistance à la compression du béton est C30.",
+    "p58": "Avant la réalisation de la longrine de couronnement, la laitance en tête des pieux doit être piquée jusqu’à la cote de projet. La longueur d’ancrage des armatures principales des pieux dans la longrine de couronnement ne doit pas être inférieure à 35 fois le diamètre des armatures.",
+    "p59": "Une lierne en acier doit être installée au sommet des palplanches. Elle sera constituée de deux profilés en H jumelés ; les espaces entre la lierne et les palplanches seront remplis de béton fin.",
+    "p6": "Les dispositions non prévues par le présent cahier des prescriptions techniques doivent être conformes aux normes et spécifications de construction et de réception en vigueur dans le pays. En cas de contradiction entre celles-ci, les exigences les plus strictes prévalent.",
+    "p60": "Le béton de la longrine de couronnement doit être coulé en continu. En cas de réalisation par tronçons, les reprises doivent être situées entre deux pieux et traitées conformément aux exigences applicables aux joints de reprise.",
+    "p61": "L’excavation de la couche de terre suivante ne peut commencer qu’après que la longrine de couronnement a atteint 80% de sa résistance de calcul.",
+    "p62": "Les points de surveillance de la fouille doivent être implantés sur la face supérieure de la longrine de couronnement, à intervalles ne dépassant pas 20 m. Des points doivent obligatoirement être prévus au milieu de chaque côté de la fouille et aux angles saillants.",
+    "p63": "4.3 Butons",
+    "p64": "Les butons sont constitués de tubes en acier de 609 mm de diamètre et de 16 mm d’épaisseur, munis à leurs deux extrémités de têtes réglables permettant l’application de la précontrainte.",
+    "p65": "Après la pose de chaque niveau de butons, la précontrainte doit être appliquée immédiatement. L’effort axial de précontrainte correspond à 50 % de la valeur de calcul ; son application doit être effectuée par paliers et consignée.",
+    "p66": "Des consoles en acier doivent être prévues entre les butons en tubes en acier et les longrines en acier. Les zones où les surfaces de contact ne sont pas parfaitement ajustées doivent être calées à l’aide de coins en acier.",
+    "p67": "L’espacement horizontal des butons est de 6 m. Pour les butons de plus de 20 m de longueur, un poteau doit être installé à mi-portée et s’enfoncer d’au moins 5 m sous le fond de fouille.",
+    "p68": "Avant l’achèvement de la pose des butons, il est strictement interdit d’excaver le sol sous le niveau de butons concerné, ainsi que d’entreposer des matériaux ou de faire circuler des engins sur les butons.",
+    "p69": "Pendant l’excavation de la fouille, l’effort axial des butons doit être contrôlé quotidiennement. Une alerte doit être déclenchée lorsque cet effort atteint 80 % de la valeur de calcul.",
+    "p7": "Avant le début des travaux, l’entrepreneur doit prendre connaissance de l’ensemble des plans d’exécution et du présent cahier des prescriptions techniques. En cas de divergence entre les plans et le cahier des prescriptions techniques, il doit demander des éclaircissements à l’ingénieur de contrôle par écrit.",
+    "p70": "Les butons ne peuvent être déposés qu’après que le radier de la structure principale et les butons de reprise ont atteint la valeur de résistance de calcul. L’ordre de dépose doit être inverse de l’ordre de pose.",
+    "p71": "Lors du démontage des butons, la force axiale de précontrainte doit d’abord être relâchée, puis les éléments doivent être levés et retirés par sections. Il est interdit de les couper d’un seul coup.",
+    "p72": "4.4 Écran étanche",
+    "p73": "L’écran étanche constitué de colonnes de sol traité au ciment sera réalisé à l’aide d’un malaxeur à trois axes. Le diamètre des colonnes est de 850 mm, avec un recouvrement de 250 mm entre colonnes adjacentes.",
+    "p74": "Le dosage en ciment des colonnes de sol traité au ciment ne doit pas être inférieur à 20 %, et le rapport eau/ciment doit être compris entre 1.5 et 2.0. Il convient d’utiliser du ciment Portland ordinaire P.O 42.5.",
+    "p75": "Les colonnes de sol traité au ciment doivent être réalisées en continu. En cas d’interruption de plus de 24 h, des colonnes supplémentaires doivent être réalisées au niveau du joint.",
+    "p76": "28 jours après l’achèvement de l’écran étanche, des carottages doivent être effectués à des fins de contrôle. La résistance à la compression simple des carottes, sans confinement latéral, ne doit pas être inférieure à 0.8 MPa.",
+    "p77": "En cas de fuite de l’écran étanche constatée pendant l’excavation de la fouille, il convient de procéder immédiatement à une injection de coulis à deux composants pour colmater la fuite et de renforcer la surveillance de la zone concernée.",
+    "p78": "Chapitre 5 Travaux de terrassement",
+    "p79": "Les déblais de la fouille doivent être exécutés par couches, par sections et de manière symétrique. La profondeur de chaque couche ne doit pas dépasser 2 m, et le principe « étayer avant de creuser » doit être respecté.",
+    "p8": "L’entrepreneur doit soumettre à l’approbation de l’ingénieur de contrôle le plan d’organisation des travaux et les plans d’exécution spécifiques qu’il a établis, 14 jours avant le début de la phase de travaux concernée.",
+    "p80": "L’excavation mécanique doit s’arrêter à 300 mm au-dessus du fond de fouille ; le sol restant doit être retiré manuellement. Il est strictement interdit de creuser au-delà de la cote prévue ou de perturber le sol du fond de fouille.",
+    "p81": "Si le sol du fond de fouille est perturbé ou si l’excavation est trop profonde, la zone concernée doit être remblayée avec un mélange de sable et de gravier bien gradué, puis faire l’objet d’un compactage. Il est interdit d’utiliser de la terre naturelle pour niveler le fond de fouille.",
+    "p82": "Après l’excavation de la fouille jusqu’à la cote de projet, le fond doit être réceptionné conjointement avec les organismes chargés des études géotechniques, de la conception et du contrôle des travaux. Après réception conforme, la couche de propreté doit être coulée immédiatement.",
+    "p83": "Pendant les travaux d’excavation, des rigoles de drainage et des puisards doivent être aménagés dans la fouille. Les eaux pluviales et les eaux d’infiltration doivent être évacuées par pompage sans délai ; aucune eau ne doit stagner au fond de la fouille.",
+    "p84": "Les déblais excavés doivent être évacués sans délai. Aucun dépôt de terre n’est autorisé dans un rayon de 3 m autour du bord de la fouille ; au-delà de 3 m, la hauteur des dépôts ne doit pas dépasser 1.5 m.",
+    "p85": "5.1 Remblai",
+    "p86": "Le remblayage autour des ouvrages ne doit être effectué qu’après la réussite de l’essai de mise en eau et la réception conforme de la couche d’étanchéité des murs extérieurs.",
+    "p87": "Le remblai doit de préférence être constitué d’argile limoneuse et ne doit contenir ni vase, ni terre végétale, ni terre gelée, ni pierres d’un diamètre supérieur à 50 mm.",
+    "p88": "La terre de remblai doit être étalée et compactée par couches successives, l’épaisseur de chaque couche avant compactage ne devant pas dépasser 300 mm ; les zones inaccessibles aux engins doivent faire l’objet d’un compactage manuel.",
+    "p89": "Le remblayage de part et d’autre des parois du bassin doit être effectué symétriquement, avec un écart de hauteur inférieur ou égal à 500 mm entre les deux côtés, afin d’éviter toute poussée dissymétrique sur les parois.",
+    "p9": "Le soutènement des fouilles profondes, le rabattement de nappe, le fonçage de conduites, les puits foncés et le levage d’équipements de grande dimension constituent des travaux à risques importants ; leurs plans spécifiques doivent faire l’objet d’une expertise par des spécialistes.",
+    "p90": "Le remblai sur les côtés des conduites et dans la zone située jusqu’à 500 mm au-dessus de leur génératrice supérieure doit être compacté manuellement. Le compactage direct au rouleau compresseur est interdit.",
+    "p91": "Le coefficient de compactage du remblai doit être d’au moins 0.94 autour des ouvrages, d’au moins 0.95 sous les chaussées et d’au moins 0.90 dans les espaces verts.",
+    "p92": "Après le compactage de chaque couche de remblai, un échantillon doit être prélevé pour contrôler le coefficient de compactage. La couche suivante ne peut être remblayée qu’après obtention d’un résultat conforme.",
+    "p93": "Chapitre 6 Traitement des sols",
+    "p94": "Les fondations de l’atelier de traitement avancé et du local des déshydrateurs de boues et d’épaississement des boues seront traitées par des pieux en mélange ciment-cendres volantes-granulat concassé, de 400 mm de diamètre, disposés selon un maillage carré avec un entraxe de 1.6 m.",
+    "p95": "La valeur caractéristique de la capacité portante de la fondation composite après traitement ne devra pas être inférieure à 180 kPa. Elle devra être déterminée par des essais de chargement statique. Le nombre de points d’essai ne devra pas être inférieur à 1 % du nombre total de pieux, ni inférieur à 3 points.",
+    "p96": "Des pieux d’essai devront être réalisés avant la mise en œuvre des pieux en granulat concassé. Leur nombre ne devra pas être inférieur à 2, afin de déterminer les paramètres du procédé de réalisation des pieux et les proportions du mélange.",
+    "p97": "L’affaissement du mélange devra être compris entre 160 mm et 200 mm. Lors de la réalisation des pieux, la vitesse de remontée du tube devra être comprise entre 1.2 m et 1.5 m par minute.",
+    "p98": "Une couche de matelas de granulat concassé à granulométrie étalée de 300 mm d’épaisseur devra être mise en place au sommet des pieux. Le taux de compactage ne devra pas dépasser 0.9.",
+    "p99": "L’intégrité des pieux devra être contrôlée par la méthode des basses déformations. Le nombre de contrôles ne devra pas être inférieur à 10 % du nombre total de pieux."
+   }
+  }
+ },
+ "label": "q3x-on-2",
+ "model": "gpt-6-luna",
+ "partial": [
+  "zh-x1"
+ ],
+ "schema": 1,
+ "switches": {
+  "TRANSLATOR_SWITCH_DOCUMENT_TERMS_ROUNDS": "1"
+ },
+ "terms": {
+  "zh-x1-c01@en": {
+   "direction": "zh-en",
+   "doc": "zh-x1",
+   "half": "holdout",
+   "occurrences": [
+    [
+     "p174",
+     [
+      "expansion"
+     ]
+    ],
+    [
+     "p175",
+     [
+      "expansion"
+     ]
+    ],
+    [
+     "p179",
+     [
+      "expansion"
+     ]
+    ],
+    [
+     "p180",
+     [
+      "expansion"
+     ]
+    ]
+   ],
+   "state": "consistent"
+  },
+  "zh-x1-c01@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-x1",
+   "half": "holdout",
+   "occurrences": [
+    [
+     "p174",
+     [
+      "dilatation"
+     ]
+    ],
+    [
+     "p175",
+     [
+      "dilatation"
+     ]
+    ],
+    [
+     "p179",
+     [
+      "dilatation"
+     ]
+    ],
+    [
+     "p180",
+     [
+      "dilatation"
+     ]
+    ]
+   ],
+   "state": "consistent"
+  },
+  "zh-x1-c02@en": {
+   "direction": "zh-en",
+   "doc": "zh-x1",
+   "half": "dev",
+   "occurrences": [
+    [
+     "p156",
+     [
+      "embedded"
+     ]
+    ],
+    [
+     "p244",
+     [
+      "embedded"
+     ]
+    ],
+    [
+     "p263",
+     [
+      "embedded"
+     ]
+    ],
+    [
+     "p310",
+     [
+      "embedded"
+     ]
+    ]
+   ],
+   "state": "consistent"
+  },
+  "zh-x1-c02@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-x1",
+   "half": "dev",
+   "occurrences": [
+    [
+     "p156",
+     [
+      "pieces"
+     ]
+    ],
+    [
+     "p244",
+     [
+      "pieces"
+     ]
+    ],
+    [
+     "p263",
+     [
+      "pre-encastrees"
+     ]
+    ],
+    [
+     "p310",
+     [
+      "pieces"
+     ]
+    ]
+   ],
+   "state": "inconsistent"
+  },
+  "zh-x1-c03@en": {
+   "direction": "zh-en",
+   "doc": "zh-x1",
+   "half": "holdout",
+   "occurrences": [
+    [
+     "p85",
+     [
+      "backfill"
+     ]
+    ],
+    [
+     "p86",
+     [
+      "backfill"
+     ]
+    ],
+    [
+     "p87",
+     [
+      "backfill"
+     ]
+    ],
+    [
+     "p88",
+     [
+      "backfill"
+     ]
+    ],
+    [
+     "p89",
+     [
+      "backfill"
+     ]
+    ],
+    [
+     "p90",
+     [
+      "backfill"
+     ]
+    ],
+    [
+     "p91",
+     [
+      "backfill"
+     ]
+    ],
+    [
+     "p92",
+     [
+      "backfill"
+     ]
+    ],
+    [
+     "p193",
+     [
+      "backfill"
+     ]
+    ],
+    [
+     "p295",
+     [
+      "backfill"
+     ]
+    ],
+    [
+     "p302",
+     [
+      "backfill"
+     ]
+    ],
+    [
+     "p344",
+     [
+      "backfill"
+     ]
+    ]
+   ],
+   "state": "consistent"
+  },
+  "zh-x1-c03@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-x1",
+   "half": "holdout",
+   "occurrences": [
+    [
+     "p85",
+     [
+      "remblai"
+     ]
+    ],
+    [
+     "p86",
+     [
+      "remblai"
+     ]
+    ],
+    [
+     "p87",
+     [
+      "remblai"
+     ]
+    ],
+    [
+     "p88",
+     [
+      "remblai"
+     ]
+    ],
+    [
+     "p89",
+     [
+      "remblai"
+     ]
+    ],
+    [
+     "p90",
+     [
+      "remblai"
+     ]
+    ],
+    [
+     "p91",
+     [
+      "remblai"
+     ]
+    ],
+    [
+     "p92",
+     [
+      "remblai"
+     ]
+    ],
+    [
+     "p193",
+     [
+      "remblai"
+     ]
+    ],
+    [
+     "p295",
+     [
+      "remblai"
+     ]
+    ],
+    [
+     "p302",
+     [
+      "remblai"
+     ]
+    ],
+    [
+     "p344",
+     [
+      "remblai"
+     ]
+    ]
+   ],
+   "state": "consistent"
+  },
+  "zh-x1-c04@en": {
+   "direction": "zh-en",
+   "doc": "zh-x1",
+   "half": "dev",
+   "occurrences": [
+    [
+     "p60",
+     [
+      "construction"
+     ]
+    ],
+    [
+     "p161",
+     [
+      "construction"
+     ]
+    ],
+    [
+     "p162",
+     [
+      "construction"
+     ]
+    ],
+    [
+     "p163",
+     [
+      "construction"
+     ]
+    ],
+    [
+     "p164",
+     [
+      "construction"
+     ]
+    ],
+    [
+     "p165",
+     [
+      "construction"
+     ]
+    ],
+    [
+     "p166",
+     [
+      "construction"
+     ]
+    ]
+   ],
+   "state": "consistent"
+  },
+  "zh-x1-c04@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-x1",
+   "half": "dev",
+   "occurrences": [
+    [
+     "p60",
+     [
+      "reprise"
+     ]
+    ],
+    [
+     "p161",
+     [
+      "reprise"
+     ]
+    ],
+    [
+     "p162",
+     [
+      "reprise"
+     ]
+    ],
+    [
+     "p163",
+     [
+      "reprise"
+     ]
+    ],
+    [
+     "p164",
+     [
+      "reprise"
+     ]
+    ],
+    [
+     "p165",
+     [
+      "reprise"
+     ]
+    ],
+    [
+     "p166",
+     [
+      "reprise"
+     ]
+    ]
+   ],
+   "state": "consistent"
+  },
+  "zh-x1-t01@en": {
+   "direction": "zh-en",
+   "doc": "zh-x1",
+   "half": "dev",
+   "occurrences": [
+    [
+     "p56",
+     [
+      "capping"
+     ]
+    ],
+    [
+     "p57",
+     [
+      "capping"
+     ]
+    ],
+    [
+     "p58",
+     [
+      "capping"
+     ]
+    ],
+    [
+     "p60",
+     [
+      "capping"
+     ]
+    ],
+    [
+     "p61",
+     [
+      "capping"
+     ]
+    ],
+    [
+     "p62",
+     [
+      "capping"
+     ]
+    ]
+   ],
+   "state": "consistent"
+  },
+  "zh-x1-t01@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-x1",
+   "half": "dev",
+   "occurrences": [
+    [
+     "p56",
+     [
+      "couronnement"
+     ]
+    ],
+    [
+     "p57",
+     [
+      "couronnement"
+     ]
+    ],
+    [
+     "p58",
+     [
+      "couronnement"
+     ]
+    ],
+    [
+     "p60",
+     [
+      "couronnement"
+     ]
+    ],
+    [
+     "p61",
+     [
+      "couronnement"
+     ]
+    ],
+    [
+     "p62",
+     [
+      "couronnement"
+     ]
+    ]
+   ],
+   "state": "consistent"
+  },
+  "zh-x1-t02@en": {
+   "direction": "zh-en",
+   "doc": "zh-x1",
+   "half": "holdout",
+   "occurrences": [
+    [
+     "p47",
+     [
+      "brace"
+     ]
+    ],
+    [
+     "p48",
+     [
+      "brace"
+     ]
+    ],
+    [
+     "p63",
+     [
+      "brace"
+     ]
+    ],
+    [
+     "p64",
+     [
+      "brace"
+     ]
+    ],
+    [
+     "p65",
+     [
+      "brace"
+     ]
+    ],
+    [
+     "p66",
+     [
+      "brace"
+     ]
+    ],
+    [
+     "p67",
+     [
+      "brace"
+     ]
+    ],
+    [
+     "p68",
+     [
+      "brace"
+     ]
+    ],
+    [
+     "p69",
+     [
+      "brace"
+     ]
+    ],
+    [
+     "p70",
+     [
+      "brace"
+     ]
+    ],
+    [
+     "p71",
+     [
+      "brace"
+     ]
+    ]
+   ],
+   "state": "consistent"
+  },
+  "zh-x1-t02@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-x1",
+   "half": "holdout",
+   "occurrences": [
+    [
+     "p47",
+     [
+      "buton",
+      "soutenement"
+     ]
+    ],
+    [
+     "p48",
+     [
+      "buton",
+      "soutenement"
+     ]
+    ],
+    [
+     "p63",
+     [
+      "buton"
+     ]
+    ],
+    [
+     "p64",
+     [
+      "buton"
+     ]
+    ],
+    [
+     "p65",
+     [
+      "buton"
+     ]
+    ],
+    [
+     "p66",
+     [
+      "buton"
+     ]
+    ],
+    [
+     "p67",
+     [
+      "buton"
+     ]
+    ],
+    [
+     "p68",
+     [
+      "buton"
+     ]
+    ],
+    [
+     "p69",
+     [
+      "buton"
+     ]
+    ],
+    [
+     "p70",
+     [
+      "buton"
+     ]
+    ],
+    [
+     "p71",
+     [
+      "buton"
+     ]
+    ]
+   ],
+   "state": "consistent"
+  },
+  "zh-x1-t03@en": {
+   "direction": "zh-en",
+   "doc": "zh-x1",
+   "half": "dev",
+   "occurrences": [
+    [
+     "p106",
+     [
+      "casing"
+     ]
+    ],
+    [
+     "p107",
+     [
+      "casing"
+     ]
+    ],
+    [
+     "p108",
+     [
+      "casing"
+     ]
+    ],
+    [
+     "p109",
+     [
+      "casing"
+     ]
+    ],
+    [
+     "p110",
+     [
+      "casing"
+     ]
+    ],
+    [
+     "p111",
+     [
+      "casing"
+     ]
+    ],
+    [
+     "p112",
+     [
+      "casing"
+     ]
+    ]
+   ],
+   "state": "consistent"
+  },
+  "zh-x1-t03@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-x1",
+   "half": "dev",
+   "occurrences": [
+    [
+     "p106",
+     [
+      "tubage"
+     ]
+    ],
+    [
+     "p107",
+     [
+      "tubage"
+     ]
+    ],
+    [
+     "p108",
+     [
+      "tubage"
+     ]
+    ],
+    [
+     "p109",
+     [
+      "tubage"
+     ]
+    ],
+    [
+     "p110",
+     [
+      "tubage"
+     ]
+    ],
+    [
+     "p111",
+     [
+      "tubage"
+     ]
+    ],
+    [
+     "p112",
+     [
+      "tubage"
+     ]
+    ]
+   ],
+   "state": "consistent"
+  },
+  "zh-x1-t04@en": {
+   "direction": "zh-en",
+   "doc": "zh-x1",
+   "half": "holdout",
+   "occurrences": [
+    [
+     "p120",
+     [
+      "cover"
+     ]
+    ],
+    [
+     "p133",
+     [
+      "cover"
+     ]
+    ],
+    [
+     "p134",
+     [
+      "cover"
+     ]
+    ],
+    [
+     "p135",
+     [
+      "cover"
+     ]
+    ]
+   ],
+   "state": "consistent"
+  },
+  "zh-x1-t04@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-x1",
+   "half": "holdout",
+   "occurrences": [
+    [
+     "p120",
+     [
+      "enrobage"
+     ]
+    ],
+    [
+     "p133",
+     [
+      "enrobage"
+     ]
+    ],
+    [
+     "p134",
+     [
+      "enrobage"
+     ]
+    ],
+    [
+     "p135",
+     [
+      "enrobage"
+     ]
+    ]
+   ],
+   "state": "consistent"
+  },
+  "zh-x1-t05@en": {
+   "direction": "zh-en",
+   "doc": "zh-x1",
+   "half": "dev",
+   "occurrences": [
+    [
+     "p156",
+     [
+      "waterstop"
+     ]
+    ],
+    [
+     "p160",
+     [
+      "waterstop"
+     ]
+    ],
+    [
+     "p175",
+     [
+      "waterstop"
+     ]
+    ],
+    [
+     "p176",
+     [
+      "waterstop"
+     ]
+    ],
+    [
+     "p177",
+     [
+      "waterstop"
+     ]
+    ],
+    [
+     "p178",
+     [
+      "waterstop"
+     ]
+    ]
+   ],
+   "state": "consistent"
+  },
+  "zh-x1-t05@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-x1",
+   "half": "dev",
+   "occurrences": [
+    [
+     "p156",
+     [
+      "bande"
+     ]
+    ],
+    [
+     "p160",
+     [
+      "bande"
+     ]
+    ],
+    [
+     "p175",
+     [
+      "bande"
+     ]
+    ],
+    [
+     "p176",
+     [
+      "bande"
+     ]
+    ],
+    [
+     "p177",
+     [
+      "bande"
+     ]
+    ],
+    [
+     "p178",
+     [
+      "bande"
+     ]
+    ]
+   ],
+   "state": "consistent"
+  },
+  "zh-x1-t06@en": {
+   "direction": "zh-en",
+   "doc": "zh-x1",
+   "half": "holdout",
+   "occurrences": [
+    [
+     "p186",
+     [
+      "gcl"
+     ]
+    ],
+    [
+     "p187",
+     [
+      "gcl"
+     ]
+    ],
+    [
+     "p188",
+     [
+      "gcl"
+     ]
+    ],
+    [
+     "p189",
+     [
+      "gcl"
+     ]
+    ],
+    [
+     "p190",
+     [
+      "gcl"
+     ]
+    ],
+    [
+     "p348",
+     [
+      "gcl"
+     ]
+    ]
+   ],
+   "state": "consistent"
+  },
+  "zh-x1-t06@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-x1",
+   "half": "holdout",
+   "occurrences": [
+    [
+     "p186",
+     [
+      "geosynthetique"
+     ]
+    ],
+    [
+     "p187",
+     [
+      "geosynthetique"
+     ]
+    ],
+    [
+     "p188",
+     [
+      "geosynthetique"
+     ]
+    ],
+    [
+     "p189",
+     [
+      "geosynthetique"
+     ]
+    ],
+    [
+     "p190",
+     [
+      "geosynthetique"
+     ]
+    ],
+    [
+     "p348",
+     [
+      "geosynthetique"
+     ]
+    ]
+   ],
+   "state": "consistent"
+  },
+  "zh-x1-t07@en": {
+   "direction": "zh-en",
+   "doc": "zh-x1",
+   "half": "dev",
+   "occurrences": [
+    [
+     "p286",
+     [
+      "manhole"
+     ]
+    ],
+    [
+     "p287",
+     [
+      "manhole"
+     ]
+    ],
+    [
+     "p288",
+     [
+      "manhole"
+     ]
+    ],
+    [
+     "p289",
+     [
+      "manhole"
+     ]
+    ],
+    [
+     "p290",
+     [
+      "manhole"
+     ]
+    ],
+    [
+     "p291",
+     [
+      "manhole"
+     ]
+    ],
+    [
+     "p292",
+     [
+      "manhole"
+     ]
+    ],
+    [
+     "p293",
+     [
+      "manhole"
+     ]
+    ],
+    [
+     "p296",
+     [
+      "manhole"
+     ]
+    ],
+    [
+     "p297",
+     [
+      "manhole"
+     ]
+    ],
+    [
+     "p298",
+     [
+      "manhole"
+     ]
+    ],
+    [
+     "p315",
+     [
+      "manhole"
+     ]
+    ],
+    [
+     "p353",
+     [
+      "manhole"
+     ]
+    ],
+    [
+     "p363",
+     [
+      "manhole"
+     ]
+    ]
+   ],
+   "state": "consistent"
+  },
+  "zh-x1-t07@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-x1",
+   "half": "dev",
+   "occurrences": [
+    [
+     "p286",
+     [
+      "regard"
+     ]
+    ],
+    [
+     "p287",
+     [
+      "regard"
+     ]
+    ],
+    [
+     "p288",
+     [
+      "regard"
+     ]
+    ],
+    [
+     "p289",
+     [
+      "regard"
+     ]
+    ],
+    [
+     "p290",
+     [
+      "regard"
+     ]
+    ],
+    [
+     "p291",
+     [
+      "regard"
+     ]
+    ],
+    [
+     "p292",
+     [
+      "regard"
+     ]
+    ],
+    [
+     "p293",
+     [
+      "regard"
+     ]
+    ],
+    [
+     "p296",
+     [
+      "regard"
+     ]
+    ],
+    [
+     "p297",
+     [
+      "regard"
+     ]
+    ],
+    [
+     "p298",
+     [
+      "regard"
+     ]
+    ],
+    [
+     "p315",
+     [
+      "regard"
+     ]
+    ],
+    [
+     "p353",
+     [
+      "regard"
+     ]
+    ],
+    [
+     "p363",
+     [
+      "regard"
+     ]
+    ]
+   ],
+   "state": "consistent"
+  },
+  "zh-x1-t08@en": {
+   "direction": "zh-en",
+   "doc": "zh-x1",
+   "half": "holdout",
+   "occurrences": [
+    [
+     "p294",
+     [
+      "tightness"
+     ]
+    ],
+    [
+     "p295",
+     [
+      "tightness"
+     ]
+    ],
+    [
+     "p296",
+     [
+      "tightness"
+     ]
+    ],
+    [
+     "p297",
+     [
+      "tightness"
+     ]
+    ],
+    [
+     "p298",
+     [
+      "tightness"
+     ]
+    ],
+    [
+     "p300",
+     [
+      "tightness"
+     ]
+    ],
+    [
+     "p301",
+     [
+      "tightness"
+     ]
+    ],
+    [
+     "p302",
+     [
+      "tightness"
+     ]
+    ],
+    [
+     "p333",
+     [
+      "tightness"
+     ]
+    ],
+    [
+     "p363",
+     [
+      "tightness"
+     ]
+    ]
+   ],
+   "state": "consistent"
+  },
+  "zh-x1-t08@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-x1",
+   "half": "holdout",
+   "occurrences": [
+    [
+     "p294",
+     [
+      "etancheite"
+     ]
+    ],
+    [
+     "p295",
+     [
+      "etancheite"
+     ]
+    ],
+    [
+     "p296",
+     [
+      "etancheite"
+     ]
+    ],
+    [
+     "p297",
+     [
+      "etancheite"
+     ]
+    ],
+    [
+     "p298",
+     [
+      "etancheite"
+     ]
+    ],
+    [
+     "p300",
+     [
+      "etancheite"
+     ]
+    ],
+    [
+     "p301",
+     [
+      "etancheite"
+     ]
+    ],
+    [
+     "p302",
+     [
+      "etancheite"
+     ]
+    ],
+    [
+     "p333",
+     [
+      "etancheite"
+     ]
+    ],
+    [
+     "p363",
+     [
+      "etancheite"
+     ]
+    ]
+   ],
+   "state": "consistent"
+  },
+  "zh-x1-t09@en": {
+   "direction": "zh-en",
+   "doc": "zh-x1",
+   "half": "dev",
+   "occurrences": [
+    [
+     "p86",
+     [
+      "filling"
+     ]
+    ],
+    [
+     "p192",
+     [
+      "filling"
+     ]
+    ],
+    [
+     "p193",
+     [
+      "filling"
+     ]
+    ],
+    [
+     "p194",
+     [
+      "filling"
+     ]
+    ],
+    [
+     "p195",
+     [
+      "filling"
+     ]
+    ],
+    [
+     "p199",
+     [
+      "filling"
+     ]
+    ],
+    [
+     "p200",
+     [
+      "filling"
+     ]
+    ],
+    [
+     "p201",
+     [
+      "filling"
+     ]
+    ],
+    [
+     "p202",
+     [
+      "filling"
+     ]
+    ],
+    [
+     "p362",
+     [
+      "filling"
+     ]
+    ]
+   ],
+   "state": "consistent"
+  },
+  "zh-x1-t09@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-x1",
+   "half": "dev",
+   "occurrences": [
+    [
+     "p86",
+     [
+      "mise en eau"
+     ]
+    ],
+    [
+     "p192",
+     [
+      "mise en eau"
+     ]
+    ],
+    [
+     "p193",
+     [
+      "mise en eau"
+     ]
+    ],
+    [
+     "p194",
+     [
+      "mise en eau"
+     ]
+    ],
+    [
+     "p195",
+     [
+      "mise en eau"
+     ]
+    ],
+    [
+     "p199",
+     [
+      "mise en eau"
+     ]
+    ],
+    [
+     "p200",
+     [
+      "mise en eau"
+     ]
+    ],
+    [
+     "p201",
+     [
+      "mise en eau"
+     ]
+    ],
+    [
+     "p202",
+     [
+      "mise en eau"
+     ]
+    ],
+    [
+     "p362",
+     [
+      "mise en eau"
+     ]
+    ]
+   ],
+   "state": "consistent"
+  },
+  "zh-x1-t10@en": {
+   "direction": "zh-en",
+   "doc": "zh-x1",
+   "half": "holdout",
+   "occurrences": [
+    [
+     "p31",
+     [
+      "jacking"
+     ]
+    ],
+    [
+     "p305",
+     [
+      "jacking"
+     ]
+    ],
+    [
+     "p307",
+     [
+      "jacking"
+     ]
+    ],
+    [
+     "p308",
+     [
+      "jacking"
+     ]
+    ],
+    [
+     "p309",
+     [
+      "jacking"
+     ]
+    ],
+    [
+     "p310",
+     [
+      "jacking"
+     ]
+    ],
+    [
+     "p311",
+     [
+      "jacking"
+     ]
+    ],
+    [
+     "p315",
+     [
+      "jacking"
+     ]
+    ],
+    [
+     "p353",
+     [
+      "jacking"
+     ]
+    ]
+   ],
+   "state": "consistent"
+  },
+  "zh-x1-t10@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-x1",
+   "half": "holdout",
+   "occurrences": [
+    [
+     "p31",
+     [
+      "travail"
+     ]
+    ],
+    [
+     "p305",
+     [
+      "travail"
+     ]
+    ],
+    [
+     "p307",
+     [
+      "travail"
+     ]
+    ],
+    [
+     "p308",
+     [
+      "travail"
+     ]
+    ],
+    [
+     "p309",
+     [
+      "travail"
+     ]
+    ],
+    [
+     "p310",
+     [
+      "travail"
+     ]
+    ],
+    [
+     "p311",
+     [
+      "travail"
+     ]
+    ],
+    [
+     "p315",
+     [
+      "travail"
+     ]
+    ],
+    [
+     "p353",
+     [
+      "travail"
+     ]
+    ]
+   ],
+   "state": "consistent"
+  },
+  "zh-x1-t11@en": {
+   "direction": "zh-en",
+   "doc": "zh-x1",
+   "half": "dev",
+   "occurrences": [
+    [
+     "p31",
+     [
+      "receiving"
+     ]
+    ],
+    [
+     "p305",
+     [
+      "receiving"
+     ]
+    ],
+    [
+     "p307",
+     [
+      "receiving"
+     ]
+    ],
+    [
+     "p308",
+     [
+      "receiving"
+     ]
+    ],
+    [
+     "p312",
+     [
+      "receiving"
+     ]
+    ],
+    [
+     "p313",
+     [
+      "receiving"
+     ]
+    ],
+    [
+     "p314",
+     [
+      "receiving"
+     ]
+    ],
+    [
+     "p315",
+     [
+      "receiving"
+     ]
+    ],
+    [
+     "p353",
+     [
+      "receiving"
+     ]
+    ]
+   ],
+   "state": "consistent"
+  },
+  "zh-x1-t11@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-x1",
+   "half": "dev",
+   "occurrences": [
+    [
+     "p31",
+     [
+      "reception"
+     ]
+    ],
+    [
+     "p305",
+     [
+      "reception"
+     ]
+    ],
+    [
+     "p307",
+     [
+      "reception"
+     ]
+    ],
+    [
+     "p308",
+     [
+      "reception"
+     ]
+    ],
+    [
+     "p312",
+     [
+      "reception"
+     ]
+    ],
+    [
+     "p313",
+     [
+      "reception"
+     ]
+    ],
+    [
+     "p314",
+     [
+      "reception"
+     ]
+    ],
+    [
+     "p315",
+     [
+      "reception"
+     ]
+    ],
+    [
+     "p353",
+     [
+      "reception"
+     ]
+    ]
+   ],
+   "state": "consistent"
+  },
+  "zh-x1-t12@en": {
+   "direction": "zh-en",
+   "doc": "zh-x1",
+   "half": "holdout",
+   "occurrences": [
+    [
+     "p4",
+     [
+      "blower"
+     ]
+    ],
+    [
+     "p231",
+     [
+      "blower"
+     ]
+    ],
+    [
+     "p232",
+     [
+      "blower"
+     ]
+    ],
+    [
+     "p233",
+     [
+      "blower"
+     ]
+    ],
+    [
+     "p234",
+     [
+      "blower"
+     ]
+    ],
+    [
+     "p235",
+     [
+      "blower"
+     ]
+    ],
+    [
+     "p236",
+     [
+      "blower"
+     ]
+    ],
+    [
+     "p237",
+     [
+      "blower"
+     ]
+    ],
+    [
+     "p238",
+     [
+      "blower"
+     ]
+    ],
+    [
+     "p239",
+     [
+      "blower"
+     ]
+    ],
+    [
+     "p240",
+     [
+      "blower"
+     ]
+    ],
+    [
+     "p241",
+     [
+      "blower"
+     ]
+    ],
+    [
+     "p267",
+     [
+      "blower"
+     ]
+    ]
+   ],
+   "state": "consistent"
+  },
+  "zh-x1-t12@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-x1",
+   "half": "holdout",
+   "occurrences": [
+    [
+     "p4",
+     [
+      "soufflante"
+     ]
+    ],
+    [
+     "p231",
+     [
+      "soufflante"
+     ]
+    ],
+    [
+     "p232",
+     [
+      "soufflante"
+     ]
+    ],
+    [
+     "p233",
+     [
+      "soufflante"
+     ]
+    ],
+    [
+     "p234",
+     [
+      "soufflante"
+     ]
+    ],
+    [
+     "p235",
+     [
+      "soufflante"
+     ]
+    ],
+    [
+     "p236",
+     [
+      "soufflante"
+     ]
+    ],
+    [
+     "p237",
+     [
+      "soufflante"
+     ]
+    ],
+    [
+     "p238",
+     [
+      "soufflante"
+     ]
+    ],
+    [
+     "p239",
+     [
+      "soufflante"
+     ]
+    ],
+    [
+     "p240",
+     [
+      "soufflante"
+     ]
+    ],
+    [
+     "p241",
+     [
+      "soufflante"
+     ]
+    ],
+    [
+     "p267",
+     [
+      "soufflante"
+     ]
+    ]
+   ],
+   "state": "consistent"
+  },
+  "zh-x1-t13@en": {
+   "direction": "zh-en",
+   "doc": "zh-x1",
+   "half": "dev",
+   "occurrences": [
+    [
+     "p219",
+     [
+      "mixer"
+     ]
+    ],
+    [
+     "p220",
+     [
+      "mixer"
+     ]
+    ],
+    [
+     "p221",
+     [
+      "mixer"
+     ]
+    ],
+    [
+     "p222",
+     [
+      "mixer"
+     ]
+    ],
+    [
+     "p223",
+     [
+      "mixer"
+     ]
+    ],
+    [
+     "p224",
+     [
+      "mixer"
+     ]
+    ],
+    [
+     "p225",
+     [
+      "mixer"
+     ]
+    ],
+    [
+     "p226",
+     [
+      "mixer"
+     ]
+    ]
+   ],
+   "state": "consistent"
+  },
+  "zh-x1-t13@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-x1",
+   "half": "dev",
+   "occurrences": [
+    [
+     "p219",
+     [
+      "agitateur"
+     ]
+    ],
+    [
+     "p220",
+     [
+      "agitateur"
+     ]
+    ],
+    [
+     "p221",
+     [
+      "agitateur"
+     ]
+    ],
+    [
+     "p222",
+     [
+      "agitateur"
+     ]
+    ],
+    [
+     "p223",
+     [
+      "agitateur"
+     ]
+    ],
+    [
+     "p224",
+     [
+      "agitateur"
+     ]
+    ],
+    [
+     "p225",
+     [
+      "agitateur"
+     ]
+    ],
+    [
+     "p226",
+     [
+      "agitateur"
+     ]
+    ]
+   ],
+   "state": "consistent"
+  },
+  "zh-x1-t14@en": {
+   "direction": "zh-en",
+   "doc": "zh-x1",
+   "half": "holdout",
+   "occurrences": [
+    [
+     "p258",
+     [
+      "tray"
+     ]
+    ],
+    [
+     "p259",
+     [
+      "tray"
+     ]
+    ],
+    [
+     "p260",
+     [
+      "tray"
+     ]
+    ],
+    [
+     "p261",
+     [
+      "tray"
+     ]
+    ],
+    [
+     "p262",
+     [
+      "tray"
+     ]
+    ],
+    [
+     "p263",
+     [
+      "tray"
+     ]
+    ],
+    [
+     "p264",
+     [
+      "tray"
+     ]
+    ],
+    [
+     "p265",
+     [
+      "tray"
+     ]
+    ],
+    [
+     "p273",
+     [
+      "tray"
+     ]
+    ]
+   ],
+   "state": "consistent"
+  },
+  "zh-x1-t14@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-x1",
+   "half": "holdout",
+   "occurrences": [
+    [
+     "p258",
+     [
+      "chemin"
+     ]
+    ],
+    [
+     "p259",
+     [
+      "chemin"
+     ]
+    ],
+    [
+     "p260",
+     [
+      "chemin"
+     ]
+    ],
+    [
+     "p261",
+     [
+      "chemin"
+     ]
+    ],
+    [
+     "p262",
+     [
+      "chemin"
+     ]
+    ],
+    [
+     "p263",
+     [
+      "chemin"
+     ]
+    ],
+    [
+     "p264",
+     [
+      "chemin"
+     ]
+    ],
+    [
+     "p265",
+     [
+      "chemin"
+     ]
+    ],
+    [
+     "p273",
+     [
+      "chemin"
+     ]
+    ]
+   ],
+   "state": "consistent"
+  },
+  "zh-x1-t15@en": {
+   "direction": "zh-en",
+   "doc": "zh-x1",
+   "half": "dev",
+   "occurrences": [
+    [
+     "p267",
+     [
+      "electrode"
+     ]
+    ],
+    [
+     "p268",
+     [
+      "electrode"
+     ]
+    ],
+    [
+     "p269",
+     [
+      "electrode"
+     ]
+    ],
+    [
+     "p270",
+     [
+      "electrode"
+     ]
+    ],
+    [
+     "p271",
+     [
+      "electrode"
+     ]
+    ],
+    [
+     "p272",
+     [
+      "electrode"
+     ]
+    ]
+   ],
+   "state": "consistent"
+  },
+  "zh-x1-t15@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-x1",
+   "half": "dev",
+   "occurrences": [
+    [
+     "p267",
+     [
+      "prise"
+     ]
+    ],
+    [
+     "p268",
+     [
+      "electrode"
+     ]
+    ],
+    [
+     "p269",
+     [
+      "electrode"
+     ]
+    ],
+    [
+     "p270",
+     [
+      "prise"
+     ]
+    ],
+    [
+     "p271",
+     [
+      "prise"
+     ]
+    ],
+    [
+     "p272",
+     [
+      "prise"
+     ]
+    ]
+   ],
+   "state": "inconsistent"
+  },
+  "zh-x1-t16@en": {
+   "direction": "zh-en",
+   "doc": "zh-x1",
+   "half": "holdout",
+   "occurrences": [
+    [
+     "p9",
+     [
+      "caisson"
+     ]
+    ],
+    [
+     "p308",
+     [
+      "caisson"
+     ]
+    ],
+    [
+     "p316",
+     [
+      "caisson"
+     ]
+    ],
+    [
+     "p317",
+     [
+      "caisson"
+     ]
+    ],
+    [
+     "p318",
+     [
+      "caisson"
+     ]
+    ],
+    [
+     "p319",
+     [
+      "caisson"
+     ]
+    ],
+    [
+     "p320",
+     [
+      "caisson"
+     ]
+    ],
+    [
+     "p321",
+     [
+      "caisson"
+     ]
+    ],
+    [
+     "p322",
+     [
+      "caisson"
+     ]
+    ],
+    [
+     "p323",
+     [
+      "caisson"
+     ]
+    ],
+    [
+     "p324",
+     [
+      "caisson"
+     ]
+    ]
+   ],
+   "state": "consistent"
+  },
+  "zh-x1-t16@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-x1",
+   "half": "holdout",
+   "occurrences": [
+    [
+     "p9",
+     [
+      "puits"
+     ]
+    ],
+    [
+     "p308",
+     [
+      "puits"
+     ]
+    ],
+    [
+     "p316",
+     [
+      "puits"
+     ]
+    ],
+    [
+     "p317",
+     [
+      "puits"
+     ]
+    ],
+    [
+     "p318",
+     [
+      "puits"
+     ]
+    ],
+    [
+     "p319",
+     [
+      "foncage",
+      "puits"
+     ]
+    ],
+    [
+     "p320",
+     [
+      "foncage"
+     ]
+    ],
+    [
+     "p321",
+     [
+      "puits"
+     ]
+    ],
+    [
+     "p322",
+     [
+      "puits"
+     ]
+    ],
+    [
+     "p323",
+     [
+      "puits"
+     ]
+    ],
+    [
+     "p324",
+     [
+      "foncage",
+      "puits"
+     ]
+    ]
+   ],
+   "state": "inconsistent"
+  },
+  "zh-x1-t17@en": {
+   "direction": "zh-en",
+   "doc": "zh-x1",
+   "half": "dev",
+   "occurrences": [
+    [
+     "p207",
+     [
+      "scraper"
+     ]
+    ],
+    [
+     "p208",
+     [
+      "scraper"
+     ]
+    ],
+    [
+     "p209",
+     [
+      "scraper"
+     ]
+    ],
+    [
+     "p210",
+     [
+      "scraper"
+     ]
+    ],
+    [
+     "p211",
+     [
+      "scraper"
+     ]
+    ],
+    [
+     "p212",
+     [
+      "scraper"
+     ]
+    ],
+    [
+     "p213",
+     [
+      "scraper"
+     ]
+    ],
+    [
+     "p214",
+     [
+      "scraper"
+     ]
+    ]
+   ],
+   "state": "consistent"
+  },
+  "zh-x1-t17@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-x1",
+   "half": "dev",
+   "occurrences": [
+    [
+     "p207",
+     [
+      "racleur"
+     ]
+    ],
+    [
+     "p208",
+     [
+      "racleur"
+     ]
+    ],
+    [
+     "p209",
+     [
+      "racleur"
+     ]
+    ],
+    [
+     "p210",
+     [
+      "racleur"
+     ]
+    ],
+    [
+     "p211",
+     [
+      "racleur"
+     ]
+    ],
+    [
+     "p212",
+     [
+      "racleur"
+     ]
+    ],
+    [
+     "p213",
+     [
+      "racleur"
+     ]
+    ],
+    [
+     "p214",
+     [
+      "racleur"
+     ]
+    ]
+   ],
+   "state": "consistent"
+  }
+ },
+ "void": []
+}

@@ -1,0 +1,1222 @@
+{
+ "checks": {
+  "fr-a1-01@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-a1",
+   "group": "A",
+   "half": "dev",
+   "pass": false,
+   "unit": "p2"
+  },
+  "fr-a1-02@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-a1",
+   "group": "A",
+   "half": "holdout",
+   "pass": false,
+   "unit": "p4"
+  },
+  "fr-a1-03@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-a1",
+   "group": "A",
+   "half": "dev",
+   "pass": false,
+   "unit": "p6"
+  },
+  "fr-a1-04@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-a1",
+   "group": "A",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p8"
+  },
+  "fr-a1-05@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-a1",
+   "group": "A",
+   "half": "dev",
+   "pass": true,
+   "unit": "p11"
+  },
+  "fr-a1-06@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-a1",
+   "group": "A",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p12"
+  },
+  "fr-a1-07@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-a1",
+   "group": "A",
+   "half": "dev",
+   "pass": true,
+   "unit": "p13"
+  },
+  "fr-a1-08@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-a1",
+   "group": "A",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p15"
+  },
+  "fr-a1-09@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-a1",
+   "group": "A",
+   "half": "dev",
+   "pass": true,
+   "unit": "p16"
+  },
+  "fr-a1-10@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-a1",
+   "group": "A",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p22"
+  },
+  "fr-a1-11@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-a1",
+   "group": "A",
+   "half": "dev",
+   "pass": true,
+   "unit": "p23"
+  },
+  "fr-a1-12@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-a1",
+   "group": "A",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p25"
+  },
+  "fr-a1-b01@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-a1",
+   "group": "B",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p17"
+  },
+  "fr-a1-b02@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-a1",
+   "group": "B",
+   "half": "dev",
+   "pass": true,
+   "unit": "p19"
+  },
+  "fr-a1-b03@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-a1",
+   "group": "B",
+   "half": "dev",
+   "pass": true,
+   "unit": "p26"
+  },
+  "fr-a2-01@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-a2",
+   "group": "A",
+   "half": "dev",
+   "pass": false,
+   "unit": "p2"
+  },
+  "fr-a2-02@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-a2",
+   "group": "A",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p3"
+  },
+  "fr-a2-03@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-a2",
+   "group": "A",
+   "half": "dev",
+   "pass": true,
+   "unit": "p5"
+  },
+  "fr-a2-04@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-a2",
+   "group": "A",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p7"
+  },
+  "fr-a2-05@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-a2",
+   "group": "A",
+   "half": "dev",
+   "pass": true,
+   "unit": "p9"
+  },
+  "fr-a2-06@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-a2",
+   "group": "A",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p11"
+  },
+  "fr-a2-07@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-a2",
+   "group": "A",
+   "half": "dev",
+   "pass": true,
+   "unit": "t0r1c1"
+  },
+  "fr-a2-08@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-a2",
+   "group": "A",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p14"
+  },
+  "fr-a2-09@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-a2",
+   "group": "A",
+   "half": "dev",
+   "pass": true,
+   "unit": "p15"
+  },
+  "fr-a2-10@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-a2",
+   "group": "A",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p17"
+  },
+  "fr-a2-b01@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-a2",
+   "group": "B",
+   "half": "holdout",
+   "pass": true,
+   "unit": "t0r2c2"
+  },
+  "fr-a2-b02@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-a2",
+   "group": "B",
+   "half": "dev",
+   "pass": true,
+   "unit": "p12"
+  },
+  "fr-a2-b03@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-a2",
+   "group": "B",
+   "half": "dev",
+   "pass": true,
+   "unit": "p18"
+  },
+  "fr-d1-01@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-d1",
+   "group": "D",
+   "half": "dev",
+   "pass": true,
+   "unit": "s0!C2"
+  },
+  "fr-d1-02@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-d1",
+   "group": "D",
+   "half": "holdout",
+   "pass": true,
+   "unit": "s0!C3"
+  },
+  "fr-d1-03@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-d1",
+   "group": "D",
+   "half": "holdout",
+   "pass": true,
+   "unit": "s0!C6"
+  },
+  "fr-d1-04@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-d1",
+   "group": "D",
+   "half": "holdout",
+   "pass": true,
+   "unit": "s0!F2"
+  },
+  "fr-d1-05@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-d1",
+   "group": "D",
+   "half": "dev",
+   "pass": true,
+   "unit": "s0!F3"
+  },
+  "fr-d1-06@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-d1",
+   "group": "D",
+   "half": "holdout",
+   "pass": true,
+   "unit": "s0!F4"
+  },
+  "fr-d1-07@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-d1",
+   "group": "D",
+   "half": "dev",
+   "pass": true,
+   "unit": "s0!F5"
+  },
+  "fr-d1-08@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-d1",
+   "group": "D",
+   "half": "dev",
+   "pass": true,
+   "unit": "s0!F6"
+  },
+  "fr-d1-09@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-d1",
+   "group": "D",
+   "half": "dev",
+   "pass": true,
+   "unit": "s0!B3"
+  },
+  "fr-d1-10@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-d1",
+   "group": "D",
+   "half": "holdout",
+   "pass": true,
+   "unit": "s1!A2"
+  },
+  "fr-d1-11@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-d1",
+   "group": "D",
+   "half": "dev",
+   "pass": true,
+   "unit": "s1!A3"
+  },
+  "fr-d1-12@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-d1",
+   "group": "D",
+   "half": "holdout",
+   "pass": true,
+   "unit": "s1!A4"
+  },
+  "fr-d1-13@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-d1",
+   "group": "D",
+   "half": "dev",
+   "pass": true,
+   "unit": "s1!D4"
+  },
+  "fr-d2-01@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-d2",
+   "group": "D2",
+   "half": "dev",
+   "pass": true,
+   "unit": "s0!A3"
+  },
+  "fr-d2-02@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-d2",
+   "group": "D2",
+   "half": "dev",
+   "pass": true,
+   "unit": "s0!A6"
+  },
+  "fr-d2-03@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-d2",
+   "group": "D2",
+   "half": "holdout",
+   "pass": true,
+   "unit": "s0!D3"
+  },
+  "fr-d2-04@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-d2",
+   "group": "D2",
+   "half": "holdout",
+   "pass": true,
+   "unit": "s0!D6"
+  },
+  "fr-d2-05@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-d2",
+   "group": "D2",
+   "half": "dev",
+   "pass": false,
+   "unit": "s0!D7"
+  },
+  "fr-d2-06@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-d2",
+   "group": "D2",
+   "half": "holdout",
+   "pass": true,
+   "unit": "s1!B2"
+  },
+  "fr-d2-07@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-d2",
+   "group": "D2",
+   "half": "dev",
+   "pass": true,
+   "unit": "s1!D2"
+  },
+  "fr-d2-08@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-d2",
+   "group": "D2",
+   "half": "holdout",
+   "pass": true,
+   "unit": "s1!A5"
+  },
+  "fr-d2-09@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-d2",
+   "group": "D2",
+   "half": "holdout",
+   "pass": true,
+   "unit": "s1!A6"
+  },
+  "fr-d2-10@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-d2",
+   "group": "D2",
+   "half": "dev",
+   "pass": true,
+   "unit": "s1!C5"
+  },
+  "fr-d2-11@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-d2",
+   "group": "D2",
+   "half": "dev",
+   "pass": true,
+   "unit": "s1!A8"
+  }
+ },
+ "cleaner_model": "gpt-6.2-sol",
+ "commit": "b32c0c87fa7b9afe23d2a74a8f5508fcd2b09c16",
+ "concurrency": "app default",
+ "created_at": "2026-12-02T15:12:14Z",
+ "fake": false,
+ "jobs": {
+  "fr-a1@zh": {
+   "api_call_count": 27,
+   "direction": "fr-zh",
+   "doc": "fr-a1",
+   "elapsed_sec": 79.2,
+   "needs_review": 0,
+   "ok": true,
+   "review_items": [],
+   "target": "zh",
+   "units": {
+    "p0": "第1条—总则",
+    "p1": "业主（以下简称“MOA”）为城市共同体。",
+    "p10": "上部结构所用混凝土的强度等级为 C30/37。",
+    "p11": "墙体应按整层高度一次浇筑完成。",
+    "p12": "预留孔洞由本合同标段负责设置。",
+    "p13": "预留钢筋的长度应为 50 cm。",
+    "p14": "钢筋的牌号为 B500B。",
+    "p15": "钢筋应存放于遮蔽处，并置于木垫块上。",
+    "p16": "施工图应提交监理工程师审核。",
+    "p17": "混凝土施工缝按以下方式处理：",
+    "p18": "凿毛表面，用高压水冲洗，然后铺设施工缝砂浆。",
+    "p19": "见下文第 2.4 条。",
+    "p2": "MOA将在下单前确认样品。",
+    "p20": "第3条 – 电气",
+    "p21": "该场地由公共电网以20 kV供电。",
+    "p22": "变电站将配备两台1000 kVA变压器。",
+    "p23": "总负荷估算为1 450 kVA。",
+    "p24": "电缆将在技术廊道内敷设于电缆桥架上。",
+    "p25": "电缆敷设应符合NF C 15-100标准。",
+    "p26": "控制电缆同样如此。",
+    "p3": "工程开工通过服务指令（OS）通知。",
+    "p4": "第3号OS确定本标段的开工日期。",
+    "p5": "每次工地会议均应形成会议纪要（PV）。",
+    "p6": "PV一式三份。",
+    "p7": "竣工资料（DOE）包括竣工图。",
+    "p8": "竣工文件（DOE）将在验收后最迟30天内提交。",
+    "p9": "第2条 – 钢筋混凝土"
+   }
+  },
+  "fr-a2@zh": {
+   "api_call_count": 28,
+   "direction": "fr-zh",
+   "doc": "fr-a2",
+   "elapsed_sec": 38.1,
+   "needs_review": 0,
+   "ok": true,
+   "review_items": [],
+   "target": "zh",
+   "units": {
+    "p0": "第1条 – 合同双方",
+    "p1": "本合同由作为项目业主的市镇与中标企业签订。",
+    "p10": "每笔工程进度款均扣留5%作为质量保证金。",
+    "p11": "可用银行保函替代该保证金。",
+    "p12": "这些金额无需事先催告即可适用。",
+    "p13": "第3条 – 接收验收",
+    "p14": "验收时可列明或不列明待整改事项。",
+    "p15": "这些待整改事项应在两个月内完成整改。",
+    "p16": "自验收之日起，完美履约保证期为一年。",
+    "p17": "在此期限内，中标承包方应修复所有已报告的缺陷。",
+    "p18": "其他规定适用《公共工程通用行政条款》（CCAG Travaux）。",
+    "p2": "企业须投保十年期建筑工程责任保险。",
+    "p3": "中标承包方应指定一名常驻现场的施工经理。",
+    "p4": "施工进度安排、管理与协调（OPC）由独立服务商负责。",
+    "p5": "OPC 制定详细施工进度计划。",
+    "p6": "第2条——价格与支付",
+    "p7": "价格固定且不作调整。",
+    "p8": "合同通知时向中标承包方支付5%的预付款。",
+    "p9": "预付款通过从工程进度款中扣回予以偿还。",
+    "t0r0c0": "违约金",
+    "t0r0c1": "金额",
+    "t0r0c2": "备注",
+    "t0r1c0": "施工延误",
+    "t0r1c1": "每天按金额的1/1000",
+    "t0r1c2": "最高不超过10 %",
+    "t0r2c0": "未出席会议",
+    "t0r2c1": "每缺席一次150 €",
+    "t0r2c2": "同上"
+   }
+  },
+  "fr-c1@zh": {
+   "api_call_count": 34,
+   "direction": "fr-zh",
+   "doc": "fr-c1",
+   "elapsed_sec": 33.5,
+   "needs_review": 0,
+   "ok": true,
+   "review_items": [],
+   "target": "zh",
+   "units": {
+    "p0": "1. 土方开挖与基础",
+    "p1": "基坑底验收合格后，应立即浇筑10 cm厚的素混凝土垫层。",
+    "p10": "与水接触面的钢筋保护层厚度为5 cm。",
+    "p11": "钢筋保护层采用与混凝土强度等级相同的砂浆垫块保证。",
+    "p12": "每隔25米设置一道伸缩缝。",
+    "p13": "伸缩缝应设置PVC止水带。",
+    "p14": "水池内壁防水采用矿物涂层。",
+    "p15": "池壁外侧回填前，应进行防水试验。",
+    "p16": "3. 预留孔洞及设备",
+    "p17": "每个预留孔洞均应在施工图上标明。",
+    "p18": "任何遗漏的预留孔洞均应采用钻芯方式开设，费用由施工企业承担。",
+    "p19": "屋面应设置两个 80 × 80 cm 检修井。",
+    "p2": "素混凝土垫层的水泥用量为每立方米150 kg。",
+    "p20": "每座检查井均应配备可锁闭的不锈钢盖板。",
+    "p21": "预留孔洞模板应固定牢靠，以避免发生位移。",
+    "p3": "素混凝土垫层硬化前不得铺设钢筋。",
+    "p4": "回填应分层进行，每层厚30 cm，并压实。",
+    "p5": "回填材料不得含有表土和碎屑。",
+    "p6": "2.蓄水池结构",
+    "p7": "墙体模板采用金属模板板。",
+    "p8": "墙体最早应在浇筑48小时后拆模。",
+    "p9": "禁止使用贯穿式模板拉杆；仅允许使用带止水锥的拉杆。",
+    "t0r0c0": "工程构筑物",
+    "t0r0c1": "要求",
+    "t0r0c2": "检查",
+    "t0r1c0": "伸缩缝",
+    "t0r1c1": "宽度 2 cm",
+    "t0r1c2": "检验项目",
+    "t0r2c0": "检查井",
+    "t0r2c1": "密封盖",
+    "t0r2c2": "目测",
+    "t0r3c0": "钢筋保护层",
+    "t0r3c1": "最小5 cm",
+    "t0r3c2": "钢筋保护层测定仪"
+   }
+  },
+  "fr-c2@zh": {
+   "api_call_count": 32,
+   "direction": "fr-zh",
+   "doc": "fr-c2",
+   "elapsed_sec": 81.6,
+   "needs_review": 0,
+   "ok": true,
+   "review_items": [],
+   "target": "zh",
+   "units": {
+    "p0": "第1条 – 参与方",
+    "p1": "业主为跨市供水管理局。",
+    "p10": "超过施工工期时，将处以逾期违约金。",
+    "p11": "逾期违约金按合同金额的1/3000按日历日计算。",
+    "p12": "从每笔进度款中扣留5%的质量保证金。",
+    "p13": "质量保证金在保证期届满后一个月返还。",
+    "p14": "承包人可以提交见索即付保函以替代质量保证金。",
+    "p15": "第4条 – 工程验收",
+    "p16": "承包人应将工程完工日期通知项目管理/监理方。",
+    "p17": "项目管理/监理方组织验收前准备工作。",
+    "p18": "业主根据项目管理/监理方的建议作出工程验收决定。",
+    "p19": "验收生效日期起算质量保证期。",
+    "p2": "项目管理/监理方由业主指定，并在施工现场代表业主。",
+    "p3": "承包人应按照项目管理/监理方的指示实施工程。",
+    "p4": "第2条 – 工期",
+    "p5": "施工工期为八个月，自开工指令下达之日起计算。",
+    "p6": "遇恶劣天气时，可通过服务指令延长施工工期。",
+    "p7": "所有服务指令均须以书面形式通知承包人。",
+    "p8": "承包人对服务指令有异议的，应在十五日内提出。",
+    "p9": "第3条 – 违约金和保证金",
+    "t0r0c0": "阶段",
+    "t0r0c1": "负责人",
+    "t0r0c2": "期限",
+    "t0r1c0": "竣工通知",
+    "t0r1c1": "承包人",
+    "t0r1c2": "工程完工",
+    "t0r2c0": "验收前准备工作",
+    "t0r2c1": "项目管理/监理方",
+    "t0r2c2": "20天",
+    "t0r3c0": "验收决定",
+    "t0r3c1": "业主",
+    "t0r3c2": "45天"
+   }
+  },
+  "fr-d1@zh": {
+   "api_call_count": 33,
+   "direction": "fr-zh",
+   "doc": "fr-d1",
+   "elapsed_sec": 29.3,
+   "needs_review": 4,
+   "ok": true,
+   "review_items": [
+    {
+     "location": null,
+     "problem": null,
+     "snippet": null
+    },
+    {
+     "location": null,
+     "problem": null,
+     "snippet": null
+    },
+    {
+     "location": null,
+     "problem": null,
+     "snippet": null
+    },
+    {
+     "location": null,
+     "problem": null,
+     "snippet": null
+    }
+   ],
+   "target": "zh",
+   "units": {
+    "s0!A1": "",
+    "s0!A2": "",
+    "s0!A3": "",
+    "s0!A4": "",
+    "s0!A5": "",
+    "s0!A6": "",
+    "s0!B1": "名称",
+    "s0!B2": "施工现场临时设施",
+    "s0!B3": "T2型人行道缘石",
+    "s0!B4": "通风管道",
+    "s0!B5": "室外照明",
+    "s0!B6": "门禁系统",
+    "s0!C1": "单位",
+    "s0!C2": "总价",
+    "s0!C3": "延米",
+    "s0!C4": "",
+    "s0!C5": "",
+    "s0!C6": "套",
+    "s0!D1": "数量",
+    "s0!E1": "单价",
+    "s0!F1": "专业工程包",
+    "s0!F2": "主体结构工程",
+    "s0!F3": "道路及地下管网",
+    "s0!F4": "暖通空调",
+    "s0!F5": "强电",
+    "s0!F6": "弱电",
+    "s1!A1": "试验",
+    "s1!A2": "承载板",
+    "s1!A3": "注水试验",
+    "s1!A4": "28天抗压试验",
+    "s1!B1": "要求值",
+    "s1!B2": "",
+    "s1!B3": "损失 ≤ 0,5 %",
+    "s1!B4": "",
+    "s1!C1": "结果",
+    "s1!C2": "",
+    "s1!C3": "",
+    "s1!C4": "",
+    "s1!D1": "结论",
+    "s1!D2": "合格",
+    "s1!D3": "符合要求",
+    "s1!D4": "不合格 – 需返工"
+   }
+  },
+  "fr-d2@zh": {
+   "api_call_count": 39,
+   "direction": "fr-zh",
+   "doc": "fr-d2",
+   "elapsed_sec": 24.3,
+   "needs_review": 5,
+   "ok": true,
+   "review_items": [
+    {
+     "location": null,
+     "problem": null,
+     "snippet": null
+    },
+    {
+     "location": null,
+     "problem": null,
+     "snippet": null
+    },
+    {
+     "location": null,
+     "problem": null,
+     "snippet": null
+    },
+    {
+     "location": null,
+     "problem": null,
+     "snippet": null
+    },
+    {
+     "location": null,
+     "problem": null,
+     "snippet": null
+    }
+   ],
+   "target": "zh",
+   "units": {
+    "s0!A1": "电气工程",
+    "s0!A2": "电气工程",
+    "s0!A3": "变电站 1",
+    "s0!A4": "变电站 2",
+    "s0!A5": "低压总配电柜",
+    "s0!A6": "最大负荷",
+    "s0!A7": "峰值流量",
+    "s0!B2": "电压",
+    "s0!B3": "",
+    "s0!B4": "",
+    "s0!B5": "",
+    "s0!B6": "",
+    "s0!B7": "",
+    "s0!C2": "功率",
+    "s0!C3": "",
+    "s0!C4": "",
+    "s0!C5": "",
+    "s0!C6": "",
+    "s0!C7": "",
+    "s0!D1": "人员",
+    "s0!D2": "人数",
+    "s0!D3": "主管岗位",
+    "s0!D4": "熟练工人",
+    "s0!D5": "财务",
+    "s0!D6": "固定费用",
+    "s0!D7": "账户流量",
+    "s0!E2": "数量",
+    "s0!E5": "金额",
+    "s1!A1": "项目",
+    "s1!A2": "房间",
+    "s1!A4": "阶段",
+    "s1!A5": "验收",
+    "s1!A6": "整改保留项",
+    "s1!A8": "完工后缺陷责任期",
+    "s1!B1": "北部泵站",
+    "s1!B2": "泵房",
+    "s1!B4": "日期",
+    "s1!B5": "",
+    "s1!B6": "",
+    "s1!B8": "",
+    "s1!C1": "标段",
+    "s1!C2": "图纸",
+    "s1!C4": "状态",
+    "s1!C5": "已宣布",
+    "s1!C6": "进行中",
+    "s1!C8": "即将开始",
+    "s1!D1": "主体结构工程",
+    "s1!D2": "首层 B版"
+   }
+  },
+  "fr-e@zh": {
+   "api_call_count": 17,
+   "direction": "fr-zh",
+   "doc": "fr-e",
+   "elapsed_sec": 19.9,
+   "needs_review": 0,
+   "ok": true,
+   "review_items": [],
+   "target": "zh",
+   "units": {
+    "p0": "运行规程 – 第 5 章：消毒",
+    "p1": "过滤水采用气态氯消毒，氯气在接触池上游注入。峰值流量下的最短接触时间为三十分钟。",
+    "p10": "且只有挂锁所有者可以将其移除。",
+    "p11": "作业从一班交接至另一班时，接班人员必须重新验电确认无电压。",
+    "p12": "第7章：值班",
+    "p13": "值班人员必须能够在一小时内到达现场。配备一辆公务用车和一部专用电话。",
+    "p14": "非工作时间收到的任何报警均须在十分钟内远程确认；如未能确认，主管应先回拨值班人员，若无人应答，再联系其替班人员。",
+    "p15": "值班期间的干预须记录在运行记录本中，注明呼叫时间、到达时间和故障性质。",
+    "p16": "本章规定不构成对内部规章的 derogation；如有冲突，以内部规章为准。",
+    "p2": "出厂余氯设定值为 0,3 mg/L。经卫生主管部门要求，可暂时调高该设定值。",
+    "p3": "氯气间保持微负压；进入室内作业时须有两人在场，其中一人留在室外",
+    "p4": "并与作业人员保持持续目视联系。",
+    "p5": "发生泄漏报警时，排风系统自动启动，中和塔投入运行。浓度降至阈值以下之前，任何人不得进入氯气间。",
+    "p6": "空瓶须贴上“空瓶”标签、加盖瓶帽，并与满瓶分开存放；瓶身固定链须保持就位。",
+    "p7": "第 6 章：设备隔离上锁挂牌",
+    "p8": "对电气设备进行任何作业前，必须对其执行隔离、上锁、标识、验电确认无电压，并在必要时接地。",
+    "p9": "设备隔离上锁挂牌程序须由具备资质的人员执行。每位作业人员均须在隔离装置上挂上个人挂锁，"
+   }
+  }
+ },
+ "label": "2a-ordered-fr-r2",
+ "model": "gpt-6-luna",
+ "partial": [
+  "fr-a1",
+  "fr-a2",
+  "fr-c1",
+  "fr-c2",
+  "fr-d1",
+  "fr-d2",
+  "fr-e"
+ ],
+ "schema": 1,
+ "terms": {
+  "fr-c1-t01@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-c1",
+   "half": "dev",
+   "occurrences": [
+    [
+     "p1",
+     [
+      "素混凝土垫层"
+     ]
+    ],
+    [
+     "p2",
+     [
+      "素混凝土垫层"
+     ]
+    ],
+    [
+     "p3",
+     [
+      "素混凝土垫层"
+     ]
+    ]
+   ],
+   "state": "consistent"
+  },
+  "fr-c1-t02@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-c1",
+   "half": "holdout",
+   "occurrences": [
+    [
+     "p12",
+     [
+      "伸缩缝"
+     ]
+    ],
+    [
+     "p13",
+     [
+      "伸缩缝"
+     ]
+    ]
+   ],
+   "state": "consistent"
+  },
+  "fr-c1-t03@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-c1",
+   "half": "dev",
+   "occurrences": [
+    [
+     "p20",
+     [
+      "检查井"
+     ]
+    ]
+   ],
+   "state": null
+  },
+  "fr-c1-t04@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-c1",
+   "half": "holdout",
+   "occurrences": [
+    [
+     "p10",
+     [
+      "保护层"
+     ]
+    ],
+    [
+     "p11",
+     [
+      "保护层"
+     ]
+    ]
+   ],
+   "state": "consistent"
+  },
+  "fr-c1-t05@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-c1",
+   "half": "dev",
+   "occurrences": [
+    [
+     "p17",
+     [
+      "预留",
+      "预留孔"
+     ]
+    ],
+    [
+     "p18",
+     [
+      "预留",
+      "预留孔"
+     ]
+    ],
+    [
+     "p21",
+     [
+      "预留",
+      "预留孔"
+     ]
+    ]
+   ],
+   "state": "consistent"
+  },
+  "fr-c1-t06@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-c1",
+   "half": "holdout",
+   "occurrences": [
+    [
+     "p7",
+     [
+      "模板"
+     ]
+    ],
+    [
+     "p8",
+     [
+      "模板"
+     ]
+    ],
+    [
+     "p9",
+     [
+      "模板"
+     ]
+    ],
+    [
+     "p21",
+     [
+      "模板"
+     ]
+    ]
+   ],
+   "state": "consistent"
+  },
+  "fr-c1-t07@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-c1",
+   "half": "dev",
+   "occurrences": [
+    [
+     "p4",
+     [
+      "回填"
+     ]
+    ],
+    [
+     "p5",
+     [
+      "回填"
+     ]
+    ],
+    [
+     "p15",
+     [
+      "回填"
+     ]
+    ]
+   ],
+   "state": "consistent"
+  },
+  "fr-c2-t01@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-c2",
+   "half": "dev",
+   "occurrences": [
+    [
+     "p1",
+     [
+      "业主"
+     ]
+    ],
+    [
+     "p2",
+     [
+      "业主"
+     ]
+    ],
+    [
+     "p18",
+     [
+      "业主"
+     ]
+    ]
+   ],
+   "state": "consistent"
+  },
+  "fr-c2-t02@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-c2",
+   "half": "holdout",
+   "occurrences": [
+    [
+     "p3",
+     [
+      "承包人"
+     ]
+    ],
+    [
+     "p7",
+     [
+      "承包人"
+     ]
+    ],
+    [
+     "p8",
+     [
+      "承包人"
+     ]
+    ],
+    [
+     "p14",
+     [
+      "承包人"
+     ]
+    ],
+    [
+     "p16",
+     [
+      "承包人"
+     ]
+    ]
+   ],
+   "state": "consistent"
+  },
+  "fr-c2-t03@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-c2",
+   "half": "dev",
+   "occurrences": [
+    [
+     "p2",
+     [
+      "监理",
+      "项目管理"
+     ]
+    ],
+    [
+     "p3",
+     [
+      "监理",
+      "项目管理"
+     ]
+    ],
+    [
+     "p16",
+     [
+      "监理",
+      "项目管理"
+     ]
+    ],
+    [
+     "p17",
+     [
+      "监理",
+      "项目管理"
+     ]
+    ],
+    [
+     "p18",
+     [
+      "监理",
+      "项目管理"
+     ]
+    ]
+   ],
+   "state": "consistent"
+  },
+  "fr-c2-t04@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-c2",
+   "half": "holdout",
+   "occurrences": [
+    [
+     "p12",
+     [
+      "保证金",
+      "扣留",
+      "质保金"
+     ]
+    ],
+    [
+     "p13",
+     [
+      "保证金",
+      "质保金"
+     ]
+    ],
+    [
+     "p14",
+     [
+      "保证金",
+      "质保金"
+     ]
+    ]
+   ],
+   "state": "consistent"
+  },
+  "fr-c2-t05@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-c2",
+   "half": "dev",
+   "occurrences": [
+    [
+     "p5",
+     [
+      "指令"
+     ]
+    ],
+    [
+     "p6",
+     [
+      "指令"
+     ]
+    ],
+    [
+     "p7",
+     [
+      "指令",
+      "通知"
+     ]
+    ],
+    [
+     "p8",
+     [
+      "指令"
+     ]
+    ]
+   ],
+   "state": "consistent"
+  },
+  "fr-c2-t06@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-c2",
+   "half": "holdout",
+   "occurrences": [
+    [
+     "p10",
+     [
+      "违约金"
+     ]
+    ],
+    [
+     "p11",
+     [
+      "违约金"
+     ]
+    ]
+   ],
+   "state": "consistent"
+  },
+  "fr-c2-t07@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-c2",
+   "half": "dev",
+   "occurrences": [
+    [
+     "p5",
+     [
+      "工期"
+     ]
+    ],
+    [
+     "p6",
+     [
+      "工期"
+     ]
+    ],
+    [
+     "p10",
+     [
+      "工期"
+     ]
+    ]
+   ],
+   "state": "consistent"
+  },
+  "fr-c2-t08@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-c2",
+   "half": "holdout",
+   "occurrences": [
+    [
+     "p17",
+     [
+      "验收"
+     ]
+    ],
+    [
+     "p18",
+     [
+      "验收"
+     ]
+    ],
+    [
+     "p19",
+     [
+      "验收"
+     ]
+    ],
+    [
+     "t0r2c0",
+     [
+      "验收"
+     ]
+    ],
+    [
+     "t0r3c0",
+     [
+      "验收"
+     ]
+    ]
+   ],
+   "state": "consistent"
+  }
+ },
+ "void": []
+}

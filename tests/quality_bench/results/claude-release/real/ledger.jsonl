@@ -1,0 +1,1138 @@
+{"at": 1798436030.2, "kind": "reserve", "id": 1, "usd": 0.008338799999999999}
+{"at": 1798436030.2, "kind": "reserve", "id": 2, "usd": 0.0083391}
+{"at": 1798436030.2, "kind": "reserve", "id": 3, "usd": 0.008276174999999998}
+{"at": 1798436030.2, "kind": "reserve", "id": 4, "usd": 0.008345325}
+{"at": 1798436030.2, "kind": "reserve", "id": 5, "usd": 0.0083256}
+{"at": 1798436030.2, "kind": "reserve", "id": 6, "usd": 0.008357024999999999}
+{"at": 1798436030.2, "kind": "reserve", "id": 7, "usd": 0.008226525}
+{"at": 1798436030.2, "kind": "reserve", "id": 8, "usd": 0.008281424999999999}
+{"at": 1798436034.4, "kind": "settle", "id": 1, "usd": 0.0005132, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1297, "write": 0, "read": 0, "out": 767}
+{"at": 1798436034.4, "kind": "reserve", "id": 9, "usd": 0.008338799999999999}
+{"at": 1798436034.8, "kind": "settle", "id": 7, "usd": 0.000541, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 795, "write": 0, "read": 0, "out": 923}
+{"at": 1798436034.8, "kind": "reserve", "id": 10, "usd": 0.008226525}
+{"at": 1798436035.7, "kind": "settle", "id": 4, "usd": 0.0007415, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1325, "write": 0, "read": 0, "out": 1218}
+{"at": 1798436035.7, "kind": "reserve", "id": 11, "usd": 0.008345325}
+{"at": 1798436035.8, "kind": "settle", "id": 5, "usd": 0.0007102, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1267, "write": 0, "read": 0, "out": 1167}
+{"at": 1798436035.8, "kind": "reserve", "id": 12, "usd": 0.0083256}
+{"at": 1798436037.0, "kind": "settle", "id": 6, "usd": 0.0008736, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1451, "write": 0, "read": 0, "out": 1457}
+{"at": 1798436037.0, "kind": "reserve", "id": 13, "usd": 0.008357024999999999}
+{"at": 1798436037.3, "kind": "settle", "id": 3, "usd": 0.000823, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1035, "write": 0, "read": 0, "out": 1439}
+{"at": 1798436037.3, "kind": "reserve", "id": 14, "usd": 0.008276174999999998}
+{"at": 1798436038.5, "kind": "settle", "id": 2, "usd": 0.0010092999999999999, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1348, "write": 0, "read": 0, "out": 1749}
+{"at": 1798436038.5, "kind": "reserve", "id": 15, "usd": 0.0083391}
+{"at": 1798436039.0, "kind": "settle", "id": 9, "usd": 0.0005872000000000001, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1297, "write": 0, "read": 0, "out": 915}
+{"at": 1798436039.1, "kind": "reserve", "id": 16, "usd": 0.008319149999999999}
+{"at": 1798436039.1, "kind": "settle", "id": 8, "usd": 0.0009463, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1058, "write": 0, "read": 0, "out": 1681}
+{"at": 1798436039.1, "kind": "reserve", "id": 17, "usd": 0.008281424999999999}
+{"at": 1798436039.8, "kind": "settle", "id": 10, "usd": 0.000547, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 795, "write": 0, "read": 0, "out": 935}
+{"at": 1798436039.9, "kind": "reserve", "id": 18, "usd": 0.008332725000000001}
+{"at": 1798436041.4, "kind": "settle", "id": 11, "usd": 0.0007005, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1325, "write": 0, "read": 0, "out": 1136}
+{"at": 1798436041.4, "kind": "reserve", "id": 19, "usd": 0.0083448}
+{"at": 1798436041.5, "kind": "settle", "id": 12, "usd": 0.0007572000000000001, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1267, "write": 0, "read": 0, "out": 1261}
+{"at": 1798436041.6, "kind": "reserve", "id": 20, "usd": 0.008288475}
+{"at": 1798436042.9, "kind": "settle", "id": 14, "usd": 0.000683, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1035, "write": 0, "read": 0, "out": 1159}
+{"at": 1798436042.9, "kind": "reserve", "id": 21, "usd": 0.008355600000000001}
+{"at": 1798436043.7, "kind": "settle", "id": 16, "usd": 0.0005617, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1277, "write": 0, "read": 0, "out": 868}
+{"at": 1798436043.7, "kind": "reserve", "id": 22, "usd": 0.008319149999999999}
+{"at": 1798436044.6, "kind": "settle", "id": 13, "usd": 0.0009806, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1451, "write": 0, "read": 0, "out": 1671}
+{"at": 1798436044.6, "kind": "reserve", "id": 23, "usd": 0.0083037}
+{"at": 1798436047.2, "kind": "settle", "id": 17, "usd": 0.0009123, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1058, "write": 0, "read": 0, "out": 1613}
+{"at": 1798436047.2, "kind": "reserve", "id": 24, "usd": 0.0083433}
+{"at": 1798436047.9, "kind": "settle", "id": 15, "usd": 0.0011183, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1348, "write": 0, "read": 0, "out": 1967}
+{"at": 1798436047.9, "kind": "settle", "id": 19, "usd": 0.0008776, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1451, "write": 0, "read": 0, "out": 1465}
+{"at": 1798436047.9, "kind": "reserve", "id": 25, "usd": 0.008286525}
+{"at": 1798436048.0, "kind": "reserve", "id": 26, "usd": 0.0083448}
+{"at": 1798436048.0, "kind": "settle", "id": 18, "usd": 0.0009802, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1382, "write": 0, "read": 0, "out": 1684}
+{"at": 1798436048.0, "kind": "reserve", "id": 27, "usd": 0.008332725000000001}
+{"at": 1798436048.3, "kind": "settle", "id": 20, "usd": 0.0007731, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1146, "write": 0, "read": 0, "out": 1317}
+{"at": 1798436048.4, "kind": "reserve", "id": 28, "usd": 0.008288475}
+{"at": 1798436049.9, "kind": "settle", "id": 22, "usd": 0.0007582, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1277, "write": 0, "read": 0, "out": 1261}
+{"at": 1798436049.9, "kind": "reserve", "id": 29, "usd": 0.008241525}
+{"at": 1798436052.4, "kind": "settle", "id": 23, "usd": 0.0008968, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1248, "write": 0, "read": 0, "out": 1544}
+{"at": 1798436052.5, "kind": "reserve", "id": 30, "usd": 0.0083037}
+{"at": 1798436052.8, "kind": "settle", "id": 25, "usd": 0.0006037999999999999, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1153, "write": 0, "read": 0, "out": 977}
+{"at": 1798436052.8, "kind": "reserve", "id": 31, "usd": 0.008286525}
+{"at": 1798436053.0, "kind": "settle", "id": 21, "usd": 0.001292, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1495, "write": 0, "read": 0, "out": 2285}
+{"at": 1798436053.1, "kind": "reserve", "id": 32, "usd": 0.008355600000000001}
+{"at": 1798436054.1, "kind": "settle", "id": 24, "usd": 0.0008171000000000001, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1401, "write": 0, "read": 0, "out": 1354}
+{"at": 1798436054.1, "kind": "reserve", "id": 33, "usd": 0.0083433}
+{"at": 1798436054.2, "kind": "settle", "id": 26, "usd": 0.0008751000000000001, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1451, "write": 0, "read": 0, "out": 1460}
+{"at": 1798436054.3, "kind": "reserve", "id": 34, "usd": 0.00832965}
+{"at": 1798436055.3, "kind": "settle", "id": 28, "usd": 0.0008141, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1146, "write": 0, "read": 0, "out": 1399}
+{"at": 1798436055.3, "kind": "reserve", "id": 35, "usd": 0.008306025}
+{"at": 1798436055.6, "kind": "settle", "id": 27, "usd": 0.0009017000000000001, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1382, "write": 0, "read": 0, "out": 1527}
+{"at": 1798436055.6, "kind": "reserve", "id": 36, "usd": 0.008301225}
+{"at": 1798436059.4, "kind": "settle", "id": 34, "usd": 0.0006939, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1284, "write": 0, "read": 0, "out": 1131}
+{"at": 1798436059.4, "kind": "reserve", "id": 37, "usd": 0.00832965}
+{"at": 1798436059.6, "kind": "settle", "id": 36, "usd": 0.0005575, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1150, "write": 0, "read": 0, "out": 885}
+{"at": 1798436059.6, "kind": "reserve", "id": 38, "usd": 0.008301225}
+{"at": 1798436059.9, "kind": "settle", "id": 30, "usd": 0.0008983, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1248, "write": 0, "read": 0, "out": 1547}
+{"at": 1798436059.9, "kind": "reserve", "id": 39, "usd": 0.008228774999999999}
+{"at": 1798436060.2, "kind": "settle", "id": 35, "usd": 0.0006548999999999999, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1204, "write": 0, "read": 0, "out": 1069}
+{"at": 1798436060.3, "kind": "reserve", "id": 40, "usd": 0.008306025}
+{"at": 1798436060.4, "kind": "settle", "id": 31, "usd": 0.0008518, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1153, "write": 0, "read": 0, "out": 1473}
+{"at": 1798436060.4, "kind": "reserve", "id": 41, "usd": 0.008259450000000002}
+{"at": 1798436060.9, "kind": "settle", "id": 29, "usd": 0.0012334000000000002, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 914, "write": 0, "read": 0, "out": 2284}
+{"at": 1798436061.0, "kind": "reserve", "id": 42, "usd": 0.008241525}
+{"at": 1798436061.1, "kind": "settle", "id": 33, "usd": 0.0008811, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1401, "write": 0, "read": 0, "out": 1482}
+{"at": 1798436061.1, "kind": "reserve", "id": 43, "usd": 0.008331975}
+{"at": 1798436063.7, "kind": "settle", "id": 32, "usd": 0.001353, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1495, "write": 0, "read": 0, "out": 2407}
+{"at": 1798436063.7, "kind": "reserve", "id": 44, "usd": 0.00834765}
+{"at": 1798436064.4, "kind": "settle", "id": 39, "usd": 0.0005153, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 833, "write": 0, "read": 0, "out": 864}
+{"at": 1798436064.4, "kind": "reserve", "id": 45, "usd": 0.008228774999999999}
+{"at": 1798436066.0, "kind": "settle", "id": 38, "usd": 0.0007605, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1150, "write": 0, "read": 0, "out": 1291}
+{"at": 1798436066.1, "kind": "reserve", "id": 46, "usd": 0.008298149999999999}
+{"at": 1798436066.2, "kind": "settle", "id": 37, "usd": 0.0008789, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1284, "write": 0, "read": 0, "out": 1501}
+{"at": 1798436066.2, "kind": "reserve", "id": 47, "usd": 0.00833715}
+{"at": 1798436066.5, "kind": "settle", "id": 40, "usd": 0.0007719, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1204, "write": 0, "read": 0, "out": 1303}
+{"at": 1798436066.5, "kind": "reserve", "id": 48, "usd": 0.008274450000000001}
+{"at": 1798436066.6, "kind": "settle", "id": 43, "usd": 0.0006764, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1254, "write": 0, "read": 0, "out": 1102}
+{"at": 1798436066.7, "kind": "reserve", "id": 49, "usd": 0.008331975}
+{"at": 1798436067.8, "kind": "settle", "id": 41, "usd": 0.0007459, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 954, "write": 0, "read": 0, "out": 1301}
+{"at": 1798436067.8, "kind": "reserve", "id": 50, "usd": 0.008259450000000002}
+{"at": 1798436068.5, "kind": "settle", "id": 45, "usd": 0.0004663, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 833, "write": 0, "read": 0, "out": 766}
+{"at": 1798436068.5, "kind": "reserve", "id": 51, "usd": 0.008233424999999999}
+{"at": 1798436070.4, "kind": "settle", "id": 42, "usd": 0.0010829000000000001, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 914, "write": 0, "read": 0, "out": 1983}
+{"at": 1798436070.4, "kind": "reserve", "id": 52, "usd": 0.00822975}
+{"at": 1798436070.4, "kind": "settle", "id": 44, "usd": 0.0008055, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1400, "write": 0, "read": 0, "out": 1331}
+{"at": 1798436070.5, "kind": "reserve", "id": 53, "usd": 0.00834765}
+{"at": 1798436072.3, "kind": "settle", "id": 49, "usd": 0.0006554, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1254, "write": 0, "read": 0, "out": 1060}
+{"at": 1798436072.4, "kind": "reserve", "id": 54, "usd": 0.008172375}
+{"at": 1798436073.5, "kind": "settle", "id": 50, "usd": 0.0006868999999999999, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 954, "write": 0, "read": 0, "out": 1183}
+{"at": 1798436073.6, "kind": "settle", "id": 48, "usd": 0.0008403999999999999, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1079, "write": 0, "read": 0, "out": 1465}
+{"at": 1798436073.6, "kind": "reserve", "id": 55, "usd": 0.008274450000000001}
+{"at": 1798436076.0, "kind": "settle", "id": 46, "usd": 0.0011669, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1154, "write": 0, "read": 0, "out": 2103}
+{"at": 1798436076.0, "kind": "reserve", "id": 56, "usd": 0.008298149999999999}
+{"at": 1798436076.2, "kind": "settle", "id": 47, "usd": 0.001188, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1350, "write": 0, "read": 0, "out": 2106}
+{"at": 1798436076.3, "kind": "reserve", "id": 57, "usd": 0.00833715}
+{"at": 1798436076.5, "kind": "settle", "id": 51, "usd": 0.0008545, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 825, "write": 0, "read": 0, "out": 1544}
+{"at": 1798436076.6, "kind": "reserve", "id": 58, "usd": 0.008233424999999999}
+{"at": 1798436076.6, "kind": "settle", "id": 53, "usd": 0.0007615, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1400, "write": 0, "read": 0, "out": 1243}
+{"at": 1798436077.5, "kind": "settle", "id": 52, "usd": 0.0007586, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 831, "write": 0, "read": 0, "out": 1351}
+{"at": 1798436077.6, "kind": "reserve", "id": 59, "usd": 0.00822975}
+{"at": 1798436078.8, "kind": "settle", "id": 54, "usd": 0.0006475, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 530, "write": 0, "read": 0, "out": 1189}
+{"at": 1798436078.9, "kind": "reserve", "id": 60, "usd": 0.008172375}
+{"at": 1798436079.5, "kind": "settle", "id": 55, "usd": 0.0006964, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1079, "write": 0, "read": 0, "out": 1177}
+{"at": 1798436083.8, "kind": "settle", "id": 60, "usd": 0.0004915, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 530, "write": 0, "read": 0, "out": 877}
+{"at": 1798436084.1, "kind": "settle", "id": 56, "usd": 0.0009134, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1154, "write": 0, "read": 0, "out": 1596}
+{"at": 1798436085.1, "kind": "settle", "id": 57, "usd": 0.001097, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1350, "write": 0, "read": 0, "out": 1924}
+{"at": 1798436085.4, "kind": "settle", "id": 58, "usd": 0.0009555, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 825, "write": 0, "read": 0, "out": 1746}
+{"at": 1798436085.6, "kind": "settle", "id": 59, "usd": 0.0008576, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 831, "write": 0, "read": 0, "out": 1549}
+{"at": 1798436085.8, "kind": "reserve", "id": 61, "usd": 0.008342174999999999}
+{"at": 1798436085.8, "kind": "reserve", "id": 62, "usd": 0.008342174999999999}
+{"at": 1798436085.8, "kind": "reserve", "id": 63, "usd": 0.008356200000000001}
+{"at": 1798436085.8, "kind": "reserve", "id": 64, "usd": 0.0083304}
+{"at": 1798436085.8, "kind": "reserve", "id": 65, "usd": 0.008319}
+{"at": 1798436085.8, "kind": "reserve", "id": 66, "usd": 0.00823335}
+{"at": 1798436085.8, "kind": "reserve", "id": 67, "usd": 0.008229075}
+{"at": 1798436085.8, "kind": "reserve", "id": 68, "usd": 0.008343}
+{"at": 1798436090.7, "kind": "settle", "id": 66, "usd": 0.0005632, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 827, "write": 0, "read": 0, "out": 961}
+{"at": 1798436090.7, "kind": "reserve", "id": 69, "usd": 0.00823335}
+{"at": 1798436091.1, "kind": "settle", "id": 62, "usd": 0.0007015, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1335, "write": 0, "read": 0, "out": 1136}
+{"at": 1798436091.1, "kind": "reserve", "id": 70, "usd": 0.008342174999999999}
+{"at": 1798436091.4, "kind": "settle", "id": 68, "usd": 0.0007496, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1376, "write": 0, "read": 0, "out": 1224}
+{"at": 1798436091.4, "kind": "reserve", "id": 71, "usd": 0.008343}
+{"at": 1798436091.7, "kind": "settle", "id": 64, "usd": 0.0007534, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1269, "write": 0, "read": 0, "out": 1253}
+{"at": 1798436091.7, "kind": "reserve", "id": 72, "usd": 0.0083304}
+{"at": 1798436091.9, "kind": "settle", "id": 61, "usd": 0.0007756, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1361, "write": 0, "read": 0, "out": 1279}
+{"at": 1798436091.9, "kind": "reserve", "id": 73, "usd": 0.008342174999999999}
+{"at": 1798436092.0, "kind": "settle", "id": 63, "usd": 0.0008478, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1438, "write": 0, "read": 0, "out": 1408}
+{"at": 1798436092.0, "kind": "reserve", "id": 74, "usd": 0.008356200000000001}
+{"at": 1798436092.2, "kind": "settle", "id": 67, "usd": 0.000708, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 810, "write": 0, "read": 0, "out": 1254}
+{"at": 1798436092.2, "kind": "reserve", "id": 75, "usd": 0.008229075}
+{"at": 1798436093.7, "kind": "settle", "id": 65, "usd": 0.0009653, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1243, "write": 0, "read": 0, "out": 1682}
+{"at": 1798436093.7, "kind": "reserve", "id": 76, "usd": 0.008319}
+{"at": 1798436096.8, "kind": "settle", "id": 69, "usd": 0.0006797000000000001, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 827, "write": 0, "read": 0, "out": 1194}
+{"at": 1798436096.9, "kind": "reserve", "id": 77, "usd": 0.008318025}
+{"at": 1798436097.0, "kind": "settle", "id": 70, "usd": 0.0007815, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1335, "write": 0, "read": 0, "out": 1296}
+{"at": 1798436097.0, "kind": "reserve", "id": 78, "usd": 0.008356200000000001}
+{"at": 1798436097.1, "kind": "settle", "id": 72, "usd": 0.0007004, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1269, "write": 0, "read": 0, "out": 1147}
+{"at": 1798436097.1, "kind": "reserve", "id": 79, "usd": 0.00829095}
+{"at": 1798436097.5, "kind": "settle", "id": 71, "usd": 0.0008016, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1376, "write": 0, "read": 0, "out": 1328}
+{"at": 1798436097.6, "kind": "reserve", "id": 80, "usd": 0.008349525}
+{"at": 1798436097.9, "kind": "settle", "id": 75, "usd": 0.00064, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 810, "write": 0, "read": 0, "out": 1118}
+{"at": 1798436097.9, "kind": "reserve", "id": 81, "usd": 0.00831195}
+{"at": 1798436098.4, "kind": "settle", "id": 74, "usd": 0.0008263, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1438, "write": 0, "read": 0, "out": 1365}
+{"at": 1798436098.4, "kind": "reserve", "id": 82, "usd": 0.00833295}
+{"at": 1798436099.5, "kind": "settle", "id": 73, "usd": 0.0009036000000000001, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1361, "write": 0, "read": 0, "out": 1535}
+{"at": 1798436099.5, "kind": "reserve", "id": 83, "usd": 0.008249325}
+{"at": 1798436099.6, "kind": "settle", "id": 76, "usd": 0.0007687999999999999, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1243, "write": 0, "read": 0, "out": 1289}
+{"at": 1798436099.6, "kind": "reserve", "id": 84, "usd": 0.0083064}
+{"at": 1798436102.8, "kind": "settle", "id": 78, "usd": 0.0007965, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1495, "write": 0, "read": 0, "out": 1294}
+{"at": 1798436102.9, "kind": "reserve", "id": 85, "usd": 0.008356200000000001}
+{"at": 1798436103.6, "kind": "settle", "id": 79, "usd": 0.0007978, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1173, "write": 0, "read": 0, "out": 1361}
+{"at": 1798436103.6, "kind": "reserve", "id": 86, "usd": 0.00829095}
+{"at": 1798436104.6, "kind": "settle", "id": 81, "usd": 0.0008292000000000001, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1272, "write": 0, "read": 0, "out": 1404}
+{"at": 1798436104.7, "kind": "reserve", "id": 87, "usd": 0.00831195}
+{"at": 1798436105.2, "kind": "settle", "id": 77, "usd": 0.0010065, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1305, "write": 0, "read": 0, "out": 1752}
+{"at": 1798436105.3, "kind": "reserve", "id": 88, "usd": 0.008318025}
+{"at": 1798436106.2, "kind": "settle", "id": 80, "usd": 0.0010857, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1462, "write": 0, "read": 0, "out": 1879}
+{"at": 1798436106.3, "kind": "reserve", "id": 89, "usd": 0.008349525}
+{"at": 1798436107.8, "kind": "settle", "id": 82, "usd": 0.001008, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1365, "write": 0, "read": 0, "out": 1743}
+{"at": 1798436107.8, "kind": "reserve", "id": 90, "usd": 0.00833295}
+{"at": 1798436108.6, "kind": "settle", "id": 84, "usd": 0.0011115, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1175, "write": 0, "read": 0, "out": 1988}
+{"at": 1798436108.7, "kind": "reserve", "id": 91, "usd": 0.0083064}
+{"at": 1798436108.9, "kind": "settle", "id": 83, "usd": 0.0010129, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 959, "write": 0, "read": 0, "out": 1834}
+{"at": 1798436108.9, "kind": "reserve", "id": 92, "usd": 0.008249325}
+{"at": 1798436110.0, "kind": "settle", "id": 85, "usd": 0.0009405, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1495, "write": 0, "read": 0, "out": 1582}
+{"at": 1798436110.0, "kind": "reserve", "id": 93, "usd": 0.008301675}
+{"at": 1798436111.0, "kind": "settle", "id": 86, "usd": 0.0008788, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1173, "write": 0, "read": 0, "out": 1523}
+{"at": 1798436111.0, "kind": "reserve", "id": 94, "usd": 0.008316375}
+{"at": 1798436111.2, "kind": "settle", "id": 87, "usd": 0.0007992, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1272, "write": 0, "read": 0, "out": 1344}
+{"at": 1798436111.2, "kind": "reserve", "id": 95, "usd": 0.008258399999999999}
+{"at": 1798436112.5, "kind": "settle", "id": 89, "usd": 0.0008877000000000001, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1462, "write": 0, "read": 0, "out": 1483}
+{"at": 1798436112.5, "kind": "reserve", "id": 96, "usd": 0.00824715}
+{"at": 1798436113.2, "kind": "settle", "id": 88, "usd": 0.000918, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1305, "write": 0, "read": 0, "out": 1575}
+{"at": 1798436113.2, "kind": "reserve", "id": 97, "usd": 0.008323725}
+{"at": 1798436113.6, "kind": "settle", "id": 90, "usd": 0.0006695, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1365, "write": 0, "read": 0, "out": 1066}
+{"at": 1798436113.7, "kind": "reserve", "id": 98, "usd": 0.008347950000000002}
+{"at": 1798436115.7, "kind": "settle", "id": 93, "usd": 0.000679, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1160, "write": 0, "read": 0, "out": 1126}
+{"at": 1798436115.7, "kind": "reserve", "id": 99, "usd": 0.008301675}
+{"at": 1798436115.9, "kind": "settle", "id": 94, "usd": 0.0006505, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1260, "write": 0, "read": 0, "out": 1049}
+{"at": 1798436115.9, "kind": "reserve", "id": 100, "usd": 0.008316375}
+{"at": 1798436116.8, "kind": "settle", "id": 92, "usd": 0.0008623999999999999, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 959, "write": 0, "read": 0, "out": 1533}
+{"at": 1798436116.8, "kind": "reserve", "id": 101, "usd": 0.00829845}
+{"at": 1798436117.3, "kind": "settle", "id": 91, "usd": 0.0010245, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1175, "write": 0, "read": 0, "out": 1814}
+{"at": 1798436117.3, "kind": "reserve", "id": 102, "usd": 0.008337450000000001}
+{"at": 1798436118.4, "kind": "settle", "id": 95, "usd": 0.0008278, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 953, "write": 0, "read": 0, "out": 1465}
+{"at": 1798436118.5, "kind": "reserve", "id": 103, "usd": 0.008258399999999999}
+{"at": 1798436119.4, "kind": "settle", "id": 97, "usd": 0.0007851000000000001, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1236, "write": 0, "read": 0, "out": 1323}
+{"at": 1798436119.5, "kind": "reserve", "id": 104, "usd": 0.008323725}
+{"at": 1798436119.8, "kind": "settle", "id": 96, "usd": 0.0008389, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 904, "write": 0, "read": 0, "out": 1497}
+{"at": 1798436119.9, "kind": "reserve", "id": 105, "usd": 0.00824715}
+{"at": 1798436121.1, "kind": "settle", "id": 98, "usd": 0.0009073, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1403, "write": 0, "read": 0, "out": 1534}
+{"at": 1798436121.2, "kind": "reserve", "id": 106, "usd": 0.008347950000000002}
+{"at": 1798436122.0, "kind": "settle", "id": 99, "usd": 0.0007475, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1160, "write": 0, "read": 0, "out": 1263}
+{"at": 1798436122.0, "kind": "reserve", "id": 107, "usd": 0.008275875}
+{"at": 1798436122.1, "kind": "settle", "id": 100, "usd": 0.0007535, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1260, "write": 0, "read": 0, "out": 1255}
+{"at": 1798436122.1, "kind": "reserve", "id": 108, "usd": 0.00823365}
+{"at": 1798436124.7, "kind": "settle", "id": 104, "usd": 0.0006376, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1236, "write": 0, "read": 0, "out": 1028}
+{"at": 1798436124.7, "kind": "reserve", "id": 109, "usd": 0.0082329}
+{"at": 1798436125.6, "kind": "settle", "id": 102, "usd": 0.0009387999999999999, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1353, "write": 0, "read": 0, "out": 1607}
+{"at": 1798436125.6, "kind": "reserve", "id": 110, "usd": 0.008337450000000001}
+{"at": 1798436125.9, "kind": "settle", "id": 103, "usd": 0.0008753, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 953, "write": 0, "read": 0, "out": 1560}
+{"at": 1798436126.0, "kind": "reserve", "id": 111, "usd": 0.008228774999999999}
+{"at": 1798436126.8, "kind": "settle", "id": 101, "usd": 0.0011094000000000002, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1154, "write": 0, "read": 0, "out": 1988}
+{"at": 1798436126.8, "kind": "reserve", "id": 112, "usd": 0.00829845}
+{"at": 1798436127.4, "kind": "settle", "id": 107, "usd": 0.0006131, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1086, "write": 0, "read": 0, "out": 1009}
+{"at": 1798436127.4, "kind": "reserve", "id": 113, "usd": 0.008275875}
+{"at": 1798436127.6, "kind": "settle", "id": 105, "usd": 0.0009023999999999999, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 904, "write": 0, "read": 0, "out": 1624}
+{"at": 1798436127.8, "kind": "settle", "id": 108, "usd": 0.0006269, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 829, "write": 0, "read": 0, "out": 1088}
+{"at": 1798436127.9, "kind": "reserve", "id": 114, "usd": 0.00823365}
+{"at": 1798436128.0, "kind": "settle", "id": 106, "usd": 0.0008303, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1403, "write": 0, "read": 0, "out": 1380}
+{"at": 1798436132.3, "kind": "settle", "id": 110, "usd": 0.0008033, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1353, "write": 0, "read": 0, "out": 1336}
+{"at": 1798436132.5, "kind": "settle", "id": 113, "usd": 0.0005921, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1086, "write": 0, "read": 0, "out": 967}
+{"at": 1798436132.7, "kind": "settle", "id": 111, "usd": 0.0007727999999999999, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 858, "write": 0, "read": 0, "out": 1374}
+{"at": 1798436132.8, "kind": "reserve", "id": 115, "usd": 0.008228774999999999}
+{"at": 1798436135.0, "kind": "settle", "id": 114, "usd": 0.0007354, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 829, "write": 0, "read": 0, "out": 1305}
+{"at": 1798436135.6, "kind": "settle", "id": 112, "usd": 0.0010089, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1154, "write": 0, "read": 0, "out": 1787}
+{"at": 1798436137.8, "kind": "settle", "id": 109, "usd": 0.0013503, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 833, "write": 0, "read": 0, "out": 2534}
+{"at": 1798436137.9, "kind": "reserve", "id": 116, "usd": 0.0082329}
+{"at": 1798436139.0, "kind": "settle", "id": 115, "usd": 0.0006778, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 858, "write": 0, "read": 0, "out": 1184}
+{"at": 1798436150.5, "kind": "settle", "id": 116, "usd": 0.0013457999999999999, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 833, "write": 0, "read": 0, "out": 2525}
+{"at": 1798436150.6, "kind": "reserve", "id": 117, "usd": 0.00832575}
+{"at": 1798436150.6, "kind": "reserve", "id": 118, "usd": 0.008341649999999999}
+{"at": 1798436150.6, "kind": "reserve", "id": 119, "usd": 0.008320425}
+{"at": 1798436150.6, "kind": "reserve", "id": 120, "usd": 0.008354025}
+{"at": 1798436150.6, "kind": "reserve", "id": 121, "usd": 0.008271825}
+{"at": 1798436150.6, "kind": "reserve", "id": 122, "usd": 0.008350425}
+{"at": 1798436150.6, "kind": "reserve", "id": 123, "usd": 0.0082299}
+{"at": 1798436150.6, "kind": "reserve", "id": 124, "usd": 0.0083277}
+{"at": 1798436154.9, "kind": "settle", "id": 124, "usd": 0.0005672, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1292, "write": 0, "read": 0, "out": 876}
+{"at": 1798436154.9, "kind": "reserve", "id": 125, "usd": 0.0083277}
+{"at": 1798436155.7, "kind": "settle", "id": 118, "usd": 0.0006856000000000001, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1361, "write": 0, "read": 0, "out": 1099}
+{"at": 1798436155.7, "kind": "reserve", "id": 126, "usd": 0.008341649999999999}
+{"at": 1798436156.4, "kind": "settle", "id": 123, "usd": 0.000635, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 805, "write": 0, "read": 0, "out": 1109}
+{"at": 1798436156.4, "kind": "reserve", "id": 127, "usd": 0.0082299}
+{"at": 1798436156.6, "kind": "settle", "id": 117, "usd": 0.0007506, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1236, "write": 0, "read": 0, "out": 1254}
+{"at": 1798436156.6, "kind": "reserve", "id": 128, "usd": 0.00832575}
+{"at": 1798436157.0, "kind": "settle", "id": 121, "usd": 0.0007755, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1015, "write": 0, "read": 0, "out": 1348}
+{"at": 1798436157.0, "kind": "reserve", "id": 129, "usd": 0.008271825}
+{"at": 1798436157.7, "kind": "settle", "id": 119, "usd": 0.0008347999999999999, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1228, "write": 0, "read": 0, "out": 1424}
+{"at": 1798436157.7, "kind": "reserve", "id": 130, "usd": 0.008320425}
+{"at": 1798436157.9, "kind": "settle", "id": 122, "usd": 0.0009052, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1367, "write": 0, "read": 0, "out": 1537}
+{"at": 1798436157.9, "kind": "reserve", "id": 131, "usd": 0.008350425}
+{"at": 1798436158.4, "kind": "settle", "id": 120, "usd": 0.0010155, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1435, "write": 0, "read": 0, "out": 1744}
+{"at": 1798436158.4, "kind": "reserve", "id": 132, "usd": 0.008354025}
+{"at": 1798436160.1, "kind": "settle", "id": 125, "usd": 0.0006312000000000001, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1292, "write": 0, "read": 0, "out": 1004}
+{"at": 1798436160.2, "kind": "reserve", "id": 133, "usd": 0.008317950000000001}
+{"at": 1798436161.3, "kind": "settle", "id": 126, "usd": 0.0007681000000000001, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1361, "write": 0, "read": 0, "out": 1264}
+{"at": 1798436161.3, "kind": "reserve", "id": 134, "usd": 0.008358825}
+{"at": 1798436161.5, "kind": "settle", "id": 128, "usd": 0.0006781000000000001, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1236, "write": 0, "read": 0, "out": 1109}
+{"at": 1798436161.5, "kind": "reserve", "id": 135, "usd": 0.008280899999999999}
+{"at": 1798436162.1, "kind": "settle", "id": 127, "usd": 0.0006255, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 805, "write": 0, "read": 0, "out": 1090}
+{"at": 1798436162.1, "kind": "reserve", "id": 136, "usd": 0.008331}
+{"at": 1798436163.2, "kind": "settle", "id": 129, "usd": 0.000726, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1015, "write": 0, "read": 0, "out": 1249}
+{"at": 1798436163.3, "kind": "reserve", "id": 137, "usd": 0.008335424999999999}
+{"at": 1798436164.2, "kind": "settle", "id": 130, "usd": 0.0008118, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1228, "write": 0, "read": 0, "out": 1378}
+{"at": 1798436164.2, "kind": "reserve", "id": 138, "usd": 0.008320275}
+{"at": 1798436166.8, "kind": "settle", "id": 131, "usd": 0.0010837, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1367, "write": 0, "read": 0, "out": 1894}
+{"at": 1798436166.9, "kind": "reserve", "id": 139, "usd": 0.008314125}
+{"at": 1798436167.3, "kind": "settle", "id": 135, "usd": 0.0007139, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1109, "write": 0, "read": 0, "out": 1206}
+{"at": 1798436167.3, "kind": "reserve", "id": 140, "usd": 0.008280899999999999}
+{"at": 1798436167.6, "kind": "settle", "id": 132, "usd": 0.001181, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1435, "write": 0, "read": 0, "out": 2075}
+{"at": 1798436167.6, "kind": "reserve", "id": 141, "usd": 0.008229975}
+{"at": 1798436168.1, "kind": "settle", "id": 133, "usd": 0.0009565, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1300, "write": 0, "read": 0, "out": 1653}
+{"at": 1798436168.1, "kind": "reserve", "id": 142, "usd": 0.008317950000000001}
+{"at": 1798436168.6, "kind": "settle", "id": 137, "usd": 0.0006712, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1427, "write": 0, "read": 0, "out": 1057}
+{"at": 1798436168.7, "kind": "reserve", "id": 143, "usd": 0.008335424999999999}
+{"at": 1798436171.3, "kind": "settle", "id": 134, "usd": 0.001209, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1510, "write": 0, "read": 0, "out": 2116}
+{"at": 1798436171.3, "kind": "settle", "id": 138, "usd": 0.0008523, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1278, "write": 0, "read": 0, "out": 1449}
+{"at": 1798436171.3, "kind": "reserve", "id": 144, "usd": 0.008358825}
+{"at": 1798436171.3, "kind": "reserve", "id": 145, "usd": 0.008320275}
+{"at": 1798436173.0, "kind": "settle", "id": 140, "usd": 0.0006939, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1109, "write": 0, "read": 0, "out": 1166}
+{"at": 1798436173.0, "kind": "reserve", "id": 146, "usd": 0.008326424999999998}
+{"at": 1798436173.1, "kind": "settle", "id": 139, "usd": 0.0007817999999999999, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1288, "write": 0, "read": 0, "out": 1306}
+{"at": 1798436173.2, "kind": "settle", "id": 136, "usd": 0.0012983, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1348, "write": 0, "read": 0, "out": 2327}
+{"at": 1798436173.2, "kind": "reserve", "id": 147, "usd": 0.008314125}
+{"at": 1798436173.2, "kind": "reserve", "id": 148, "usd": 0.008331}
+{"at": 1798436174.8, "kind": "settle", "id": 143, "usd": 0.0007202, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1427, "write": 0, "read": 0, "out": 1155}
+{"at": 1798436174.8, "kind": "reserve", "id": 149, "usd": 0.00830415}
+{"at": 1798436175.1, "kind": "settle", "id": 141, "usd": 0.0008639, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 864, "write": 0, "read": 0, "out": 1555}
+{"at": 1798436175.1, "kind": "settle", "id": 142, "usd": 0.0008645, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1300, "write": 0, "read": 0, "out": 1469}
+{"at": 1798436175.1, "kind": "reserve", "id": 150, "usd": 0.008229975}
+{"at": 1798436175.1, "kind": "reserve", "id": 151, "usd": 0.00832095}
+{"at": 1798436177.5, "kind": "settle", "id": 144, "usd": 0.0008125, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1510, "write": 0, "read": 0, "out": 1323}
+{"at": 1798436177.6, "kind": "reserve", "id": 152, "usd": 0.008245049999999999}
+{"at": 1798436178.5, "kind": "settle", "id": 145, "usd": 0.0008257999999999999, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1278, "write": 0, "read": 0, "out": 1396}
+{"at": 1798436178.6, "kind": "reserve", "id": 153, "usd": 0.008227125}
+{"at": 1798436180.3, "kind": "settle", "id": 146, "usd": 0.000884, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1265, "write": 0, "read": 0, "out": 1515}
+{"at": 1798436180.3, "kind": "reserve", "id": 154, "usd": 0.008326424999999998}
+{"at": 1798436180.3, "kind": "settle", "id": 149, "usd": 0.00069, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1180, "write": 0, "read": 0, "out": 1144}
+{"at": 1798436180.4, "kind": "reserve", "id": 155, "usd": 0.00830415}
+{"at": 1798436181.0, "kind": "settle", "id": 147, "usd": 0.0009207999999999999, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1288, "write": 0, "read": 0, "out": 1584}
+{"at": 1798436181.0, "kind": "reserve", "id": 156, "usd": 0.0082899}
+{"at": 1798436181.5, "kind": "settle", "id": 151, "usd": 0.0007788, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1273, "write": 0, "read": 0, "out": 1303}
+{"at": 1798436181.5, "kind": "reserve", "id": 157, "usd": 0.00832095}
+{"at": 1798436183.0, "kind": "settle", "id": 148, "usd": 0.0012343, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1348, "write": 0, "read": 0, "out": 2199}
+{"at": 1798436183.1, "kind": "reserve", "id": 158, "usd": 0.008344275}
+{"at": 1798436184.5, "kind": "settle", "id": 150, "usd": 0.0010399, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 864, "write": 0, "read": 0, "out": 1907}
+{"at": 1798436184.5, "kind": "reserve", "id": 159, "usd": 0.008333700000000001}
+{"at": 1798436184.9, "kind": "settle", "id": 153, "usd": 0.0006669, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 819, "write": 0, "read": 0, "out": 1170}
+{"at": 1798436184.9, "kind": "reserve", "id": 160, "usd": 0.008227125}
+{"at": 1798436185.5, "kind": "settle", "id": 155, "usd": 0.000612, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1180, "write": 0, "read": 0, "out": 988}
+{"at": 1798436185.5, "kind": "reserve", "id": 161, "usd": 0.008327025}
+{"at": 1798436186.9, "kind": "settle", "id": 152, "usd": 0.0009962, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 887, "write": 0, "read": 0, "out": 1815}
+{"at": 1798436186.9, "kind": "reserve", "id": 162, "usd": 0.008245049999999999}
+{"at": 1798436187.1, "kind": "settle", "id": 154, "usd": 0.000858, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1265, "write": 0, "read": 0, "out": 1463}
+{"at": 1798436187.2, "kind": "reserve", "id": 163, "usd": 0.008242575}
+{"at": 1798436187.4, "kind": "settle", "id": 156, "usd": 0.0007637000000000001, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1107, "write": 0, "read": 0, "out": 1306}
+{"at": 1798436187.5, "kind": "reserve", "id": 164, "usd": 0.0082899}
+{"at": 1798436188.5, "kind": "settle", "id": 157, "usd": 0.0009762999999999999, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1273, "write": 0, "read": 0, "out": 1698}
+{"at": 1798436188.6, "kind": "reserve", "id": 165, "usd": 0.008231475}
+{"at": 1798436190.2, "kind": "settle", "id": 160, "usd": 0.0005899, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 819, "write": 0, "read": 0, "out": 1016}
+{"at": 1798436190.2, "kind": "reserve", "id": 166, "usd": 0.00819675}
+{"at": 1798436191.5, "kind": "settle", "id": 159, "usd": 0.0008614, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1319, "write": 0, "read": 0, "out": 1459}
+{"at": 1798436191.6, "kind": "reserve", "id": 167, "usd": 0.008333700000000001}
+{"at": 1798436191.7, "kind": "settle", "id": 158, "usd": 0.0010157, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1367, "write": 0, "read": 0, "out": 1758}
+{"at": 1798436191.8, "kind": "reserve", "id": 168, "usd": 0.008344275}
+{"at": 1798436191.9, "kind": "settle", "id": 163, "usd": 0.0005216, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 886, "write": 0, "read": 0, "out": 866}
+{"at": 1798436192.0, "kind": "reserve", "id": 169, "usd": 0.008242575}
+{"at": 1798436192.6, "kind": "settle", "id": 164, "usd": 0.0006742, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1107, "write": 0, "read": 0, "out": 1127}
+{"at": 1798436192.7, "kind": "settle", "id": 161, "usd": 0.0008225, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1325, "write": 0, "read": 0, "out": 1380}
+{"at": 1798436192.7, "kind": "reserve", "id": 170, "usd": 0.008327025}
+{"at": 1798436193.0, "kind": "settle", "id": 162, "usd": 0.0006902000000000001, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 887, "write": 0, "read": 0, "out": 1203}
+{"at": 1798436194.4, "kind": "settle", "id": 166, "usd": 0.0004971, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 676, "write": 0, "read": 0, "out": 859}
+{"at": 1798436194.5, "kind": "reserve", "id": 171, "usd": 0.00819675}
+{"at": 1798436197.2, "kind": "settle", "id": 169, "usd": 0.0005836, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 886, "write": 0, "read": 0, "out": 990}
+{"at": 1798436197.4, "kind": "settle", "id": 165, "usd": 0.0009535, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 830, "write": 0, "read": 0, "out": 1741}
+{"at": 1798436197.4, "kind": "reserve", "id": 172, "usd": 0.008231475}
+{"at": 1798436198.9, "kind": "settle", "id": 170, "usd": 0.000794, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1325, "write": 0, "read": 0, "out": 1323}
+{"at": 1798436198.9, "kind": "settle", "id": 167, "usd": 0.0008899, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1319, "write": 0, "read": 0, "out": 1516}
+{"at": 1798436198.9, "kind": "settle", "id": 171, "usd": 0.0004621, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 676, "write": 0, "read": 0, "out": 789}
+{"at": 1798436199.3, "kind": "settle", "id": 168, "usd": 0.0008607, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1367, "write": 0, "read": 0, "out": 1448}
+{"at": 1798436207.5, "kind": "settle", "id": 172, "usd": 0.0010615, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 830, "write": 0, "read": 0, "out": 1957}
+{"at": 1798436207.8, "kind": "reserve", "id": 173, "usd": 0.008355825}
+{"at": 1798436207.8, "kind": "reserve", "id": 174, "usd": 0.008343825000000001}
+{"at": 1798436207.8, "kind": "reserve", "id": 175, "usd": 0.008337525}
+{"at": 1798436207.8, "kind": "reserve", "id": 176, "usd": 0.00831435}
+{"at": 1798436207.8, "kind": "reserve", "id": 177, "usd": 0.008347424999999999}
+{"at": 1798436207.8, "kind": "reserve", "id": 178, "usd": 0.008235825}
+{"at": 1798436207.8, "kind": "reserve", "id": 179, "usd": 0.008328825000000002}
+{"at": 1798436207.8, "kind": "reserve", "id": 180, "usd": 0.008234700000000001}
+{"at": 1798436213.0, "kind": "settle", "id": 175, "usd": 0.000677, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1315, "write": 0, "read": 0, "out": 1091}
+{"at": 1798436213.0, "kind": "reserve", "id": 181, "usd": 0.008337525}
+{"at": 1798436214.1, "kind": "settle", "id": 177, "usd": 0.0008525, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1325, "write": 0, "read": 0, "out": 1440}
+{"at": 1798436214.1, "kind": "reserve", "id": 182, "usd": 0.008347424999999999}
+{"at": 1798436214.5, "kind": "settle", "id": 180, "usd": 0.0007602, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 832, "write": 0, "read": 0, "out": 1354}
+{"at": 1798436214.5, "kind": "reserve", "id": 183, "usd": 0.008234700000000001}
+{"at": 1798436214.7, "kind": "settle", "id": 174, "usd": 0.0008615, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1370, "write": 0, "read": 0, "out": 1449}
+{"at": 1798436214.7, "kind": "reserve", "id": 184, "usd": 0.008343825000000001}
+{"at": 1798436215.0, "kind": "settle", "id": 178, "usd": 0.0007898, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 853, "write": 0, "read": 0, "out": 1409}
+{"at": 1798436215.0, "kind": "reserve", "id": 185, "usd": 0.008235825}
+{"at": 1798436215.2, "kind": "settle", "id": 179, "usd": 0.0008806, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1291, "write": 0, "read": 0, "out": 1503}
+{"at": 1798436215.2, "kind": "reserve", "id": 186, "usd": 0.008328825000000002}
+{"at": 1798436215.4, "kind": "settle", "id": 173, "usd": 0.0009572000000000001, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1367, "write": 0, "read": 0, "out": 1641}
+{"at": 1798436215.4, "kind": "reserve", "id": 187, "usd": 0.008355825}
+{"at": 1798436218.2, "kind": "settle", "id": 176, "usd": 0.0012174, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1229, "write": 0, "read": 0, "out": 2189}
+{"at": 1798436218.2, "kind": "reserve", "id": 188, "usd": 0.00831435}
+{"at": 1798436219.0, "kind": "settle", "id": 181, "usd": 0.000718, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1315, "write": 0, "read": 0, "out": 1173}
+{"at": 1798436219.0, "kind": "reserve", "id": 189, "usd": 0.008306475}
+{"at": 1798436219.3, "kind": "settle", "id": 182, "usd": 0.0007205, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1325, "write": 0, "read": 0, "out": 1176}
+{"at": 1798436219.4, "kind": "reserve", "id": 190, "usd": 0.0083343}
+{"at": 1798436220.6, "kind": "settle", "id": 183, "usd": 0.0006722000000000001, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 832, "write": 0, "read": 0, "out": 1178}
+{"at": 1798436220.7, "kind": "reserve", "id": 191, "usd": 0.008337225}
+{"at": 1798436221.7, "kind": "settle", "id": 184, "usd": 0.0008465, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1370, "write": 0, "read": 0, "out": 1419}
+{"at": 1798436221.7, "kind": "settle", "id": 185, "usd": 0.0007467999999999999, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 853, "write": 0, "read": 0, "out": 1323}
+{"at": 1798436221.7, "kind": "reserve", "id": 192, "usd": 0.008350950000000001}
+{"at": 1798436221.7, "kind": "reserve", "id": 193, "usd": 0.008304299999999999}
+{"at": 1798436222.4, "kind": "settle", "id": 187, "usd": 0.0009257, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1367, "write": 0, "read": 0, "out": 1578}
+{"at": 1798436222.4, "kind": "reserve", "id": 194, "usd": 0.008360625}
+{"at": 1798436224.0, "kind": "settle", "id": 186, "usd": 0.0010306, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1291, "write": 0, "read": 0, "out": 1803}
+{"at": 1798436224.1, "kind": "reserve", "id": 195, "usd": 0.008297325000000001}
+{"at": 1798436224.2, "kind": "settle", "id": 190, "usd": 0.0006566, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1356, "write": 0, "read": 0, "out": 1042}
+{"at": 1798436224.2, "kind": "reserve", "id": 196, "usd": 0.0083343}
+{"at": 1798436225.4, "kind": "settle", "id": 189, "usd": 0.0007346000000000001, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1176, "write": 0, "read": 0, "out": 1234}
+{"at": 1798436225.4, "kind": "reserve", "id": 197, "usd": 0.008306475}
+{"at": 1798436228.3, "kind": "settle", "id": 191, "usd": 0.0010113, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1398, "write": 0, "read": 0, "out": 1743}
+{"at": 1798436228.3, "kind": "reserve", "id": 198, "usd": 0.008337225}
+{"at": 1798436228.7, "kind": "settle", "id": 194, "usd": 0.0008751000000000001, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1536, "write": 0, "read": 0, "out": 1443}
+{"at": 1798436228.7, "kind": "settle", "id": 196, "usd": 0.0006521000000000001, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1356, "write": 0, "read": 0, "out": 1033}
+{"at": 1798436228.7, "kind": "reserve", "id": 199, "usd": 0.008360625}
+{"at": 1798436228.7, "kind": "reserve", "id": 200, "usd": 0.008342775}
+{"at": 1798436229.1, "kind": "settle", "id": 193, "usd": 0.0008456000000000001, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1216, "write": 0, "read": 0, "out": 1448}
+{"at": 1798436229.1, "kind": "reserve", "id": 201, "usd": 0.008304299999999999}
+{"at": 1798436229.4, "kind": "settle", "id": 192, "usd": 0.0010287, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1477, "write": 0, "read": 0, "out": 1762}
+{"at": 1798436229.4, "kind": "reserve", "id": 202, "usd": 0.008350950000000001}
+{"at": 1798436229.6, "kind": "settle", "id": 188, "usd": 0.0013544000000000002, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1229, "write": 0, "read": 0, "out": 2463}
+{"at": 1798436229.6, "kind": "reserve", "id": 203, "usd": 0.008257125}
+{"at": 1798436231.6, "kind": "settle", "id": 197, "usd": 0.0006936, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1176, "write": 0, "read": 0, "out": 1152}
+{"at": 1798436231.6, "kind": "reserve", "id": 204, "usd": 0.008244}
+{"at": 1798436233.1, "kind": "settle", "id": 195, "usd": 0.0010399, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1189, "write": 0, "read": 0, "out": 1842}
+{"at": 1798436233.1, "kind": "reserve", "id": 205, "usd": 0.008297325000000001}
+{"at": 1798436234.5, "kind": "settle", "id": 203, "usd": 0.0005857999999999999, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1003, "write": 0, "read": 0, "out": 971}
+{"at": 1798436234.6, "kind": "reserve", "id": 206, "usd": 0.008257125}
+{"at": 1798436235.4, "kind": "settle", "id": 199, "usd": 0.0009016, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1536, "write": 0, "read": 0, "out": 1496}
+{"at": 1798436235.4, "kind": "reserve", "id": 207, "usd": 0.008330549999999999}
+{"at": 1798436236.0, "kind": "settle", "id": 198, "usd": 0.0009658, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1398, "write": 0, "read": 0, "out": 1652}
+{"at": 1798436236.0, "kind": "reserve", "id": 208, "usd": 0.00828915}
+{"at": 1798436237.2, "kind": "settle", "id": 200, "usd": 0.0010590999999999999, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1411, "write": 0, "read": 0, "out": 1836}
+{"at": 1798436237.3, "kind": "reserve", "id": 209, "usd": 0.008342775}
+{"at": 1798436238.9, "kind": "settle", "id": 202, "usd": 0.0011962000000000001, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1477, "write": 0, "read": 0, "out": 2097}
+{"at": 1798436239.0, "kind": "reserve", "id": 210, "usd": 0.008312924999999999}
+{"at": 1798436239.3, "kind": "settle", "id": 201, "usd": 0.0011750999999999999, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1216, "write": 0, "read": 0, "out": 2107}
+{"at": 1798436239.3, "kind": "reserve", "id": 211, "usd": 0.008299725}
+{"at": 1798436240.7, "kind": "settle", "id": 206, "usd": 0.0007228, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1003, "write": 0, "read": 0, "out": 1245}
+{"at": 1798436240.7, "kind": "settle", "id": 208, "usd": 0.0005857999999999999, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1098, "write": 0, "read": 0, "out": 952}
+{"at": 1798436240.7, "kind": "reserve", "id": 212, "usd": 0.0082395}
+{"at": 1798436240.8, "kind": "reserve", "id": 213, "usd": 0.00828915}
+{"at": 1798436242.6, "kind": "settle", "id": 204, "usd": 0.0012782, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 922, "write": 0, "read": 0, "out": 2372}
+{"at": 1798436242.7, "kind": "reserve", "id": 214, "usd": 0.008244}
+{"at": 1798436243.3, "kind": "settle", "id": 205, "usd": 0.0011364, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1189, "write": 0, "read": 0, "out": 2035}
+{"at": 1798436243.3, "kind": "reserve", "id": 215, "usd": 0.008299049999999999}
+{"at": 1798436243.5, "kind": "settle", "id": 207, "usd": 0.0009987000000000002, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1277, "write": 0, "read": 0, "out": 1742}
+{"at": 1798436243.5, "kind": "reserve", "id": 216, "usd": 0.008330549999999999}
+{"at": 1798436243.7, "kind": "settle", "id": 209, "usd": 0.0008316, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1411, "write": 0, "read": 0, "out": 1381}
+{"at": 1798436243.8, "kind": "reserve", "id": 217, "usd": 0.00832095}
+{"at": 1798436244.1, "kind": "settle", "id": 210, "usd": 0.0006542000000000001, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1247, "write": 0, "read": 0, "out": 1059}
+{"at": 1798436244.2, "kind": "reserve", "id": 218, "usd": 0.008312924999999999}
+{"at": 1798436245.2, "kind": "settle", "id": 211, "usd": 0.0007547000000000001, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1127, "write": 0, "read": 0, "out": 1284}
+{"at": 1798436245.2, "kind": "reserve", "id": 219, "usd": 0.008299725}
+{"at": 1798436245.6, "kind": "settle", "id": 213, "usd": 0.0005778, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1098, "write": 0, "read": 0, "out": 936}
+{"at": 1798436245.6, "kind": "reserve", "id": 220, "usd": 0.008361225}
+{"at": 1798436247.0, "kind": "settle", "id": 212, "usd": 0.0007323, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 873, "write": 0, "read": 0, "out": 1290}
+{"at": 1798436247.0, "kind": "reserve", "id": 221, "usd": 0.0082395}
+{"at": 1798436248.8, "kind": "settle", "id": 215, "usd": 0.000684, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1135, "write": 0, "read": 0, "out": 1141}
+{"at": 1798436248.9, "kind": "reserve", "id": 222, "usd": 0.008299049999999999}
+{"at": 1798436249.9, "kind": "settle", "id": 218, "usd": 0.0007337, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1247, "write": 0, "read": 0, "out": 1218}
+{"at": 1798436250.0, "kind": "reserve", "id": 223, "usd": 0.008301375}
+{"at": 1798436250.1, "kind": "settle", "id": 217, "usd": 0.0007913, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1213, "write": 0, "read": 0, "out": 1340}
+{"at": 1798436250.1, "kind": "reserve", "id": 224, "usd": 0.00832095}
+{"at": 1798436250.7, "kind": "settle", "id": 216, "usd": 0.0008997, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1277, "write": 0, "read": 0, "out": 1544}
+{"at": 1798436250.7, "kind": "reserve", "id": 225, "usd": 0.008330475}
+{"at": 1798436250.8, "kind": "settle", "id": 219, "usd": 0.0006912, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1127, "write": 0, "read": 0, "out": 1157}
+{"at": 1798436250.9, "kind": "reserve", "id": 226, "usd": 0.00823335}
+{"at": 1798436252.2, "kind": "settle", "id": 214, "usd": 0.0010677, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 922, "write": 0, "read": 0, "out": 1951}
+{"at": 1798436252.2, "kind": "reserve", "id": 227, "usd": 0.008236725}
+{"at": 1798436253.0, "kind": "settle", "id": 220, "usd": 0.0009475, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1460, "write": 0, "read": 0, "out": 1603}
+{"at": 1798436253.0, "kind": "settle", "id": 221, "usd": 0.0006163, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 873, "write": 0, "read": 0, "out": 1058}
+{"at": 1798436253.1, "kind": "reserve", "id": 228, "usd": 0.008361225}
+{"at": 1798436253.1, "kind": "reserve", "id": 229, "usd": 0.0082371}
+{"at": 1798436254.7, "kind": "settle", "id": 222, "usd": 0.0007115, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1135, "write": 0, "read": 0, "out": 1196}
+{"at": 1798436254.8, "kind": "reserve", "id": 230, "usd": 0.008210175}
+{"at": 1798436256.9, "kind": "settle", "id": 224, "usd": 0.0008382999999999999, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1213, "write": 0, "read": 0, "out": 1434}
+{"at": 1798436257.7, "kind": "settle", "id": 226, "usd": 0.0007357, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 827, "write": 0, "read": 0, "out": 1306}
+{"at": 1798436257.8, "kind": "reserve", "id": 231, "usd": 0.00823335}
+{"at": 1798436258.1, "kind": "settle", "id": 229, "usd": 0.0005636, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 861, "write": 0, "read": 0, "out": 955}
+{"at": 1798436258.1, "kind": "reserve", "id": 232, "usd": 0.0082371}
+{"at": 1798436258.8, "kind": "settle", "id": 225, "usd": 0.0009729, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1349, "write": 0, "read": 0, "out": 1676}
+{"at": 1798436258.9, "kind": "reserve", "id": 233, "usd": 0.008330475}
+{"at": 1798436259.5, "kind": "settle", "id": 228, "usd": 0.000834, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1460, "write": 0, "read": 0, "out": 1376}
+{"at": 1798436259.7, "kind": "settle", "id": 227, "usd": 0.0007869, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 854, "write": 0, "read": 0, "out": 1403}
+{"at": 1798436259.7, "kind": "reserve", "id": 234, "usd": 0.008236725}
+{"at": 1798436260.8, "kind": "settle", "id": 230, "usd": 0.0006622, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 747, "write": 0, "read": 0, "out": 1175}
+{"at": 1798436260.8, "kind": "reserve", "id": 235, "usd": 0.008210175}
+{"at": 1798436262.7, "kind": "settle", "id": 223, "usd": 0.0014106, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1181, "write": 0, "read": 0, "out": 2585}
+{"at": 1798436262.7, "kind": "reserve", "id": 236, "usd": 0.008301375}
+{"at": 1798436264.0, "kind": "settle", "id": 232, "usd": 0.0006616, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 861, "write": 0, "read": 0, "out": 1151}
+{"at": 1798436265.1, "kind": "settle", "id": 231, "usd": 0.0007717000000000001, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 827, "write": 0, "read": 0, "out": 1378}
+{"at": 1798436266.1, "kind": "settle", "id": 233, "usd": 0.0008759, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1349, "write": 0, "read": 0, "out": 1482}
+{"at": 1798436266.7, "kind": "settle", "id": 234, "usd": 0.0008024, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 854, "write": 0, "read": 0, "out": 1434}
+{"at": 1798436269.5, "kind": "settle", "id": 235, "usd": 0.0008782000000000001, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 747, "write": 0, "read": 0, "out": 1607}
+{"at": 1798436271.3, "kind": "settle", "id": 236, "usd": 0.0009771, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1181, "write": 0, "read": 0, "out": 1718}
+{"at": 1798436271.4, "kind": "reserve", "id": 237, "usd": 0.00833475}
+{"at": 1798436271.4, "kind": "reserve", "id": 238, "usd": 0.00833535}
+{"at": 1798436271.4, "kind": "reserve", "id": 239, "usd": 0.008344424999999999}
+{"at": 1798436271.4, "kind": "reserve", "id": 240, "usd": 0.008342025}
+{"at": 1798436271.4, "kind": "reserve", "id": 241, "usd": 0.0082956}
+{"at": 1798436271.4, "kind": "reserve", "id": 242, "usd": 0.008225175}
+{"at": 1798436271.4, "kind": "reserve", "id": 243, "usd": 0.0083607}
+{"at": 1798436271.4, "kind": "reserve", "id": 244, "usd": 0.008231775}
+{"at": 1798436276.9, "kind": "settle", "id": 244, "usd": 0.0006094, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 824, "write": 0, "read": 0, "out": 1054}
+{"at": 1798436276.9, "kind": "reserve", "id": 245, "usd": 0.008231775}
+{"at": 1798436277.4, "kind": "settle", "id": 238, "usd": 0.0007749, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1289, "write": 0, "read": 0, "out": 1292}
+{"at": 1798436277.4, "kind": "reserve", "id": 246, "usd": 0.00833535}
+{"at": 1798436278.2, "kind": "settle", "id": 242, "usd": 0.0007337, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 782, "write": 0, "read": 0, "out": 1311}
+{"at": 1798436278.2, "kind": "reserve", "id": 247, "usd": 0.008225175}
+{"at": 1798436278.3, "kind": "settle", "id": 241, "usd": 0.0008587, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1122, "write": 0, "read": 0, "out": 1493}
+{"at": 1798436278.3, "kind": "reserve", "id": 248, "usd": 0.0082956}
+{"at": 1798436278.4, "kind": "settle", "id": 237, "usd": 0.0008388, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1323, "write": 0, "read": 0, "out": 1413}
+{"at": 1798436278.4, "kind": "reserve", "id": 249, "usd": 0.00833475}
+{"at": 1798436279.0, "kind": "settle", "id": 239, "usd": 0.0009759, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1369, "write": 0, "read": 0, "out": 1678}
+{"at": 1798436279.0, "kind": "reserve", "id": 250, "usd": 0.008344424999999999}
+{"at": 1798436281.0, "kind": "settle", "id": 243, "usd": 0.0011773, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1368, "write": 0, "read": 0, "out": 2081}
+{"at": 1798436281.0, "kind": "reserve", "id": 251, "usd": 0.0083607}
+{"at": 1798436281.5, "kind": "settle", "id": 240, "usd": 0.0012083, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1378, "write": 0, "read": 0, "out": 2141}
+{"at": 1798436281.5, "kind": "reserve", "id": 252, "usd": 0.008342025}
+{"at": 1798436283.0, "kind": "settle", "id": 245, "usd": 0.0006809, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 824, "write": 0, "read": 0, "out": 1197}
+{"at": 1798436283.1, "kind": "reserve", "id": 253, "usd": 0.008330174999999999}
+{"at": 1798436284.1, "kind": "settle", "id": 247, "usd": 0.0006432, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 782, "write": 0, "read": 0, "out": 1130}
+{"at": 1798436284.1, "kind": "reserve", "id": 254, "usd": 0.00831585}
+{"at": 1798436284.2, "kind": "settle", "id": 246, "usd": 0.0008484, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1289, "write": 0, "read": 0, "out": 1439}
+{"at": 1798436284.3, "kind": "reserve", "id": 255, "usd": 0.0083568}
+{"at": 1798436284.7, "kind": "settle", "id": 248, "usd": 0.0007482000000000001, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1122, "write": 0, "read": 0, "out": 1272}
+{"at": 1798436284.7, "kind": "reserve", "id": 256, "usd": 0.0083343}
+{"at": 1798436287.1, "kind": "settle", "id": 249, "usd": 0.0009973, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1323, "write": 0, "read": 0, "out": 1730}
+{"at": 1798436287.1, "kind": "reserve", "id": 257, "usd": 0.00833655}
+{"at": 1798436287.4, "kind": "settle", "id": 251, "usd": 0.0008652999999999999, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1368, "write": 0, "read": 0, "out": 1457}
+{"at": 1798436287.5, "kind": "reserve", "id": 258, "usd": 0.0083172}
+{"at": 1798436287.5, "kind": "settle", "id": 250, "usd": 0.0010684000000000002, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1369, "write": 0, "read": 0, "out": 1863}
+{"at": 1798436287.6, "kind": "reserve", "id": 259, "usd": 0.008340825000000001}
+{"at": 1798436289.8, "kind": "settle", "id": 252, "usd": 0.0010678, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1378, "write": 0, "read": 0, "out": 1860}
+{"at": 1798436289.8, "kind": "reserve", "id": 260, "usd": 0.008257275}
+{"at": 1798436290.3, "kind": "settle", "id": 254, "usd": 0.0008136, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1266, "write": 0, "read": 0, "out": 1374}
+{"at": 1798436290.4, "kind": "reserve", "id": 261, "usd": 0.00831585}
+{"at": 1798436290.5, "kind": "settle", "id": 253, "usd": 0.000871, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1285, "write": 0, "read": 0, "out": 1485}
+{"at": 1798436290.5, "kind": "reserve", "id": 262, "usd": 0.008330174999999999}
+{"at": 1798436290.6, "kind": "settle", "id": 256, "usd": 0.000814, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1380, "write": 0, "read": 0, "out": 1352}
+{"at": 1798436290.7, "kind": "reserve", "id": 263, "usd": 0.0083343}
+{"at": 1798436292.5, "kind": "settle", "id": 255, "usd": 0.0009442999999999999, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1498, "write": 0, "read": 0, "out": 1589}
+{"at": 1798436292.6, "kind": "reserve", "id": 264, "usd": 0.0083568}
+{"at": 1798436293.5, "kind": "settle", "id": 259, "usd": 0.0007676, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1381, "write": 0, "read": 0, "out": 1259}
+{"at": 1798436293.5, "kind": "reserve", "id": 265, "usd": 0.008340825000000001}
+{"at": 1798436294.1, "kind": "settle", "id": 258, "usd": 0.0008803999999999999, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1314, "write": 0, "read": 0, "out": 1498}
+{"at": 1798436294.1, "kind": "reserve", "id": 266, "usd": 0.0083172}
+{"at": 1798436294.2, "kind": "settle", "id": 261, "usd": 0.0005236, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1266, "write": 0, "read": 0, "out": 794}
+{"at": 1798436294.3, "kind": "reserve", "id": 267, "usd": 0.008265225000000001}
+{"at": 1798436294.7, "kind": "settle", "id": 257, "usd": 0.0009865, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1375, "write": 0, "read": 0, "out": 1698}
+{"at": 1798436294.7, "kind": "reserve", "id": 268, "usd": 0.00833655}
+{"at": 1798436296.5, "kind": "settle", "id": 263, "usd": 0.000766, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1380, "write": 0, "read": 0, "out": 1256}
+{"at": 1798436296.6, "kind": "reserve", "id": 269, "usd": 0.0083271}
+{"at": 1798436297.0, "kind": "settle", "id": 260, "usd": 0.0008186000000000001, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1011, "write": 0, "read": 0, "out": 1435}
+{"at": 1798436297.0, "kind": "reserve", "id": 270, "usd": 0.008257275}
+{"at": 1798436297.4, "kind": "settle", "id": 262, "usd": 0.000823, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1285, "write": 0, "read": 0, "out": 1389}
+{"at": 1798436297.4, "kind": "reserve", "id": 271, "usd": 0.0082863}
+{"at": 1798436299.8, "kind": "settle", "id": 264, "usd": 0.0009203, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1498, "write": 0, "read": 0, "out": 1541}
+{"at": 1798436299.8, "kind": "reserve", "id": 272, "usd": 0.008316299999999999}
+{"at": 1798436300.5, "kind": "settle", "id": 265, "usd": 0.0008571000000000001, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1381, "write": 0, "read": 0, "out": 1438}
+{"at": 1798436300.5, "kind": "reserve", "id": 273, "usd": 0.008251425}
+{"at": 1798436302.4, "kind": "settle", "id": 266, "usd": 0.0011014, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1314, "write": 0, "read": 0, "out": 1940}
+{"at": 1798436302.5, "kind": "reserve", "id": 274, "usd": 0.008266275}
+{"at": 1798436302.9, "kind": "settle", "id": 271, "usd": 0.0006597, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1107, "write": 0, "read": 0, "out": 1098}
+{"at": 1798436303.0, "kind": "reserve", "id": 275, "usd": 0.0082863}
+{"at": 1798436303.0, "kind": "settle", "id": 269, "usd": 0.0008571000000000001, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1256, "write": 0, "read": 0, "out": 1463}
+{"at": 1798436303.1, "kind": "reserve", "id": 276, "usd": 0.0083271}
+{"at": 1798436303.2, "kind": "settle", "id": 267, "usd": 0.0010264, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1014, "write": 0, "read": 0, "out": 1850}
+{"at": 1798436303.2, "kind": "reserve", "id": 277, "usd": 0.008265225000000001}
+{"at": 1798436303.4, "kind": "settle", "id": 268, "usd": 0.0010795, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1375, "write": 0, "read": 0, "out": 1884}
+{"at": 1798436303.5, "kind": "reserve", "id": 278, "usd": 0.008339850000000001}
+{"at": 1798436305.6, "kind": "settle", "id": 272, "usd": 0.000721, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1230, "write": 0, "read": 0, "out": 1196}
+{"at": 1798436305.7, "kind": "reserve", "id": 279, "usd": 0.008316299999999999}
+{"at": 1798436307.2, "kind": "settle", "id": 270, "usd": 0.0011225999999999999, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1011, "write": 0, "read": 0, "out": 2043}
+{"at": 1798436307.2, "kind": "reserve", "id": 280, "usd": 0.0083616}
+{"at": 1798436307.5, "kind": "settle", "id": 275, "usd": 0.0005272, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1107, "write": 0, "read": 0, "out": 833}
+{"at": 1798436307.5, "kind": "settle", "id": 273, "usd": 0.0007758999999999999, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 919, "write": 0, "read": 0, "out": 1368}
+{"at": 1798436307.6, "kind": "reserve", "id": 281, "usd": 0.008289975}
+{"at": 1798436307.6, "kind": "reserve", "id": 282, "usd": 0.008251425}
+{"at": 1798436308.5, "kind": "settle", "id": 276, "usd": 0.0007106, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1256, "write": 0, "read": 0, "out": 1170}
+{"at": 1798436308.6, "kind": "reserve", "id": 283, "usd": 0.008340975}
+{"at": 1798436309.3, "kind": "settle", "id": 274, "usd": 0.0007758999999999999, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 984, "write": 0, "read": 0, "out": 1355}
+{"at": 1798436309.3, "kind": "reserve", "id": 284, "usd": 0.008266275}
+{"at": 1798436311.1, "kind": "settle", "id": 278, "usd": 0.0009632999999999999, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1298, "write": 0, "read": 0, "out": 1667}
+{"at": 1798436311.2, "kind": "reserve", "id": 285, "usd": 0.008339850000000001}
+{"at": 1798436311.9, "kind": "settle", "id": 279, "usd": 0.0008015, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1230, "write": 0, "read": 0, "out": 1357}
+{"at": 1798436311.9, "kind": "reserve", "id": 286, "usd": 0.00825615}
+{"at": 1798436313.7, "kind": "settle", "id": 277, "usd": 0.0012219000000000002, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1014, "write": 0, "read": 0, "out": 2241}
+{"at": 1798436313.7, "kind": "reserve", "id": 287, "usd": 0.00823245}
+{"at": 1798436314.9, "kind": "settle", "id": 284, "usd": 0.0006724, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 984, "write": 0, "read": 0, "out": 1148}
+{"at": 1798436314.9, "kind": "reserve", "id": 288, "usd": 0.008234024999999999}
+{"at": 1798436315.1, "kind": "settle", "id": 282, "usd": 0.0008039, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 919, "write": 0, "read": 0, "out": 1424}
+{"at": 1798436315.1, "kind": "reserve", "id": 289, "usd": 0.008215275}
+{"at": 1798436315.3, "kind": "settle", "id": 280, "usd": 0.0010397, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1462, "write": 0, "read": 0, "out": 1787}
+{"at": 1798436315.4, "kind": "reserve", "id": 290, "usd": 0.0083616}
+{"at": 1798436315.5, "kind": "settle", "id": 281, "usd": 0.0009312999999999999, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1118, "write": 0, "read": 0, "out": 1639}
+{"at": 1798436315.6, "kind": "reserve", "id": 291, "usd": 0.008289975}
+{"at": 1798436316.9, "kind": "settle", "id": 283, "usd": 0.0010581, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1391, "write": 0, "read": 0, "out": 1838}
+{"at": 1798436317.0, "kind": "reserve", "id": 292, "usd": 0.008340975}
+{"at": 1798436317.6, "kind": "settle", "id": 286, "usd": 0.0006408, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 968, "write": 0, "read": 0, "out": 1088}
+{"at": 1798436317.7, "kind": "reserve", "id": 293, "usd": 0.00825615}
+{"at": 1798436318.0, "kind": "settle", "id": 285, "usd": 0.0008788, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1298, "write": 0, "read": 0, "out": 1498}
+{"at": 1798436319.6, "kind": "settle", "id": 288, "usd": 0.0005415, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 835, "write": 0, "read": 0, "out": 916}
+{"at": 1798436319.7, "kind": "reserve", "id": 294, "usd": 0.008234024999999999}
+{"at": 1798436320.9, "kind": "settle", "id": 289, "usd": 0.000661, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 780, "write": 0, "read": 0, "out": 1166}
+{"at": 1798436321.0, "kind": "reserve", "id": 295, "usd": 0.008215275}
+{"at": 1798436321.7, "kind": "settle", "id": 287, "usd": 0.0008539, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 839, "write": 0, "read": 0, "out": 1540}
+{"at": 1798436321.7, "kind": "reserve", "id": 296, "usd": 0.00823245}
+{"at": 1798436321.9, "kind": "settle", "id": 291, "usd": 0.0007503, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1118, "write": 0, "read": 0, "out": 1277}
+{"at": 1798436322.4, "kind": "settle", "id": 290, "usd": 0.0008897, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1462, "write": 0, "read": 0, "out": 1487}
+{"at": 1798436322.9, "kind": "settle", "id": 293, "usd": 0.0005782999999999999, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 968, "write": 0, "read": 0, "out": 963}
+{"at": 1798436325.7, "kind": "settle", "id": 294, "usd": 0.000694, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 835, "write": 0, "read": 0, "out": 1221}
+{"at": 1798436326.5, "kind": "settle", "id": 295, "usd": 0.0006625, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 780, "write": 0, "read": 0, "out": 1169}
+{"at": 1798436326.5, "kind": "settle", "id": 292, "usd": 0.0011741, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1391, "write": 0, "read": 0, "out": 2070}
+{"at": 1798436329.5, "kind": "settle", "id": 296, "usd": 0.0007959, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 839, "write": 0, "read": 0, "out": 1424}
+{"at": 1798436329.6, "kind": "reserve", "id": 297, "usd": 0.0083004}
+{"at": 1798436329.6, "kind": "reserve", "id": 298, "usd": 0.008347575000000001}
+{"at": 1798436329.6, "kind": "reserve", "id": 299, "usd": 0.008339325}
+{"at": 1798436329.6, "kind": "reserve", "id": 300, "usd": 0.0082287}
+{"at": 1798436329.6, "kind": "reserve", "id": 301, "usd": 0.00835425}
+{"at": 1798436329.6, "kind": "reserve", "id": 302, "usd": 0.00834375}
+{"at": 1798436329.6, "kind": "reserve", "id": 303, "usd": 0.008287049999999999}
+{"at": 1798436329.6, "kind": "reserve", "id": 304, "usd": 0.00833835}
+{"at": 1798436334.9, "kind": "settle", "id": 302, "usd": 0.0007397, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1312, "write": 0, "read": 0, "out": 1217}
+{"at": 1798436334.9, "kind": "reserve", "id": 305, "usd": 0.00834375}
+{"at": 1798436336.0, "kind": "settle", "id": 303, "usd": 0.0007726, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1071, "write": 0, "read": 0, "out": 1331}
+{"at": 1798436336.0, "kind": "reserve", "id": 306, "usd": 0.008287049999999999}
+{"at": 1798436336.2, "kind": "settle", "id": 300, "usd": 0.0007358, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 808, "write": 0, "read": 0, "out": 1310}
+{"at": 1798436336.2, "kind": "reserve", "id": 307, "usd": 0.0082287}
+{"at": 1798436336.6, "kind": "settle", "id": 299, "usd": 0.000929, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1375, "write": 0, "read": 0, "out": 1583}
+{"at": 1798436336.6, "kind": "reserve", "id": 308, "usd": 0.008339325}
+{"at": 1798436337.0, "kind": "settle", "id": 297, "usd": 0.0008516, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1141, "write": 0, "read": 0, "out": 1475}
+{"at": 1798436337.0, "kind": "reserve", "id": 309, "usd": 0.0083004}
+{"at": 1798436337.1, "kind": "settle", "id": 304, "usd": 0.0009327000000000001, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1282, "write": 0, "read": 0, "out": 1609}
+{"at": 1798436337.1, "kind": "reserve", "id": 310, "usd": 0.00833835}
+{"at": 1798436338.4, "kind": "settle", "id": 298, "usd": 0.0010875, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1350, "write": 0, "read": 0, "out": 1905}
+{"at": 1798436338.4, "kind": "reserve", "id": 311, "usd": 0.008347575000000001}
+{"at": 1798436339.5, "kind": "settle", "id": 305, "usd": 0.0006692, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1312, "write": 0, "read": 0, "out": 1076}
+{"at": 1798436339.5, "kind": "reserve", "id": 312, "usd": 0.008237399999999999}
+{"at": 1798436340.3, "kind": "settle", "id": 301, "usd": 0.0013267, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1437, "write": 0, "read": 0, "out": 2366}
+{"at": 1798436340.3, "kind": "reserve", "id": 313, "usd": 0.00835425}
+{"at": 1798436341.7, "kind": "settle", "id": 307, "usd": 0.0006087999999999999, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 808, "write": 0, "read": 0, "out": 1056}
+{"at": 1798436341.8, "kind": "reserve", "id": 314, "usd": 0.0082935}
+{"at": 1798436342.7, "kind": "settle", "id": 306, "usd": 0.0007856, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1071, "write": 0, "read": 0, "out": 1357}
+{"at": 1798436342.8, "kind": "reserve", "id": 315, "usd": 0.008335424999999999}
+{"at": 1798436344.7, "kind": "settle", "id": 309, "usd": 0.0008356, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1141, "write": 0, "read": 0, "out": 1443}
+{"at": 1798436344.7, "kind": "reserve", "id": 316, "usd": 0.008324024999999999}
+{"at": 1798436345.1, "kind": "settle", "id": 311, "usd": 0.000899, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1350, "write": 0, "read": 0, "out": 1528}
+{"at": 1798436345.2, "kind": "reserve", "id": 317, "usd": 0.008364075}
+{"at": 1798436345.6, "kind": "settle", "id": 308, "usd": 0.0011335, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1375, "write": 0, "read": 0, "out": 1992}
+{"at": 1798436345.6, "kind": "reserve", "id": 318, "usd": 0.008316299999999999}
+{"at": 1798436346.1, "kind": "settle", "id": 312, "usd": 0.000716, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 860, "write": 0, "read": 0, "out": 1260}
+{"at": 1798436346.2, "kind": "reserve", "id": 319, "usd": 0.008237399999999999}
+{"at": 1798436346.5, "kind": "settle", "id": 310, "usd": 0.0011152, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1282, "write": 0, "read": 0, "out": 1974}
+{"at": 1798436346.6, "kind": "reserve", "id": 320, "usd": 0.0083604}
+{"at": 1798436348.3, "kind": "settle", "id": 314, "usd": 0.000735, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1110, "write": 0, "read": 0, "out": 1248}
+{"at": 1798436348.4, "kind": "reserve", "id": 321, "usd": 0.0082935}
+{"at": 1798436348.5, "kind": "settle", "id": 315, "usd": 0.000787, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1355, "write": 0, "read": 0, "out": 1303}
+{"at": 1798436348.5, "kind": "reserve", "id": 322, "usd": 0.008335424999999999}
+{"at": 1798436348.8, "kind": "settle", "id": 313, "usd": 0.0010777, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1437, "write": 0, "read": 0, "out": 1868}
+{"at": 1798436348.9, "kind": "reserve", "id": 323, "usd": 0.00829845}
+{"at": 1798436351.8, "kind": "settle", "id": 316, "usd": 0.0008949, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1324, "write": 0, "read": 0, "out": 1525}
+{"at": 1798436351.8, "kind": "reserve", "id": 324, "usd": 0.008324024999999999}
+{"at": 1798436353.4, "kind": "settle", "id": 319, "usd": 0.0007845, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 860, "write": 0, "read": 0, "out": 1397}
+{"at": 1798436353.4, "kind": "reserve", "id": 325, "usd": 0.008237399999999999}
+{"at": 1798436353.8, "kind": "settle", "id": 322, "usd": 0.0007135, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1355, "write": 0, "read": 0, "out": 1156}
+{"at": 1798436353.9, "kind": "reserve", "id": 326, "usd": 0.008343525}
+{"at": 1798436354.2, "kind": "settle", "id": 317, "usd": 0.0011240999999999998, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1536, "write": 0, "read": 0, "out": 1941}
+{"at": 1798436354.2, "kind": "settle", "id": 318, "usd": 0.0010461, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1281, "write": 0, "read": 0, "out": 1836}
+{"at": 1798436354.2, "kind": "reserve", "id": 327, "usd": 0.008364075}
+{"at": 1798436354.3, "kind": "reserve", "id": 328, "usd": 0.008316299999999999}
+{"at": 1798436355.0, "kind": "settle", "id": 320, "usd": 0.0011168, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1538, "write": 0, "read": 0, "out": 1926}
+{"at": 1798436355.0, "kind": "reserve", "id": 329, "usd": 0.0083604}
+{"at": 1798436355.1, "kind": "settle", "id": 321, "usd": 0.0008135, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1110, "write": 0, "read": 0, "out": 1405}
+{"at": 1798436355.1, "kind": "reserve", "id": 330, "usd": 0.008262674999999999}
+{"at": 1798436357.2, "kind": "settle", "id": 323, "usd": 0.0009517999999999999, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1193, "write": 0, "read": 0, "out": 1665}
+{"at": 1798436357.2, "kind": "reserve", "id": 331, "usd": 0.00829845}
+{"at": 1798436360.5, "kind": "settle", "id": 325, "usd": 0.00076, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 860, "write": 0, "read": 0, "out": 1348}
+{"at": 1798436360.5, "kind": "reserve", "id": 332, "usd": 0.00828885}
+{"at": 1798436361.1, "kind": "settle", "id": 326, "usd": 0.0008731, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1411, "write": 0, "read": 0, "out": 1464}
+{"at": 1798436361.1, "kind": "settle", "id": 330, "usd": 0.0007051000000000001, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1036, "write": 0, "read": 0, "out": 1203}
+{"at": 1798436361.2, "kind": "reserve", "id": 333, "usd": 0.008343525}
+{"at": 1798436361.2, "kind": "reserve", "id": 334, "usd": 0.008262674999999999}
+{"at": 1798436361.7, "kind": "settle", "id": 329, "usd": 0.0009002999999999999, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1538, "write": 0, "read": 0, "out": 1493}
+{"at": 1798436361.8, "kind": "reserve", "id": 335, "usd": 0.008317725}
+{"at": 1798436362.1, "kind": "settle", "id": 324, "usd": 0.0011749, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1324, "write": 0, "read": 0, "out": 2085}
+{"at": 1798436362.1, "kind": "reserve", "id": 336, "usd": 0.008293575000000001}
+{"at": 1798436362.7, "kind": "settle", "id": 327, "usd": 0.0011051, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1536, "write": 0, "read": 0, "out": 1903}
+{"at": 1798436362.7, "kind": "reserve", "id": 337, "usd": 0.008312100000000001}
+{"at": 1798436364.0, "kind": "settle", "id": 328, "usd": 0.0011131, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1281, "write": 0, "read": 0, "out": 1970}
+{"at": 1798436364.0, "kind": "reserve", "id": 338, "usd": 0.008241975}
+{"at": 1798436364.7, "kind": "settle", "id": 331, "usd": 0.0008918, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1193, "write": 0, "read": 0, "out": 1545}
+{"at": 1798436364.7, "kind": "reserve", "id": 339, "usd": 0.008245575000000002}
+{"at": 1798436367.0, "kind": "settle", "id": 332, "usd": 0.0008201, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1111, "write": 0, "read": 0, "out": 1418}
+{"at": 1798436367.1, "kind": "reserve", "id": 340, "usd": 0.00828885}
+{"at": 1798436367.5, "kind": "settle", "id": 335, "usd": 0.0007107000000000001, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1217, "write": 0, "read": 0, "out": 1178}
+{"at": 1798436367.6, "kind": "reserve", "id": 341, "usd": 0.008317725}
+{"at": 1798436367.8, "kind": "settle", "id": 334, "usd": 0.0007656000000000001, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1036, "write": 0, "read": 0, "out": 1324}
+{"at": 1798436367.8, "kind": "reserve", "id": 342, "usd": 0.00833865}
+{"at": 1798436368.1, "kind": "settle", "id": 338, "usd": 0.0005309, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 889, "write": 0, "read": 0, "out": 884}
+{"at": 1798436368.2, "kind": "reserve", "id": 343, "usd": 0.008241975}
+{"at": 1798436368.9, "kind": "settle", "id": 333, "usd": 0.0009426, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1411, "write": 0, "read": 0, "out": 1603}
+{"at": 1798436369.0, "kind": "reserve", "id": 344, "usd": 0.008359125}
+{"at": 1798436369.2, "kind": "settle", "id": 336, "usd": 0.0008282999999999999, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1143, "write": 0, "read": 0, "out": 1428}
+{"at": 1798436369.2, "kind": "reserve", "id": 345, "usd": 0.008293575000000001}
+{"at": 1798436369.8, "kind": "settle", "id": 337, "usd": 0.0008257999999999999, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1213, "write": 0, "read": 0, "out": 1409}
+{"at": 1798436369.8, "kind": "reserve", "id": 346, "usd": 0.008312100000000001}
+{"at": 1798436372.1, "kind": "settle", "id": 339, "usd": 0.0007971, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 896, "write": 0, "read": 0, "out": 1415}
+{"at": 1798436372.1, "kind": "reserve", "id": 347, "usd": 0.008245575000000002}
+{"at": 1798436372.9, "kind": "settle", "id": 341, "usd": 0.0006872, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1217, "write": 0, "read": 0, "out": 1131}
+{"at": 1798436373.0, "kind": "reserve", "id": 348, "usd": 0.00830025}
+{"at": 1798436374.2, "kind": "settle", "id": 343, "usd": 0.0006859, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 889, "write": 0, "read": 0, "out": 1194}
+{"at": 1798436374.2, "kind": "reserve", "id": 349, "usd": 0.00834135}
+{"at": 1798436375.0, "kind": "settle", "id": 342, "usd": 0.000898, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1275, "write": 0, "read": 0, "out": 1541}
+{"at": 1798436375.0, "kind": "reserve", "id": 350, "usd": 0.00833865}
+{"at": 1798436375.3, "kind": "settle", "id": 340, "usd": 0.0009676, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1111, "write": 0, "read": 0, "out": 1713}
+{"at": 1798436375.4, "kind": "reserve", "id": 351, "usd": 0.008255175}
+{"at": 1798436375.5, "kind": "settle", "id": 346, "usd": 0.0007247999999999999, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1213, "write": 0, "read": 0, "out": 1207}
+{"at": 1798436375.6, "kind": "reserve", "id": 352, "usd": 0.008238975}
+{"at": 1798436376.9, "kind": "settle", "id": 345, "usd": 0.0008623, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1143, "write": 0, "read": 0, "out": 1496}
+{"at": 1798436376.9, "kind": "reserve", "id": 353, "usd": 0.008233049999999999}
+{"at": 1798436379.9, "kind": "settle", "id": 349, "usd": 0.0007472000000000001, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1387, "write": 0, "read": 0, "out": 1217}
+{"at": 1798436380.0, "kind": "reserve", "id": 354, "usd": 0.00834135}
+{"at": 1798436380.5, "kind": "settle", "id": 344, "usd": 0.0014608, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1463, "write": 0, "read": 0, "out": 2629}
+{"at": 1798436380.5, "kind": "settle", "id": 351, "usd": 0.000591, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 965, "write": 0, "read": 0, "out": 989}
+{"at": 1798436380.6, "kind": "reserve", "id": 355, "usd": 0.008359125}
+{"at": 1798436380.6, "kind": "reserve", "id": 356, "usd": 0.008255175}
+{"at": 1798436380.9, "kind": "settle", "id": 348, "usd": 0.0009542, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1157, "write": 0, "read": 0, "out": 1677}
+{"at": 1798436380.9, "kind": "reserve", "id": 357, "usd": 0.00830025}
+{"at": 1798436381.1, "kind": "settle", "id": 347, "usd": 0.0009876, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 896, "write": 0, "read": 0, "out": 1796}
+{"at": 1798436381.2, "kind": "reserve", "id": 358, "usd": 0.00822915}
+{"at": 1798436381.6, "kind": "settle", "id": 352, "usd": 0.0006927000000000001, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 852, "write": 0, "read": 0, "out": 1215}
+{"at": 1798436381.6, "kind": "reserve", "id": 359, "usd": 0.008238975}
+{"at": 1798436382.3, "kind": "settle", "id": 350, "usd": 0.0009245, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1275, "write": 0, "read": 0, "out": 1594}
+{"at": 1798436382.9, "kind": "settle", "id": 353, "usd": 0.0006758, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 843, "write": 0, "read": 0, "out": 1183}
+{"at": 1798436382.9, "kind": "reserve", "id": 360, "usd": 0.008233049999999999}
+{"at": 1798436386.5, "kind": "settle", "id": 356, "usd": 0.000681, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 965, "write": 0, "read": 0, "out": 1169}
+{"at": 1798436387.1, "kind": "settle", "id": 354, "usd": 0.0008912000000000001, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1387, "write": 0, "read": 0, "out": 1505}
+{"at": 1798436388.2, "kind": "settle", "id": 359, "usd": 0.0007282, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 852, "write": 0, "read": 0, "out": 1286}
+{"at": 1798436389.6, "kind": "settle", "id": 360, "usd": 0.0006977999999999999, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 843, "write": 0, "read": 0, "out": 1227}
+{"at": 1798436389.9, "kind": "settle", "id": 357, "usd": 0.0010752000000000001, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1157, "write": 0, "read": 0, "out": 1919}
+{"at": 1798436390.2, "kind": "settle", "id": 355, "usd": 0.0012403, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1463, "write": 0, "read": 0, "out": 2188}
+{"at": 1798436390.9, "kind": "settle", "id": 358, "usd": 0.0010481, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 856, "write": 0, "read": 0, "out": 1925}
+{"at": 1798436390.9, "kind": "reserve", "id": 361, "usd": 0.00822915}
+{"at": 1798436398.8, "kind": "settle", "id": 361, "usd": 0.0008206, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 856, "write": 0, "read": 0, "out": 1470}
+{"at": 1798436399.1, "kind": "reserve", "id": 362, "usd": 0.008357625}
+{"at": 1798436399.1, "kind": "reserve", "id": 363, "usd": 0.008328375}
+{"at": 1798436399.1, "kind": "reserve", "id": 364, "usd": 0.0083325}
+{"at": 1798436399.1, "kind": "reserve", "id": 365, "usd": 0.0082287}
+{"at": 1798436399.1, "kind": "reserve", "id": 366, "usd": 0.00833385}
+{"at": 1798436399.1, "kind": "reserve", "id": 367, "usd": 0.00835905}
+{"at": 1798436399.1, "kind": "reserve", "id": 368, "usd": 0.008313375}
+{"at": 1798436399.1, "kind": "reserve", "id": 369, "usd": 0.00824235}
+{"at": 1798436404.0, "kind": "settle", "id": 368, "usd": 0.0006356, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1196, "write": 0, "read": 0, "out": 1032}
+{"at": 1798436404.0, "kind": "reserve", "id": 370, "usd": 0.008313375}
+{"at": 1798436405.1, "kind": "settle", "id": 365, "usd": 0.000736, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 820, "write": 0, "read": 0, "out": 1308}
+{"at": 1798436405.1, "kind": "reserve", "id": 371, "usd": 0.0082287}
+{"at": 1798436406.0, "kind": "settle", "id": 366, "usd": 0.0008551, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1286, "write": 0, "read": 0, "out": 1453}
+{"at": 1798436406.0, "kind": "reserve", "id": 372, "usd": 0.00833385}
+{"at": 1798436406.2, "kind": "settle", "id": 367, "usd": 0.0009085, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1445, "write": 0, "read": 0, "out": 1528}
+{"at": 1798436406.2, "kind": "reserve", "id": 373, "usd": 0.00835905}
+{"at": 1798436406.2, "kind": "settle", "id": 363, "usd": 0.0008322000000000001, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1267, "write": 0, "read": 0, "out": 1411}
+{"at": 1798436406.3, "kind": "reserve", "id": 374, "usd": 0.008328375}
+{"at": 1798436406.4, "kind": "settle", "id": 369, "usd": 0.0007835, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 870, "write": 0, "read": 0, "out": 1393}
+{"at": 1798436406.4, "kind": "reserve", "id": 375, "usd": 0.00824235}
+{"at": 1798436406.7, "kind": "settle", "id": 362, "usd": 0.0009661, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1441, "write": 0, "read": 0, "out": 1644}
+{"at": 1798436406.7, "kind": "reserve", "id": 376, "usd": 0.008357625}
+{"at": 1798436407.0, "kind": "settle", "id": 364, "usd": 0.0009882, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1257, "write": 0, "read": 0, "out": 1725}
+{"at": 1798436407.0, "kind": "reserve", "id": 377, "usd": 0.0083325}
+{"at": 1798436409.5, "kind": "settle", "id": 371, "usd": 0.000534, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 820, "write": 0, "read": 0, "out": 904}
+{"at": 1798436409.6, "kind": "reserve", "id": 378, "usd": 0.008236575000000001}
+{"at": 1798436410.6, "kind": "settle", "id": 370, "usd": 0.0008261000000000001, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1196, "write": 0, "read": 0, "out": 1413}
+{"at": 1798436410.7, "kind": "reserve", "id": 379, "usd": 0.008292899999999999}
+{"at": 1798436413.3, "kind": "settle", "id": 374, "usd": 0.0009137, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1267, "write": 0, "read": 0, "out": 1574}
+{"at": 1798436413.3, "kind": "reserve", "id": 380, "usd": 0.008319075}
+{"at": 1798436413.7, "kind": "settle", "id": 373, "usd": 0.000934, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1445, "write": 0, "read": 0, "out": 1579}
+{"at": 1798436413.7, "kind": "reserve", "id": 381, "usd": 0.008336325}
+{"at": 1798436414.3, "kind": "settle", "id": 376, "usd": 0.0009346000000000001, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1441, "write": 0, "read": 0, "out": 1581}
+{"at": 1798436414.3, "kind": "reserve", "id": 382, "usd": 0.008345775}
+{"at": 1798436414.4, "kind": "settle", "id": 377, "usd": 0.0009292, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1257, "write": 0, "read": 0, "out": 1607}
+{"at": 1798436414.4, "kind": "reserve", "id": 383, "usd": 0.008304825}
+{"at": 1798436415.8, "kind": "settle", "id": 375, "usd": 0.000968, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 870, "write": 0, "read": 0, "out": 1762}
+{"at": 1798436415.8, "kind": "reserve", "id": 384, "usd": 0.008359125}
+{"at": 1798436416.3, "kind": "settle", "id": 372, "usd": 0.0011871, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1286, "write": 0, "read": 0, "out": 2117}
+{"at": 1798436416.4, "kind": "reserve", "id": 385, "usd": 0.0083055}
+{"at": 1798436417.9, "kind": "settle", "id": 379, "usd": 0.0008825, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1125, "write": 0, "read": 0, "out": 1540}
+{"at": 1798436418.0, "kind": "reserve", "id": 386, "usd": 0.008292899999999999}
+{"at": 1798436418.5, "kind": "settle", "id": 378, "usd": 0.0009686, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 846, "write": 0, "read": 0, "out": 1768}
+{"at": 1798436418.5, "kind": "reserve", "id": 387, "usd": 0.008236575000000001}
+{"at": 1798436421.2, "kind": "settle", "id": 380, "usd": 0.0009241000000000001, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1281, "write": 0, "read": 0, "out": 1592}
+{"at": 1798436421.2, "kind": "reserve", "id": 388, "usd": 0.008319075}
+{"at": 1798436421.4, "kind": "settle", "id": 381, "usd": 0.0009337999999999999, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1398, "write": 0, "read": 0, "out": 1588}
+{"at": 1798436421.5, "kind": "reserve", "id": 389, "usd": 0.008336325}
+{"at": 1798436422.1, "kind": "settle", "id": 383, "usd": 0.0009404, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1214, "write": 0, "read": 0, "out": 1638}
+{"at": 1798436422.1, "kind": "reserve", "id": 390, "usd": 0.008304825}
+{"at": 1798436423.3, "kind": "settle", "id": 382, "usd": 0.0010234, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1449, "write": 0, "read": 0, "out": 1757}
+{"at": 1798436423.4, "kind": "reserve", "id": 391, "usd": 0.008345775}
+{"at": 1798436423.5, "kind": "settle", "id": 385, "usd": 0.0008341, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1221, "write": 0, "read": 0, "out": 1424}
+{"at": 1798436423.6, "kind": "reserve", "id": 392, "usd": 0.0083055}
+{"at": 1798436423.6, "kind": "settle", "id": 384, "usd": 0.00105, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1530, "write": 0, "read": 0, "out": 1794}
+{"at": 1798436423.7, "kind": "reserve", "id": 393, "usd": 0.008359125}
+{"at": 1798436424.7, "kind": "settle", "id": 387, "usd": 0.0006971, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 846, "write": 0, "read": 0, "out": 1225}
+{"at": 1798436424.7, "kind": "reserve", "id": 394, "usd": 0.008331975}
+{"at": 1798436426.6, "kind": "settle", "id": 388, "usd": 0.0006836, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1281, "write": 0, "read": 0, "out": 1111}
+{"at": 1798436426.6, "kind": "reserve", "id": 395, "usd": 0.00824385}
+{"at": 1798436426.6, "kind": "settle", "id": 386, "usd": 0.001028, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1125, "write": 0, "read": 0, "out": 1831}
+{"at": 1798436426.7, "kind": "reserve", "id": 396, "usd": 0.00826575}
+{"at": 1798436429.3, "kind": "settle", "id": 391, "usd": 0.0007643999999999999, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1449, "write": 0, "read": 0, "out": 1239}
+{"at": 1798436429.4, "kind": "reserve", "id": 397, "usd": 0.0083214}
+{"at": 1798436429.9, "kind": "settle", "id": 390, "usd": 0.0009634, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1214, "write": 0, "read": 0, "out": 1684}
+{"at": 1798436430.0, "kind": "reserve", "id": 398, "usd": 0.008276025}
+{"at": 1798436430.4, "kind": "settle", "id": 389, "usd": 0.0010393, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1398, "write": 0, "read": 0, "out": 1799}
+{"at": 1798436430.4, "kind": "reserve", "id": 399, "usd": 0.008319825000000001}
+{"at": 1798436430.5, "kind": "settle", "id": 394, "usd": 0.0007593, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1368, "write": 0, "read": 0, "out": 1245}
+{"at": 1798436430.5, "kind": "reserve", "id": 400, "usd": 0.008331975}
+{"at": 1798436431.4, "kind": "settle", "id": 392, "usd": 0.0009636, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1221, "write": 0, "read": 0, "out": 1683}
+{"at": 1798436431.4, "kind": "reserve", "id": 401, "usd": 0.008280975000000001}
+{"at": 1798436432.3, "kind": "settle", "id": 393, "usd": 0.001091, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1530, "write": 0, "read": 0, "out": 1876}
+{"at": 1798436432.4, "kind": "reserve", "id": 402, "usd": 0.0082257}
+{"at": 1798436434.2, "kind": "settle", "id": 395, "usd": 0.000836, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 925, "write": 0, "read": 0, "out": 1487}
+{"at": 1798436434.2, "kind": "reserve", "id": 403, "usd": 0.00824385}
+{"at": 1798436435.0, "kind": "settle", "id": 397, "usd": 0.0007487, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1232, "write": 0, "read": 0, "out": 1251}
+{"at": 1798436435.0, "kind": "reserve", "id": 404, "usd": 0.0083214}
+{"at": 1798436436.2, "kind": "settle", "id": 399, "usd": 0.000766, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1295, "write": 0, "read": 0, "out": 1273}
+{"at": 1798436436.3, "kind": "reserve", "id": 405, "usd": 0.008319825000000001}
+{"at": 1798436437.4, "kind": "settle", "id": 396, "usd": 0.0012355, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1015, "write": 0, "read": 0, "out": 2268}
+{"at": 1798436437.4, "kind": "reserve", "id": 406, "usd": 0.00826575}
+{"at": 1798436437.9, "kind": "settle", "id": 398, "usd": 0.0007992, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1032, "write": 0, "read": 0, "out": 1392}
+{"at": 1798436437.9, "kind": "reserve", "id": 407, "usd": 0.008276025}
+{"at": 1798436438.1, "kind": "settle", "id": 401, "usd": 0.0007376, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1036, "write": 0, "read": 0, "out": 1268}
+{"at": 1798436438.2, "kind": "reserve", "id": 408, "usd": 0.008280975000000001}
+{"at": 1798436439.0, "kind": "settle", "id": 400, "usd": 0.0010463, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1368, "write": 0, "read": 0, "out": 1819}
+{"at": 1798436439.0, "kind": "reserve", "id": 409, "usd": 0.008343975}
+{"at": 1798436439.2, "kind": "settle", "id": 402, "usd": 0.0007562000000000001, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 812, "write": 0, "read": 0, "out": 1350}
+{"at": 1798436439.2, "kind": "reserve", "id": 410, "usd": 0.0082257}
+{"at": 1798436440.2, "kind": "settle", "id": 403, "usd": 0.0006535, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 925, "write": 0, "read": 0, "out": 1122}
+{"at": 1798436440.2, "kind": "reserve", "id": 411, "usd": 0.00835245}
+{"at": 1798436442.4, "kind": "settle", "id": 404, "usd": 0.0009457000000000001, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1232, "write": 0, "read": 0, "out": 1645}
+{"at": 1798436442.5, "kind": "reserve", "id": 412, "usd": 0.0082989}
+{"at": 1798436443.3, "kind": "settle", "id": 405, "usd": 0.0008735, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1295, "write": 0, "read": 0, "out": 1488}
+{"at": 1798436443.4, "kind": "reserve", "id": 413, "usd": 0.00833865}
+{"at": 1798436443.7, "kind": "settle", "id": 409, "usd": 0.0006045, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1305, "write": 0, "read": 0, "out": 948}
+{"at": 1798436443.8, "kind": "reserve", "id": 414, "usd": 0.008343975}
+{"at": 1798436444.1, "kind": "settle", "id": 407, "usd": 0.0007052, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1032, "write": 0, "read": 0, "out": 1204}
+{"at": 1798436444.1, "kind": "reserve", "id": 415, "usd": 0.008276700000000001}
+{"at": 1798436444.4, "kind": "settle", "id": 408, "usd": 0.0007436000000000001, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1036, "write": 0, "read": 0, "out": 1280}
+{"at": 1798436444.5, "kind": "reserve", "id": 416, "usd": 0.008230425}
+{"at": 1798436445.3, "kind": "settle", "id": 406, "usd": 0.0009635, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1015, "write": 0, "read": 0, "out": 1724}
+{"at": 1798436445.4, "kind": "reserve", "id": 417, "usd": 0.008232525}
+{"at": 1798436446.0, "kind": "settle", "id": 410, "usd": 0.0007537, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 812, "write": 0, "read": 0, "out": 1345}
+{"at": 1798436446.1, "kind": "reserve", "id": 418, "usd": 0.0082287}
+{"at": 1798436448.4, "kind": "settle", "id": 411, "usd": 0.0010620999999999998, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1431, "write": 0, "read": 0, "out": 1838}
+{"at": 1798436448.4, "kind": "reserve", "id": 419, "usd": 0.00835245}
+{"at": 1798436448.6, "kind": "settle", "id": 416, "usd": 0.0005143, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 808, "write": 0, "read": 0, "out": 867}
+{"at": 1798436448.7, "kind": "reserve", "id": 420, "usd": 0.008230425}
+{"at": 1798436449.0, "kind": "settle", "id": 414, "usd": 0.000658, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1305, "write": 0, "read": 0, "out": 1055}
+{"at": 1798436449.0, "kind": "reserve", "id": 421, "usd": 0.008230725}
+{"at": 1798436449.2, "kind": "settle", "id": 415, "usd": 0.0006125, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1090, "write": 0, "read": 0, "out": 1007}
+{"at": 1798436449.3, "kind": "reserve", "id": 422, "usd": 0.008276700000000001}
+{"at": 1798436451.1, "kind": "settle", "id": 418, "usd": 0.0005892, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 802, "write": 0, "read": 0, "out": 1018}
+{"at": 1798436451.1, "kind": "reserve", "id": 423, "usd": 0.0082287}
+{"at": 1798436451.3, "kind": "settle", "id": 412, "usd": 0.0010045, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1160, "write": 0, "read": 0, "out": 1777}
+{"at": 1798436451.3, "kind": "reserve", "id": 424, "usd": 0.0082989}
+{"at": 1798436451.9, "kind": "settle", "id": 417, "usd": 0.0006839, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 814, "write": 0, "read": 0, "out": 1205}
+{"at": 1798436451.9, "kind": "reserve", "id": 425, "usd": 0.008232525}
+{"at": 1798436454.0, "kind": "settle", "id": 420, "usd": 0.0005643, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 808, "write": 0, "read": 0, "out": 967}
+{"at": 1798436454.1, "kind": "reserve", "id": 426, "usd": 0.00818955}
+{"at": 1798436454.6, "kind": "settle", "id": 421, "usd": 0.000624, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 870, "write": 0, "read": 0, "out": 1074}
+{"at": 1798436454.6, "kind": "reserve", "id": 427, "usd": 0.008230725}
+{"at": 1798436454.7, "kind": "settle", "id": 413, "usd": 0.0012843, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1363, "write": 0, "read": 0, "out": 2296}
+{"at": 1798436454.7, "kind": "reserve", "id": 428, "usd": 0.00833865}
+{"at": 1798436455.3, "kind": "settle", "id": 422, "usd": 0.000705, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1090, "write": 0, "read": 0, "out": 1192}
+{"at": 1798436457.1, "kind": "settle", "id": 423, "usd": 0.0006487, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 802, "write": 0, "read": 0, "out": 1137}
+{"at": 1798436457.6, "kind": "settle", "id": 425, "usd": 0.0006039, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 814, "write": 0, "read": 0, "out": 1045}
+{"at": 1798436457.7, "kind": "settle", "id": 419, "usd": 0.0011095999999999999, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1431, "write": 0, "read": 0, "out": 1933}
+{"at": 1798436459.6, "kind": "settle", "id": 424, "usd": 0.0010005, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1160, "write": 0, "read": 0, "out": 1769}
+{"at": 1798436461.4, "kind": "settle", "id": 426, "usd": 0.0007812, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 627, "write": 0, "read": 0, "out": 1437}
+{"at": 1798436461.4, "kind": "reserve", "id": 429, "usd": 0.00818955}
+{"at": 1798436461.7, "kind": "settle", "id": 428, "usd": 0.0008943, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1363, "write": 0, "read": 0, "out": 1516}
+{"at": 1798436463.9, "kind": "settle", "id": 427, "usd": 0.0009705, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 870, "write": 0, "read": 0, "out": 1767}
+{"at": 1798436466.4, "kind": "settle", "id": 429, "usd": 0.0005162000000000001, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 627, "write": 0, "read": 0, "out": 907}
+{"at": 1798436467.3, "kind": "reserve", "id": 430, "usd": 0.0083277}
+{"at": 1798436467.3, "kind": "reserve", "id": 431, "usd": 0.0083133}
+{"at": 1798436467.3, "kind": "reserve", "id": 432, "usd": 0.0083229}
+{"at": 1798436467.3, "kind": "reserve", "id": 433, "usd": 0.008358225}
+{"at": 1798436467.3, "kind": "reserve", "id": 434, "usd": 0.008338575}
+{"at": 1798436467.3, "kind": "reserve", "id": 435, "usd": 0.008361075}
+{"at": 1798436467.3, "kind": "reserve", "id": 436, "usd": 0.008250825000000002}
+{"at": 1798436467.3, "kind": "reserve", "id": 437, "usd": 0.008233125}
+{"at": 1798436472.8, "kind": "settle", "id": 430, "usd": 0.0007277999999999999, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1238, "write": 0, "read": 0, "out": 1208}
+{"at": 1798436472.9, "kind": "reserve", "id": 438, "usd": 0.0083277}
+{"at": 1798436473.5, "kind": "settle", "id": 431, "usd": 0.0007616, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1196, "write": 0, "read": 0, "out": 1284}
+{"at": 1798436473.5, "kind": "reserve", "id": 439, "usd": 0.0083133}
+{"at": 1798436473.9, "kind": "settle", "id": 437, "usd": 0.0007222000000000001, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 827, "write": 0, "read": 0, "out": 1279}
+{"at": 1798436473.9, "kind": "reserve", "id": 440, "usd": 0.008233125}
+{"at": 1798436474.4, "kind": "settle", "id": 433, "usd": 0.0008797999999999999, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1443, "write": 0, "read": 0, "out": 1471}
+{"at": 1798436474.4, "kind": "reserve", "id": 441, "usd": 0.008358225}
+{"at": 1798436475.0, "kind": "settle", "id": 434, "usd": 0.0009436000000000001, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1291, "write": 0, "read": 0, "out": 1629}
+{"at": 1798436475.0, "kind": "reserve", "id": 442, "usd": 0.008338575}
+{"at": 1798436475.2, "kind": "settle", "id": 435, "usd": 0.001039, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1455, "write": 0, "read": 0, "out": 1787}
+{"at": 1798436475.2, "kind": "reserve", "id": 443, "usd": 0.008361075}
+{"at": 1798436475.6, "kind": "settle", "id": 432, "usd": 0.0009972, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1237, "write": 0, "read": 0, "out": 1747}
+{"at": 1798436475.6, "kind": "reserve", "id": 444, "usd": 0.0083229}
+{"at": 1798436475.8, "kind": "settle", "id": 436, "usd": 0.0009513999999999999, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 914, "write": 0, "read": 0, "out": 1720}
+{"at": 1798436475.8, "kind": "reserve", "id": 445, "usd": 0.008250825000000002}
+{"at": 1798436478.8, "kind": "settle", "id": 438, "usd": 0.0007608, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1238, "write": 0, "read": 0, "out": 1274}
+{"at": 1798436478.9, "kind": "reserve", "id": 446, "usd": 0.008289600000000001}
+{"at": 1798436479.2, "kind": "settle", "id": 440, "usd": 0.0005902, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 827, "write": 0, "read": 0, "out": 1015}
+{"at": 1798436479.2, "kind": "settle", "id": 439, "usd": 0.0006981, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1196, "write": 0, "read": 0, "out": 1157}
+{"at": 1798436479.2, "kind": "reserve", "id": 447, "usd": 0.00833415}
+{"at": 1798436479.3, "kind": "reserve", "id": 448, "usd": 0.008318025}
+{"at": 1798436481.6, "kind": "settle", "id": 442, "usd": 0.0008726000000000001, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1291, "write": 0, "read": 0, "out": 1487}
+{"at": 1798436481.7, "kind": "reserve", "id": 449, "usd": 0.0083592}
+{"at": 1798436482.5, "kind": "settle", "id": 445, "usd": 0.0007609, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 914, "write": 0, "read": 0, "out": 1339}
+{"at": 1798436482.6, "kind": "reserve", "id": 450, "usd": 0.008305575}
+{"at": 1798436483.8, "kind": "settle", "id": 443, "usd": 0.001117, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1455, "write": 0, "read": 0, "out": 1943}
+{"at": 1798436483.8, "kind": "reserve", "id": 451, "usd": 0.008357325}
+{"at": 1798436484.5, "kind": "settle", "id": 441, "usd": 0.0012213, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1443, "write": 0, "read": 0, "out": 2154}
+{"at": 1798436484.6, "kind": "reserve", "id": 452, "usd": 0.00830385}
+{"at": 1798436485.0, "kind": "settle", "id": 444, "usd": 0.0011362, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1237, "write": 0, "read": 0, "out": 2025}
+{"at": 1798436485.0, "kind": "reserve", "id": 453, "usd": 0.008341425}
+{"at": 1798436485.8, "kind": "settle", "id": 447, "usd": 0.0008397000000000001, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1352, "write": 0, "read": 0, "out": 1409}
+{"at": 1798436485.8, "kind": "settle", "id": 446, "usd": 0.0008722000000000001, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1107, "write": 0, "read": 0, "out": 1523}
+{"at": 1798436485.9, "kind": "reserve", "id": 454, "usd": 0.00833415}
+{"at": 1798436485.9, "kind": "reserve", "id": 455, "usd": 0.008289600000000001}
+{"at": 1798436486.6, "kind": "settle", "id": 448, "usd": 0.0009411, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1296, "write": 0, "read": 0, "out": 1623}
+{"at": 1798436486.7, "kind": "reserve", "id": 456, "usd": 0.008318025}
+{"at": 1798436490.2, "kind": "settle", "id": 449, "usd": 0.0011462, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1522, "write": 0, "read": 0, "out": 1988}
+{"at": 1798436490.2, "kind": "reserve", "id": 457, "usd": 0.0083592}
+{"at": 1798436491.3, "kind": "settle", "id": 454, "usd": 0.0007677000000000001, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1352, "write": 0, "read": 0, "out": 1265}
+{"at": 1798436491.4, "kind": "reserve", "id": 458, "usd": 0.0082842}
+{"at": 1798436492.7, "kind": "settle", "id": 455, "usd": 0.0007897000000000001, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1107, "write": 0, "read": 0, "out": 1358}
+{"at": 1798436492.8, "kind": "reserve", "id": 459, "usd": 0.00823035}
+{"at": 1798436493.2, "kind": "settle", "id": 453, "usd": 0.0009535, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1390, "write": 0, "read": 0, "out": 1629}
+{"at": 1798436493.2, "kind": "reserve", "id": 460, "usd": 0.008341425}
+{"at": 1798436493.5, "kind": "settle", "id": 451, "usd": 0.0012932, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1502, "write": 0, "read": 0, "out": 2286}
+{"at": 1798436493.5, "kind": "reserve", "id": 461, "usd": 0.008357325}
+{"at": 1798436493.8, "kind": "settle", "id": 452, "usd": 0.0010823, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1248, "write": 0, "read": 0, "out": 1915}
+{"at": 1798436493.8, "kind": "reserve", "id": 462, "usd": 0.00830385}
+{"at": 1798436494.0, "kind": "settle", "id": 450, "usd": 0.0013399, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1234, "write": 0, "read": 0, "out": 2433}
+{"at": 1798436494.0, "kind": "reserve", "id": 463, "usd": 0.008305575}
+{"at": 1798436496.0, "kind": "settle", "id": 458, "usd": 0.000609, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1140, "write": 0, "read": 0, "out": 990}
+{"at": 1798436496.0, "kind": "reserve", "id": 464, "usd": 0.0082842}
+{"at": 1798436496.2, "kind": "settle", "id": 456, "usd": 0.0011030999999999999, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1296, "write": 0, "read": 0, "out": 1947}
+{"at": 1798436496.2, "kind": "reserve", "id": 465, "usd": 0.008303175}
+{"at": 1798436497.5, "kind": "settle", "id": 457, "usd": 0.0009412, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1522, "write": 0, "read": 0, "out": 1578}
+{"at": 1798436497.6, "kind": "reserve", "id": 466, "usd": 0.008300775}
+{"at": 1798436499.2, "kind": "settle", "id": 459, "usd": 0.0007679, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 864, "write": 0, "read": 0, "out": 1363}
+{"at": 1798436499.3, "kind": "reserve", "id": 467, "usd": 0.00823035}
+{"at": 1798436500.4, "kind": "settle", "id": 460, "usd": 0.000847, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1390, "write": 0, "read": 0, "out": 1416}
+{"at": 1798436500.5, "kind": "reserve", "id": 468, "usd": 0.00830355}
+{"at": 1798436501.8, "kind": "settle", "id": 464, "usd": 0.0007245, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1140, "write": 0, "read": 0, "out": 1221}
+{"at": 1798436501.9, "kind": "reserve", "id": 469, "usd": 0.008304}
+{"at": 1798436503.5, "kind": "settle", "id": 466, "usd": 0.0007736, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1151, "write": 0, "read": 0, "out": 1317}
+{"at": 1798436503.5, "kind": "settle", "id": 462, "usd": 0.0011237999999999999, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1248, "write": 0, "read": 0, "out": 1998}
+{"at": 1798436503.5, "kind": "reserve", "id": 470, "usd": 0.008300775}
+{"at": 1798436503.5, "kind": "reserve", "id": 471, "usd": 0.00824235}
+{"at": 1798436503.7, "kind": "settle", "id": 465, "usd": 0.0009142, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1167, "write": 0, "read": 0, "out": 1595}
+{"at": 1798436503.7, "kind": "reserve", "id": 472, "usd": 0.008303175}
+{"at": 1798436505.3, "kind": "settle", "id": 461, "usd": 0.0014957, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1502, "write": 0, "read": 0, "out": 2691}
+{"at": 1798436505.3, "kind": "reserve", "id": 473, "usd": 0.008226225}
+{"at": 1798436506.0, "kind": "settle", "id": 463, "usd": 0.0013069000000000002, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1234, "write": 0, "read": 0, "out": 2367}
+{"at": 1798436506.1, "kind": "reserve", "id": 474, "usd": 0.008332725000000001}
+{"at": 1798436507.5, "kind": "settle", "id": 469, "usd": 0.0006926, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1166, "write": 0, "read": 0, "out": 1152}
+{"at": 1798436507.5, "kind": "reserve", "id": 475, "usd": 0.008304}
+{"at": 1798436508.2, "kind": "settle", "id": 467, "usd": 0.0009999, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 864, "write": 0, "read": 0, "out": 1827}
+{"at": 1798436508.3, "kind": "reserve", "id": 476, "usd": 0.008312325}
+{"at": 1798436508.9, "kind": "settle", "id": 471, "usd": 0.0006179, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 889, "write": 0, "read": 0, "out": 1058}
+{"at": 1798436509.0, "kind": "reserve", "id": 477, "usd": 0.00824235}
+{"at": 1798436510.1, "kind": "settle", "id": 468, "usd": 0.0010259000000000002, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1189, "write": 0, "read": 0, "out": 1814}
+{"at": 1798436510.2, "kind": "reserve", "id": 478, "usd": 0.00830355}
+{"at": 1798436510.9, "kind": "settle", "id": 470, "usd": 0.0009046, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1151, "write": 0, "read": 0, "out": 1579}
+{"at": 1798436510.9, "kind": "reserve", "id": 479, "usd": 0.0083559}
+{"at": 1798436511.1, "kind": "settle", "id": 473, "usd": 0.0006393999999999999, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 819, "write": 0, "read": 0, "out": 1115}
+{"at": 1798436511.2, "kind": "settle", "id": 472, "usd": 0.0008982, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1167, "write": 0, "read": 0, "out": 1563}
+{"at": 1798436511.2, "kind": "reserve", "id": 480, "usd": 0.008226225}
+{"at": 1798436511.2, "kind": "reserve", "id": 481, "usd": 0.00833835}
+{"at": 1798436512.6, "kind": "settle", "id": 475, "usd": 0.0006416, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1166, "write": 0, "read": 0, "out": 1050}
+{"at": 1798436512.7, "kind": "reserve", "id": 482, "usd": 0.0082758}
+{"at": 1798436512.8, "kind": "settle", "id": 474, "usd": 0.0008039, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1269, "write": 0, "read": 0, "out": 1354}
+{"at": 1798436512.8, "kind": "reserve", "id": 483, "usd": 0.008332725000000001}
+{"at": 1798436513.5, "kind": "settle", "id": 476, "usd": 0.0006458999999999999, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1189, "write": 0, "read": 0, "out": 1054}
+{"at": 1798436513.5, "kind": "reserve", "id": 484, "usd": 0.008312325}
+{"at": 1798436515.6, "kind": "settle", "id": 477, "usd": 0.0007224, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 889, "write": 0, "read": 0, "out": 1267}
+{"at": 1798436515.6, "kind": "reserve", "id": 485, "usd": 0.008233275}
+{"at": 1798436517.1, "kind": "settle", "id": 478, "usd": 0.0008579, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1189, "write": 0, "read": 0, "out": 1478}
+{"at": 1798436517.2, "kind": "reserve", "id": 486, "usd": 0.0082299}
+{"at": 1798436517.6, "kind": "settle", "id": 480, "usd": 0.0006969, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 819, "write": 0, "read": 0, "out": 1230}
+{"at": 1798436517.6, "kind": "reserve", "id": 487, "usd": 0.00823635}
+{"at": 1798436517.7, "kind": "settle", "id": 479, "usd": 0.0008684, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1439, "write": 0, "read": 0, "out": 1449}
+{"at": 1798436517.7, "kind": "reserve", "id": 488, "usd": 0.0083559}
+{"at": 1798436517.9, "kind": "settle", "id": 482, "usd": 0.0006371, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1081, "write": 0, "read": 0, "out": 1058}
+{"at": 1798436518.0, "kind": "reserve", "id": 489, "usd": 0.0082758}
+{"at": 1798436518.1, "kind": "settle", "id": 481, "usd": 0.0008462999999999999, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1358, "write": 0, "read": 0, "out": 1421}
+{"at": 1798436518.1, "kind": "reserve", "id": 490, "usd": 0.00833835}
+{"at": 1798436519.2, "kind": "settle", "id": 483, "usd": 0.0007774, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1269, "write": 0, "read": 0, "out": 1301}
+{"at": 1798436519.3, "kind": "reserve", "id": 491, "usd": 0.008232375}
+{"at": 1798436521.7, "kind": "settle", "id": 485, "usd": 0.0006941, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 826, "write": 0, "read": 0, "out": 1223}
+{"at": 1798436521.7, "kind": "reserve", "id": 492, "usd": 0.008233275}
+{"at": 1798436522.1, "kind": "settle", "id": 484, "usd": 0.0010429, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1189, "write": 0, "read": 0, "out": 1848}
+{"at": 1798436522.1, "kind": "reserve", "id": 493, "usd": 0.008225775}
+{"at": 1798436523.0, "kind": "settle", "id": 486, "usd": 0.0006545, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 820, "write": 0, "read": 0, "out": 1145}
+{"at": 1798436523.1, "kind": "reserve", "id": 494, "usd": 0.0082299}
+{"at": 1798436523.6, "kind": "settle", "id": 489, "usd": 0.0006976, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1081, "write": 0, "read": 0, "out": 1179}
+{"at": 1798436524.1, "kind": "settle", "id": 487, "usd": 0.0007074, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 839, "write": 0, "read": 0, "out": 1247}
+{"at": 1798436524.1, "kind": "reserve", "id": 495, "usd": 0.00823635}
+{"at": 1798436524.5, "kind": "settle", "id": 488, "usd": 0.0008774, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1439, "write": 0, "read": 0, "out": 1467}
+{"at": 1798436525.7, "kind": "settle", "id": 491, "usd": 0.0007513, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 858, "write": 0, "read": 0, "out": 1331}
+{"at": 1798436525.8, "kind": "reserve", "id": 496, "usd": 0.008232375}
+{"at": 1798436527.2, "kind": "settle", "id": 490, "usd": 0.0010352999999999998, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1358, "write": 0, "read": 0, "out": 1799}
+{"at": 1798436529.8, "kind": "settle", "id": 495, "usd": 0.0006014, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 839, "write": 0, "read": 0, "out": 1035}
+{"at": 1798436529.9, "kind": "settle", "id": 492, "usd": 0.0008486, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 826, "write": 0, "read": 0, "out": 1532}
+{"at": 1798436530.2, "kind": "settle", "id": 494, "usd": 0.0007545, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 820, "write": 0, "read": 0, "out": 1345}
+{"at": 1798436531.4, "kind": "settle", "id": 493, "usd": 0.0009432, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 837, "write": 0, "read": 0, "out": 1719}
+{"at": 1798436531.5, "kind": "reserve", "id": 497, "usd": 0.008225775}
+{"at": 1798436532.1, "kind": "settle", "id": 496, "usd": 0.0007538, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 858, "write": 0, "read": 0, "out": 1336}
+{"at": 1798436538.8, "kind": "settle", "id": 497, "usd": 0.0008347000000000001, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 837, "write": 0, "read": 0, "out": 1502}
+{"at": 1798436539.8, "kind": "reserve", "id": 498, "usd": 0.008335799999999999}
+{"at": 1798436539.8, "kind": "reserve", "id": 499, "usd": 0.008332575}
+{"at": 1798436539.8, "kind": "reserve", "id": 500, "usd": 0.0083235}
+{"at": 1798436539.8, "kind": "reserve", "id": 501, "usd": 0.0082308}
+{"at": 1798436539.8, "kind": "reserve", "id": 502, "usd": 0.0083367}
+{"at": 1798436539.8, "kind": "reserve", "id": 503, "usd": 0.008335799999999999}
+{"at": 1798436539.8, "kind": "reserve", "id": 504, "usd": 0.00833625}
+{"at": 1798436539.8, "kind": "reserve", "id": 505, "usd": 0.00829125}
+{"at": 1798436546.0, "kind": "settle", "id": 505, "usd": 0.0007174, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1099, "write": 0, "read": 0, "out": 1215}
+{"at": 1798436546.0, "kind": "reserve", "id": 506, "usd": 0.00829125}
+{"at": 1798436546.8, "kind": "settle", "id": 503, "usd": 0.0008932, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1337, "write": 0, "read": 0, "out": 1519}
+{"at": 1798436546.8, "kind": "reserve", "id": 507, "usd": 0.008335799999999999}
+{"at": 1798436547.0, "kind": "settle", "id": 501, "usd": 0.0007802000000000001, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 812, "write": 0, "read": 0, "out": 1398}
+{"at": 1798436547.0, "kind": "reserve", "id": 508, "usd": 0.0082308}
+{"at": 1798436547.1, "kind": "settle", "id": 498, "usd": 0.0009721, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1276, "write": 0, "read": 0, "out": 1689}
+{"at": 1798436547.1, "kind": "reserve", "id": 509, "usd": 0.008335799999999999}
+{"at": 1798436547.8, "kind": "settle", "id": 502, "usd": 0.0010017000000000001, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1287, "write": 0, "read": 0, "out": 1746}
+{"at": 1798436547.8, "kind": "reserve", "id": 510, "usd": 0.0083367}
+{"at": 1798436548.3, "kind": "settle", "id": 504, "usd": 0.0009749, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1359, "write": 0, "read": 0, "out": 1678}
+{"at": 1798436548.3, "kind": "reserve", "id": 511, "usd": 0.00833625}
+{"at": 1798436549.4, "kind": "settle", "id": 500, "usd": 0.0010682, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1262, "write": 0, "read": 0, "out": 1884}
+{"at": 1798436549.4, "kind": "reserve", "id": 512, "usd": 0.0083235}
+{"at": 1798436549.8, "kind": "settle", "id": 499, "usd": 0.001174, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1290, "write": 0, "read": 0, "out": 2090}
+{"at": 1798436549.8, "kind": "reserve", "id": 513, "usd": 0.008332575}
+{"at": 1798436552.4, "kind": "settle", "id": 510, "usd": 0.0005962000000000001, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1287, "write": 0, "read": 0, "out": 935}
+{"at": 1798436552.4, "kind": "reserve", "id": 514, "usd": 0.008233125}
+{"at": 1798436553.0, "kind": "settle", "id": 506, "usd": 0.0008259, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1099, "write": 0, "read": 0, "out": 1432}
+{"at": 1798436553.0, "kind": "reserve", "id": 515, "usd": 0.0082305}
+{"at": 1798436554.2, "kind": "settle", "id": 509, "usd": 0.0008441, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1276, "write": 0, "read": 0, "out": 1433}
+{"at": 1798436554.2, "kind": "reserve", "id": 516, "usd": 0.00832905}
+{"at": 1798436554.3, "kind": "settle", "id": 508, "usd": 0.0007157, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 812, "write": 0, "read": 0, "out": 1269}
+{"at": 1798436554.3, "kind": "reserve", "id": 517, "usd": 0.008317725}
+{"at": 1798436555.0, "kind": "settle", "id": 507, "usd": 0.0010387, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1337, "write": 0, "read": 0, "out": 1810}
+{"at": 1798436555.0, "kind": "reserve", "id": 518, "usd": 0.008356875}
+{"at": 1798436556.2, "kind": "settle", "id": 512, "usd": 0.0008392, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1262, "write": 0, "read": 0, "out": 1426}
+{"at": 1798436556.2, "kind": "reserve", "id": 519, "usd": 0.0083328}
+{"at": 1798436558.5, "kind": "settle", "id": 511, "usd": 0.0011484000000000002, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1359, "write": 0, "read": 0, "out": 2025}
+{"at": 1798436558.5, "kind": "settle", "id": 513, "usd": 0.0010145, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1290, "write": 0, "read": 0, "out": 1771}
+{"at": 1798436558.5, "kind": "reserve", "id": 520, "usd": 0.008294325}
+{"at": 1798436558.6, "kind": "reserve", "id": 521, "usd": 0.008356125}
+{"at": 1798436560.0, "kind": "settle", "id": 514, "usd": 0.0007693999999999999, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 839, "write": 0, "read": 0, "out": 1371}
+{"at": 1798436560.1, "kind": "reserve", "id": 522, "usd": 0.008233125}
+{"at": 1798436561.4, "kind": "settle", "id": 517, "usd": 0.0009455, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1275, "write": 0, "read": 0, "out": 1636}
+{"at": 1798436561.4, "kind": "reserve", "id": 523, "usd": 0.008317725}
+{"at": 1798436562.1, "kind": "settle", "id": 516, "usd": 0.0009115, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1295, "write": 0, "read": 0, "out": 1564}
+{"at": 1798436562.2, "kind": "reserve", "id": 524, "usd": 0.00832905}
+{"at": 1798436562.8, "kind": "settle", "id": 519, "usd": 0.0008297000000000001, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1377, "write": 0, "read": 0, "out": 1384}
+{"at": 1798436562.9, "kind": "reserve", "id": 525, "usd": 0.0083328}
+{"at": 1798436562.9, "kind": "settle", "id": 515, "usd": 0.0010257, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 812, "write": 0, "read": 0, "out": 1889}
+{"at": 1798436562.9, "kind": "reserve", "id": 526, "usd": 0.0082305}
+{"at": 1798436564.3, "kind": "settle", "id": 518, "usd": 0.0011408, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1493, "write": 0, "read": 0, "out": 1983}
+{"at": 1798436564.4, "kind": "reserve", "id": 527, "usd": 0.008356875}
+{"at": 1798436565.9, "kind": "settle", "id": 521, "usd": 0.0009727999999999999, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1493, "write": 0, "read": 0, "out": 1647}
+{"at": 1798436565.9, "kind": "reserve", "id": 528, "usd": 0.008356125}
+{"at": 1798436567.9, "kind": "settle", "id": 523, "usd": 0.000847, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1275, "write": 0, "read": 0, "out": 1439}
+{"at": 1798436567.9, "kind": "reserve", "id": 529, "usd": 0.00830385}
+{"at": 1798436568.6, "kind": "settle", "id": 522, "usd": 0.0009179, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 839, "write": 0, "read": 0, "out": 1668}
+{"at": 1798436568.7, "kind": "settle", "id": 526, "usd": 0.0006017, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 812, "write": 0, "read": 0, "out": 1041}
+{"at": 1798436568.7, "kind": "reserve", "id": 530, "usd": 0.0083433}
+{"at": 1798436568.7, "kind": "reserve", "id": 531, "usd": 0.00827925}
+{"at": 1798436568.8, "kind": "settle", "id": 525, "usd": 0.0007967, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1377, "write": 0, "read": 0, "out": 1318}
+{"at": 1798436568.8, "kind": "reserve", "id": 532, "usd": 0.008265825000000001}
+{"at": 1798436569.6, "kind": "settle", "id": 524, "usd": 0.000792, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1295, "write": 0, "read": 0, "out": 1325}
+{"at": 1798436569.7, "kind": "reserve", "id": 533, "usd": 0.008327925}
+{"at": 1798436570.8, "kind": "settle", "id": 520, "usd": 0.0014471, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1171, "write": 0, "read": 0, "out": 2660}
+{"at": 1798436570.8, "kind": "reserve", "id": 534, "usd": 0.008294325}
+{"at": 1798436571.8, "kind": "settle", "id": 527, "usd": 0.0009492999999999999, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1493, "write": 0, "read": 0, "out": 1600}
+{"at": 1798436571.8, "kind": "reserve", "id": 535, "usd": 0.008285025}
+{"at": 1798436573.6, "kind": "settle", "id": 528, "usd": 0.0009928, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1493, "write": 0, "read": 0, "out": 1687}
+{"at": 1798436573.6, "kind": "reserve", "id": 536, "usd": 0.0083214}
+{"at": 1798436574.5, "kind": "settle", "id": 531, "usd": 0.0006722999999999999, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1118, "write": 0, "read": 0, "out": 1121}
+{"at": 1798436574.5, "kind": "reserve", "id": 537, "usd": 0.00827925}
+{"at": 1798436575.0, "kind": "settle", "id": 529, "usd": 0.0008294, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1249, "write": 0, "read": 0, "out": 1409}
+{"at": 1798436575.1, "kind": "reserve", "id": 538, "usd": 0.00830385}
+{"at": 1798436576.2, "kind": "settle", "id": 530, "usd": 0.000912, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1390, "write": 0, "read": 0, "out": 1546}
+{"at": 1798436576.2, "kind": "reserve", "id": 539, "usd": 0.0083433}
+{"at": 1798436576.9, "kind": "settle", "id": 533, "usd": 0.0009677, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1267, "write": 0, "read": 0, "out": 1682}
+{"at": 1798436577.0, "kind": "reserve", "id": 540, "usd": 0.008327925}
+{"at": 1798436577.7, "kind": "settle", "id": 535, "usd": 0.0006895, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1095, "write": 0, "read": 0, "out": 1160}
+{"at": 1798436577.8, "kind": "reserve", "id": 541, "usd": 0.008285025}
+{"at": 1798436578.5, "kind": "settle", "id": 532, "usd": 0.0011671, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1021, "write": 0, "read": 0, "out": 2130}
+{"at": 1798436578.6, "kind": "reserve", "id": 542, "usd": 0.008265825000000001}
+{"at": 1798436581.0, "kind": "settle", "id": 536, "usd": 0.0008757999999999999, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1278, "write": 0, "read": 0, "out": 1496}
+{"at": 1798436581.0, "kind": "reserve", "id": 543, "usd": 0.0083214}
+{"at": 1798436581.0, "kind": "settle", "id": 537, "usd": 0.0007708, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1118, "write": 0, "read": 0, "out": 1318}
+{"at": 1798436581.1, "kind": "reserve", "id": 544, "usd": 0.00825975}
+{"at": 1798436581.3, "kind": "settle", "id": 534, "usd": 0.0012435999999999999, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1171, "write": 0, "read": 0, "out": 2253}
+{"at": 1798436581.4, "kind": "reserve", "id": 545, "usd": 0.008227425}
+{"at": 1798436582.4, "kind": "settle", "id": 538, "usd": 0.0008369, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1249, "write": 0, "read": 0, "out": 1424}
+{"at": 1798436582.4, "kind": "reserve", "id": 546, "usd": 0.0083133}
+{"at": 1798436583.8, "kind": "settle", "id": 540, "usd": 0.0008952000000000001, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1267, "write": 0, "read": 0, "out": 1537}
+{"at": 1798436583.8, "kind": "reserve", "id": 547, "usd": 0.008323875}
+{"at": 1798436585.7, "kind": "settle", "id": 539, "usd": 0.0011065, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1390, "write": 0, "read": 0, "out": 1935}
+{"at": 1798436585.8, "kind": "reserve", "id": 548, "usd": 0.008355225}
+{"at": 1798436586.2, "kind": "settle", "id": 541, "usd": 0.000818, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1095, "write": 0, "read": 0, "out": 1417}
+{"at": 1798436586.3, "kind": "reserve", "id": 549, "usd": 0.008298}
+{"at": 1798436587.4, "kind": "settle", "id": 543, "usd": 0.0007553, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1278, "write": 0, "read": 0, "out": 1255}
+{"at": 1798436587.4, "kind": "settle", "id": 545, "usd": 0.0006517000000000001, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 822, "write": 0, "read": 0, "out": 1139}
+{"at": 1798436587.4, "kind": "settle", "id": 544, "usd": 0.0007096, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 951, "write": 0, "read": 0, "out": 1229}
+{"at": 1798436587.4, "kind": "reserve", "id": 550, "usd": 0.008328075}
+{"at": 1798436587.5, "kind": "reserve", "id": 551, "usd": 0.008227425}
+{"at": 1798436587.5, "kind": "reserve", "id": 552, "usd": 0.00825975}
+{"at": 1798436588.4, "kind": "settle", "id": 546, "usd": 0.0007251, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1201, "write": 0, "read": 0, "out": 1210}
+{"at": 1798436588.5, "kind": "reserve", "id": 553, "usd": 0.0083133}
+{"at": 1798436588.6, "kind": "settle", "id": 542, "usd": 0.0011845999999999998, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1021, "write": 0, "read": 0, "out": 2165}
+{"at": 1798436588.7, "kind": "reserve", "id": 554, "usd": 0.008246475}
+{"at": 1798436590.9, "kind": "settle", "id": 547, "usd": 0.0009431, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1236, "write": 0, "read": 0, "out": 1639}
+{"at": 1798436591.0, "kind": "reserve", "id": 555, "usd": 0.008323875}
+{"at": 1798436593.3, "kind": "settle", "id": 548, "usd": 0.0009264, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1419, "write": 0, "read": 0, "out": 1569}
+{"at": 1798436593.3, "kind": "reserve", "id": 556, "usd": 0.008355225}
+{"at": 1798436594.1, "kind": "settle", "id": 553, "usd": 0.0006706, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1201, "write": 0, "read": 0, "out": 1101}
+{"at": 1798436594.2, "kind": "reserve", "id": 557, "usd": 0.008230875}
+{"at": 1798436595.3, "kind": "settle", "id": 549, "usd": 0.0009855, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1155, "write": 0, "read": 0, "out": 1740}
+{"at": 1798436595.3, "kind": "reserve", "id": 558, "usd": 0.008298}
+{"at": 1798436595.5, "kind": "settle", "id": 550, "usd": 0.0009459, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1329, "write": 0, "read": 0, "out": 1626}
+{"at": 1798436595.6, "kind": "reserve", "id": 559, "usd": 0.008328075}
+{"at": 1798436595.7, "kind": "settle", "id": 554, "usd": 0.0007593, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 913, "write": 0, "read": 0, "out": 1336}
+{"at": 1798436595.8, "kind": "reserve", "id": 560, "usd": 0.008246475}
+{"at": 1798436596.4, "kind": "settle", "id": 551, "usd": 0.0009082000000000001, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 822, "write": 0, "read": 0, "out": 1652}
+{"at": 1798436596.4, "kind": "reserve", "id": 561, "usd": 0.008234175}
+{"at": 1798436596.6, "kind": "settle", "id": 552, "usd": 0.0009486000000000001, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 951, "write": 0, "read": 0, "out": 1707}
+{"at": 1798436596.6, "kind": "reserve", "id": 562, "usd": 0.008236725}
+{"at": 1798436597.6, "kind": "settle", "id": 555, "usd": 0.0008631, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1236, "write": 0, "read": 0, "out": 1479}
+{"at": 1798436597.7, "kind": "reserve", "id": 563, "usd": 0.008222024999999999}
+{"at": 1798436600.0, "kind": "settle", "id": 557, "usd": 0.0006678, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 818, "write": 0, "read": 0, "out": 1172}
+{"at": 1798436600.0, "kind": "reserve", "id": 564, "usd": 0.008230875}
+{"at": 1798436600.6, "kind": "settle", "id": 556, "usd": 0.0009494, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1419, "write": 0, "read": 0, "out": 1615}
+{"at": 1798436600.6, "kind": "reserve", "id": 565, "usd": 0.008208375}
+{"at": 1798436601.3, "kind": "settle", "id": 562, "usd": 0.0005445, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 850, "write": 0, "read": 0, "out": 919}
+{"at": 1798436601.3, "kind": "reserve", "id": 566, "usd": 0.008236725}
+{"at": 1798436601.5, "kind": "settle", "id": 561, "usd": 0.000638, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 840, "write": 0, "read": 0, "out": 1108}
+{"at": 1798436601.5, "kind": "reserve", "id": 567, "usd": 0.008234175}
+{"at": 1798436602.4, "kind": "settle", "id": 560, "usd": 0.0007333, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 913, "write": 0, "read": 0, "out": 1284}
+{"at": 1798436604.1, "kind": "settle", "id": 563, "usd": 0.0007626, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 816, "write": 0, "read": 0, "out": 1362}
+{"at": 1798436604.1, "kind": "reserve", "id": 568, "usd": 0.008222024999999999}
+{"at": 1798436605.0, "kind": "settle", "id": 559, "usd": 0.0010974000000000001, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1329, "write": 0, "read": 0, "out": 1929}
+{"at": 1798436605.5, "kind": "settle", "id": 566, "usd": 0.0005165, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 850, "write": 0, "read": 0, "out": 863}
+{"at": 1798436605.6, "kind": "settle", "id": 558, "usd": 0.001105, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 1155, "write": 0, "read": 0, "out": 1979}
+{"at": 1798436606.1, "kind": "settle", "id": 564, "usd": 0.0006998, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 818, "write": 0, "read": 0, "out": 1236}
+{"at": 1798436606.5, "kind": "settle", "id": 567, "usd": 0.0005955, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 840, "write": 0, "read": 0, "out": 1023}
+{"at": 1798436609.4, "kind": "settle", "id": 565, "usd": 0.0009106, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 736, "write": 0, "read": 0, "out": 1674}
+{"at": 1798436609.4, "kind": "reserve", "id": 569, "usd": 0.008208375}
+{"at": 1798436615.3, "kind": "settle", "id": 569, "usd": 0.0006381000000000001, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 736, "write": 0, "read": 0, "out": 1129}
+{"at": 1798436616.1, "kind": "settle", "id": 568, "usd": 0.0012480999999999998, "tag": "judge", "model": "claude-haiku-5-5", "status": 200, "tries": 1, "stop": "end_turn", "in": 816, "write": 0, "read": 0, "out": 2333}

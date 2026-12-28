@@ -1,0 +1,5376 @@
+{
+ "checks": {
+  "en-a1-01@zh": {
+   "direction": "en-zh",
+   "doc": "en-a1",
+   "group": "A",
+   "half": "dev",
+   "pass": true,
+   "unit": "p2"
+  },
+  "en-a1-02@zh": {
+   "direction": "en-zh",
+   "doc": "en-a1",
+   "group": "A",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p4"
+  },
+  "en-a1-03@zh": {
+   "direction": "en-zh",
+   "doc": "en-a1",
+   "group": "A",
+   "half": "dev",
+   "pass": true,
+   "unit": "p7"
+  },
+  "en-a1-04@zh": {
+   "direction": "en-zh",
+   "doc": "en-a1",
+   "group": "A",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p8"
+  },
+  "en-a1-05@zh": {
+   "direction": "en-zh",
+   "doc": "en-a1",
+   "group": "A",
+   "half": "dev",
+   "pass": true,
+   "unit": "p11"
+  },
+  "en-a1-06@zh": {
+   "direction": "en-zh",
+   "doc": "en-a1",
+   "group": "A",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p12"
+  },
+  "en-a1-07@zh": {
+   "direction": "en-zh",
+   "doc": "en-a1",
+   "group": "A",
+   "half": "dev",
+   "pass": true,
+   "unit": "p15"
+  },
+  "en-a1-08@zh": {
+   "direction": "en-zh",
+   "doc": "en-a1",
+   "group": "A",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p16"
+  },
+  "en-a1-09@zh": {
+   "direction": "en-zh",
+   "doc": "en-a1",
+   "group": "A",
+   "half": "dev",
+   "pass": true,
+   "unit": "p17"
+  },
+  "en-a1-10@zh": {
+   "direction": "en-zh",
+   "doc": "en-a1",
+   "group": "A",
+   "half": "dev",
+   "pass": true,
+   "unit": "p23"
+  },
+  "en-a1-11@zh": {
+   "direction": "en-zh",
+   "doc": "en-a1",
+   "group": "A",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p25"
+  },
+  "en-a1-12@zh": {
+   "direction": "en-zh",
+   "doc": "en-a1",
+   "group": "A",
+   "half": "dev",
+   "pass": true,
+   "unit": "p26"
+  },
+  "en-a1-13@zh": {
+   "direction": "en-zh",
+   "doc": "en-a1",
+   "group": "A",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p29"
+  },
+  "en-a1-14@zh": {
+   "direction": "en-zh",
+   "doc": "en-a1",
+   "group": "A",
+   "half": "dev",
+   "pass": true,
+   "unit": "p30"
+  },
+  "en-a1-15@zh": {
+   "direction": "en-zh",
+   "doc": "en-a1",
+   "group": "A",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p31"
+  },
+  "en-a1-b01@zh": {
+   "direction": "en-zh",
+   "doc": "en-a1",
+   "group": "B",
+   "half": "holdout",
+   "pass": true,
+   "unit": "t0r2c1"
+  },
+  "en-a1-b02@zh": {
+   "direction": "en-zh",
+   "doc": "en-a1",
+   "group": "B",
+   "half": "dev",
+   "pass": true,
+   "unit": "p18"
+  },
+  "en-a1-b03@zh": {
+   "direction": "en-zh",
+   "doc": "en-a1",
+   "group": "B",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p19"
+  },
+  "en-r1-01@zh": {
+   "direction": "en-zh",
+   "doc": "en-r1",
+   "group": "R",
+   "half": "dev",
+   "pass": true,
+   "unit": "p2"
+  },
+  "en-r1-02@zh": {
+   "direction": "en-zh",
+   "doc": "en-r1",
+   "group": "R",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p4"
+  },
+  "en-r1-03@zh": {
+   "direction": "en-zh",
+   "doc": "en-r1",
+   "group": "R",
+   "half": "dev",
+   "pass": true,
+   "unit": "p6"
+  },
+  "en-r1-04@zh": {
+   "direction": "en-zh",
+   "doc": "en-r1",
+   "group": "R",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p9"
+  },
+  "en-r1-05@zh": {
+   "direction": "en-zh",
+   "doc": "en-r1",
+   "group": "R",
+   "half": "dev",
+   "pass": true,
+   "unit": "p11"
+  },
+  "en-r1-06@zh": {
+   "direction": "en-zh",
+   "doc": "en-r1",
+   "group": "R",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p14"
+  },
+  "fr-a1-01@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-a1",
+   "group": "A",
+   "half": "dev",
+   "pass": true,
+   "unit": "p2"
+  },
+  "fr-a1-02@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-a1",
+   "group": "A",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p4"
+  },
+  "fr-a1-03@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-a1",
+   "group": "A",
+   "half": "dev",
+   "pass": true,
+   "unit": "p6"
+  },
+  "fr-a1-04@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-a1",
+   "group": "A",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p8"
+  },
+  "fr-a1-05@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-a1",
+   "group": "A",
+   "half": "dev",
+   "pass": true,
+   "unit": "p11"
+  },
+  "fr-a1-06@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-a1",
+   "group": "A",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p12"
+  },
+  "fr-a1-07@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-a1",
+   "group": "A",
+   "half": "dev",
+   "pass": true,
+   "unit": "p13"
+  },
+  "fr-a1-08@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-a1",
+   "group": "A",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p15"
+  },
+  "fr-a1-09@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-a1",
+   "group": "A",
+   "half": "dev",
+   "pass": true,
+   "unit": "p16"
+  },
+  "fr-a1-10@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-a1",
+   "group": "A",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p22"
+  },
+  "fr-a1-11@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-a1",
+   "group": "A",
+   "half": "dev",
+   "pass": true,
+   "unit": "p23"
+  },
+  "fr-a1-12@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-a1",
+   "group": "A",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p25"
+  },
+  "fr-a1-b01@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-a1",
+   "group": "B",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p17"
+  },
+  "fr-a1-b02@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-a1",
+   "group": "B",
+   "half": "dev",
+   "pass": true,
+   "unit": "p19"
+  },
+  "fr-a1-b03@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-a1",
+   "group": "B",
+   "half": "dev",
+   "pass": true,
+   "unit": "p26"
+  },
+  "fr-a2-01@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-a2",
+   "group": "A",
+   "half": "dev",
+   "pass": true,
+   "unit": "p2"
+  },
+  "fr-a2-02@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-a2",
+   "group": "A",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p3"
+  },
+  "fr-a2-03@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-a2",
+   "group": "A",
+   "half": "dev",
+   "pass": true,
+   "unit": "p5"
+  },
+  "fr-a2-04@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-a2",
+   "group": "A",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p7"
+  },
+  "fr-a2-05@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-a2",
+   "group": "A",
+   "half": "dev",
+   "pass": true,
+   "unit": "p9"
+  },
+  "fr-a2-06@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-a2",
+   "group": "A",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p11"
+  },
+  "fr-a2-07@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-a2",
+   "group": "A",
+   "half": "dev",
+   "pass": true,
+   "unit": "t0r1c1"
+  },
+  "fr-a2-08@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-a2",
+   "group": "A",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p14"
+  },
+  "fr-a2-09@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-a2",
+   "group": "A",
+   "half": "dev",
+   "pass": true,
+   "unit": "p15"
+  },
+  "fr-a2-10@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-a2",
+   "group": "A",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p17"
+  },
+  "fr-a2-b01@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-a2",
+   "group": "B",
+   "half": "holdout",
+   "pass": true,
+   "unit": "t0r2c2"
+  },
+  "fr-a2-b02@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-a2",
+   "group": "B",
+   "half": "dev",
+   "pass": true,
+   "unit": "p12"
+  },
+  "fr-a2-b03@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-a2",
+   "group": "B",
+   "half": "dev",
+   "pass": true,
+   "unit": "p18"
+  },
+  "fr-h1-01@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-h1",
+   "group": "A",
+   "half": "dev",
+   "pass": true,
+   "unit": "p2"
+  },
+  "fr-h1-02@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-h1",
+   "group": "A",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p3"
+  },
+  "fr-h1-03@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-h1",
+   "group": "A",
+   "half": "dev",
+   "pass": true,
+   "unit": "p4"
+  },
+  "fr-h1-04@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-h1",
+   "group": "A",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p7"
+  },
+  "fr-h1-05@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-h1",
+   "group": "A",
+   "half": "dev",
+   "pass": true,
+   "unit": "p8"
+  },
+  "fr-h1-06@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-h1",
+   "group": "A",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p10"
+  },
+  "fr-h1-07@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-h1",
+   "group": "A",
+   "half": "dev",
+   "pass": true,
+   "unit": "p11"
+  },
+  "fr-h1-08@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-h1",
+   "group": "A",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p12"
+  },
+  "fr-r1-01@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-r1",
+   "group": "R",
+   "half": "dev",
+   "pass": true,
+   "unit": "p2"
+  },
+  "fr-r1-02@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-r1",
+   "group": "R",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p4"
+  },
+  "fr-r1-03@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-r1",
+   "group": "R",
+   "half": "dev",
+   "pass": true,
+   "unit": "p6"
+  },
+  "fr-r1-04@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-r1",
+   "group": "R",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p8"
+  },
+  "fr-r1-05@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-r1",
+   "group": "R",
+   "half": "dev",
+   "pass": true,
+   "unit": "p11"
+  },
+  "fr-r1-06@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-r1",
+   "group": "R",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p13"
+  },
+  "fr-r1-07@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-r1",
+   "group": "R",
+   "half": "dev",
+   "pass": true,
+   "unit": "p15"
+  },
+  "fr-r1-08@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-r1",
+   "group": "R",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p18"
+  },
+  "zh-a1-01@en": {
+   "direction": "zh-en",
+   "doc": "zh-a1",
+   "group": "A",
+   "half": "dev",
+   "pass": true,
+   "unit": "p3"
+  },
+  "zh-a1-01@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-a1",
+   "group": "A",
+   "half": "dev",
+   "pass": true,
+   "unit": "p3"
+  },
+  "zh-a1-02@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-a1",
+   "group": "A",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p5"
+  },
+  "zh-a1-03@en": {
+   "direction": "zh-en",
+   "doc": "zh-a1",
+   "group": "A",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p7"
+  },
+  "zh-a1-03@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-a1",
+   "group": "A",
+   "half": "dev",
+   "pass": true,
+   "unit": "p7"
+  },
+  "zh-a1-04@en": {
+   "direction": "zh-en",
+   "doc": "zh-a1",
+   "group": "A",
+   "half": "dev",
+   "pass": true,
+   "unit": "p9"
+  },
+  "zh-a1-04@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-a1",
+   "group": "A",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p9"
+  },
+  "zh-a1-05@en": {
+   "direction": "zh-en",
+   "doc": "zh-a1",
+   "group": "A",
+   "half": "holdout",
+   "pass": false,
+   "unit": "p12"
+  },
+  "zh-a1-05@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-a1",
+   "group": "A",
+   "half": "dev",
+   "pass": true,
+   "unit": "p12"
+  },
+  "zh-a1-06@en": {
+   "direction": "zh-en",
+   "doc": "zh-a1",
+   "group": "A",
+   "half": "dev",
+   "pass": true,
+   "unit": "p13"
+  },
+  "zh-a1-06@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-a1",
+   "group": "A",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p13"
+  },
+  "zh-a1-07@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-a1",
+   "group": "A",
+   "half": "dev",
+   "pass": true,
+   "unit": "p15"
+  },
+  "zh-a1-08@en": {
+   "direction": "zh-en",
+   "doc": "zh-a1",
+   "group": "A",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p20"
+  },
+  "zh-a1-08@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-a1",
+   "group": "A",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p20"
+  },
+  "zh-a1-09@en": {
+   "direction": "zh-en",
+   "doc": "zh-a1",
+   "group": "A",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p23"
+  },
+  "zh-a1-09@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-a1",
+   "group": "A",
+   "half": "holdout",
+   "pass": false,
+   "unit": "p23"
+  },
+  "zh-a1-10@en": {
+   "direction": "zh-en",
+   "doc": "zh-a1",
+   "group": "A",
+   "half": "dev",
+   "pass": true,
+   "unit": "p26"
+  },
+  "zh-a1-10@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-a1",
+   "group": "A",
+   "half": "dev",
+   "pass": true,
+   "unit": "p26"
+  },
+  "zh-a1-11@en": {
+   "direction": "zh-en",
+   "doc": "zh-a1",
+   "group": "A",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p28"
+  },
+  "zh-a1-11@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-a1",
+   "group": "A",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p28"
+  },
+  "zh-a1-12@en": {
+   "direction": "zh-en",
+   "doc": "zh-a1",
+   "group": "A",
+   "half": "dev",
+   "pass": true,
+   "unit": "p30"
+  },
+  "zh-a1-12@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-a1",
+   "group": "A",
+   "half": "dev",
+   "pass": true,
+   "unit": "p30"
+  },
+  "zh-a1-b01@en": {
+   "direction": "zh-en",
+   "doc": "zh-a1",
+   "group": "B",
+   "half": "holdout",
+   "pass": true,
+   "unit": "t0r2c1"
+  },
+  "zh-a1-b01@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-a1",
+   "group": "B",
+   "half": "holdout",
+   "pass": true,
+   "unit": "t0r2c1"
+  },
+  "zh-a1-b02@en": {
+   "direction": "zh-en",
+   "doc": "zh-a1",
+   "group": "B",
+   "half": "dev",
+   "pass": true,
+   "unit": "p18"
+  },
+  "zh-a1-b02@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-a1",
+   "group": "B",
+   "half": "dev",
+   "pass": true,
+   "unit": "p18"
+  },
+  "zh-a1-b03@en": {
+   "direction": "zh-en",
+   "doc": "zh-a1",
+   "group": "B",
+   "half": "dev",
+   "pass": true,
+   "unit": "p21"
+  },
+  "zh-a1-b03@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-a1",
+   "group": "B",
+   "half": "dev",
+   "pass": true,
+   "unit": "p21"
+  },
+  "zh-a1-b04@en": {
+   "direction": "zh-en",
+   "doc": "zh-a1",
+   "group": "B",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p31"
+  },
+  "zh-a1-b04@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-a1",
+   "group": "B",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p31"
+  },
+  "zh-a2-01@en": {
+   "direction": "zh-en",
+   "doc": "zh-a2",
+   "group": "A",
+   "half": "dev",
+   "pass": true,
+   "unit": "p2"
+  },
+  "zh-a2-01@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-a2",
+   "group": "A",
+   "half": "dev",
+   "pass": false,
+   "unit": "p2"
+  },
+  "zh-a2-02@en": {
+   "direction": "zh-en",
+   "doc": "zh-a2",
+   "group": "A",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p4"
+  },
+  "zh-a2-02@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-a2",
+   "group": "A",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p4"
+  },
+  "zh-a2-03@en": {
+   "direction": "zh-en",
+   "doc": "zh-a2",
+   "group": "A",
+   "half": "dev",
+   "pass": true,
+   "unit": "p6"
+  },
+  "zh-a2-03@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-a2",
+   "group": "A",
+   "half": "dev",
+   "pass": true,
+   "unit": "p6"
+  },
+  "zh-a2-04@en": {
+   "direction": "zh-en",
+   "doc": "zh-a2",
+   "group": "A",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p8"
+  },
+  "zh-a2-04@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-a2",
+   "group": "A",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p8"
+  },
+  "zh-a2-05@en": {
+   "direction": "zh-en",
+   "doc": "zh-a2",
+   "group": "A",
+   "half": "dev",
+   "pass": true,
+   "unit": "t0r1c2"
+  },
+  "zh-a2-05@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-a2",
+   "group": "A",
+   "half": "dev",
+   "pass": true,
+   "unit": "t0r1c2"
+  },
+  "zh-a2-06@en": {
+   "direction": "zh-en",
+   "doc": "zh-a2",
+   "group": "A",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p12"
+  },
+  "zh-a2-06@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-a2",
+   "group": "A",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p12"
+  },
+  "zh-a2-07@en": {
+   "direction": "zh-en",
+   "doc": "zh-a2",
+   "group": "A",
+   "half": "dev",
+   "pass": true,
+   "unit": "p14"
+  },
+  "zh-a2-07@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-a2",
+   "group": "A",
+   "half": "dev",
+   "pass": true,
+   "unit": "p14"
+  },
+  "zh-a2-08@en": {
+   "direction": "zh-en",
+   "doc": "zh-a2",
+   "group": "A",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p16"
+  },
+  "zh-a2-08@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-a2",
+   "group": "A",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p16"
+  },
+  "zh-a2-09@en": {
+   "direction": "zh-en",
+   "doc": "zh-a2",
+   "group": "A",
+   "half": "dev",
+   "pass": true,
+   "unit": "p18"
+  },
+  "zh-a2-09@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-a2",
+   "group": "A",
+   "half": "dev",
+   "pass": true,
+   "unit": "p18"
+  },
+  "zh-a2-10@en": {
+   "direction": "zh-en",
+   "doc": "zh-a2",
+   "group": "A",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p21"
+  },
+  "zh-a2-10@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-a2",
+   "group": "A",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p21"
+  },
+  "zh-a2-11@en": {
+   "direction": "zh-en",
+   "doc": "zh-a2",
+   "group": "A",
+   "half": "dev",
+   "pass": true,
+   "unit": "p23"
+  },
+  "zh-a2-11@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-a2",
+   "group": "A",
+   "half": "dev",
+   "pass": true,
+   "unit": "p23"
+  },
+  "zh-a2-12@en": {
+   "direction": "zh-en",
+   "doc": "zh-a2",
+   "group": "A",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p25"
+  },
+  "zh-a2-12@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-a2",
+   "group": "A",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p25"
+  },
+  "zh-a2-b01@en": {
+   "direction": "zh-en",
+   "doc": "zh-a2",
+   "group": "B",
+   "half": "holdout",
+   "pass": true,
+   "unit": "t0r2c1"
+  },
+  "zh-a2-b01@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-a2",
+   "group": "B",
+   "half": "holdout",
+   "pass": false,
+   "unit": "t0r2c1"
+  },
+  "zh-a2-b02@en": {
+   "direction": "zh-en",
+   "doc": "zh-a2",
+   "group": "B",
+   "half": "dev",
+   "pass": true,
+   "unit": "p9"
+  },
+  "zh-a2-b02@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-a2",
+   "group": "B",
+   "half": "dev",
+   "pass": true,
+   "unit": "p9"
+  },
+  "zh-a2-b03@en": {
+   "direction": "zh-en",
+   "doc": "zh-a2",
+   "group": "B",
+   "half": "dev",
+   "pass": true,
+   "unit": "p26"
+  },
+  "zh-a2-b03@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-a2",
+   "group": "B",
+   "half": "dev",
+   "pass": true,
+   "unit": "p26"
+  },
+  "zh-a2-b04@en": {
+   "direction": "zh-en",
+   "doc": "zh-a2",
+   "group": "B",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p27"
+  },
+  "zh-a2-b04@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-a2",
+   "group": "B",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p27"
+  },
+  "zh-h1-01@en": {
+   "direction": "zh-en",
+   "doc": "zh-h1",
+   "group": "A",
+   "half": "dev",
+   "pass": true,
+   "unit": "p2"
+  },
+  "zh-h1-01@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-h1",
+   "group": "A",
+   "half": "dev",
+   "pass": true,
+   "unit": "p2"
+  },
+  "zh-h1-02@en": {
+   "direction": "zh-en",
+   "doc": "zh-h1",
+   "group": "A",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p4"
+  },
+  "zh-h1-02@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-h1",
+   "group": "A",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p4"
+  },
+  "zh-h1-03@en": {
+   "direction": "zh-en",
+   "doc": "zh-h1",
+   "group": "A",
+   "half": "dev",
+   "pass": true,
+   "unit": "p6"
+  },
+  "zh-h1-03@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-h1",
+   "group": "A",
+   "half": "dev",
+   "pass": true,
+   "unit": "p6"
+  },
+  "zh-h1-04@en": {
+   "direction": "zh-en",
+   "doc": "zh-h1",
+   "group": "A",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p9"
+  },
+  "zh-h1-04@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-h1",
+   "group": "A",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p9"
+  },
+  "zh-h1-05@en": {
+   "direction": "zh-en",
+   "doc": "zh-h1",
+   "group": "A",
+   "half": "dev",
+   "pass": true,
+   "unit": "p11"
+  },
+  "zh-h1-05@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-h1",
+   "group": "A",
+   "half": "dev",
+   "pass": true,
+   "unit": "p11"
+  },
+  "zh-h1-06@en": {
+   "direction": "zh-en",
+   "doc": "zh-h1",
+   "group": "A",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p13"
+  },
+  "zh-h1-06@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-h1",
+   "group": "A",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p13"
+  },
+  "zh-h1-07@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-h1",
+   "group": "A",
+   "half": "dev",
+   "pass": true,
+   "unit": "p15"
+  },
+  "zh-h1-08@en": {
+   "direction": "zh-en",
+   "doc": "zh-h1",
+   "group": "A",
+   "half": "dev",
+   "pass": true,
+   "unit": "p18"
+  },
+  "zh-h1-08@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-h1",
+   "group": "A",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p18"
+  },
+  "zh-r1-01@en": {
+   "direction": "zh-en",
+   "doc": "zh-r1",
+   "group": "R",
+   "half": "dev",
+   "pass": true,
+   "unit": "p2"
+  },
+  "zh-r1-01@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-r1",
+   "group": "R",
+   "half": "dev",
+   "pass": true,
+   "unit": "p2"
+  },
+  "zh-r1-02@en": {
+   "direction": "zh-en",
+   "doc": "zh-r1",
+   "group": "R",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p4"
+  },
+  "zh-r1-02@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-r1",
+   "group": "R",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p4"
+  },
+  "zh-r1-03@en": {
+   "direction": "zh-en",
+   "doc": "zh-r1",
+   "group": "R",
+   "half": "dev",
+   "pass": true,
+   "unit": "p6"
+  },
+  "zh-r1-03@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-r1",
+   "group": "R",
+   "half": "dev",
+   "pass": true,
+   "unit": "p6"
+  },
+  "zh-r1-04@en": {
+   "direction": "zh-en",
+   "doc": "zh-r1",
+   "group": "R",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p9"
+  },
+  "zh-r1-04@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-r1",
+   "group": "R",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p9"
+  },
+  "zh-r1-05@en": {
+   "direction": "zh-en",
+   "doc": "zh-r1",
+   "group": "R",
+   "half": "dev",
+   "pass": true,
+   "unit": "p11"
+  },
+  "zh-r1-05@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-r1",
+   "group": "R",
+   "half": "dev",
+   "pass": true,
+   "unit": "p11"
+  },
+  "zh-r1-06@en": {
+   "direction": "zh-en",
+   "doc": "zh-r1",
+   "group": "R",
+   "half": "holdout",
+   "pass": false,
+   "unit": "p14"
+  },
+  "zh-r1-06@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-r1",
+   "group": "R",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p14"
+  },
+  "zh-r1-07@en": {
+   "direction": "zh-en",
+   "doc": "zh-r1",
+   "group": "R",
+   "half": "dev",
+   "pass": true,
+   "unit": "p16"
+  },
+  "zh-r1-07@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-r1",
+   "group": "R",
+   "half": "dev",
+   "pass": true,
+   "unit": "p16"
+  }
+ },
+ "cleaner_model": "gpt-6.2-sol",
+ "commit": "683842df5da0739ed74db250a646127b679c6bd2",
+ "concurrency": "app default",
+ "created_at": "2026-12-05T19:22:35Z",
+ "fake": false,
+ "jobs": {
+  "en-a1@zh": {
+   "api_call_count": 40,
+   "direction": "en-zh",
+   "doc": "en-a1",
+   "elapsed_sec": 68.4,
+   "ledger": {
+    "by_purpose": {
+     "full_review": 7,
+     "profile": 1,
+     "review_quiz": 44,
+     "translate": 7
+    },
+    "cached_tokens": 26624,
+    "calls": 59,
+    "discarded": 33,
+    "gaps": {
+     "batches": 0,
+     "items": 0,
+     "truncated": 0
+    },
+    "input_tokens": 85286,
+    "output_tokens": 2420,
+    "partial": 0,
+    "reasons": {
+     "rate_limited": 33
+    },
+    "seconds": 66.167,
+    "tokens_by_use": {
+     "full_review|gpt-6-luna": {
+      "cached": 3328,
+      "in": 11884,
+      "out": 319
+     },
+     "profile|gpt-6-luna": {
+      "in": 726,
+      "out": 114
+     },
+     "review_quiz|gpt-6-luna": {
+      "in": 37681,
+      "out": 1238
+     },
+     "translate|gpt-6-luna": {
+      "cached": 23296,
+      "in": 34995,
+      "out": 749
+     }
+    }
+   },
+   "needs_review": 0,
+   "ok": true,
+   "review_items": [],
+   "target": "zh",
+   "term_log": [
+    "\u001b[32m2026-12-05 19:11:24.068\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.runner_base\u001b[0m:\u001b[36m_log\u001b[0m:\u001b[36m183\u001b[0m - \u001b[1m[INFO] 正在进行全文审校：按段通读译文，检查指代、前后连贯和用词是否一致…\u001b[0m",
+    "\u001b[32m2026-12-05 19:11:34.629\u001b[0m | \u001b[34m\u001b[1mDEBUG   \u001b[0m | \u001b[36mcore.api_concurrency_control\u001b[0m:\u001b[36m_announce_slowdown\u001b[0m:\u001b[36m430\u001b[0m - \u001b[34m\u001b[1m全文审校 上游限流：并发 3 → 2（最低 1）\u001b[0m",
+    "\u001b[32m2026-12-05 19:11:38.945\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.full_review\u001b[0m:\u001b[36mrun_full_review\u001b[0m:\u001b[36m752\u001b[0m - \u001b[1m[全文审校] {'windows': 6, 'reviewed': 6, 'failed': 0, 'dropped': 0, 'split': 0, 'units': 33, 'skipped_long': 0, 'suggested': 0, 'adopted': 0, 'rejected': 0, 'stopped': False, 'skip",
+    "\u001b[32m2026-12-05 19:11:38.945\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.runner_base\u001b[0m:\u001b[36m_log\u001b[0m:\u001b[36m183\u001b[0m - \u001b[1m[INFO] 全文审校完成：没有需要修改的译文。\u001b[0m",
+    "\u001b[32m2026-12-05 19:11:39.056\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.runner_base\u001b[0m:\u001b[36m_observe_for_ledger\u001b[0m:\u001b[36m179\u001b[0m - \u001b[1m[账本] 各阶段用时：读取文件 4.8 秒，翻译 61.3 秒，生成文件 0.1 秒；其中等模型 65.9 秒（审校小测验 38.7、全文审校 14.9、翻译 7.6、文档说明 4.6）。\u001b[0m",
+    "[{\"task_id\":\"c5cc70476b32470bb70b7c7d7ca248eb\",\"surface\":\"word\",\"source_label\":\"en-a1.docx\",\"state\":\"done\",\"terminal\":true,\"created_at\":1796497832.888031,\"updated_at\":1796497899.0646982,\"model_snapshot\":{\"translation\":{\"role\":\"translation\",\"label\":\"文本翻译模型\",\"capability\":\"text\",\"mode\":\"cloud\",\"provide"
+   ],
+   "units": {
+    "p0": "1 总则",
+    "p1": "本工程包括一座 12,000 m³ 清水蓄水池、一座高扬程泵站及相关管道工程。",
+    "p10": "钢筋应采用符合 BS 4449、等级为 B500B 的高强变形钢筋。",
+    "p11": "与水接触面的最小保护层厚度应为 50 mm，其他部位应为 40 mm。",
+    "p12": "钢筋搭接应错开，且不得设在最大应力点处。",
+    "p13": "4 混凝土",
+    "p14": "蓄水结构混凝土强度等级应为 C35/45，最大水灰比为 0.45。",
+    "p15": "在 30 °C 下，初凝时间不得少于 45 分钟。",
+    "p16": "每次浇筑长度不得超过 10 m。",
+    "p17": "接缝应采用双组分聚硫密封胶密封。",
+    "p18": "见上表。",
+    "p19": "施工缝的处理方式如下：",
+    "p2": "承包商应至少在每项作业开始前 14 天，向工程师提交该项作业的施工方案。",
+    "p20": "混凝土继续浇筑前，应将硬化表面凿毛、冲洗，并覆盖一层 10 mm 厚的砂浆。",
+    "p21": "5 管道工程",
+    "p22": "DN 300及以下的管道采用球墨铸铁管；较大管径的管道采用钢管。",
+    "p23": "后者内壁衬水泥砂浆，外壁涂覆三层聚乙烯。",
+    "p24": "DN 300及以下采用闸阀作为隔离阀，以上采用蝶阀。",
+    "p25": "前者应采用弹性阀座和非升降阀杆。",
+    "p26": "压力主管上的接头应按工作压力的1.5倍进行试验。",
+    "p27": "6 泵站",
+    "p28": "应安装三台卧式中开泵，其中两台运行，一台备用。",
+    "p29": "工况点扬程不得小于 42 m。",
+    "p3": "任何开挖前，均应通过人工开挖的探坑查明穿越场地的既有管线。",
+    "p30": "轴承应采用脂润滑，并配备温度传感器。",
+    "p31": "运行泵跳闸时，备用泵应自动启动。",
+    "p32": "应每周轮换运行泵，使各泵的运行小时数保持均衡。",
+    "p4": "施工期间受损的任何表面均应由承包商自费修复。",
+    "p5": "2 模板工程",
+    "p6": "模板应采用覆有酚醛树脂薄膜的胶合板，并由钢支撑架支承。",
+    "p7": "每次使用前，应清洁模板板件并涂刷脱模剂。",
+    "p8": "穿过蓄水墙体的对拉螺杆应设止水片。",
+    "p9": "3 钢筋工程",
+    "t0r0c0": "结构构件",
+    "t0r0c1": "混凝土强度等级",
+    "t0r0c2": "暴露等级",
+    "t0r1c0": "底板",
+    "t0r1c1": "",
+    "t0r1c2": "",
+    "t0r2c0": "墙体",
+    "t0r2c1": "同上",
+    "t0r2c2": "同上",
+    "t0r3c0": "基础垫层混凝土",
+    "t0r3c1": "",
+    "t0r3c2": ""
+   }
+  },
+  "en-c1@zh": {
+   "api_call_count": 45,
+   "direction": "en-zh",
+   "doc": "en-c1",
+   "elapsed_sec": 385.5,
+   "ledger": {
+    "by_purpose": {
+     "full_review": 16,
+     "profile": 1,
+     "review_quiz": 16,
+     "translate": 45
+    },
+    "cached_tokens": 51456,
+    "calls": 78,
+    "discarded": 53,
+    "gaps": {
+     "batches": 0,
+     "items": 0,
+     "truncated": 0
+    },
+    "input_tokens": 155402,
+    "output_tokens": 2352,
+    "partial": 0,
+    "reasons": {
+     "rate_limited": 52,
+     "timeout": 1
+    },
+    "seconds": 383.219,
+    "tokens_by_use": {
+     "full_review|gpt-6-luna": {
+      "cached": 9984,
+      "in": 30258,
+      "out": 271
+     },
+     "profile|gpt-6-luna": {
+      "in": 1140,
+      "out": 0
+     },
+     "review_quiz|gpt-6-luna": {
+      "cached": 18176,
+      "in": 30488,
+      "out": 1241
+     },
+     "translate|gpt-6-luna": {
+      "cached": 23296,
+      "in": 93516,
+      "out": 840
+     }
+    }
+   },
+   "needs_review": 0,
+   "ok": true,
+   "review_items": [],
+   "target": "zh",
+   "term_log": [
+    "\u001b[32m2026-12-05 19:13:30.836\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.runner_base\u001b[0m:\u001b[36m_log\u001b[0m:\u001b[36m183\u001b[0m - \u001b[1m[INFO] 正在进行全文审校：按段通读译文，检查指代、前后连贯和用词是否一致…\u001b[0m",
+    "\u001b[32m2026-12-05 19:15:32.233\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.full_review\u001b[0m:\u001b[36m_ask_window\u001b[0m:\u001b[36m523\u001b[0m - \u001b[1m全文审校：一个窗口审校失败，保持原译文：TextTransportError('read_timeout：模型 120 秒没有返回新内容；已收到的完整条目先收下。')\u001b[0m",
+    "\u001b[32m2026-12-05 19:15:37.234\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.full_review\u001b[0m:\u001b[36mask\u001b[0m:\u001b[36m657\u001b[0m - \u001b[1m全文审校：一个窗口没审成，5 秒后再问一次\u001b[0m",
+    "\u001b[32m2026-12-05 19:15:37.977\u001b[0m | \u001b[34m\u001b[1mDEBUG   \u001b[0m | \u001b[36mcore.api_concurrency_control\u001b[0m:\u001b[36m_announce_slowdown\u001b[0m:\u001b[36m430\u001b[0m - \u001b[34m\u001b[1m全文审校 上游限流：并发 4 → 3（最低 1）\u001b[0m",
+    "\u001b[32m2026-12-05 19:15:48.058\u001b[0m | \u001b[34m\u001b[1mDEBUG   \u001b[0m | \u001b[36mcore.api_concurrency_control\u001b[0m:\u001b[36m_announce_slowdown\u001b[0m:\u001b[36m430\u001b[0m - \u001b[34m\u001b[1m全文审校 上游限流：并发 3 → 2（最低 1）\u001b[0m",
+    "\u001b[32m2026-12-05 19:15:51.366\u001b[0m | \u001b[34m\u001b[1mDEBUG   \u001b[0m | \u001b[36mcore.api_concurrency_control\u001b[0m:\u001b[36m_announce_slowdown\u001b[0m:\u001b[36m430\u001b[0m - \u001b[34m\u001b[1m全文审校 上游限流：并发 2 → 1（最低 1）\u001b[0m",
+    "\u001b[32m2026-12-05 19:15:57.721\u001b[0m | \u001b[33m\u001b[1mWARNING \u001b[0m | \u001b[36mcore.api_concurrency_control\u001b[0m:\u001b[36m_wait_out_minimum_capacity_limit\u001b[0m:\u001b[36m521\u001b[0m - \u001b[33m\u001b[1m全文审校 上游仍在限流（并发已在最低档 1）；等待 2.0s 后重试当前批次，已持续 0s。\u001b[0m",
+    "\u001b[32m2026-12-05 19:16:06.536\u001b[0m | \u001b[33m\u001b[1mWARNING \u001b[0m | \u001b[36mcore.api_concurrency_control\u001b[0m:\u001b[36m_wait_out_minimum_capacity_limit\u001b[0m:\u001b[36m521\u001b[0m - \u001b[33m\u001b[1m全文审校 上游仍在限流（并发已在最低档 1）；等待 4.9s 后重试当前批次，已持续 8s。\u001b[0m",
+    "\u001b[32m2026-12-05 19:16:09.369\u001b[0m | \u001b[33m\u001b[1mWARNING \u001b[0m | \u001b[36mcore.api_concurrency_control\u001b[0m:\u001b[36m_wait_out_minimum_capacity_limit\u001b[0m:\u001b[36m521\u001b[0m - \u001b[33m\u001b[1m全文审校 上游仍在限流（并发已在最低档 1）；等待 9.4s 后重试当前批次，已持续 11s。\u001b[0m",
+    "\u001b[32m2026-12-05 19:16:21.416\u001b[0m | \u001b[33m\u001b[1mWARNING \u001b[0m | \u001b[36mcore.api_concurrency_control\u001b[0m:\u001b[36m_wait_out_minimum_capacity_limit\u001b[0m:\u001b[36m521\u001b[0m - \u001b[33m\u001b[1m全文审校 上游仍在限流（并发已在最低档 1）；等待 13.7s 后重试当前批次，已持续 23s。\u001b[0m",
+    "\u001b[32m2026-12-05 19:16:29.264\u001b[0m | \u001b[33m\u001b[1mWARNING \u001b[0m | \u001b[36mcore.api_concurrency_control\u001b[0m:\u001b[36m_wait_out_minimum_capacity_limit\u001b[0m:\u001b[36m521\u001b[0m - \u001b[33m\u001b[1m全文审校 上游仍在限流（并发已在最低档 1）；等待 27.9s 后重试当前批次，已持续 31s。\u001b[0m",
+    "\u001b[32m2026-12-05 19:16:59.416\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.full_review\u001b[0m:\u001b[36mrun_full_review\u001b[0m:\u001b[36m752\u001b[0m - \u001b[1m[全文审校] {'windows': 6, 'reviewed': 6, 'failed': 0, 'dropped': 0, 'split': 0, 'units': 32, 'skipped_long': 0, 'suggested': 2, 'adopted': 2, 'rejected': 0, 'stopped': False, 'skip",
+    "\u001b[32m2026-12-05 19:16:59.417\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.runner_base\u001b[0m:\u001b[36m_log\u001b[0m:\u001b[36m183\u001b[0m - \u001b[1m[OK] 全文审校完成：改了 2 处译文。\u001b[0m",
+    "\u001b[32m2026-12-05 19:16:59.531\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.runner_base\u001b[0m:\u001b[36m_observe_for_ledger\u001b[0m:\u001b[36m179\u001b[0m - \u001b[1m[账本] 各阶段用时：读取文件 1.6 秒，翻译 382 秒，生成文件 0.1 秒；其中等模型 351 秒（全文审校 181、审校小测验 131、翻译 37.0、文档说明 1.4）。\u001b[0m",
+    "[{\"task_id\":\"da5c8acb08544d00bb585098d40d56f8\",\"surface\":\"word\",\"source_label\":\"en-c1.docx\",\"state\":\"done\",\"terminal\":true,\"created_at\":1796497836.3109264,\"updated_at\":1796498219.5388439,\"model_snapshot\":{\"translation\":{\"role\":\"translation\",\"label\":\"文本翻译模型\",\"capability\":\"text\",\"mode\":\"cloud\",\"provid"
+   ],
+   "units": {
+    "p0": "1 基础与垫层",
+    "p1": "基底验收后，应立即铺设一层75 mm厚的素混凝土垫层。",
+    "p10": "3 锚栓和检修口",
+    "p11": "泵底座的锚栓应使用钢模板预埋。",
+    "p12": "浇筑混凝土前，应通过测量检查每根锚栓的位置。",
+    "p13": "水池的每个隔室上方均应设置一个 900 × 900 mm 的检修口。",
+    "p14": "每个检修口均应可上锁，并配有气密密封件。",
+    "p15": "施工期间受损的任何锚栓均应更换为承载能力相同的化学锚栓。",
+    "p16": "4 管道附件",
+    "p17": "上升干管的每个高点均应安装排气阀。",
+    "p18": "每个低点均应设置排空装置，并将排水排至最近的排水设施。",
+    "p19": "每个排气阀均应设于阀室内，并配备独立的隔离阀。",
+    "p2": "垫层应采用C12/15级混凝土，完成面与设计标高的偏差应控制在±10 mm以内。",
+    "p20": "每处转角为 22.5° 或以上的弯头处均应设置止推墩。",
+    "p21": "每个止推墩龄期至少达到七天后，方可进行压力试验。",
+    "p22": "排空装置的阀室应采用 D400 级球墨铸铁井盖覆盖。",
+    "p23": "5 排水",
+    "p24": "应在阀门室地面设置一个 1.0 × 1.0 × 0.8 m 的集水坑。",
+    "p25": "集水坑应配备一台由浮球开关启动的潜水泵。",
+    "p26": "集水坑内的水应通过止回阀排入地表水排水管。",
+    "p27": "6 移交",
+    "p28": "只有在水池通过防水性试验并完成消毒后，方可移交。",
+    "p29": "移交时，承包商应提交竣工图以及操作和维护手册。",
+    "p3": "垫层达到5 MPa强度后方可安装钢筋。",
+    "p30": "移交前检查中发现的任何缺陷均应列出，并在 28 天内修正。",
+    "p31": "上述数量为暂定数量，订货前须予以确认。",
+    "p4": "2 接缝和止水带",
+    "p5": "每一道墙体和底板施工缝内均应浇筑一条230 mm宽的PVC止水带。",
+    "p6": "止水带应以间距300 mm的夹子固定到位，确保其在混凝土浇筑过程中不会移位。",
+    "p7": "每道施工缝均应清除浮浆并露出粗骨料。",
+    "p8": "图纸未标示的每道施工缝的位置均应事先商定。",
+    "p9": "止水带的焊接转角和交叉部位应在工厂预制。",
+    "t0r0c0": "项目",
+    "t0r0c1": "数量",
+    "t0r0c2": "备注",
+    "t0r1c0": "DN 80 排气阀",
+    "t0r1c1": "",
+    "t0r1c2": "带隔离阀",
+    "t0r2c0": "DN 150 冲洗阀",
+    "t0r2c1": "",
+    "t0r2c2": "排放至排水系统",
+    "t0r3c0": "止推墩",
+    "t0r3c1": "",
+    "t0r3c2": "参见图纸 C-204",
+    "t0r4c0": "检修口 900 × 900",
+    "t0r4c1": "",
+    "t0r4c2": "可锁闭",
+    "t0r5c0": "锚栓 M24",
+    "t0r5c1": "",
+    "t0r5c2": "不锈钢"
+   }
+  },
+  "en-r1@zh": {
+   "api_call_count": 16,
+   "direction": "en-zh",
+   "doc": "en-r1",
+   "elapsed_sec": 143.1,
+   "ledger": {
+    "by_purpose": {
+     "full_review": 3,
+     "heading_review": 1,
+     "profile": 1,
+     "review_quiz": 20,
+     "translate": 24
+    },
+    "cached_tokens": 24576,
+    "calls": 49,
+    "discarded": 30,
+    "gaps": {
+     "batches": 0,
+     "items": 0,
+     "truncated": 0
+    },
+    "input_tokens": 79565,
+    "output_tokens": 1237,
+    "partial": 0,
+    "reasons": {
+     "rate_limited": 30
+    },
+    "seconds": 140.816,
+    "tokens_by_use": {
+     "full_review|gpt-6-luna": {
+      "cached": 9984,
+      "in": 13384,
+      "out": 168
+     },
+     "heading_review|gpt-6-luna": {
+      "cached": 3328,
+      "in": 3813,
+      "out": 47
+     },
+     "profile|gpt-6-luna": {
+      "in": 503,
+      "out": 0
+     },
+     "review_quiz|gpt-6-luna": {
+      "in": 16805,
+      "out": 768
+     },
+     "translate|gpt-6-luna": {
+      "cached": 11264,
+      "in": 45060,
+      "out": 254
+     }
+    }
+   },
+   "needs_review": 0,
+   "ok": true,
+   "review_items": [],
+   "target": "zh",
+   "term_log": [
+    "\u001b[32m2026-12-05 19:19:14.850\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.runner_base\u001b[0m:\u001b[36m_log\u001b[0m:\u001b[36m183\u001b[0m - \u001b[1m[INFO] 正在进行全文审校：按段通读译文，检查指代、前后连贯和用词是否一致…\u001b[0m",
+    "\u001b[32m2026-12-05 19:19:22.532\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.full_review\u001b[0m:\u001b[36mrun_full_review\u001b[0m:\u001b[36m752\u001b[0m - \u001b[1m[全文审校] {'windows': 3, 'reviewed': 3, 'failed': 0, 'dropped': 0, 'split': 0, 'units': 16, 'skipped_long': 0, 'suggested': 1, 'adopted': 1, 'rejected': 0, 'stopped': False, 'skip",
+    "\u001b[32m2026-12-05 19:19:22.532\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.runner_base\u001b[0m:\u001b[36m_log\u001b[0m:\u001b[36m183\u001b[0m - \u001b[1m[OK] 全文审校完成：改了 1 处译文。\u001b[0m",
+    "\u001b[32m2026-12-05 19:19:22.624\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.runner_base\u001b[0m:\u001b[36m_observe_for_ledger\u001b[0m:\u001b[36m179\u001b[0m - \u001b[1m[账本] 各阶段用时：读取文件 11.1 秒，翻译 130 秒，生成文件 0.1 秒；其中等模型 125 秒（审校小测验 77.0、翻译 23.4、文档说明 11.0、全文审校 7.7、标题审校 5.8）。\u001b[0m",
+    "[{\"task_id\":\"518415592b044953b709c26201c2c073\",\"surface\":\"word\",\"source_label\":\"en-r1.docx\",\"state\":\"done\",\"terminal\":true,\"created_at\":1796498221.8061955,\"updated_at\":1796498362.6314626,\"model_snapshot\":{\"translation\":{\"role\":\"translation\",\"label\":\"文本翻译模型\",\"capability\":\"text\",\"mode\":\"cloud\",\"provid"
+   ],
+   "units": {
+    "p0": "1 土建工程",
+    "p1": "蓄水池应进行防水试验，",
+    "p10": "工作泵和备用泵应",
+    "p11": "每周轮换，以使运行时间均衡。",
+    "p12": "3 电气",
+    "p13": "对出线馈线进行任何作业前，断路器应置于分闸",
+    "p14": "位置并锁定，然后才能合上接地开关。",
+    "p15": "所有进入建筑物的电缆入口均应采取密封措施，以防水和防火。",
+    "p2": "然后方可在池壁外侧回填。",
+    "p3": "主筋的搭接",
+    "p4": "应错开布置，确保同一截面内搭接的钢筋不超过总数的一半。",
+    "p5": "穿过蓄水池壁的拉结筋应设置",
+    "p6": "止水片，并焊接在拉结筋中部。",
+    "p7": "2 机械",
+    "p8": "每台泵的流量应为 420 L/s，总",
+    "p9": "扬程为 38 m，效率不低于 84%。"
+   }
+  },
+  "fr-a1@zh": {
+   "api_call_count": 27,
+   "direction": "fr-zh",
+   "doc": "fr-a1",
+   "elapsed_sec": 71.2,
+   "ledger": {
+    "by_purpose": {
+     "full_review": 4,
+     "heading_review": 1,
+     "profile": 1,
+     "review_quiz": 12,
+     "translate": 38
+    },
+    "cached_tokens": 73216,
+    "calls": 56,
+    "discarded": 34,
+    "gaps": {
+     "batches": 0,
+     "items": 0,
+     "truncated": 0
+    },
+    "input_tokens": 148122,
+    "output_tokens": 1074,
+    "partial": 0,
+    "reasons": {
+     "rate_limited": 34
+    },
+    "seconds": 68.997,
+    "tokens_by_use": {
+     "full_review|gpt-6-luna": {
+      "cached": 13312,
+      "in": 18330,
+      "out": 32
+     },
+     "heading_review|gpt-6-luna": {
+      "cached": 3328,
+      "in": 3831,
+      "out": 26
+     },
+     "profile|gpt-6-luna": {
+      "in": 746,
+      "out": 0
+     },
+     "review_quiz|gpt-6-luna": {
+      "cached": 39936,
+      "in": 51424,
+      "out": 567
+     },
+     "translate|gpt-6-luna": {
+      "cached": 16640,
+      "in": 73791,
+      "out": 449
+     }
+    }
+   },
+   "needs_review": 0,
+   "ok": true,
+   "review_items": [],
+   "target": "zh",
+   "term_log": [
+    "\u001b[32m2026-12-05 19:05:56.801\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.runner_base\u001b[0m:\u001b[36m_log\u001b[0m:\u001b[36m183\u001b[0m - \u001b[1m[INFO] 正在进行全文审校：按段通读译文，检查指代、前后连贯和用词是否一致…\u001b[0m",
+    "\u001b[32m2026-12-05 19:06:07.804\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.full_review\u001b[0m:\u001b[36mrun_full_review\u001b[0m:\u001b[36m752\u001b[0m - \u001b[1m[全文审校] {'windows': 4, 'reviewed': 4, 'failed': 0, 'dropped': 0, 'split': 0, 'units': 27, 'skipped_long': 0, 'suggested': 0, 'adopted': 0, 'rejected': 0, 'stopped': False, 'skip",
+    "\u001b[32m2026-12-05 19:06:07.805\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.runner_base\u001b[0m:\u001b[36m_log\u001b[0m:\u001b[36m183\u001b[0m - \u001b[1m[INFO] 全文审校完成：没有需要修改的译文。\u001b[0m",
+    "\u001b[32m2026-12-05 19:06:07.901\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.runner_base\u001b[0m:\u001b[36m_observe_for_ledger\u001b[0m:\u001b[36m179\u001b[0m - \u001b[1m[账本] 各阶段用时：读取文件 2.6 秒，翻译 66.3 秒，生成文件 0.1 秒；其中等模型 58.0 秒（翻译 22.6、审校小测验 19.1、全文审校 11.0、标题审校 2.9、文档说明 2.4）。\u001b[0m",
+    "[{\"task_id\":\"4c4ad0c2d7d845b1aabf59b051643d51\",\"surface\":\"word\",\"source_label\":\"fr-a1.docx\",\"state\":\"done\",\"terminal\":true,\"created_at\":1796497498.9031675,\"updated_at\":1796497567.9091752,\"model_snapshot\":{\"translation\":{\"role\":\"translation\",\"label\":\"文本翻译模型\",\"capability\":\"text\",\"mode\":\"cloud\",\"provid"
+   ],
+   "units": {
+    "p0": "第1条 – 总则",
+    "p1": "业主（以下简称“业主”）为城市共同体。",
+    "p10": "上部结构混凝土的强度等级为 C30/37。",
+    "p11": "墙体应一次浇筑至整个楼层高度。",
+    "p12": "预留孔洞由本标段负责预留。",
+    "p13": "预留钢筋应留出 50 cm 长。",
+    "p14": "钢筋的牌号为 B500B。",
+    "p15": "钢筋应存放在遮蔽处，并垫在木垫块上。",
+    "p16": "施工图应提交给工程监理审核。",
+    "p17": "混凝土施工缝按以下方式处理：",
+    "p18": "凿毛表面，用高压水冲洗，然后铺设施工缝砂浆。",
+    "p19": "见下文第 2.4 条。",
+    "p2": "业主将在下单前确认样品。",
+    "p20": "第3条 – 电气",
+    "p21": "该场地由公共电网以20 kV供电。",
+    "p22": "变电站将配备两台1000 kVA变压器。",
+    "p23": "总负荷估算为1 450 kVA。",
+    "p24": "电缆将在技术廊道内敷设于电缆桥架上。",
+    "p25": "其敷设应符合NF C 15-100标准。",
+    "p26": "控制电缆同上。",
+    "p3": "工程开工通过服务指令（OS）通知。",
+    "p4": "第3号服务指令确定本标段的开工日期。",
+    "p5": "每次施工现场会议均应形成会议纪要（PV）。",
+    "p6": "会议纪要一式三份。",
+    "p7": "竣工资料（DOE）包括竣工图。",
+    "p8": "竣工资料（DOE）应最迟于验收后三十日内提交。",
+    "p9": "第2条 – 钢筋混凝土"
+   }
+  },
+  "fr-a2@zh": {
+   "api_call_count": 28,
+   "direction": "fr-zh",
+   "doc": "fr-a2",
+   "elapsed_sec": 97.5,
+   "ledger": {
+    "by_purpose": {
+     "full_review": 3,
+     "heading_review": 1,
+     "profile": 1,
+     "review_quiz": 12,
+     "translate": 4
+    },
+    "cached_tokens": 70272,
+    "calls": 21,
+    "discarded": 0,
+    "gaps": {
+     "batches": 0,
+     "items": 0,
+     "truncated": 0
+    },
+    "input_tokens": 89623,
+    "output_tokens": 1469,
+    "partial": 0,
+    "reasons": {},
+    "seconds": 95.17,
+    "tokens_by_use": {
+     "full_review|gpt-6-luna": {
+      "cached": 9984,
+      "in": 13933,
+      "out": 24
+     },
+     "heading_review|gpt-6-luna": {
+      "cached": 3328,
+      "in": 3927,
+      "out": 52
+     },
+     "profile|gpt-6-luna": {
+      "in": 538,
+      "out": 210
+     },
+     "review_quiz|gpt-6-luna": {
+      "cached": 40704,
+      "in": 51328,
+      "out": 567
+     },
+     "translate|gpt-6-luna": {
+      "cached": 16256,
+      "in": 19897,
+      "out": 616
+     }
+    }
+   },
+   "needs_review": 0,
+   "ok": true,
+   "review_items": [],
+   "target": "zh",
+   "term_log": [
+    "\u001b[32m2026-12-05 19:07:19.516\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.runner_base\u001b[0m:\u001b[36m_log\u001b[0m:\u001b[36m183\u001b[0m - \u001b[1m[INFO] 正在进行全文审校：按段通读译文，检查指代、前后连贯和用词是否一致…\u001b[0m",
+    "\u001b[32m2026-12-05 19:07:24.420\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.full_review\u001b[0m:\u001b[36mrun_full_review\u001b[0m:\u001b[36m752\u001b[0m - \u001b[1m[全文审校] {'windows': 3, 'reviewed': 3, 'failed': 0, 'dropped': 0, 'split': 0, 'units': 19, 'skipped_long': 0, 'suggested': 0, 'adopted': 0, 'rejected': 0, 'stopped': False, 'skip",
+    "\u001b[32m2026-12-05 19:07:24.420\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.runner_base\u001b[0m:\u001b[36m_log\u001b[0m:\u001b[36m183\u001b[0m - \u001b[1m[INFO] 全文审校完成：没有需要修改的译文。\u001b[0m",
+    "\u001b[32m2026-12-05 19:07:24.530\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.runner_base\u001b[0m:\u001b[36m_observe_for_ledger\u001b[0m:\u001b[36m179\u001b[0m - \u001b[1m[账本] 各阶段用时：读取文件 6.6 秒，翻译 88.5 秒，生成文件 0.1 秒；其中等模型 94.9 秒（翻译 68.9、审校小测验 11.7、文档说明 6.4、全文审校 4.9、标题审校 3.0）。\u001b[0m",
+    "[{\"task_id\":\"ce7e5f7d78744190900d16cb8d5623d4\",\"surface\":\"word\",\"source_label\":\"fr-a2.docx\",\"state\":\"done\",\"terminal\":true,\"created_at\":1796497549.3587308,\"updated_at\":1796497644.541104,\"model_snapshot\":{\"translation\":{\"role\":\"translation\",\"label\":\"文本翻译模型\",\"capability\":\"text\",\"mode\":\"cloud\",\"provide"
+   ],
+   "units": {
+    "p0": "第1条—合同当事人",
+    "p1": "本合同由作为项目业主的市镇与中标承包方签订。",
+    "p10": "每笔进度款中扣留5%的质量保证金。",
+    "p11": "该保证金可由银行保函替代。",
+    "p12": "这些金额无需事先催告即可适用。",
+    "p13": "第3条—工程验收",
+    "p14": "工程验收可带有或不带有保留项。",
+    "p15": "这些保留项应在两个月内完成整改。",
+    "p16": "完好竣工保证期自工程验收之日起持续一年。",
+    "p17": "在此期限内，中标承包方应修复所有已报告的缺陷。",
+    "p18": "其他规定适用《公共工程通用行政条款》（CCAG Travaux）。",
+    "p2": "承包方必须购买十年期建筑工程保险。",
+    "p3": "中标承包方指定一名常驻现场的施工负责人。",
+    "p4": "计划安排、项目管理与协调（OPC）由一家独立服务提供方负责。",
+    "p5": "计划安排、项目管理与协调方编制详细施工进度计划。",
+    "p6": "第2条—价格和付款",
+    "p7": "价格为固定价，不予调整。",
+    "p8": "合同通知时向中标承包方支付5%的预付款。",
+    "p9": "预付款通过从进度款中预扣的方式偿还。",
+    "t0r0c0": "违约金",
+    "t0r0c1": "金额",
+    "t0r0c2": "备注",
+    "t0r1c0": "执行延误",
+    "t0r1c1": "每日金额的1/1000",
+    "t0r1c2": "上限为10%",
+    "t0r2c0": "缺席会议",
+    "t0r2c1": "每次缺席150 €",
+    "t0r2c2": "同上"
+   }
+  },
+  "fr-c1@zh": {
+   "api_call_count": 34,
+   "direction": "fr-zh",
+   "doc": "fr-c1",
+   "elapsed_sec": 46.1,
+   "ledger": {
+    "by_purpose": {
+     "full_review": 3,
+     "profile": 1,
+     "review_quiz": 12,
+     "translate": 5
+    },
+    "cached_tokens": 67456,
+    "calls": 21,
+    "discarded": 0,
+    "gaps": {
+     "batches": 0,
+     "items": 0,
+     "truncated": 0
+    },
+    "input_tokens": 91444,
+    "output_tokens": 1185,
+    "partial": 0,
+    "reasons": {},
+    "seconds": 43.829,
+    "tokens_by_use": {
+     "full_review|gpt-6-luna": {
+      "cached": 9984,
+      "in": 14316,
+      "out": 73
+     },
+     "profile|gpt-6-luna": {
+      "in": 657,
+      "out": 127
+     },
+     "review_quiz|gpt-6-luna": {
+      "cached": 40832,
+      "in": 51280,
+      "out": 486
+     },
+     "translate|gpt-6-luna": {
+      "cached": 16640,
+      "in": 25191,
+      "out": 499
+     }
+    }
+   },
+   "needs_review": 0,
+   "ok": true,
+   "review_items": [],
+   "target": "zh",
+   "term_log": [
+    "\u001b[32m2026-12-05 19:08:06.837\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.runner_base\u001b[0m:\u001b[36m_log\u001b[0m:\u001b[36m183\u001b[0m - \u001b[1m[INFO] 正在进行全文审校：按段通读译文，检查指代、前后连贯和用词是否一致…\u001b[0m",
+    "\u001b[32m2026-12-05 19:08:10.624\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.full_review\u001b[0m:\u001b[36mrun_full_review\u001b[0m:\u001b[36m752\u001b[0m - \u001b[1m[全文审校] {'windows': 3, 'reviewed': 3, 'failed': 0, 'dropped': 0, 'split': 0, 'units': 22, 'skipped_long': 0, 'suggested': 0, 'adopted': 0, 'rejected': 0, 'stopped': False, 'skip",
+    "\u001b[32m2026-12-05 19:08:10.624\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.runner_base\u001b[0m:\u001b[36m_log\u001b[0m:\u001b[36m183\u001b[0m - \u001b[1m[INFO] 全文审校完成：没有需要修改的译文。\u001b[0m",
+    "\u001b[32m2026-12-05 19:08:10.728\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.runner_base\u001b[0m:\u001b[36m_observe_for_ledger\u001b[0m:\u001b[36m179\u001b[0m - \u001b[1m[账本] 各阶段用时：读取文件 6.1 秒，翻译 37.6 秒，生成文件 0.1 秒；其中等模型 43.6 秒（审校小测验 21.3、翻译 12.5、文档说明 6.0、全文审校 3.8）。\u001b[0m",
+    "[{\"task_id\":\"77857e4a3e804fc692b7fb0dc40568b3\",\"surface\":\"word\",\"source_label\":\"fr-c1.docx\",\"state\":\"done\",\"terminal\":true,\"created_at\":1796497646.8980217,\"updated_at\":1796497690.7360811,\"model_snapshot\":{\"translation\":{\"role\":\"translation\",\"label\":\"文本翻译模型\",\"capability\":\"text\",\"mode\":\"cloud\",\"provid"
+   ],
+   "units": {
+    "p0": "1. 土方工程与基础",
+    "p1": "基坑底验收后，应立即浇筑10 cm厚的素混凝土垫层。",
+    "p10": "与水接触面的钢筋保护层厚度为5 cm。",
+    "p11": "采用与混凝土同等级的砂浆垫块保证保护层厚度。",
+    "p12": "每隔25米设置一道伸缩缝。",
+    "p13": "伸缩缝内设置PVC止水带。",
+    "p14": "蓄水池内壁防水采用矿物涂层施工。",
+    "p15": "在墙体外侧进行任何回填之前，应进行防水试验。",
+    "p16": "3. 预留孔洞及设备",
+    "p17": "每个预留孔洞均应在施工图上标明。",
+    "p18": "任何遗漏的预留孔洞均应采用钻芯法施工，费用由承包商承担。",
+    "p19": "屋面应设置两个 80 × 80 cm 的检查井。",
+    "p2": "素混凝土垫层的水泥用量为每立方米150 kg。",
+    "p20": "每个检查井均应配备可上锁的不锈钢井盖。",
+    "p21": "预留孔洞模板应固定牢靠，以防发生任何位移。",
+    "p3": "素混凝土垫层硬化前不得安装钢筋。",
+    "p4": "回填土应分层施工，每层厚度为30 cm，并进行压实。",
+    "p5": "回填材料不得含有表土和碎屑。",
+    "p6": "2. 蓄水池结构",
+    "p7": "墙体模板采用金属模板。",
+    "p8": "墙体混凝土浇筑后至少48小时方可拆模。",
+    "p9": "禁止使用贯穿式模板拉杆；仅允许使用带止水锥的拉杆。",
+    "t0r0c0": "构筑物",
+    "t0r0c1": "要求",
+    "t0r0c2": "检查",
+    "t0r1c0": "伸缩缝",
+    "t0r1c1": "宽度 2 cm",
+    "t0r1c2": "测量",
+    "t0r2c0": "检查井",
+    "t0r2c1": "密封盖",
+    "t0r2c2": "目测检查",
+    "t0r3c0": "钢筋保护层",
+    "t0r3c1": "至少 5 cm",
+    "t0r3c2": "钢筋探测仪"
+   }
+  },
+  "fr-c2@zh": {
+   "api_call_count": 32,
+   "direction": "fr-zh",
+   "doc": "fr-c2",
+   "elapsed_sec": 139.9,
+   "ledger": {
+    "by_purpose": {
+     "full_review": 7,
+     "heading_review": 1,
+     "profile": 1,
+     "review_quiz": 61,
+     "short_terms": 3,
+     "translate": 6
+    },
+    "cached_tokens": 37504,
+    "calls": 79,
+    "discarded": 49,
+    "gaps": {
+     "batches": 0,
+     "items": 0,
+     "truncated": 0
+    },
+    "input_tokens": 109308,
+    "output_tokens": 2692,
+    "partial": 0,
+    "reasons": {
+     "rate_limited": 49
+    },
+    "seconds": 137.599,
+    "tokens_by_use": {
+     "full_review|gpt-6-luna": {
+      "in": 7692,
+      "out": 527
+     },
+     "heading_review|gpt-6-luna": {
+      "cached": 3328,
+      "in": 3971,
+      "out": 53
+     },
+     "profile|gpt-6-luna": {
+      "in": 617,
+      "out": 107
+     },
+     "review_quiz|gpt-6-luna": {
+      "in": 52604,
+      "out": 1201
+     },
+     "short_terms|gpt-6-luna": {
+      "cached": 12672,
+      "in": 14555,
+      "out": 66
+     },
+     "translate|gpt-6-luna": {
+      "cached": 21504,
+      "in": 29869,
+      "out": 738
+     }
+    }
+   },
+   "needs_review": 0,
+   "ok": true,
+   "review_items": [],
+   "target": "zh",
+   "term_log": [
+    "\u001b[32m2026-12-05 19:10:10.931\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.runner_base\u001b[0m:\u001b[36m_log\u001b[0m:\u001b[36m183\u001b[0m - \u001b[1m[INFO] 正在进行全文审校：按段通读译文，检查指代、前后连贯和用词是否一致…\u001b[0m",
+    "\u001b[32m2026-12-05 19:10:30.524\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.full_review\u001b[0m:\u001b[36mrun_full_review\u001b[0m:\u001b[36m752\u001b[0m - \u001b[1m[全文审校] {'windows': 5, 'reviewed': 5, 'failed': 0, 'dropped': 0, 'split': 1, 'units': 21, 'skipped_long': 0, 'suggested': 2, 'adopted': 2, 'rejected': 0, 'stopped': False, 'skip",
+    "\u001b[32m2026-12-05 19:10:30.524\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.runner_base\u001b[0m:\u001b[36m_log\u001b[0m:\u001b[36m183\u001b[0m - \u001b[1m[OK] 全文审校完成：改了 2 处译文。\u001b[0m",
+    "\u001b[32m2026-12-05 19:10:30.627\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.runner_base\u001b[0m:\u001b[36m_observe_for_ledger\u001b[0m:\u001b[36m179\u001b[0m - \u001b[1m[账本] 各阶段用时：读取文件 4.3 秒，翻译 133 秒，生成文件 0.1 秒；其中等模型 137 秒（翻译 39.8、短句用词统一 37.3、审校小测验 33.3、全文审校 19.6、文档说明 4.2、标题审校 3.2）。\u001b[0m",
+    "[{\"task_id\":\"1f1e927521eb4fb1bf676b1e0cac84d6\",\"surface\":\"word\",\"source_label\":\"fr-c2.docx\",\"state\":\"done\",\"terminal\":true,\"created_at\":1796497693.0271006,\"updated_at\":1796497830.6353648,\"model_snapshot\":{\"translation\":{\"role\":\"translation\",\"label\":\"文本翻译模型\",\"capability\":\"text\",\"mode\":\"cloud\",\"provid"
+   ],
+   "units": {
+    "p0": "第1条 – 参建方",
+    "p1": "项目业主为跨市镇供水管理机构。",
+    "p10": "如超过施工工期，将处以逾期罚款。",
+    "p11": "逾期罚款按合同金额的1/3000乘以每个日历日计算。",
+    "p12": "从每笔进度款中扣除5%的质量保证金。",
+    "p13": "质量保证金在保证期限届满一个月后退还。",
+    "p14": "承包商可以用见索即付保函替代质量保证金。",
+    "p15": "第4条 – 验收",
+    "p16": "承包商通知项目管理／工程监理方工程完工日期。",
+    "p17": "项目管理／工程监理方组织验收前准备工作。",
+    "p18": "项目业主根据项目管理／工程监理方的建议作出验收决定。",
+    "p19": "验收生效日期起算质量保证期。",
+    "p2": "工程监理方由项目业主任命，并在施工现场代表项目业主。",
+    "p3": "承包商按照工程监理方的指示实施工程。",
+    "p4": "第2条 – 工期",
+    "p5": "施工工期自开工书面工程指令发出之日起为八个月。",
+    "p6": "因恶劣天气，施工工期可通过书面工程指令延长。",
+    "p7": "所有书面工程指令均以书面形式通知承包商。",
+    "p8": "对书面工程指令有异议的承包商，应在十五日内提出。",
+    "p9": "第3条 – 罚款和担保",
+    "t0r0c0": "阶段",
+    "t0r0c1": "负责人",
+    "t0r0c2": "期限",
+    "t0r1c0": "完工通知",
+    "t0r1c1": "承包商",
+    "t0r1c2": "工程完工",
+    "t0r2c0": "验收前准备工作",
+    "t0r2c1": "工程监理方",
+    "t0r2c2": "20天",
+    "t0r3c0": "验收决定",
+    "t0r3c1": "项目业主",
+    "t0r3c2": "45天"
+   }
+  },
+  "fr-e@zh": {
+   "api_call_count": 17,
+   "direction": "fr-zh",
+   "doc": "fr-e",
+   "elapsed_sec": 82.8,
+   "ledger": {
+    "by_purpose": {
+     "full_review": 3,
+     "heading_review": 1,
+     "profile": 1,
+     "review_quiz": 12,
+     "translate": 3
+    },
+    "cached_tokens": 16384,
+    "calls": 20,
+    "discarded": 0,
+    "gaps": {
+     "batches": 0,
+     "items": 0,
+     "truncated": 0
+    },
+    "input_tokens": 33590,
+    "output_tokens": 2762,
+    "partial": 0,
+    "reasons": {},
+    "seconds": 80.554,
+    "tokens_by_use": {
+     "full_review|gpt-6-luna": {
+      "in": 4013,
+      "out": 608
+     },
+     "heading_review|gpt-6-luna": {
+      "cached": 3328,
+      "in": 3930,
+      "out": 27
+     },
+     "profile|gpt-6-luna": {
+      "in": 675,
+      "out": 206
+     },
+     "review_quiz|gpt-6-luna": {
+      "in": 9760,
+      "out": 935
+     },
+     "translate|gpt-6-luna": {
+      "cached": 13056,
+      "in": 15212,
+      "out": 986
+     }
+    }
+   },
+   "needs_review": 0,
+   "ok": true,
+   "review_items": [],
+   "target": "zh",
+   "term_log": [
+    "\u001b[32m2026-12-05 19:10:22.015\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.runner_base\u001b[0m:\u001b[36m_log\u001b[0m:\u001b[36m183\u001b[0m - \u001b[1m[INFO] 正在进行全文审校：按段通读译文，检查指代、前后连贯和用词是否一致…\u001b[0m",
+    "\u001b[32m2026-12-05 19:10:33.927\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.full_review\u001b[0m:\u001b[36mrun_full_review\u001b[0m:\u001b[36m752\u001b[0m - \u001b[1m[全文审校] {'windows': 3, 'reviewed': 3, 'failed': 0, 'dropped': 0, 'split': 0, 'units': 17, 'skipped_long': 0, 'suggested': 1, 'adopted': 1, 'rejected': 0, 'stopped': False, 'skip",
+    "\u001b[32m2026-12-05 19:10:33.927\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.runner_base\u001b[0m:\u001b[36m_log\u001b[0m:\u001b[36m183\u001b[0m - \u001b[1m[OK] 全文审校完成：改了 1 处译文。\u001b[0m",
+    "\u001b[32m2026-12-05 19:10:34.020\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.runner_base\u001b[0m:\u001b[36m_observe_for_ledger\u001b[0m:\u001b[36m179\u001b[0m - \u001b[1m[账本] 各阶段用时：读取文件 8.3 秒，翻译 72.2 秒，生成文件 0.1 秒；其中等模型 80.3 秒（翻译 42.9、全文审校 11.9、审校小测验 9.4、文档说明 8.1、标题审校 8.0）。\u001b[0m",
+    "[{\"task_id\":\"ce5b567e0c504944ba4dc91f69b44014\",\"surface\":\"word\",\"source_label\":\"fr-e.docx\",\"state\":\"done\",\"terminal\":true,\"created_at\":1796497753.465017,\"updated_at\":1796497834.028312,\"model_snapshot\":{\"translation\":{\"role\":\"translation\",\"label\":\"文本翻译模型\",\"capability\":\"text\",\"mode\":\"cloud\",\"provider\""
+   ],
+   "units": {
+    "p0": "运行说明 – 第5章：消毒",
+    "p1": "过滤水采用气态氯消毒，注入接触池上游。在峰值流量下，最短接触时间为三十分钟。",
+    "p10": "且只有挂锁所有者本人可以将其取下。",
+    "p11": "作业从一组人员交接给另一组人员时，接班组必须重新确认无电压。",
+    "p12": "第7章：值班待命",
+    "p13": "值班待命人员必须能够在一小时内到达现场。他配有公务车辆和专用电话。",
+    "p14": "在工作时间以外收到的任何报警，均须在十分钟内远程确认；如未能确认，主管先回拨值班待命人员的电话，仍无应答时再联系其替补人员。",
+    "p15": "值班待命期间的干预须记录在运行记录簿中，包括呼叫时间、到达时间和故障性质。",
+    "p16": "本章的规定不构成对内部规章的例外；如有冲突，以内部规章为准。",
+    "p2": "出厂水余氯设定值为 0,3 mg/L。根据卫生主管部门要求，该设定值可临时调高。",
+    "p3": "氯气间保持轻微负压；进入内部进行任何作业时必须两人同行，其中一人留在外面",
+    "p4": "并与作业人员保持持续目视联系。",
+    "p5": "发生泄漏报警时，排风系统自动启动，且中和塔投入运行。在浓度降至阈值以下之前，任何人不得进入该房间。",
+    "p6": "空瓶贴上“空瓶”标签、加盖封堵，并与满瓶分开存放，气瓶固定链已就位。",
+    "p7": "第6章：设备隔离、上锁挂牌",
+    "p8": "对任何电气设备进行作业前，必须先完成设备隔离、上锁挂牌：分离、锁定、标识、确认无电压，并在适用时接地。",
+    "p9": "设备隔离、上锁挂牌由具备相应资质的人员实施。每名作业人员的个人挂锁均挂在隔离装置上，"
+   }
+  },
+  "fr-h1@zh": {
+   "api_call_count": 13,
+   "direction": "fr-zh",
+   "doc": "fr-h1",
+   "elapsed_sec": 204.4,
+   "ledger": {
+    "by_purpose": {
+     "full_review": 3,
+     "heading_review": 1,
+     "profile": 1,
+     "review_quiz": 16,
+     "translate": 2
+    },
+    "cached_tokens": 52992,
+    "calls": 23,
+    "discarded": 4,
+    "gaps": {
+     "batches": 0,
+     "items": 0,
+     "truncated": 0
+    },
+    "input_tokens": 72274,
+    "output_tokens": 1876,
+    "partial": 0,
+    "reasons": {
+     "timeout": 4
+    },
+    "seconds": 202.105,
+    "tokens_by_use": {
+     "full_review|gpt-6-luna": {
+      "in": 3245,
+      "out": 168
+     },
+     "heading_review|gpt-6-luna": {
+      "cached": 3328,
+      "in": 3921,
+      "out": 38
+     },
+     "profile|gpt-6-luna": {
+      "in": 431,
+      "out": 178
+     },
+     "review_quiz|gpt-6-luna": {
+      "cached": 43008,
+      "in": 54738,
+      "out": 1261
+     },
+     "translate|gpt-6-luna": {
+      "cached": 6656,
+      "in": 9939,
+      "out": 231
+     }
+    }
+   },
+   "needs_review": 0,
+   "ok": true,
+   "review_items": [],
+   "target": "zh",
+   "term_log": [
+    "\u001b[32m2026-12-05 19:22:15.229\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.runner_base\u001b[0m:\u001b[36m_log\u001b[0m:\u001b[36m183\u001b[0m - \u001b[1m[INFO] 正在进行全文审校：按段通读译文，检查指代、前后连贯和用词是否一致…\u001b[0m",
+    "\u001b[32m2026-12-05 19:22:21.489\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.full_review\u001b[0m:\u001b[36mrun_full_review\u001b[0m:\u001b[36m752\u001b[0m - \u001b[1m[全文审校] {'windows': 3, 'reviewed': 3, 'failed': 0, 'dropped': 0, 'split': 0, 'units': 13, 'skipped_long': 0, 'suggested': 0, 'adopted': 0, 'rejected': 0, 'stopped': False, 'skip",
+    "\u001b[32m2026-12-05 19:22:21.489\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.runner_base\u001b[0m:\u001b[36m_log\u001b[0m:\u001b[36m183\u001b[0m - \u001b[1m[INFO] 全文审校完成：没有需要修改的译文。\u001b[0m",
+    "\u001b[32m2026-12-05 19:22:21.582\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.runner_base\u001b[0m:\u001b[36m_observe_for_ledger\u001b[0m:\u001b[36m179\u001b[0m - \u001b[1m[账本] 各阶段用时：读取文件 6.0 秒，翻译 196 秒，生成文件 0.1 秒；其中等模型 197 秒（审校小测验 159、标题审校 19.4、翻译 7.0、全文审校 6.3、文档说明 5.9）。\u001b[0m",
+    "[{\"task_id\":\"30b6551ad6784621a12a8b459eb6e3fc\",\"surface\":\"word\",\"source_label\":\"fr-h1.docx\",\"state\":\"done\",\"terminal\":true,\"created_at\":1796498339.4752934,\"updated_at\":1796498541.589766,\"model_snapshot\":{\"translation\":{\"role\":\"translation\",\"label\":\"文本翻译模型\",\"capability\":\"text\",\"mode\":\"cloud\",\"provide"
+   ],
+   "units": {
+    "p0": "第1条——合同双方",
+    "p1": "采购方为水务管理局；工程监理方为承诺书中指定的设计事务所。",
+    "p10": "工程验收可附待整改事项，也可不附待整改事项。",
+    "p11": "待整改事项应在三个月内完成整改。",
+    "p12": "最终结算通知中标承包方；中标承包方有三十日时间签署。",
+    "p2": "承包方应指定一名对施工现场事务拥有决策权的代表。",
+    "p3": "工程监理方可以拒收任何不符合要求的材料。",
+    "p4": "采购方通过工程指令通知该决定。",
+    "p5": "第2条——工期和罚款",
+    "p6": "施工期限自规定开工的工程指令日期起算。",
+    "p7": "即使未造成损害，中标承包方仍须承担罚款。",
+    "p8": "经确认的恶劣天气相应延长工期。",
+    "p9": "第3条——工程验收"
+   }
+  },
+  "fr-r1@zh": {
+   "api_call_count": 20,
+   "direction": "fr-zh",
+   "doc": "fr-r1",
+   "elapsed_sec": 216.2,
+   "ledger": {
+    "by_purpose": {
+     "full_review": 5,
+     "heading_review": 1,
+     "profile": 1,
+     "review_quiz": 29,
+     "translate": 25
+    },
+    "cached_tokens": 33280,
+    "calls": 61,
+    "discarded": 40,
+    "gaps": {
+     "batches": 0,
+     "items": 0,
+     "truncated": 0
+    },
+    "input_tokens": 103291,
+    "output_tokens": 1486,
+    "partial": 0,
+    "reasons": {
+     "rate_limited": 40
+    },
+    "seconds": 213.912,
+    "tokens_by_use": {
+     "full_review|gpt-6-luna": {
+      "cached": 16640,
+      "in": 22624,
+      "out": 252
+     },
+     "heading_review|gpt-6-luna": {
+      "cached": 3328,
+      "in": 3922,
+      "out": 8
+     },
+     "profile|gpt-6-luna": {
+      "in": 618,
+      "out": 0
+     },
+     "review_quiz|gpt-6-luna": {
+      "cached": 3328,
+      "in": 28024,
+      "out": 891
+     },
+     "translate|gpt-6-luna": {
+      "cached": 9984,
+      "in": 48103,
+      "out": 335
+     }
+    }
+   },
+   "needs_review": 0,
+   "ok": true,
+   "review_items": [],
+   "target": "zh",
+   "term_log": [
+    "\u001b[32m2026-12-05 19:19:16.087\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.runner_base\u001b[0m:\u001b[36m_log\u001b[0m:\u001b[36m183\u001b[0m - \u001b[1m[INFO] 正在进行全文审校：按段通读译文，检查指代、前后连贯和用词是否一致…\u001b[0m",
+    "\u001b[32m2026-12-05 19:19:25.529\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.full_review\u001b[0m:\u001b[36mrun_full_review\u001b[0m:\u001b[36m752\u001b[0m - \u001b[1m[全文审校] {'windows': 3, 'reviewed': 3, 'failed': 0, 'dropped': 0, 'split': 1, 'units': 20, 'skipped_long': 0, 'suggested': 0, 'adopted': 0, 'rejected': 0, 'stopped': False, 'skip",
+    "\u001b[32m2026-12-05 19:19:25.529\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.runner_base\u001b[0m:\u001b[36m_log\u001b[0m:\u001b[36m183\u001b[0m - \u001b[1m[INFO] 全文审校完成：没有需要修改的译文。\u001b[0m",
+    "\u001b[32m2026-12-05 19:19:25.624\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.runner_base\u001b[0m:\u001b[36m_observe_for_ledger\u001b[0m:\u001b[36m179\u001b[0m - \u001b[1m[账本] 各阶段用时：读取文件 5.3 秒，翻译 208 秒，生成文件 0.1 秒；其中等模型 144 秒（审校小测验 96.1、翻译 25.5、全文审校 9.4、标题审校 8.1、文档说明 5.2）。\u001b[0m",
+    "[{\"task_id\":\"c1cfd215c3b74bcea372017aa5b5d00e\",\"surface\":\"word\",\"source_label\":\"fr-r1.docx\",\"state\":\"done\",\"terminal\":true,\"created_at\":1796498151.710663,\"updated_at\":1796498365.632362,\"model_snapshot\":{\"translation\":{\"role\":\"translation\",\"label\":\"文本翻译模型\",\"capability\":\"text\",\"mode\":\"cloud\",\"provider"
+   ],
+   "units": {
+    "p0": "第1条 – 土建工程",
+    "p1": "基坑底验收后，浇筑",
+    "p10": "承包方应向监理工程师提交",
+    "p11": "施工图，提交时间为制造前三十天。",
+    "p12": "泵配备止回阀和",
+    "p13": "蝶阀作为截断阀。",
+    "p14": "进行行程调节前，必须停止计量泵；",
+    "p15": "运行时可调整频率。",
+    "p16": "第3条 – 电气",
+    "p17": "该站由两路20 kV电源进线供电。若其中一路",
+    "p18": "进线发生故障，另一路将无间断地承担全部负荷。",
+    "p19": "电缆敷设在镀锌电缆桥架上，并与弱电系统分开。",
+    "p2": "10 cm厚的垫层混凝土，然后再进行任何钢筋绑扎。",
+    "p3": "混凝土",
+    "p4": "施工缝须凿毛并用高压水冲洗后，方可进行后续浇筑。",
+    "p5": "钢筋保护层厚度为：侧壁处5 cm，底板处4 cm；",
+    "p6": "垫块采用与混凝土强度相同的砂浆制作。",
+    "p7": "水池须进行防水密闭性试验",
+    "p8": "在池壁外侧回填前进行闭水试验。",
+    "p9": "第2条 – 设备"
+   }
+  },
+  "zh-a1@en": {
+   "api_call_count": 39,
+   "direction": "zh-en",
+   "doc": "zh-a1",
+   "elapsed_sec": 202.9,
+   "ledger": {
+    "by_purpose": {
+     "full_review": 8,
+     "heading_review": 1,
+     "mixed": 1,
+     "profile": 1,
+     "review_quiz": 48,
+     "scene_note": 1,
+     "translate": 6
+    },
+    "cached_tokens": 45824,
+    "calls": 66,
+    "discarded": 38,
+    "gaps": {
+     "batches": 0,
+     "items": 0,
+     "truncated": 0
+    },
+    "input_tokens": 109292,
+    "output_tokens": 2998,
+    "partial": 0,
+    "reasons": {
+     "rate_limited": 38
+    },
+    "seconds": 198.068,
+    "tokens_by_use": {
+     "full_review|gpt-6-luna": {
+      "cached": 9984,
+      "in": 21216,
+      "out": 417
+     },
+     "heading_review|gpt-6-luna": {
+      "cached": 3328,
+      "in": 4000,
+      "out": 34
+     },
+     "mixed|gpt-6-luna": {
+      "cached": 4480,
+      "in": 4660,
+      "out": 39
+     },
+     "profile|gpt-6-luna": {
+      "cached": 3328,
+      "in": 4293,
+      "out": 222
+     },
+     "review_quiz|gpt-6-luna": {
+      "in": 41237,
+      "out": 1221
+     },
+     "scene_note|gpt-6-luna": {
+      "cached": 3328,
+      "in": 3757,
+      "out": 53
+     },
+     "translate|gpt-6-luna": {
+      "cached": 21376,
+      "in": 30129,
+      "out": 1012
+     }
+    }
+   },
+   "needs_review": 0,
+   "ok": true,
+   "review_items": [],
+   "target": "en",
+   "term_log": [
+    "\u001b[32m2026-12-05 19:05:09.866\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.runner_base\u001b[0m:\u001b[36m_log\u001b[0m:\u001b[36m183\u001b[0m - \u001b[1m[INFO] 正在进行全文审校：按段通读译文，检查指代、前后连贯和用词是否一致…\u001b[0m",
+    "\u001b[32m2026-12-05 19:05:29.593\u001b[0m | \u001b[34m\u001b[1mDEBUG   \u001b[0m | \u001b[36mcore.api_concurrency_control\u001b[0m:\u001b[36m_announce_slowdown\u001b[0m:\u001b[36m430\u001b[0m - \u001b[34m\u001b[1m全文审校 上游限流：并发 2 → 1（最低 1）\u001b[0m",
+    "\u001b[32m2026-12-05 19:05:51.816\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.full_review\u001b[0m:\u001b[36mrun_full_review\u001b[0m:\u001b[36m752\u001b[0m - \u001b[1m[全文审校] {'windows': 4, 'reviewed': 4, 'failed': 0, 'dropped': 0, 'split': 1, 'units': 32, 'skipped_long': 0, 'suggested': 0, 'adopted': 0, 'rejected': 0, 'stopped': False, 'skip",
+    "\u001b[32m2026-12-05 19:05:51.816\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.runner_base\u001b[0m:\u001b[36m_log\u001b[0m:\u001b[36m183\u001b[0m - \u001b[1m[INFO] 全文审校完成：没有需要修改的译文。\u001b[0m",
+    "\u001b[32m2026-12-05 19:05:55.989\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.runner_base\u001b[0m:\u001b[36m_observe_for_ledger\u001b[0m:\u001b[36m179\u001b[0m - \u001b[1m[账本] 各阶段用时：读取文件 6.5 秒，翻译 191 秒，生成文件 0.1 秒；其中等模型 193 秒（混合语言 106、翻译 98.6、全文审校 41.9、审校小测验 31.2、文档说明 6.2、场景备注 4.0、标题审校 3.0）。\u001b[0m",
+    "[{\"task_id\":\"a21702182175478080cd749a2e9419e0\",\"surface\":\"word\",\"source_label\":\"zh-a1.docx\",\"state\":\"done\",\"terminal\":true,\"created_at\":1796497357.9191124,\"updated_at\":1796497555.9976575,\"model_snapshot\":{\"translation\":{\"role\":\"translation\",\"label\":\"文本翻译模型\",\"capability\":\"text\",\"mode\":\"cloud\",\"provid"
+   ],
+   "units": {
+    "p0": "Chapter 1 General Project Description",
+    "p1": "This project is the intake pumping station of the No. 2 water treatment plant in a certain city, with a design capacity of 100 000 cubic meters per day.",
+    "p10": "Chapter 2 Reinforcement Project",
+    "p11": "When the reinforcing steel enters the site, it shall be accompanied by the manufacturer's quality certificate and shall be sampled and retested by batch.",
+    "p12": "The thickness of the protective layer on the water-facing side is 50 mm, and that at the other locations is 35 mm.",
+    "p13": "Within the same connection segment, the percentage of the joint area of load-bearing reinforcing steel shall not exceed 50%.",
+    "p14": "After the reinforcing steel has been tied, concrete may be poured only after it has passed the supervising engineer's acceptance inspection.",
+    "p15": "They shall have surface oil stains and loose rust removed before pouring.",
+    "p16": "Chapter 3 Concrete Project",
+    "p17": "The concrete strength grade of the tank is C30, and the impermeability grade is P8.",
+    "p18": "See the table above.",
+    "p19": "Within 12 hours after concrete placement is completed, it shall be covered and sprinkled with water.",
+    "p2": "The pump house is equipped with three horizontal double suction centrifugal pumps, two operating and one standby, each with a flow rate of 2100 cubic meters per hour.",
+    "p20": "The curing period shall be no less than 14 days.",
+    "p21": "The construction joint shall be treated as follows:",
+    "p22": "First roughen the surface of the old concrete and wash it clean, then lay a layer of cement mortar of the same mix proportion.",
+    "p23": "A steel waterstop shall be installed at the horizontal construction joint between the tank wall and the base slab.",
+    "p24": "Chapter 4 Equipment Installation",
+    "p25": "Before installing the pump unit, the foundation elevation and the positions of the anchor bolt holes shall be rechecked.",
+    "p26": "The axis alignment deviation of the unit shall not exceed 0.1 mm/m.",
+    "p27": "One electrically driven single-girder overhead travelling crane with a lifting capacity of 10 t shall be installed in the pump house.",
+    "p28": "Its runway rails shall be installed before the equipment arrives on site and shall pass inspection.",
+    "p29": "Equipment commissioning shall be carried out in two stages: single-machine trial operation and interconnected trial operation.",
+    "p3": "A hydraulically controlled check valve and a maintenance butterfly valve shall be installed on the outlet pipe of each pump.",
+    "p30": "The former shall be the responsibility of the installation contractor, and the latter shall be organized by the project owner.",
+    "p31": "All other matters shall comply with the current applicable national standards.",
+    "p4": "A submersible sewage pump is additionally installed in the sump to remove accumulated water from the pump house.",
+    "p5": "It shall be capable of starting and stopping automatically according to the liquid level and of being operated remotely from the central control room.",
+    "p6": "One pressure gauge shall be installed at the outlet of each pump, for a total of three.",
+    "p7": "The vibration resistant type shall be selected, with an accuracy class of no lower than 1.6.",
+    "p8": "The pump house power distribution is supplied by two power feeds from the plant's 10 kV substation.",
+    "p9": "The two power feeds shall serve as mutual standby supplies; if either circuit fails, the other circuit shall be capable of carrying the entire load.",
+    "t0r0c0": "Location",
+    "t0r0c1": "Strength grade",
+    "t0r0c2": "Impermeability grade",
+    "t0r1c0": "Base slab",
+    "t0r1c1": "",
+    "t0r1c2": "",
+    "t0r2c0": "Tank wall",
+    "t0r2c1": "Same as above",
+    "t0r2c2": "Same as above",
+    "t0r3c0": "Blinding layer",
+    "t0r3c1": "",
+    "t0r3c2": ""
+   }
+  },
+  "zh-a1@fr": {
+   "api_call_count": 39,
+   "direction": "zh-fr",
+   "doc": "zh-a1",
+   "elapsed_sec": 194.0,
+   "ledger": {
+    "by_purpose": {
+     "full_review": 11,
+     "heading_review": 1,
+     "mixed": 1,
+     "profile": 1,
+     "review_quiz": 40,
+     "scene_note": 1,
+     "translate": 6
+    },
+    "cached_tokens": 36608,
+    "calls": 61,
+    "discarded": 35,
+    "gaps": {
+     "batches": 0,
+     "items": 0,
+     "truncated": 0
+    },
+    "input_tokens": 102411,
+    "output_tokens": 3366,
+    "partial": 0,
+    "reasons": {
+     "rate_limited": 35
+    },
+    "seconds": 189.198,
+    "tokens_by_use": {
+     "full_review|gpt-6-luna": {
+      "cached": 3328,
+      "in": 20716,
+      "out": 988
+     },
+     "heading_review|gpt-6-luna": {
+      "cached": 3328,
+      "in": 3977,
+      "out": 43
+     },
+     "mixed|gpt-6-luna": {
+      "cached": 3328,
+      "in": 4684,
+      "out": 42
+     },
+     "profile|gpt-6-luna": {
+      "cached": 3328,
+      "in": 4294,
+      "out": 148
+     },
+     "review_quiz|gpt-6-luna": {
+      "in": 34713,
+      "out": 1174
+     },
+     "scene_note|gpt-6-luna": {
+      "cached": 3328,
+      "in": 3778,
+      "out": 71
+     },
+     "translate|gpt-6-luna": {
+      "cached": 19968,
+      "in": 30249,
+      "out": 900
+     }
+    }
+   },
+   "needs_review": 0,
+   "ok": true,
+   "review_items": [],
+   "target": "fr",
+   "term_log": [
+    "\u001b[32m2026-12-05 19:04:26.267\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.runner_base\u001b[0m:\u001b[36m_log\u001b[0m:\u001b[36m183\u001b[0m - \u001b[1m[INFO] 正在进行全文审校：按段通读译文，检查指代、前后连贯和用词是否一致…\u001b[0m",
+    "\u001b[32m2026-12-05 19:04:38.065\u001b[0m | \u001b[34m\u001b[1mDEBUG   \u001b[0m | \u001b[36mcore.api_concurrency_control\u001b[0m:\u001b[36m_announce_slowdown\u001b[0m:\u001b[36m430\u001b[0m - \u001b[34m\u001b[1m全文审校 上游限流：并发 2 → 1（最低 1）\u001b[0m",
+    "\u001b[32m2026-12-05 19:04:41.735\u001b[0m | \u001b[33m\u001b[1mWARNING \u001b[0m | \u001b[36mcore.api_concurrency_control\u001b[0m:\u001b[36m_wait_out_minimum_capacity_limit\u001b[0m:\u001b[36m521\u001b[0m - \u001b[33m\u001b[1m全文审校 上游仍在限流（并发已在最低档 1）；等待 2.2s 后重试当前批次，已持续 0s。\u001b[0m",
+    "\u001b[32m2026-12-05 19:04:49.015\u001b[0m | \u001b[33m\u001b[1mWARNING \u001b[0m | \u001b[36mcore.api_concurrency_control\u001b[0m:\u001b[36m_wait_out_minimum_capacity_limit\u001b[0m:\u001b[36m521\u001b[0m - \u001b[33m\u001b[1m全文审校 上游仍在限流（并发已在最低档 1）；等待 4.5s 后重试当前批次，已持续 7s。\u001b[0m",
+    "\u001b[32m2026-12-05 19:04:50.192\u001b[0m | \u001b[33m\u001b[1mWARNING \u001b[0m | \u001b[36mcore.api_concurrency_control\u001b[0m:\u001b[36m_wait_out_minimum_capacity_limit\u001b[0m:\u001b[36m521\u001b[0m - \u001b[33m\u001b[1m全文审校 上游仍在限流（并发已在最低档 1）；等待 9.2s 后重试当前批次，已持续 8s。\u001b[0m",
+    "\u001b[32m2026-12-05 19:05:02.020\u001b[0m | \u001b[33m\u001b[1mWARNING \u001b[0m | \u001b[36mcore.api_concurrency_control\u001b[0m:\u001b[36m_wait_out_minimum_capacity_limit\u001b[0m:\u001b[36m521\u001b[0m - \u001b[33m\u001b[1m全文审校 上游仍在限流（并发已在最低档 1）；等待 16.2s 后重试当前批次，已持续 20s。\u001b[0m",
+    "\u001b[32m2026-12-05 19:05:06.083\u001b[0m | \u001b[33m\u001b[1mWARNING \u001b[0m | \u001b[36mcore.api_concurrency_control\u001b[0m:\u001b[36m_wait_out_minimum_capacity_limit\u001b[0m:\u001b[36m521\u001b[0m - \u001b[33m\u001b[1m全文审校 上游仍在限流（并发已在最低档 1）；等待 32.3s 后重试当前批次，已持续 24s。\u001b[0m",
+    "\u001b[32m2026-12-05 19:05:40.688\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.full_review\u001b[0m:\u001b[36mrun_full_review\u001b[0m:\u001b[36m752\u001b[0m - \u001b[1m[全文审校] {'windows': 4, 'reviewed': 4, 'failed': 0, 'dropped': 0, 'split': 0, 'units': 32, 'skipped_long': 0, 'suggested': 3, 'adopted': 3, 'rejected': 0, 'stopped': False, 'skip",
+    "\u001b[32m2026-12-05 19:05:40.688\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.runner_base\u001b[0m:\u001b[36m_log\u001b[0m:\u001b[36m183\u001b[0m - \u001b[1m[OK] 全文审校完成：改了 3 处译文。\u001b[0m",
+    "\u001b[32m2026-12-05 19:05:47.118\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.runner_base\u001b[0m:\u001b[36m_observe_for_ledger\u001b[0m:\u001b[36m179\u001b[0m - \u001b[1m[账本] 各阶段用时：读取文件 10.9 秒，翻译 178 秒，生成文件 0.1 秒；其中等模型 150 秒（全文审校 52.2、审校小测验 35.3、翻译 30.3、混合语言 16.9、标题审校 14.9、文档说明 10.6、场景备注 6.3）。\u001b[0m",
+    "[{\"task_id\":\"b70efa7da9064352a4605f6ff5953656\",\"surface\":\"word\",\"source_label\":\"zh-a1.docx\",\"state\":\"done\",\"terminal\":true,\"created_at\":1796497357.9183807,\"updated_at\":1796497547.1296394,\"model_snapshot\":{\"translation\":{\"role\":\"translation\",\"label\":\"文本翻译模型\",\"capability\":\"text\",\"mode\":\"cloud\",\"provid"
+   ],
+   "units": {
+    "p0": "Chapitre 1  Présentation générale du projet",
+    "p1": "Le présent projet concerne la station de pompage de prise d’eau de la deuxième usine de traitement des eaux d’une ville. Sa capacité de conception est de 100 000 m³ par jour.",
+    "p10": "Chapitre II Ouvrages de ferraillage",
+    "p11": "À leur livraison sur le chantier, les aciers pour béton armé doivent être accompagnés d’un certificat de qualité du fabricant et faire l’objet d’un contrôle par échantillonnage par lot.",
+    "p12": "L’épaisseur d’enrobage du côté en contact avec l’eau est de 50 mm ; elle est de 35 mm dans les autres zones.",
+    "p13": "Dans un même segment de raccordement, le pourcentage de la section des armatures porteuses comportant des jonctions ne doit pas dépasser 50%.",
+    "p14": "Une fois le ligaturage des armatures terminé, le béton ne peut être coulé qu’après réception conforme par l’ingénieur chargé de la supervision.",
+    "p15": "Leur surface doit être débarrassée des traces d’huile et de la rouille non adhérente avant le coulage.",
+    "p16": "Chapitre III Ouvrages en béton",
+    "p17": "La classe de résistance du béton du bassin est C30, avec une classe d’imperméabilité P8.",
+    "p18": "Voir le tableau ci-dessus.",
+    "p19": "Dans les 12 heures suivant la fin du coulage du béton, couvrir et arroser.",
+    "p2": "La salle des pompes est équipée de trois pompes centrifuges horizontales à double aspiration, dont deux en service et une en réserve. Le débit unitaire est de 2 100 m³/h.",
+    "p20": "La durée de cure doit être d’au moins 14 jours.",
+    "p21": "Le traitement des joints de construction est le suivant :",
+    "p22": "Piqueter la surface de l’ancien béton et la laver soigneusement, puis appliquer une couche de mortier de ciment de même composition.",
+    "p23": "Une bande d’étanchéité en acier sera installée au niveau du joint de construction horizontal entre la paroi et le radier.",
+    "p24": "Chapitre IV Installation des équipements",
+    "p25": "Avant l’installation du groupe de pompage, vérifier à nouveau l’altitude des fondations et l’emplacement des trous pour les boulons d’ancrage.",
+    "p26": "L’écart d’alignement du groupe ne doit pas dépasser 0.1 mm/m.",
+    "p27": "La salle des pompes est équipée d’un pont roulant électrique monopoutre, d’une capacité de levage de 10 t.",
+    "p28": "La voie de roulement doit être installée avant l’arrivée des équipements et avoir été contrôlée avec succès.",
+    "p29": "La mise en service des équipements comporte deux phases : l’essai de fonctionnement individuel et l’essai de fonctionnement en liaison.",
+    "p3": "Chaque conduite de refoulement doit être équipée d’un clapet anti-retour à commande hydraulique et d’une vanne papillon d’isolement pour la maintenance.",
+    "p30": "La première phase est à la charge de l’entreprise d’installation ; la seconde est organisée par le maître d’ouvrage.",
+    "p31": "Pour le reste, appliquer les normes nationales en vigueur.",
+    "p4": "Une pompe submersible d’évacuation des eaux usées est également installée dans le puits de collecte, afin d’évacuer les eaux accumulées dans la salle des pompes.",
+    "p5": "Elle doit démarrer et s’arrêter automatiquement en fonction du niveau d’eau et pouvoir être commandée à distance depuis la salle de contrôle centralisée.",
+    "p6": "Un manomètre doit être installé à la sortie de chaque pompe, soit trois manomètres au total.",
+    "p7": "Choisir un modèle résistant aux vibrations, de classe de précision au moins égale à 1.6.",
+    "p8": "Le tableau électrique de la station de pompage est alimenté par deux arrivées provenant du poste de transformation 10 kV de l’usine.",
+    "p9": "Les deux arrivées doivent être mutuellement redondantes ; en cas de défaillance de l’une, l’autre doit pouvoir prendre en charge la totalité de la charge.",
+    "t0r0c0": "Élément",
+    "t0r0c1": "Classe de résistance",
+    "t0r0c2": "Classe d’imperméabilité",
+    "t0r1c0": "Radier",
+    "t0r1c1": "",
+    "t0r1c2": "",
+    "t0r2c0": "Paroi",
+    "t0r2c1": "Idem",
+    "t0r2c2": "Idem",
+    "t0r3c0": "Béton de propreté",
+    "t0r3c1": "",
+    "t0r3c2": ""
+   }
+  },
+  "zh-a2@en": {
+   "api_call_count": 40,
+   "direction": "zh-en",
+   "doc": "zh-a2",
+   "elapsed_sec": 143.6,
+   "ledger": {
+    "by_purpose": {
+     "full_review": 5,
+     "heading_review": 1,
+     "mixed": 1,
+     "profile": 1,
+     "review_quiz": 40,
+     "scene_note": 1,
+     "translate": 7
+    },
+    "cached_tokens": 39168,
+    "calls": 56,
+    "discarded": 30,
+    "gaps": {
+     "batches": 0,
+     "items": 0,
+     "truncated": 0
+    },
+    "input_tokens": 92688,
+    "output_tokens": 2737,
+    "partial": 0,
+    "reasons": {
+     "rate_limited": 30
+    },
+    "seconds": 138.729,
+    "tokens_by_use": {
+     "full_review|gpt-6-luna": {
+      "in": 7419,
+      "out": 483
+     },
+     "heading_review|gpt-6-luna": {
+      "cached": 3328,
+      "in": 3913,
+      "out": 33
+     },
+     "mixed|gpt-6-luna": {
+      "cached": 3328,
+      "in": 4604,
+      "out": 77
+     },
+     "profile|gpt-6-luna": {
+      "cached": 3328,
+      "in": 4195,
+      "out": 176
+     },
+     "review_quiz|gpt-6-luna": {
+      "in": 34328,
+      "out": 1096
+     },
+     "scene_note|gpt-6-luna": {
+      "cached": 3328,
+      "in": 3682,
+      "out": 64
+     },
+     "translate|gpt-6-luna": {
+      "cached": 25856,
+      "in": 34547,
+      "out": 808
+     }
+    }
+   },
+   "needs_review": 0,
+   "ok": true,
+   "review_items": [],
+   "target": "en",
+   "term_log": [
+    "\u001b[32m2026-12-05 19:04:24.299\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.runner_base\u001b[0m:\u001b[36m_log\u001b[0m:\u001b[36m183\u001b[0m - \u001b[1m[INFO] 正在进行全文审校：按段通读译文，检查指代、前后连贯和用词是否一致…\u001b[0m",
+    "\u001b[32m2026-12-05 19:04:38.166\u001b[0m | \u001b[34m\u001b[1mDEBUG   \u001b[0m | \u001b[36mcore.api_concurrency_control\u001b[0m:\u001b[36m_announce_slowdown\u001b[0m:\u001b[36m430\u001b[0m - \u001b[34m\u001b[1m全文审校 上游限流：并发 6 → 4（最低 1）\u001b[0m",
+    "\u001b[32m2026-12-05 19:04:40.669\u001b[0m | \u001b[34m\u001b[1mDEBUG   \u001b[0m | \u001b[36mcore.api_concurrency_control\u001b[0m:\u001b[36m_announce_slowdown\u001b[0m:\u001b[36m430\u001b[0m - \u001b[34m\u001b[1m全文审校 上游限流：并发 4 → 2（最低 1）\u001b[0m",
+    "\u001b[32m2026-12-05 19:04:50.278\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.full_review\u001b[0m:\u001b[36mrun_full_review\u001b[0m:\u001b[36m752\u001b[0m - \u001b[1m[全文审校] {'windows': 3, 'reviewed': 3, 'failed': 0, 'dropped': 0, 'split': 0, 'units': 28, 'skipped_long': 0, 'suggested': 2, 'adopted': 2, 'rejected': 0, 'stopped': False, 'skip",
+    "\u001b[32m2026-12-05 19:04:50.279\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.runner_base\u001b[0m:\u001b[36m_log\u001b[0m:\u001b[36m183\u001b[0m - \u001b[1m[OK] 全文审校完成：改了 2 处译文。\u001b[0m",
+    "\u001b[32m2026-12-05 19:04:56.650\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.runner_base\u001b[0m:\u001b[36m_observe_for_ledger\u001b[0m:\u001b[36m179\u001b[0m - \u001b[1m[账本] 各阶段用时：读取文件 8.9 秒，翻译 130 秒，生成文件 0.1 秒；其中等模型 138 秒（混合语言 72.4、全文审校 26.0、审校小测验 22.3、翻译 21.0、文档说明 8.6、场景备注 6.3、标题审校 2.7）。\u001b[0m",
+    "[{\"task_id\":\"68fbb44327604c179ab7bd81508578b2\",\"surface\":\"word\",\"source_label\":\"zh-a2.docx\",\"state\":\"done\",\"terminal\":true,\"created_at\":1796497357.918873,\"updated_at\":1796497496.658637,\"model_snapshot\":{\"translation\":{\"role\":\"translation\",\"label\":\"文本翻译模型\",\"capability\":\"text\",\"mode\":\"cloud\",\"provider"
+   ],
+   "units": {
+    "p0": "Part I Particular Conditions of Contract",
+    "p1": "The Employer under this Contract is a municipal water investment company, and the Contractor is the successful construction bidder.",
+    "p10": "Part II Electrical Works",
+    "p11": "The high-voltage switchgear shall be of the withdrawable metal-clad type and shall be equipped with a microcomputer-based integrated protection device.",
+    "p12": "The protection settings shall be set after being reviewed and approved by the power supply authority.",
+    "p13": "The low-voltage cables shall be YJV22 armored cables laid along cable trenches.",
+    "p14": "Waterproof sealing treatment shall be provided at the joints, and identification plates shall be attached.",
+    "p15": "A TN-S grounding system shall be used throughout the plant, with a grounding resistance of not more than 1 Ω.",
+    "p16": "The work may be concealed only after passing the inspection, and the acceptance record for concealed works shall be completed.",
+    "p17": "The substation shall be equipped with two 1250 kVA dry-type transformers.",
+    "p18": "Their load factor should not exceed 75%.",
+    "p19": "Part III External Works and Landscaping",
+    "p2": "The Contractor shall submit the construction organization design to the Employer within 7 days before commencement of the Works.",
+    "p20": "The plant roads shall have cement concrete pavement with a surface course thickness of 220 mm.",
+    "p21": "Contraction joints shall be provided in the pavement at 5 m intervals, with a cutting depth equal to 1/4 of the surface course thickness.",
+    "p22": "The Contractor shall be responsible for planting the landscaping within the plant area.",
+    "p23": "The maintenance period shall be one year, calculated from the date of preliminary acceptance.",
+    "p24": "The survival rate of the plants shall be at least 95%.",
+    "p25": "If this rate is not achieved, the Contractor shall replant during the next planting season.",
+    "p26": "See Chapter 7 of the Technical Specifications.",
+    "p27": "Any other matters not covered herein shall be resolved through consultation between both parties.",
+    "p3": "The Engineer is appointed by the Employer, and its duties and powers are set out in Clause 3 of the General Conditions.",
+    "p4": "Its instructions shall be issued in writing.",
+    "p5": "The quality warranty deposit shall be 3% of the Contract Price and shall be refunded upon expiry of the Defects Liability Period.",
+    "p6": "This period shall be calculated from the date of the completion acceptance of the Works and shall be 24 months.",
+    "p7": "Variations to the Works shall be instructed by the Engineer, and the Contractor shall not make any unauthorized variations.",
+    "p8": "The instruction specified in the preceding paragraph shall be subject to the Employer’s approval.",
+    "p9": "The above costs shall not be priced separately.",
+    "t0r0c0": "Cost item",
+    "t0r0c1": "Responsible party",
+    "t0r0c2": "Remarks",
+    "t0r1c0": "Construction water and electricity",
+    "t0r1c1": "Contractor",
+    "t0r1c2": "Measured according to actual quantities",
+    "t0r2c0": "Temporary roads",
+    "t0r2c1": "Same as on the left",
+    "t0r2c2": "Including maintenance",
+    "t0r3c0": "Third-party testing",
+    "t0r3c1": "Employer",
+    "t0r3c2": "As stipulated in the Contract"
+   }
+  },
+  "zh-a2@fr": {
+   "api_call_count": 40,
+   "direction": "zh-fr",
+   "doc": "zh-a2",
+   "elapsed_sec": 206.9,
+   "ledger": {
+    "by_purpose": {
+     "full_review": 3,
+     "heading_review": 1,
+     "mixed": 1,
+     "profile": 1,
+     "retranslate": 1,
+     "review": 1,
+     "review_quiz": 40,
+     "scene_note": 1,
+     "translate": 7
+    },
+    "cached_tokens": 57600,
+    "calls": 56,
+    "discarded": 28,
+    "gaps": {
+     "batches": 0,
+     "items": 0,
+     "truncated": 0
+    },
+    "input_tokens": 113707,
+    "output_tokens": 2273,
+    "partial": 1,
+    "reasons": {
+     "rate_limited": 28,
+     "rule_failed": 1
+    },
+    "seconds": 202.06,
+    "tokens_by_use": {
+     "full_review|gpt-6-luna": {
+      "cached": 9984,
+      "in": 14905,
+      "out": 298
+     },
+     "heading_review|gpt-6-luna": {
+      "cached": 3328,
+      "in": 3978,
+      "out": 39
+     },
+     "mixed|gpt-6-luna": {
+      "cached": 3328,
+      "in": 4664,
+      "out": 40
+     },
+     "profile|gpt-6-luna": {
+      "cached": 3328,
+      "in": 4196,
+      "out": 128
+     },
+     "retranslate|gpt-6-luna": {
+      "cached": 3328,
+      "in": 4825,
+      "out": 49
+     },
+     "review_quiz|gpt-6-luna": {
+      "cached": 3328,
+      "in": 37878,
+      "out": 748
+     },
+     "review|gpt-6-luna": {
+      "cached": 4352,
+      "in": 4585,
+      "out": 138
+     },
+     "scene_note|gpt-6-luna": {
+      "cached": 3328,
+      "in": 3737,
+      "out": 36
+     },
+     "translate|gpt-6-luna": {
+      "cached": 23296,
+      "in": 34939,
+      "out": 797
+     }
+    }
+   },
+   "needs_review": 1,
+   "ok": true,
+   "review_items": [
+    {
+     "location": "正文段落 22",
+     "problem": "首次翻译未获得有效译文",
+     "snippet": "路面设缩缝，间距 5 m，切缝深度为面层厚度的 1/4。"
+    }
+   ],
+   "target": "fr",
+   "term_log": [
+    "\u001b[32m2026-12-05 19:05:47.837\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.runner_base\u001b[0m:\u001b[36m_log\u001b[0m:\u001b[36m183\u001b[0m - \u001b[1m[INFO] 正在进行全文审校：按段通读译文，检查指代、前后连贯和用词是否一致…\u001b[0m",
+    "\u001b[32m2026-12-05 19:05:55.840\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.full_review\u001b[0m:\u001b[36mrun_full_review\u001b[0m:\u001b[36m752\u001b[0m - \u001b[1m[全文审校] {'windows': 3, 'reviewed': 3, 'failed': 0, 'dropped': 0, 'split': 0, 'units': 28, 'skipped_long': 0, 'suggested': 2, 'adopted': 2, 'rejected': 0, 'stopped': False, 'skip",
+    "\u001b[32m2026-12-05 19:05:55.840\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.runner_base\u001b[0m:\u001b[36m_log\u001b[0m:\u001b[36m183\u001b[0m - \u001b[1m[OK] 全文审校完成：改了 2 处译文。\u001b[0m",
+    "\u001b[32m2026-12-05 19:05:59.983\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.runner_base\u001b[0m:\u001b[36m_observe_for_ledger\u001b[0m:\u001b[36m179\u001b[0m - \u001b[1m[账本] 各阶段用时：读取文件 10.6 秒，翻译 191 秒，生成文件 0.1 秒；其中等模型 202 秒（复查 89.8、审校小测验 51.6、翻译 23.9、标题审校 15.9、混合语言 11.4、文档说明 10.3、全文审校 8.0、重译 4.5、场景备注 4.0）。\u001b[0m",
+    "[{\"task_id\":\"a294e1a65f1941fe8425713ed5ca4d54\",\"surface\":\"word\",\"source_label\":\"zh-a2.docx\",\"state\":\"completed_with_issues\",\"terminal\":true,\"created_at\":1796497357.9211073,\"updated_at\":1796497559.99282,\"model_snapshot\":{\"translation\":{\"role\":\"translation\",\"label\":\"文本翻译模型\",\"capability\":\"text\",\"mode\":"
+   ],
+   "units": {
+    "p0": "Première partie : Clauses particulières du contrat",
+    "p1": "Le maître d’ouvrage du présent contrat est une société d’investissement dans les ressources en eau d’une ville, et l’entrepreneur est l’entreprise de construction retenue à l’issue de l’appel d’offres.",
+    "p10": "Deuxième partie : travaux électriques",
+    "p11": "Les cellules haute tension sont de type blindé métallique avec appareillage débrochable en position centrale, équipées de dispositifs numériques de protection intégrée.",
+    "p12": "Les réglages de protection seront définis après validation par le service de distribution électrique.",
+    "p13": "Les câbles basse tension seront des câbles armés de type YJV22, posés dans des tranchées à câbles.",
+    "p14": "Les jonctions devront être étanchéifiées et porter une plaque de repérage.",
+    "p15": "L’ensemble du site adoptera un régime de mise à la terre TN-S, avec une résistance de terre ne dépassant pas 1 Ω.",
+    "p16": "Les installations ne pourront être dissimulées qu’après obtention de résultats conformes aux essais ; le procès-verbal de réception des travaux dissimulés devra être rempli.",
+    "p17": "Le poste de transformation est équipé de deux transformateurs secs de 1250 kVA.",
+    "p18": "Leur taux de charge ne devrait pas dépasser 75 %.",
+    "p19": "Troisième partie : travaux extérieurs et espaces verts",
+    "p2": "L’entrepreneur doit soumettre le plan d’organisation des travaux au maître d’œuvre dans les 7 jours précédant le début des travaux.",
+    "p20": "Les voies du site industriel seront revêtues de béton de ciment, avec une couche de roulement de 220 mm d’épaisseur.",
+    "p21": "Le revêtement de chaussée comporte des joints de retrait espacés de 5 m ; la profondeur de sciage est égale au 1/4 de l’épaisseur de la couche de surface.",
+    "p22": "L’entrepreneur est chargé de la plantation des espaces verts du site industriel.",
+    "p23": "La période d’entretien est d’un an à compter de la réception provisoire.",
+    "p24": "Le taux de reprise des plants devra être supérieur ou égal à 95%.",
+    "p25": "Si ce taux n’est pas atteint, l’entrepreneur procédera aux plantations de remplacement lors de la saison de plantation suivante.",
+    "p26": "Voir le chapitre 7 du cahier des spécifications techniques.",
+    "p27": "Toute question non réglée par les présentes sera résolue d’un commun accord entre les deux parties.",
+    "p3": "Le maître d’œuvre est désigné par le maître d’ouvrage ; ses fonctions et pouvoirs sont définis à l’article 3 des clauses générales.",
+    "p4": "Ses instructions doivent être émises par écrit.",
+    "p5": "La retenue de garantie est de 3% du prix du contrat et sera restituée à l’expiration de la période de responsabilité pour les défauts.",
+    "p6": "Cette période court à compter de la réception des travaux achevés et est de 24 mois.",
+    "p7": "Les modifications des travaux font l’objet d’instructions de modification émises par le maître d’œuvre ; l’entrepreneur ne peut procéder à aucune modification de sa propre initiative.",
+    "p8": "Les instructions prévues à l’alinéa précédent doivent être approuvées par le maître d’ouvrage.",
+    "p9": "Tous les frais susmentionnés ne feront l’objet d’aucune facturation supplémentaire.",
+    "t0r0c0": "Poste de dépense",
+    "t0r0c1": "Partie responsable",
+    "t0r0c2": "Observations",
+    "t0r1c0": "Eau et électricité pour les travaux",
+    "t0r1c1": "Entrepreneur",
+    "t0r1c2": "Mesuré selon les quantités réelles",
+    "t0r2c0": "Route provisoire",
+    "t0r2c1": "Identique à gauche",
+    "t0r2c2": "Entretien compris",
+    "t0r3c0": "Essais par un tiers",
+    "t0r3c1": "Maître d’ouvrage",
+    "t0r3c2": "Conformément aux stipulations du contrat"
+   }
+  },
+  "zh-c1@en": {
+   "api_call_count": 39,
+   "direction": "zh-en",
+   "doc": "zh-c1",
+   "elapsed_sec": 151.4,
+   "ledger": {
+    "by_purpose": {
+     "full_review": 4,
+     "mixed": 1,
+     "profile": 1,
+     "review_quiz": 12,
+     "scene_note": 1,
+     "short_terms": 2,
+     "translate": 6
+    },
+    "cached_tokens": 93184,
+    "calls": 27,
+    "discarded": 0,
+    "gaps": {
+     "batches": 0,
+     "items": 0,
+     "truncated": 0
+    },
+    "input_tokens": 122436,
+    "output_tokens": 2018,
+    "partial": 0,
+    "reasons": {},
+    "seconds": 149.119,
+    "tokens_by_use": {
+     "full_review|gpt-6-luna": {
+      "cached": 13312,
+      "in": 19030,
+      "out": 32
+     },
+     "mixed|gpt-6-luna": {
+      "cached": 3328,
+      "in": 4666,
+      "out": 173
+     },
+     "profile|gpt-6-luna": {
+      "cached": 4096,
+      "in": 4284,
+      "out": 82
+     },
+     "review_quiz|gpt-6-luna": {
+      "cached": 39936,
+      "in": 51232,
+      "out": 543
+     },
+     "scene_note|gpt-6-luna": {
+      "cached": 3328,
+      "in": 3707,
+      "out": 69
+     },
+     "short_terms|gpt-6-luna": {
+      "cached": 9216,
+      "in": 9661,
+      "out": 113
+     },
+     "translate|gpt-6-luna": {
+      "cached": 19968,
+      "in": 29856,
+      "out": 1006
+     }
+    }
+   },
+   "needs_review": 0,
+   "ok": true,
+   "review_items": [],
+   "target": "en",
+   "term_log": [
+    "\u001b[32m2026-12-05 19:08:20.538\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.runner_base\u001b[0m:\u001b[36m_log\u001b[0m:\u001b[36m183\u001b[0m - \u001b[1m[INFO] 正在进行全文审校：按段通读译文，检查指代、前后连贯和用词是否一致…\u001b[0m",
+    "\u001b[32m2026-12-05 19:08:23.661\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.full_review\u001b[0m:\u001b[36mrun_full_review\u001b[0m:\u001b[36m752\u001b[0m - \u001b[1m[全文审校] {'windows': 4, 'reviewed': 4, 'failed': 0, 'dropped': 0, 'split': 0, 'units': 27, 'skipped_long': 0, 'suggested': 0, 'adopted': 0, 'rejected': 0, 'stopped': False, 'skip",
+    "\u001b[32m2026-12-05 19:08:23.661\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.runner_base\u001b[0m:\u001b[36m_log\u001b[0m:\u001b[36m183\u001b[0m - \u001b[1m[INFO] 全文审校完成：没有需要修改的译文。\u001b[0m",
+    "\u001b[32m2026-12-05 19:08:27.360\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.runner_base\u001b[0m:\u001b[36m_observe_for_ledger\u001b[0m:\u001b[36m179\u001b[0m - \u001b[1m[账本] 各阶段用时：读取文件 4.9 秒，翻译 144 秒，生成文件 0.1 秒；其中等模型 149 秒（短句用词统一 102、审校小测验 19.0、翻译 16.0、混合语言 11.9、文档说明 4.7、场景备注 3.6、全文审校 3.1）。\u001b[0m",
+    "[{\"task_id\":\"4da91772fcb54721bbe6cd3bf2544ccd\",\"surface\":\"word\",\"source_label\":\"zh-c1.docx\",\"state\":\"done\",\"terminal\":true,\"created_at\":1796497558.239343,\"updated_at\":1796497707.3683133,\"model_snapshot\":{\"translation\":{\"role\":\"translation\",\"label\":\"文本翻译模型\",\"capability\":\"text\",\"mode\":\"cloud\",\"provide"
+   ],
+   "units": {
+    "p0": "1 Foundation and Blinding Layer",
+    "p1": "After the excavation reaches the design elevation, the concrete blinding layer shall be poured immediately to prevent disturbance of the foundation soil.",
+    "p10": "Rubber waterstops shall be installed at expansion joints; Waterstop steel plates shall not be used as substitutes.",
+    "p11": "The construction joint between the base slab and the tank wall shall be located 300 mm above the base slab.",
+    "p12": "A waterstop steel plate shall be installed in the construction joint, with a specification of -300×3 mm.",
+    "p13": "Waterstop steel plates shall be lengthened by full-penetration welding on both sides, and the welds shall be free of slag inclusions and porosity.",
+    "p14": "Before placing the post-cast concrete, the surface of the construction joint shall be roughened and washed clean.",
+    "p15": "3 Embedded Parts and Ancillary Facilities",
+    "p16": "Embedded parts shall be installed and securely fixed before concrete placement.",
+    "p17": "The positional deviation of embedded parts shall not exceed 10 mm.",
+    "p18": "Two access openings shall be provided at the top of the tank, each with a diameter of 800 mm and fitted with a stainless steel cover plate.",
+    "p19": "A stainless steel ladder shall be provided below each access opening, with a rung spacing of 300 mm.",
+    "p2": "The concrete blinding layer shall be made of C15 concrete, with a thickness of 100 mm, and its surface shall be level.",
+    "p20": "The ladder shall be connected to the tank wall through embedded parts.",
+    "p21": "The cover plate for the access opening shall be lockable.",
+    "p22": "4 Settlement Monitoring",
+    "p23": "Settlement monitoring shall be carried out during construction of the tank and during the full water test.",
+    "p24": "Settlement monitoring points shall be installed at the four corners and the midpoints of the long sides of the tank wall, for a total of 6 points.",
+    "p25": "The settlement monitoring results shall be plotted as a time–settlement curve and submitted to the supervising engineer.",
+    "p26": "After completion of backfilling, the settlement monitoring frequency may be reduced to once a month.",
+    "p3": "The bottom slab reinforcement may be tied only after the concrete blinding layer has reached a strength of 1.2 MPa.",
+    "p4": "The backfill around the excavation shall be compacted in layers, with each layer no more than 300 mm thick.",
+    "p5": "The backfill shall not contain silt, humus soil, or frozen soil.",
+    "p6": "2 Tank Structure",
+    "p7": "The concrete impermeability grade of the clear water tank body is P8, and that of the tank roof slab is P6.",
+    "p8": "Specimens for the impermeability grade test shall be randomly sampled and prepared at the concrete placing location.",
+    "p9": "One expansion joint shall be provided in the tank wall, with a joint width of 30 mm, filled with closed-cell polyethylene foam board.",
+    "t0r0c0": "Component",
+    "t0r0c1": "Requirements",
+    "t0r0c2": "Inspection method",
+    "t0r1c0": "Expansion joint",
+    "t0r1c1": "Joint width 30 mm, waterstop centered",
+    "t0r1c2": "Measurement with a ruler",
+    "t0r2c0": "Waterstop steel plate",
+    "t0r2c1": "Centered, with full welds",
+    "t0r2c2": "Visual inspection",
+    "t0r3c0": "Access ladder",
+    "t0r3c1": "Securely installed, with corrosion protection intact",
+    "t0r3c2": "Visual inspection and manual test"
+   }
+  },
+  "zh-c1@fr": {
+   "api_call_count": 39,
+   "direction": "zh-fr",
+   "doc": "zh-c1",
+   "elapsed_sec": 181.4,
+   "ledger": {
+    "by_purpose": {
+     "full_review": 4,
+     "mixed": 1,
+     "profile": 1,
+     "review_quiz": 12,
+     "short_terms": 1,
+     "translate": 6
+    },
+    "cached_tokens": 29056,
+    "calls": 25,
+    "discarded": 1,
+    "gaps": {
+     "batches": 0,
+     "items": 0,
+     "truncated": 0
+    },
+    "input_tokens": 54127,
+    "output_tokens": 3755,
+    "partial": 0,
+    "reasons": {
+     "timeout": 1
+    },
+    "seconds": 179.119,
+    "tokens_by_use": {
+     "full_review|gpt-6-luna": {
+      "in": 5105,
+      "out": 852
+     },
+     "mixed|gpt-6-luna": {
+      "cached": 4352,
+      "in": 4558,
+      "out": 310
+     },
+     "profile|gpt-6-luna": {
+      "in": 806,
+      "out": 0
+     },
+     "review_quiz|gpt-6-luna": {
+      "in": 9760,
+      "out": 947
+     },
+     "short_terms|gpt-6-luna": {
+      "cached": 3328,
+      "in": 4714,
+      "out": 32
+     },
+     "translate|gpt-6-luna": {
+      "cached": 21376,
+      "in": 29184,
+      "out": 1614
+     }
+    }
+   },
+   "needs_review": 0,
+   "ok": true,
+   "review_items": [],
+   "target": "fr",
+   "term_log": [
+    "\u001b[32m2026-12-05 19:08:53.065\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.runner_base\u001b[0m:\u001b[36m_log\u001b[0m:\u001b[36m183\u001b[0m - \u001b[1m[INFO] 正在进行全文审校：按段通读译文，检查指代、前后连贯和用词是否一致…\u001b[0m",
+    "\u001b[32m2026-12-05 19:09:01.245\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.full_review\u001b[0m:\u001b[36mrun_full_review\u001b[0m:\u001b[36m752\u001b[0m - \u001b[1m[全文审校] {'windows': 4, 'reviewed': 4, 'failed': 0, 'dropped': 0, 'split': 0, 'units': 27, 'skipped_long': 0, 'suggested': 2, 'adopted': 2, 'rejected': 0, 'stopped': False, 'skip",
+    "\u001b[32m2026-12-05 19:09:01.245\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.runner_base\u001b[0m:\u001b[36m_log\u001b[0m:\u001b[36m183\u001b[0m - \u001b[1m[OK] 全文审校完成：改了 2 处译文。\u001b[0m",
+    "\u001b[32m2026-12-05 19:09:01.360\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.runner_base\u001b[0m:\u001b[36m_observe_for_ledger\u001b[0m:\u001b[36m179\u001b[0m - \u001b[1m[账本] 各阶段用时：读取文件 122 秒，翻译 57.1 秒，生成文件 0.1 秒；其中等模型 179 秒（文档说明 122、翻译 38.2、混合语言 15.0、审校小测验 8.6、全文审校 8.2、短句用词统一 2.0）。\u001b[0m",
+    "[{\"task_id\":\"3755e14154f14b229032130d2c614bd3\",\"surface\":\"word\",\"source_label\":\"zh-c1.docx\",\"state\":\"done\",\"terminal\":true,\"created_at\":1796497562.2397869,\"updated_at\":1796497741.368367,\"model_snapshot\":{\"translation\":{\"role\":\"translation\",\"label\":\"文本翻译模型\",\"capability\":\"text\",\"mode\":\"cloud\",\"provide"
+   ],
+   "units": {
+    "p0": "1 Fondations et couche de propreté",
+    "p1": "Après l’excavation de la fouille jusqu’à la cote altimétrique prévue au projet, le béton de propreté doit être coulé immédiatement afin d’éviter la déstabilisation du sol de fondation.",
+    "p10": "Une bande d’étanchéité en caoutchouc doit être installée au niveau du joint de dilatation ; elle ne doit pas être remplacée par une tôle d’étanchéité en acier.",
+    "p11": "Le joint de reprise entre la dalle de fond et la paroi du bassin doit être situé à 300 mm au-dessus de la dalle de fond.",
+    "p12": "Une tôle d’étanchéité de dimensions -300×3 mm est installée dans le joint de reprise.",
+    "p13": "Le raccordement longitudinal de la tôle d’étanchéité en acier doit être réalisé par un soudage continu des deux côtés ; les cordons de soudure ne doivent présenter ni inclusions de laitier ni soufflures.",
+    "p14": "Avant le bétonnage de reprise, la surface du joint de reprise doit être piquée et soigneusement lavée.",
+    "p15": "3 Pièces incorporées et installations annexes",
+    "p16": "Les pièces incorporées doivent être installées et solidement fixées avant le coulage du béton.",
+    "p17": "L’écart de position des pièces incorporées ne doit pas être supérieur à 10 mm.",
+    "p18": "Deux trous d’accès pour maintenance sont prévus au sommet du bassin, d’un diamètre de 800 mm, avec des couvercles en acier inoxydable.",
+    "p19": "Une échelle en acier inoxydable est installée sous les trous d’accès pour maintenance ; l’espacement entre les barreaux est de 300 mm.",
+    "p2": "La couche de propreté est réalisée en béton C15, d’une épaisseur de 100 mm, et sa surface doit être plane.",
+    "p20": "L’échelle doit être reliée à la paroi du bassin au moyen de pièces incorporées.",
+    "p21": "Les couvercles des trous d’accès pour maintenance doivent pouvoir être verrouillés.",
+    "p22": "4 Observation des tassements",
+    "p23": "Des observations des tassements doivent être effectuées pendant la construction du bassin ainsi que pendant l’essai de mise en eau.",
+    "p24": "Les points d’observation des tassements sont implantés aux quatre angles du bassin et au milieu des côtés longs, soit 6 points au total.",
+    "p25": "Les résultats des observations des tassements doivent être représentés sous forme de courbe temps—tassement et remis à l’ingénieur chargé du contrôle.",
+    "p26": "Après l’achèvement du remblai, la fréquence des observations des tassements peut être réduite à une fois par mois.",
+    "p3": "Les armatures de la dalle de fond doivent être ligaturées uniquement après que le béton de propreté a atteint une résistance de 1,2 MPa.",
+    "p4": "Le remblai autour de la fouille doit être compacté par couches, chaque couche ayant une épaisseur maximale de 300 mm.",
+    "p5": "Le remblai ne doit contenir ni boue, ni terre végétale, ni sol gelé.",
+    "p6": "2 Structure du bassin",
+    "p7": "Le béton du bassin du réservoir d’eau claire présente une classe d’imperméabilité P8, tandis que la dalle de couverture du bassin est de classe P6.",
+    "p8": "Les éprouvettes destinées à l’essai de résistance à l’imperméabilité doivent être confectionnées à partir d’échantillons prélevés aléatoirement sur le lieu de coulage.",
+    "p9": "Un joint de dilatation est prévu dans la paroi du bassin ; sa largeur est de 30 mm et il est rempli d’un panneau de mousse de polyéthylène à cellules fermées.",
+    "t0r0c0": "Élément",
+    "t0r0c1": "Exigences",
+    "t0r0c2": "Méthode de contrôle",
+    "t0r1c0": "Joint de dilatation",
+    "t0r1c1": "Largeur du joint : 30 mm, bande d’étanchéité centrée.",
+    "t0r1c2": "Mesurage à la règle",
+    "t0r2c0": "Tôle d’étanchéité",
+    "t0r2c1": "Centrée, cordon de soudure bien rempli",
+    "t0r2c2": "Observation",
+    "t0r3c0": "Échelle",
+    "t0r3c1": "Installation solide, protection anticorrosion en bon état",
+    "t0r3c2": "Observation, manipulation manuelle"
+   }
+  },
+  "zh-c2@en": {
+   "api_call_count": 35,
+   "direction": "zh-en",
+   "doc": "zh-c2",
+   "elapsed_sec": 74.9,
+   "ledger": {
+    "by_purpose": {
+     "full_review": 6,
+     "heading_review": 1,
+     "profile": 1,
+     "review_quiz": 12,
+     "scene_note": 1,
+     "short_terms": 1,
+     "translate": 7
+    },
+    "cached_tokens": 97280,
+    "calls": 29,
+    "discarded": 0,
+    "gaps": {
+     "batches": 0,
+     "items": 0,
+     "truncated": 0
+    },
+    "input_tokens": 131165,
+    "output_tokens": 1770,
+    "partial": 0,
+    "reasons": {},
+    "seconds": 72.548,
+    "tokens_by_use": {
+     "full_review|gpt-6-luna": {
+      "cached": 19968,
+      "in": 27987,
+      "out": 152
+     },
+     "heading_review|gpt-6-luna": {
+      "cached": 3328,
+      "in": 3930,
+      "out": 8
+     },
+     "profile|gpt-6-luna": {
+      "cached": 3328,
+      "in": 4199,
+      "out": 131
+     },
+     "review_quiz|gpt-6-luna": {
+      "cached": 40704,
+      "in": 51280,
+      "out": 802
+     },
+     "scene_note|gpt-6-luna": {
+      "cached": 3328,
+      "in": 3736,
+      "out": 30
+     },
+     "short_terms|gpt-6-luna": {
+      "cached": 3328,
+      "in": 4882,
+      "out": 33
+     },
+     "translate|gpt-6-luna": {
+      "cached": 23296,
+      "in": 35151,
+      "out": 614
+     }
+    }
+   },
+   "needs_review": 0,
+   "ok": true,
+   "review_items": [],
+   "target": "en",
+   "term_log": [
+    "\u001b[32m2026-12-05 19:06:53.010\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.runner_base\u001b[0m:\u001b[36m_log\u001b[0m:\u001b[36m183\u001b[0m - \u001b[1m[INFO] 正在进行全文审校：按段通读译文，检查指代、前后连贯和用词是否一致…\u001b[0m",
+    "\u001b[32m2026-12-05 19:07:19.857\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.full_review\u001b[0m:\u001b[36mrun_full_review\u001b[0m:\u001b[36m752\u001b[0m - \u001b[1m[全文审校] {'windows': 6, 'reviewed': 6, 'failed': 0, 'dropped': 0, 'split': 0, 'units': 24, 'skipped_long': 0, 'suggested': 0, 'adopted': 0, 'rejected': 0, 'stopped': False, 'skip",
+    "\u001b[32m2026-12-05 19:07:19.857\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.runner_base\u001b[0m:\u001b[36m_log\u001b[0m:\u001b[36m183\u001b[0m - \u001b[1m[INFO] 全文审校完成：没有需要修改的译文。\u001b[0m",
+    "\u001b[32m2026-12-05 19:07:22.620\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.runner_base\u001b[0m:\u001b[36m_observe_for_ledger\u001b[0m:\u001b[36m179\u001b[0m - \u001b[1m[账本] 各阶段用时：读取文件 4.6 秒，翻译 67.8 秒，生成文件 0.1 秒；其中等模型 72.3 秒（全文审校 26.8、审校小测验 15.8、翻译 12.7、短句用词统一 7.3、文档说明 4.5、场景备注 2.6、标题审校 2.4）。\u001b[0m",
+    "[{\"task_id\":\"d2b06bf3c2a8422fac46ebc88535466d\",\"surface\":\"word\",\"source_label\":\"zh-c2.docx\",\"state\":\"done\",\"terminal\":true,\"created_at\":1796497570.0713758,\"updated_at\":1796497642.6287389,\"model_snapshot\":{\"translation\":{\"role\":\"translation\",\"label\":\"文本翻译模型\",\"capability\":\"text\",\"mode\":\"cloud\",\"provid"
+   ],
+   "units": {
+    "p0": "Article 1 Contracting Parties",
+    "p1": "Employer: A certain municipal water affairs investment Co., Ltd. Contractor: The construction contractor selected through tendering.",
+    "p10": "The contract duration is 540 calendar days, commencing on the date stated in the commencement order.",
+    "p11": "If the contract duration is delayed for reasons attributable to the Employer, the Contractor is entitled to an extension of time.",
+    "p12": "If the contract duration is delayed for reasons attributable to the Contractor, the Contractor shall pay liquidated damages equal to 0.05% of the Contract Price for each day of delay.",
+    "p13": "The total liquidated damages shall not exceed 5% of the Contract Price.",
+    "p14": "Article 4: Variations",
+    "p15": "Variations shall be proposed by the Engineer and implemented upon approval by the Employer.",
+    "p16": "Within 14 days after receiving the instruction for the variation, the Contractor shall submit the valuation of the variation to the Engineer.",
+    "p17": "Any increase or decrease in costs arising from a variation shall be adjusted in the Contract Price in accordance with the pricing principles stipulated in this Contract.",
+    "p18": "Article 5: Completion Acceptance and Defects Liability",
+    "p19": "Upon completing all the Works, the Contractor shall apply for completion acceptance in writing.",
+    "p2": "The Engineer is appointed by the Employer to supervise and administer the Works on the Employer’s behalf.",
+    "p20": "The Engineer shall organize the completion acceptance within 28 days after receiving the application.",
+    "p21": "The Defects Liability Period shall be 24 months, commencing on the date the Works pass completion acceptance.",
+    "p22": "During the Defects Liability Period, the Contractor shall be responsible for remedying defects in the Works. If the Contractor refuses to remedy them, the Employer may deduct the cost of the repairs from the retention.",
+    "p3": "The Contractor shall comply with the Engineer’s instructions, but the Engineer has no authority to change the Contract Price.",
+    "p4": "Article 2 Contract Price and Payment",
+    "p5": "The Contract Price is a fixed lump sum and is not subject to adjustment except for variations.",
+    "p6": "The Employer shall pay the Contractor monthly progress payments equal to 80% of the value of the work completed.",
+    "p7": "Upon successful completion of the project acceptance inspection, cumulative payments shall reach 97% of the Contract Price.",
+    "p8": "The remaining 3% shall be retained as retention and refunded without interest upon expiry of the Defects Liability Period.",
+    "p9": "Article 3 Contract Duration",
+    "t0r0c0": "Item",
+    "t0r0c1": "Responsible Party",
+    "t0r0c2": "Time Limit",
+    "t0r1c0": "Submit the valuation of the variation",
+    "t0r1c1": "Contractor",
+    "t0r1c2": "14 days after receiving the variation instruction",
+    "t0r2c0": "Organize the completion acceptance",
+    "t0r2c1": "Engineer",
+    "t0r2c2": "28 days after receipt of the application",
+    "t0r3c0": "Return the retention",
+    "t0r3c1": "Employer",
+    "t0r3c2": "14 days after the end of the Defects Liability Period"
+   }
+  },
+  "zh-c2@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-c2",
+   "elapsed_sec": 674.6,
+   "error": "CLI exited 1: locked_layers\": \"\", \"cad_translation_font\": \"compatible\", \"cad_output_version\": \"source\", \"cad_outside_order\": \"below,right,left,above\", \"cad_shrink_source\": true, \"options\": null}, \"accepted\": {}, \"result\": {\"task_id\": \"03738aafebc64802ae1440cefb8dc7d9\", \"surface\": \"word\", \"state\": \"error\", \"terminal\": true, \"output_dir\": \"\", \"files\": [{\"name\": \"zh-c2.docx\", \"relative_path\": \"zh-c2.docx\", \"state\": \"failed\", \"output\": \"\"}], \"generated_count\": 0, \"failed_count\": 1, \"review_count\": 0, \"report_path\": \"\", \"review_dir\": \"\", \"message\": \"模型服务持续提示繁忙：已降至最低速度，150 秒内仍未恢复。请稍后重试，或在设置中更换连接或 API 密钥后重新开始。\"}}\n",
+   "ok": false,
+   "target": "fr"
+  },
+  "zh-e@en": {
+   "api_call_count": 18,
+   "direction": "zh-en",
+   "doc": "zh-e",
+   "elapsed_sec": 43.8,
+   "ledger": {
+    "by_purpose": {
+     "full_review": 3,
+     "heading_review": 1,
+     "profile": 1,
+     "review_quiz": 12,
+     "translate": 3
+    },
+    "cached_tokens": 16640,
+    "calls": 20,
+    "discarded": 0,
+    "gaps": {
+     "batches": 0,
+     "items": 0,
+     "truncated": 0
+    },
+    "input_tokens": 37411,
+    "output_tokens": 2419,
+    "partial": 0,
+    "reasons": {},
+    "seconds": 41.624,
+    "tokens_by_use": {
+     "full_review|gpt-6-luna": {
+      "in": 4258,
+      "out": 490
+     },
+     "heading_review|gpt-6-luna": {
+      "cached": 3328,
+      "in": 3891,
+      "out": 8
+     },
+     "profile|gpt-6-luna": {
+      "cached": 3328,
+      "in": 4209,
+      "out": 149
+     },
+     "review_quiz|gpt-6-luna": {
+      "in": 9760,
+      "out": 1059
+     },
+     "translate|gpt-6-luna": {
+      "cached": 9984,
+      "in": 15293,
+      "out": 713
+     }
+    }
+   },
+   "needs_review": 0,
+   "ok": true,
+   "review_items": [],
+   "target": "en",
+   "term_log": [
+    "\u001b[32m2026-12-05 19:09:02.860\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.runner_base\u001b[0m:\u001b[36m_log\u001b[0m:\u001b[36m183\u001b[0m - \u001b[1m[INFO] 正在进行全文审校：按段通读译文，检查指代、前后连贯和用词是否一致…\u001b[0m",
+    "\u001b[32m2026-12-05 19:09:11.139\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.full_review\u001b[0m:\u001b[36mrun_full_review\u001b[0m:\u001b[36m752\u001b[0m - \u001b[1m[全文审校] {'windows': 3, 'reviewed': 3, 'failed': 0, 'dropped': 0, 'split': 0, 'units': 18, 'skipped_long': 0, 'suggested': 1, 'adopted': 1, 'rejected': 0, 'stopped': False, 'skip",
+    "\u001b[32m2026-12-05 19:09:11.139\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.runner_base\u001b[0m:\u001b[36m_log\u001b[0m:\u001b[36m183\u001b[0m - \u001b[1m[OK] 全文审校完成：改了 1 处译文。\u001b[0m",
+    "\u001b[32m2026-12-05 19:09:11.236\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.runner_base\u001b[0m:\u001b[36m_observe_for_ledger\u001b[0m:\u001b[36m179\u001b[0m - \u001b[1m[账本] 各阶段用时：读取文件 5.7 秒，翻译 35.8 秒，生成文件 0.1 秒；其中等模型 41.4 秒（翻译 18.6、全文审校 8.3、审校小测验 7.0、文档说明 5.6、标题审校 2.0）。\u001b[0m",
+    "[{\"task_id\":\"c805698f658a40fd95303d6239191796\",\"surface\":\"word\",\"source_label\":\"zh-e.docx\",\"state\":\"done\",\"terminal\":true,\"created_at\":1796497709.6105719,\"updated_at\":1796497751.2437022,\"model_snapshot\":{\"translation\":{\"role\":\"translation\",\"label\":\"文本翻译模型\",\"capability\":\"text\",\"mode\":\"cloud\",\"provide"
+   ],
+   "units": {
+    "p0": "Operation and Maintenance Manual, Chapter 5 Dosing System",
+    "p1": "This system doses polyaluminum chloride into the raw water for coagulation and sedimentation. The chemical is dosed as a 10% solution, and the dosing point is located at the inlet of the water distribution well.",
+    "p10": "After verifying that the records are consistent with the site conditions, the incoming personnel shall sign. Any questions about the records shall be clarified in person,",
+    "p11": "and the incoming personnel shall not sign later after the outgoing personnel have left.",
+    "p12": "If the same alarm occurs in two consecutive shifts, the shift supervisor shall report it to the Production Technology Department, which shall decide whether to arrange maintenance.",
+    "p13": "Chapter 7 Winter Operation",
+    "p14": "When the air temperature is below 0 ℃, the outdoor chemical dosing pipelines shall have their electric heat tracing switched on, and the heat-tracing current shall be inspected every two hours.",
+    "p15": "Pipelines and instruments that are out of service shall be drained, and the valves shall be kept half open to prevent freezing and cracking.",
+    "p16": "When resuming operation, first check that the heat tracing and insulation are intact, then slowly fill with water and vent the air. The equipment may be put into service only after confirming that there are no leaks.",
+    "p17": "Matters not specified in this chapter shall be handled in accordance with the seasonal operation regulations issued by the plant. Where the regulations are inconsistent with this manual, the stricter requirement shall prevail.",
+    "p2": "The dosage is automatically adjusted according to the raw water turbidity: when the turbidity is below 20 NTU, the dosage is 15 mg/L; when it is above 100 NTU, the duty operator shall determine the dosage based on the jar test results.",
+    "p3": "The chemical solution tank has two compartments, which are used alternately. While one compartment is being prepared, the other supplies solution to the dosing pump,",
+    "p4": "therefore, both compartments must never be drained completely at the same time.",
+    "p5": "The dosing pump is a diaphragm pump, and both the stroke and frequency can be adjusted. The pump shall be stopped before adjusting the stroke; the frequency may be adjusted while the pump is running.",
+    "p6": "If the pressure gauge reading on the outlet pipe suddenly increases, this usually indicates that the downstream pipeline is blocked or that the backpressure valve is stuck. Stop the pump immediately for inspection; do not force dosing by increasing the stroke.",
+    "p7": "The chemical is corrosive. Operators shall wear safety goggles and acid-resistant gloves; if it splashes onto the skin, rinse with plenty of clean water for at least 15 minutes.",
+    "p8": "Chapter 6 Shift Handover",
+    "p9": "Before handing over the shift, on-duty personnel shall complete the following records: liquid levels in each compartment, chemical dosage, metering pump operating time, and any abnormal conditions that occurred during the shift and the results of their handling."
+   }
+  },
+  "zh-e@fr": {
+   "api_call_count": 18,
+   "direction": "zh-fr",
+   "doc": "zh-e",
+   "elapsed_sec": 408.1,
+   "ledger": {
+    "by_purpose": {
+     "full_review": 7,
+     "heading_review": 1,
+     "profile": 1,
+     "review_quiz": 55,
+     "translate": 3
+    },
+    "cached_tokens": 27392,
+    "calls": 67,
+    "discarded": 47,
+    "gaps": {
+     "batches": 0,
+     "items": 0,
+     "truncated": 0
+    },
+    "input_tokens": 92976,
+    "output_tokens": 2597,
+    "partial": 0,
+    "reasons": {
+     "rate_limited": 46,
+     "timeout": 1
+    },
+    "seconds": 405.687,
+    "tokens_by_use": {
+     "full_review|gpt-6-luna": {
+      "in": 11432,
+      "out": 248
+     },
+     "heading_review|gpt-6-luna": {
+      "cached": 3328,
+      "in": 3937,
+      "out": 52
+     },
+     "profile|gpt-6-luna": {
+      "cached": 3328,
+      "in": 4210,
+      "out": 241
+     },
+     "review_quiz|gpt-6-luna": {
+      "cached": 10752,
+      "in": 57999,
+      "out": 1281
+     },
+     "translate|gpt-6-luna": {
+      "cached": 9984,
+      "in": 15398,
+      "out": 775
+     }
+    }
+   },
+   "needs_review": 0,
+   "ok": true,
+   "review_items": [],
+   "target": "fr",
+   "term_log": [
+    "\u001b[32m2026-12-05 19:13:19.946\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.runner_base\u001b[0m:\u001b[36m_log\u001b[0m:\u001b[36m183\u001b[0m - \u001b[1m[INFO] 正在进行全文审校：按段通读译文，检查指代、前后连贯和用词是否一致…\u001b[0m",
+    "\u001b[32m2026-12-05 19:15:21.561\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.full_review\u001b[0m:\u001b[36m_ask_window\u001b[0m:\u001b[36m523\u001b[0m - \u001b[1m全文审校：一个窗口审校失败，保持原译文：TextTransportError('read_timeout：模型 120 秒没有返回新内容；已收到的完整条目先收下。')\u001b[0m",
+    "\u001b[32m2026-12-05 19:15:23.189\u001b[0m | \u001b[34m\u001b[1mDEBUG   \u001b[0m | \u001b[36mcore.api_concurrency_control\u001b[0m:\u001b[36m_announce_slowdown\u001b[0m:\u001b[36m430\u001b[0m - \u001b[34m\u001b[1m全文审校 上游限流：并发 2 → 1（最低 1）\u001b[0m",
+    "\u001b[32m2026-12-05 19:15:26.561\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.full_review\u001b[0m:\u001b[36mask\u001b[0m:\u001b[36m657\u001b[0m - \u001b[1m全文审校：一个窗口没审成，5 秒后再问一次\u001b[0m",
+    "\u001b[32m2026-12-05 19:15:31.766\u001b[0m | \u001b[33m\u001b[1mWARNING \u001b[0m | \u001b[36mcore.api_concurrency_control\u001b[0m:\u001b[36m_wait_out_minimum_capacity_limit\u001b[0m:\u001b[36m521\u001b[0m - \u001b[33m\u001b[1m全文审校 上游仍在限流（并发已在最低档 1）；等待 1.9s 后重试当前批次，已持续 0s。\u001b[0m",
+    "\u001b[32m2026-12-05 19:15:36.756\u001b[0m | \u001b[33m\u001b[1mWARNING \u001b[0m | \u001b[36mcore.api_concurrency_control\u001b[0m:\u001b[36m_wait_out_minimum_capacity_limit\u001b[0m:\u001b[36m521\u001b[0m - \u001b[33m\u001b[1m全文审校 上游仍在限流（并发已在最低档 1）；等待 4.9s 后重试当前批次，已持续 4s。\u001b[0m",
+    "\u001b[32m2026-12-05 19:15:49.278\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.full_review\u001b[0m:\u001b[36mrun_full_review\u001b[0m:\u001b[36m752\u001b[0m - \u001b[1m[全文审校] {'windows': 3, 'reviewed': 3, 'failed': 0, 'dropped': 0, 'split': 0, 'units': 18, 'skipped_long': 0, 'suggested': 0, 'adopted': 0, 'rejected': 0, 'stopped': False, 'skip",
+    "\u001b[32m2026-12-05 19:15:49.278\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.runner_base\u001b[0m:\u001b[36m_log\u001b[0m:\u001b[36m183\u001b[0m - \u001b[1m[INFO] 全文审校完成：没有需要修改的译文。\u001b[0m",
+    "\u001b[32m2026-12-05 19:15:49.373\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.runner_base\u001b[0m:\u001b[36m_observe_for_ledger\u001b[0m:\u001b[36m179\u001b[0m - \u001b[1m[账本] 各阶段用时：读取文件 94.2 秒，翻译 311 秒，生成文件 0.1 秒；其中等模型 401 秒（审校小测验 148、全文审校 144、文档说明 94.1、翻译 9.5、标题审校 4.3）。\u001b[0m",
+    "[{\"task_id\":\"c8d7a054a96c45ae8c44825080129e7d\",\"surface\":\"word\",\"source_label\":\"zh-e.docx\",\"state\":\"done\",\"terminal\":true,\"created_at\":1796497743.6858456,\"updated_at\":1796498149.3814907,\"model_snapshot\":{\"translation\":{\"role\":\"translation\",\"label\":\"文本翻译模型\",\"capability\":\"text\",\"mode\":\"cloud\",\"provide"
+   ],
+   "units": {
+    "p0": "Manuel d’exploitation et de maintenance — Chapitre 5 Système de dosage de réactif",
+    "p1": "Le système injecte du polychlorure d’aluminium dans l’eau brute pour la coagulation et la décantation. Le réactif est dosé sous forme d’une solution à 10 %, au point d’injection situé à l’entrée du puits de répartition.",
+    "p10": "Le personnel prenant son poste signe après avoir vérifié que les enregistrements correspondent à la situation sur place. En cas de doute sur un enregistrement, il doit demander des éclaircissements directement au collègue sortant,",
+    "p11": "et ne doit pas signer après le départ de celui-ci.",
+    "p12": "Si la même alarme survient pendant deux postes consécutifs, le chef d’équipe doit en informer le service de la production et de la technique, qui décidera s’il convient de programmer une intervention de maintenance.",
+    "p13": "Chapitre 7 Exploitation en hiver",
+    "p14": "Lorsque la température de l’air est inférieure à 0 ℃, activer le traçage électrique des conduites de dosage extérieures et vérifier le courant du traçage toutes les deux heures.",
+    "p15": "Purger les conduites et les instruments hors service, et maintenir les vannes à moitié ouvertes afin d’éviter leur rupture par le gel.",
+    "p16": "Lors de la remise en service, vérifier d’abord que le traçage électrique et l’isolation sont en bon état, puis remplir lentement les conduites d’eau et les purger. Ne les remettre en service qu’après avoir confirmé l’absence de fuite.",
+    "p17": "Les points non précisés dans le présent chapitre sont régis par les consignes d’exploitation saisonnières publiées par la direction de l’usine. En cas de divergence entre ces consignes et le présent manuel, la disposition la plus stricte prévaut.",
+    "p2": "La dose est réglée automatiquement en fonction de la turbidité de l’eau brute : lorsque celle-ci est inférieure à 20 NTU, le dosage est de 15 mg/L ; lorsqu’elle est supérieure à 100 NTU, le personnel de service la détermine en fonction des résultats de l’essai au bécher.",
+    "p3": "La cuve de dissolution comporte deux compartiments utilisés en alternance. Lorsqu’une solution est préparée dans l’un des compartiments, l’autre alimente la pompe doseuse,",
+    "p4": "il est donc interdit de vider les deux compartiments en même temps, à quelque moment que ce soit.",
+    "p5": "La pompe doseuse est une pompe à membrane dont la course et la fréquence sont réglables. Avant de régler la course, il faut arrêter la pompe ; la fréquence peut être réglée pendant son fonctionnement.",
+    "p6": "Si la pression indiquée par le manomètre de la conduite de sortie augmente soudainement, cela signifie généralement que la conduite en aval est obstruée ou que la vanne de contre-pression est bloquée. Il faut arrêter immédiatement la pompe et procéder à une vérification. Il est interdit d’augmenter la course pour forcer le dosage.",
+    "p7": "Le réactif est corrosif. Le personnel doit porter des lunettes de protection et des gants résistants aux acides. En cas de contact avec la peau, rincer abondamment à l’eau claire pendant au moins 15 minutes.",
+    "p8": "Chapitre 6 Relève de poste",
+    "p9": "Avant la relève, le personnel de service doit consigner les éléments suivants : les niveaux des différents bassins, les quantités de réactif injectées, la durée de fonctionnement des pompes doseuses, ainsi que les anomalies survenues pendant le poste et les mesures prises."
+   }
+  },
+  "zh-h1@en": {
+   "api_call_count": 19,
+   "direction": "zh-en",
+   "doc": "zh-h1",
+   "elapsed_sec": 80.3,
+   "ledger": {
+    "by_purpose": {
+     "full_review": 6,
+     "profile": 1,
+     "review_quiz": 26,
+     "translate": 3
+    },
+    "cached_tokens": 13312,
+    "calls": 36,
+    "discarded": 17,
+    "gaps": {
+     "batches": 0,
+     "items": 0,
+     "truncated": 0
+    },
+    "input_tokens": 49014,
+    "output_tokens": 2116,
+    "partial": 0,
+    "reasons": {
+     "rate_limited": 17
+    },
+    "seconds": 78.008,
+    "tokens_by_use": {
+     "full_review|gpt-6-luna": {
+      "in": 7773,
+      "out": 454
+     },
+     "profile|gpt-6-luna": {
+      "cached": 3328,
+      "in": 4100,
+      "out": 82
+     },
+     "review_quiz|gpt-6-luna": {
+      "in": 22079,
+      "out": 1170
+     },
+     "translate|gpt-6-luna": {
+      "cached": 9984,
+      "in": 15062,
+      "out": 410
+     }
+    }
+   },
+   "needs_review": 0,
+   "ok": true,
+   "review_items": [],
+   "target": "en",
+   "term_log": [
+    "\u001b[32m2026-12-05 19:18:08.837\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.runner_base\u001b[0m:\u001b[36m_log\u001b[0m:\u001b[36m183\u001b[0m - \u001b[1m[INFO] 正在进行全文审校：按段通读译文，检查指代、前后连贯和用词是否一致…\u001b[0m",
+    "\u001b[32m2026-12-05 19:18:10.604\u001b[0m | \u001b[33m\u001b[1mWARNING \u001b[0m | \u001b[36mcore.api_concurrency_control\u001b[0m:\u001b[36m_wait_out_minimum_capacity_limit\u001b[0m:\u001b[36m521\u001b[0m - \u001b[33m\u001b[1m全文审校 上游仍在限流（并发已在最低档 1）；等待 2.2s 后重试当前批次，已持续 0s。\u001b[0m",
+    "\u001b[32m2026-12-05 19:18:31.349\u001b[0m | \u001b[33m\u001b[1mWARNING \u001b[0m | \u001b[36mcore.api_concurrency_control\u001b[0m:\u001b[36m_wait_out_minimum_capacity_limit\u001b[0m:\u001b[36m521\u001b[0m - \u001b[33m\u001b[1m全文审校 上游仍在限流（并发已在最低档 1）；等待 4.4s 后重试当前批次，已持续 20s。\u001b[0m",
+    "\u001b[32m2026-12-05 19:18:37.166\u001b[0m | \u001b[33m\u001b[1mWARNING \u001b[0m | \u001b[36mcore.api_concurrency_control\u001b[0m:\u001b[36m_wait_out_minimum_capacity_limit\u001b[0m:\u001b[36m521\u001b[0m - \u001b[33m\u001b[1m全文审校 上游仍在限流（并发已在最低档 1）；等待 8.2s 后重试当前批次，已持续 26s。\u001b[0m",
+    "\u001b[32m2026-12-05 19:18:57.126\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.full_review\u001b[0m:\u001b[36mrun_full_review\u001b[0m:\u001b[36m752\u001b[0m - \u001b[1m[全文审校] {'windows': 3, 'reviewed': 3, 'failed': 0, 'dropped': 0, 'split': 0, 'units': 19, 'skipped_long': 0, 'suggested': 0, 'adopted': 0, 'rejected': 0, 'stopped': False, 'skip",
+    "\u001b[32m2026-12-05 19:18:57.126\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.runner_base\u001b[0m:\u001b[36m_log\u001b[0m:\u001b[36m183\u001b[0m - \u001b[1m[INFO] 全文审校完成：没有需要修改的译文。\u001b[0m",
+    "\u001b[32m2026-12-05 19:18:57.217\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.runner_base\u001b[0m:\u001b[36m_observe_for_ledger\u001b[0m:\u001b[36m179\u001b[0m - \u001b[1m[账本] 各阶段用时：读取文件 4.0 秒，翻译 73.9 秒，生成文件 0.1 秒；其中等模型 65.1 秒（全文审校 35.6、审校小测验 19.7、翻译 5.8、文档说明 3.9）。\u001b[0m",
+    "[{\"task_id\":\"aa9c5b4b8fbb490ca2d9be8ad7035670\",\"surface\":\"word\",\"source_label\":\"zh-h1.docx\",\"state\":\"done\",\"terminal\":true,\"created_at\":1796498259.2082374,\"updated_at\":1796498337.224824,\"model_snapshot\":{\"translation\":{\"role\":\"translation\",\"label\":\"文本翻译模型\",\"capability\":\"text\",\"mode\":\"cloud\",\"provide"
+   ],
+   "units": {
+    "p0": "1 Flocculation and sedimentation",
+    "p1": "Each flocculation basin shall be equipped with six mechanical mixers with three speed settings.",
+    "p10": "Air and water are used together for backwashing. Two blowers and three backwash water pumps are provided.",
+    "p11": "One blower operates and one is on standby; two pumps operate and one is on standby.",
+    "p12": "The filter outlet valve is an electrically actuated regulating butterfly valve, controlled to maintain a constant filter water level.",
+    "p13": "They shall provide linear adjustment over the full stroke, with hysteresis no greater than 1%.",
+    "p14": "The filter media is homogeneous quartz sand with an effective size of 0.95 mm and a uniformity coefficient no greater than 1.3.",
+    "p15": "Before filling, each batch shall be inspected for particle size and silt content.",
+    "p16": "3 Chemical Dosing",
+    "p17": "The chemical dosing room is equipped with three diaphragm metering pumps and two screw pumps.",
+    "p18": "The discharge of each metering pump is fitted with a back-pressure valve and a safety valve. Their set pressures shall be determined by the supplier.",
+    "p2": "Their gear reducers shall use hardened gears, with a service factor of no less than 1.5.",
+    "p3": "There shall be two sedimentation tanks, each equipped with one center-drive sludge scraper.",
+    "p4": "All drive units shall be equipped with overload protection and shall shut down automatically and trigger an alarm in the event of an overload.",
+    "p5": "The sludge discharge valves shall be pneumatic quick-opening valves, with eight valves per sedimentation tank.",
+    "p6": "Their opening times and intervals shall be set by the control system and can be modified from the central control room.",
+    "p7": "2 Filters",
+    "p8": "The filter consists of twelve cells arranged in a single row, each with an area of 96 m².",
+    "p9": "The inlet weir crest elevations shall be uniform, with a deviation of no more than 2 mm."
+   }
+  },
+  "zh-h1@fr": {
+   "api_call_count": 19,
+   "direction": "zh-fr",
+   "doc": "zh-h1",
+   "elapsed_sec": 237.7,
+   "ledger": {
+    "by_purpose": {
+     "full_review": 3,
+     "profile": 1,
+     "review_quiz": 14,
+     "translate": 3
+    },
+    "cached_tokens": 55296,
+    "calls": 21,
+    "discarded": 2,
+    "gaps": {
+     "batches": 0,
+     "items": 0,
+     "truncated": 0
+    },
+    "input_tokens": 76155,
+    "output_tokens": 2771,
+    "partial": 0,
+    "reasons": {
+     "timeout": 2
+    },
+    "seconds": 235.48,
+    "tokens_by_use": {
+     "full_review|gpt-6-luna": {
+      "in": 3989,
+      "out": 320
+     },
+     "profile|gpt-6-luna": {
+      "cached": 3840,
+      "in": 4053,
+      "out": 339
+     },
+     "review_quiz|gpt-6-luna": {
+      "cached": 41472,
+      "in": 53003,
+      "out": 1575
+     },
+     "translate|gpt-6-luna": {
+      "cached": 9984,
+      "in": 15110,
+      "out": 537
+     }
+    }
+   },
+   "needs_review": 0,
+   "ok": true,
+   "review_items": [],
+   "target": "fr",
+   "term_log": [
+    "\u001b[32m2026-12-05 19:22:27.327\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.runner_base\u001b[0m:\u001b[36m_log\u001b[0m:\u001b[36m183\u001b[0m - \u001b[1m[INFO] 正在进行全文审校：按段通读译文，检查指代、前后连贯和用词是否一致…\u001b[0m",
+    "\u001b[32m2026-12-05 19:22:34.898\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.full_review\u001b[0m:\u001b[36mrun_full_review\u001b[0m:\u001b[36m752\u001b[0m - \u001b[1m[全文审校] {'windows': 3, 'reviewed': 3, 'failed': 0, 'dropped': 0, 'split': 0, 'units': 19, 'skipped_long': 0, 'suggested': 0, 'adopted': 0, 'rejected': 0, 'stopped': False, 'skip",
+    "\u001b[32m2026-12-05 19:22:34.898\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.runner_base\u001b[0m:\u001b[36m_log\u001b[0m:\u001b[36m183\u001b[0m - \u001b[1m[INFO] 全文审校完成：没有需要修改的译文。\u001b[0m",
+    "\u001b[32m2026-12-05 19:22:34.998\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.runner_base\u001b[0m:\u001b[36m_observe_for_ledger\u001b[0m:\u001b[36m179\u001b[0m - \u001b[1m[账本] 各阶段用时：读取文件 59.5 秒，翻译 176 秒，生成文件 0.1 秒；其中等模型 230 秒（审校小测验 157、文档说明 59.4、全文审校 7.6、翻译 6.9）。\u001b[0m",
+    "[{\"task_id\":\"08a7a045b7524884933dd2256869a262\",\"surface\":\"word\",\"source_label\":\"zh-h1.docx\",\"state\":\"done\",\"terminal\":true,\"created_at\":1796498319.5173032,\"updated_at\":1796498555.006458,\"model_snapshot\":{\"translation\":{\"role\":\"translation\",\"label\":\"文本翻译模型\",\"capability\":\"text\",\"mode\":\"cloud\",\"provide"
+   ],
+   "units": {
+    "p0": "1 Floculation-décantation",
+    "p1": "Chaque groupe de bassins de floculation est équipé de six agitateurs mécaniques à trois vitesses.",
+    "p10": "Le lavage à contre-courant est réalisé par lavage air-eau, avec deux surpresseurs et trois pompes de lavage.",
+    "p11": "Pour les premiers, un est en service et un en secours ; pour les secondes, deux sont en service et une en secours.",
+    "p12": "La vanne de sortie des filtres est une vanne papillon motorisée de régulation, commandée pour maintenir un niveau d’eau constant dans le filtre.",
+    "p13": "Elles doivent assurer une régulation linéaire sur toute leur course, avec une hystérésis maximale de 1 %.",
+    "p14": "Le matériau filtrant est du sable quartzeux homogène, de diamètre effectif de 0,95 mm et de coefficient d’uniformité maximal de 1,3.",
+    "p15": "Avant le remplissage, contrôler pour chaque lot la granulométrie et la teneur en matières argileuses.",
+    "p16": "3 Dosage de produits chimiques",
+    "p17": "Le local de dosage de produits chimiques est équipé de trois pompes doseuses à membrane et de deux pompes à vis.",
+    "p18": "Les sorties de toutes les pompes doseuses sont équipées d’une vanne de contre-pression et d’une soupape de sécurité ; leurs pressions de réglage sont déterminées par le fournisseur.",
+    "p2": "Leur réducteur doit être doté d’engrenages à denture trempée et présenter un facteur de service d’au moins 1.5.",
+    "p3": "Il y a deux bassins de décantation, chacun équipé d’un racleur à entraînement central.",
+    "p4": "Tous leurs dispositifs d’entraînement sont dotés d’une protection contre les surcharges ; en cas de surcharge, ils s’arrêtent automatiquement et déclenchent une alarme.",
+    "p5": "Les vannes de purge des boues sont des vannes pneumatiques à ouverture rapide ; chaque bassin de décantation en comporte huit.",
+    "p6": "Leur durée et leur intervalle d’ouverture sont définis par le système de commande et peuvent être modifiés depuis la salle de contrôle centralisée.",
+    "p7": "2 Filtres",
+    "p8": "Les filtres comprennent douze cellules disposées sur une seule rangée, d’une superficie de 96 m² chacune.",
+    "p9": "La cote du sommet de leur déversoir d’entrée doit être uniforme, avec un écart maximal de 2 mm."
+   }
+  },
+  "zh-r1@en": {
+   "api_call_count": 18,
+   "direction": "zh-en",
+   "doc": "zh-r1",
+   "elapsed_sec": 210.9,
+   "ledger": {
+    "by_purpose": {
+     "full_review": 10,
+     "heading_review": 1,
+     "profile": 1,
+     "review_quiz": 16,
+     "translate": 3
+    },
+    "cached_tokens": 68096,
+    "calls": 31,
+    "discarded": 9,
+    "gaps": {
+     "batches": 0,
+     "items": 0,
+     "truncated": 0
+    },
+    "input_tokens": 100628,
+    "output_tokens": 2185,
+    "partial": 0,
+    "reasons": {
+     "rate_limited": 5,
+     "timeout": 4
+    },
+    "seconds": 208.562,
+    "tokens_by_use": {
+     "full_review|gpt-6-luna": {
+      "cached": 9984,
+      "in": 22663,
+      "out": 607
+     },
+     "heading_review|gpt-6-luna": {
+      "cached": 3328,
+      "in": 3928,
+      "out": 8
+     },
+     "profile|gpt-6-luna": {
+      "cached": 3328,
+      "in": 4101,
+      "out": 99
+     },
+     "review_quiz|gpt-6-luna": {
+      "cached": 41472,
+      "in": 54768,
+      "out": 1014
+     },
+     "translate|gpt-6-luna": {
+      "cached": 9984,
+      "in": 15168,
+      "out": 457
+     }
+    }
+   },
+   "needs_review": 0,
+   "ok": true,
+   "review_items": [],
+   "target": "en",
+   "term_log": [
+    "\u001b[32m2026-12-05 19:14:32.056\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.runner_base\u001b[0m:\u001b[36m_log\u001b[0m:\u001b[36m183\u001b[0m - \u001b[1m[INFO] 正在进行全文审校：按段通读译文，检查指代、前后连贯和用词是否一致…\u001b[0m",
+    "\u001b[32m2026-12-05 19:14:53.978\u001b[0m | \u001b[34m\u001b[1mDEBUG   \u001b[0m | \u001b[36mcore.api_concurrency_control\u001b[0m:\u001b[36m_announce_slowdown\u001b[0m:\u001b[36m430\u001b[0m - \u001b[34m\u001b[1m全文审校 上游限流：并发 30 → 21（最低 1）\u001b[0m",
+    "\u001b[32m2026-12-05 19:14:56.534\u001b[0m | \u001b[34m\u001b[1mDEBUG   \u001b[0m | \u001b[36mcore.api_concurrency_control\u001b[0m:\u001b[36m_announce_slowdown\u001b[0m:\u001b[36m430\u001b[0m - \u001b[34m\u001b[1m全文审校 上游限流：并发 21 → 14（最低 1）\u001b[0m",
+    "\u001b[32m2026-12-05 19:15:00.012\u001b[0m | \u001b[34m\u001b[1mDEBUG   \u001b[0m | \u001b[36mcore.api_concurrency_control\u001b[0m:\u001b[36m_announce_slowdown\u001b[0m:\u001b[36m430\u001b[0m - \u001b[34m\u001b[1m全文审校 上游限流：并发 14 → 9（最低 1）\u001b[0m",
+    "\u001b[32m2026-12-05 19:15:02.124\u001b[0m | \u001b[34m\u001b[1mDEBUG   \u001b[0m | \u001b[36mcore.api_concurrency_control\u001b[0m:\u001b[36m_announce_slowdown\u001b[0m:\u001b[36m430\u001b[0m - \u001b[34m\u001b[1m全文审校 上游限流：并发 9 → 6（最低 1）\u001b[0m",
+    "\u001b[32m2026-12-05 19:15:04.304\u001b[0m | \u001b[34m\u001b[1mDEBUG   \u001b[0m | \u001b[36mcore.api_concurrency_control\u001b[0m:\u001b[36m_announce_slowdown\u001b[0m:\u001b[36m430\u001b[0m - \u001b[34m\u001b[1m全文审校 上游限流：并发 6 → 4（最低 1）\u001b[0m",
+    "\u001b[32m2026-12-05 19:15:09.817\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.full_review\u001b[0m:\u001b[36mreview\u001b[0m:\u001b[36m687\u001b[0m - \u001b[1m全文审校：一个窗口改动过多（2/3），放弃这个窗口的改动\u001b[0m",
+    "\u001b[32m2026-12-05 19:15:09.817\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.full_review\u001b[0m:\u001b[36mrun_full_review\u001b[0m:\u001b[36m752\u001b[0m - \u001b[1m[全文审校] {'windows': 3, 'reviewed': 3, 'failed': 0, 'dropped': 1, 'split': 1, 'units': 18, 'skipped_long': 0, 'suggested': 0, 'adopted': 0, 'rejected': 0, 'stopped': False, 'skip",
+    "\u001b[32m2026-12-05 19:15:09.817\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.runner_base\u001b[0m:\u001b[36m_log\u001b[0m:\u001b[36m183\u001b[0m - \u001b[1m[INFO] 全文审校完成：没有需要修改的译文。\u001b[0m",
+    "\u001b[32m2026-12-05 19:15:09.911\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.runner_base\u001b[0m:\u001b[36m_observe_for_ledger\u001b[0m:\u001b[36m179\u001b[0m - \u001b[1m[账本] 各阶段用时：读取文件 5.5 秒，翻译 203 秒，生成文件 0.1 秒；其中等模型 204 秒（审校小测验 145、全文审校 37.8、翻译 9.2、标题审校 6.2、文档说明 5.3）。\u001b[0m",
+    "[{\"task_id\":\"85c7297db2fe4be3beccffca8b5659e7\",\"surface\":\"word\",\"source_label\":\"zh-r1.docx\",\"state\":\"done\",\"terminal\":true,\"created_at\":1796497901.3476562,\"updated_at\":1796498109.9192057,\"model_snapshot\":{\"translation\":{\"role\":\"translation\",\"label\":\"文本翻译模型\",\"capability\":\"text\",\"mode\":\"cloud\",\"provid"
+   ],
+   "units": {
+    "p0": "I. Structural Design",
+    "p1": "The clear water reservoir for this project is a two-cell rectangular reinforced concrete tank with an effective capacity of 8000 cubic meters. A steel waterstop is provided between the tank walls and the base slab.",
+    "p10": "Before installing the pump units, verify the foundation elevation and the positions of the anchor bolt holes. The pump",
+    "p11": "unit shaft alignment deviation shall not exceed 0.1 mm/m, and the radial runout of the coupling shall not exceed 0.05 mm.",
+    "p12": "III. Electrical",
+    "p13": "The pump house is supplied by two 10 kV power feeds from the plant substation. The two feeds serve as mutual backups, and either",
+    "p14": "feed shall be capable of carrying the entire pump house load if the other feed fails.",
+    "p15": "Before maintenance, first confirm that the incoming circuit breaker is in the open",
+    "p16": "position and apply a lockout tag; only then may the grounding switch be closed.",
+    "p17": "All cable entries into and exits from the building shall be sealed against water ingress. The sealing material shall meet fire protection requirements.",
+    "p2": "The soil cover over the tank roof is 0.8 m thick. No loads other than those associated with the full-water test may be applied before completion of the soil cover.",
+    "p3": "The concrete cover on the water-facing side of the tank walls",
+    "p4": "is 50 mm thick; the cover for the base slab and roof slab is 40 mm. Cover spacers shall be made of fine-aggregate concrete of the same strength grade.",
+    "p5": "Within 12 hours after concrete placement is complete, it shall be covered and watered for curing",
+    "p6": "for at least 14 days. During winter construction, thermal insulation measures shall be taken; pouring cold water directly onto the concrete is strictly prohibited.",
+    "p7": "II. Equipment",
+    "p8": "The water pumping station is equipped with four horizontal centrifugal pumps, three operating and one standby. The discharge outlet of each pump is fitted with a hydraulically controlled check valve and a maintenance butterfly",
+    "p9": "valve. The check valve closing time shall be adjustable between 5 seconds and 60 seconds."
+   }
+  },
+  "zh-r1@fr": {
+   "api_call_count": 18,
+   "direction": "zh-fr",
+   "doc": "zh-r1",
+   "elapsed_sec": 147.0,
+   "ledger": {
+    "by_purpose": {
+     "full_review": 7,
+     "heading_review": 1,
+     "profile": 1,
+     "review_quiz": 44,
+     "translate": 3
+    },
+    "cached_tokens": 17280,
+    "calls": 56,
+    "discarded": 34,
+    "gaps": {
+     "batches": 0,
+     "items": 0,
+     "truncated": 0
+    },
+    "input_tokens": 70992,
+    "output_tokens": 3442,
+    "partial": 0,
+    "reasons": {
+     "rate_limited": 34
+    },
+    "seconds": 144.725,
+    "tokens_by_use": {
+     "full_review|gpt-6-luna": {
+      "in": 9853,
+      "out": 1494
+     },
+     "heading_review|gpt-6-luna": {
+      "cached": 3328,
+      "in": 4009,
+      "out": 8
+     },
+     "profile|gpt-6-luna": {
+      "cached": 3968,
+      "in": 4102,
+      "out": 344
+     },
+     "review_quiz|gpt-6-luna": {
+      "in": 37656,
+      "out": 960
+     },
+     "translate|gpt-6-luna": {
+      "cached": 9984,
+      "in": 15372,
+      "out": 636
+     }
+    }
+   },
+   "needs_review": 0,
+   "ok": true,
+   "review_items": [],
+   "target": "fr",
+   "term_log": [
+    "\u001b[32m2026-12-05 19:16:55.418\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.runner_base\u001b[0m:\u001b[36m_log\u001b[0m:\u001b[36m183\u001b[0m - \u001b[1m[INFO] 正在进行全文审校：按段通读译文，检查指代、前后连贯和用词是否一致…\u001b[0m",
+    "\u001b[32m2026-12-05 19:17:00.249\u001b[0m | \u001b[34m\u001b[1mDEBUG   \u001b[0m | \u001b[36mcore.api_concurrency_control\u001b[0m:\u001b[36m_announce_slowdown\u001b[0m:\u001b[36m430\u001b[0m - \u001b[34m\u001b[1m全文审校 上游限流：并发 2 → 1（最低 1）\u001b[0m",
+    "\u001b[32m2026-12-05 19:17:01.510\u001b[0m | \u001b[33m\u001b[1mWARNING \u001b[0m | \u001b[36mcore.api_concurrency_control\u001b[0m:\u001b[36m_wait_out_minimum_capacity_limit\u001b[0m:\u001b[36m521\u001b[0m - \u001b[33m\u001b[1m全文审校 上游仍在限流（并发已在最低档 1）；等待 1.9s 后重试当前批次，已持续 0s。\u001b[0m",
+    "\u001b[32m2026-12-05 19:17:22.631\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.full_review\u001b[0m:\u001b[36mreview\u001b[0m:\u001b[36m687\u001b[0m - \u001b[1m全文审校：一个窗口改动过多（2/3），放弃这个窗口的改动\u001b[0m",
+    "\u001b[32m2026-12-05 19:17:36.864\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.full_review\u001b[0m:\u001b[36mrun_full_review\u001b[0m:\u001b[36m752\u001b[0m - \u001b[1m[全文审校] {'windows': 3, 'reviewed': 3, 'failed': 0, 'dropped': 1, 'split': 1, 'units': 18, 'skipped_long': 0, 'suggested': 3, 'adopted': 3, 'rejected': 0, 'stopped': False, 'skip",
+    "\u001b[32m2026-12-05 19:17:36.864\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.runner_base\u001b[0m:\u001b[36m_log\u001b[0m:\u001b[36m183\u001b[0m - \u001b[1m[OK] 全文审校完成：改了 3 处译文。\u001b[0m",
+    "\u001b[32m2026-12-05 19:17:36.957\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.runner_base\u001b[0m:\u001b[36m_observe_for_ledger\u001b[0m:\u001b[36m179\u001b[0m - \u001b[1m[账本] 各阶段用时：读取文件 45.7 秒，翻译 99.0 秒，生成文件 0.1 秒；其中等模型 144 秒（审校小测验 45.7、文档说明 45.5、全文审校 41.4、翻译 7.5、标题审校 4.3）。\u001b[0m",
+    "[{\"task_id\":\"3a767bde72c74b5b80bda5888277dfd7\",\"surface\":\"word\",\"source_label\":\"zh-r1.docx\",\"state\":\"done\",\"terminal\":true,\"created_at\":1796498112.2313595,\"updated_at\":1796498256.965682,\"model_snapshot\":{\"translation\":{\"role\":\"translation\",\"label\":\"文本翻译模型\",\"capability\":\"text\",\"mode\":\"cloud\",\"provide"
+   ],
+   "units": {
+    "p0": "I. Structure",
+    "p1": "Le réservoir d’eau claire du présent projet est un bassin rectangulaire en béton armé à deux compartiments, d’un volume utile de 8000 mètres cubes. Une bande d’étanchéité en tôle d’acier est prévue entre les parois et le radier du bassin.",
+    "p10": "Avant l’installation du groupe de pompage, vérifier à nouveau la cote altimétrique des fondations et l’emplacement des trous pour les boulons d’ancrage. L’axe du groupe de pompage",
+    "p11": "ne doit pas présenter un écart supérieur à 0.1 mm/m, et le faux-rond radial de l’accouplement ne doit pas dépasser 0.05 mm.",
+    "p12": "III. Électricité",
+    "p13": "Le local des pompes est alimenté par deux arrivées de 10 kV provenant du poste de transformation de la zone industrielle. Ces deux alimentations sont en secours mutuel ; en cas de défaillance de l’une d’elles,",
+    "p14": "l’autre circuit doit pouvoir alimenter l’intégralité des charges du local des pompes.",
+    "p15": "Lors des travaux de maintenance, vérifier d’abord que le disjoncteur d’arrivée est en position",
+    "p16": "ouverte, puis le consigner et le cadenasser ; l’interrupteur de mise à la terre ne peut être fermé qu’ensuite.",
+    "p17": "Toutes les pénétrations de câbles dans le bâtiment et leurs sorties doivent être obturées de manière étanche à l’eau ; les matériaux d’obturation doivent satisfaire aux exigences de résistance au feu.",
+    "p2": "Une couverture de terre de 0.8 m d’épaisseur est prévue au-dessus du bassin. Aucun chargement autre que celui nécessaire à l’essai de mise en eau ne doit être appliqué avant l’achèvement du remblai.",
+    "p3": "L’enrobage en béton de la face des parois du bassin en contact avec l’eau",
+    "p4": "est de 50 mm d’épaisseur ; celui du radier et de la dalle de couverture est de 40 mm. Les cales d’enrobage doivent être fabriquées en béton fin de même classe de résistance.",
+    "p5": "Dans les 12 heures suivant le coulage du béton, celui-ci doit être couvert et arrosé pour assurer sa cure",
+    "p6": "pendant au moins 14 jours. En période de travaux hivernaux, des mesures d’isolation thermique doivent être prises ; il est strictement interdit d’arroser directement avec de l’eau froide.",
+    "p7": "II. Équipements",
+    "p8": "La salle des pompes de refoulement est équipée de quatre pompes centrifuges horizontales, dont trois en service et une en réserve. Chaque pompe est équipée à sa sortie d’un clapet anti-retour à commande hydraulique et d’une vanne papillon d’isolement",
+    "p9": "; le temps de fermeture du clapet anti-retour doit pouvoir être réglé entre 5 secondes et 60 secondes."
+   }
+  }
+ },
+ "label": "batch-2b-off-1",
+ "model": "gpt-6-luna",
+ "partial": [
+  "A",
+  "C",
+  "E",
+  "R"
+ ],
+ "schema": 1,
+ "switches": {
+  "TRANSLATOR_SWITCH_DEDUP_ACROSS_FILES": "0",
+  "TRANSLATOR_SWITCH_FULL_REVIEW_BY_FILE": "0",
+  "TRANSLATOR_SWITCH_OFFICE_CHARTS": "0",
+  "TRANSLATOR_SWITCH_RESUME_LEDGER": "0",
+  "TRANSLATOR_SWITCH_SKIP_TARGET_LANGUAGE": "0",
+  "TRANSLATOR_SWITCH_WORD_HEADING_SENTENCE_RULE": "0"
+ },
+ "terms": {
+  "en-c1-t01@zh": {
+   "direction": "en-zh",
+   "doc": "en-c1",
+   "half": "dev",
+   "occurrences": [
+    [
+     "p0",
+     [
+      "垫层"
+     ]
+    ],
+    [
+     "p1",
+     [
+      "垫层",
+      "素混凝土"
+     ]
+    ],
+    [
+     "p2",
+     [
+      "垫层"
+     ]
+    ],
+    [
+     "p3",
+     [
+      "垫层"
+     ]
+    ]
+   ],
+   "state": "consistent"
+  },
+  "en-c1-t02@zh": {
+   "direction": "en-zh",
+   "doc": "en-c1",
+   "half": "holdout",
+   "occurrences": [
+    [
+     "p4",
+     [
+      "止水",
+      "止水带"
+     ]
+    ],
+    [
+     "p5",
+     [
+      "止水",
+      "止水带"
+     ]
+    ],
+    [
+     "p6",
+     [
+      "止水",
+      "止水带"
+     ]
+    ],
+    [
+     "p9",
+     [
+      "止水",
+      "止水带"
+     ]
+    ]
+   ],
+   "state": "consistent"
+  },
+  "en-c1-t03@zh": {
+   "direction": "en-zh",
+   "doc": "en-c1",
+   "half": "dev",
+   "occurrences": [
+    [
+     "p5",
+     [
+      "施工缝"
+     ]
+    ],
+    [
+     "p7",
+     [
+      "施工缝"
+     ]
+    ],
+    [
+     "p8",
+     [
+      "施工缝"
+     ]
+    ]
+   ],
+   "state": "consistent"
+  },
+  "en-c1-t04@zh": {
+   "direction": "en-zh",
+   "doc": "en-c1",
+   "half": "holdout",
+   "occurrences": [
+    [
+     "p11",
+     [
+      "锚栓"
+     ]
+    ],
+    [
+     "p12",
+     [
+      "锚栓"
+     ]
+    ],
+    [
+     "p15",
+     [
+      "锚栓"
+     ]
+    ]
+   ],
+   "state": "consistent"
+  },
+  "en-c1-t05@zh": {
+   "direction": "en-zh",
+   "doc": "en-c1",
+   "half": "dev",
+   "occurrences": [
+    [
+     "p10",
+     [
+      "检修口"
+     ]
+    ],
+    [
+     "p13",
+     [
+      "检修口"
+     ]
+    ],
+    [
+     "p14",
+     [
+      "检修口"
+     ]
+    ]
+   ],
+   "state": "consistent"
+  },
+  "en-c1-t06@zh": {
+   "direction": "en-zh",
+   "doc": "en-c1",
+   "half": "holdout",
+   "occurrences": [
+    [
+     "p17",
+     [
+      "排气阀"
+     ]
+    ],
+    [
+     "p19",
+     [
+      "排气阀"
+     ]
+    ]
+   ],
+   "state": "consistent"
+  },
+  "en-c1-t07@zh": {
+   "direction": "en-zh",
+   "doc": "en-c1",
+   "half": "dev",
+   "occurrences": [
+    [
+     "p18",
+     [
+      "排空"
+     ]
+    ],
+    [
+     "p22",
+     [
+      "排空"
+     ]
+    ]
+   ],
+   "state": "consistent"
+  },
+  "en-c1-t08@zh": {
+   "direction": "en-zh",
+   "doc": "en-c1",
+   "half": "holdout",
+   "occurrences": [
+    [
+     "p20",
+     [
+      "止推"
+     ]
+    ],
+    [
+     "p21",
+     [
+      "止推"
+     ]
+    ]
+   ],
+   "state": "consistent"
+  },
+  "en-c1-t09@zh": {
+   "direction": "en-zh",
+   "doc": "en-c1",
+   "half": "dev",
+   "occurrences": [
+    [
+     "p24",
+     [
+      "集水坑"
+     ]
+    ],
+    [
+     "p25",
+     [
+      "集水坑"
+     ]
+    ],
+    [
+     "p26",
+     [
+      "集水坑"
+     ]
+    ]
+   ],
+   "state": "consistent"
+  },
+  "en-c1-t10@zh": {
+   "direction": "en-zh",
+   "doc": "en-c1",
+   "half": "holdout",
+   "occurrences": [
+    [
+     "p29",
+     [
+      "移交"
+     ]
+    ],
+    [
+     "p30",
+     [
+      "移交"
+     ]
+    ]
+   ],
+   "state": "consistent"
+  },
+  "fr-c1-t01@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-c1",
+   "half": "dev",
+   "occurrences": [
+    [
+     "p1",
+     [
+      "素混凝土垫层"
+     ]
+    ],
+    [
+     "p2",
+     [
+      "素混凝土垫层"
+     ]
+    ],
+    [
+     "p3",
+     [
+      "素混凝土垫层"
+     ]
+    ]
+   ],
+   "state": "consistent"
+  },
+  "fr-c1-t02@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-c1",
+   "half": "holdout",
+   "occurrences": [
+    [
+     "p12",
+     [
+      "伸缩缝"
+     ]
+    ],
+    [
+     "p13",
+     [
+      "伸缩缝"
+     ]
+    ]
+   ],
+   "state": "consistent"
+  },
+  "fr-c1-t03@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-c1",
+   "half": "dev",
+   "occurrences": [
+    [
+     "p20",
+     [
+      "检查井"
+     ]
+    ]
+   ],
+   "state": null
+  },
+  "fr-c1-t04@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-c1",
+   "half": "holdout",
+   "occurrences": [
+    [
+     "p10",
+     [
+      "保护层"
+     ]
+    ],
+    [
+     "p11",
+     [
+      "保护层"
+     ]
+    ]
+   ],
+   "state": "consistent"
+  },
+  "fr-c1-t05@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-c1",
+   "half": "dev",
+   "occurrences": [
+    [
+     "p17",
+     [
+      "预留",
+      "预留孔"
+     ]
+    ],
+    [
+     "p18",
+     [
+      "预留",
+      "预留孔"
+     ]
+    ],
+    [
+     "p21",
+     [
+      "预留",
+      "预留孔"
+     ]
+    ]
+   ],
+   "state": "consistent"
+  },
+  "fr-c1-t06@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-c1",
+   "half": "holdout",
+   "occurrences": [
+    [
+     "p7",
+     [
+      "模板"
+     ]
+    ],
+    [
+     "p8",
+     [
+      "模板"
+     ]
+    ],
+    [
+     "p9",
+     [
+      "模板"
+     ]
+    ],
+    [
+     "p21",
+     [
+      "模板"
+     ]
+    ]
+   ],
+   "state": "consistent"
+  },
+  "fr-c1-t07@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-c1",
+   "half": "dev",
+   "occurrences": [
+    [
+     "p4",
+     [
+      "回填",
+      "填土"
+     ]
+    ],
+    [
+     "p5",
+     [
+      "回填"
+     ]
+    ],
+    [
+     "p15",
+     [
+      "回填"
+     ]
+    ]
+   ],
+   "state": "consistent"
+  },
+  "fr-c2-t01@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-c2",
+   "half": "dev",
+   "occurrences": [
+    [
+     "p1",
+     [
+      "业主"
+     ]
+    ],
+    [
+     "p2",
+     [
+      "业主"
+     ]
+    ],
+    [
+     "p18",
+     [
+      "业主"
+     ]
+    ]
+   ],
+   "state": "consistent"
+  },
+  "fr-c2-t02@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-c2",
+   "half": "holdout",
+   "occurrences": [
+    [
+     "p3",
+     [
+      "承包商"
+     ]
+    ],
+    [
+     "p7",
+     [
+      "承包商"
+     ]
+    ],
+    [
+     "p8",
+     [
+      "承包商"
+     ]
+    ],
+    [
+     "p14",
+     [
+      "承包商"
+     ]
+    ],
+    [
+     "p16",
+     [
+      "承包商"
+     ]
+    ]
+   ],
+   "state": "consistent"
+  },
+  "fr-c2-t03@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-c2",
+   "half": "dev",
+   "occurrences": [
+    [
+     "p2",
+     [
+      "监理"
+     ]
+    ],
+    [
+     "p3",
+     [
+      "监理"
+     ]
+    ],
+    [
+     "p16",
+     [
+      "监理",
+      "项目管理"
+     ]
+    ],
+    [
+     "p17",
+     [
+      "监理",
+      "项目管理"
+     ]
+    ],
+    [
+     "p18",
+     [
+      "监理",
+      "项目管理"
+     ]
+    ]
+   ],
+   "state": "consistent"
+  },
+  "fr-c2-t04@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-c2",
+   "half": "holdout",
+   "occurrences": [
+    [
+     "p12",
+     [
+      "保证金",
+      "质保金"
+     ]
+    ],
+    [
+     "p13",
+     [
+      "保证金",
+      "质保金"
+     ]
+    ],
+    [
+     "p14",
+     [
+      "保证金",
+      "质保金"
+     ]
+    ]
+   ],
+   "state": "consistent"
+  },
+  "fr-c2-t05@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-c2",
+   "half": "dev",
+   "occurrences": [
+    [
+     "p5",
+     [
+      "指令"
+     ]
+    ],
+    [
+     "p6",
+     [
+      "指令"
+     ]
+    ],
+    [
+     "p7",
+     [
+      "指令",
+      "通知"
+     ]
+    ],
+    [
+     "p8",
+     [
+      "指令"
+     ]
+    ]
+   ],
+   "state": "consistent"
+  },
+  "fr-c2-t06@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-c2",
+   "half": "holdout",
+   "occurrences": [
+    [
+     "p10",
+     [
+      "罚款"
+     ]
+    ],
+    [
+     "p11",
+     [
+      "罚款"
+     ]
+    ]
+   ],
+   "state": "consistent"
+  },
+  "fr-c2-t07@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-c2",
+   "half": "dev",
+   "occurrences": [
+    [
+     "p5",
+     [
+      "工期"
+     ]
+    ],
+    [
+     "p6",
+     [
+      "工期"
+     ]
+    ],
+    [
+     "p10",
+     [
+      "工期"
+     ]
+    ]
+   ],
+   "state": "consistent"
+  },
+  "fr-c2-t08@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-c2",
+   "half": "holdout",
+   "occurrences": [
+    [
+     "p17",
+     [
+      "验收"
+     ]
+    ],
+    [
+     "p18",
+     [
+      "验收"
+     ]
+    ],
+    [
+     "p19",
+     [
+      "验收"
+     ]
+    ],
+    [
+     "t0r2c0",
+     [
+      "验收"
+     ]
+    ],
+    [
+     "t0r3c0",
+     [
+      "验收"
+     ]
+    ]
+   ],
+   "state": "consistent"
+  },
+  "zh-c1-t01@en": {
+   "direction": "zh-en",
+   "doc": "zh-c1",
+   "half": "dev",
+   "occurrences": [
+    [
+     "p1",
+     [
+      "blinding"
+     ]
+    ],
+    [
+     "p2",
+     [
+      "blinding"
+     ]
+    ],
+    [
+     "p3",
+     [
+      "blinding"
+     ]
+    ]
+   ],
+   "state": "consistent"
+  },
+  "zh-c1-t01@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-c1",
+   "half": "dev",
+   "occurrences": [
+    [
+     "p1",
+     [
+      "proprete"
+     ]
+    ],
+    [
+     "p2",
+     []
+    ],
+    [
+     "p3",
+     [
+      "proprete"
+     ]
+    ]
+   ],
+   "state": "unclear"
+  },
+  "zh-c1-t02@en": {
+   "direction": "zh-en",
+   "doc": "zh-c1",
+   "half": "holdout",
+   "occurrences": [
+    [
+     "p9",
+     [
+      "expansion"
+     ]
+    ],
+    [
+     "p10",
+     [
+      "expansion"
+     ]
+    ],
+    [
+     "t0r1c0",
+     [
+      "expansion"
+     ]
+    ]
+   ],
+   "state": "consistent"
+  },
+  "zh-c1-t02@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-c1",
+   "half": "holdout",
+   "occurrences": [
+    [
+     "p9",
+     [
+      "dilatation"
+     ]
+    ],
+    [
+     "p10",
+     [
+      "dilatation"
+     ]
+    ],
+    [
+     "t0r1c0",
+     [
+      "dilatation"
+     ]
+    ]
+   ],
+   "state": "consistent"
+  },
+  "zh-c1-t03@en": {
+   "direction": "zh-en",
+   "doc": "zh-c1",
+   "half": "dev",
+   "occurrences": [
+    [
+     "p15",
+     [
+      "embedded"
+     ]
+    ],
+    [
+     "p16",
+     [
+      "embedded"
+     ]
+    ],
+    [
+     "p17",
+     [
+      "embedded"
+     ]
+    ],
+    [
+     "p20",
+     [
+      "embedded"
+     ]
+    ]
+   ],
+   "state": "consistent"
+  },
+  "zh-c1-t03@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-c1",
+   "half": "dev",
+   "occurrences": [
+    [
+     "p15",
+     [
+      "pieces"
+     ]
+    ],
+    [
+     "p16",
+     [
+      "pieces"
+     ]
+    ],
+    [
+     "p17",
+     [
+      "pieces"
+     ]
+    ],
+    [
+     "p20",
+     [
+      "pieces"
+     ]
+    ]
+   ],
+   "state": "consistent"
+  },
+  "zh-c1-t04@en": {
+   "direction": "zh-en",
+   "doc": "zh-c1",
+   "half": "holdout",
+   "occurrences": [
+    [
+     "p10",
+     [
+      "steel waterstop"
+     ]
+    ],
+    [
+     "p12",
+     [
+      "steel waterstop"
+     ]
+    ],
+    [
+     "p13",
+     [
+      "steel waterstop"
+     ]
+    ],
+    [
+     "t0r2c0",
+     [
+      "steel waterstop"
+     ]
+    ]
+   ],
+   "state": "consistent"
+  },
+  "zh-c1-t04@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-c1",
+   "half": "holdout",
+   "occurrences": [
+    [
+     "p10",
+     [
+      "bande",
+      "tole"
+     ]
+    ],
+    [
+     "p12",
+     [
+      "tole"
+     ]
+    ],
+    [
+     "p13",
+     [
+      "tole"
+     ]
+    ],
+    [
+     "t0r2c0",
+     [
+      "tole"
+     ]
+    ]
+   ],
+   "state": "consistent"
+  },
+  "zh-c1-t05@en": {
+   "direction": "zh-en",
+   "doc": "zh-c1",
+   "half": "dev",
+   "occurrences": [
+    [
+     "p4",
+     [
+      "backfill"
+     ]
+    ],
+    [
+     "p5",
+     [
+      "backfill"
+     ]
+    ],
+    [
+     "p26",
+     [
+      "backfill"
+     ]
+    ]
+   ],
+   "state": "consistent"
+  },
+  "zh-c1-t05@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-c1",
+   "half": "dev",
+   "occurrences": [
+    [
+     "p4",
+     [
+      "remblai"
+     ]
+    ],
+    [
+     "p5",
+     [
+      "remblai"
+     ]
+    ],
+    [
+     "p26",
+     [
+      "remblai"
+     ]
+    ]
+   ],
+   "state": "consistent"
+  },
+  "zh-c1-t06@en": {
+   "direction": "zh-en",
+   "doc": "zh-c1",
+   "half": "holdout",
+   "occurrences": [
+    [
+     "p18",
+     [
+      "access"
+     ]
+    ],
+    [
+     "p19",
+     [
+      "access"
+     ]
+    ],
+    [
+     "p21",
+     [
+      "access"
+     ]
+    ]
+   ],
+   "state": "consistent"
+  },
+  "zh-c1-t06@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-c1",
+   "half": "holdout",
+   "occurrences": [
+    [
+     "p18",
+     [
+      "acces"
+     ]
+    ],
+    [
+     "p19",
+     [
+      "acces"
+     ]
+    ],
+    [
+     "p21",
+     [
+      "acces"
+     ]
+    ]
+   ],
+   "state": "consistent"
+  },
+  "zh-c1-t07@en": {
+   "direction": "zh-en",
+   "doc": "zh-c1",
+   "half": "dev",
+   "occurrences": [
+    [
+     "p19",
+     [
+      "ladder",
+      "rung"
+     ]
+    ],
+    [
+     "p20",
+     [
+      "ladder"
+     ]
+    ],
+    [
+     "t0r3c0",
+     [
+      "ladder"
+     ]
+    ]
+   ],
+   "state": "consistent"
+  },
+  "zh-c1-t07@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-c1",
+   "half": "dev",
+   "occurrences": [
+    [
+     "p19",
+     [
+      "echelle"
+     ]
+    ],
+    [
+     "p20",
+     [
+      "echelle"
+     ]
+    ],
+    [
+     "t0r3c0",
+     [
+      "echelle"
+     ]
+    ]
+   ],
+   "state": "consistent"
+  },
+  "zh-c1-t08@en": {
+   "direction": "zh-en",
+   "doc": "zh-c1",
+   "half": "holdout",
+   "occurrences": [
+    [
+     "p7",
+     [
+      "impermeability"
+     ]
+    ],
+    [
+     "p8",
+     [
+      "impermeability"
+     ]
+    ]
+   ],
+   "state": "consistent"
+  },
+  "zh-c1-t08@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-c1",
+   "half": "holdout",
+   "occurrences": [
+    [
+     "p7",
+     [
+      "impermeabilite"
+     ]
+    ],
+    [
+     "p8",
+     [
+      "impermeabilite"
+     ]
+    ]
+   ],
+   "state": "consistent"
+  },
+  "zh-c1-t09@en": {
+   "direction": "zh-en",
+   "doc": "zh-c1",
+   "half": "dev",
+   "occurrences": [
+    [
+     "p22",
+     [
+      "settlement"
+     ]
+    ],
+    [
+     "p23",
+     [
+      "settlement"
+     ]
+    ],
+    [
+     "p24",
+     [
+      "settlement"
+     ]
+    ],
+    [
+     "p25",
+     [
+      "settlement"
+     ]
+    ],
+    [
+     "p26",
+     [
+      "settlement"
+     ]
+    ]
+   ],
+   "state": "consistent"
+  },
+  "zh-c1-t09@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-c1",
+   "half": "dev",
+   "occurrences": [
+    [
+     "p22",
+     [
+      "tassement"
+     ]
+    ],
+    [
+     "p23",
+     [
+      "tassement"
+     ]
+    ],
+    [
+     "p24",
+     [
+      "tassement"
+     ]
+    ],
+    [
+     "p25",
+     [
+      "tassement"
+     ]
+    ],
+    [
+     "p26",
+     [
+      "tassement"
+     ]
+    ]
+   ],
+   "state": "consistent"
+  },
+  "zh-c1-t10@en": {
+   "direction": "zh-en",
+   "doc": "zh-c1",
+   "half": "holdout",
+   "occurrences": [
+    [
+     "p11",
+     [
+      "construction"
+     ]
+    ],
+    [
+     "p12",
+     [
+      "construction"
+     ]
+    ],
+    [
+     "p14",
+     [
+      "construction"
+     ]
+    ]
+   ],
+   "state": "consistent"
+  },
+  "zh-c1-t10@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-c1",
+   "half": "holdout",
+   "occurrences": [
+    [
+     "p11",
+     [
+      "reprise"
+     ]
+    ],
+    [
+     "p12",
+     [
+      "reprise"
+     ]
+    ],
+    [
+     "p14",
+     [
+      "reprise"
+     ]
+    ]
+   ],
+   "state": "consistent"
+  },
+  "zh-c2-t01@en": {
+   "direction": "zh-en",
+   "doc": "zh-c2",
+   "half": "dev",
+   "occurrences": [
+    [
+     "p1",
+     [
+      "employer"
+     ]
+    ],
+    [
+     "p2",
+     [
+      "employer"
+     ]
+    ],
+    [
+     "p6",
+     [
+      "employer"
+     ]
+    ],
+    [
+     "p11",
+     [
+      "employer"
+     ]
+    ],
+    [
+     "p15",
+     [
+      "employer"
+     ]
+    ],
+    [
+     "p22",
+     [
+      "employer"
+     ]
+    ],
+    [
+     "t0r3c1",
+     [
+      "employer"
+     ]
+    ]
+   ],
+   "state": "consistent"
+  },
+  "zh-c2-t01@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-c2",
+   "half": "dev",
+   "occurrences": [],
+   "state": null
+  },
+  "zh-c2-t02@en": {
+   "direction": "zh-en",
+   "doc": "zh-c2",
+   "half": "holdout",
+   "occurrences": [
+    [
+     "p1",
+     [
+      "contractor"
+     ]
+    ],
+    [
+     "p3",
+     [
+      "contractor"
+     ]
+    ],
+    [
+     "p6",
+     [
+      "contractor"
+     ]
+    ],
+    [
+     "p11",
+     [
+      "contractor"
+     ]
+    ],
+    [
+     "p12",
+     [
+      "contractor"
+     ]
+    ],
+    [
+     "p16",
+     [
+      "contractor"
+     ]
+    ],
+    [
+     "p19",
+     [
+      "contractor"
+     ]
+    ],
+    [
+     "p22",
+     [
+      "contractor"
+     ]
+    ],
+    [
+     "t0r1c1",
+     [
+      "contractor"
+     ]
+    ]
+   ],
+   "state": "consistent"
+  },
+  "zh-c2-t02@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-c2",
+   "half": "holdout",
+   "occurrences": [],
+   "state": null
+  },
+  "zh-c2-t03@en": {
+   "direction": "zh-en",
+   "doc": "zh-c2",
+   "half": "dev",
+   "occurrences": [
+    [
+     "p2",
+     [
+      "engineer"
+     ]
+    ],
+    [
+     "p3",
+     [
+      "engineer"
+     ]
+    ],
+    [
+     "p15",
+     [
+      "engineer"
+     ]
+    ],
+    [
+     "p16",
+     [
+      "engineer"
+     ]
+    ],
+    [
+     "p20",
+     [
+      "engineer"
+     ]
+    ],
+    [
+     "t0r2c1",
+     [
+      "engineer"
+     ]
+    ]
+   ],
+   "state": "consistent"
+  },
+  "zh-c2-t03@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-c2",
+   "half": "dev",
+   "occurrences": [],
+   "state": null
+  },
+  "zh-c2-t04@en": {
+   "direction": "zh-en",
+   "doc": "zh-c2",
+   "half": "holdout",
+   "occurrences": [
+    [
+     "p3",
+     [
+      "contract price"
+     ]
+    ],
+    [
+     "p4",
+     [
+      "contract price"
+     ]
+    ],
+    [
+     "p5",
+     [
+      "contract price"
+     ]
+    ],
+    [
+     "p7",
+     [
+      "contract price"
+     ]
+    ],
+    [
+     "p12",
+     [
+      "contract price"
+     ]
+    ],
+    [
+     "p13",
+     [
+      "contract price"
+     ]
+    ],
+    [
+     "p17",
+     [
+      "contract price"
+     ]
+    ]
+   ],
+   "state": "consistent"
+  },
+  "zh-c2-t04@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-c2",
+   "half": "holdout",
+   "occurrences": [],
+   "state": null
+  },
+  "zh-c2-t05@en": {
+   "direction": "zh-en",
+   "doc": "zh-c2",
+   "half": "dev",
+   "occurrences": [
+    [
+     "p8",
+     [
+      "defects liability"
+     ]
+    ],
+    [
+     "p21",
+     [
+      "defects liability"
+     ]
+    ],
+    [
+     "p22",
+     [
+      "defects liability"
+     ]
+    ],
+    [
+     "t0r3c2",
+     [
+      "defects liability"
+     ]
+    ]
+   ],
+   "state": "consistent"
+  },
+  "zh-c2-t05@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-c2",
+   "half": "dev",
+   "occurrences": [],
+   "state": null
+  },
+  "zh-c2-t06@en": {
+   "direction": "zh-en",
+   "doc": "zh-c2",
+   "half": "holdout",
+   "occurrences": [
+    [
+     "p5",
+     [
+      "variation"
+     ]
+    ],
+    [
+     "p14",
+     [
+      "variation"
+     ]
+    ],
+    [
+     "p15",
+     [
+      "variation"
+     ]
+    ],
+    [
+     "p16",
+     [
+      "variation"
+     ]
+    ],
+    [
+     "p17",
+     [
+      "variation"
+     ]
+    ],
+    [
+     "t0r1c2",
+     [
+      "variation"
+     ]
+    ]
+   ],
+   "state": "consistent"
+  },
+  "zh-c2-t06@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-c2",
+   "half": "holdout",
+   "occurrences": [],
+   "state": null
+  },
+  "zh-c2-t07@en": {
+   "direction": "zh-en",
+   "doc": "zh-c2",
+   "half": "dev",
+   "occurrences": [
+    [
+     "p8",
+     [
+      "retention"
+     ]
+    ],
+    [
+     "p22",
+     [
+      "retention"
+     ]
+    ],
+    [
+     "t0r3c0",
+     [
+      "retention"
+     ]
+    ]
+   ],
+   "state": "consistent"
+  },
+  "zh-c2-t07@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-c2",
+   "half": "dev",
+   "occurrences": [],
+   "state": null
+  },
+  "zh-c2-t08@en": {
+   "direction": "zh-en",
+   "doc": "zh-c2",
+   "half": "holdout",
+   "occurrences": [
+    [
+     "p7",
+     [
+      "completion"
+     ]
+    ],
+    [
+     "p18",
+     [
+      "completion",
+      "completion acceptance"
+     ]
+    ],
+    [
+     "p19",
+     [
+      "completion",
+      "completion acceptance"
+     ]
+    ],
+    [
+     "p20",
+     [
+      "completion",
+      "completion acceptance"
+     ]
+    ],
+    [
+     "p21",
+     [
+      "completion",
+      "completion acceptance"
+     ]
+    ],
+    [
+     "t0r2c0",
+     [
+      "completion",
+      "completion acceptance"
+     ]
+    ]
+   ],
+   "state": "consistent"
+  },
+  "zh-c2-t08@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-c2",
+   "half": "holdout",
+   "occurrences": [],
+   "state": null
+  },
+  "zh-c2-t09@en": {
+   "direction": "zh-en",
+   "doc": "zh-c2",
+   "half": "dev",
+   "occurrences": [
+    [
+     "p9",
+     [
+      "contract period",
+      "duration"
+     ]
+    ],
+    [
+     "p10",
+     [
+      "contract period",
+      "duration"
+     ]
+    ],
+    [
+     "p11",
+     [
+      "contract period",
+      "duration"
+     ]
+    ],
+    [
+     "p12",
+     [
+      "contract period",
+      "duration"
+     ]
+    ]
+   ],
+   "state": "consistent"
+  },
+  "zh-c2-t09@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-c2",
+   "half": "dev",
+   "occurrences": [],
+   "state": null
+  },
+  "zh-c2-t10@en": {
+   "direction": "zh-en",
+   "doc": "zh-c2",
+   "half": "holdout",
+   "occurrences": [
+    [
+     "p12",
+     [
+      "damages",
+      "liquidated damages"
+     ]
+    ],
+    [
+     "p13",
+     [
+      "damages",
+      "liquidated damages"
+     ]
+    ]
+   ],
+   "state": "consistent"
+  },
+  "zh-c2-t10@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-c2",
+   "half": "holdout",
+   "occurrences": [],
+   "state": null
+  }
+ },
+ "void": []
+}
