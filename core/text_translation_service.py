@@ -182,10 +182,6 @@ class TextTranslationService:
                 self._engine_built = True
             return waiting_engine(self._engine)
 
-    def runs_locally(self) -> bool:
-        """翻译用的模型是不是在本机算（小模型读不了长提示词）。"""
-        return self.rate.mode == "local"
-
     def strong_retry(self) -> Any:
         """最后一轮重译换更强的模型（细则 Q4，core.strong_retry）；不换时为 ``None``。第一次用到时才定。"""
         with self._engine_lock:

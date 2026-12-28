@@ -59,23 +59,6 @@ NEIGHBOUR_ITEM_LIMIT = 120  # 一条前后文超过这么长，只留靠近这�
 TOTAL_LIMIT = 800
 # 合计不超过这批正文的一半；但一批全是短格子时一半太少（二十个格子才一百来字），至少留这么多。
 TOTAL_FLOOR = 300
-
-
-@dataclass(frozen=True)
-class Limits:
-    header: int = HEADER_LIMIT
-    before_items: int = BEFORE_ITEMS
-    before: int = BEFORE_LIMIT
-    after_items: int = AFTER_ITEMS
-    after: int = AFTER_LIMIT
-    total: int = TOTAL_LIMIT
-    floor: int = TOTAL_FLOOR
-
-
-#: 开关 ``prompt_full_text``：前后文放宽，表头每一条都列得下，不再按这批正文的一半封顶。
-#: 「我的规则」保留原文、保护片段碰到了文件里任何一条，就不放宽。
-WIDE = Limits(header=1000, before_items=10, before=1200, after_items=4, after=500, total=3000, floor=3000)
-
 ROW_TITLE_LIMIT = 30  # 行标题太长截到这么长（细则 6.3）
 QUOTE_LIMIT = 12  # 提到某一条时引它开头的几个字
 KNOWN_LIMIT = 60  # 附的已定译文最多这么长
@@ -267,11 +250,9 @@ class ContextPack:
     """一个任务的上下文包。先由 ``core.unit_order`` 登记每处文字（:meth:`note`），
     任务里用 :meth:`wrap` 包住引擎，每批请求自动带上「本批的前后文」。"""
 
-    def __init__(self, level: int | None = None, *, skeleton_first: bool | None = None, wide: bool = False) -> None:
+    def __init__(self, level: int | None = None, *, skeleton_first: bool | None = None) -> None:
         self.level = LEVEL_FULL if level is None else int(level)
         self.skeleton_first = skeleton_enabled() if skeleton_first is None else bool(skeleton_first)
-        self._wide = wide and prompt_v2.full_text()
-        self.limits = Limits()
         self._facts: dict[str, UnitFacts] = {}
         self._order: Any = None  # core.unit_order.UnitOrder
         self._sequence: dict[int, list[str]] = {}  # 文件 → 按先后排的文字
@@ -385,10 +366,6 @@ class ContextPack:
         """包住引擎：每批请求带上本批的前后文。档位 0 时原样返回。"""
         if self.level <= LEVEL_NONE or isinstance(engine, ContextEngine):
             return engine
-        if self._wide:
-            self._wide = False  # 每处文字这时都登记完了，只看一次
-            if not prompt_v2.rules_touch(self._facts):
-                self.limits = WIDE
         return ContextEngine(engine, self)
 
     def note_batch(self, ok: bool) -> None:
@@ -439,7 +416,7 @@ class ContextPack:
         sources = list(dict.fromkeys(source for source, _b, _a in resolved))
         facts = [self._facts.get(source) for source in sources]
         body = sum(folded_length(text) for text in texts)
-        total_limit = min(self.limits.total, max(self.limits.floor, body // 2))
+        total_limit = min(TOTAL_LIMIT, max(TOTAL_FLOOR, body // 2))
 
         place = self._place_line(facts)
         header = self._header_lines(sources, facts)
@@ -531,7 +508,7 @@ class ContextPack:
         if near:
             lines.append("各条附近的格子（仅供参考，可能和这一条无关）：" + "；".join(near))
         # 表头一节合计 HEADER_LIMIT：超了从最后一条起整条去掉（逐条去比截半句好懂）。
-        while lines and sum(folded_length(line) for line in lines) > self.limits.header:
+        while lines and sum(folded_length(line) for line in lines) > HEADER_LIMIT:
             last = lines[-1]
             head, _sep, rest = last.partition("：")
             items = rest.split("；")
@@ -557,17 +534,17 @@ class ContextPack:
             before = [f"「{clip_tail(part_before, NEIGHBOUR_ITEM_LIMIT)}」（同一段的前一部分）"] if part_before else []
             after = [f"「{clip_head(part_after, NEIGHBOUR_ITEM_LIMIT)}」（同一段的后一部分）"] if part_after else []
             if not before:
-                before = self._walk(sources[0], -1, in_batch, self.limits.before_items, self.limits.before)
+                before = self._walk(sources[0], -1, in_batch, BEFORE_ITEMS, BEFORE_LIMIT)
             if not after:
-                after = self._walk(sources[-1], 1, in_batch, self.limits.after_items, self.limits.after)
+                after = self._walk(sources[-1], 1, in_batch, AFTER_ITEMS, AFTER_LIMIT)
             return before, after
         positioned = [source for source in sources if source in self._position]
         if not positioned:
             return [], []
         first = min(positioned, key=lambda s: self._position[s])
         last = max(positioned, key=lambda s: self._position[s])
-        before = self._walk(first, -1, in_batch, self.limits.before_items, self.limits.before)
-        after = self._walk(last, 1, in_batch, self.limits.after_items, self.limits.after)
+        before = self._walk(first, -1, in_batch, BEFORE_ITEMS, BEFORE_LIMIT)
+        after = self._walk(last, 1, in_batch, AFTER_ITEMS, AFTER_LIMIT)
         return before, after
 
     def _walk(self, start: str, step: int, skip: set[str], limit_items: int, limit_chars: int) -> list[str]:

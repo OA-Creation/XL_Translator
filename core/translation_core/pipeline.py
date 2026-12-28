@@ -27,7 +27,6 @@ from typing import Any
 
 from loguru import logger
 
-from core import prompt_v2
 from core.adapter_subprocess_host import AdapterStopped, stop_with
 from core.document_profile import append_profile
 from core.format_adapter import AdapterError
@@ -281,8 +280,6 @@ class CoreFlow:
             shell.log("ERROR" if "未能翻译" in message else "WARN", f"{path.name}：{message}")
 
         job.prompt = service.system_prompt()
-        if service.smart_mode and prompt_v2.full_text():
-            job.prompt = prompt_v2.append_document(job.prompt, texts, local=service.runs_locally())
         self._run(sheet, Position.CONTEXT, job)
         self._run(sheet, Position.PROMPT, job)
         self._reuse_marks(job, reused)

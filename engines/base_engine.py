@@ -30,7 +30,6 @@ from core.numbered_batch import (
     PartialBatchError,
     json_answer,
     json_output_enabled,
-    should_stop_between_items,
     translate_numbered,
 )
 from core import prompt_v2
@@ -317,29 +316,6 @@ def translation_system(system_prompt: str, instruction: str, target_lang: str) -
     return compose_system(append_batch_block(system_prompt, line), instruction)
 
 
-def drops_document_when_too_long(method):
-    """第二版提示词带的整份原文，模型放不下时去掉再发一次；放得下了就记住，这个引擎后面的批次不再带。
-
-    放在引擎里：各格式的分批、Word 的补译、复查后的重译都从这里发，不用各写一份。
-    """
-    @functools.wraps(method)
-    def run(self, texts, target_lang, system_prompt, *args, **kwargs):
-        shorter = prompt_v2.without_document(system_prompt)
-        if shorter == system_prompt or getattr(self, "_document_too_long", False):
-            return method(self, texts, target_lang, shorter, *args, **kwargs)
-        try:
-            return method(self, texts, target_lang, system_prompt, *args, **kwargs)
-        except Exception as exc:
-            stopped = should_stop_between_items()
-            if stopped or not is_context_length_error(exc):
-                raise
-        result = method(self, texts, target_lang, shorter, *args, **kwargs)
-        self._document_too_long = True
-        return result
-
-    return run
-
-
 def get_target_lang_name(target_lang: str) -> str:
     return get_target_lang_prompt_name(target_lang)
 
@@ -539,7 +515,7 @@ class BatchTranslateMixin:
 
 
 BatchTranslateMixin.translate_batch = ledger_call("batch")(  # type: ignore[method-assign]
-    _wrap_traditional_fix(drops_document_when_too_long(BatchTranslateMixin.translate_batch), with_sources=False)
+    _wrap_traditional_fix(BatchTranslateMixin.translate_batch, with_sources=False)
 )
 
 # 账本（core.call_ledger）：真正发请求的 ``_call_api`` 记一行；外面这几个方法在回答用不了
@@ -640,9 +616,7 @@ class TranslationEngine(ABC):
 
 
 TranslationEngine.translate_batch_with_sources = ledger_call("batch")(  # type: ignore[method-assign]
-    _wrap_traditional_fix(
-        drops_document_when_too_long(TranslationEngine.translate_batch_with_sources), with_sources=True
-    )
+    _wrap_traditional_fix(TranslationEngine.translate_batch_with_sources, with_sources=True)
 )
 
 

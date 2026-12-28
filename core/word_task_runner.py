@@ -1188,21 +1188,14 @@ class WordTaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
 
             _raise_if_stopped()
 
-            def with_document(prompt: str) -> str:
-                return prompt_v2.append_document(
-                    prompt, segment_locations, local=settings_runs_locally(settings), files=len(self._files)
-                )
-
             document_profile = ""
             if self._preset_profile:
                 document_profile = self._preset_profile
-                system_prompt = with_document(system_prompt)
                 system_prompt = append_profile(system_prompt, document_profile)
             elif profile_future is not None:
                 # 「自动识别场景」：正式翻译前先读一遍全部文字，概括出文档说明带进每批提示词。
                 self._queue.put(StatusMsg(phase_desc=f"状态：[阶段 2/{phase_total}] 正在通读文档…"))
                 document_profile = wait_result(profile_future, should_stop=self.stop_requested, default="")
-                system_prompt = with_document(system_prompt)
                 system_prompt = append_profile(system_prompt, document_profile)
                 _raise_if_stopped()
 
@@ -5043,7 +5036,7 @@ class _WordCoreShell:
         runner = self.runner
         # 有序组批（工作包 2a）：待译段落按文档里的先后排，分批不跨文件、
         # 尽量不跨章节和表格。上下文包（工作包 3a）：读章节时顺带记下标题路径和表头，每批请求附上。
-        job.context_pack = ContextPack(wide=not settings_runs_locally(runner._settings))
+        job.context_pack = ContextPack()
         runner._context_pack = job.context_pack
         job.unit_order = runner._build_unit_order(
             process_paths=self.process_paths,

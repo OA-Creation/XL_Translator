@@ -20,7 +20,6 @@ from __future__ import annotations
 
 from loguru import logger
 
-from core import prompt_v2
 from core.review_edit import record as review_record
 from core.review_edit import replay as review_replay
 from core.translation_core import resume_ledger
@@ -138,8 +137,7 @@ class TaskCoreFlow:
         """目标语言、源语言、提示词（去掉每次通读重写的文档说明）、我的规则；模型不算。"""
         from core.user_rules.active import ACTIVE_RULES
 
-        prompt = prompt_v2.without_document(job.prompt)
-        prompt = prompt.replace(job.profile, "") if job.profile else prompt
+        prompt = job.prompt.replace(job.profile, "") if job.profile else job.prompt
         return resume_ledger.fingerprint(
             target_lang=str(self.shell.target_lang or ""),
             source_lang=str(self.shell.source_lang or ""),

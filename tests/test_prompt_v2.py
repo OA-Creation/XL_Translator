@@ -8,30 +8,25 @@ import re
 import pytest
 
 from config import CORE_TRANSLATION_PROMPT
-from core import prompt_v2, translation_review
-from core.context_pack import WIDE, ContextPack, with_context_note
+from core import prompt_v2
+from core.context_pack import with_context_note
 from core.document_profile import append_profile, request_document_profile
 from core.engine_dispatcher import get_system_prompt
 from core.formats.pdf.pdf_vector import classify
 from core.internal_switches import (
     PDF_SHORT_LABELS,
     PROMPT_EXAMPLES,
-    PROMPT_FULL_TEXT,
     PROMPT_V2,
     env_name,
     is_enabled,
 )
-from core.prompt_cache import append_batch_block, append_context_block, plain_system, split_system
+from core.prompt_cache import append_batch_block, split_system
 from core.residual_repair import build_surgical_repair_messages
-from core.text_translation_service import TextTranslationService
 from core.translation_core.rules_qa import QaIssue, build_qa_correction_prompt
 from core.translation_review import ReviewItem, build_review_prompt, retranslation_hint, review_translations
 from core.unit_order import with_order_note
-from core.user_rules.active import ACTIVE_RULES
-from core.user_rules.model import KIND_KEEP, KIND_PROTECT, KIND_REQUIRE, Match, Pack, Rule
-from core.user_rules.session import RuleSession
 from core.word_task_runner import _build_word_batch_prompt, _build_word_retry_prompt
-from engines.base_engine import BatchTranslateMixin, TranslationEngine, translation_system
+from engines.base_engine import TranslationEngine, translation_system
 from settings import AppSettings
 from tests.quality_bench.samples import all_docs, fresh_docs, sealed_docs
 
@@ -81,7 +76,8 @@ def test_every_template_formats():
     for template in (prompt_v2.TASK_ARRAY, prompt_v2.TASK_NUMBERED_WITH_SOURCE, prompt_v2.TASK_ARRAY_WITH_SOURCE):
         text = template.format(**names)
         assert "翻译为法文" in text and "{{" not in text
-    assert "法文" in prompt_v2.profile_system("法文")
+    profile = prompt_v2.PROFILE_SYSTEM.format(target="法文")
+    assert "法文译法" in profile and "{" not in profile
 
 
 def test_word_prompts_repeat_nothing_and_keep_the_fixed_part(v2):
@@ -201,17 +197,6 @@ def test_examples_follow_the_direction_and_do_not_come_from_the_samples(monkeypa
         assert len(found) > 9 and not found & cells, found & cells
 
 
-def test_short_documents_travel_whole(monkeypatch):
-    prompt = "规则"
-    assert prompt_v2.append_document(prompt, ["甲方", "乙方"]) == prompt
-    _switch(monkeypatch, PROMPT_FULL_TEXT)
-    sent = prompt_v2.append_document(prompt, ["甲方", "乙方", "甲方", "这是一句比较长的话，单独占一行，不和短格子连在一起。", "丙方"])
-    assert "甲方 | 乙方\n这是一句" in plain_system(sent) and plain_system(sent).rstrip().endswith("丙方")
-    assert prompt_v2.without_document(append_profile(sent, "文档：合同")) == append_profile(prompt, "文档：合同")
-    assert prompt_v2.append_document(prompt, ["长" * 13000]) == prompt
-    assert prompt_v2.append_document(prompt, ["甲方"], local=True) == prompt
-
-
 def test_short_pdf_labels_go_to_the_model(monkeypatch):
     def row(text, origin="native"):
         return {"source_text": text, "origin": origin}
@@ -231,111 +216,6 @@ def test_short_pdf_labels_go_to_the_model(monkeypatch):
     assert "所有数值不变" in prompt and "确定不了的原样返回" in prompt and "BAES" not in prompt
 
 
-def test_service_knows_when_the_model_runs_on_this_computer():
-    for mode, local in (("cloud", False), ("local", True)):
-        settings = AppSettings()
-        settings.engine.mode = mode
-        service = TextTranslationService(settings, surface_key="pdf", rate_surface="pdf_text", target_lang="zh")
-        assert service.runs_locally() is local
-
-
-def test_document_text_stays_inside_one_file(monkeypatch):
-    _switch(monkeypatch, PROMPT_FULL_TEXT)
-    texts = ["监理每周巡查一次，并写出书面的巡查记录。"]
-    assert prompt_v2.append_document("规则", texts, files=2) == "规则"
-    prompt = prompt_v2.append_document("规则", texts)
-    note = prompt_v2.brief_of(append_context_block(prompt, "文档：合同"))
-    assert "巡查记录" in note and prompt_v2.note_without_document(note) == "文档：合同"
-
-
-@pytest.mark.parametrize("kind, value, touched", [
-    (KIND_PROTECT, "甲　乙", True), (KIND_PROTECT, "甲 乙", True), (KIND_PROTECT, "电话:1000", True),
-    (KIND_KEEP, "底价", True), (KIND_REQUIRE, "底价", False), (KIND_PROTECT, "丙", False),
-])
-def test_no_extra_source_text_when_a_rule_hides_any_of_it(monkeypatch, kind, value, touched):
-    """保留原文、保护片段碰到了任何一条：不附整份原文，前后文不放宽，文档说明照第一版抽样。"""
-    _switch(monkeypatch, PROMPT_FULL_TEXT)
-    texts = ["联系人：甲　乙", "监理每周巡查一次，并写出书面的巡查记录。", "底价另行约定", "电话：1000"]
-    asked = []
-
-    def pack_limits():
-        pack = ContextPack(wide=True)
-        for text in texts:
-            pack.note(text)
-        pack.wrap(object())
-        return pack.limits
-
-    monkeypatch.setattr(prompt_v2, "profile_sample", lambda lines: asked.append(1) or list(lines))
-    assert pack_limits() == WIDE
-    rules = Pack(rules=[Rule(kind=kind, match=Match(value=value))])
-    token = ACTIVE_RULES.set(RuleSession.build([rules], target_lang="en", surface="word"))
-    try:
-        attached = prompt_v2.append_document("规则", texts) != "规则"
-        limits = pack_limits()
-        request_document_profile(lambda system, user: "文档：合同", texts, target_language="英语")
-    finally:
-        ACTIVE_RULES.reset(token)
-    assert (attached, limits == WIDE, bool(asked)) == ((False,) * 3 if touched else (True,) * 3)
-
-
-def test_a_rule_that_cannot_be_decided_counts_as_a_match():
-    build = RuleSession.build
-    keep = Pack(rules=[Rule(kind=KIND_KEEP, match=Match(value="底价"))])
-    rules = build([keep], target_lang="en", surface="word")
-    assert not rules.touches(["甲"]) and rules.touches(["长" * 20001]) and not rules.rules[0].hits
-    rules.rules[0].disabled = "运行超时"
-    assert rules.touches(["甲"])
-    assert not build([], target_lang="en", surface="word").touches(["甲"])
-
-
-@pytest.mark.parametrize("with_sources", [False, True])
-def test_document_text_is_dropped_when_the_model_cannot_hold_it(monkeypatch, with_sources):
-    """在引擎里去掉，所以 Excel、Word 补译和复查后的重译都管得到；放得下了就记住，后面的批次不再先失败一次。"""
-    _switch(monkeypatch, PROMPT_FULL_TEXT)
-    prompt = prompt_v2.append_document("规则", ["监理每周巡查一次，并写出书面的巡查记录。"])
-    seen = []
-
-    class Engine(BatchTranslateMixin, TranslationEngine):
-        _numbered_return = False
-
-        def _call_api(self, system, user):
-            return self.chat(system, user)
-
-        def chat(self, system, user):
-            seen.append("巡查记录" in system)
-            if seen[-1]:
-                raise RuntimeError("maximum context length exceeded")
-            items = [{"translation": "T", "source_lang": "zh"} if with_sources else "T" for _ in json.loads(user)]
-            return json.dumps(items)
-
-        def test_connection(self):
-            return True, ""
-
-    engine = Engine()
-    call = engine.translate_batch_with_sources if with_sources else engine.translate_batch
-    assert len(call(["甲", "乙"], "en", prompt)) == 2 and len(call(["丙"], "en", prompt)) == 1
-    assert seen == [True, False, False]
-
-
-def test_review_drops_the_document_text_when_the_model_cannot_hold_it():
-    note = f"{prompt_v2._DOCUMENT_HEAD}\n监理每周巡查一次\n\n文档：合同"
-    asked = []
-
-    class Engine:
-        def chat(self, system, user):
-            asked.append(user)
-            if "巡查" in user:
-                raise RuntimeError("maximum context length exceeded")
-            return "[]"
-
-    translation_review._review_batch(
-        Engine(), [translation_review.ReviewItem(id="1", source="甲", translation="A", problem="x")], source_lang="zh",
-        target_lang="en", system_prompt="规则", api_scheduler=None, should_stop=None, error_callback=None,
-        context_label="复查", document_note=note,
-    )
-    assert len(asked) == 2 and "文档：合同" in asked[1]
-
-
 def test_short_labels_that_differ_in_case_are_asked_apart(monkeypatch):
     rows = [{"source_text": text} for text in ("MW", "mW", "Réservation", "RESERVATION")]
     assert len(set(classify.canonicalize(rows).values())) == 2
@@ -345,13 +225,3 @@ def test_short_labels_that_differ_in_case_are_asked_apart(monkeypatch):
 
 def test_numbered_note_lines_are_kept():
     assert prompt_v2.tidy_profile("1. 文档：合同\n2. 各方：乙方 → Contractor", "英文") == "文档：合同\n各方：乙方 → Contractor"
-
-
-def test_what_is_added_after_the_document_text_survives_when_it_is_dropped(monkeypatch):
-    """有的步骤直接把一句话接在提示词末尾（保护标记怎么留、必须遵守的词条），不能算进原文那一段。"""
-    _switch(monkeypatch, PROMPT_FULL_TEXT)
-    prompt = prompt_v2.append_document("规则", ["监理每周巡查一次，并写出书面的巡查记录。"]) + "\n标记照抄。"
-    assert plain_system(prompt).endswith("巡查记录。\n\n标记照抄。")
-    assert plain_system(prompt_v2.without_document(prompt)) == "规则\n\n标记照抄。"
-    noted = append_profile(prompt_v2.append_document("规则", ["监理每周巡查一次，并写出书面的巡查记录。"]), "文档：合同")
-    assert plain_system(prompt_v2.without_document(noted)) == plain_system(append_profile("规则", "文档：合同"))

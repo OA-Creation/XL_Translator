@@ -270,20 +270,6 @@ class RuleSession:
         """用一份副本试遮：不动这次任务的命中数和用时。"""
         return RuleSession([dataclasses.replace(item, seconds=0.0, stuck=0.0) for item in self.rules]).mask(text)
 
-    def touches(self, texts: Iterable[str]) -> bool:
-        """这些原文里有没有一条会被「保留原文」或「保护片段」碰到。用一份副本试，不记命中。
-
-        说不准的（有规则停用了、文字太长没扫完）算有。"""
-        trial = RuleSession([
-            dataclasses.replace(item, seconds=0.0, stuck=0.0)
-            for item in self.rules if item.rule.kind in (KIND_KEEP, KIND_PROTECT)
-        ])
-        if not trial.rules:
-            return False
-        return any(
-            len(text) > MAX_SCAN_CHARS or trial.split_kept([text])[1] or trial._protection_spans(text) for text in texts
-        ) or any(item.disabled for item in trial.rules)
-
     def mask(self, text: str) -> tuple[str, list[str]]:
         """把受保护的片段换成 ⟦R1⟧…；返回 (换过的文字, 片段)。没有命中时原样返回、片段为空。"""
         if "⟦R" in text:

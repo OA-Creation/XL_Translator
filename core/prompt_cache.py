@@ -74,13 +74,6 @@ def append_context_block(prompt: str, block: str) -> str:
     return _append(prompt, _CONTEXT_MARK, block)
 
 
-def append_closed_block(prompt: str, block: str) -> str:
-    """同 :func:`append_context_block`，后面再留一个空段：别处直接接在提示词末尾的话不会算进这一段，
-
-    以后 :func:`drop_context` 去掉这一段时也不会把那些话一起去掉。"""
-    return append_context_block(prompt, block) + _CONTEXT_MARK
-
-
 def append_batch_block(prompt: str, block: str) -> str:
     """接上只属于这一批的一段（本批词条、改正说明、格式标记规则）。"""
     return _append(prompt, _BATCH_MARK, block)
@@ -114,19 +107,6 @@ def split_system(system: str) -> tuple[str, str]:
 def context_text(prompt: str) -> str:
     """提示词里整份文档共用的那段（文档说明），没有时为空。"""
     return _join(_sections(prompt)[1])
-
-
-def drop_context(prompt: str, start: str) -> str:
-    """去掉以 ``start`` 开头的那一段文档共用内容，其余原样。"""
-    pieces = _MARK_RE.split(str(prompt or ""))
-    kept, dropped = [pieces[0]], False
-    for mark, text in zip(pieces[1::2], pieces[2::2]):
-        if mark == _CONTEXT_MARK and (text.startswith(start) or (dropped and not text)):
-            dropped = True  # 连同它后面 append_closed_block 留的空段
-        else:
-            kept += [mark, text]
-            dropped = False
-    return "".join(kept)
 
 
 def plain_system(system: str) -> str:

@@ -16,21 +16,15 @@
 from __future__ import annotations
 
 import re
-import unicodedata
 from collections.abc import Callable, Iterable, Sequence
 
-from core.internal_switches import PDF_SHORT_LABELS, PROMPT_EXAMPLES, PROMPT_FULL_TEXT, PROMPT_V2, is_enabled
-from core.prompt_cache import append_batch_block, append_closed_block, context_text, drop_context
+from core.internal_switches import PDF_SHORT_LABELS, PROMPT_EXAMPLES, PROMPT_V2, is_enabled
+from core.prompt_cache import append_batch_block, context_text
 from core.prompt_examples import examples
-from core.user_rules.active import ACTIVE_RULES
 
 
 def on() -> bool:
     return is_enabled(PROMPT_V2)
-
-
-def full_text() -> bool:
-    return on() and is_enabled(PROMPT_FULL_TEXT)
 
 
 def short_labels() -> bool:
@@ -197,7 +191,6 @@ WORD_RETRY = (
 # ── 文档说明 ──────────────────────────────────────────────────────────────
 
 PROFILE_MAX_CHARS = 1200
-_LONG_PROFILE_CHARS = 4000
 _SAMPLE_BUDGET = 6000
 _SAMPLE_ITEM = 240
 _SAMPLE_HEAD = 2000
@@ -213,20 +206,10 @@ PROFILE_SYSTEM = (
     "术语：逐字直译会译错的专业词。\n"
     "后四栏的每一项都写成「原文 → {target}译法」，意思不明显的在后面用括号注一句，各项用分号隔开；"
     "箭头后面必须是{target}，写不出就不写这一项。只写原文能支持的，拿不准的不写；普通词、编号、型号、单位和标准号不写；"
-    "{size}\n"
+    "每栏最多 10 项，全文不超过 400 字。\n"
     "如果后面附了「短词在原文中和相邻文字连起来的样子」，按这些连读判断短词的意思。\n"
     "只输出说明正文，不要翻译全文，不要解释推理。"
 )
-
-
-def profile_system(target: str) -> str:
-    size = "每栏最多 30 项。" if full_text() else "每栏最多 10 项，全文不超过 400 字。"
-    return PROFILE_SYSTEM.format(target=target, size=size)
-
-
-def profile_limit() -> int:
-    return _LONG_PROFILE_CHARS if full_text() else PROFILE_MAX_CHARS
-
 
 _DEFINITION = re.compile(
     r"简称|下称|统称|是指|系指|以下称|ci-après|désigné|dénommé|hereinafter|hereafter|referred to as|\bmeans\b"
@@ -319,67 +302,6 @@ def reading_order(texts: Sequence[str], in_order: Iterable[str] | Callable[[], I
     ordered = [text for text in (in_order() if callable(in_order) else in_order) if text in found]
     rest = found.difference(ordered)
     return [*ordered, *(text for text in texts if text in rest)]
-
-
-# ── 原文全文 ──────────────────────────────────────────────────────────────
-
-#: 这么多字以内的文档，每批请求都带上全文；更长的只放宽前后文（core/context_pack.py）。
-DOCUMENT_LIMIT = 12000
-_DOCUMENT_HEAD = (
-    "本文档的原文（按先后排，重复的只列一次；用「 | 」隔开的是相邻的短文字，多半是表里的格子）。"
-    "用来弄清代词指什么、简称的全称和短格子的意思；这一段不翻译："
-)
-_SHORT_LINE = 24
-
-
-def rules_touch(texts: Iterable[str]) -> bool:
-    """「我的规则」保留原文、保护片段有没有碰到这些原文；说不准算有。碰到了就不多带原文。
-
-    请求里遮的是原文，或（PDF）合并空格、全角转半角之后的字：两种写法都试。
-    """
-    rules = ACTIVE_RULES.get()
-    if not rules:
-        return False
-    return rules.touches({form for text in texts for form in (text, " ".join(unicodedata.normalize("NFKC", text).split()))})
-
-
-def append_document(prompt: str, texts: Iterable[str], *, local: bool = False, files: int = 1) -> str:
-    """接上整份原文。放不下的长文档、在本机算的小模型不接；
-
-    一次翻几份文件（``files``）也不接：提示词是整个任务共用的，一份文件的内容不能进另一份的请求。
-    「我的规则」保留原文、保护片段碰到了任何一条，整份都不接：正文里不发或遮住的字，不在这里露出来。
-    """
-    if local or files != 1 or not full_text():
-        return prompt
-    originals = list(dict.fromkeys(str(text or "") for text in texts))
-    if sum(map(len, originals)) > DOCUMENT_LIMIT * 2 or rules_touch(originals):
-        return prompt
-    lines: list[str] = []
-    used = 0
-    joined = False
-    for raw in dict.fromkeys(" ".join(text.split()) for text in originals):
-        if not raw:
-            continue
-        used += len(raw) + 1
-        if used > DOCUMENT_LIMIT:
-            return prompt
-        short = len(raw) <= _SHORT_LINE
-        if short and joined:
-            lines[-1] += f" | {raw}"
-        else:
-            lines.append(raw)
-        joined = short
-    return append_closed_block(prompt, f"{_DOCUMENT_HEAD}\n" + "\n".join(lines)) if lines else prompt
-
-
-def without_document(prompt: str) -> str:
-    """去掉整份原文那一段：接着翻时认「设置没变」用的指纹不算它。"""
-    return drop_context(prompt, _DOCUMENT_HEAD) if on() else prompt
-
-
-def note_without_document(note: str) -> str:
-    """:func:`brief_of` 交出去的那段里去掉整份原文，只留文档说明。"""
-    return "\n\n".join(part for part in note.split("\n\n") if not part.startswith(_DOCUMENT_HEAD))
 
 
 def brief_of(prompt: str) -> str:

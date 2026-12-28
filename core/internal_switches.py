@@ -174,18 +174,15 @@ PAGE_TARGET_LANGUAGE_CHECK = "page_target_language_check"
 #: 会改译文；原型，新旧对比结果出来、maple 定了才考虑打开。
 PROMPT_V2 = "prompt_brief"
 
-#: 下面三个都在第二版提示词打开时才起作用，分开是为了能分别量效果。
+#: 下面两个都在第二版提示词打开时才起作用，分开是为了能分别量效果。
 #: 内置规则后面再附常见错误的对错写法和理由（core/prompt_examples.py），提示词变长。
 PROMPT_EXAMPLES = "prompt_examples"
-#: 每批请求带上更多原文：短文档带全文，长文档放宽前后文的字数；文档说明也可以写得更长。
-PROMPT_FULL_TEXT = "prompt_full_text"
 #: PDF 原位替换：只有两三个字母的短格子（GO、ml）也交给模型判断译不译，提示词改用第二版的规则。
 PDF_SHORT_LABELS = "pdf_short_labels"
 
 _DEFAULTS: dict[str, bool] = {
     PROMPT_V2: False,
     PROMPT_EXAMPLES: False,
-    PROMPT_FULL_TEXT: False,
     PDF_SHORT_LABELS: False,
     PAGE_TARGET_LANGUAGE_CHECK: True,
     PAGE_DOCUMENT_TERMS: True,
