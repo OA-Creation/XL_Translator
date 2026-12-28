@@ -27,8 +27,10 @@ name: Release (tag / publish)
 #   step=notes    只换正文（草稿或已发布都可以），核对规则同 publish，
 #                 不改变草稿状态。用于发布后修订说明。
 #   step=retract  把已发布的版本改回草稿：不删产物、不动标签。改完确认
-#                 releases/latest 和 latest.json 都已回到上一个正式版，
-#                 已安装的应用不会再收到这个版本的更新。
+#                 releases/latest 和 latest.json 都不再指向它（有更早的
+#                 正式版就回到那一版），已安装的应用不会再收到这个版本的更新。
+#                 没有更早的正式版时，先用备份重新发布上一版，再撤回，
+#                 见 docs/TAURI_DISTRIBUTION_WORKFLOW.md。
 #   step=discard  删掉一个还没发布（草稿）的版本，以便用同一版本号重新构建：
 #                 先确认原来的提交留得住：建 archive/v{version}-{短提交号}
 #                 标签指向它；工作流的令牌建不了时（该提交改过工作流文件，
@@ -385,7 +387,8 @@ jobs:
           {
             echo "### v${VERSION} 已撤回为草稿"
             echo
-            echo "产物和标签都保留。releases/latest 与 latest.json 已回到上一个正式版。"
+            echo "产物和标签都保留。releases/latest 与 latest.json 不再指向这个版本；有更早的正式版就回到那一版。"
+            echo "没有更早的正式版时，这两处现在都打不开：检查更新会失败，README 的下载链接也打不开，要尽快发布一个正式版。"
             echo "修好后：如需改正文，更新 \`docs/release-notes/v${VERSION}.md\` 合进 main，再用 step=publish 重新发布。"
           } >> "$GITHUB_STEP_SUMMARY"
 
