@@ -1,0 +1,659 @@
+{
+ "checks": {
+  "pdf:fr-s3-01@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-s3-pdf",
+   "group": "D",
+   "half": "holdout",
+   "pass": true,
+   "unit": "s0!A3"
+  },
+  "pdf:fr-s3-02@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-s3-pdf",
+   "group": "D",
+   "half": "holdout",
+   "pass": true,
+   "unit": "s0!A5"
+  },
+  "pdf:fr-s3-03@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-s3-pdf",
+   "group": "D",
+   "half": "dev",
+   "pass": true,
+   "unit": "s0!C2"
+  },
+  "pdf:fr-s3-04@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-s3-pdf",
+   "group": "D",
+   "half": "holdout",
+   "pass": true,
+   "unit": "s0!C5"
+  },
+  "pdf:fr-s3-05@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-s3-pdf",
+   "group": "D",
+   "half": "dev",
+   "pass": false,
+   "unit": "s0!B5"
+  },
+  "pdf:fr-s3-06@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-s3-pdf",
+   "group": "D",
+   "half": "dev",
+   "pass": true,
+   "unit": "s0!D4"
+  },
+  "pdf:fr-s3-07@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-s3-pdf",
+   "group": "D",
+   "half": "dev",
+   "pass": true,
+   "unit": "s0!D5"
+  },
+  "pdf:fr-s3-08@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-s3-pdf",
+   "group": "D",
+   "half": "holdout",
+   "pass": true,
+   "unit": "s1!A3"
+  },
+  "pdf:fr-s3-09@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-s3-pdf",
+   "group": "D",
+   "half": "dev",
+   "pass": false,
+   "unit": "s1!B3"
+  },
+  "pdf:fr-s3-10@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-s3-pdf",
+   "group": "D",
+   "half": "holdout",
+   "pass": true,
+   "unit": "s1!C3"
+  },
+  "pdf:fr-s3-11@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-s3-pdf",
+   "group": "D",
+   "half": "dev",
+   "pass": false,
+   "unit": "s1!D3"
+  },
+  "pdf:fr-s3-12@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-s3-pdf",
+   "group": "D",
+   "half": "holdout",
+   "pass": true,
+   "unit": "s1!B4"
+  },
+  "pdf:fr-s3-13@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-s3-pdf",
+   "group": "D",
+   "half": "dev",
+   "pass": false,
+   "unit": "s1!C4"
+  },
+  "pdf:fr-s3-14@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-s3-pdf",
+   "group": "D",
+   "half": "holdout",
+   "pass": false,
+   "unit": "s1!D4"
+  },
+  "pdf:fr-s3-15@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-s3-pdf",
+   "group": "D",
+   "half": "dev",
+   "pass": true,
+   "unit": "s1!D5"
+  },
+  "pdf:zh-s3-01@en": {
+   "direction": "zh-en",
+   "doc": "zh-s3-pdf",
+   "group": "D",
+   "half": "dev",
+   "pass": true,
+   "unit": "s0!A3"
+  },
+  "pdf:zh-s3-01@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-s3-pdf",
+   "group": "D",
+   "half": "dev",
+   "pass": true,
+   "unit": "s0!A3"
+  },
+  "pdf:zh-s3-02@en": {
+   "direction": "zh-en",
+   "doc": "zh-s3-pdf",
+   "group": "D",
+   "half": "dev",
+   "pass": true,
+   "unit": "s0!A5"
+  },
+  "pdf:zh-s3-02@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-s3-pdf",
+   "group": "D",
+   "half": "dev",
+   "pass": true,
+   "unit": "s0!A5"
+  },
+  "pdf:zh-s3-03@en": {
+   "direction": "zh-en",
+   "doc": "zh-s3-pdf",
+   "group": "D",
+   "half": "dev",
+   "pass": true,
+   "unit": "s0!B2"
+  },
+  "pdf:zh-s3-03@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-s3-pdf",
+   "group": "D",
+   "half": "dev",
+   "pass": true,
+   "unit": "s0!B2"
+  },
+  "pdf:zh-s3-04@en": {
+   "direction": "zh-en",
+   "doc": "zh-s3-pdf",
+   "group": "D",
+   "half": "holdout",
+   "pass": true,
+   "unit": "s0!B4"
+  },
+  "pdf:zh-s3-04@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-s3-pdf",
+   "group": "D",
+   "half": "holdout",
+   "pass": true,
+   "unit": "s0!B4"
+  },
+  "pdf:zh-s3-05@en": {
+   "direction": "zh-en",
+   "doc": "zh-s3-pdf",
+   "group": "D",
+   "half": "holdout",
+   "pass": false,
+   "unit": "s0!D2"
+  },
+  "pdf:zh-s3-05@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-s3-pdf",
+   "group": "D",
+   "half": "holdout",
+   "pass": true,
+   "unit": "s0!D2"
+  },
+  "pdf:zh-s3-06@en": {
+   "direction": "zh-en",
+   "doc": "zh-s3-pdf",
+   "group": "D",
+   "half": "holdout",
+   "pass": true,
+   "unit": "s0!E3"
+  },
+  "pdf:zh-s3-06@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-s3-pdf",
+   "group": "D",
+   "half": "holdout",
+   "pass": true,
+   "unit": "s0!E3"
+  },
+  "pdf:zh-s3-07@en": {
+   "direction": "zh-en",
+   "doc": "zh-s3-pdf",
+   "group": "D",
+   "half": "dev",
+   "pass": true,
+   "unit": "s0!E4"
+  },
+  "pdf:zh-s3-07@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-s3-pdf",
+   "group": "D",
+   "half": "dev",
+   "pass": true,
+   "unit": "s0!E4"
+  },
+  "pdf:zh-s3-08@en": {
+   "direction": "zh-en",
+   "doc": "zh-s3-pdf",
+   "group": "D",
+   "half": "dev",
+   "pass": true,
+   "unit": "s0!F3"
+  },
+  "pdf:zh-s3-08@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-s3-pdf",
+   "group": "D",
+   "half": "dev",
+   "pass": true,
+   "unit": "s0!F3"
+  },
+  "pdf:zh-s3-09@en": {
+   "direction": "zh-en",
+   "doc": "zh-s3-pdf",
+   "group": "D",
+   "half": "holdout",
+   "pass": true,
+   "unit": "s0!F4"
+  },
+  "pdf:zh-s3-09@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-s3-pdf",
+   "group": "D",
+   "half": "holdout",
+   "pass": true,
+   "unit": "s0!F4"
+  },
+  "pdf:zh-s3-10@en": {
+   "direction": "zh-en",
+   "doc": "zh-s3-pdf",
+   "group": "D",
+   "half": "holdout",
+   "pass": true,
+   "unit": "s0!F5"
+  },
+  "pdf:zh-s3-10@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-s3-pdf",
+   "group": "D",
+   "half": "holdout",
+   "pass": true,
+   "unit": "s0!F5"
+  },
+  "pdf:zh-s3-11@en": {
+   "direction": "zh-en",
+   "doc": "zh-s3-pdf",
+   "group": "D",
+   "half": "dev",
+   "pass": true,
+   "unit": "s1!A3"
+  },
+  "pdf:zh-s3-11@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-s3-pdf",
+   "group": "D",
+   "half": "dev",
+   "pass": true,
+   "unit": "s1!A3"
+  },
+  "pdf:zh-s3-12@en": {
+   "direction": "zh-en",
+   "doc": "zh-s3-pdf",
+   "group": "D",
+   "half": "dev",
+   "pass": true,
+   "unit": "s1!A5"
+  },
+  "pdf:zh-s3-12@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-s3-pdf",
+   "group": "D",
+   "half": "dev",
+   "pass": true,
+   "unit": "s1!A5"
+  },
+  "pdf:zh-s3-13@en": {
+   "direction": "zh-en",
+   "doc": "zh-s3-pdf",
+   "group": "D",
+   "half": "holdout",
+   "pass": true,
+   "unit": "s1!B3"
+  },
+  "pdf:zh-s3-13@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-s3-pdf",
+   "group": "D",
+   "half": "holdout",
+   "pass": false,
+   "unit": "s1!B3"
+  },
+  "pdf:zh-s3-14@en": {
+   "direction": "zh-en",
+   "doc": "zh-s3-pdf",
+   "group": "D",
+   "half": "dev",
+   "pass": true,
+   "unit": "s1!C3"
+  },
+  "pdf:zh-s3-14@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-s3-pdf",
+   "group": "D",
+   "half": "dev",
+   "pass": true,
+   "unit": "s1!C3"
+  },
+  "pdf:zh-s3-15@en": {
+   "direction": "zh-en",
+   "doc": "zh-s3-pdf",
+   "group": "D",
+   "half": "holdout",
+   "pass": true,
+   "unit": "s1!D4"
+  },
+  "pdf:zh-s3-15@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-s3-pdf",
+   "group": "D",
+   "half": "holdout",
+   "pass": true,
+   "unit": "s1!D4"
+  }
+ },
+ "cleaner_model": "gpt-6.1-terra",
+ "commit": "76441c85d1bf2fac5eb16f82596de6ec090f9836",
+ "concurrency": "app default",
+ "created_at": "2026-12-28T05:26:08Z",
+ "fake": false,
+ "jobs": {
+  "fr-s3-pdf@zh": {
+   "api_call_count": 0,
+   "direction": "fr-zh",
+   "doc": "fr-s3-pdf",
+   "elapsed_sec": 53.3,
+   "ledger": {
+    "by_purpose": {
+     "profile": 3,
+     "review": 1,
+     "translate": 3
+    },
+    "cached_tokens": 1037,
+    "calls": 7,
+    "discarded": 0,
+    "gaps": {
+     "batches": 0,
+     "items": 0,
+     "truncated": 0
+    },
+    "input_tokens": 7357,
+    "output_tokens": 1144,
+    "partial": 0,
+    "reasons": {},
+    "seconds": 48.622,
+    "tokens_by_use": {
+     "profile|gpt-6-luna": {
+      "cached": 0,
+      "in": 997,
+      "out": 682
+     },
+     "review|gpt-6-luna": {
+      "cached": 1037,
+      "in": 1059,
+      "out": 149
+     },
+     "translate|gpt-6-luna": {
+      "cached": 0,
+      "in": 5301,
+      "out": 313
+     }
+    }
+   },
+   "needs_review": 0,
+   "ok": true,
+   "review_items": [],
+   "target": "zh",
+   "term_log": [],
+   "units": {
+    "s0!A1": "机械车间库存清单",
+    "s0!A2": "工具",
+    "s0!A3": "钻头 Ø 8",
+    "s0!A4": "阶梯钻头",
+    "s0!A5": "数控车床 CN",
+    "s0!B2": "刃磨",
+    "s0!B3": "已完成",
+    "s0!B4": "待完成",
+    "s0!B5": "SO",
+    "s0!C2": "间隙",
+    "s0!C3": "小",
+    "s0!C4": "无",
+    "s0!C5": "大",
+    "s0!D2": "存放位置",
+    "s0!D3": "上层抽屉",
+    "s0!D4": "工作台",
+    "s0!D5": "工位 3",
+    "s0!E2": "数量",
+    "s0!E3": "12 pcs",
+    "s0!E4": "2 pcs",
+    "s0!E5": "1 u",
+    "s1!A1": "零件跟踪（TTH : 热处理；BPE : 批准执行；AR : 重做；CND : 无损检测）",
+    "s1!A2": "零件",
+    "s1!A3": "轴",
+    "s1!A4": "凸轮",
+    "s1!A5": "螺母",
+    "s1!B2": "处理",
+    "s1!B3": "TTH",
+    "s1!B4": "毛坯",
+    "s1!B5": "镀锌",
+    "s1!C2": "检验",
+    "s1!C3": "渗透检测",
+    "s1!C4": "CND",
+    "s1!C5": "目视检验",
+    "s1!D2": "判定意见",
+    "s1!D3": "BPE",
+    "s1!D4": "AR",
+    "s1!D5": "报废"
+   }
+  },
+  "zh-s3-pdf@en": {
+   "api_call_count": 0,
+   "direction": "zh-en",
+   "doc": "zh-s3-pdf",
+   "elapsed_sec": 48.9,
+   "ledger": {
+    "by_purpose": {
+     "profile": 3,
+     "scene_note": 2,
+     "translate": 3
+    },
+    "cached_tokens": 0,
+    "calls": 8,
+    "discarded": 0,
+    "gaps": {
+     "batches": 0,
+     "items": 0,
+     "truncated": 0
+    },
+    "input_tokens": 7119,
+    "output_tokens": 1283,
+    "partial": 0,
+    "reasons": {},
+    "seconds": 44.543,
+    "tokens_by_use": {
+     "profile|gpt-6-luna": {
+      "cached": 0,
+      "in": 919,
+      "out": 666
+     },
+     "scene_note|gpt-6-luna": {
+      "cached": 0,
+      "in": 651,
+      "out": 412
+     },
+     "translate|gpt-6-luna": {
+      "cached": 0,
+      "in": 5549,
+      "out": 205
+     }
+    }
+   },
+   "needs_review": 0,
+   "ok": true,
+   "review_items": [],
+   "target": "en",
+   "term_log": [],
+   "units": {
+    "s0!A1": "Incoming fabric inspection",
+    "s0!A2": "Fabric name",
+    "s0!A3": "Corduroy",
+    "s0!A4": "Oxford fabric",
+    "s0!A5": "Polyester",
+    "s0!B2": "Hand feel",
+    "s0!B3": "Soft",
+    "s0!B4": "Stiff",
+    "s0!B5": "Smooth",
+    "s0!C2": "Color fastness W",
+    "s0!C3": "Grade 4",
+    "s0!C4": "Grade 3",
+    "s0!C5": "Grade 4",
+    "s0!D2": "eft density",
+    "s0!D3": "72",
+    "s0!D4": "60",
+    "s0!D5": "80",
+    "s0!E2": "Defects",
+    "s0!E3": "Broken warp ends",
+    "s0!E4": "Uneven dyeing",
+    "s0!E5": "None",
+    "s0!F2": "Disposition",
+    "s0!F3": "Acceptance under concession",
+    "s0!F4": "Return",
+    "s0!F5": "Accept",
+    "s1!A1": "Daily loom production report",
+    "s1!A2": "Machine",
+    "s1!A3": "Rapier loom 01",
+    "s1!A4": "Rapier loom 02",
+    "s1!A5": "Air-jet loom 03",
+    "s1!B2": "Shift",
+    "s1!B3": "A",
+    "s1!B4": "B",
+    "s1!B5": "C",
+    "s1!C2": "Operating status",
+    "s1!C3": "Running",
+    "s1!C4": "Stopped",
+    "s1!C5": "Stopped",
+    "s1!D2": "Reason",
+    "s1!D3": "—",
+    "s1!D4": "Awaiting material",
+    "s1!D5": "Product changeover"
+   }
+  },
+  "zh-s3-pdf@fr": {
+   "api_call_count": 0,
+   "direction": "zh-fr",
+   "doc": "zh-s3-pdf",
+   "elapsed_sec": 61.7,
+   "ledger": {
+    "by_purpose": {
+     "profile": 3,
+     "review": 1,
+     "scene_note": 2,
+     "translate": 3
+    },
+    "cached_tokens": 0,
+    "calls": 9,
+    "discarded": 0,
+    "gaps": {
+     "batches": 0,
+     "items": 0,
+     "truncated": 0
+    },
+    "input_tokens": 8402,
+    "output_tokens": 1715,
+    "partial": 0,
+    "reasons": {},
+    "seconds": 57.233,
+    "tokens_by_use": {
+     "profile|gpt-6-luna": {
+      "cached": 0,
+      "in": 989,
+      "out": 816
+     },
+     "review|gpt-6-luna": {
+      "cached": 0,
+      "in": 1169,
+      "out": 275
+     },
+     "scene_note|gpt-6-luna": {
+      "cached": 0,
+      "in": 678,
+      "out": 359
+     },
+     "translate|gpt-6-luna": {
+      "cached": 0,
+      "in": 5566,
+      "out": 265
+     }
+    }
+   },
+   "needs_review": 0,
+   "ok": true,
+   "review_items": [],
+   "target": "fr",
+   "term_log": [],
+   "units": {
+    "s0!A1": "Contrôle des tissus à réception",
+    "s0!A2": "Désignation",
+    "s0!A3": "Velours côtelé",
+    "s0!A4": "Tissu Oxford",
+    "s0!A5": "Polyester",
+    "s0!B2": "Toucher",
+    "s0!B3": "Souple",
+    "s0!B4": "Raide",
+    "s0!B5": "Lisse",
+    "s0!C2": "Solidité des teintures",
+    "s0!C3": "Classe quatre",
+    "s0!C4": "Classe trois",
+    "s0!C5": "Classe quatre",
+    "s0!D2": "Densité de trame",
+    "s0!D3": "72",
+    "s0!D4": "60",
+    "s0!D5": "80",
+    "s0!E2": "Défauts",
+    "s0!E3": "Fils de chaîne cassés",
+    "s0!E4": "Teinture irrégulière",
+    "s0!E5": "Aucun",
+    "s0!F2": "Décision",
+    "s0!F3": "Acceptation par dérogation",
+    "s0!F4": "Retour au fournisseur",
+    "s0!F5": "Accepté",
+    "s1!A1": "Rapport journalier des métiers à tisser",
+    "s1!A2": "Métier à tisser",
+    "s1!A3": "Métier à lances 01",
+    "s1!A4": "Métier à lances 02",
+    "s1!A5": "Métier à jet d’air 03",
+    "s1!B2": "Équipe",
+    "s1!B3": "Équipe 甲",
+    "s1!B4": "Équipe 乙",
+    "s1!B5": "Équipe 丙",
+    "s1!C2": "Marche/arrêt",
+    "s1!C3": "En marche",
+    "s1!C4": "À l’arrêt",
+    "s1!C5": "À l’arrêt",
+    "s1!D2": "Motif",
+    "s1!D3": "—",
+    "s1!D4": "En attente de matière première",
+    "s1!D5": "Changement d’article"
+   }
+  }
+ },
+ "label": "batch-pvs-poff-2",
+ "model": "gpt-6-luna",
+ "partial": [
+  "fr-s3-pdf",
+  "zh-s3-pdf"
+ ],
+ "schema": 1,
+ "switches": {},
+ "terms": {},
+ "void": []
+}
