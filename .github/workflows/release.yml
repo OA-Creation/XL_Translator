@@ -388,7 +388,7 @@ jobs:
             echo "### v${VERSION} 已撤回为草稿"
             echo
             echo "产物和标签都保留。releases/latest 与 latest.json 不再指向这个版本；有更早的正式版就回到那一版。"
-            echo "没有更早的正式版时，这两处现在都打不开：检查更新会失败，README 的下载链接也打不开，要尽快发布一个正式版。"
+            echo "没有更早的正式版时，这两处现在都打不开：检查更新会失败，README 的下载链接也拿不到安装包，要尽快发布一个正式版。"
             echo "修好后：如需改正文，更新 \`docs/release-notes/v${VERSION}.md\` 合进 main，再用 step=publish 重新发布。"
           } >> "$GITHUB_STEP_SUMMARY"
 
