@@ -93,17 +93,15 @@ class ReviewChecklistTests(unittest.TestCase):
 class RevisionHintTests(unittest.TestCase):
     def test_a_real_draft_is_revised_not_retranslated(self) -> None:
         hint = retranslation_hint(DRAFT, [OBJECTION_1, "还是漏了每立方米"], source=SOURCE)
-        self.assertIn("改稿要求", hint)
-        self.assertIn("只改正", hint)
-        self.assertIn(f"上一稿译文：{DRAFT}", hint)
-        self.assertIn(f"第 1 轮：{OBJECTION_1}", hint)
-        self.assertIn("第 2 轮：还是漏了每立方米", hint)
+        self.assertIn("正确的部分不动", hint)
+        self.assertIn(f"上一次的译文：{DRAFT}", hint)
+        self.assertIn(f"- {OBJECTION_1}\n- 还是漏了每立方米", hint)
 
     def test_an_echo_is_translated_in_full(self) -> None:
         hint = retranslation_hint("Pump", "没有翻译", source="Pump")
         self.assertIn("重新完整翻译", hint)
-        self.assertNotIn("改稿要求", hint)
-        self.assertIn("问题：没有翻译", hint)
+        self.assertNotIn("正确的部分不动", hint)
+        self.assertIn("- 没有翻译", hint)
 
     def test_feedback_note_no_longer_says_chinese(self) -> None:
         note = build_feedback_note(["第"])
@@ -163,11 +161,10 @@ class RevisionPoolTests(unittest.TestCase):
         )
         # 三轮重译，每一轮都在复查意见回来之后才发，且在上一稿上改
         self.assertEqual(len(prompts), 3)
-        self.assertIn(f"上一稿译文：{DRAFT}", prompts[0])
+        self.assertIn(f"上一次的译文：{DRAFT}", prompts[0])
         self.assertIn(OBJECTION_1, prompts[0])
-        self.assertIn(f"上一稿译文：{second}", prompts[1])
-        self.assertIn(f"第 1 轮：{OBJECTION_1}", prompts[1])
-        self.assertIn("第 2 轮：[数字] 原文「350 kg」，建议：350 kg", prompts[1])
+        self.assertIn(f"上一次的译文：{second}", prompts[1])
+        self.assertIn(f"- {OBJECTION_1}\n- [数字] 原文「350 kg」，建议：350 kg", prompts[1])
         # 复查看得到前几轮的意见
         self.assertEqual(histories[0], ())
         self.assertEqual(histories[1], (OBJECTION_1,))

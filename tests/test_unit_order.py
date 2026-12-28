@@ -21,6 +21,7 @@ from openpyxl import Workbook
 from openpyxl.styles import Font
 
 from core.engine_dispatcher import _build_text_batches
+from core.internal_switches import PROMPT_V2, env_name
 from core.unit_order import (
     KIND_HEADER,
     KIND_HEADING,
@@ -118,6 +119,7 @@ class UnitOrderTests(unittest.TestCase):
 
 
 class OrderNoteTests(unittest.TestCase):
+    @patch.dict(os.environ, {env_name(PROMPT_V2): "0"})
     def test_note_goes_into_the_fixed_head_before_the_document_profile(self) -> None:
         from core.prompt_cache import append_context_block, split_system
 
@@ -361,7 +363,7 @@ class RunnerWiringTests(unittest.TestCase):
         calls = self._excel_run()
         texts, unit_order, prompt = calls[0]
         self.assertIsNotNone(unit_order)
-        self.assertIn(ORDER_NOTE, prompt)
+        self.assertNotIn(ORDER_NOTE, prompt)  # 第二版写在内置规则和返回格式里，不再重复
         self.assertEqual(texts[:3], ["名称", "规格", "数量"])
         self.assertEqual(texts[-1], "第二个工作表的说明")
 
@@ -393,7 +395,7 @@ class RunnerWiringTests(unittest.TestCase):
         calls = self._word_run()
         texts, unit_order, prompt = calls[0]
         self.assertIsNotNone(unit_order)
-        self.assertIn(ORDER_NOTE, prompt)
+        self.assertNotIn(ORDER_NOTE, prompt)  # 第二版写在内置规则和返回格式里，不再重复
         self.assertEqual(
             texts[texts.index("下表列出主要设备。"):texts.index("下表列出主要设备。") + 3],
             ["下表列出主要设备。", "设备名称", "状态"],

@@ -1,4 +1,4 @@
-"""第二版翻译提示词（core/prompt_v2.py，开关 prompt_brief，默认关）。"""
+"""第二版翻译提示词（core/prompt_v2.py，开关 prompt_brief，默认开；关上回到第一版）。"""
 
 from __future__ import annotations
 
@@ -46,8 +46,20 @@ def v2(monkeypatch):
     monkeypatch.setenv(env_name(PROMPT_V2), "1")
 
 
-def test_off_by_default():
-    assert not is_enabled(PROMPT_V2)
+def _switch(monkeypatch, *names):
+    """只开列出来的开关，另外的关上，不靠默认值。"""
+    for name in (PROMPT_V2, PROMPT_EXAMPLES, PDF_SHORT_LABELS):
+        monkeypatch.setenv(env_name(name), "1" if name in names else "0")
+
+
+def test_on_by_default():
+    assert is_enabled(PROMPT_V2) and is_enabled(PROMPT_EXAMPLES) and is_enabled(PDF_SHORT_LABELS)
+    prompt = get_system_prompt(AppSettings(), target_lang="fr", source_lang="zh")
+    assert prompt == prompt_v2.core_prompt("zh", "fr") and "常见的错误" in prompt
+
+
+def test_the_first_version_comes_back_with_the_switch_off(monkeypatch):
+    _switch(monkeypatch)
     assert get_system_prompt(AppSettings(), target_lang="fr", source_lang="zh") == CORE_TRANSLATION_PROMPT
     assert build_qa_correction_prompt("规则", "旧译文", []).startswith("规则\n\n")
     assert prompt_v2.retry_item() == "5. "
@@ -169,6 +181,7 @@ def test_rules_edited_from_the_shown_text(v2, monkeypatch, with_examples):
 
 
 def test_mixed_sources_keep_the_chinese_rules(monkeypatch):
+    _switch(monkeypatch)
     assert prompt_v2.rules_language(["fr", "zh"]) == "fr"  # 开关关着：照旧按第一种
     monkeypatch.setenv(env_name(PROMPT_V2), "1")
     assert prompt_v2.rules_language(["fr", "zh"]) == "zh"
@@ -243,6 +256,7 @@ def test_profile_items_without_a_translation_are_dropped():
 
 
 def test_reading_order(monkeypatch):
+    _switch(monkeypatch)
     called = []
     assert prompt_v2.reading_order(["a", "b"], lambda: called.append(1) or ["b"]) == ["a", "b"] and not called
     monkeypatch.setenv(env_name(PROMPT_V2), "1")
@@ -336,14 +350,10 @@ def test_word_text_is_read_in_the_order_of_the_document(tmp_path):
     assert read() == ["封面", "乙方是承包商", "正文第一条"]
 
 
-def _switch(monkeypatch, *names):
-    for name in (PROMPT_V2, *names):
-        monkeypatch.setenv(env_name(name), "1")
-
-
 def test_examples_follow_the_direction_and_do_not_come_from_the_samples(monkeypatch):
+    _switch(monkeypatch, PROMPT_V2)
     assert "常见的错误" not in prompt_v2.core_prompt("zh", "en")
-    _switch(monkeypatch, PROMPT_EXAMPLES)
+    _switch(monkeypatch, PROMPT_V2, PROMPT_EXAMPLES)
     assert "Overcast" in prompt_v2.core_prompt("zh", "en") and "Couvert" in prompt_v2.core_prompt("zh", "fr")
     assert "车道" in prompt_v2.core_prompt("fr", "zh") and "泄水孔" in prompt_v2.core_prompt("en", "zh")
     both = prompt_v2.core_prompt("auto", "zh")
@@ -359,9 +369,10 @@ def test_short_pdf_labels_go_to_the_model(monkeypatch):
     def row(text, origin="native"):
         return {"source_text": text, "origin": origin}
 
+    _switch(monkeypatch)
     assert classify.classify(row("GO"), 0.4)[0] == "keep_source"
     assert classify.page_format("fr", "zh").prompt.startswith("你在翻译工程图纸")
-    _switch(monkeypatch, PDF_SHORT_LABELS)
+    _switch(monkeypatch, PROMPT_V2, PDF_SHORT_LABELS)
     for text in ("GO", "ml", "CVC", "N.C."):
         assert classify.classify(row(text), 0.4)[0] == ("keep_source" if text == "N.C." else "translate"), text
     for item in (row("A"), row("HA12"), row("C 25"), row("GO", "ocr"), row("GO", "model_read"), {**row("GO"), "invisible_text": True}):
@@ -377,8 +388,9 @@ def test_short_pdf_labels_go_to_the_model(monkeypatch):
 def test_short_labels_that_differ_in_case_are_asked_apart(monkeypatch):
     texts = ("MW", "mW", "MPa", "mPa", "5 kWh", "5 KWH", "Réservation", "RESERVATION", "PLAN DE MASSE", "Plan de masse")
     rows = [{"source_text": text} for text in texts]
+    _switch(monkeypatch)
     assert len(set(classify.canonicalize(rows).values())) == 5
-    _switch(monkeypatch, PDF_SHORT_LABELS)
+    _switch(monkeypatch, PROMPT_V2, PDF_SHORT_LABELS)
     assert len(set(classify.canonicalize(rows).values())) == 8
 
 
@@ -390,9 +402,10 @@ def test_short_labels_in_a_hidden_layer_stay_without_the_component(monkeypatch, 
         page.insert_text((50, 55), "GO", render_mode=3)
         page.insert_text((50, 90), "ml")
         doc.save(tmp_path / "a.pdf")
+    _switch(monkeypatch)
     before = text_layer_rows(tmp_path / "a.pdf", 0)
     assert not any("unseen_text" in item for item in before)
-    _switch(monkeypatch, PDF_SHORT_LABELS)
+    _switch(monkeypatch, PROMPT_V2, PDF_SHORT_LABELS)
     rows = text_layer_rows(tmp_path / "a.pdf", 0)
     assert [(item["source_text"], classify.classify(item, 0.4)[0]) for item in rows] == [("GO", "keep_source"), ("ml", "translate")]
 
@@ -416,7 +429,7 @@ class _EchoEngine(_Engine):
 ])
 def test_an_echoed_short_cell_through_the_whole_page(monkeypatch, answer, text, source, target, decision):
     """汉字原样退回一定列复核；字母代号原样退回就照原文留着，复查断网也不算没译。"""
-    _switch(monkeypatch, PDF_SHORT_LABELS)
+    _switch(monkeypatch, PROMPT_V2, PDF_SHORT_LABELS)
     monkeypatch.setattr("core.engine_dispatcher._wait_before_transient_retry", lambda *_a, **_k: True)
     service = TextTranslationService(AppSettings(), surface_key="pdf", rate_surface="pdf_text", target_lang=target, source_lang=source)
     monkeypatch.setattr(service, "engine", lambda: _EchoEngine(answer))

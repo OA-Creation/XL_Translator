@@ -16,6 +16,7 @@ from core.formats.pdf.pdf_vector import classify as ct
 from core.formats.pdf.pdf_vector.common import norm_text, numbers
 from core.formats.pdf.pdf_vector.fonts import FontSet, find_cjk_font, looks_bold, looks_serif, needs_shaping, target_supported
 from core.formats.pdf.pdf_vector.runner import guess_language
+from core.prompt_v2 import drawing_prompt
 from core.translation_core.page_send import translate_with_retry
 from settings import PdfSettings
 
@@ -83,7 +84,7 @@ class FrenchToEnglishTests(_PageCase):
         self.assertTrue(result.ok, result.error)
         self.assertEqual(result.written, 3)
         self.assertEqual(result.source_lang, "fr")
-        self.assertIn("把每条法语原文逐条翻译成英文工程术语", prompts[0])
+        self.assertIn(drawing_prompt("fr", "en"), prompts[0])
         with fitz.open(result.output_pdf) as out:
             text = out[0].get_text()
             fonts = {f[3] for f in out[0].get_fonts(full=True)}
@@ -199,7 +200,7 @@ class ChineseToFrenchTests(_PageCase):
         self.assertEqual(result.source_lang, "zh")
         self.assertFalse(result.ocr_used)                    # no Latin OCR over Chinese strokes
         self.assertTrue(result.ocr_skipped_cjk)
-        self.assertIn("把每条中文原文逐条翻译成法文工程术语", prompts[0])
+        self.assertIn(drawing_prompt("zh", "fr"), prompts[0])
         with fitz.open(result.output_pdf) as out:
             text = out[0].get_text()
         self.assertIn("Fosse d'équipement", text)
@@ -305,7 +306,7 @@ class ChineseLetteringReadByTheComponentTests(_PageCase):
         self.assertTrue(result.ocr_used)
         self.assertFalse(result.ocr_skipped_cjk)
         self.assertEqual(result.written, 2, result.review_items)
-        self.assertIn("把每条中文原文逐条翻译成法文工程术语", prompts[0])
+        self.assertIn(drawing_prompt("zh", "fr"), prompts[0])
         with fitz.open(result.output_pdf) as out:
             text = out[0].get_text()
             lines = [d for d in out[0].get_drawings() if d["rect"].width > 500]
@@ -418,7 +419,8 @@ class ChineseLetteringReadByTheComponentTests(_PageCase):
         self.assertTrue(result.ocr_used)
         self.assertFalse(result.ocr_skipped_cjk)
         self.assertEqual(result.written, 2, result.review_items)
-        self.assertIn("俄语", prompts[0])
+        self.assertIn(drawing_prompt("ru", "en"), prompts[0])
+        self.assertEqual(result.source_lang, "ru")
 
     def test_language_packs_follow_the_source_language(self):
         source = self.root / "source.pdf"

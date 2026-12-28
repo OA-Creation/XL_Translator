@@ -171,7 +171,7 @@ PAGE_DOCUMENT_TERMS = "page_document_terms"
 PAGE_TARGET_LANGUAGE_CHECK = "page_target_language_check"
 
 #: 第二版翻译提示词（core/prompt_v2.py）：规则去重、按语言对取舍，文档说明分栏，复查和审校共用同一份约定，改稿统一写法。
-#: 会改译文；分几个 PR 合入，最后一个再打开。
+#: 12-28 起默认打开；关上就回到第一版的写法。
 PROMPT_V2 = "prompt_brief"
 
 #: 下面两个都在第二版提示词打开时才起作用，分开是为了能分别量效果。
@@ -181,9 +181,9 @@ PROMPT_EXAMPLES = "prompt_examples"
 PDF_SHORT_LABELS = "pdf_short_labels"
 
 _DEFAULTS: dict[str, bool] = {
-    PROMPT_V2: False,
-    PROMPT_EXAMPLES: False,
-    PDF_SHORT_LABELS: False,
+    PROMPT_V2: True,
+    PROMPT_EXAMPLES: True,
+    PDF_SHORT_LABELS: True,
     PAGE_TARGET_LANGUAGE_CHECK: True,
     PAGE_DOCUMENT_TERMS: True,
     PAGE_KEY_INFO: True,
