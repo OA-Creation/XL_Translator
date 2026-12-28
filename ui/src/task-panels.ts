@@ -24,8 +24,6 @@ export interface TaskRunBoxOptions {
   state?: TaskPanelState | string;
   monitor?: HTMLElement[];
   note?: string;
-  /** 进度条下面的折叠块（运行日志），由调用方建好放进来。 */
-  footer?: HTMLElement;
   /** 压成一条：不画流水线，监控芯片和标题、百分比同一行（下面要给别的面板让出高度时）。 */
   compact?: boolean;
 }
@@ -72,7 +70,6 @@ export function createTaskRunBox(options: TaskRunBoxOptions): HTMLElement {
     if (options.compact) title.after(monitor);
     else box.append(monitor);
   }
-  if (options.footer) box.append(options.footer);
   return box;
 }
 
@@ -256,8 +253,6 @@ export interface TaskResultOptions {
   note?: string;
   /** 绿（全部产出）/ 橙（有需要人处理的事）/ 红（没能产出），与 finishTask 的判断同一份。 */
   tone?: "ok" | "warn" | "fail";
-  /** 压成一条、白底，和下面的逐页面板配套（PDF）；颜色只留在左边的标记上。 */
-  compact?: boolean;
   actions?: HTMLElement[];
   onClose?: () => void;
   /** 结果卡左边那个勾的弹出只播一次：slot 是卡片所在的位置，identity 是这张卡说的那次结果。
@@ -273,7 +268,6 @@ export function createTaskResultCard(options: TaskResultOptions): HTMLElement {
   const tone = options.tone ?? "ok";
   const card = document.createElement("div");
   card.className = tone === "ok" ? "res" : `res ${tone}`;
-  if (options.compact) card.classList.add("compact");
   card.setAttribute("role", "status");
   const mark = document.createElement("span");
   mark.className = "mk";
