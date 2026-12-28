@@ -251,6 +251,7 @@ from core.network_wait import NetworkGate
 from core.formats.pdf.pdf_network_wait import KeptImage, PageRequests, PdfNetworkWaitMixin
 from core.formats.pdf.pdf_page_check_notes import reused_notes
 from core.formats.pdf.pdf_page_checks import check_entry
+from core.formats.pdf.pdf_page_pictures import page_picture, picture_entry, run_dir
 from core.formats.pdf.pdf_page_corrections import saved_corrections
 from core.formats.pdf.pdf_reader_rest import ReaderRest
 from core.formats.pdf.pdf_review_page_sync import out_of_step, review_of_reused_page, split_reviews
@@ -1839,6 +1840,7 @@ def pdf_page_snapshot_entry(
     has_source_image: bool = False,
     has_translated_image: bool = False,
     has_previous_image: bool = False,
+    nearest_page: bool = False,
 ) -> dict[str, Any]:
     """逐页表里的一行。运行中的 runner 和重启后从清单恢复的那条路共用这一份投影，
     两边给出的字段不会各说各话。"""
@@ -1892,6 +1894,8 @@ def pdf_page_snapshot_entry(
         # 这一页留着上一版译文（上一次重生成把旧译图顶下来时留的）。对比弹窗
         # 靠它决定要不要出「当前版／上一版」切换和「换回这一版」。
         "has_previous_image": has_previous_image,
+        # 几页一起重新排版后页数变了：给的译文图是位置最近的一页。
+        "nearest_page": nearest_page,
         **check_entry(page),
     }
 
@@ -2301,7 +2305,10 @@ class PdfImageTranslationRunner(
             (item for item in list(record.pages) if item.page_number == page_number),
             None,
         )
-        return self._page_image_file(prepared, page_number, page, normalized_kind)
+        found = self._page_image_file(prepared, page_number, page, normalized_kind)
+        if found is not None or normalized_kind == PDF_PAGE_IMAGE_KIND_PREVIOUS:
+            return found
+        return page_picture(record, page, source=normalized_kind == PDF_PAGE_IMAGE_KIND_SOURCE, pictures=prepared.source_pages_dir)
 
     def request_page_regenerate(self, *, relative_path: str, page_number: int) -> dict[str, Any]:
         """Queue one finished page for a full re-run: at the next free slot, or on resume while paused."""
@@ -2503,16 +2510,18 @@ class PdfImageTranslationRunner(
         user_skipped: bool,
         retry_active: bool,
     ) -> dict[str, Any]:
+        made = picture_entry(prepared.record, page, inside=run_dir(prepared.source_pages_dir))
         return pdf_page_snapshot_entry(
             page_number,
             page,
+            nearest_page=made["nearest_page"],
             pending_action=pending_action,
             user_skipped=user_skipped,
             retry_active=retry_active,
             # 原位替换正在做这一页（识别、翻译或写回）。还没轮到的页 inplace_status 也是空的，
             # 界面靠它分开「原位替换中」和「等待原位替换」。
             inplace_active=self._inplace_active_page == (str(prepared.item.path), page_number),
-            has_source_image=bool(
+            has_source_image=made["has_source_image"] or bool(
                 self._page_image_file(
                     prepared,
                     page_number,
@@ -2520,7 +2529,7 @@ class PdfImageTranslationRunner(
                     PDF_PAGE_IMAGE_KIND_SOURCE,
                 )
             ),
-            has_translated_image=bool(
+            has_translated_image=made["has_translated_image"] or bool(
                 self._page_image_file(
                     prepared,
                     page_number,

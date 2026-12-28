@@ -10,7 +10,7 @@ import { buildPdfPagePanel, cellOf, type PanelCell, type PanelMode } from "./wor
 import { numberBadge, numberNotices, numbersChecked } from "./workspace-pdf-numbers";
 import {
   appendAroundEm, confirmPdfBatchRerun, confirmPdfPageRerun, deadUnitsLabel, ensurePdfReviewEditSummary, fileProducedOutput,
-  isPageRerunning, noPageImageReason, openPdfPageCompareModal, openPdfWorkspaceReviewEdit, pageIsUnfinished, pageNeedsLook,
+  isPageRerunning, noRedrawReason, openPdfPageCompareModal, openPdfWorkspaceReviewEdit, pageIsUnfinished, pageNeedsLook,
   pageNeedsRerun, pageNote, pdfBatchRerunState, pendingRerunFor, reviewResultChip, stopPdfBatchRerun, watchedRerunPage, type PdfPageRow,
 } from "./workspace-pdf-pages";
 import { el, redactedText } from "./workspace-util";
@@ -132,7 +132,7 @@ function buildActions(surface: Surface, taskId: string, snapshot: PdfPagesSnapsh
     label: t("重新生成"),
     size: "mini",
     disabled: Boolean(blocked) || page.skipped_oversize,
-    title: blocked || noPageImageReason(page),
+    title: blocked || noRedrawReason(page),
     onClick: () => confirmPdfPageRerun(surface, taskId, file, page),
   }));
   return buttons;

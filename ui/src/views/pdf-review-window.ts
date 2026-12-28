@@ -740,16 +740,18 @@ export function openPdfReviewWindow(options: PdfReviewWindowOptions, first: PdfP
   }
 
   function addBoxes(stage: HTMLElement, picture: HTMLImageElement, page: PdfPage, kind: Pane): void {
+    // 现转的页图（原位替换）大小会变，框按量它的那张图的大小算比例。
+    const [wide, high] = page.box_space ?? [picture.naturalWidth, picture.naturalHeight];
     for (const doubt of page.doubts ?? []) {
       const box = kind === "source" ? doubt.source_box : doubt.box;
       if (!box || !picture.naturalWidth) continue;
       const [left, top, right, bottom] = box;
       const mark = el("i", `rvw-box ${doubt.severity}${doubt.id === doubtId ? " on" : ""}${page.checked ? " seen" : ""}`);
       mark.dataset.id = String(doubt.id);
-      mark.style.left = `${(left / picture.naturalWidth) * 100}%`;
-      mark.style.top = `${(top / picture.naturalHeight) * 100}%`;
-      mark.style.width = `${((right - left) / picture.naturalWidth) * 100}%`;
-      mark.style.height = `${((bottom - top) / picture.naturalHeight) * 100}%`;
+      mark.style.left = `${(left / wide) * 100}%`;
+      mark.style.top = `${(top / high) * 100}%`;
+      mark.style.width = `${((right - left) / wide) * 100}%`;
+      mark.style.height = `${((bottom - top) / high) * 100}%`;
       const number = el("u");
       number.textContent = String(doubt.id);
       mark.append(number);

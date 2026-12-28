@@ -33,6 +33,7 @@ from core.formats.pdf.pdf_models import (
     PdfFileRecord,
     PdfPageRecord,
 )
+from core.formats.pdf.pdf_page_pictures import page_picture, picture_entry
 from core.formats.pdf.pdf_reopen import state_path
 from core.formats.pdf.pdf_task_report import page_archive_dir
 
@@ -250,7 +251,11 @@ def restored_page_image_path(
         if number < 1 or (item.page_count and number > item.page_count):
             return None
         archive = _page_archive_dir(manifest_dir, item.record.relative_path, source=kind == "source")
-        return _page_image_file(item, archive, page_number=number, source=kind == "source")
+        found = _page_image_file(item, archive, page_number=number, source=kind == "source")
+        pictures = _page_archive_dir(manifest_dir, item.record.relative_path, source=True)
+        if found is not None or pictures is None:
+            return found
+        return page_picture(item.record, item.pages.get(number), source=kind == "source", pictures=pictures)
     return None
 
 
@@ -278,15 +283,17 @@ def restored_pdf_page_review(record: dict[str, Any] | None) -> dict[str, Any] | 
         translated_dir = _page_archive_dir(manifest_dir, item.record.relative_path, source=False)
         pages: list[dict[str, Any]] = []
         for number in range(1, item.page_count + 1):
+            made = picture_entry(item.record, item.pages.get(number), inside=manifest_dir)
             pages.append(
                 pdf_page_snapshot_entry(
                     number,
                     item.pages.get(number),
-                    has_source_image=_page_image_file(
+                    nearest_page=made["nearest_page"],
+                    has_source_image=made["has_source_image"] or _page_image_file(
                         item, source_dir, page_number=number, source=True
                     )
                     is not None,
-                    has_translated_image=_page_image_file(
+                    has_translated_image=made["has_translated_image"] or _page_image_file(
                         item, translated_dir, page_number=number, source=False
                     )
                     is not None,

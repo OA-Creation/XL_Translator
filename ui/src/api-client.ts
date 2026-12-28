@@ -375,6 +375,10 @@ export type PdfPage = {
   /** 用户看的是哪一版：标「没问题」时带回去，页变过就不算数。 */
   version?: string;
   doubts?: PdfPageDoubt[];
+  /** 疑点的框是在多大的图上量的（宽、高，像素）；没有时就是页图本身的大小。 */
+  box_space?: number[] | null;
+  /** 几页一起重新排版后页数变了：译文图是位置最近的一页，不一定正好对应。 */
+  nearest_page?: boolean;
   /** 审核有没有做成：not_run 这一页没审成，no_model 整个任务没有能用的审核模型，partial 只核对了一部分。 */
   check_state?: "" | "not_run" | "no_model" | "partial";
   check_notes?: string[];
