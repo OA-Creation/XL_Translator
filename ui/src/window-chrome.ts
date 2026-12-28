@@ -10,7 +10,7 @@
 // 拖动窗口：Tauri 的 data-tauri-drag-region。不带值只认直接点在这个元素自己身上（点到里面的
 // 按钮、文字不算），"deep" 认整棵子树。双击拖动区域按系统习惯放大 / 还原。
 
-import { isTauri } from "@tauri-apps/api/core";
+import { invoke, isTauri } from "@tauri-apps/api/core";
 import { onLocaleChange, t } from "./i18n";
 import { isMac, isWindows } from "./platform";
 
@@ -46,6 +46,24 @@ export function installWindowChrome(
   parts.topbar.setAttribute("data-tauri-drag-region", "");
   parts.brand.setAttribute("data-tauri-drag-region", "deep");
   if (chrome === "win") parts.shell.append(buildCaptionButtons());
+  if (chrome === "mac") dimButtonsUnderDialogs();
+}
+
+/** 盖住整个窗口的灰层：各种弹窗、改文字的编辑框、搜索框。都直接挂在 body 上。 */
+const DIALOG_LAYERS = ".overlay, .rve-backdrop, .cmdk";
+
+/** Mac 的红绿灯画在网页上面，弹窗的灰层盖不到：有弹窗时让系统把它们一起变暗，关掉时变回来。 */
+function dimButtonsUnderDialogs(): void {
+  let dimmed = false;
+  const sync = (): void => {
+    const next = Array.from(document.body.children).some((node) => node.matches(DIALOG_LAYERS));
+    if (next === dimmed) return;
+    dimmed = next;
+    // 变不了只是不好看，弹窗照常用。
+    void invoke("dim_window_buttons", { dimmed }).catch((error) => console.debug("[window] buttons not dimmed", error));
+  };
+  new MutationObserver(sync).observe(document.body, { childList: true });
+  sync();
 }
 
 // Windows 自带的图标字体（Win11 是 Segoe Fluent Icons，Win10 是 Segoe MDL2 Assets），

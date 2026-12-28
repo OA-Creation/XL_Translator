@@ -13,6 +13,8 @@
      关上由 motion.ts leaveAndRemove 播 140ms 退场。keyframes 在 app.css。 */
   animation: overlay-in var(--t-base) var(--ease-out);
 }
+/* 让开窗口顶上的按钮：Mac 的红绿灯、Windows 右上角三个按钮（app.css「窗口顶部」）。 */
+:root[data-chrome] .rve-backdrop { padding-top: 44px; }
 .rve-backdrop > .rve { animation: modal-in var(--t-base) var(--ease-out); }
 .rve {
   width: min(1160px, 100%);

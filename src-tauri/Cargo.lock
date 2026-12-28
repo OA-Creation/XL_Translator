@@ -4448,6 +4448,7 @@ dependencies = [
 name = "translator"
 version = "11.5.2"
 dependencies = [
+ "objc2-app-kit",
  "serde",
  "serde_json",
  "tauri",
