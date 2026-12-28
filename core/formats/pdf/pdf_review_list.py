@@ -19,8 +19,8 @@ _RULES = (
     "A different way to write the same name, date or number is no problem. The list can hold reading mistakes: when "
     "the source image clearly shows something else than the list, the source image is right. "
     "Text that is missing from the list is no problem by itself: compare it with the source image. "
-    "When such a name, number or date is too small or too blurred on the translated page to be compared, do not guess "
-    "that it is right: report it {unreadable} and say that it cannot be read."
+    "When one of them is too small or too blurred on the translated page to be compared, do not guess that it is "
+    "right. Say that it cannot be read, and report a name {unreadable}, and a number, code, date or amount {mismatch}."
 )
 _STANDARD = {"mismatch": 'with effect "meaning"', "unreadable": 'with effect "label"'}
 _STRICT = {"mismatch": "as a blocking issue", "unreadable": "as a blocking issue"}

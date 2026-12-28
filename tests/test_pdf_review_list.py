@@ -64,10 +64,13 @@ def test_a_page_without_a_list_is_reviewed_as_before(tmp_path: Path) -> None:
     assert list_note([], "standard") == ""
 
 
-@pytest.mark.parametrize(("level", "unreadable"), [("standard", 'with effect "label"'), ("strict", "as a blocking issue")])
-def test_small_print_nobody_can_read_is_reported(level: str, unreadable: str) -> None:
+@pytest.mark.parametrize(("level", "name", "number"), [("standard", 'with effect "label"', 'with effect "meaning"'),
+                                                       ("strict", "as a blocking issue", "as a blocking issue")])
+def test_small_print_nobody_can_read_is_reported(level: str, name: str, number: str) -> None:
+    # 看不清的数字和以前一样算没过、要重画；只有看不清的名称才只标「待复核」
     note = list_note(PAIRS, level)
-    assert f"report it {unreadable} and say that it cannot be read" in note
+    assert "Say that it cannot be read" in note
+    assert f"report a name {name}, and a number, code, date or amount {number}." in note
     assert note.endswith("\nDélivré le 14 mars 2019 => 签发日期：2019年3月14日")
 
 
