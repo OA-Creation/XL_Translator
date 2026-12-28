@@ -2960,7 +2960,15 @@ function buildTableHeadRow(surface: Surface): HTMLTableRowElement {
   const th = (label: string, numeric = false) => {
     const cell = el("th");
     if (numeric) cell.className = "num";
-    cell.textContent = label;
+    const parts = label.split("\u200b");
+    // 可折行的表头每一截各自不断开：Mac 的 WebKit 会把「页数」拆成两行，keep-all 拦不住。
+    if (parts.length > 1) parts.forEach((part, index) => {
+      if (index) cell.append("\u200b");
+      const piece = el("span", "th-piece");
+      piece.textContent = part;
+      cell.append(piece);
+    });
+    else cell.textContent = label;
     return cell;
   };
   if (surface === "excel") {
