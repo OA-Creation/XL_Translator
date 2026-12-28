@@ -1962,6 +1962,10 @@ export async function openSourcePaths(surface: Surface, paths: string[], options
     if (!options.background) showToast({ message: t("{0}正在翻译，完成后再放入新的文件。", surfaceLabel(surface)), error: true });
     return false;
   }
+  if (batchRedrawing(surface)) {
+    if (!options.background) showToast({ message: t("正在批量重新生成，完成或停止后再换文件。"), error: true });
+    return false;
+  }
   if (options.append && canAppendSource(surface)) {
     await appendSourcePaths(surface, list, options.background);
     return true;
@@ -4249,13 +4253,12 @@ function buildRightFoot(surface: Surface, st: SurfaceState, active: boolean): HT
       const picking = reviewsHere(surface, st) && (pickingFiles() || st.selected.size < st.files.length);
       // 重新读取会换掉这个任务，排在后面的页就不再重画。
       const batch = batchRedrawing(surface);
-      const unticked = picking ? new Set(st.files.map((file) => file.path).filter((path) => !st.selected.has(path))) : undefined;
       return createTaskControlFoot({ idle: {
         label: picking ? t("开始翻译（{0} 个文件）", st.selected.size) : t("再翻译一次"),
         icon: picking ? undefined : "restart",
         variant: picking ? "primary" : "default",
         disabled: !normalizeUserPath(st.sourcePath) || scanBusy.has(surface) || batch || (picking && !st.selected.size),
-        onClick: () => void translateAgain(surface, st, unticked),
+        onClick: () => void translateAgain(surface, st, picking ? new Set(st.selected) : undefined),
       } });
     }
     const disabled = st.selected.size === 0 || !st.sourcePath.trim() || scanBusy.has(surface) || busy;
@@ -4291,8 +4294,9 @@ function buildRightFoot(surface: Surface, st: SurfaceState, active: boolean): HT
 
 /** 「再翻译一次」：重新读取再开始。读到上次的产出时会先弹「接着上次继续」的选择，
  *  这时等用户选完自己点「开始翻译」，不替他做这个决定。 */
-async function translateAgain(surface: Surface, st: SurfaceState, unticked?: Set<string>): Promise<void> {
-  await runScan(surface, undefined, false, unticked);
+async function translateAgain(surface: Surface, st: SurfaceState, only?: Set<string>): Promise<void> {
+  // 读取途中又换了来源或设置：那是另一份清单，不替用户开始。
+  if (!await runScan(surface, undefined, false, undefined, only)) return;
   if (st.resumeInfo || !st.selected.size || (st.task && !st.task.task.terminal)) return;
   await startTask(surface, st);
 }
@@ -4495,13 +4499,14 @@ export function scanPayload(surface: Surface, st: SurfaceState, path: string): J
   return payload;
 }
 
-/** preferredResumeDir：用户在弹窗里换了历史输出目录，带着它重扫一遍拿新的逐文件比对结果。 */
-export async function runScan(surface: Surface, preferredResumeDir?: string, _background = false, keepUnchecked?: Set<string>): Promise<void> {
+/** preferredResumeDir：用户在弹窗里换了历史输出目录，带着它重扫一遍拿新的逐文件比对结果。
+ *  only：只勾这几个，这次新读到的文件也不勾。返回这一次读取的结果有没有用上（没被后来的读取取代、没出错）。 */
+export async function runScan(surface: Surface, preferredResumeDir?: string, _background = false, keepUnchecked?: Set<string>, only?: Set<string>): Promise<boolean> {
   const st = stateOf(surface);
   const path = normalizeUserPath(st.sourcePath);
-  if (!path) return;
+  if (!path) return false;
   st.sourcePath = path;
-  if (st.task && !st.task.task.terminal) return;
+  if (st.task && !st.task.task.terminal) return false;
   clearWorkspaceInput(surface);
   st.resumePromptPending = false;
   const token = nextToken(scanTokens, surface);
@@ -4514,7 +4519,7 @@ export async function runScan(surface: Surface, preferredResumeDir?: string, _ba
     const payload = scanPayload(surface, st, path);
     if (preferredResumeDir) payload.preferred_resume_dir = preferredResumeDir;
     const response = await c.request<JsonObject>("/api/sources/scan", { method: "POST", body: JSON.stringify(payload), timeoutMs: SCAN_TIMEOUT_MS });
-    if (token !== scanTokens.get(surface)) return; // 已被更晚的扫描取代，这份结果一个字都不能落地
+    if (token !== scanTokens.get(surface)) return false; // 已被更晚的扫描取代，这份结果一个字都不能落地
     const result = record(response.result) && Object.keys(record(response.result)).length ? record(response.result) : response;
     const items = Array.isArray(result.items) ? (result.items as FileItem[]) : [];
     const skipped = Array.isArray(result.skipped) ? (result.skipped as ScanSkippedItem[]) : [];
@@ -4526,7 +4531,7 @@ export async function runScan(surface: Surface, preferredResumeDir?: string, _ba
     // 在缺字段时给回 {}，取值自然落回 false，不用按 surface 分支特判。
     st.libreofficeAvailable = Boolean(record(result.risk).libreoffice_available);
     if (surface === "cad" && Object.keys(record(response.capability)).length) st.cadCapability = record(response.capability);
-    st.selected = new Set(items.map((f) => f.path).filter((path) => !keepUnchecked?.has(path)));
+    st.selected = new Set(items.map((f) => f.path).filter((path) => only ? only.has(path) : !keepUnchecked?.has(path)));
     st.showBanner = false;
     // 新清单配旧结果没有意义：上一次跑的是别的文件。
     st.fileOutcomes = new Map();
@@ -4555,7 +4560,7 @@ export async function runScan(surface: Surface, preferredResumeDir?: string, _ba
     } catch {
       // 下次进入这个界面得重新选路径而已，不值得打断当前流程。
     }
-    if (token !== scanTokens.get(surface)) return;
+    if (token !== scanTokens.get(surface)) return false;
     // 一个都没跳过时不提「跳过 0 个」；西文名词前后都要留空格。
     const skipCount = skipped.length;
     const toastMessage = isExtSurface(surface)
@@ -4573,8 +4578,9 @@ export async function runScan(surface: Surface, preferredResumeDir?: string, _ba
     if (here) scanToasts.set(surface, showToast({ message: toastMessage }));
     if (surface === "cad") autoCountCadAfterScan(st, token);
     else inspectPendingAfterScan(surface, st);
+    return true;
   } catch (error) {
-    if (token !== scanTokens.get(surface)) return;
+    if (token !== scanTokens.get(surface)) return false;
     // 扫描失败必须把上一次的清单清掉：留着旧结果，用户看到的是「路径 B + B 之外的文件」，
     // 会当成 B 目录的内容直接开翻。宁可空着让他重扫，也不能拿上一次的结果冒充这一次。
     st.files = [];
@@ -4586,6 +4592,7 @@ export async function runScan(surface: Surface, preferredResumeDir?: string, _ba
       ? t("读取超过 5 分钟仍没有结果，已停止等待。可以点「重新读取」再试；文件很多时，分几批选择。")
       : redactedText((error as Error)?.message, t("扫描失败。"));
     showToast({ message, error: true });
+    return false;
   } finally {
     if (token === scanTokens.get(surface)) {
       scanBusy.delete(surface);

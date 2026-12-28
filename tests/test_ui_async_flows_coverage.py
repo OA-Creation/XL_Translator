@@ -100,6 +100,9 @@ class PdfPageGridTests(unittest.TestCase):
     def test_pdf_done_page_reviews_in_place(self) -> None:
         _run_scenario("pdf_done_page_reviews_in_place")
 
+    def test_rescan_keeps_only_the_ticked_files(self) -> None:
+        _run_scenario("rescan_keeps_only_the_ticked_files")
+
     def test_pdf_review_redraws_with_corrections(self) -> None:
         _run_scenario("pdf_review_redraws_with_corrections")
 

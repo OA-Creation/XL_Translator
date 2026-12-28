@@ -1839,6 +1839,20 @@ async function pdf_review_marks_pages_and_moves_on() {
   stop();
 }
 
+/** 只勾几个文件重翻：重新读取时新出现的文件不勾；读取被后来的一次取代时说一声「没用上」。 */
+async function rescan_keeps_only_the_ticked_files() {
+  const { runScan, stateOf } = await loadUi("views/workspace.ts");
+  const file = (name) => ({ path: `/in/${name}`, file_id: name, name, relative_path: name, format: "pdf", source_type: "pdf", size_kb: 1, page_count: 1 });
+  globalThis.fetch = async (url) => okResponse(new URL(url).pathname.endsWith("/sources/scan")
+    ? { result: { items: ["a.pdf", "b.pdf", "new.pdf"].map(file), skipped: [], summary: {} } } : {});
+  const st = stateOf("pdf");
+  st.sourcePath = "/in";
+  assert.equal(await runScan("pdf", undefined, false, undefined, new Set(["/in/b.pdf"])), true);
+  assert.deepEqual([[...st.selected], st.files.length], [["/in/b.pdf"], 3]);
+  const [first, second] = await Promise.all([runScan("pdf", undefined, false, undefined, new Set(["/in/b.pdf"])), runScan("pdf")]);
+  assert.deepEqual([first, second], [false, true]);
+}
+
 /** 完成页里直接复核：外面重画时复核不重来；计数跟着标记走；批量重新生成时锁上；收起后不再留着。 */
 async function pdf_done_page_reviews_in_place() {
   const { buildDoneMain, buildDoneSide, canReviewHere, closeDoneReview, mountDoneReview, pickingFiles } = await loadUi("views/workspace-pdf-review.ts");
@@ -2355,6 +2369,7 @@ const SCENARIOS = {
   finished_pdf_panel_survives_a_missing_last_snapshot,
   pdf_review_marks_pages_and_moves_on,
   pdf_done_page_reviews_in_place,
+  rescan_keeps_only_the_ticked_files,
   pdf_review_text_editor_closes_on_navigation,
   pdf_review_redraws_with_corrections,
   pdf_page_grid_puts_problem_pages_first,
