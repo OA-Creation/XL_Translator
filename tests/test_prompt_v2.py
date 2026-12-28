@@ -3,16 +3,25 @@
 from __future__ import annotations
 
 import json
+import re
 
 import pytest
 
 from config import CORE_TRANSLATION_PROMPT
 from core import prompt_v2
-from core.context_pack import with_context_note
+from core.context_pack import ContextPack, with_context_note
 from core.document_profile import append_profile, request_document_profile
 from core.engine_dispatcher import get_system_prompt
-from core.internal_switches import PROMPT_V2, env_name, is_enabled
-from core.prompt_cache import append_batch_block, split_system
+from core.formats.pdf.pdf_vector import classify
+from core.internal_switches import (
+    PDF_SHORT_LABELS,
+    PROMPT_EXAMPLES,
+    PROMPT_FULL_TEXT,
+    PROMPT_V2,
+    env_name,
+    is_enabled,
+)
+from core.prompt_cache import append_batch_block, plain_system, split_system
 from core.residual_repair import build_surgical_repair_messages
 from core.translation_core.rules_qa import QaIssue, build_qa_correction_prompt
 from core.translation_review import ReviewItem, build_review_prompt, retranslation_hint, review_translations
@@ -20,6 +29,7 @@ from core.unit_order import with_order_note
 from core.word_task_runner import _build_word_batch_prompt, _build_word_retry_prompt
 from engines.base_engine import TranslationEngine, translation_system
 from settings import AppSettings
+from tests.quality_bench.samples import all_docs, fresh_docs, sealed_docs
 
 
 @pytest.fixture
@@ -67,7 +77,7 @@ def test_every_template_formats():
     for template in (prompt_v2.TASK_ARRAY, prompt_v2.TASK_NUMBERED_WITH_SOURCE, prompt_v2.TASK_ARRAY_WITH_SOURCE):
         text = template.format(**names)
         assert "翻译为法文" in text and "{{" not in text
-    assert "法文" in prompt_v2.PROFILE_SYSTEM.format(target="法文")
+    assert "法文" in prompt_v2.profile_system("法文")
 
 
 def test_word_prompts_repeat_nothing_and_keep_the_fixed_part(v2):
@@ -119,7 +129,7 @@ def test_profile_sample_keeps_document_order_and_definitions(v2):
 
 
 def test_profile_request_uses_the_structured_brief(v2):
-    engine = _Engine("文档：合同\n各方：乙方 → contractor\n" + "很长" * 700)
+    engine = _Engine("各方：乙方 → contractor\n文档：" + "很长" * 700)
     note = request_document_profile(engine.chat, ["甲方", "乙方"], target_language="英文")
     assert "各方：" in engine.calls[0][0] and engine.calls[0][1] == "甲方\n乙方"
     assert len(note) == prompt_v2.PROFILE_MAX_CHARS + 1
@@ -158,3 +168,61 @@ def test_reading_order(monkeypatch):
     assert prompt_v2.reading_order(["a", "b"], lambda: called.append(1) or ["b"]) == ["a", "b"] and not called
     monkeypatch.setenv(env_name(PROMPT_V2), "1")
     assert prompt_v2.reading_order(["a", "b", "c"], lambda: ["c", "x", "a"]) == ["c", "a", "b"]
+
+
+def _switch(monkeypatch, *names):
+    for name in (PROMPT_V2, *names):
+        monkeypatch.setenv(env_name(name), "1")
+
+
+def test_free_text_in_the_note_is_dropped():
+    notice = "本站仅限主流 Coding 客户端使用，当前客户端不支持。"
+    assert prompt_v2.tidy_profile(notice, "英文") == ""
+    listed = "好的，说明如下：\n文档：\n合同\n各方：\n- 乙方 → Contractor\n- 监理 → Supervisor"
+    assert prompt_v2.tidy_profile(listed, "英文") == "文档：合同\n各方：乙方 → Contractor；监理 → Supervisor"
+
+
+def test_examples_follow_the_direction_and_do_not_come_from_the_samples(monkeypatch):
+    assert "常见的错误" not in prompt_v2.core_prompt("zh", "en")
+    _switch(monkeypatch, PROMPT_EXAMPLES)
+    assert "Overcast" in prompt_v2.core_prompt("zh", "en") and "Couvert" in prompt_v2.core_prompt("zh", "fr")
+    assert "车道" in prompt_v2.core_prompt("fr", "zh") and "泄水孔" in prompt_v2.core_prompt("en", "zh")
+    both = prompt_v2.core_prompt("auto", "zh")
+    assert "车道" in both and "泄水孔" in both and both.endswith(prompt_v2._PRIORITY)
+    # 例子里引的原文不能是测试样本里的格子或句子
+    docs = [*all_docs(), *fresh_docs(), *sealed_docs()]
+    cells = {unit.text.strip() for doc in docs for unit in doc.units() if unit.check}
+    for source, target, quoted in (("zh", "en", r"「([^」]+)」"), ("zh", "fr", r"「([^」]+)」"), ("fr", "zh", r"« ([^»]+) »")):
+        found = set(re.findall(quoted, prompt_v2.core_prompt(source, target).split("常见的错误")[1]))
+        assert len(found) > 9 and not found & cells, found & cells
+
+
+def test_short_documents_travel_whole(monkeypatch):
+    prompt = "规则"
+    assert prompt_v2.append_document(prompt, ["甲方", "乙方"]) == prompt
+    _switch(monkeypatch, PROMPT_FULL_TEXT)
+    sent = prompt_v2.append_document(prompt, ["甲方", "乙方", "甲方", "这是一句比较长的话，单独占一行，不和短格子连在一起。", "丙方"])
+    assert "甲方 | 乙方\n这是一句" in plain_system(sent) and sent.rstrip().endswith("丙方")
+    assert prompt_v2.without_document(append_profile(sent, "文档：合同")) == append_profile(prompt, "文档：合同")
+    assert prompt_v2.append_document(prompt, ["长" * 13000]) == prompt
+    assert prompt_v2.append_document(prompt, ["甲方"], local=True) == prompt
+    assert ContextPack(wide=True).limits.total > ContextPack().limits.total
+
+
+def test_short_pdf_labels_go_to_the_model(monkeypatch):
+    def row(text, origin="native"):
+        return {"source_text": text, "origin": origin}
+
+    assert classify.classify(row("GO"), 0.4)[0] == "keep_source"
+    assert classify.page_format("fr", "zh").prompt.startswith("你在翻译工程图纸")
+    _switch(monkeypatch, PDF_SHORT_LABELS)
+    for text in ("GO", "ml", "CVC", "N.C."):
+        assert classify.classify(row(text), 0.4)[0] == ("keep_source" if text == "N.C." else "translate"), text
+    for item in (row("A"), row("HA12"), row("C 25"), row("GO", "ocr")):
+        assert classify.classify(item, 0.4)[0] == "keep_source", item
+    assert not classify.needs_another_try("GO", "GO") and classify.needs_another_try("GO", "")
+    assert classify.needs_another_try("Pompe", "Pompe")
+    assert classify.translation_problem("台", "台", "fr") == "residual_source"
+    assert classify.translation_problem("GO", "GO", "zh") == "retained_by_model"
+    prompt = classify.page_format("fr", "zh").prompt
+    assert "所有数值不变" in prompt and "确定不了的原样返回" in prompt and "BAES" not in prompt

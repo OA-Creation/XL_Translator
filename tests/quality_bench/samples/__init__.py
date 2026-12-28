@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from tests.quality_bench.samples import blind_e, en_a, en_c, fr_a, fr_c, fr_d, fresh_v, hard_h, long_l, wrap_r, xlong_x, zh_a, zh_c, zh_d
+from tests.quality_bench.samples import blind_e, en_a, en_c, fr_a, fr_c, fr_d, fresh_v, hard_h, long_l, sealed_s, wrap_r, xlong_x, zh_a, zh_c, zh_d
 
 
 def all_docs():
@@ -49,6 +49,19 @@ def fresh_docs():
     from tests.quality_bench.formats import as_format
 
     docs = [*fresh_v.fresh_docs(), as_format(fresh_v.doc_zh_pv(), "pptx"), as_format(fresh_v.doc_fr_lab(), "txt")]
+    for doc in docs:
+        doc.validate()
+    return docs
+
+
+def sealed_docs():
+    """Questions kept for the last check of the 2026-12 prompt comparison; ``--docs sealed`` picks them.  Not in a default run."""
+    from tests.quality_bench.formats import as_format
+
+    docs = [
+        *sealed_s.sealed_docs(), as_format(sealed_s.doc_zh_fire(), "pptx"), as_format(sealed_s.doc_fr_minutes(), "txt"),
+        as_format(sealed_s.doc_zh_textile(), "pdf"), as_format(sealed_s.doc_fr_workshop(), "pdf"),
+    ]
     for doc in docs:
         doc.validate()
     return docs

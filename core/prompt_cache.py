@@ -109,6 +109,16 @@ def context_text(prompt: str) -> str:
     return _join(_sections(prompt)[1])
 
 
+def drop_context(prompt: str, start: str) -> str:
+    """去掉以 ``start`` 开头的那一段文档共用内容，其余原样。"""
+    pieces = _MARK_RE.split(str(prompt or ""))
+    kept = [pieces[0]]
+    for mark, text in zip(pieces[1::2], pieces[2::2]):
+        if not (mark == _CONTEXT_MARK and text.startswith(start)):
+            kept += [mark, text]
+    return "".join(kept)
+
+
 def plain_system(system: str) -> str:
     """发给模型的完整文字（固定段在前，本批段在后，没有记号）。"""
     return _join(split_system(system))

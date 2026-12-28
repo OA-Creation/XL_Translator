@@ -91,7 +91,7 @@ from core.translation_filter import (
     should_translate,
 )
 from core.unit_order import build_excel_order as build_excel_unit_order
-from core import typography_step
+from core import prompt_v2, typography_step
 from core.context_pack import ContextPack, has_anaphora
 from core import full_review_step
 from core.engine_dispatcher import (
@@ -1020,6 +1020,14 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
                         in_order=self._reading_order(process_paths, file_texts, coverage_plans),
                     )
                 document_profile = wait_result(profile_future, should_stop=self._stop_event.is_set, default="")
+                if prompt_v2.full_text():
+                    system_prompt = prompt_v2.append_document(
+                        system_prompt,
+                        prompt_v2.reading_order(
+                            sorted(global_unique_texts), self._reading_order(process_paths, file_texts, coverage_plans)
+                        ),
+                        local=settings_runs_locally(settings),
+                    )
                 system_prompt = append_profile(system_prompt, document_profile)
                 _raise_if_stopped()
 
@@ -4850,7 +4858,7 @@ class _ExcelCoreShell:
         runner = self.runner
         # 有序组批（工作包 2a）：待译文字按原文先后排，
         # 分批不跨文件、尽量不跨表格区。上下文包（工作包 3a）：读表结构时顺带记下位置和表头。
-        job.context_pack = ContextPack()
+        job.context_pack = ContextPack(wide=not settings_runs_locally(runner._settings))
         runner._context_pack = job.context_pack
         job.unit_order = runner._build_unit_order(
             process_paths=self.process_paths,

@@ -131,7 +131,7 @@ def _clean_profile(text: object) -> str:
         value = value.split("\n", 1)[1] if "\n" in value else ""
         value = value.rsplit("```", 1)[0]
     value = "\n".join(line.strip() for line in value.strip().splitlines() if line.strip())
-    limit = prompt_v2.PROFILE_MAX_CHARS if prompt_v2.on() else _PROFILE_MAX_CHARS
+    limit = prompt_v2.profile_limit() if prompt_v2.on() else _PROFILE_MAX_CHARS
     if len(value) > limit:
         value = value[:limit].rstrip() + "…"
     return value
@@ -157,7 +157,8 @@ def request_document_profile(
     sample = prompt_v2.profile_sample(texts) if v2 else select_profile_sample(texts)
     if not sample:
         return ""
-    system = (prompt_v2.PROFILE_SYSTEM if v2 else _PROFILE_SYSTEM).format(target=target_language or "目标语言")
+    target = target_language or "目标语言"
+    system = prompt_v2.profile_system(target) if v2 else _PROFILE_SYSTEM.format(target=target)
     user = "\n".join(sample)
     rows = [" ".join(str(row).split())[:_SAMPLE_ITEM_CHARS] for row in neighbor_rows if str(row).strip()]
     if rows:

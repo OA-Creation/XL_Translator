@@ -19,6 +19,7 @@ from typing import Any
 
 from loguru import logger
 
+from core import prompt_v2
 from core.length_anomaly import length_anomaly
 from core.translation_core import resume_ledger
 from core.translation_core.hooks import PAGE_POSITION_ORDER, DedupScope, Position
@@ -282,6 +283,11 @@ class PageCoreFlow:
                     ) or ""
                 except Exception as exc:  # noqa: BLE001 - the description is optional
                     job.errors.append(job.fmt.error_reason(exc))
+                job.prompt = prompt_v2.append_document(
+                    job.prompt,
+                    [r["source_text"] for r in job.rows if any(ch.isalpha() for ch in r["source_text"])],
+                    local=bool(getattr(job.translate, "runs_locally", False)),
+                )
                 if job.scene:
                     from core.document_profile import append_profile
 

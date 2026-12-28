@@ -613,6 +613,9 @@ def _inplace_hooks(settings: AppSettings, connection_ids: tuple[str, ...], *, ap
         failure["reason"] = failed_request_reason(stats) or failure["reason"]
         return result
 
+    # 本机小模型读不了那么长的提示词：整页原文不附（core/prompt_v2.py append_document）。
+    translate.runs_locally = service.runs_locally()  # type: ignore[attr-defined]
+
     profile = None
     if smart_mode:
         def profile(texts: list[str]) -> str:

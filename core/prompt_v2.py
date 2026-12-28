@@ -18,12 +18,21 @@ from __future__ import annotations
 import re
 from collections.abc import Callable, Iterable, Sequence
 
-from core.internal_switches import PROMPT_V2, is_enabled
-from core.prompt_cache import append_batch_block, context_text
+from core.internal_switches import PDF_SHORT_LABELS, PROMPT_EXAMPLES, PROMPT_FULL_TEXT, PROMPT_V2, is_enabled
+from core.prompt_cache import append_batch_block, append_context_block, context_text, drop_context
+from core.prompt_examples import examples
 
 
 def on() -> bool:
     return is_enabled(PROMPT_V2)
+
+
+def full_text() -> bool:
+    return on() and is_enabled(PROMPT_FULL_TEXT)
+
+
+def short_labels() -> bool:
+    return on() and is_enabled(PDF_SHORT_LABELS)
 
 
 def _base(code: object) -> str:
@@ -75,10 +84,23 @@ def core_prompt(source_lang: str = "", target_lang: str = "", *, custom: str = "
     留下它后面写的那几句；完全自己写的，补上「内容不增不减」那一段（第一版由返回格式兜底）。
     """
     fidelity = _fidelity(source_lang, target_lang)
+    shown = examples(_base(source_lang), _base(target_lang)) if is_enabled(PROMPT_EXAMPLES) else ""
     if custom and not (legacy and custom.startswith(legacy)):
-        return f"{custom}\n\n{fidelity.strip()}"
+        return f"{custom}\n\n{fidelity.strip()}" + (f"\n{shown.rstrip()}" if shown else "")
     scene = custom[len(legacy):].strip() if custom else ""
-    return _CORE_HEAD + fidelity + (f"\n{scene}\n" if scene else "") + _PRIORITY
+    return _CORE_HEAD + fidelity + (f"\n{scene}\n" if scene else "") + shown + _PRIORITY
+
+
+#: PDF 原位替换的场景说明，接在内置规则后面（开关 ``pdf_short_labels``）。
+_DRAWING_SCENE = (
+    "这些文字取自一页 PDF（多半是工程图纸或表格），一行一条。构件编号、钢筋符号、型号、邮箱、电话和地址照抄。\n"
+    "只有字母的短格子（表头、单位、专业代号）能按专业和旁边的文字确定意思的，译出来；确定不了的原样返回。\n"
+    "识别错误产生的无意义字符原样返回，不猜。"
+)
+
+
+def drawing_prompt(source_lang: str, target_lang: str) -> str:
+    return core_prompt(source_lang, target_lang, custom=f"\n{_DRAWING_SCENE}", legacy="\n")
 
 
 def rules_language(detected: Sequence[str]) -> str:
@@ -173,6 +195,7 @@ WORD_RETRY = (
 # ── 文档说明 ──────────────────────────────────────────────────────────────
 
 PROFILE_MAX_CHARS = 1200
+_LONG_PROFILE_CHARS = 4000
 _SAMPLE_BUDGET = 6000
 _SAMPLE_ITEM = 240
 _SAMPLE_HEAD = 2000
@@ -188,10 +211,21 @@ PROFILE_SYSTEM = (
     "术语：逐字直译会译错的专业词。\n"
     "后四栏的每一项都写成「原文 → {target}译法」，意思不明显的在后面用括号注一句，各项用分号隔开；"
     "箭头后面必须是{target}，写不出就不写这一项。只写原文能支持的，拿不准的不写；普通词、编号、型号、单位和标准号不写；"
-    "每栏最多 10 项，全文不超过 400 字。\n"
+    "{size}\n"
     "如果后面附了「短词在原文中和相邻文字连起来的样子」，按这些连读判断短词的意思。\n"
     "只输出说明正文，不要翻译全文，不要解释推理。"
 )
+
+
+
+def profile_system(target: str) -> str:
+    size = "每栏最多 30 项。" if full_text() else "每栏最多 10 项，全文不超过 400 字。"
+    return PROFILE_SYSTEM.format(target=target, size=size)
+
+
+def profile_limit() -> int:
+    return _LONG_PROFILE_CHARS if full_text() else PROFILE_MAX_CHARS
+
 
 _DEFINITION = re.compile(
     r"简称|下称|统称|是指|系指|以下称|ci-après|désigné|dénommé|hereinafter|hereafter|referred to as|\bmeans\b"
@@ -235,6 +269,7 @@ def profile_sample(texts: Iterable[str]) -> list[str]:
 
 
 _ITEM_ROW = re.compile(r"^\W*(各方|简称|短词|术语)\W*[：:]\s*(.*)$")
+_ABOUT_ROW = re.compile(r"^\W*文档\W*[：:]\s*")
 
 
 _CJK = re.compile(r"[\u3400-\u9fff]")
@@ -251,22 +286,28 @@ def _is_rendering(source: str, target: str, language: str) -> bool:
 
 
 def tidy_profile(text: str, target_language: str = "") -> str:
-    """对照栏里没写出目标语言译法的项会误导译者，去掉；整栏都没有就去掉整栏。"""
-    kept: list[str] = []
-    for line in text.splitlines():
-        match = _ITEM_ROW.match(line.strip())
-        if not match:
-            kept.append(line)
+    """只留要求的那几栏：别的话（中转站的提示、模型的客套和推理）带进每批请求会误导译者。
+
+    对照栏里没写出目标语言译法的项也去掉；整栏都没有就去掉整栏。栏名后面换行再列各项的也认。
+    """
+    about: list[str] = []
+    columns: dict[str, list[str]] = {}
+    current = ""
+    for line in (raw.strip() for raw in text.splitlines()):
+        if match := _ITEM_ROW.match(line):
+            current, line = match[1], match[2]
+        elif match := _ABOUT_ROW.match(line):
+            current, line = "文档", line[match.end():]
+        if current == "文档":
+            about += [line] if line and not about else []
             continue
-        items = []
         # 括号里的注解也可能有分号，不在那里切。
-        for item in re.split(r"[；;](?![^（(]*[）)])", match[2]):
-            source, arrow, target = item.partition("→")
+        for item in re.split(r"[；;](?![^（(]*[）)])", line) if current else []:
+            source, arrow, target = item.lstrip("-•* ").partition("→")
             if arrow and _is_rendering(source, target, target_language):
-                items.append(item.strip(" 。"))
-        if items:
-            kept.append(f"{match[1]}：{'；'.join(items)}")
-    return "\n".join(kept)
+                columns.setdefault(current, []).append(item.strip(" 。-•*"))
+    kept = [f"文档：{about[0]}"] if about else []
+    return "\n".join([*kept, *(f"{name}：{'；'.join(items)}" for name, items in columns.items())])
 
 
 def reading_order(texts: Sequence[str], in_order: Iterable[str] | Callable[[], Iterable[str]]) -> list[str]:
@@ -277,6 +318,44 @@ def reading_order(texts: Sequence[str], in_order: Iterable[str] | Callable[[], I
     ordered = [text for text in (in_order() if callable(in_order) else in_order) if text in found]
     rest = found.difference(ordered)
     return [*ordered, *(text for text in texts if text in rest)]
+
+
+# ── 原文全文 ──────────────────────────────────────────────────────────────
+
+#: 这么多字以内的文档，每批请求都带上全文；更长的只放宽前后文（core/context_pack.py）。
+DOCUMENT_LIMIT = 12000
+_DOCUMENT_HEAD = (
+    "本文档的原文（按先后排，重复的只列一次；用「 | 」隔开的是相邻的短文字，多半是表里的格子）。"
+    "用来弄清代词指什么、简称的全称和短格子的意思；这一段不翻译："
+)
+_SHORT_LINE = 24
+
+
+def append_document(prompt: str, texts: Iterable[str], *, local: bool = False) -> str:
+    """接上整份原文。放不下的长文档、在本机算的小模型不接。"""
+    if local or not full_text():
+        return prompt
+    lines: list[str] = []
+    used = 0
+    joined = False
+    for raw in dict.fromkeys(" ".join(str(text or "").split()) for text in texts):
+        if not raw:
+            continue
+        used += len(raw) + 1
+        if used > DOCUMENT_LIMIT:
+            return prompt
+        short = len(raw) <= _SHORT_LINE
+        if short and joined:
+            lines[-1] += f" | {raw}"
+        else:
+            lines.append(raw)
+        joined = short
+    return append_context_block(prompt, f"{_DOCUMENT_HEAD}\n" + "\n".join(lines)) if lines else prompt
+
+
+def without_document(prompt: str) -> str:
+    """去掉整份原文那一段：接着翻时认「设置没变」用的指纹不算它。"""
+    return drop_context(prompt, _DOCUMENT_HEAD) if on() else prompt
 
 
 def brief_of(prompt: str) -> str:
