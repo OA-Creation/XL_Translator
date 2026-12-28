@@ -6,14 +6,14 @@ import pytest
 fitz = pytest.importorskip("fitz")
 pytest.importorskip("fontTools")
 
-from core.formats.pdf.pdf_vector import translate_page_inplace
-from core.formats.pdf.pdf_vector.writeback import (
+from core.formats.pdf.pdf_vector import translate_page_inplace  # noqa: E402
+from core.formats.pdf.pdf_vector.writeback import (  # noqa: E402
     _contrast,
     line_colour,
     render,
     sample_color,
 )
-from tests._pdf_outline_text import draw_outlined
+from tests._pdf_outline_text import draw_outlined  # noqa: E402
 
 DPI = 200
 TEXT = "Salle de lecture"
