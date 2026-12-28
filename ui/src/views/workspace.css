@@ -867,6 +867,9 @@ input.ws-swatch-input::-webkit-color-swatch {
     word-break: keep-all;
   }
 }
+.tbl.ws-files th .th-piece {
+  white-space: nowrap;
+}
 .tbl.ws-files td.fname {
   max-width: 0;
   min-width: 112px;
