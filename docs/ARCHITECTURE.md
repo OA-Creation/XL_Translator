@@ -615,8 +615,6 @@ status | stop`（源码里 `./.venv/bin/python3 -m cli …`）。`scripts/launch
 | `ui/src/views/library-checkup.ts` | 记忆库体检（tm_clean 任务的 checkup 模式）：确认框、建议复核、采纳与撤销 |
 | `ui/src/views/library.ts` | 记忆库视图（对应样张屏⑦）—— 语言对/搜索/增删改/导入导出/记忆库体检/译法冲突（可交给模型判断） |
 | `ui/src/views/mcp.ts` | MCP 视图 —— 让智能体（Claude Code、Cursor、Claude Desktop 等）调用 Translator 翻译文件 |
-| `ui/src/views/mcp.ts` | MCP 视图 —— 让智能体（Claude Code、Cursor、Claude Desktop 等）调用 Translator 翻译文件 |
-| `ui/src/views/mcp.ts` | MCP 视图 —— 让智能体（Claude Code、Cursor、Claude Desktop 等）调用 Translator 翻译文件 |
 | `ui/src/views/pdf-review-window.ts` | PDF 翻译完的复核窗口（样子 maple 2026-12-24 按样图定）：上面是全部页码，要处理的排最前；下面左右对照看一页， 有疑点的地方画框编号；右边逐条列出疑点，看过点「… |
 | `ui/src/views/pdf.ts` | PDF 与图片翻译视图 —— 薄封装 |
 | `ui/src/views/plugins.ts` | 插件管理视图 —— 管理三种可选插件的安装、检测与连接： 1. |
@@ -634,8 +632,6 @@ status | stop`（源码里 `./.venv/bin/python3 -m cli …`）。`scripts/launch
 | `ui/src/views/tasks-review-edit.ts` | 任务详情 ·「复核译文」：逐条看译文、直接改，改完「按修改写回」 |
 | `ui/src/views/tasks-review-position.ts` | 复核表「位置」列的章节写法（后端 core/word_positions.py 给结构化的 position，这里按界面语言拼） |
 | `ui/src/views/tasks-user-rules.ts` | 任务详情「我的规则」一节：这次任务用到的每条规则命中几次、怎么处理的（result.user_rules， 由 core/user_rules/session.RuleSessio… |
-| `ui/src/views/tasks.ts` | 任务中心视图 —— 列表 + 任务详情，唯一全量任务视图（对应样张屏⑥） |
-| `ui/src/views/tasks.ts` | 任务中心视图 —— 列表 + 任务详情，唯一全量任务视图（对应样张屏⑥） |
 | `ui/src/views/tasks.ts` | 任务中心视图 —— 列表 + 任务详情，唯一全量任务视图（对应样张屏⑥） |
 | `ui/src/views/tm-switches.ts` | 记忆库的三个开关（settings.tm）的名称、说明和默认值，只在记忆库页的「更多 · 记忆库设置」里、 打开高级模式后显示 |
 | `ui/src/views/word.ts` | Word 工作区视图 —— 薄封装 |
