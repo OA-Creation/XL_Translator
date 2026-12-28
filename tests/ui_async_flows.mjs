@@ -405,7 +405,7 @@ async function batch_rerun_skips_the_slot_wait_after_a_failure() {
     ],
   };
 
-  const { buildPdfDonePanel } = await import(pathToFileURL(resolvePath(UI, "views/workspace-pdf-done.ts")).href);
+  const { buildPdfReviewCard } = await import(pathToFileURL(resolvePath(UI, "views/workspace-pdf-pages.ts")).href);
   const { stateOf } = await import(pathToFileURL(resolvePath(UI, "views/workspace.ts")).href);
   stateOf("pdf").task = {
     task: { task_id: "task-1", surface: "pdf", state: "done", terminal: true },
@@ -422,8 +422,8 @@ async function batch_rerun_skips_the_slot_wait_after_a_failure() {
     pdfPagesSnapshot: snapshot,
   };
 
-  const card = buildPdfDonePanel("pdf", stateOf("pdf").task, 1, document.createElement("div"));
-  assert.ok(card, "终态任务应当渲染出逐页面板");
+  const card = buildPdfReviewCard("pdf", stateOf("pdf").task);
+  assert.ok(card, "终态任务应当渲染出逐页卡片");
   const batchButton = buttonsIn(card).find((button) => textOf(button).includes("重新生成"));
   assert.ok(batchButton, "卡片上应当有「仅重新生成这 N 页」按钮");
   batchButton.click();
@@ -1075,7 +1075,7 @@ async function review_buttons_come_back_after_a_failed_summary() {
   unmount();
 
   // PDF 页面卡片上的「改文字」是另一份缓存，同样的规矩。
-  const { buildPdfDonePanel } = await import(pathToFileURL(resolvePath(UI, "views/workspace-pdf-done.ts")).href);
+  const { buildPdfReviewCard } = await import(pathToFileURL(resolvePath(UI, "views/workspace-pdf-pages.ts")).href);
   const { stateOf } = await import(pathToFileURL(resolvePath(UI, "views/workspace.ts")).href);
   const page = { page_number: 1, status: "success", review_status: "passed", inplace_status: "done", inplace_requested: true, inplace_review: 1 };
   stateOf("pdf").task = {
@@ -1088,7 +1088,7 @@ async function review_buttons_come_back_after_a_failed_summary() {
     },
   };
   answers.pages[1] = () => okResponse({ ...available, kind: "pdf", editable_pages_by_file: { "a.pdf": [1] } });
-  const editable = () => buttonsIn(buildPdfDonePanel("pdf", stateOf("pdf").task, 1, document.createElement("div"))).some((node) => textOf(node) === "改文字");
+  const editable = () => buttonsIn(buildPdfReviewCard("pdf", stateOf("pdf").task)).some((node) => textOf(node) === "改文字");
   assert.equal(editable(), false);
   await sleep(10);
   assert.equal(editable(), false);

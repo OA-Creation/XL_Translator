@@ -46,7 +46,7 @@ import { isSummaryUnsupported, SummaryRetry } from "../review-edit/summary-retry
 // 具体拉取触发点集中在 fetchPdfPagesSnapshot() 的调用方（watchTask 事件流 / adopt / 任务启动）。
 // ---------------------------------------------------------------------------
 
-export type PdfPageRow = { file: PdfPageFile; page: PdfPage };
+type PdfPageRow = { file: PdfPageFile; page: PdfPage };
 
 /** 刚点下去、快照还没回来的那一次单页重生成。
  *
@@ -59,7 +59,7 @@ type PendingRerun = { taskId: string; relativePath: string; pageNumber: number }
 const pendingReruns = new Map<Surface, PendingRerun>();
 
 /** 本地这笔只对发起它的那个任务有效——切到别的任务不能跟着禁用。 */
-export function pendingRerunFor(surface: Surface, taskId: string): PendingRerun | undefined {
+function pendingRerunFor(surface: Surface, taskId: string): PendingRerun | undefined {
   const pending = pendingReruns.get(surface);
   return pending && pending.taskId === taskId ? pending : undefined;
 }
@@ -86,7 +86,7 @@ function pdfActionsDisabledReason(snapshot: PdfPagesSnapshot, pending?: PendingR
 }
 
 /** 这一页是不是正在被重新生成。终态没有逐页 SSE，这个判断只能来自快照。 */
-export function isPageRerunning(snapshot: PdfPagesSnapshot, file: PdfPageFile, page: PdfPage, pending?: PendingRerun): boolean {
+function isPageRerunning(snapshot: PdfPagesSnapshot, file: PdfPageFile, page: PdfPage, pending?: PendingRerun): boolean {
   if (pending && pending.relativePath === file.relative_path && pending.pageNumber === page.page_number) return true;
   return (
     snapshot.rerun.active &&
@@ -100,7 +100,7 @@ export function isPageRerunning(snapshot: PdfPagesSnapshot, file: PdfPageFile, p
  *  「覆盖之后取不回来」这句已经不成立了——重生成会把现在这一版留成「上一版」，
  *  在对比弹窗里随时能换回来。文案跟着改口，按钮也不再叫「覆盖并重新生成」：
  *  真正不可逆的只剩「已经发出去的那份文件」，那句提醒保留。 */
-export function confirmPdfPageRerun(surface: Surface, taskId: string, file: PdfPageFile, page: PdfPage): void {
+function confirmPdfPageRerun(surface: Surface, taskId: string, file: PdfPageFile, page: PdfPage): void {
   askPdfPageRerun(page.page_number, () => void runPdfPageRerun(surface, taskId, file, page));
 }
 
@@ -261,7 +261,7 @@ onReviewRewriteComplete((taskId) => {
   }
 });
 
-export function ensurePdfReviewEditSummary(surface: Surface, taskId: string): ReviewEditSummary | null {
+function ensurePdfReviewEditSummary(surface: Surface, taskId: string): ReviewEditSummary | null {
   const cached = pdfReviewEditSummaries.get(taskId);
   if (cached) return cached;
   if (pdfReviewEditSummaryLoading.has(taskId) || pdfReviewEditRetry.waiting(taskId)) return null;
@@ -298,7 +298,7 @@ function describePdfReviewRow(row: ReviewEditRow, _file: ReviewEditFile): { main
   return fallbackMain ? { main: fallbackMain, sub: "" } : null;
 }
 
-export function openPdfWorkspaceReviewEdit(surface: Surface, taskId: string, file: PdfPageFile, page: PdfPage): void {
+function openPdfWorkspaceReviewEdit(surface: Surface, taskId: string, file: PdfPageFile, page: PdfPage): void {
   pdfWorkspaceReviewEditor?.close();
   const isShot = isScreenshotInplacePage(file, page);
   const fallbackTaskName = t("任务 {0}", taskId.slice(0, 8));
@@ -381,7 +381,7 @@ function reviewUiState(taskId: string): PdfReviewUiState {
  *  （status === "failed" || placeholder），但排除用户已经在面板里主动跳过的占位页——
  *  那是用户自己认下的结果，批量重跑不该替他们翻案；真要改主意，这一行自己的
  *  「重新生成」链接还在，没有被拿掉。 */
-export function pageNeedsRerun(page: PdfPage): boolean {
+function pageNeedsRerun(page: PdfPage): boolean {
   return (page.status === "failed" || page.placeholder) && !page.user_skipped;
 }
 
@@ -403,12 +403,6 @@ export function pageIsProblem(page: PdfPage, taskStopped: boolean): boolean {
   if (numberBadge(page)) return true;
   const tones = reviewResultChip(page, taskStopped).className.split(" ");
   return tones.includes("dgr") || tones.includes("warn");
-}
-
-/** 还要用户看的页：没有译文、结果有疑点，或有一处明确的错；点过「没问题」的不算。 */
-export function pageNeedsLook(page: PdfPage): boolean {
-  if (page.checked) return false;
-  return pageIsProblem(page, false) || Boolean(page.doubts?.some((doubt) => doubt.severity === "error"));
 }
 
 interface PdfGroupHandle {
@@ -549,7 +543,7 @@ interface PdfBatchRerunState {
    *  服务端照跑到底。所以按下之后横幅要改口说「跑完这一页就停」，不能假装已经停了。 */
   stopped: boolean;
 }
-export const pdfBatchRerunState: Record<Surface, PdfBatchRerunState | undefined> = {
+const pdfBatchRerunState: Record<Surface, PdfBatchRerunState | undefined> = {
   excel: undefined,
   word: undefined,
   pdf: undefined,
@@ -651,7 +645,7 @@ async function runPdfBatchRerun(surface: Surface, taskId: string, rows: PdfPageR
  *
  *  不弹确认框——这是刹车，不是危险操作，中间再挡一层就失去意义了。真正要交代清楚的
  *  是它停不掉什么，那句话放在按下之后的横幅上说，比放在确认框里有用。 */
-export function stopPdfBatchRerun(surface: Surface, taskId: string): void {
+function stopPdfBatchRerun(surface: Surface, taskId: string): void {
   const batch = pdfBatchRerunState[surface];
   if (!batch || batch.taskId !== taskId || batch.stopped) return;
   batch.stopped = true;
@@ -660,7 +654,7 @@ export function stopPdfBatchRerun(surface: Surface, taskId: string): void {
 
 /** 危险操作确认：跟单页那个 confirmPdfPageRerun 一个道理——会覆盖已有译文，批量做这件
  *  事更不能让人凭一个数字点下去，先把具体是哪几个文件的哪几页摆出来。 */
-export function confirmPdfBatchRerun(surface: Surface, taskId: string, rows: PdfPageRow[]): void {
+function confirmPdfBatchRerun(surface: Surface, taskId: string, rows: PdfPageRow[]): void {
   const list = el("ul");
   list.style.cssText = "margin:2px 0 0;padding-left:18px;line-height:1.8";
   for (const { file, page } of rows) {
@@ -927,7 +921,7 @@ export function buildPdfReviewCard(surface: Surface, local: LocalTask): HTMLElem
       appendAroundEm(txt, deadFiles > 1
         ? t("{0}未生成译文，这 {1} 个文件均未生成。", "{0}", deadFiles)
         : t("{0}未生成译文，该文件未生成。"), em);
-      small.textContent = t("文件未能生成，单页重新生成无法解决；请在「文件」页签中仅勾选这些文件，重新开始翻译。");
+      small.textContent = t("文件未能生成，单页重新生成无法解决；请在上方清单中仅勾选这些文件，重新开始翻译。");
     }
     txt.append(small);
     banner.append(txt);
@@ -966,7 +960,7 @@ export function buildPdfReviewCard(surface: Surface, local: LocalTask): HTMLElem
 /** 没生成出来的文件里的失败页怎么数：PDF 按页、图片按张，跟任务中心的「失败页（已放
  *  占位）」同一口径——那一格只数 PDF 页（图片失败不放占位页），这里要是把图片也叫「页」，
  *  同一个任务两屏就是 5 和 4 两个数。 */
-export function deadUnitsLabel(rows: PdfPageRow[]): string {
+function deadUnitsLabel(rows: PdfPageRow[]): string {
   const images = rows.filter(({ file }) => file.source_type === "image").length;
   const pages = rows.length - images;
   const parts: string[] = [];
@@ -1325,7 +1319,7 @@ function buildReviewRow(
         // 问题——按钮文案由下面的 `rerunning ? "重新生成中"` 单独决定，跟这里的悬停
         // 说明是两回事——但别照着「那一行不会走到这里」去改，那个前提不成立。
         : batchRerunActive
-          ? t("正在批量重新生成失败页，请待完成后再单独操作该页；如需提前停止，请点击上方的「停止」。")
+          ? t("正在批量重新生成失败页，请待完成后再单独操作该页；如需提前停止，请点击上方横幅中的「停止」。")
           : rerunBusy
             ? t("有页面正在重新生成，请待完成后再操作其他页面。")
             : !snapshot.rerun_actionable
@@ -1361,7 +1355,7 @@ function buildReviewRow(
 }
 
 /** 把一句带 {0} 的译文拆开，{0} 处放强调节点（各语言 {0} 位置不同，不能写死前后两段）。 */
-export function appendAroundEm(parent: HTMLElement, template: string, em: HTMLElement): void {
+function appendAroundEm(parent: HTMLElement, template: string, em: HTMLElement): void {
   const [before, after = ""] = template.split("{0}");
   if (before) parent.append(document.createTextNode(before));
   parent.append(em);
@@ -1480,7 +1474,7 @@ export function openPdfPageCompareModal(surface: Surface, taskId: string, file: 
   wrap.append(sourceCol.root, translatedCol.root);
   const key = JSON.stringify([taskId, file.relative_path, page.page_number]);
   const task = stateOf(surface).task;
-  const findTable = (): HTMLElement | null | undefined => (task && reviewTables.get(task)) ?? document.querySelector<HTMLElement>(".pdf-run.ended");
+  const findTable = () => task && reviewTables.get(task);
   const findFilter = () => findTable()?.closest(".pdf-review-card")?.querySelector<HTMLInputElement>(".onlybad input");
   const findRow = () => findTable()?.querySelector<HTMLElement>(`[data-scan-page="${CSS.escape(key)}"]`);
   const openerSelector = fromBadge ? ".scan-badge" : ".scan-compare";
@@ -1513,14 +1507,13 @@ export function openPdfPageCompareModal(surface: Surface, taskId: string, file: 
       // on. Restore whatever held focus immediately before this render detached it.
       const active = document.activeElement;
       const onFilter = active === findFilter();
-      const inPanel = Boolean(active?.closest(".pdf-now"));
       // The same snapshot is rendered again, so rows keep their index.
       const rowIndex = findTable()?.contains(active) ? active?.closest("tr")?.rowIndex : undefined;
       const selector = [".grp", ".scan-badge", ".scan-compare", "td:last-child .btn"].find(s => active?.matches(s));
       rerender(surface);
       if (active?.isConnected || document.activeElement !== document.body) return;
-      if (rowIndex !== undefined && selector) restoreReviewFocus(findTable()?.querySelectorAll<HTMLElement>("tr")[rowIndex], selector);
-      else if (active === returnedTo || inPanel) restoreReviewFocus();
+      if (rowIndex !== undefined && selector) restoreReviewFocus(findTable()?.rows[rowIndex], selector);
+      else if (active === returnedTo) restoreReviewFocus();
       else if (onFilter) findFilter()?.focus();
     });
     return current;

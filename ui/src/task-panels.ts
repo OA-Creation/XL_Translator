@@ -256,8 +256,6 @@ export interface TaskResultOptions {
   note?: string;
   /** 绿（全部产出）/ 橙（有需要人处理的事）/ 红（没能产出），与 finishTask 的判断同一份。 */
   tone?: "ok" | "warn" | "fail";
-  /** 压成一条、白底，和下面的逐页面板配套（PDF）；颜色只留在左边的标记上。 */
-  compact?: boolean;
   actions?: HTMLElement[];
   onClose?: () => void;
   /** 结果卡左边那个勾的弹出只播一次：slot 是卡片所在的位置，identity 是这张卡说的那次结果。
@@ -273,7 +271,6 @@ export function createTaskResultCard(options: TaskResultOptions): HTMLElement {
   const tone = options.tone ?? "ok";
   const card = document.createElement("div");
   card.className = tone === "ok" ? "res" : `res ${tone}`;
-  if (options.compact) card.classList.add("compact");
   card.setAttribute("role", "status");
   const mark = document.createElement("span");
   mark.className = "mk";
