@@ -47,10 +47,7 @@ class TextRunnerSharedMixin:
         """「自动识别场景」：在后台请模型通读全部文字、写文档说明，返回 Future。"""
         m = self._runner_module()
         # 集合的顺序每次启动都不同，一样长的句子取哪几条会跟着变：先排好。
-        # 第二版提示词按原文先后给（``in_order`` 是按先后排的原文），不在里面的接在后面。
-        found = set(texts)
-        ordered = [text for text in in_order if text in found] if prompt_v2.on() else []
-        texts = [*ordered, *sorted(found.difference(ordered))]
+        texts = sorted(texts)
         replaying = m.review_replay.current() is not None
 
         def run() -> str:
@@ -59,7 +56,7 @@ class TextRunnerSharedMixin:
             try:
                 return m.request_document_profile(
                     engine.chat,
-                    texts,
+                    prompt_v2.reading_order(texts, in_order),
                     target_language=m.get_target_lang_display(target_lang),
                     log=self._log,  # type: ignore[attr-defined]
                 )
@@ -158,7 +155,7 @@ class TextRunnerSharedMixin:
             system_prompt = m.get_system_prompt(
                 settings,
                 target_lang=target_lang,
-                source_lang=source_lang,
+                source_lang=prompt_v2.rules_language(detected_sources),
                 page_key=page_key,
             )
         else:

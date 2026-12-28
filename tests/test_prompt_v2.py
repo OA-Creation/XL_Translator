@@ -129,4 +129,32 @@ def test_profile_items_without_a_translation_are_dropped():
     text = "文档：合同\n**各方**：乙方；监理\n短词：钝 → blunt；C30 → C30；松\n- 术语：盘车 → hand winding。"
     assert prompt_v2.tidy_profile(text) == "文档：合同\n短词：钝 → blunt\n术语：盘车 → hand winding"
     assert prompt_v2.tidy_profile("简称：procès-verbal → PV；OS → 开工令（ordre）", "中文") == "简称：OS → 开工令（ordre）"
+    kept = "各方：乙方 → contractor（承包商；服务方）；监理 → supervisor"
+    assert prompt_v2.tidy_profile(kept, "英文") == kept
     assert prompt_v2.tidy_profile("各方：乙方 → 承包商；监理 → supervisor（监理）", "英文") == "各方：监理 → supervisor（监理）"
+
+
+def test_adapter_prompts_move_to_the_second_version(v2):
+    scene = "\n这是演示文稿里的文字。"
+    slides = get_system_prompt(
+        AppSettings(), target_lang="en", source_lang="zh", page_key="ext:pptx", default_core_prompt=CORE_TRANSLATION_PROMPT + scene
+    )
+    assert "一个字符都不能改动" not in slides and "汉语拼音" in slides and "这是演示文稿里的文字。" in slides
+    own = get_system_prompt(
+        AppSettings(), target_lang="zh", source_lang="en", page_key="ext:foo", default_core_prompt="只译台词。"
+    )
+    assert own.startswith("只译台词。") and "所有数值不变" in own and "音译（原文）" in own
+
+
+def test_mixed_sources_keep_the_chinese_rules(monkeypatch):
+    assert prompt_v2.rules_language(["fr", "zh"]) == "fr"  # 开关关着：照旧按第一种
+    monkeypatch.setenv(env_name(PROMPT_V2), "1")
+    assert prompt_v2.rules_language(["fr", "zh"]) == "zh"
+    assert prompt_v2.rules_language(["fr", "en"]) == "fr"
+
+
+def test_reading_order(monkeypatch):
+    called = []
+    assert prompt_v2.reading_order(["a", "b"], lambda: called.append(1) or ["b"]) == ["a", "b"] and not called
+    monkeypatch.setenv(env_name(PROMPT_V2), "1")
+    assert prompt_v2.reading_order(["a", "b", "c"], lambda: ["c", "x", "a"]) == ["c", "a", "b"]

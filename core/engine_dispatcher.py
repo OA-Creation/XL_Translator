@@ -562,9 +562,11 @@ def core_prompt_for(
     adapter.json 的 ``prompt``）→ ``CORE_TRANSLATION_PROMPT``。清空即回到默认。
     """
     if is_extension_key(page_key):
-        custom = str(surface_setting(settings, page_key, "prompt", "") or "").strip()
-        if custom or str(default or "").strip():
-            return custom or str(default).strip()
+        custom = str(surface_setting(settings, page_key, "prompt", "") or "").strip() or str(default or "").strip()
+        if custom:
+            if not prompt_v2.on():
+                return custom
+            return prompt_v2.core_prompt(source_lang, target_lang, custom=custom, legacy=CORE_TRANSLATION_PROMPT)
     return prompt_v2.core_prompt(source_lang, target_lang) if prompt_v2.on() else CORE_TRANSLATION_PROMPT
 
 

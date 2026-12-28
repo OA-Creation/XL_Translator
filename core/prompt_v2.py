@@ -16,7 +16,7 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable, Sequence
 
 from core.internal_switches import PROMPT_V2, is_enabled
 from core.prompt_cache import append_batch_block, context_text
@@ -41,15 +41,17 @@ _CORE_HEAD = (
     "2. 专业词用目标语言里这个专业（规范、合同、图纸、说明书）实际使用的说法，不逐字拼凑；同一事物前后用同一译法。\n"
     "3. 代词和指示词先找到所指的对象，译文的性、数与那个对象一致，所属关系（其、its、leur）不省掉；读者可能看错对象时，直接写出对象的名称。\n"
     "4. 文中给出过全称的简称，译成它所指对象在目标语言里的说法，不照抄原来的字母；型号、单位、标准号不算简称，引用的规范和文件译出名称后仍保留它的代号。\n"
+)
+_FIDELITY = (
     "\n"
     "内容不增不减：\n"
-    "5. 条件、范围、期限、否定、「和」与「或」、由谁负责，以及必须、应当、可以的强弱，都照原文；不概括、不解释、不补充。\n"
-    "6. 所有数值不变。编号、型号、规格（如 DN100、200×200）、标准号、版本号照抄；日期、时间、金额和计量用语按目标语言的习惯写。\n"
+    "1. 条件、范围、期限、否定、「和」与「或」、由谁负责，以及必须、应当、可以的强弱，都照原文；不概括、不解释、不补充。\n"
+    "2. 所有数值不变。编号、型号、规格（如 DN100、200×200）、标准号、版本号照抄；日期、时间、金额和计量用语按目标语言的习惯写。\n"
 )
-_NAMES = "7. 用拉丁字母书写的人名、公司名和机构名照原文写，不音译"
+_NAMES = "3. 用拉丁字母书写的人名、公司名和机构名照原文写，不音译"
 _NAMES_CJK = "；整条只是一个这样的名字时写成「音译（原文）」，如「贝纳利（Benali）」"
 _FROM_CHINESE = (
-    "8. 原文的中文计量用语（年、月、日、时、分、岁、元等）不留在译文里；目标语言不用「万」「亿」计数时换算成完整数值"
+    "4. 原文的中文计量用语（年、月、日、时、分、岁、元等）不留在译文里；目标语言不用「万」「亿」计数时换算成完整数值"
     "（12 万 → 120 000）；中文人名用汉语拼音（王伟 → Wang Wei）。\n"
 )
 _PRIORITY = (
@@ -58,14 +60,31 @@ _PRIORITY = (
 )
 
 
-def core_prompt(source_lang: str = "", target_lang: str = "") -> str:
-    """内置规则。源语言没定（自动识别）时，中文原文的规则也带上。"""
+def _fidelity(source_lang: str, target_lang: str) -> str:
     source, target = _base(source_lang), _base(target_lang)
     cjk_target = target in {"", "zh", "ja", "ko"}
-    parts = [_CORE_HEAD, _NAMES + (_NAMES_CJK if cjk_target else "") + "。\n"]
-    if source in {"", "auto", "zh"} and target != "zh":
-        parts.append(_FROM_CHINESE)
-    return "".join(parts) + _PRIORITY
+    chinese = source in {"", "auto", "zh"} and target != "zh"
+    return _FIDELITY + _NAMES + (_NAMES_CJK if cjk_target else "") + "。\n" + (_FROM_CHINESE if chinese else "")
+
+
+def core_prompt(source_lang: str = "", target_lang: str = "", *, custom: str = "", legacy: str = "") -> str:
+    """内置规则。源语言没定（自动识别）时，中文原文的规则也带上。
+
+    ``custom`` 是扩展格式自己的提示词。前面照抄第一版内置规则 ``legacy`` 的（PPT、字幕），换成第二版、
+    留下它后面写的那几句；完全自己写的，补上「内容不增不减」那一段（第一版由返回格式兜底）。
+    """
+    fidelity = _fidelity(source_lang, target_lang)
+    if custom and not (legacy and custom.startswith(legacy)):
+        return f"{custom}\n\n{fidelity.strip()}"
+    scene = custom[len(legacy):].strip() if custom else ""
+    return _CORE_HEAD + fidelity + (f"\n{scene}\n" if scene else "") + _PRIORITY
+
+
+def rules_language(detected: Sequence[str]) -> str:
+    """自动识别出几种原文语言时，规则按哪种写：只要有中文就按中文，免得少了「万」「亿」和人名那一条。"""
+    if on() and any(_base(code) == "zh" for code in detected):
+        return "zh"
+    return detected[0]
 
 
 # ── 返回格式 ──────────────────────────────────────────────────────────────
@@ -239,13 +258,24 @@ def tidy_profile(text: str, target_language: str = "") -> str:
             kept.append(line)
             continue
         items = []
-        for item in re.split(r"[；;]", match[2]):
+        # 括号里的注解也可能有分号，不在那里切。
+        for item in re.split(r"[；;](?![^（(]*[）)])", match[2]):
             source, arrow, target = item.partition("→")
             if arrow and _is_rendering(source, target, target_language):
                 items.append(item.strip(" 。"))
         if items:
             kept.append(f"{match[1]}：{'；'.join(items)}")
     return "\n".join(kept)
+
+
+def reading_order(texts: Sequence[str], in_order: Iterable[str] | Callable[[], Iterable[str]]) -> list[str]:
+    """写文档说明用的文字按原文先后排；``in_order`` 是按先后排的原文，不在里面的接在后面。"""
+    if not on():
+        return list(texts)
+    found = set(texts)
+    ordered = [text for text in (in_order() if callable(in_order) else in_order) if text in found]
+    rest = found.difference(ordered)
+    return [*ordered, *(text for text in texts if text in rest)]
 
 
 def brief_of(prompt: str) -> str:

@@ -1152,7 +1152,7 @@ class WordTaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
             if (self._preset_profile is None and smart_mode and global_unique_texts
                     and engine_supports_chat(engine)):
                 profile_future = self._start_document_profile(
-                    engine, global_unique_texts, target_lang, in_order=segment_locations
+                    engine, global_unique_texts, target_lang, in_order=list(segment_locations)
                 )
             parallel_requests = concurrency if not settings_runs_locally(settings) else 1
 
