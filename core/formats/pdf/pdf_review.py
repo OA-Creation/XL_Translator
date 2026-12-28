@@ -39,7 +39,9 @@ from core.formats.pdf.pdf_review_levels import (
     ISSUE_TEXT_KEYS,
     LEVEL_STRICT,
     PDF_PAGE_REVIEW_STANDARD_PROMPT,
+    WHOLE_PAGE_KEY,
     issue_effect,
+    shows_whole_page,
 )
 from core.network_wait import request_timeout
 from core.model_roles import (
@@ -88,7 +90,8 @@ PDF_PAGE_REVIEW_PROMPT = (
     "pass/fail decision. "
     "Return strict JSON only with keys: pass (boolean), blocking_issues (array of objects with keys "
     "type, location, source_text, translated_text, row_label, problem, suggestion), "
-    "minor_suggestions (array of strings), summary (string). "
+    "minor_suggestions (array of strings), summary (string), "
+    + WHOLE_PAGE_KEY + ". "
     + ISSUE_TEXT_KEYS
 )
 
@@ -129,6 +132,8 @@ class PdfPageReviewResult:
     raw_text: str = ""
     # 「标准」档：名称、标题认不出但不影响正文的问题，不重画，标「待复核」。
     flagged_issues: list[PdfReviewIssue] = field(default_factory=list)
+    # False：译图只是原页的一部分，或几乎空白。只用来在没通过的几版里挑，不改变过不过。
+    whole_page: bool = True
 
     def to_manifest(self) -> dict[str, Any]:
         return {
@@ -136,6 +141,7 @@ class PdfPageReviewResult:
             "blocking_issues": [issue.__dict__ for issue in self.blocking_issues],
             "flagged_issues": [issue.__dict__ for issue in self.flagged_issues],
             "minor_suggestions": list(self.minor_suggestions),
+            "whole_page": self.whole_page,
             "summary": self.summary,
             "raw_text": self.raw_text,
         }
@@ -442,6 +448,7 @@ def parse_pdf_review_result(text: str, *, level: str = LEVEL_STRICT) -> PdfPageR
         passed=passed,
         blocking_issues=blocking_issues,
         minor_suggestions=minor_suggestions,
+        whole_page=shows_whole_page(payload),
         summary=str(payload.get("summary") or "").strip(),
         raw_text=raw_text,
     )
@@ -475,6 +482,7 @@ def _standard_review_result(payload: dict[str, Any], raw_text: str) -> PdfPageRe
             "：".join(part for part in (issue.location, issue.problem) if part)
             for issue in by_effect[EFFECT_COSMETIC]
         ],
+        whole_page=shows_whole_page(payload),
         summary=summary,
         raw_text=raw_text,
     )

@@ -216,7 +216,7 @@ class _Reviews:
         return parse_pdf_review_result(reply, level=kwargs["level"])
 
 
-def _generate(tmp_path: Path, images: _Images, reviews: _Reviews, *, level: str = "standard", source_type: str = "pdf"):
+def _generate(tmp_path: Path, images: _Images, reviews: _Reviews, *, level: str = "standard", source_type: str = "pdf", attempts: int = 2):
     settings = AppSettings()
     settings.pdf.review_level = level
     source = tmp_path / "source.png"
@@ -231,7 +231,7 @@ def _generate(tmp_path: Path, images: _Images, reviews: _Reviews, *, level: str 
     page = runner._generate_page_attempts(
         PdfPageRecord(page_number=1, source_image_path=str(source), source_width_px=1200, source_height_px=1600,
                       review_status="skipped"),
-        1, tmp_path / "pages", tmp_path / "candidates", 2,
+        1, tmp_path / "pages", tmp_path / "candidates", attempts,
         WeightedApiScheduler(1), WeightedApiScheduler(1), config, config,
         source_type=source_type, page_source=str(tmp_path / "source.pdf"),
     )

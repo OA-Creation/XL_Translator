@@ -38,6 +38,13 @@ ISSUE_TEXT_KEYS = (
     "Inside a string, quote words with single quotes, never with double quotes."
 )
 
+# 两档都要模型答一句「是不是整页」：重画几版都没过时，不是整页的那版不能赢（pdf_image_generation._review_score）。
+WHOLE_PAGE_KEY = (
+    "whole_page (boolean: false only when the translated image does not show the whole source page, such as an "
+    "enlarged part of it, an almost blank page, or a page without its title or its pictures; wrong words, wrong "
+    "numbers or a few missing sentences do not make it false)"
+)
+
 PDF_PAGE_REVIEW_STANDARD_PROMPT = (
     "You are auditing a PDF page image translation. Compare the source page image and "
     "the translated page image. The page was drawn by an image model, so small drawing flaws are "
@@ -61,7 +68,8 @@ PDF_PAGE_REVIEW_STANDARD_PROMPT = (
     "Translation accuracy comes first: never ask to shorten, summarize, or drop translated text "
     "to fit layout. "
     "Return strict JSON only with keys: issues (array of objects with keys effect, type, location, "
-    "source_text, translated_text, row_label, problem, suggestion; empty when there is no problem), summary (string). "
+    "source_text, translated_text, row_label, problem, suggestion; empty when there is no problem), summary (string), "
+    + WHOLE_PAGE_KEY + ". "
     + ISSUE_TEXT_KEYS
 )
 
@@ -69,6 +77,11 @@ PDF_PAGE_REVIEW_STANDARD_PROMPT = (
 def issue_effect(item: Any) -> str:
     effect = str(item.get("effect") or "").strip().lower() if isinstance(item, dict) else ""
     return effect if effect in {EFFECT_LABEL, EFFECT_COSMETIC} else EFFECT_MEANING
+
+
+def shows_whole_page(payload: dict[str, Any]) -> bool:
+    """没答或答得认不出，一律当整页：和以前一样只比问题多少。"""
+    return str(payload.get("whole_page")).strip().lower() not in {"false", "no", "n"}
 
 
 def label_notice(details: str) -> str:
