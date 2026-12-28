@@ -24,6 +24,7 @@ from typing import TYPE_CHECKING, Any, Generic, TypeVar
 
 from loguru import logger
 
+from core import prompt_v2
 from core.markup_wrappers import unwrap_wrapper_tags
 from translator_adapter import labels
 
@@ -66,7 +67,6 @@ ORDER_NOTE = (
 
 def with_order_note(prompt: str) -> str:
     """有序组批时把上面那段说明接进提示词的固定段。"""
-    from core import prompt_v2
     from core.prompt_cache import append_head_block
 
     # 第二版已经写在内置规则和返回格式里。
