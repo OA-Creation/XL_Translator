@@ -20,7 +20,6 @@
 /* 类型：三张并排的卡片，沿用全局 .segc 的皮肤。 */
 .feedback-cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
 .feedback-cards .segc { min-width: 0; padding: 10px 12px; transition: border-color var(--t-fast) var(--ease-out), background-color var(--t-fast) var(--ease-out); }
-.feedback-cards .segc span { display: block; margin-top: 2px; line-height: 1.4; overflow-wrap: break-word; }
 .feedback-cards .segc:hover:not(.on) { border-color: var(--line-2); }
 .feedback-cards .segc:focus-visible { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--ring-soft); }
 

@@ -162,7 +162,6 @@
 .pal-opt:hover { border-color: var(--line-2); }
 .pal-opt:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
 .pal-opt b { font-size: 13px; font-weight: var(--fw-600); margin-top: 6px; }
-.pal-opt span:not(.pal-swatch):not(.pal-card) { font-size: 11.5px; color: var(--ink-3); line-height: 1.45; }
 .pal-opt.on { border-color: var(--tint-line); background: var(--tint); }
 .pal-opt.on b { color: var(--tint-ink); }
 .pal-swatch { display: flex; align-items: center; justify-content: center; height: 46px; border-radius: 8px; padding: 7px 10px; box-shadow: inset 0 0 0 1px rgb(0 0 0 / 8%); }

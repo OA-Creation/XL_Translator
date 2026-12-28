@@ -122,10 +122,10 @@ function emptyDraft(): Draft {
   };
 }
 
-const CATEGORIES: { value: Category; label: string; hint: string }[] = localized(() => ([
-  { value: "problem", label: t("问题"), hint: t("功能异常、报错或结果不正确") },
-  { value: "suggestion", label: t("建议"), hint: t("希望新增或改进的功能") },
-  { value: "other", label: t("其他"), hint: t("其他意见或想法") },
+const CATEGORIES: { value: Category; label: string }[] = localized(() => ([
+  { value: "problem", label: t("问题") },
+  { value: "suggestion", label: t("建议") },
+  { value: "other", label: t("其他") },
 ]));
 
 const SURFACE_LABEL: Record<string, string> = localized(() => ({
@@ -317,7 +317,7 @@ async function loadTaskFiles(taskId: string): Promise<void> {
 
 function render(): void {
   if (!mounted || !rootEl) return;
-  setTopbar({ title: t("反馈"), subtitle: t("报告问题或提出建议，附带的日志只用于排查") });
+  setTopbar({ title: t("反馈") });
   rootEl.className = "content feedback-content";
   clearElement(rootEl);
   const fill = document.createElement("div");
@@ -375,9 +375,7 @@ function buildMessageColumn(): HTMLElement {
     item.setAttribute("aria-checked", String(option.value === draft.category));
     const b = document.createElement("b");
     b.textContent = option.label;
-    const span = document.createElement("span");
-    span.textContent = option.hint;
-    item.append(b, span);
+    item.append(b);
     const choose = (): void => {
       draft.category = option.value;
       render();

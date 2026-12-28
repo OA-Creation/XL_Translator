@@ -29,6 +29,7 @@ import {
   type ChipTone,
   type LanguageOption,
   setButtonLabel,
+  createHintBadge,
 } from "../components";
 import { icon } from "../icons";
 import { ApiClient, ApiError } from "../api-client";
@@ -561,16 +562,11 @@ async function saveLangPair(source: string, target: string): Promise<void> {
   }
 }
 
-function libSubtitle(): string {
-  return t("翻译 Excel、Word 和 CAD 图纸时优先复用这里的译法");
-}
-
 function renderTopbarStatus(): void {
   if (!mounted) return;
   setTopbar({
     title: t("记忆库"),
     status: { label: t("{0} 条", fmtNum(total)), tone: "idle" },
-    subtitle: libSubtitle(),
   });
 }
 
@@ -2373,10 +2369,7 @@ function renderFilterRow(): void {
   filters.append(pinnedPill);
   libFiltersEl.append(filters);
 
-  const rule = document.createElement("span");
-  rule.className = "lib-rule";
-  rule.textContent = t("手动维护的词条始终按设定译法翻译；自动保存的仅供模型参考，按备注里的场景选用。");
-  libFiltersEl.append(rule);
+  libFiltersEl.append(createHintBadge(t("手动维护的词条始终按设定译法翻译；自动保存的仅供模型参考，按备注里的场景选用。")));
   renderMetaLine();
 }
 
@@ -2939,10 +2932,10 @@ async function loadLibrary(container: HTMLElement, reviewTaskId: string | null, 
     await Promise.all([refreshTm(), refreshConflicts()]);
   } catch (error) {
     if (!isCurrent()) return;
-    setTopbar({ title: t("记忆库"), status: { label: t("加载失败"), tone: "warn" }, subtitle: libSubtitle() });
+    setTopbar({ title: t("记忆库"), status: { label: t("加载失败"), tone: "warn" } });
     renderLoadFailure(container, errorMessage(error), () => {
       if (!isCurrent()) return;
-      setTopbar({ title: t("记忆库"), status: { label: t("加载中…"), tone: "idle" }, subtitle: libSubtitle() });
+      setTopbar({ title: t("记忆库"), status: { label: t("加载中…"), tone: "idle" } });
       renderLoadingPlaceholder(container);
       void loadLibrary(container, reviewTaskId, focus);
     });
@@ -2988,7 +2981,7 @@ export function mount(container: HTMLElement, params: ViewParams): void {
   selectedIds.clear();
   container.style.flexDirection = "column";
 
-  setTopbar({ title: t("记忆库"), status: { label: t("加载中…"), tone: "idle" }, subtitle: libSubtitle() });
+  setTopbar({ title: t("记忆库"), status: { label: t("加载中…"), tone: "idle" } });
 
   renderLoadingPlaceholder(container);
 

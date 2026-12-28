@@ -7,7 +7,7 @@
 
 import { clearElement, navigate, type ViewParams } from "../router";
 import { setTopbar } from "../shell";
-import { createButton, createCard, createFold, createStatus, flashCopied, reserveCopied, showToast } from "../components";
+import { createButton, createCard, createFold, createHintBadge, createStatus, flashCopied, joinSentences, reserveCopied, showToast } from "../components";
 import { icon } from "../icons";
 import { t } from "../i18n";
 import { ApiClient, sidecarExecutable } from "../api-client";
@@ -115,9 +115,11 @@ function connectCard(executable: string, fallback: boolean): HTMLElement {
   copy.className = "mcp-copy";
   const title = document.createElement("h2");
   title.textContent = t("接入智能体");
-  const desc = document.createElement("p");
-  desc.textContent = t("适用于 Claude Code、Cursor、Claude Desktop 等支持 MCP 的智能体。");
-  copy.append(title, desc);
+  title.append(createHintBadge(joinSentences(
+    t("适用于 Claude Code、Cursor、Claude Desktop 等支持 MCP 的智能体。"),
+    t("Translator 打开时，智能体发起的任务显示在任务中心；未打开时，翻译引擎在后台运行，结束后自动退出。模型与翻译参数沿用应用中的设置，原文件不会被修改。"),
+  )));
+  copy.append(title);
   titleRow.append(iconBox, copy);
   body.append(titleRow);
 
@@ -175,9 +177,8 @@ function modelCard(roles: Roles): HTMLElement {
   copy.className = "mcp-copy";
   const title = document.createElement("h2");
   title.textContent = t("翻译模型");
-  const desc = document.createElement("p");
-  desc.textContent = t("智能体发起的翻译使用 Translator 中配置的模型，不使用智能体自己的模型。");
-  copy.append(title, desc);
+  title.append(createHintBadge(t("智能体发起的翻译使用 Translator 中配置的模型，不使用智能体自己的模型。")));
+  copy.append(title);
   head.append(copy);
   card.append(head);
   if (roles === undefined) return card;
@@ -258,18 +259,14 @@ function render(container: HTMLElement): void {
   const column = document.createElement("div");
   column.className = "mcp-column";
 
-  const info = document.createElement("div");
-  info.className = "card mcp-info";
-  info.textContent = t("Translator 打开时，智能体发起的任务显示在任务中心；未打开时，翻译引擎在后台运行，结束后自动退出。模型与翻译参数沿用应用中的设置，原文件不会被修改。");
-
-  column.append(connectCard(path, !executable), modelCard(roles), info, manualCard(path));
+  column.append(connectCard(path, !executable), modelCard(roles), manualCard(path));
   container.append(column);
 }
 
 export function mount(container: HTMLElement, params: ViewParams): void {
   mounted = true;
   // 嵌在「扩展」页的「智能体接入」页签里时，顶栏由扩展页管。
-  if (params.embedded !== true) setTopbar({ title: "MCP", subtitle: t("让智能体调用 Translator 翻译文件") });
+  if (params.embedded !== true) setTopbar({ title: "MCP" });
   container.classList.add("mcp-content");
   state = { executable: "", roles: undefined };
   render(container);

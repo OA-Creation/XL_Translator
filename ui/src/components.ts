@@ -3,7 +3,7 @@
 // （ui/src/styles/app.css 是该样张 CSS 的应用外壳改造版）。各视图代理直接用这些
 // 工厂拼装页面，不必记忆样张里的具体标签结构。
 
-import { fmtNum, localeTag, t, tx } from "./i18n";
+import { fmtNum, isChineseLocale, localeTag, t, tx } from "./i18n";
 import { icon, type IconName } from "./icons";
 import { EASE_SNAP, NOT_LEAVING, T_BASE, appearOnce, fadeIn, leaveAndRemove, motionAllowed } from "./motion";
 import { morphChildren, setReusableClick, syncAttributes } from "./morph";
@@ -687,6 +687,11 @@ export function createHintBadge(message: string, action?: HintAction): HTMLSpanE
     });
   });
   return badge;
+}
+
+/** 几句说明合进同一个「?」：英法文句号后空一格，中文不空。 */
+export function joinSentences(...parts: string[]): string {
+  return parts.filter(Boolean).join(isChineseLocale() ? "" : " ");
 }
 
 // ---------------------------------------------------------------------------

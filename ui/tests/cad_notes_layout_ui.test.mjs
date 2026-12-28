@@ -222,7 +222,7 @@ test("ui-cad-notes-layout.json catalog is complete and compact for 300px/268px r
   }
 });
 
-test("workspace.ts wires 4-option segmented control under .cad-order, dynamic note, recipe, and payload", () => {
+test("workspace.ts wires 4-option segmented control under .cad-order, hint badge, recipe, and payload", () => {
   const wsSource = readFileSync(resolvePath(UI_SRC, "views/workspace.ts"), "utf8");
   const cssSource = readFileSync(resolvePath(UI_SRC, "views/workspace.css"), "utf8");
 
@@ -232,7 +232,8 @@ test("workspace.ts wires 4-option segmented control under .cad-order, dynamic no
   );
   // 选「仅译文」时提前返回，.cad-order 连同四选一与说明一起收起。
   assert.ok(outputField.includes('if (mode === "translation") return field;'));
-  assert.ok(outputField.includes('const notesNote = el("div", "route-note");'));
+  // 四种排法各做什么，写在标题旁的「?」里（maple 2026-12-28：外侧说明统一收进问号）。
+  assert.ok(/notesField\.querySelector\("label"\)\?\.append\(createHintBadge\(\s*cadNotesLayoutOptions\(\)/.test(outputField));
   assert.ok(outputField.includes("options: cadNotesLayoutOptions()"));
   assert.ok(outputField.includes('motionKey: "cad-notes-layout"'));
   assert.ok(outputField.includes('persistCadOutput("notes_layout_mode", next, t("设计说明排版"))'));

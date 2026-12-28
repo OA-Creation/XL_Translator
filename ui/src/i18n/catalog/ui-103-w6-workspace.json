@@ -83,10 +83,6 @@
     "en": "Edit ↗",
     "fr": "Modifier ↗"
   },
-  "自动区分正文、图纸与扫描页，按页匹配最佳排版方式。": {
-    "en": "Automatically separates text, drawings, and scans to pick the best layout per page.",
-    "fr": "Distingue automatiquement texte, plans et scans pour choisir la meilleure mise en page."
-  },
   "自定义语言只能作为目标语言使用；创建后将自动选为当前目标语言。": {
     "en": "Custom languages can only be used as target languages and will be selected right away after creation.",
     "fr": "Les langues personnalisées servent uniquement de langues cibles et seront sélectionnées automatiquement après création."

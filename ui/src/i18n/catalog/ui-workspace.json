@@ -199,22 +199,6 @@
     "en": "{0} DWG / DXF {0|drawing|drawings}",
     "fr": "{0} {0|plan|plans} DWG / DXF"
   },
-  "选择文件或文件夹，扫描后勾选要翻译的表格": {
-    "en": "Choose files or a folder, then select the spreadsheets to translate",
-    "fr": "Choisissez des fichiers ou un dossier, puis cochez les classeurs à traduire"
-  },
-  "选择文件或文件夹，扫描后勾选要翻译的文档": {
-    "en": "Choose files or a folder, then select the documents to translate",
-    "fr": "Choisissez des fichiers ou un dossier, puis cochez les documents à traduire"
-  },
-  "选择文件或文件夹，扫描后勾选要翻译的 PDF 与图片": {
-    "en": "Choose files or a folder, then select the PDFs and images to translate",
-    "fr": "Choisissez des fichiers ou un dossier, puis cochez les PDF et images à traduire"
-  },
-  "选择文件或文件夹，扫描后勾选要翻译的 DWG / DXF 图纸": {
-    "en": "Choose files or a folder, then select the DWG / DXF drawings to translate",
-    "fr": "Choisissez des fichiers ou un dossier, puis cochez les plans DWG / DXF à traduire"
-  },
   "尚无可翻译的文件": {
     "en": "No files to translate yet",
     "fr": "Aucun fichier à traduire pour l'instant"
@@ -279,21 +263,9 @@
     "en": "The first connection may take a few seconds.",
     "fr": "La première connexion peut prendre quelques secondes."
   },
-  "任务已归档到任务中心，可在完整报告里看失败原因": {
-    "en": "The task is archived in the Task center; see the full report for why it failed",
-    "fr": "La tâche est archivée dans le Centre des tâches ; le rapport complet indique la cause de l'échec"
-  },
-  "任务已归档到任务中心，可随时回看完整报告": {
-    "en": "The task is archived in the Task center; you can view the full report at any time",
-    "fr": "La tâche est archivée dans le Centre des tâches ; le rapport complet reste consultable à tout moment"
-  },
   "扫描中…": {
     "en": "Scanning…",
     "fr": "Analyse…"
-  },
-  "正在读取文件，请稍候": {
-    "en": "Reading files, please wait",
-    "fr": "Lecture des fichiers, veuillez patienter"
   },
   "专业领域：{0}": {
     "en": "Domain: {0}",
@@ -314,10 +286,6 @@
   "已扫描 · 待开始": {
     "en": "Scanned · Ready",
     "fr": "Analysé · Prêt"
-  },
-  "已找到 {0}，勾选后开始翻译": {
-    "en": "Found {0}. Select items to translate, then start",
-    "fr": "Trouvé : {0}. Cochez ceux à traduire, puis lancez"
   },
   "待选择来源": {
     "en": "Choose a source",
@@ -1898,10 +1866,6 @@
   "总大小": {
     "en": "Total size",
     "fr": "Taille totale"
-  },
-  "选择文件或文件夹，扫描后勾选要翻译的{0}": {
-    "en": "Choose files or a folder, then select the {0} to translate",
-    "fr": "Choisissez des fichiers ou un dossier, puis cochez les {0} à traduire"
   },
   "通过「浏览」选择文件或文件夹后将自动扫描，找到的{0}将列于此处，可逐个勾选。": {
     "en": "Select files or a folder with “Browse” to scan them automatically. The {0} found are listed here and can be selected individually.",

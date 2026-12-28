@@ -429,7 +429,6 @@ export function mount(container: HTMLElement, params: ViewParams): void {
     // 这里不放状态胶囊：别的页面的胶囊显示的是真实状态（任务数、扫描进度），
     // 帮助页原来挂一个固定的「本地离线」，看着像应用断网了。
     title: t("帮助"),
-    subtitle: t("使用说明、常见问题与工作原理"),
   });
 
   if (params.section === "flow" || params.section === "prompt") {

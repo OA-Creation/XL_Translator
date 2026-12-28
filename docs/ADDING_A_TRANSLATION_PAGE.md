@@ -49,7 +49,7 @@ export type BuiltinSurface = "excel" | "word" | "pdf" | "cad" | "新板块";
 |---|---|---|
 | `SURFACE_LABEL` / `SURFACE_ICON` / `SURFACE_SHORT_NAME` / `SURFACE_PAGE_TITLE` | `surfaceLabel` / `surfaceIcon` / `surfaceShortName` / `surfacePageTitle` | 标签、图标、任务名里的简称、页标题 |
 | `SURFACE_FILE_NOUN` | `surfaceFileNoun` | 文件叫什么（「表格文件」「图纸」……），各处文案都会用到 |
-| `SURFACE_EMPTY_SUBTITLE` / `SURFACE_FIRST_EMPTY` / `SURFACE_BANNER_EMPTY` | `surfaceEmptySubtitle` / `surfaceFirstEmpty` / `surfaceBannerEmpty` | 空状态文案 |
+| `SURFACE_BANNER_EMPTY` | `surfaceBannerEmpty` | 空状态文案 |
 | `TOGGLES` | `surfaceToggles` | 运行设置里的开关列表 |
 
 这些表只在各自的访问函数里读一次，别处一律调访问函数（契约测试会数直接下标的次数）：访问函数对

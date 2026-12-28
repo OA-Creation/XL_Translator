@@ -18,7 +18,7 @@ import {
   type LocalizedText,
   type RegistryExtension,
 } from "../api-client";
-import { clearElement, createButton, createCard, createEmptyState, createProgressBar, openModal, showToast } from "../components";
+import { clearElement, createButton, createCard, createEmptyState, createProgressBar, openModal, showToast, createHintBadge } from "../components";
 import { icon } from "../icons";
 import { fitPlaceholder } from "../text-fit";
 import { isChineseLocale, t, tx } from "../i18n";
@@ -181,12 +181,11 @@ function renderAbout(): void {
 
   const body = document.createElement("div");
   body.className = "ext-about-body";
-  const text = document.createElement("p");
-  text.textContent = t("可以自行制作扩展，让本软件支持更多文件类型；制作好的扩展可以上传，分享给其他人使用，也可以下载其他人分享的扩展。");
+  title.append(createHintBadge(t("可以自行制作扩展，让本软件支持更多文件类型；制作好的扩展可以上传，分享给其他人使用，也可以下载其他人分享的扩展。")));
   const notice = document.createElement("p");
   notice.className = "ext-notice";
   notice.textContent = confirmNotice();
-  body.append(text, notice);
+  body.append(notice);
 
   const busy = Boolean(job?.running);
   const actions = document.createElement("div");
@@ -538,9 +537,7 @@ function browseHead(): HTMLElement {
   head.className = "tc-head ext-browse-head";
   const title = document.createElement("b");
   title.textContent = t("浏览扩展");
-  const sub = document.createElement("span");
-  sub.className = "ext-browse-sub";
-  sub.textContent = t("经过审核的扩展，来自公开的扩展列表");
+  title.append(createHintBadge(t("经过审核的扩展，来自公开的扩展列表")));
   const search = document.createElement("label");
   search.className = "tk-search ext-search";
   const input = document.createElement("input");
@@ -555,7 +552,7 @@ function browseHead(): HTMLElement {
   search.append(icon("search", { size: "sm" }), input);
   const refresh = createButton({ label: t("刷新"), icon: "restart", size: "mini", disabled: registryLoading, onClick: () => void loadRegistry(true) });
   refresh.classList.add("ext-refresh");
-  head.append(title, sub, search, refresh);
+  head.append(title, search, refresh);
   return head;
 }
 

@@ -595,10 +595,7 @@ export function mount(container: HTMLElement, params: ViewParams): void {
       : "models";
   setModelPillSettingsRole(currentPage === "models" ? modelRole : null);
 
-  setTopbar({
-    title: t("设置"),
-    subtitle: t("模型、翻译参数、外观与数据"),
-  });
+  setTopbar({ title: t("设置") });
 
   const nav = document.createElement("div");
   nav.className = "set-nav";
@@ -1676,9 +1673,10 @@ export function tcHead(title: string, tools: HTMLElement[] = []): HTMLDivElement
 
 /**
  * 设置页的一节（流光原型 .sec）：节与节之间只有一条发丝线，不再是一张张卡片。
- * 有标题、说明或右上角按钮时画 .sh 头；body 是这一节的内容区，调用方往里放。
+ * 有标题、说明或右上角按钮时画 .sh 头；说明一般用 hint 收进标题旁的「?」，desc 只留给
+ * 动手前必须看到的话（会删什么、要花多少）；body 是这一节的内容区，调用方往里放。
  */
-export function sec(opts: { title?: string; desc?: string; actions?: HTMLElement[]; className?: string } = {}): { root: HTMLDivElement; body: HTMLDivElement } {
+export function sec(opts: { title?: string; desc?: string; hint?: string; actions?: HTMLElement[]; className?: string } = {}): { root: HTMLDivElement; body: HTMLDivElement } {
   const root = document.createElement("div");
   root.className = opts.className ? `sec ${opts.className}` : "sec";
   if (opts.title || opts.desc || opts.actions?.length) {
@@ -1689,6 +1687,7 @@ export function sec(opts: { title?: string; desc?: string; actions?: HTMLElement
     if (opts.title) {
       const h3 = document.createElement("h3");
       h3.textContent = opts.title;
+      if (opts.hint) h3.append(hintBadge(opts.hint));
       copy.append(h3);
     }
     if (opts.desc) {
@@ -1712,7 +1711,7 @@ export function sec(opts: { title?: string; desc?: string; actions?: HTMLElement
   return { root, body };
 }
 
-/** 一行选项（流光原型 .opt-row）：左边标题和一句灰色说明，右边开关、分段或按钮。 */
+/** 一行选项（流光原型 .opt-row）：左边标题，说明用 hint 收进「?」（desc 只留给动手前必须看到的话），右边开关、分段或按钮。 */
 export function optRow(opts: { title: string; desc?: string; hint?: string; control: HTMLElement | HTMLElement[]; className?: string }): HTMLDivElement {
   const row = document.createElement("div");
   row.className = opts.className ? `opt-row ${opts.className}` : "opt-row";
@@ -1916,7 +1915,7 @@ function renderParamsPage(host: HTMLElement): void {
   const bundleTitle = t("一键备份或导入 Excel、Word、PDF、CAD 和扩展类型的翻译参数、语言设置和领域提示词。不含模型、密钥和本机输出目录。");
   const head = sec({
     title: t("翻译参数"),
-    desc: t("按文件类型设置；记忆库对所有类型生效。"),
+    hint: t("按文件类型设置；记忆库对所有类型生效。"),
     actions: [
       createBusyButton({ label: t("导出配置"), busyLabel: t("导出中…"), busyKey: "export:document-config", icon: "upload", size: "mini", title: bundleTitle, onClick: () => exportDocumentConfig() }),
       createButton({ label: t("导入配置"), icon: "down", size: "mini", title: bundleTitle, onClick: () => importDocumentConfig() }),
@@ -2004,7 +2003,7 @@ function renderParamsPage(host: HTMLElement): void {
   if (isExtSurface(paramsTab)) {
     const extRateSec = sec({
       title: t("速率与重试"),
-      desc: t("速率与重试：扩展类型不单独设置，按文本翻译模型（云端或本地）使用默认值。"),
+      hint: t("速率与重试：扩展类型不单独设置，按文本翻译模型（云端或本地）使用默认值。"),
     });
     extRateSec.root.dataset.settingsSection = "rate";
     host.append(extRateSec.root);
@@ -2012,7 +2011,7 @@ function renderParamsPage(host: HTMLElement): void {
     const rate = renderRateSection(paramsTab);
     const rateSec = sec({
       title: t("速率与重试"),
-      desc: t("选择翻译请求节奏；如需精细调整并发、批次与重试，可展开「高级参数」。"),
+      hint: t("选择翻译请求节奏；如需精细调整并发、批次与重试，可展开「高级参数」。"),
       actions: rate.actions,
     });
     rateSec.root.dataset.settingsSection = "rate";
@@ -2107,7 +2106,7 @@ function renderReviewColorGroup(colors: JsonObject, onSave: (mark: string, color
 // ---------------------------------------------------------------------------
 
 /** 「自动识别场景」开关行。保存失败时开关退回原状并提示。 */
-function smartContextRow(checked: boolean, note: string, persist: (checked: boolean) => Promise<unknown>): HTMLDivElement {
+function smartContextRow(checked: boolean, cost: string, note: string, persist: (checked: boolean) => Promise<unknown>): HTMLDivElement {
   const sw = createSwitch({
     checked,
     onChange: (next) => {
@@ -2122,7 +2121,7 @@ function smartContextRow(checked: boolean, note: string, persist: (checked: bool
     },
   });
   sw.setAttribute("aria-label", t("自动识别场景"));
-  return optRow({ title: t("自动识别场景"), desc: note, control: sw, className: "prompt-smart-row" });
+  return optRow({ title: t("自动识别场景"), desc: cost, hint: note, control: sw, className: "prompt-smart-row" });
 }
 
 const PARAMS_SURFACE_LABELS: Record<"excel" | "word" | "pdf" | "cad", string> = { excel: "Excel", word: "Word", pdf: "PDF", cad: "CAD" };
@@ -2235,7 +2234,7 @@ function pdfImageReviewRow(): HTMLDivElement {
   sw.setAttribute("aria-label", t("图像翻译页附复核页"));
   return optRow({
     title: t("图像翻译页附复核页"),
-    desc: t("图像翻译页有疑似问题时在后面附一页对照复核页；关闭则改为在 PDF 开头附提示页。"),
+    hint: t("图像翻译页有疑似问题时在后面附一页对照复核页；关闭则改为在 PDF 开头附提示页。"),
     control: sw,
   });
 }
@@ -2245,6 +2244,7 @@ function renderPdfPromptCard(): HTMLDivElement {
   const { root: card, body } = sec({ className: "prompt-sec" });
   body.append(smartContextRow(
     pdfParamsSettings().smart_context !== false,
+    t("每份文件多调用一次模型。"),
     t("开启后，翻译前先让文本翻译模型读一遍 PDF 里的文字，写一段简短的文档说明：这是什么文档、属于哪个专业，以及「甲」「FM」这类单独出现的短词在这里指什么。每页翻译时附上这段说明。每份文件多调用一次模型；扫描件没有可读文字时自动跳过。"),
     (checked) => saveSettingPath("pdf.smart_context", checked),
   ));
@@ -2306,6 +2306,7 @@ function renderDomainPromptCard(surface: TranslationSurface): HTMLDivElement {
   // ① 自动识别场景：开关。翻译前先通读文档写一段文档说明，随每批内容一起发送。
   body.append(smartContextRow(
     current.smartContext,
+    t("每份文件多调用一到两次模型。"),
     t("开启后，每次翻译前先让文本翻译模型通读这份文档，写一段简短的文档说明：这是什么文档、属于哪个专业，以及「甲」「FM」这类单独出现的短词在这里指什么。这段说明随每批内容一起发送，所以同一个词在不同文档里会按各自的意思翻译。内容较多的文件，还会为文中反复出现的词定下统一译法，各批一致采用。每份文件多调用一到两次模型；某批未采用统一译法时，再重新翻译一次。"),
     (checked) => enqueueSave(async () => {
       await putDomain({ ...basePayload(), smart_context: checked });
@@ -2584,8 +2585,7 @@ function renderDomainPromptCard(surface: TranslationSurface): HTMLDivElement {
     }),
   });
   updateEditor(selectedExtra);
-  const autoSaveNote = secNote(t("修改后自动保存。"));
-  const actionsRow = fieldRow([autoSaveNote, optimizeBtn]);
+  const actionsRow = fieldRow([optimizeBtn]);
   actionsRow.classList.add("prompt-actions");
   actionsHost.replaceWith(actionsRow);
 
@@ -2660,7 +2660,7 @@ function paletteSwatch(palette: (typeof PALETTES)[number], mode: PaletteMode): H
 // 配色方案：浅色模式、深色模式各选一个，可以跨方案搭配。和主题分段控件同样的顺序——
 // 先切可见颜色给即时反馈，落盘成功后才写 localStorage，落盘失败就把颜色回滚。
 function renderPaletteCard(host: HTMLElement): void {
-  const { root: card, body } = sec({ title: t("配色"), desc: t("「流光」是新的默认配色；原有方案保留，可随时换回。") });
+  const { root: card, body } = sec({ title: t("配色"), hint: t("界面处于浅色还是深色由上面的主题决定；两种模式可以选不同的方案，例如白天用素雅灰、晚上用琥珀护眼。") });
   const active = currentPalettePreference();
   const rows: { mode: PaletteMode; label: string }[] = [
     { mode: "light", label: t("浅色模式使用") },
@@ -2681,9 +2681,8 @@ function renderPaletteCard(host: HTMLElement): void {
       option.setAttribute("aria-label", `${row.label} · ${palette.label()}`);
       const b = document.createElement("b");
       b.textContent = palette.label();
-      const span = document.createElement("span");
-      span.textContent = palette.hint();
-      option.append(paletteSwatch(palette, row.mode), b, span);
+      option.title = palette.hint();
+      option.append(paletteSwatch(palette, row.mode), b);
       option.addEventListener("click", () => void reRenderAfter(async () => {
         const previous = currentPalettePreference();
         if (palette.id === previous[row.mode]) return;
@@ -2703,7 +2702,6 @@ function renderPaletteCard(host: HTMLElement): void {
     }
     body.append(rowLabel, grid);
   }
-  body.append(secNote(t("界面处于浅色还是深色由上面的主题决定；两种模式可以选不同的方案，例如白天用素雅灰、晚上用琥珀护眼。")));
   host.append(card);
 }
 
@@ -2717,7 +2715,7 @@ function currentLanguagePreference(): Locale {
 // 选项名用各自语言的原名（中文 / English / Français），不跟着当前语言翻译——
 // 看不懂当前语言的人也要能找到自己的语言。
 function renderLanguageCard(host: HTMLElement): void {
-  const { root: card, body } = sec({ title: t("界面语言"), desc: t("正在运行的任务不受影响，翻译结果的语言仍按各页选择的目标语言。") });
+  const { root: card, body } = sec({ title: t("界面语言"), hint: t("正在运行的任务不受影响，翻译结果的语言仍按各页选择的目标语言。") });
   const active = currentLanguagePreference();
   const hints: Record<Locale, string> = {
     zh: "界面、运行日志和提示显示为简体中文", // i18n-ignore 各语言用自己的原文
@@ -2796,14 +2794,14 @@ function renderMotionRow(host: HTMLElement): void {
   const { root, body } = sec();
   body.append(optRow({
     title: t("动效"),
-    desc: t("选择「减少」后，页面切换与面板展开不再使用过渡动画；系统开启「减弱动态效果」时自动生效。"),
+    hint: t("选择「减少」后，页面切换与面板展开不再使用过渡动画；系统开启「减弱动态效果」时自动生效。"),
     control: seg,
   }));
   host.append(root);
 }
 
 function renderAppearancePage(host: HTMLElement): void {
-  const { root: themeCard, body: themeBody } = sec({ title: t("主题"), desc: t("跟随系统时，浅色与深色各用自己选定的配色。") });
+  const { root: themeCard, body: themeBody } = sec({ title: t("主题"), hint: t("跟随系统时，浅色与深色各用自己选定的配色。") });
   const options: { value: ThemePreference; label: string; hint: string }[] = [
     { value: "light", label: t("浅色"), hint: t("始终使用浅色界面") },
     { value: "dark", label: t("深色"), hint: t("始终使用深色界面") },
@@ -2843,7 +2841,7 @@ function renderAppearancePage(host: HTMLElement): void {
     label: t("新增自定义语言"), size: "mini", icon: "plus",
     onClick: () => openCustomLanguageModal(null),
   });
-  const { root: langCard, body: langBody } = sec({ title: t("自定义语言"), desc: t("自定义语言只能作为目标语言使用。"), actions: [addBtn] });
+  const { root: langCard, body: langBody } = sec({ title: t("自定义语言"), hint: t("自定义语言只能作为目标语言使用。"), actions: [addBtn] });
   const customLanguages = targetOptions.filter((option) => option.builtin === false);
   if (!customLanguages.length) {
     langBody.append(createEmptyState({ title: t("尚无自定义目标语言"), icon: "book" }));
@@ -3051,7 +3049,7 @@ function renderDataPage(host: HTMLElement): void {
   // ① 本地存储与清理：目录位置和「清理记录」（settings-cleanup.ts）；自动保留策略（含 4 个过程文件数字框）默认折叠。
   const location = sec({
     title: t("本地存储与清理"),
-    desc: t("设置、密钥、记忆库与任务记录保存在本机应用数据目录；各项清理不会删除源文件和翻译结果。"),
+    hint: t("设置、密钥、记忆库与任务记录保存在本机应用数据目录；各项清理不会删除源文件和翻译结果。"),
     actions: [
       createBusyButton({ label: t("刷新"), busyLabel: t("刷新中…"), busyKey: "refresh:maintenance", size: "mini", icon: "restart", onClick: () => reRenderAfter(async () => { await refreshMaintenance(); await refreshActiveTaskCount(); }) }),
       createButton({ label: t("打开目录"), size: "mini", icon: "folder", onClick: () => void openAppDataDirectory() }),
@@ -3119,7 +3117,8 @@ function renderDataPage(host: HTMLElement): void {
   // ② 故障诊断：首屏仅留一键导出脱敏诊断包；逐条明细表收进折叠区。
   const diag = sec({
     title: t("故障诊断"),
-    desc: t("诊断仅记录版本、系统、任务进度、已隐去密钥的连接信息、计数和错误代码，不会自动上传。"),
+    desc: t("已隐去密钥，不会自动上传。"),
+    hint: t("诊断仅记录版本、系统、任务进度、已隐去密钥的连接信息、计数和错误代码，不会自动上传。"),
     actions: [
       createBusyButton({ label: t("导出全部诊断"), busyLabel: t("导出中…"), busyKey: "export:diagnostics", icon: "upload", size: "mini", onClick: () => exportDiagnostics("/api/diagnostics/history.zip", "translator-diagnostics.zip") }),
     ],
@@ -3351,7 +3350,7 @@ function renderAboutPage(host: HTMLElement): void {
   const reminder = sec();
   reminder.body.append(optRow({
     title: t("启动时后台检查更新"),
-    desc: t("发现新版本时，左侧「设置」上将显示红点；关闭后仅在手动检查时联网查询新版本。"),
+    hint: t("发现新版本时，左侧「设置」上将显示红点；关闭后仅在手动检查时联网查询新版本。"),
     control: createPauseToggle(paused),
   }));
   host.append(reminder.root);
@@ -3415,7 +3414,7 @@ function renderStarCard(): HTMLElement {
   }
   body.append(optRow({
     title: t("在 GitHub 上点个 Star"),
-    desc: t("觉得好用的话，欢迎到 GitHub 给项目点个 Star。Star 越多，越容易被需要的人找到，也是对作者继续维护的鼓励。"),
+    hint: t("觉得好用的话，欢迎到 GitHub 给项目点个 Star。Star 越多，越容易被需要的人找到，也是对作者继续维护的鼓励。"),
     control: controls,
   }));
   loadRepoStars();

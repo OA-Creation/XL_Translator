@@ -1166,12 +1166,6 @@ tr.hid {
   padding-left: 3px;
   padding-right: 3px;
 }
-.review-level-note {
-  margin-top: 6px;
-  font-size: 12px;
-  line-height: 1.5;
-  color: var(--ink-3);
-}
 .cad-order > .field {
   margin-bottom: 0;
 }

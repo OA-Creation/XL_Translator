@@ -1,4 +1,8 @@
 {
+  "读取完成，{0} 处待翻译。": {
+    "en": "Read complete: {0} {0|item|items} to translate.",
+    "fr": "Lecture terminée : {0} {0|élément|éléments} à traduire."
+  },
   "{0} 个旧版 .xls，开始时选择转换方式": {
     "en": "{0} legacy .xls — choose how to convert when you start",
     "fr": "{0} .xls {0|ancien|anciens} — choisissez la conversion au lancement"
@@ -6,10 +10,6 @@
   "{0} 项 · 已按常用场景设好": {
     "en": "{0} {0|item|items} · preset for common cases",
     "fr": "{0} {0|réglage|réglages} · valeurs courantes"
-  },
-  "也可以拖入整个文件夹，Translator 会找出其中全部可翻译的文件。": {
-    "en": "You can also drop a whole folder; Translator finds every translatable file in it.",
-    "fr": "Vous pouvez aussi déposer un dossier entier ; Translator y trouve tous les fichiers traduisibles."
   },
   "任务进行中，设置已锁定": {
     "en": "Task in progress — settings are locked",
@@ -63,10 +63,6 @@
     "en": "Excel, Word, PDF / images and CAD drawings (DWG / DXF) are supported. Choose a file or folder with “Choose” in the path bar and it is read automatically. The source language is detected automatically by default; for PDF and images, only the target language needs to be chosen.",
     "fr": "Excel, Word, PDF / images et plans CAO (DWG / DXF) sont pris en charge. Choisissez un fichier ou un dossier avec « Choisir » dans la barre de chemin : il est lu automatiquement. La langue source est détectée automatiquement par défaut ; pour les PDF et les images, il suffit de choisir la langue cible."
   },
-  "支持 {0}，也可以拖入整个文件夹，Translator 会找出其中全部可翻译的文件。": {
-    "en": "Supports {0}. You can also drop a whole folder; Translator finds every translatable file in it.",
-    "fr": "Formats pris en charge : {0}. Vous pouvez aussi déposer un dossier entier ; Translator y trouve tous les fichiers traduisibles."
-  },
   "无补充要求": {
     "en": "No extra instructions",
     "fr": "Sans consignes supplémentaires"
@@ -99,10 +95,6 @@
     "en": "Next to source",
     "fr": "À côté de la source"
   },
-  "相同内容只翻译一次": {
-    "en": "Identical text is translated once",
-    "fr": "Un texte identique n'est traduit qu'une fois"
-  },
   "译成{0}": {
     "en": "Into {0}",
     "fr": "Vers {0}"
@@ -110,18 +102,6 @@
   "读取中": {
     "en": "Reading",
     "fr": "Lecture"
-  },
-  "读取完成，{0} 处待翻译；记忆库将优先复用已有译法。": {
-    "en": "Read complete: {0} {0|item|items} to translate. Translation memory reuses existing translations first.",
-    "fr": "Lecture terminée : {0} {0|élément|éléments} à traduire. La mémoire de traduction réutilise d'abord les traductions existantes."
-  },
-  "读取完成，{0} 处待翻译；记忆库将优先复用已有译法，开始后自动识别文档场景。": {
-    "en": "Read complete: {0} {0|item|items} to translate. Translation memory reuses existing translations first, and the document's context is detected once you start.",
-    "fr": "Lecture terminée : {0} {0|élément|éléments} à traduire. La mémoire de traduction réutilise d'abord les traductions existantes, et le contexte du document est détecté au lancement."
-  },
-  "读取完成，{0} 处待翻译；记忆库将优先复用已有译法，开始后自动识别文档场景与原文语言。": {
-    "en": "Read complete: {0} {0|item|items} to translate. Translation memory reuses existing translations first, and the document's context and source language are detected once you start.",
-    "fr": "Lecture terminée : {0} {0|élément|éléments} à traduire. La mémoire de traduction réutilise d'abord les traductions existantes, et le contexte du document ainsi que la langue source sont détectés au lancement."
   },
   "读取完成，{0} 页待翻译。": {
     "en": "Read complete: {0} {0|page|pages} to translate.",

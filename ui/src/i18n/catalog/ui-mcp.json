@@ -1,5 +1,4 @@
 {
-  "让智能体调用 Translator 翻译文件": {"en": "Let AI agents translate files with Translator", "fr": "Permettre aux agents IA de traduire des fichiers avec Translator"},
   "接入智能体": {"en": "Connect an AI agent", "fr": "Connecter un agent IA"},
   "适用于 Claude Code、Cursor、Claude Desktop 等支持 MCP 的智能体。": {"en": "Works with MCP-capable agents such as Claude Code, Cursor and Claude Desktop.", "fr": "Compatible avec les agents prenant en charge MCP, comme Claude Code, Cursor et Claude Desktop."},
   "复制接入说明。": {"en": "Copy the setup instructions.", "fr": "Copiez les instructions de connexion."},
