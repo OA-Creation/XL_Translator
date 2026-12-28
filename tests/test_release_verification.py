@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import io
+import json
 import os
 import plistlib
 import re
@@ -206,17 +207,28 @@ class ReleaseScriptReferenceTests(unittest.TestCase):
 
 class ReleaseVerificationTests(unittest.TestCase):
     def test_bundled_license_attribution_is_consistent(self):
+        # LICENSE 是 GPL-3.0 原文，不含本项目的署名；署名写在第三方清单开头。
         license_text = (ROOT / "LICENSE").read_text(encoding="utf-8")
-        attribution = next(
-            line for line in license_text.splitlines() if line.startswith("Copyright (c) ")
-        )
-        year_and_author = attribution.removeprefix("Copyright (c) ")
+        self.assertIn("GNU GENERAL PUBLIC LICENSE\n                       Version 3, 29 June 2007", license_text)
+        notices = (ROOT / "THIRD_PARTY_NOTICES.md").read_text(encoding="utf-8")
+        attribution = next(line for line in notices.splitlines() if line.startswith("Copyright (C) "))
+        year_and_author = attribution.removeprefix("Copyright (C) ")
         year, author = year_and_author.split(" ", 1)
         cargo = tomllib.loads((ROOT / "src-tauri/Cargo.toml").read_text(encoding="utf-8"))
         settings_ui = (ROOT / "ui/src/views/settings.ts").read_text(encoding="utf-8")
         self.assertEqual(cargo["package"]["authors"], [author])
+        self.assertEqual(cargo["package"]["license"], "GPL-3.0-only")
+        for manifest in (ROOT / "adapters").glob("*/adapter.json"):
+            self.assertEqual(json.loads(manifest.read_text(encoding="utf-8"))["license"], "GPL-3.0-only", manifest)
+        # 扩展模板和扩展接口仍是 MIT。
+        for kept in ("translator_adapter/LICENSE", "cli/adapter_template/LICENSE"):
+            self.assertIn("MIT License", (ROOT / kept).read_text(encoding="utf-8"))
+        # 收到安装包的人也要拿到许可全文（GPL-3.0 第 4 条）。
+        tauri = json.loads((ROOT / "src-tauri/tauri.conf.json").read_text(encoding="utf-8"))
+        for name in ("LICENSE", "ADDITIONAL_PERMISSIONS.md", "THIRD_PARTY_NOTICES.md"):
+            self.assertEqual(tauri["bundle"]["resources"][f"../{name}"], name)
         # 关于页只写许可名，不带署名。
-        self.assertIn('licenseText.textContent = "MIT License";', settings_ui)
+        self.assertIn('licenseText.textContent = "GNU GPL v3.0";', settings_ui)
         self.assertNotIn(f"© {year} {author}", settings_ui)
 
     def test_source_smoke_does_not_write_application_data(self):

@@ -145,6 +145,7 @@ jobs:
           tag="v${VERSION}"
           python scripts/verify_release_metadata.py --tag "$tag"
           python scripts/check_changelog_version.py --version "$VERSION"
+          python scripts/gpl_start_version.py --release "$VERSION"
           if git ls-remote --exit-code --tags origin "refs/tags/$tag" >/dev/null; then
             echo "::error::标签 $tag 已经存在，不会覆盖。"
             exit 1

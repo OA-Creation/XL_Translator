@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import importlib
+import importlib.util
 import json
 import os
 import subprocess
@@ -226,6 +227,19 @@ def _check_docx_parts() -> None:
         Document(str(path))
 
 
+def _check_xlwings() -> None:
+    """安装包不带 xlwings.pro（不是开源代码）。xlwings 少了它仍要能载入，并连得上本机 Excel 的接口；
+    这里只看接口在不在，不启动 Excel。"""
+    import xlwings
+
+    if getattr(sys, "frozen", False) and importlib.util.find_spec("xlwings.pro") is not None:
+        raise RuntimeError("xlwings.pro must not be bundled")
+    if sys.platform in {"win32", "darwin"}:
+        engine = xlwings.engines.active
+        if engine is None or engine.name != "excel":
+            raise RuntimeError(f"xlwings has no Excel engine: {engine!r}")
+
+
 def run_smoke_test() -> int:
     """Validate bundled imports without creating a QApplication or reading settings."""
     try:
@@ -256,6 +270,7 @@ def run_smoke_test() -> int:
                 raise RuntimeError(f"in-place word list is missing: {lang}")
 
         _check_docx_parts()
+        _check_xlwings()
 
         # 随应用提供的翻译类型是数据文件（adapters/<id>/adapter.json + adapter.py），漏收时
         # 应用照常启动，只是 GET /api/surfaces 里少了它们、侧栏少了对应页面。

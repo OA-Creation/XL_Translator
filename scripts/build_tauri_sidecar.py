@@ -7,6 +7,7 @@ import json
 import shutil
 import subprocess
 import sys
+from collections.abc import Iterable
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -46,6 +47,7 @@ def build_sidecar(*, python: Path, output_parent: Path = RESOURCE_PARENT) -> Pat
     if not executable.is_file():
         raise RuntimeError(f"PyInstaller did not produce the sidecar executable: {executable}")
     assert_pdf_component_not_bundled(target_dir)
+    assert_modules_not_bundled(executable)
     verify_pdf_component_loads(executable, python=python)
     run_frozen_smoke(executable)
     return executable
@@ -64,6 +66,36 @@ def assert_pdf_component_not_bundled(sidecar_dir: Path) -> None:
     if leaked:
         names = ", ".join(str(path.relative_to(sidecar_dir)) for path in leaked[:5])
         raise RuntimeError(f"PyMuPDF must not be bundled into the sidecar, found: {names}")
+
+
+#: 不能随包分发的模块：xlwings.pro 不是开源代码；pdf2docx 属于「PDF 处理组件」。
+FORBIDDEN_MODULES = ("xlwings.pro", "xlwings.xlwingslib", "pdf2docx", "fontTools", "fitz", "pymupdf")
+
+
+def forbidden_modules(names: Iterable[str]) -> list[str]:
+    return sorted(name for name in names if any(name == bad or name.startswith(f"{bad}.") for bad in FORBIDDEN_MODULES))
+
+
+def assert_modules_not_bundled(executable: Path) -> None:
+    """纯 Python 模块压在可执行文件里，看不到文件名，得打开归档核对。"""
+    from PyInstaller.archive.readers import CArchiveReader
+
+    archive = CArchiveReader(str(executable))
+    names: set[str] = set()
+    for entry in archive.toc:
+        if entry.endswith(".pyz"):
+            names.update(archive.open_embedded_archive(entry).toc)
+    if not names:
+        raise RuntimeError(f"No Python modules found in {executable}")
+    # 原生扩展（.so / .pyd）不在归档里，是 _internal 下的单独文件。
+    internal = executable.parent / "_internal"
+    names.update(
+        ".".join((*path.relative_to(internal).parent.parts, path.name.split(".", 1)[0]))
+        for path in internal.rglob("*") if path.suffix in {".so", ".pyd"}
+    )
+    leaked = forbidden_modules(names)
+    if leaked:
+        raise RuntimeError(f"Modules that must not be distributed are bundled: {', '.join(leaked[:5])}")
 
 
 def _pymupdf_site_dir(python: Path) -> Path | None:
