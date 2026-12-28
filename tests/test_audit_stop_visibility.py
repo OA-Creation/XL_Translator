@@ -51,14 +51,14 @@ class PdfPageStopStatusWordingTests(unittest.TestCase):
         self.assertIn("taskStopped", note)
         self.assertIn("并非生成失败", note, "停止未跑到的页不能被读成生成失败")
 
-    def test_group_summary_buckets_stopped_pages_apart_from_failed_and_flagged(self) -> None:
-        source = _read_ui("views/workspace-pdf-pages.ts")
-        summary = _function_body(source, "buildGroupSummaryNodes")
-        self.assertIn("taskStopped", summary)
-        self.assertIn("stoppedSet", summary, "分组小结没有单独的「已停止」桶")
-        # 这里是模板字符串拼出来的（`${stoppedSet.size} 已停止`），不是字面量，
-        # 所以不带引号地找这个词。
-        self.assertIn("已停止", summary)
+    def test_done_panel_keeps_stopped_pages_apart_from_failed_ones(self) -> None:
+        source = _read_ui("views/workspace-pdf-done.ts")
+        panel = _function_body(source, "buildPdfDonePanel")
+        self.assertIn('stopped ? t("停止前未处理") : t("待处理")', panel, "图例没有把停止前没跑到的页单列")
+        self.assertIn("reviewResultChip(page, stopped, snapshot.review_enabled)", panel)
+        blocked = _function_body(source, "rerunBlocked")
+        self.assertIn('stopped && page.status === "pending"', blocked)
+        self.assertIn("并非生成失败", blocked, "停止未跑到的页不能被说成生成失败")
 
     def test_pdf_review_card_only_treats_the_genuine_stopped_state_as_taskStopped(self) -> None:
         # 只认「已停止」这一个终态——这是范围裁剪，不是成因差异：error 终态下同样
