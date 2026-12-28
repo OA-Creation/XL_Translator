@@ -1,7 +1,5 @@
 /* PDF 翻译完的复核窗口（pdf-review-window.ts）。页码格子的样子在 workspace-pdf-grid.css。 */
 .rvw-backdrop { z-index: 60; align-items: stretch; padding: 22px; }
-/* 让开窗口顶上的按钮：Mac 的红绿灯、Windows 右上角三个按钮（app.css「窗口顶部」）。 */
-:root[data-chrome] .rvw-backdrop { padding-top: 44px; }
 .rvw {
   flex: 1;
   min-width: 0;

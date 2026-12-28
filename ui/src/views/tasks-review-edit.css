@@ -13,8 +13,6 @@
      关上由 motion.ts leaveAndRemove 播 140ms 退场。keyframes 在 app.css。 */
   animation: overlay-in var(--t-base) var(--ease-out);
 }
-/* 让开窗口顶上的按钮，同 pdf-review-window.css。 */
-:root[data-chrome] .rve-backdrop { padding-top: 44px; }
 .rve-backdrop > .rve { animation: modal-in var(--t-base) var(--ease-out); }
 .rve {
   width: min(1160px, 100%);
