@@ -143,7 +143,7 @@
 .modal.guide.g-fit2 dd { display: inline; }
 .modal.guide.g-fit2 dd:not(:last-child)::after { content: ""; display: block; height: 3px; }
 /* 窗口较矮时插图压低一些。宽窗口 1380×900 下中、英、法文都一屏看完（scripts/ui_text_fit_check.mjs 把关）；
-   默认窗口 1000×700 和最小窗口放不下时在弹窗里滚动。 */
+   默认窗口 1000×760 和最小窗口放不下时在弹窗里滚动。 */
 @media (max-height: 820px) {
   .modal.guide { padding-top: 16px; padding-bottom: 14px; }
   .guide .g-ill { height: 70px; }

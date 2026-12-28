@@ -210,6 +210,15 @@ svg.ic.lg { width: 22px; height: 22px; }
 .status.danger { background: var(--danger-t); color: var(--danger); }
 .content { flex: 1; min-height: 0; padding: 4px 24px 24px; display: flex; gap: 16px; }
 /* 默认窗口（1000 宽）附近左右留白收窄，把宽度让给内容。 */
+@media (max-width: 1079px) {
+  .side { width: 172px; padding-left: 8px; padding-right: 8px; }
+  :root[lang="fr-FR"] .side { width: 184px; }
+  .side-item { padding-left: 8px; padding-right: 6px; }
+  .side-item.sub { padding-left: 20px; }
+  .side-item.sub::before { left: 15px; }
+  .side-search kbd { display: none; }
+  .brand { gap: 8px; padding-left: 6px; padding-right: 4px; }
+}
 @media (max-width: 1079px) { .topbar { padding-left: 16px; padding-right: 16px; } .content { padding-left: 16px; padding-right: 16px; } }
 
 /* ========== 通用组件 ========== */

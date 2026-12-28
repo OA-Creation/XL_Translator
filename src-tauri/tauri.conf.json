@@ -15,7 +15,7 @@
         "label": "main",
         "title": "Translator",
         "width": 1000,
-        "height": 700,
+        "height": 760,
         "minWidth": 1000,
         "minHeight": 640,
         "preventOverflow": true,

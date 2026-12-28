@@ -70,7 +70,9 @@
 /* 默认窗口（1000 宽）附近再收紧一档，把宽度让给文件表格（表格自己的收紧在 .ws-files 一节）。 */
 @media (max-width: 1079px) {
   .ws { gap: 14px; }
-  .ws-side { padding-left: 14px; width: 262px; }
+  .ws-side { padding-left: 14px; width: 222px; }
+  .ws-side .seg.n3 button { padding-left: 2px; padding-right: 2px; }
+  .ws-side .btn.big { height: auto; min-height: 40px; line-height: 1.25; padding-top: 4px; padding-bottom: 4px; }
 }
 /* 窗口窄到放不下两栏时右栏折到主栏下面，整页上下滚动，不出现横向滚动条，也不叠压主栏按钮。 */
 @media (max-width: 959px) {
@@ -882,9 +884,8 @@ input.ws-swatch-input::-webkit-color-swatch {
 @media (max-width: 1079px) {
   .tbl.ws-files th, .tbl.ws-files td { padding-left: 6px; padding-right: 6px; }
   .tbl.ws-files td.fname { min-width: 84px; }
-  /* 徽标和「开始后统计」可以折行；还放不下时（.xls、图片和文本框都有）「状态」列贴在右边，其余列在它下面横向滚。 */
-  .tbl.ws-files td .chip.oob { white-space: normal; line-height: 1.35; border-radius: 10px; }
-  .tbl.ws-files td.num.pending { white-space: normal; }
+  /* 长徽标可以折行；还放不下时「状态」列贴在右边，其余列在它下面横向滚。 */
+  .tbl.ws-files td .chip.oob { white-space: normal; line-height: 1.35; border-radius: 10px; width: max-content; max-width: 130px; }
   .tbl.ws-files th:last-child, .tbl.ws-files td.fstatus { position: sticky; right: 0; }
   .tbl.ws-files td.fstatus { z-index: 1; background: var(--surface); }
   .tbl.ws-files tr:hover td.fstatus { background: var(--surface-2); }
