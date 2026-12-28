@@ -241,6 +241,9 @@
   min-width: 0;
   padding: 2px 14px;
 }
+@media (max-width: 1079px) {
+  .content.tasks .kpis.fit .kpi { padding: 2px 11px; }
+}
 /* 外文名字放不下时折两行（fitKpiGrid 判断，只在能少排一排时才折）。 */
 .content.tasks .kpis.fit.wrap2 .kpi {
   white-space: normal;

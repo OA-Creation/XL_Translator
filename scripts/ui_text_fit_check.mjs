@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * 界面文字检查：简体中文、繁體中文、英文、法文 × 常用（1380×900）和最小（1080×700）窗口，逐页找放不下的文字。
+ * 界面文字检查：简体中文、繁體中文、英文、法文 × 宽窗口（1380×900）和最小（1000×640）窗口，逐页找放不下的文字。
  * 规则见 docs/UI_TEXT_FIT.md：
  *   - 名称（按钮、标签、标题、菜单、下拉选项、提示、报错）被截断、被裁掉或伸出框外 → 报红；
  *   - 内容（文件名、路径、任务名……，元素带 .fit-clip）可以截断，但鼠标停上去要能看到全文，看不到 → 报红；
@@ -38,7 +38,7 @@ const opt = (name, fallback) => {
 };
 const OUT = path.resolve(opt("out", path.join(ROOT, ".runtime", "self-tests", "ui-text-fit", "report")));
 const LOCALES = opt("locales", "zh,zh-Hant,en,fr").split(",");
-const SIZE_DEFS = { std: { w: 1380, h: 900 }, min: { w: 1080, h: 700 } };
+const SIZE_DEFS = { std: { w: 1380, h: 900 }, min: { w: 1000, h: 640 } };
 const SIZES = opt("sizes", "std,min").split(",").map((tag) => ({ tag, ...SIZE_DEFS[tag] }));
 const PSEUDO = !args.includes("--no-pseudo");
 // --all-shots：每个画面都存截图（给人看改前改后），不只是出问题的画面。
@@ -515,7 +515,7 @@ async function workedStates(browser, info, root, locale, size, pseudo) {
     await page.locator(".overlay").first().waitFor({ state: "visible", timeout: 5000 });
     await settle(page, 800);
     await scan(page, run, "19_弹窗_PDF图文指引");
-    // 使用说明在常用窗口（1380×900）要一屏看全，不用在弹窗里往下滚（maple 2026-11-28 Mac 复查）。
+    // 使用说明在宽窗口（1380×900）要一屏看全，不用在弹窗里往下滚（maple 2026-11-28 Mac 复查）。
     const fit = await page.locator(".modal.guide > .g-body").first()
       .evaluate((el) => ({ need: el.scrollHeight, have: el.clientHeight }));
     console.log(`  使用说明正文 ${run.locale}/${run.size}：内容 ${fit.need}px，可见 ${fit.have}px`);

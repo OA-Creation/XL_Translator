@@ -37,7 +37,7 @@
 
 ## 自动检查
 
-`scripts/ui_text_fit_check.mjs` 在合并队列里跑（PR checks 的「UI text fit」一项；PR 上跳过，排进合并队列后只在改到界面相关文件时跑，推到 main 时总跑）：自己起一份隔离的后端（临时数据目录、带长文件名的样例文件、本机假模型，见 `scripts/ui_text_fit_server.py`）和 Vite 开发页，用 Chromium 按中文、英文、法文 × 常用（1380×900）和最小（1080×700）窗口逐页查：
+`scripts/ui_text_fit_check.mjs` 在合并队列里跑（PR checks 的「UI text fit」一项；PR 上跳过，排进合并队列后只在改到界面相关文件时跑，推到 main 时总跑）：自己起一份隔离的后端（临时数据目录、带长文件名的样例文件、本机假模型，见 `scripts/ui_text_fit_server.py`）和 Vite 开发页，用 Chromium 按中文、英文、法文 × 宽窗口（1380×900）和最小（1000×640）窗口逐页查：
 
 - 快速开始弹窗、各页空白状态（展开「高级」等折叠块，点遍设置子页和页签）；
 - 配好模型以后：Word 加了文件、Excel 加了文件和翻译完成、「反馈此任务」弹窗、任务页、首页、反馈页、设置页、搜索面板、PDF 图文指引。

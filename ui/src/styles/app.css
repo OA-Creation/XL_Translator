@@ -209,6 +209,8 @@ svg.ic.lg { width: 22px; height: 22px; }
 /* 失败的任务顶栏要一眼看出是红的，不能和「需复核」共用橙色。 */
 .status.danger { background: var(--danger-t); color: var(--danger); }
 .content { flex: 1; min-height: 0; padding: 4px 24px 24px; display: flex; gap: 16px; }
+/* 默认窗口（1000 宽）附近左右留白收窄，把宽度让给内容。 */
+@media (max-width: 1079px) { .topbar { padding-left: 16px; padding-right: 16px; } .content { padding-left: 16px; padding-right: 16px; } }
 
 /* ========== 通用组件 ========== */
 /* 卡片在白色舞台上靠细线区分，不再垫阴影。 */

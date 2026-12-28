@@ -495,7 +495,7 @@
 
 /* 窄窗口（浏览器预览、将来更小的最小窗口）：子导航折成一行，用途卡两列，表单单列。
    BUG-09：水平换行时隐藏纵向滑动的 .set-ind，由 .si.on 自身高亮，避免蓝条横跨整行错位。 */
-@media (max-width: 1000px) {
+@media (max-width: 959px) {
   .set-row { display: flex; flex-direction: column; gap: 12px; overflow: auto; }
   .set-row .set-nav { flex-direction: row; flex-wrap: wrap; }
   .set-row .set-nav .set-ind { display: none; }

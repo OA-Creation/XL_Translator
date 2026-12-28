@@ -83,8 +83,11 @@
 .feedback-foot .feedback-actions { margin-left: auto; }
 .feedback-actions { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; }
 
-/* 窄窗口（只在浏览器开发态触发，Tauri 最小窗口 1080 宽）：单列，铺满相关的都退回自然高度。 */
-@media (max-width: 1000px) {
+/* 默认窗口（1000 宽）附近：类型卡片的内边距收窄，长词不从中间断开（法文 dysfonctionnement）。 */
+@media (max-width: 1079px) { .feedback-grid { column-gap: 16px; } .feedback-cards { gap: 6px; } .feedback-cards .segc { padding: 10px 7px; } }
+
+/* 窄窗口（只在浏览器开发态触发，Tauri 最小窗口 1000 宽）：单列，铺满相关的都退回自然高度。 */
+@media (max-width: 959px) {
   .feedback-grid { flex: none; grid-template-columns: minmax(0, 1fr); gap: 16px; }
   .feedback-fill, .feedback-grid > div, .feedback-grow, .feedback-task-list { flex: none; min-height: auto; overflow: visible; }
   .feedback-composer { flex: none; min-height: 160px; }
