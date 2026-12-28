@@ -108,9 +108,9 @@ LIST_SECTION = (
     "shorten it, or change its wording or numbers. Only text that is not listed is translated by you."
 )
 
-# 清单里有「原文 => 原文」（扫描页读出的编号、数字）时才加这一句；文字层页的提示词不变。
+# 清单里有「原文 => 原文」（扫描页读出的编号、数字、名称）时才加这一句；文字层页的提示词不变。
 LIST_LITERAL_NOTE = (
-    "Lines whose two sides are identical are numbers and codes read from the page: write them exactly as listed, "
+    "Lines whose two sides are identical are numbers, codes and names read from the page: write them exactly as listed, "
     "character for character, even where the page is hard to read."
 )
 

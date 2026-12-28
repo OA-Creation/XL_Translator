@@ -97,6 +97,9 @@ _WATERMARK_FALLBACK_ISSUE = "视觉预读未成功已退回本地文字识别，
 MAX_BOXES_PER_READ = 120
 # 清单太长时截断（gpt-image 的提示词上限约 3 万字符，留出规则的位置）
 MAX_LIST_CHARS = 24000
+# 原样退回的一行不超过这么长才当作名称，见 _read_name
+MAX_NAME_CHARS = 80
+MAX_NAME_WORDS = 8
 
 READ_BOXES_PROMPT = (
     "You are an OCR engine for scanned documents. Image 1 is the page. Image 2 is the same page with numbered red "
@@ -487,7 +490,8 @@ def translate_rows(rows: list[dict], *, translate: Any, profile: Any, source_lan
 
     没译好的（review）和已是目标语言的字不进清单。数字、编号（keep_source）只在是从图上读出来的（扫描页逐框读、
     本地识别）时以「原文 => 原文」进清单：模糊页上图像模型自己看会画错（#277 实验：门号 M0921 画成 M1021），
-    文字层页上的照原图就准，不放。"""
+    文字层页上的照原图就准，不放。看图模型读出、翻译模型定了照抄的名称（``_read_name``）同样进清单：提示词说
+    清单外的字由图像模型自己翻，证书页的公司名漏在外面就可能被换成别的字。名称只用译文剩下的篇幅。"""
     from core.formats.pdf.pdf_image_number_guard import check_translation_row
     from core.formats.pdf.pdf_vector.classify import classify_and_translate
 
@@ -501,10 +505,11 @@ def translate_rows(rows: list[dict], *, translate: Any, profile: Any, source_lan
         for row in rows:
             if row.get("model_input") in flagged:
                 row["exclude_from_redraw"] = True
-    pairs: list[tuple[str, str]] = []
+    listed: list[tuple[int, str, str]] = []
+    names: list[tuple[int, str]] = []
     seen: set[str] = set()
     used = 0
-    for row in rows:
+    for at, row in enumerate(rows):
         if row.get("exclude_from_redraw"):
             continue
         source = one_line(row.get("source_text", ""))
@@ -544,6 +549,8 @@ def translate_rows(rows: list[dict], *, translate: Any, profile: Any, source_lan
                 )
                 continue
         else:
+            if _read_name(row):
+                names.append((at, source))
             continue
         if not source or not target or source in seen:
             continue
@@ -551,7 +558,15 @@ def translate_rows(rows: list[dict], *, translate: Any, profile: Any, source_lan
         if used > MAX_LIST_CHARS:
             break
         seen.add(source)
-        pairs.append((source, target))
+        listed.append((at, source, target))
+    for at, name in names:
+        size = 2 * len(name) + 4
+        if name in seen or used + size > MAX_LIST_CHARS:
+            continue
+        used += size
+        seen.add(name)
+        listed.append((at, name, name))
+    pairs = [(source, target) for _at, source, target in sorted(listed)]
     accepted = {(one_line(source), one_line(target)) for source, target in pairs}
     for row in rows:
         if row.get("key_info_review") and not row.get("language_review") and (
@@ -577,6 +592,16 @@ def _read_literal(row: dict) -> bool:
             and row.get("decision") == "keep_source"
             and row.get("decision_reason") in {"retained_numeric", "retained_identifier"}
             and row.get("origin") in {"model_read", "ocr"})
+
+
+def _read_name(row: dict) -> bool:
+    """看图模型读清楚、翻译模型原样退回的名称（公司、人名）。
+
+    长句原样退回多半是没译成，不放：放了就等于叫图像模型留着原文。"""
+    text = one_line(row.get("source_text", ""))
+    return (row.get("origin") == "model_read" and not row.get("model_read_unsure")
+            and row.get("decision") == "keep_source" and row.get("decision_reason") == "retained_by_model"
+            and len(text) <= MAX_NAME_CHARS and len(text.split()) <= MAX_NAME_WORDS)
 
 
 _RETRYABLE_READ_ERRORS = (
