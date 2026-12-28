@@ -23,6 +23,7 @@ from core.internal_switches import (
 )
 from core.prompt_cache import append_batch_block, plain_system, split_system
 from core.residual_repair import build_surgical_repair_messages
+from core.text_translation_service import TextTranslationService
 from core.translation_core.rules_qa import QaIssue, build_qa_correction_prompt
 from core.translation_review import ReviewItem, build_review_prompt, retranslation_hint, review_translations
 from core.unit_order import with_order_note
@@ -226,3 +227,11 @@ def test_short_pdf_labels_go_to_the_model(monkeypatch):
     assert classify.translation_problem("GO", "GO", "zh") == "retained_by_model"
     prompt = classify.page_format("fr", "zh").prompt
     assert "所有数值不变" in prompt and "确定不了的原样返回" in prompt and "BAES" not in prompt
+
+
+def test_service_knows_when_the_model_runs_on_this_computer():
+    for mode, local in (("cloud", False), ("local", True)):
+        settings = AppSettings()
+        settings.engine.mode = mode
+        service = TextTranslationService(settings, surface_key="pdf", rate_surface="pdf_text", target_lang="zh")
+        assert service.runs_locally() is local

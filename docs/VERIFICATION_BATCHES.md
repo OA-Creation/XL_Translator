@@ -35,6 +35,9 @@
 `prompt_brief`（原型，默认关，不随批次开启，由 maple 看新旧对比结果决定）：第二版翻译提示词。规则去重并写明听谁的，只带这一对语言用得上的规则，
 文档说明分栏记当事方、简称、短词和术语，复查和审校带同一份约定和说明，改稿用统一写法（`core/prompt_v2.py`）。预期 A、D 两组变好，其余不变差。
 
+下面三个也是原型，默认关，只在 `prompt_brief` 打开时起作用，分开是为了分别量效果：`prompt_examples` 在规则后附常见错误的对错写法和理由
+（`core/prompt_examples.py`）；`prompt_full_text` 每批带上更多原文（短文档带全文，本机模型不带）；`pdf_short_labels` 把 PDF 里只有字母的短格子也交给模型判断。
+
 `file_context_pack`、`file_adapter_blocks` 打开前必须先修（#835 首轮审查，2026-12-22，未修）：
 
 - 文本文件的复查邻文消失；
