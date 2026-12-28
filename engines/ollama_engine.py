@@ -86,7 +86,7 @@ class OllamaEngine(TranslationEngine):
             source_lang_name=source_lang_name,
             target_lang_name=target_lang_name,
         )
-        full_system = translation_system(system_prompt, instruction, target_lang, texts)
+        full_system = translation_system(system_prompt, instruction, target_lang)
 
         # 将 texts 拆成最多 concurrency 份并发请求（向上取整确保 chunk 数不超过并发上限）
         chunk_size = max(1, math.ceil(len(texts) / self._concurrency))

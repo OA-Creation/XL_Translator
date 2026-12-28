@@ -73,6 +73,7 @@ class Limits:
 
 
 #: 开关 ``prompt_full_text``：前后文放宽，表头每一条都列得下，不再按这批正文的一半封顶。
+#: 「我的规则」保留原文、保护片段碰到了文件里任何一条，就不放宽。
 WIDE = Limits(header=1000, before_items=10, before=1200, after_items=4, after=500, total=3000, floor=3000)
 
 ROW_TITLE_LIMIT = 30  # 行标题太长截到这么长（细则 6.3）
@@ -269,7 +270,8 @@ class ContextPack:
     def __init__(self, level: int | None = None, *, skeleton_first: bool | None = None, wide: bool = False) -> None:
         self.level = LEVEL_FULL if level is None else int(level)
         self.skeleton_first = skeleton_enabled() if skeleton_first is None else bool(skeleton_first)
-        self.limits = WIDE if wide and prompt_v2.full_text() else Limits()
+        self._wide = wide and prompt_v2.full_text()
+        self.limits = Limits()
         self._facts: dict[str, UnitFacts] = {}
         self._order: Any = None  # core.unit_order.UnitOrder
         self._sequence: dict[int, list[str]] = {}  # 文件 → 按先后排的文字
@@ -383,6 +385,10 @@ class ContextPack:
         """包住引擎：每批请求带上本批的前后文。档位 0 时原样返回。"""
         if self.level <= LEVEL_NONE or isinstance(engine, ContextEngine):
             return engine
+        if self._wide:
+            self._wide = False  # 每处文字这时都登记完了，只看一次
+            if not prompt_v2.rules_touch(self._facts):
+                self.limits = WIDE
         return ContextEngine(engine, self)
 
     def note_batch(self, ok: bool) -> None:

@@ -18,7 +18,6 @@ from __future__ import annotations
 import re
 import unicodedata
 from collections.abc import Callable, Iterable, Sequence
-from decimal import Decimal
 
 from core.internal_switches import PDF_SHORT_LABELS, PROMPT_EXAMPLES, PROMPT_FULL_TEXT, PROMPT_V2, is_enabled
 from core.prompt_cache import append_batch_block, append_closed_block, context_text, drop_context
@@ -149,74 +148,6 @@ TASK_ARRAY_WITH_SOURCE = (
     + _SOURCE_CODE
     + _BATCH_RULES
 )
-
-_AMOUNT = r"(?:[0-9]{1,3}(?:,[0-9]{3})+|(?!0[0-9])[0-9]{1,7})(?:\.[0-9]+)?"
-_DASH = r"[~\-–—至到]"
-#: 「万」「亿」后面是这些才当数量：句子断开、币种、单位、量词。「2 万兆光口」「2025 万科」「3 万 5 千」都不算。
-_AFTER_AMOUNT = (
-    r"(?=[ \t]*(?:$|[\n\r。，、；：！？,;:!?.…|/)）\]】」』”’\"'~\-–—至到]|以[上下内]|左右|[余多]"
-    r"|[元美欧港日英]元?|人民币|卢比|卢布|法郎|第纳尔|迪拉姆|平方?|立方|吨|千[瓦克米]|[兆千]?瓦|[伏安]时|度|公[里斤顷]|[米升斤克亩]"
-    r"|人次?|户|个|件|套|台|张|根|块|片|条|只|支|份|座|辆|册|字|股|桶|袋|包|箱|盒|瓶|颗|粒|头|匹|棵|次|工[时日]|小时"
-    r"|[A-Za-z℃°%][^\s]*))"
-)
-_AMOUNT_RE = re.compile(
-    rf"(?:({_AMOUNT})[ \t]?({_DASH})[ \t]?)?({_AMOUNT})[ \t]?(万亿|[万亿]){_AFTER_AMOUNT}", re.MULTILINE
-)
-#: 只换全角数字和小数点、几种波浪号；别的不换（「①5 万」换了就成了 15 万）。
-_PLAIN_DIGITS = str.maketrans("０１２３４５６７８９．～〜∼－", "0123456789.~~~-")
-_MAGNITUDES = {"万": 10**4, "亿": 10**8, "万亿": 10**12}
-
-
-def _starts_a_number(before: str) -> bool:
-    """前面的字能不能确定后面是一个完整的数：句首、汉字、隔着空格的字母，或前面不是数字的标点。
-
-    只认这几种。逐个排除（分组空格、小数点、斜杠、撇号……）总有漏的，漏一个就把错数写给模型。
-    """
-    text = before.rstrip()
-    if not text:
-        return True
-    last = text[-1]
-    if unicodedata.numeric(last, None) is not None:
-        return False
-    if last.isalpha():
-        return "\u3400" <= last <= "\u9fff" or len(text) < len(before)
-    rest = text[:-1].rstrip()
-    # 「3 万、5 万」前一个数到「万」就完了，标点后面是另一个数。
-    return not rest or rest[-1] in "万亿" or unicodedata.numeric(rest[-1], None) is None
-
-
-def amounts(texts: Iterable[str], target_lang: str) -> str:
-    """本批里带「万」「亿」的数，先算好写给模型；拿不准是不是一个完整的数就不写，照规则让模型换算。
-
-    luna 每一遍都把「12.6 万元」写成 12.6 × 10,000，规则里写明、给了例子也不改；这一步程序能算准，不靠模型。
-    """
-    if not on() or _base(target_lang) in {"", "zh", "ja", "ko"}:
-        return ""
-    comma = "," if _base(target_lang) == "en" else " "
-
-    def full(number: str, unit: str) -> Decimal:
-        return Decimal(number.replace(",", "")) * _MAGNITUDES[unit]
-
-    found: dict[str, str] = {}
-    for raw in texts:
-        text = str(raw or "").translate(_PLAIN_DIGITS)
-        for match in _AMOUNT_RE.finditer(text):
-            low, dash, high, unit = match.groups()
-            values = [full(number, unit) for number in (low, high) if number]
-            if (
-                not _starts_a_number(text[:match.start()])
-                or values != sorted(set(values))
-                or values[-1] > values[0] * 100
-                or any(value != value.to_integral_value() for value in values)
-                or (low and re.fullmatch(r"(?:19|20)[0-9]{2}", low))
-            ):
-                continue
-            found[match.group(0).strip()] = (dash or "").join(f"{int(value):,}".replace(",", comma) for value in values)
-    if not found:
-        return ""
-    pairs = "；".join(f"{raw} = {value}" for raw, value in found.items())
-    return f"本批里的大数已经换算好，译文写等号右边的数，不写成乘式，也不留「万」「亿」：{pairs}。"
-
 
 CONTEXT_NOTE = (
     "有的批次最后附「本批的前后文」（位置、表头、附近的格子、前后的原文）：只用来理解词条，不翻译，也不把其中的内容写进译文。"
@@ -401,28 +332,33 @@ _DOCUMENT_HEAD = (
 _SHORT_LINE = 24
 
 
+def rules_touch(texts: Iterable[str]) -> bool:
+    """「我的规则」保留原文、保护片段有没有碰到这些原文；说不准算有。碰到了就不多带原文。
+
+    请求里遮的是原文，或（PDF）合并空格、全角转半角之后的字：两种写法都试。
+    """
+    rules = ACTIVE_RULES.get()
+    if not rules:
+        return False
+    return rules.touches({form for text in texts for form in (text, " ".join(unicodedata.normalize("NFKC", text).split()))})
+
+
 def append_document(prompt: str, texts: Iterable[str], *, local: bool = False, files: int = 1) -> str:
     """接上整份原文。放不下的长文档、在本机算的小模型不接；
 
     一次翻几份文件（``files``）也不接：提示词是整个任务共用的，一份文件的内容不能进另一份的请求。
-    「我的规则」保留原文、保护片段碰到的那几条不列：正文里不发或遮住的字，不在这里露出来。
+    「我的规则」保留原文、保护片段碰到了任何一条，整份都不接：正文里不发或遮住的字，不在这里露出来。
     """
     if local or files != 1 or not full_text():
         return prompt
-    originals = [str(text or "") for text in texts]
-    if sum(map(len, dict.fromkeys(originals))) > DOCUMENT_LIMIT * 2:
+    originals = list(dict.fromkeys(str(text or "") for text in texts))
+    if sum(map(len, originals)) > DOCUMENT_LIMIT * 2 or rules_touch(originals):
         return prompt
-    rules = ACTIVE_RULES.get()
-    hidden: set[str] = set()
-    if rules:
-        # 请求里遮的是原文，或（PDF）合并空格、全角转半角之后的字：两种写法都比。
-        forms = {form: text for text in originals for form in (text, " ".join(unicodedata.normalize("NFKC", text).split()))}
-        hidden = {" ".join(forms[form].split()) for form in rules.hidden(forms)}
     lines: list[str] = []
     used = 0
     joined = False
     for raw in dict.fromkeys(" ".join(text.split()) for text in originals):
-        if not raw or raw in hidden:
+        if not raw:
             continue
         used += len(raw) + 1
         if used > DOCUMENT_LIMIT:

@@ -9,7 +9,7 @@ import pytest
 
 from config import CORE_TRANSLATION_PROMPT
 from core import prompt_v2, translation_review
-from core.context_pack import ContextPack, with_context_note
+from core.context_pack import WIDE, ContextPack, with_context_note
 from core.document_profile import append_profile, request_document_profile
 from core.engine_dispatcher import get_system_prompt
 from core.formats.pdf.pdf_vector import classify
@@ -28,7 +28,7 @@ from core.translation_core.rules_qa import QaIssue, build_qa_correction_prompt
 from core.translation_review import ReviewItem, build_review_prompt, retranslation_hint, review_translations
 from core.unit_order import with_order_note
 from core.user_rules.active import ACTIVE_RULES
-from core.user_rules.model import KIND_KEEP, KIND_PROTECT, Match, Pack, Rule
+from core.user_rules.model import KIND_KEEP, KIND_PROTECT, KIND_REQUIRE, Match, Pack, Rule
 from core.user_rules.session import RuleSession
 from core.word_task_runner import _build_word_batch_prompt, _build_word_retry_prompt
 from engines.base_engine import BatchTranslateMixin, TranslationEngine, translation_system
@@ -210,7 +210,6 @@ def test_short_documents_travel_whole(monkeypatch):
     assert prompt_v2.without_document(append_profile(sent, "文档：合同")) == append_profile(prompt, "文档：合同")
     assert prompt_v2.append_document(prompt, ["长" * 13000]) == prompt
     assert prompt_v2.append_document(prompt, ["甲方"], local=True) == prompt
-    assert ContextPack(wide=True).limits.total > ContextPack().limits.total
 
 
 def test_short_pdf_labels_go_to_the_model(monkeypatch):
@@ -240,61 +239,53 @@ def test_service_knows_when_the_model_runs_on_this_computer():
         assert service.runs_locally() is local
 
 
-def test_chinese_amounts_are_worked_out_by_the_program(monkeypatch):
-    """luna 一直把「8.4 万」写成 8.4 × 10,000，所以算好了写进本批段；开关关着、译成中文时不加。"""
-    texts = ["押金 8.4 万元，年耗电 1,250 万度", "工期 3～5 万工时", "万分之五", "2 万用表", "HRB400 万", "总投资 2.35 亿元"]
-    assert prompt_v2.amounts(texts, "en") == ""
-    monkeypatch.setenv("TRANSLATOR_SWITCH_PROMPT_BRIEF", "1")
-    line = prompt_v2.amounts(texts, "en")
-    for pair in ("8.4 万 = 84,000", "1,250 万 = 12,500,000", "3~5 万 = 30,000~50,000", "2.35 亿 = 235,000,000"):
-        assert pair in line
-    assert line.count(" = ") == 4
-    assert "8.4 万 = 84 000" in prompt_v2.amounts(texts, "fr")
-    assert prompt_v2.amounts(texts, "zh-Hant") == "" == prompt_v2.amounts(["无"], "en")
-    fixed, batch = split_system(translation_system("规则", "格式", "fr", texts))
-    assert "84 000" in batch and "84 000" not in fixed and batch.endswith("不要写成英文或别的语言。")
-
-
-@pytest.mark.parametrize("text", [
-    "3 万 5 千元", "1 万 2", "3万5", "12 万 3456 元", "2 亿 3000 万元", "5000～1 万元", "8000 至 1.2 万", "合同 2026-3 万元",
-    "2、3 万元", "3/5 万", "1 250 万", "2 万兆光口", "2025 万科项目", "13800001234 万工", "12\n万科", "1.23456 万",
-    "十 5 万", "5 千 3 万", "200×5 万", "13800001234 万元",
-    "1 亿零 500 万元", "①5 万元", "⒈5 万元", "1½ 万", "见附表 1，120 万元以上", "1，250 万", "合同 2019-3000 万元", "二〇 5 万",
-    "1\u00a0250 万元", "1\u202f250 万元", "1\u3000250 万元", "1 亿\u00a03000 万元", "3／5 万", "3·5 万", "1'250 万", "HRB400 万元",
-    "合同 18-3000 万元",
-])
-def test_doubtful_amounts_are_left_to_the_model(monkeypatch, text):
-    _switch(monkeypatch)
-    assert prompt_v2.amounts([text], "fr") == ""
-
-
-@pytest.mark.parametrize("text, pair", [
-    ("３．５万元", "3.5万 = 35,000"), ("1,250 万。", "1,250 万 = 12,500,000"), ("3〜5 万", "3~5 万 = 30,000~50,000"), ("3 万、5 万元", "3 万 = 30,000；5 万 = 50,000"),
-    ("RMB 3 万元", "3 万 = 30,000"), ("（5 万元）", "5 万 = 50,000"), ("3 万~5 万元", "5 万 = 50,000"), ("亏损 -3 万元", "3 万 = 30,000"), ("2.5 万余人", "2.5 万 = 25,000"),
-    ("1.5 万亿元", "1.5 万亿 = 1,500,000,000,000"), ("年产 3 万 t/a", "3 万 = 30,000"), ("共 2 万", "2 万 = 20,000"),
-    ("每年 4 万 kWh", "4 万 = 40,000"), ("1-1.2 万元", "1-1.2 万 = 10,000-12,000"),
-])
-def test_clear_amounts_are_worked_out(monkeypatch, text, pair):
-    _switch(monkeypatch)
-    assert pair in prompt_v2.amounts([text], "en")
-
-
-def test_document_text_stays_inside_one_file_and_out_of_reach_of_protected_words(monkeypatch):
+def test_document_text_stays_inside_one_file(monkeypatch):
     _switch(monkeypatch, PROMPT_FULL_TEXT)
-    texts = ["联系人：甲　乙", "监理每周巡查一次，并写出书面的巡查记录。", "底价另行约定"]
+    texts = ["监理每周巡查一次，并写出书面的巡查记录。"]
     assert prompt_v2.append_document("规则", texts, files=2) == "规则"
-    # 规则按原来的空格写，附上的原文会把空格合并：要拿原文去比
-    pack = Pack(rules=[
-        Rule(kind=KIND_PROTECT, match=Match(value="甲　乙")), Rule(kind=KIND_KEEP, match=Match(value="底价")),
-    ])
-    token = ACTIVE_RULES.set(RuleSession.build([pack], target_lang="en", surface="word"))
-    try:
-        prompt = prompt_v2.append_document("规则", texts)
-    finally:
-        ACTIVE_RULES.reset(token)
-    assert "巡查记录" in prompt and "联系人" not in prompt and "底价" not in prompt
+    prompt = prompt_v2.append_document("规则", texts)
     note = prompt_v2.brief_of(append_context_block(prompt, "文档：合同"))
     assert "巡查记录" in note and prompt_v2.note_without_document(note) == "文档：合同"
+
+
+@pytest.mark.parametrize("kind, value, touched", [
+    (KIND_PROTECT, "甲　乙", True), (KIND_PROTECT, "甲 乙", True), (KIND_PROTECT, "电话:1000", True),
+    (KIND_KEEP, "底价", True), (KIND_REQUIRE, "底价", False), (KIND_PROTECT, "丙", False),
+])
+def test_no_extra_source_text_when_a_rule_hides_any_of_it(monkeypatch, kind, value, touched):
+    """保留原文、保护片段碰到了任何一条：不附整份原文，前后文不放宽，文档说明照第一版抽样。"""
+    _switch(monkeypatch, PROMPT_FULL_TEXT)
+    texts = ["联系人：甲　乙", "监理每周巡查一次，并写出书面的巡查记录。", "底价另行约定", "电话：1000"]
+    asked = []
+
+    def pack_limits():
+        pack = ContextPack(wide=True)
+        for text in texts:
+            pack.note(text)
+        pack.wrap(object())
+        return pack.limits
+
+    monkeypatch.setattr(prompt_v2, "profile_sample", lambda lines: asked.append(1) or list(lines))
+    assert pack_limits() == WIDE
+    rules = Pack(rules=[Rule(kind=kind, match=Match(value=value))])
+    token = ACTIVE_RULES.set(RuleSession.build([rules], target_lang="en", surface="word"))
+    try:
+        attached = prompt_v2.append_document("规则", texts) != "规则"
+        limits = pack_limits()
+        request_document_profile(lambda system, user: "文档：合同", texts, target_language="英语")
+    finally:
+        ACTIVE_RULES.reset(token)
+    assert (attached, limits == WIDE, bool(asked)) == ((False,) * 3 if touched else (True,) * 3)
+
+
+def test_a_rule_that_cannot_be_decided_counts_as_a_match():
+    build = RuleSession.build
+    keep = Pack(rules=[Rule(kind=KIND_KEEP, match=Match(value="底价"))])
+    rules = build([keep], target_lang="en", surface="word")
+    assert not rules.touches(["甲"]) and rules.touches(["长" * 20001]) and not rules.rules[0].hits
+    rules.rules[0].disabled = "运行超时"
+    assert rules.touches(["甲"])
+    assert not build([], target_lang="en", surface="word").touches(["甲"])
 
 
 @pytest.mark.parametrize("with_sources", [False, True])

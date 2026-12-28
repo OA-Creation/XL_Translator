@@ -154,7 +154,9 @@ def request_document_profile(
     (CAD: 「FM 甲 1021」), appended under their own heading.
     """
     v2 = prompt_v2.on()
-    sample = prompt_v2.profile_sample(texts) if v2 else select_profile_sample(texts)
+    texts = list(texts)
+    # 「我的规则」碰到的文件不多带原文，照第一版抽样。
+    sample = prompt_v2.profile_sample(texts) if v2 and not prompt_v2.rules_touch(texts) else select_profile_sample(texts)
     if not sample:
         return ""
     target = target_language or "目标语言"
