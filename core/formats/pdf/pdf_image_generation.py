@@ -100,10 +100,18 @@ class _ReviewedCandidate:
     review_issues: list[dict[str, Any]]
     minor_suggestions: list[str]
     ocr_rows: Any = None
+    whole_page: bool = True
+
+
+def _is_blank(quality: PageQualityResult) -> bool:
+    return "blank_page" in quality.review_reasons
 
 
 def _review_score(result: Any) -> tuple[int, int, int]:
-    """越小越好：回复读不懂的排最后（不知道有几处问题），再比要重画的、要复核的各几处。"""
+    """越小越好：回复读不懂的排最后（不知道有几处问题），再比要重画的、要复核的各几处。
+
+    先比的是不是整页（``_ReviewedCandidate.whole_page``）：只画了一角的图往往只被记一个问题，
+    光数个数会赢过整页译好、错了三个数字的那版。"""
     unreadable = any(issue.type == INVALID_REVIEW_REPLY for issue in result.blocking_issues)
     return (int(unreadable), len(result.blocking_issues), len(result.flagged_issues))
 
@@ -154,6 +162,7 @@ class PdfImageGenerationMixin:
         # 审核没通过的几版里问题最少的一版：重画次数用完后交它，标需复核，不换成失败占位页。
         page_content_score = (0, 0, 0, 0, 0)
         review_best: _ReviewedCandidate | None = None
+        small_spare: tuple[bytes, PageQualityResult] | None = None
         # 模型不可用、整个任务要停：这一页已有画好的译图时先交付，再把这个错误抛出去。
         fatal_error: Exception | None = None
         initial_quality_flags = list(page_record.quality_flags)
@@ -445,8 +454,8 @@ class PdfImageGenerationMixin:
                 quality = _with_final_shrunk_message(quality, retried=shrunk_fallback is not None)
                 last_quality = quality
             elif shrunk_fallback is not None and quality.ok:
-                # 重做后内容大小正常了：上一张缩小的图作废。
-                shrunk_fallback = None
+                # 重做后内容大小正常了：上一张缩小的图作废，只有后来的都不是整页时才用它。
+                small_spare, shrunk_fallback = shrunk_fallback, None
             if quality.ok and check_ctx is not None and local_checks:
                 if page_source:
                     doc_ctx_map = getattr(self, "_page_doc_contexts", None)
@@ -525,13 +534,20 @@ class PdfImageGenerationMixin:
                     "summary": "",
                 }
                 page_record.candidate_artifacts.append(candidate_artifact)
+            # 这一版审不了时，交不交前面审过的那一版。那一版不是整页就不交它：没审过的也比它强，除非也是空白。
+            keep_reviewed = review_best is not None and not confirmed_only and (
+                review_best.whole_page or _is_blank(quality))
             if quality.ok:
                 if self._review_switched_off:
-                    if review_best is not None and not confirmed_only:
+                    if keep_reviewed:
                         break  # 新画的这版审不了：交前面审过的那一版
                     # 别的页刚确认审核模型用不了：这一页（包括重试中的）不再送审。
                     review_enabled = False
                     no_review_model(page_record)
+                    if review_best is not None and not confirmed_only:
+                        # 前一版（没画全，不用它）的审核结论不能跟着这一版交出去。
+                        page_record.review_status, page_record.review_issues = "skipped", []
+                        page_record.review_minor_suggestions = []
                 if review_enabled and review_model_config is not None and candidate_path is not None and candidate_artifact is not None:
                     # 审核轮次必须自己计数，不能拿 attempt：attempt 是生成、质检、审核
                     # 共用的，生成失败或质检不过导致的重跑也会让它 +1，把它当成审核
@@ -571,7 +587,7 @@ class PdfImageGenerationMixin:
                                 raise error from exc
                             # 任务会停下，但付过钱的译图留着：有审过的一版交那一版，没有就交这一版、写明没审核。
                             fatal_error = error
-                            if review_best is not None:
+                            if keep_reviewed:
                                 break
                         review_request_error = exc
                         _pit.logger.debug(f"[PDF] 审核请求失败原始错误：{exc!r}")
@@ -607,7 +623,7 @@ class PdfImageGenerationMixin:
                     if review_request_error is not None:
                         candidate_artifact["review_status"] = "error"
                         candidate_artifact["summary"] = review_result.summary
-                        if review_best is not None and not confirmed_only:
+                        if keep_reviewed:
                             # 这一版没审成，不知道有没有更大的问题：交前面审过的那一版。
                             break
                         self._keep_for_another_review(page_key, image_bytes, counts)
@@ -726,8 +742,10 @@ class PdfImageGenerationMixin:
                         issue.__dict__ for issue in review_result.blocking_issues
                     ]
                     last_error = _pit._review_failure_summary(review_result)
+                    whole_page = review_result.whole_page and not _is_blank(quality)
                     candidate = _ReviewedCandidate(
-                        score=(*page_content_score, *_review_score(review_result)),
+                        score=(int(not whole_page), *page_content_score, *_review_score(review_result)),
+                        whole_page=whole_page,
                         image_bytes=image_bytes, quality=quality, patch=final_patch_res, attempt=attempt,
                         review_issues=[
                             issue.__dict__ for issue in (*review_result.blocking_issues, *review_result.flagged_issues)
@@ -824,6 +842,14 @@ class PdfImageGenerationMixin:
             if non_content_failures >= network_failure_limit:
                 break
             attempt += 1
+
+        small_spare = small_spare or shrunk_fallback
+        if review_best is not None and not review_best.whole_page and not confirmed_only and (
+                small_spare is not None and not _is_blank(small_spare[1])):
+            # 审过的都不是整页，而有一张只是画小了：交画小的。它没审过，别的图的结论不算在它头上。
+            shrunk_fallback, review_best, last_review_failed = small_spare, None, False
+            page_record.review_status, page_record.review_issues = "skipped", []
+            page_record.review_minor_suggestions = []
 
         # 按确认过的数字重画时不走这里：没过审核就保留上一版译文。
         if review_best is not None and not confirmed_only and page_record.status != "success":
