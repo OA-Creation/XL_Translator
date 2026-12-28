@@ -6,8 +6,9 @@ from __future__ import annotations
 
 import threading
 import uuid
+from collections.abc import Callable
 
-from settings import KeyChanges, restore_keys
+from settings import KeyChanges
 
 # 界面上「撤回」显示 8 秒（ui/src/key-undo.ts）；多留 2 秒给最后一刻才点的请求。
 HOLD_SECONDS = 10.0
@@ -38,14 +39,14 @@ def offer(changes: KeyChanges, *, extend: str = "") -> dict[str, object] | None:
         return {"token": token, "replaced": any(before[0] for before, _after in merged.values())}
 
 
-def undo(token: str) -> None:
-    """放回保存前的密钥。写不进文件时凭证重新计时，可以再点一次。"""
+def undo(token: str, apply: Callable[[KeyChanges], KeyChanges]) -> None:
+    """放回保存前的密钥。``apply`` 真正去改；写不进文件时凭证重新计时，可以再点一次。"""
     with _lock:
         changes = _drop(token)
         if not changes:
             raise KeyUndoError("已超过可以撤回的时间，密钥没有改动。")
         try:
-            restored = restore_keys(changes)
+            restored = apply(changes)
         except Exception:
             _hold(token, changes)
             raise

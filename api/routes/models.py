@@ -324,10 +324,8 @@ def register(app: FastAPI) -> None:
         carry_over_throughput_profiles(settings, before_throughput_keys)
         changes: KeyChanges = {}
         save_settings(settings, key_updates=_key_updates(connection, payload.api_key), key_changes=changes)
-        return {
-            **_model_role_payload(settings_as_saved(settings), role),
-            "key_undo": key_undo.offer(changes),
-        }
+        undo = key_undo.offer(changes)
+        return {**_model_role_payload(settings_as_saved(settings), role), **({"key_undo": undo} if undo else {})}
 
     @app.delete("/api/models/roles/{role}/connections/{connection_id}")
     def drop_role_connection(role: str, connection_id: str) -> dict[str, Any]:

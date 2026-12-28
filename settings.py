@@ -3975,8 +3975,8 @@ def _key_state(keys: dict[str, str], imported: set[str], scope: str) -> KeyState
     return str(keys.get(scope) or ""), scope in imported
 
 
-def restore_keys(changes: KeyChanges) -> dict[str, KeyState]:
-    """撤回一次密钥保存，返回真正放回去的那些；一把都没放回时什么也没写。
+def restore_keys(changes: KeyChanges) -> KeyChanges:
+    """撤回一次密钥保存，返回这次真正改动的（改前, 改后）；一把都没放回时什么也没写。
 
     只动仍是那次存进去的密钥。连接自己的那把后来又变了（再存过、换了服务商、删了连接），
     整次都不撤，免得把旧密钥配到别的服务商上。
@@ -3984,28 +3984,30 @@ def restore_keys(changes: KeyChanges) -> dict[str, KeyState]:
     with _exclusive_file_lock(_keys_lock_path()):
         keys = _load_keys_unlocked(strict=True)
         previous = _load_imported_key_scopes_unlocked(strict_read=True)
-        restored: dict[str, KeyState] = {}
+        restored: KeyChanges = {}
         for scope, (before, after) in changes.items():
             if _key_state(keys, previous, scope) == after:
-                restored[scope] = before
+                restored[scope] = after, before
             elif is_connection_key_scope(scope):
                 return {}
         if not restored:
             return {}
         origins = previous - set(restored)
-        for scope, (value, imported) in restored.items():
+        for scope, (_replaced, (value, imported)) in restored.items():
             if value:
                 keys[scope] = value
             else:
                 keys.pop(scope, None)
             if imported:
                 origins.add(scope)
-        # 标记先写多的、后去掉，和 _move_keys_aside 一样：中断时不会把别人的密钥当成自己的。
-        if not origins <= previous:
-            _write_imported_key_scopes_unlocked(origins | previous)
-        write_private_text_file(KEYS_PATH, json.dumps(keys, indent=2, ensure_ascii=False))
-        if origins != origins | previous:
-            _write_imported_key_scopes_unlocked(origins)
+        # 和 _save_settings_and_keys_unlocked 一样：密钥最后写，写不进就把标记也放回去，才能再撤一次。
+        with ExitStack() as copies, ExitStack() as rollback:
+            if origins != previous:
+                restore_origins = copies.enter_context(_rollback_copy(key_origins_path()))
+                _write_imported_key_scopes_unlocked(origins)
+                rollback.callback(restore_origins)
+            write_private_text_file(KEYS_PATH, json.dumps(keys, indent=2, ensure_ascii=False))
+            rollback.pop_all()
     return restored
 
 

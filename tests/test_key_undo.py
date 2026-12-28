@@ -44,7 +44,7 @@ class KeyUndoTests(IsolatedAppDataTestCase):
         self.assertEqual(first.status_code, 200, first.text)
         second = self.client.put(f"/api/keys/{body['provider']}", json={
             "api_key": key, "base_url": body["base_url"],
-            "undo_token": (first.json()["key_undo"] or {}).get("token", ""),
+            "undo_token": (first.json().get("key_undo") or {}).get("token", ""),
         })
         self.assertEqual(second.status_code, 200, second.text)
         self.assertNotIn(OLD, first.text + second.text)
@@ -154,6 +154,41 @@ class KeyUndoTests(IsolatedAppDataTestCase):
         self.assertEqual(load_keys()[connection_key_scope(CONN)], NEW)
         self.assertEqual(self._undo(saved).status_code, 204)
         self.assertEqual(load_keys()[connection_key_scope(CONN)], OLD)
+
+    def _fail_replacing(self, name: str):
+        real = settings_module.replace_file
+
+        def replace(source, target):
+            if str(target).endswith(name) and not str(source).endswith(".rollback"):
+                raise PermissionError(errno.EACCES, "busy")
+            return real(source, target)
+
+        return patch("settings.replace_file", side_effect=replace)
+
+    def test_imported_mark_survives_a_failed_key_write(self) -> None:
+        save_connection_key(CONN, OLD, origin=KEY_ORIGIN_IMPORTED)
+        saved = self._save(NEW)
+        with self._fail_replacing("keys.json"):
+            self.assertNotIn(self._undo(saved).status_code, (204, 410))
+        self.assertEqual(load_imported_key_scopes(), set())
+        self.assertEqual(self._undo(saved).status_code, 204)
+        self.assertTrue(is_imported_connection_key(CONN))
+
+    def test_undo_and_settings_change_together(self) -> None:
+        save_connection_key(CONN, OLD)
+        saved = self._save(NEW)
+        with self._fail_replacing("settings.json"):
+            self.assertNotIn(self._undo(saved).status_code, (204, 410))
+        self.assertEqual(load_keys()[connection_key_scope(CONN)], NEW)
+        self.assertEqual(self._undo(saved).status_code, 204)
+        self.assertEqual(load_keys()[connection_key_scope(CONN)], OLD)
+
+    def test_failed_shared_key_save_keeps_the_old_shared_key(self) -> None:
+        save_key("deepseek", OLD, URL)
+        with self._fail_replacing("settings.json"):
+            response = self.client.put("/api/keys/deepseek", json={"api_key": NEW, "base_url": URL})
+        self.assertGreaterEqual(response.status_code, 400)
+        self.assertEqual(load_keys()[api_key_scope("deepseek", URL)], OLD)
 
     def test_old_key_is_dropped_on_time_and_never_written_elsewhere(self) -> None:
         save_connection_key(CONN, OLD)

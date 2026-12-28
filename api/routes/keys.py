@@ -24,7 +24,6 @@ from core.model_roles import (
 from settings import (
     AppSettings,
     KeyChanges,
-    delete_key,
     get_connection_scoped_key,
     is_kept_key_scope,
     get_key,
@@ -32,6 +31,7 @@ from settings import (
     load_settings,
     parse_api_key_scope,
     refuse_unread_settings,
+    restore_keys,
     save_key,
     save_settings,
 )
@@ -68,8 +68,7 @@ def register(app: FastAPI) -> None:
     def put_key(provider: str, payload: ApiKeyPayload) -> dict[str, Any]:
         if not provider.strip():
             raise HTTPException(422, "请先选择服务商。")
-        changes: KeyChanges = {}
-        _change_keys(lambda: save_key(provider, payload.api_key, payload.base_url, changes=changes))
+        changes = _change_keys(lambda: _save(provider, payload.api_key, payload.base_url))
         return {
             "provider": provider,
             "base_url": payload.base_url,
@@ -79,30 +78,43 @@ def register(app: FastAPI) -> None:
 
     @app.delete("/api/keys/{provider}", status_code=204)
     def remove_key(provider: str, base_url: str = "") -> Response:
-        _change_keys(lambda: delete_key(provider, base_url))
+        _change_keys(lambda: _save(provider, "", base_url))
         return Response(status_code=204)
 
     @app.post("/api/keys/undo", status_code=204)
     def undo_key(payload: KeyUndoPayload) -> Response:
         """把刚保存的密钥换回保存前的那把。旧密钥只在内存里留几秒，不经过界面。"""
         try:
-            _change_keys(lambda: key_undo.undo(payload.token))
+            key_undo.undo(payload.token, lambda changes: _change_keys(lambda: restore_keys(changes)))
         except key_undo.KeyUndoError as exc:
             raise HTTPException(410, str(exc)) from exc
         return Response(status_code=204)
 
 
-def _change_keys(change: Callable[[], None]) -> None:
-    """改密钥，并把用到它的连接打回「未测试」。"""
+def _save(provider: str, api_key: str, base_url: str) -> KeyChanges:
+    changes: KeyChanges = {}
+    save_key(provider, api_key, base_url, changes=changes)
+    return changes
+
+
+def _change_keys(change: Callable[[], KeyChanges]) -> KeyChanges:
+    """改密钥，并把用到它的连接打回「未测试」。设置存不进时密钥也放回去，不留一半。"""
     settings = load_settings()
     refuse_unread_settings(settings)  # 先查，免得密钥改了、后面存设置才报错
     before_signatures = _effective_role_signatures(settings)
     before_credentials = _connection_credentials(settings)
-    change()
+    changes = change()
+    if not changes:
+        return changes
     message = "API 密钥已变化，请重新测试这条连接。"
     _reset_roles_with_changed_effective_signature(settings, before_signatures, message=message)
     _reset_connections_with_changed_credential(settings, before_credentials, message=message)
-    save_settings(settings)
+    try:
+        save_settings(settings)
+    except Exception:
+        restore_keys(changes)
+        raise
+    return changes
 
 
 def _connection_credentials(settings: AppSettings) -> dict[tuple[str, str], str]:

@@ -6,7 +6,7 @@ import { ariaKeyShortcut, isModKey, shortcutLabel } from "./platform";
 
 export const KEY_UNDO_MS = 8000;
 
-type Offer = { connectionId: string; toast: HTMLElement; timer: number; undo: () => void };
+type Offer = { connectionId: string; toast: HTMLElement; timer: number; undo: () => Promise<boolean> };
 
 /** 还能撤回的，后保存的排在后面。 */
 let offers: Offer[] = [];
@@ -21,18 +21,20 @@ function take(offer: Offer): boolean {
   return true;
 }
 
-export function offerKeyUndo(options: { connectionId: string; message: string; error?: boolean; undo: () => void }): void {
+/** options.undo 返回有没有撤成。 */
+export function offerKeyUndo(options: { connectionId: string; message: string; error?: boolean; undo: () => Promise<boolean> }): void {
   // 同一条连接几秒内存了两次：点前一条提示的「撤回」，要先退后一次，再退这一次。
-  const run = () => {
+  // 后一次没退成就停下：这一次还不能退，提示到时间前仍可以按 ⌘Z。
+  const run = async (): Promise<boolean> => {
     const newer = offers.slice(offers.indexOf(offer) + 1).filter((item) => item.connectionId === options.connectionId);
-    newer.reverse().forEach((item) => item.undo());
-    if (take(offer)) options.undo();
+    for (const item of newer.reverse()) if (!await item.undo()) return false;
+    return take(offer) && options.undo();
   };
   const toast = showToast({
     message: options.message,
     error: options.error,
     duration: KEY_UNDO_MS,
-    action: { label: t("撤回"), shortcut: shortcutLabel("Z"), ariaShortcut: ariaKeyShortcut("Z"), onClick: run },
+    action: { label: t("撤回"), shortcut: shortcutLabel("Z"), ariaShortcut: ariaKeyShortcut("Z"), onClick: () => void run() },
   });
   const offer: Offer = {
     connectionId: options.connectionId,
@@ -58,5 +60,5 @@ document.addEventListener("keydown", (event) => {
   if (!latest || hasTypingToUndo()) return;
   event.preventDefault();
   event.stopPropagation();
-  latest.undo();
+  void latest.undo();
 }, true);

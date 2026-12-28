@@ -1856,31 +1856,37 @@ function otherRoleProblems(role: string): Record<string, string> {
 type KeyUndo = { token: string; replaced: boolean };
 
 /** 密钥存好后给 8 秒撤回。名字写进提示：贴错连接时一眼看得出盖掉的是哪一条。 */
-function showKeyUndo(role: string, connectionId: string, saved: KeyUndo): void {
+function showKeyUndo(role: string, connectionId: string, saved: KeyUndo, sentKey: string): void {
   const connection = roleConnections(role).find((item) => item.id === connectionId);
   const name = tx(connection?.display_label || connection?.label || "") || t("这条连接");
-  const undo = async () => {
+  const undo = async (): Promise<boolean> => {
+    let done = false;
     try {
       // 和保存排同一条队：正在存的先存完，再撤回。
       await queueModelFormSave(async () => {
         await client.request("/api/keys/undo", { method: "POST", body: JSON.stringify({ token: saved.token }) });
       });
+      done = true;
+      // 保存后刷新没成时，框里还留着刚撤掉的密钥：清掉，免得下次自动保存又存回去。
+      const field = document.querySelector<HTMLInputElement>("#settings-model-api-key");
+      if (field?.value === sentKey) field.value = "";
       showToast({ message: saved.replaced ? t("已恢复「{0}」原来的密钥。", name) : t("已撤回，「{0}」没有保存密钥。", name) });
     } catch (error) {
       const message = t("撤回失败：{0}", errorMessage(error));
       // 410 是撤不回来了；其他多半是文件一时被占用，还可以再点一次。
       if (error instanceof ApiError && error.status === 410) showToast({ message, error: true });
-      else offerKeyUndo({ connectionId, message, error: true, undo: () => void undo() });
+      else offerKeyUndo({ connectionId, message, error: true, undo });
     }
     await reRenderAfter(async () => {
       await refreshModelRoles();
       await refreshSettings();
     });
+    return done;
   };
   offerKeyUndo({
     connectionId,
     message: saved.replaced ? t("「{0}」的密钥已替换。", name) : t("「{0}」的密钥已保存。", name),
-    undo: () => void undo(),
+    undo,
   });
 }
 
@@ -1924,33 +1930,31 @@ async function saveModel(
   );
   modelRoles[role] = savedRole;
   let keyUndo = keySaved ?? null;
-  // 这一行可能是别的用途跟随的来源：换了服务商或改成本地模型后，跟随它的用途也许就用
-  // 不了了（例如 DeepSeek 不能生成图片，图像翻译模型跟着失效）。这次保存照常生效，但必须当场
-  // 告诉用户哪个用途受了影响，不能等他跑任务时才发现。
-  await refreshModelRoles();
-  for (const [otherRole, problem] of Object.entries(otherRoleProblems(role))) {
-    if (problemsBefore[otherRole] === problem) continue;
-    showToast({ message: t("已保存。{0}", tx(problem)), duration: 8000 });
-  }
-  // 只丢掉「这次交上去的那份」连接方式草稿。失焦保存是排队执行的：用户点「本地模型」
-  // 单选框时，先触发的是上一个输入框的失焦保存（带着旧的连接方式），它落盘时用户已经
-  // 选好了新方式——以前这里不分青红皂白地删草稿，界面上的「本地」就被悄悄撤回成云端。
-  if (modelAccessDraft[role] === form.access) delete modelAccessDraft[role];
-  if (form.apiKey && connectionMode === "cloud" && !form.secondaryId) {
-    // 保留旧版 provider 作用域的回退密钥，供尚未单独存过 Key 的旧角色继续使用。
-    try {
+  try {
+    // 这一行可能是别的用途跟随的来源：换了服务商或改成本地模型后，跟随它的用途也许就用
+    // 不了了（例如 DeepSeek 不能生成图片，图像翻译模型跟着失效）。这次保存照常生效，但必须当场
+    // 告诉用户哪个用途受了影响，不能等他跑任务时才发现。
+    await refreshModelRoles();
+    for (const [otherRole, problem] of Object.entries(otherRoleProblems(role))) {
+      if (problemsBefore[otherRole] === problem) continue;
+      showToast({ message: t("已保存。{0}", tx(problem)), duration: 8000 });
+    }
+    // 只丢掉「这次交上去的那份」连接方式草稿。失焦保存是排队执行的：用户点「本地模型」
+    // 单选框时，先触发的是上一个输入框的失焦保存（带着旧的连接方式），它落盘时用户已经
+    // 选好了新方式——以前这里不分青红皂白地删草稿，界面上的「本地」就被悄悄撤回成云端。
+    if (modelAccessDraft[role] === form.access) delete modelAccessDraft[role];
+    if (form.apiKey && connectionMode === "cloud" && !form.secondaryId) {
+      // 保留旧版 provider 作用域的回退密钥，供尚未单独存过 Key 的旧角色继续使用。
       const result = await client.request<{ key_undo: KeyUndo | null }>(`/api/keys/${form.provider}`, {
         method: "PUT",
         body: JSON.stringify({ api_key: form.apiKey, base_url: form.baseUrl, undo_token: keyUndo?.token ?? "" }),
       });
       keyUndo = result.key_undo;
-    } catch (error) {
-      // 连接自己的密钥已经换了，这一步没成也要能撤回。
-      if (keyUndo) showKeyUndo(role, form.selectedId, keyUndo);
-      throw error;
     }
+  } finally {
+    // 密钥已经换了：后面哪一步没成，都要能撤回。
+    if (keyUndo) showKeyUndo(role, form.selectedId, keyUndo, form.apiKey);
   }
-  if (keyUndo) showKeyUndo(role, form.selectedId, keyUndo);
   // 模型列表不在这里清：它按「服务商 + Base URL」记在 modelCatalogConnection 里，端点
   // 变了自然对不上、不再显示；只改模型名或连接名称时，刚获取的列表应当继续可选。
   await refreshSettings();
