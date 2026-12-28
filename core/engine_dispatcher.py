@@ -1380,17 +1380,6 @@ def _translate_batch_with_fallback(
                 item_retries=item_retries,
                 context_label=context_label,
             )
-        shorter = prompt_v2.without_document(system_prompt)
-        if is_context_length_error(exc) and shorter != system_prompt and not (should_stop and should_stop()):
-            # 第二版提示词带的整份原文放不下：去掉它，这一批原样再发，还放不下才拆批。
-            stats.record_retry()
-            return _translate_batch_with_fallback(
-                batch, engine=engine, target_lang=target_lang, system_prompt=shorter, source_lang=source_lang,
-                api_scheduler=api_scheduler, request_category=request_category, should_stop=should_stop,
-                error_callback=error_callback, stats=stats, split_depth=split_depth,
-                max_transient_retries=max_transient_retries, item_retries=item_retries,
-                context_label=context_label, text_split_depth=text_split_depth,
-            )
         size_overflow = is_context_length_error(exc) or _is_truncated_answer(exc)
         if (
             _is_permanent_request_error(exc)
@@ -1849,18 +1838,6 @@ def _translate_batch_with_sources_fallback(
                 max_transient_retries=max_transient_retries,
                 item_retries=item_retries,
                 context_label=context_label,
-            )
-        shorter = prompt_v2.without_document(system_prompt)
-        if is_context_length_error(exc) and shorter != system_prompt and not (should_stop and should_stop()):
-            # 第二版提示词带的整份原文放不下：去掉它，这一批原样再发，还放不下才拆批。
-            stats.record_retry()
-            return _translate_batch_with_sources_fallback(
-                batch, engine=engine, target_lang=target_lang, system_prompt=shorter,
-                api_scheduler=api_scheduler, request_category=request_category, should_stop=should_stop,
-                error_callback=error_callback, stats=stats, split_depth=split_depth,
-                max_transient_retries=max_transient_retries, item_retries=item_retries,
-                context_label=context_label, unit_order=unit_order, context_pack=context_pack,
-                text_split_depth=text_split_depth,
             )
         size_overflow = is_context_length_error(exc) or _is_truncated_answer(exc)
         if (

@@ -150,11 +150,11 @@ TASK_ARRAY_WITH_SOURCE = (
     + _BATCH_RULES
 )
 
-_AMOUNT = r"(?:\d{1,3}(?:,\d{3})+|(?!0\d)\d{1,7})(?:\.\d+)?"
+_AMOUNT = r"(?:[0-9]{1,3}(?:,[0-9]{3})+|(?!0[0-9])[0-9]{1,7})(?:\.[0-9]+)?"
 _DASH = r"[~\-–—至到]"
 #: 「万」「亿」后面是这些才当数量：句子断开、币种、单位、量词。「2 万兆光口」「2025 万科」「3 万 5 千」都不算。
 _AFTER_AMOUNT = (
-    r"(?=[ \t]*(?:$|[\n\r。,、;:!?.…|/)\]】」』”’\"'~\-–—至到]|以[上下内]|左右|[余多]"
+    r"(?=[ \t]*(?:$|[\n\r。，、；：！？,;:!?.…|/)）\]】」』”’\"'~\-–—至到]|以[上下内]|左右|[余多]"
     r"|[元美欧港日英]元?|人民币|卢比|卢布|法郎|第纳尔|迪拉姆|平方?|立方|吨|千[瓦克米]|[兆千]?瓦|[伏安]时|度|公[里斤顷]|[米升斤克亩]"
     r"|人次?|户|个|件|套|台|张|根|块|片|条|只|支|份|座|辆|册|字|股|桶|袋|包|箱|盒|瓶|颗|粒|头|匹|棵|次|工[时日]|小时"
     r"|[A-Za-z℃°%][^\s]*))"
@@ -162,9 +162,21 @@ _AFTER_AMOUNT = (
 _AMOUNT_RE = re.compile(
     rf"(?:({_AMOUNT})[ \t]?({_DASH})[ \t]?)?({_AMOUNT})[ \t]?(万亿|[万亿]){_AFTER_AMOUNT}", re.MULTILINE
 )
-#: 前面紧挨着数字、字母、单位，或隔着分隔号还有数字：这个数不完整（「1 250 万」「3/5 万」「2、3 万」「2 亿 3000 万」）。
-_PART_OF_NUMBER = re.compile(rf"(?:[A-Za-z.]|[\d万亿千百十][ \t]*|\d[ \t]*(?:[.,/、×*]|{_DASH})[ \t]*)$")
+#: 前面隔着分隔号还有数字：这个数可能不完整（「1，250 万」「3/5 万」「2、3 万」）。
+_NUMBER_BEFORE = re.compile(rf"[0-9][ \t]*(?:[.,/⁄、，×*]|{_DASH})[ \t]*$")
+#: 只换全角数字和小数点、几种波浪号；别的不换（「①5 万」换了就成了 15 万）。
+_PLAIN_DIGITS = str.maketrans("０１２３４５６７８９．～〜∼－", "0123456789.~~~-")
 _MAGNITUDES = {"万": 10**4, "亿": 10**8, "万亿": 10**12}
+
+
+def _continues_a_number(before: str) -> bool:
+    """前面紧挨着字母、小数点，或是任何一种数字（二、零、万、①、½）：后面这个数只是一截。"""
+    last = before.rstrip(" \t")[-1:]
+    return bool(
+        re.search(r"[A-Za-z.]$", before)
+        or (last and unicodedata.numeric(last, None) is not None)
+        or _NUMBER_BEFORE.search(before)
+    )
 
 
 def amounts(texts: Iterable[str], target_lang: str) -> str:
@@ -181,14 +193,15 @@ def amounts(texts: Iterable[str], target_lang: str) -> str:
 
     found: dict[str, str] = {}
     for raw in texts:
-        text = unicodedata.normalize("NFKC", str(raw or ""))
+        text = str(raw or "").translate(_PLAIN_DIGITS)
         for match in _AMOUNT_RE.finditer(text):
             low, dash, high, unit = match.groups()
             values = [full(number, unit) for number in (low, high) if number]
             if (
-                _PART_OF_NUMBER.search(text[max(0, match.start() - 12):match.start()])
+                _continues_a_number(text[max(0, match.start() - 12):match.start()])
                 or values != sorted(set(values))
                 or any(value != value.to_integral_value() for value in values)
+                or (low and re.fullmatch(r"(?:19|20)[0-9]{2}", low))
             ):
                 continue
             found[match.group(0).strip()] = (dash or "").join(f"{int(value):,}".replace(",", comma) for value in values)
@@ -385,16 +398,20 @@ def append_document(prompt: str, texts: Iterable[str], *, local: bool = False, f
     """接上整份原文。放不下的长文档、在本机算的小模型不接；
 
     一次翻几份文件（``files``）也不接：提示词是整个任务共用的，一份文件的内容不能进另一份的请求。
-    带「我的规则」保护片段的那几条不列：正文里已经遮住的字，不在这里露出来。
+    「我的规则」保留原文、保护片段碰到的那几条不列：正文里不发或遮住的字，不在这里露出来。
     """
     if local or files != 1 or not full_text():
         return prompt
+    originals = [str(text or "") for text in texts]
+    if sum(map(len, dict.fromkeys(originals))) > DOCUMENT_LIMIT * 2:
+        return prompt
     rules = ACTIVE_RULES.get()
+    hidden = {" ".join(text.split()) for text in rules.hidden(originals)} if rules else set()
     lines: list[str] = []
     used = 0
     joined = False
-    for raw in dict.fromkeys(" ".join(str(text or "").split()) for text in texts):
-        if not raw or (rules is not None and rules.masked_form(raw)[1]):
+    for raw in dict.fromkeys(" ".join(text.split()) for text in originals):
+        if not raw or raw in hidden:
             continue
         used += len(raw) + 1
         if used > DOCUMENT_LIMIT:

@@ -8,7 +8,7 @@ import re
 import pytest
 
 from config import CORE_TRANSLATION_PROMPT
-from core import engine_dispatcher, prompt_v2, translation_review
+from core import prompt_v2, translation_review
 from core.context_pack import ContextPack, with_context_note
 from core.document_profile import append_profile, request_document_profile
 from core.engine_dispatcher import get_system_prompt
@@ -21,7 +21,6 @@ from core.internal_switches import (
     env_name,
     is_enabled,
 )
-from core.language_preflight import normalize_translation_language_result
 from core.prompt_cache import append_batch_block, append_context_block, plain_system, split_system
 from core.residual_repair import build_surgical_repair_messages
 from core.text_translation_service import TextTranslationService
@@ -29,8 +28,10 @@ from core.translation_core.rules_qa import QaIssue, build_qa_correction_prompt
 from core.translation_review import ReviewItem, build_review_prompt, retranslation_hint, review_translations
 from core.unit_order import with_order_note
 from core.user_rules.active import ACTIVE_RULES
+from core.user_rules.model import KIND_KEEP, KIND_PROTECT, Match, Pack, Rule
+from core.user_rules.session import RuleSession
 from core.word_task_runner import _build_word_batch_prompt, _build_word_retry_prompt
-from engines.base_engine import TranslationEngine, translation_system
+from engines.base_engine import BatchTranslateMixin, TranslationEngine, translation_system
 from settings import AppSettings
 from tests.quality_bench.samples import all_docs, fresh_docs, sealed_docs
 
@@ -258,6 +259,7 @@ def test_chinese_amounts_are_worked_out_by_the_program(monkeypatch):
     "3 万 5 千元", "1 万 2", "3万5", "12 万 3456 元", "2 亿 3000 万元", "5000～1 万元", "8000 至 1.2 万", "合同 2026-3 万元",
     "2、3 万元", "3/5 万", "1 250 万", "2 万兆光口", "2025 万科项目", "13800001234 万工", "12\n万科", "1.23456 万",
     "十 5 万", "5 千 3 万", "200×5 万", "13800001234 万元",
+    "1 亿零 500 万元", "①5 万元", "⒈5 万元", "1½ 万", "见附表 1，120 万元以上", "1，250 万", "合同 2019-3000 万元", "二〇 5 万",
 ])
 def test_doubtful_amounts_are_left_to_the_model(monkeypatch, text):
     _switch(monkeypatch)
@@ -265,7 +267,7 @@ def test_doubtful_amounts_are_left_to_the_model(monkeypatch, text):
 
 
 @pytest.mark.parametrize("text, pair", [
-    ("３．５万元", "3.5万 = 35,000"), ("1，250 万。", "1,250 万 = 12,500,000"), ("3 万、5 万元", "3 万 = 30,000；5 万 = 50,000"),
+    ("３．５万元", "3.5万 = 35,000"), ("1,250 万。", "1,250 万 = 12,500,000"), ("3〜5 万", "3~5 万 = 30,000~50,000"), ("3 万、5 万元", "3 万 = 30,000；5 万 = 50,000"),
     ("3 万~5 万元", "5 万 = 50,000"), ("亏损 -3 万元", "3 万 = 30,000"), ("2.5 万余人", "2.5 万 = 25,000"),
     ("1.5 万亿元", "1.5 万亿 = 1,500,000,000,000"), ("年产 3 万 t/a", "3 万 = 30,000"), ("共 2 万", "2 万 = 20,000"),
     ("每年 4 万 kWh", "4 万 = 40,000"), ("1-1.2 万元", "1-1.2 万 = 10,000-12,000"),
@@ -277,57 +279,49 @@ def test_clear_amounts_are_worked_out(monkeypatch, text, pair):
 
 def test_document_text_stays_inside_one_file_and_out_of_reach_of_protected_words(monkeypatch):
     _switch(monkeypatch, PROMPT_FULL_TEXT)
-    texts = ["总包应清场，保证金账号甲乙丙。", "监理每周巡查一次，并写出书面的巡查记录。"]
+    texts = ["联系人：甲　乙", "监理每周巡查一次，并写出书面的巡查记录。", "底价另行约定"]
     assert prompt_v2.append_document("规则", texts, files=2) == "规则"
-
-    class Rules:
-        def masked_form(self, text):
-            return text, ["账号甲乙丙"] if "账号甲乙丙" in text else []
-
-    token = ACTIVE_RULES.set(Rules())
+    # 规则按原来的空格写，附上的原文会把空格合并：要拿原文去比
+    pack = Pack(rules=[
+        Rule(kind=KIND_PROTECT, match=Match(value="甲　乙")), Rule(kind=KIND_KEEP, match=Match(value="底价")),
+    ])
+    token = ACTIVE_RULES.set(RuleSession.build([pack], target_lang="en", surface="word"))
     try:
         prompt = prompt_v2.append_document("规则", texts)
     finally:
         ACTIVE_RULES.reset(token)
-    assert "巡查记录" in prompt and "账号" not in prompt
+    assert "巡查记录" in prompt and "联系人" not in prompt and "底价" not in prompt
     note = prompt_v2.brief_of(append_context_block(prompt, "文档：合同"))
     assert "巡查记录" in note and prompt_v2.note_without_document(note) == "文档：合同"
 
 
 @pytest.mark.parametrize("with_sources", [False, True])
 def test_document_text_is_dropped_when_the_model_cannot_hold_it(monkeypatch, with_sources):
+    """在引擎里去掉，所以 Excel、Word 补译和复查后的重译都管得到；放得下了就记住，后面的批次不再先失败一次。"""
     _switch(monkeypatch, PROMPT_FULL_TEXT)
     prompt = prompt_v2.append_document("规则", ["监理每周巡查一次，并写出书面的巡查记录。"])
     seen = []
 
-    class Engine:
-        engine_name = "test"
+    class Engine(BatchTranslateMixin, TranslationEngine):
+        _numbered_return = False
 
-        def _answer(self, texts, system):
-            seen.append((len(texts), "巡查记录" in system))
-            if "巡查记录" in system:
+        def _call_api(self, system, user):
+            return self.chat(system, user)
+
+        def chat(self, system, user):
+            seen.append("巡查记录" in system)
+            if seen[-1]:
                 raise RuntimeError("maximum context length exceeded")
-            return texts
+            items = [{"translation": "T", "source_lang": "zh"} if with_sources else "T" for _ in json.loads(user)]
+            return json.dumps(items)
 
-        def translate_batch(self, texts, target_lang, system_prompt, source_lang="auto"):
-            return {text: f"T {text}" for text in self._answer(texts, system_prompt)}
+        def test_connection(self):
+            return True, ""
 
-        def translate_batch_with_sources(self, texts, target_lang, system_prompt, source_lang="auto"):
-            return [
-                normalize_translation_language_result(
-                    text, {"translation": f"T {text}", "source_lang": "zh"}, target_lang=target_lang
-                )
-                for text in self._answer(texts, system_prompt)
-            ]
-
-    name = "_translate_batch_with_sources_fallback" if with_sources else "_translate_batch_with_fallback"
-    extra = {} if with_sources else {"source_lang": "zh"}
-    found = getattr(engine_dispatcher, name)(
-        ["甲", "乙", "丙", "丁"], engine=Engine(), target_lang="en", system_prompt=prompt, api_scheduler=None,
-        request_category="translate", should_stop=None, error_callback=None,
-        stats=engine_dispatcher.TranslationBatchRunStats(), **extra,
-    )
-    assert len(found) == 4 and seen[0] == (4, True) and seen[1] == (4, False) and len(seen) == 2
+    engine = Engine()
+    call = engine.translate_batch_with_sources if with_sources else engine.translate_batch
+    assert len(call(["甲", "乙"], "en", prompt)) == 2 and len(call(["丙"], "en", prompt)) == 1
+    assert seen == [True, False, False]
 
 
 def test_review_drops_the_document_text_when_the_model_cannot_hold_it():
