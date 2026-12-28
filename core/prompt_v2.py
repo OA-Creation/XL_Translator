@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Callable, Iterable, Sequence
+from decimal import Decimal
 
 from core.internal_switches import PDF_SHORT_LABELS, PROMPT_EXAMPLES, PROMPT_FULL_TEXT, PROMPT_V2, is_enabled
 from core.prompt_cache import append_batch_block, append_context_block, context_text, drop_context
@@ -61,9 +62,8 @@ _FIDELITY = (
 _NAMES = "3. 用拉丁字母书写的人名、公司名和机构名照原文写，不音译"
 _NAMES_CJK = "；整条只是一个这样的名字时写成「音译（原文）」，如「贝纳利（Benali）」"
 _FROM_CHINESE = (
-    "4. 原文的中文计量用语（年、月、日、时、分、岁、元等）不留在译文里；目标语言不用「万」「亿」计数时，把数算出来写完整，"
-    "有小数的也一样（12 万 → 120 000；8.4 万 → 84 000，不写成 8.4 × 10 000），这不算改动数值；"
-    "中文人名用汉语拼音（王伟 → Wang Wei）。\n"
+    "4. 原文的中文计量用语（年、月、日、时、分、岁、元等）不留在译文里；目标语言不用「万」「亿」计数时换算成完整数值"
+    "（12 万 → 120 000）；中文人名用汉语拼音（王伟 → Wang Wei）。\n"
 )
 _PRIORITY = (
     "\n"
@@ -147,6 +147,36 @@ TASK_ARRAY_WITH_SOURCE = (
     + _SOURCE_CODE
     + _BATCH_RULES
 )
+
+_AMOUNT = r"\d+(?:,\d{3})*(?:\.\d+)?"
+#: 「12.6 万」「3～5 亿」；「万分之」「万能」「万用」「万向」里的万不是数量单位。
+_AMOUNT_RE = re.compile(rf"(?<![\dA-Za-z.,])(?:({_AMOUNT})\s*([~～\-–—至到])\s*)?({_AMOUNT})\s*(万亿|[万亿])(?!分之|[能用向])")
+_MAGNITUDES = {"万": 10**4, "亿": 10**8, "万亿": 10**12}
+
+
+def amounts(texts: Iterable[str], target_lang: str) -> str:
+    """本批里带「万」「亿」的数，先算好写给模型。
+
+    luna 每一遍都把「12.6 万元」写成 12.6 × 10,000，规则里写明、给了例子也不改；这一步程序能算准，不靠模型。
+    """
+    if not on() or _base(target_lang) in {"", "zh", "ja", "ko"}:
+        return ""
+    comma = "," if _base(target_lang) == "en" else " "
+
+    def full(number: str, unit: str) -> str:
+        value = Decimal(number.replace(",", "")) * _MAGNITUDES[unit]
+        return f"{value.normalize():,f}".replace(",", comma)
+
+    found: dict[str, str] = {}
+    for text in texts:
+        for match in _AMOUNT_RE.finditer(str(text or "")):
+            low, dash, high, unit = match.groups()
+            found[match.group(0)] = (f"{full(low, unit)}{dash}" if low else "") + full(high, unit)
+    if not found:
+        return ""
+    pairs = "；".join(f"{raw} = {value}" for raw, value in found.items())
+    return f"本批里的大数已经换算好，译文写等号右边的数，不写成乘式，也不留「万」「亿」：{pairs}。"
+
 
 CONTEXT_NOTE = (
     "有的批次最后附「本批的前后文」（位置、表头、附近的格子、前后的原文）：只用来理解词条，不翻译，也不把其中的内容写进译文。"

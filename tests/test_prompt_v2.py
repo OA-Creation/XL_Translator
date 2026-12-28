@@ -235,3 +235,18 @@ def test_service_knows_when_the_model_runs_on_this_computer():
         settings.engine.mode = mode
         service = TextTranslationService(settings, surface_key="pdf", rate_surface="pdf_text", target_lang="zh")
         assert service.runs_locally() is local
+
+
+def test_chinese_amounts_are_worked_out_by_the_program(monkeypatch):
+    """luna 一直把「8.4 万」写成 8.4 × 10,000，所以算好了写进本批段；开关关着、译成中文时不加。"""
+    texts = ["押金 8.4 万元，年耗电 1,250 万度", "工期 3～5 万工时", "万分之五", "2 万用表", "HRB400 万", "总投资 2.35 亿元"]
+    assert prompt_v2.amounts(texts, "en") == ""
+    monkeypatch.setenv("TRANSLATOR_SWITCH_PROMPT_BRIEF", "1")
+    line = prompt_v2.amounts(texts, "en")
+    for pair in ("8.4 万 = 84,000", "1,250 万 = 12,500,000", "3～5 万 = 30,000～50,000", "2.35 亿 = 235,000,000"):
+        assert pair in line
+    assert line.count(" = ") == 4
+    assert "8.4 万 = 84 000" in prompt_v2.amounts(texts, "fr")
+    assert prompt_v2.amounts(texts, "zh-Hant") == "" == prompt_v2.amounts(["无"], "en")
+    fixed, batch = split_system(translation_system("规则", "格式", "fr", texts))
+    assert "84 000" in batch and "84 000" not in fixed and batch.endswith("不要写成英文或别的语言。")

@@ -14,6 +14,7 @@ import functools
 import json
 import re
 from abc import ABC, abstractmethod
+from collections.abc import Sequence
 
 from loguru import logger
 
@@ -300,7 +301,7 @@ def get_source_lang_name(source_lang: str) -> str:
     return get_source_lang_display(source_lang)
 
 
-def translation_system(system_prompt: str, instruction: str, target_lang: str) -> str:
+def translation_system(system_prompt: str, instruction: str, target_lang: str, texts: Sequence[str] = ()) -> str:
     """翻译请求的 system：接上返回格式要求，再在最后（本批段末尾）写一次译文语言。
 
     带编号返回的提示词长，目标语言只在中间说过一次，Claude Haiku 有时整批写成英语；最后再说一次就不会
@@ -313,7 +314,8 @@ def translation_system(system_prompt: str, instruction: str, target_lang: str) -
     maybe_english = name == "英文" or code.split("-")[0] == "en" or decode_custom_target_lang_code(target_lang)
     other = "别的语言" if maybe_english else "英文或别的语言"
     line = f"译文语言：{name}。这一批的每一条译文都必须写成{name}，不要写成{other}。"
-    return compose_system(append_batch_block(system_prompt, line), instruction)
+    prompt = append_batch_block(system_prompt, prompt_v2.amounts(texts, target_lang))
+    return compose_system(append_batch_block(prompt, line), instruction)
 
 
 def get_target_lang_name(target_lang: str) -> str:
@@ -501,13 +503,13 @@ class BatchTranslateMixin:
                 source_lang_name=source_lang_name,
                 target_lang_name=target_lang_name,
             )
-            full_system = translation_system(system_prompt, instruction, target_lang)
+            full_system = translation_system(system_prompt, instruction, target_lang, texts)
             with json_answer(json_output_enabled()):
                 found = translate_numbered(
                     lambda user: self._call_api(full_system, user), texts, label=self._response_label
                 )
             return {texts[i]: str(value) for i, value in sorted(found.items())}
-        full_system = translation_system(system_prompt, instruction, target_lang)
+        full_system = translation_system(system_prompt, instruction, target_lang, texts)
         user_msg    = json.dumps(texts, ensure_ascii=False)
 
         raw = self._call_api(full_system, user_msg)
@@ -590,6 +592,7 @@ class TranslationEngine(ABC):
                     prompt_v2.TASK_NUMBERED_WITH_SOURCE if prompt_v2.on() else TASK_INSTRUCTION_WITH_SOURCE_NUMBERED
                 ).format(target_lang_name=target_lang_name),
                 target_lang,
+                texts,
             )
             with json_answer(json_output_enabled()):
                 return _numbered_with_sources(
@@ -600,7 +603,7 @@ class TranslationEngine(ABC):
         ).format(
             target_lang_name=target_lang_name,
         )
-        full_system = translation_system(system_prompt, instruction, target_lang)
+        full_system = translation_system(system_prompt, instruction, target_lang, texts)
         raw = self.chat(full_system, json.dumps(texts, ensure_ascii=False))
         return parse_response_with_sources(
             texts,
