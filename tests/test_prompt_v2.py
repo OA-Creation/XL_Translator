@@ -1,4 +1,4 @@
-"""第二版翻译提示词（core/prompt_v2.py，开关 prompt_v2，默认关）。"""
+"""第二版翻译提示词（core/prompt_v2.py，开关 prompt_brief，默认关）。"""
 
 from __future__ import annotations
 

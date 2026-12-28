@@ -172,7 +172,7 @@ PAGE_TARGET_LANGUAGE_CHECK = "page_target_language_check"
 
 #: 第二版翻译提示词（core/prompt_v2.py）：规则去重、按语言对取舍，文档说明分栏，复查和审校共用同一份约定。
 #: 会改译文；原型，新旧对比结果出来、maple 定了才考虑打开。
-PROMPT_V2 = "prompt_v2"
+PROMPT_V2 = "prompt_brief"
 
 _DEFAULTS: dict[str, bool] = {
     PROMPT_V2: False,
