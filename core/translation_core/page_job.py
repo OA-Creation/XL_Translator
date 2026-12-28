@@ -52,6 +52,8 @@ class PageFormat:
     error_reason: Callable[[BaseException], str]
     #: 仅供译文复查的几何邻文，不附到首轮翻译提示词。
     review_contexts: Callable[[list[dict], list[dict]], dict[str, str]] | None = None
+    #: 没通过检查时照原文留着、不列复核的文字（只有字母的短代号，以前根本不送模型）。
+    keeps_unconfirmed: Callable[[str], bool] = lambda _text: False
 
 
 @dataclass
@@ -121,3 +123,11 @@ class PageJob:
 
     #: 格式交来的这一页专属判断。
     fmt: PageFormat = field(kw_only=True)
+
+
+def trusted_native(row: dict) -> bool:
+    """这一行取自看得见的文字层，读法没有疑问。"""
+    return row.get("origin") == "native" and not any(row.get(key) for key in (
+        "invisible_text", "model_read_unsure", "unsure_numeric", "ocr_vision_digit_conflict",
+        "ocr_text_original",
+    ))

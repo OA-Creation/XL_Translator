@@ -2,8 +2,7 @@
    右边逐段列出发送的内容；窄窗口时两栏上下排列，只让中间内容滚动。 */
 
 /* 标题旁的「?」：和字段里的说明角标同一皮肤，点开的是弹窗。 */
-.prompt-anatomy-toggle { background: none; padding: 0; font: inherit; font-size: 11px; cursor: pointer; margin-left: -4px; }
-.prompt-anatomy-toggle:hover { color: var(--tint-ink); border-color: var(--tint-line); background: var(--tint); }
+.prompt-anatomy-toggle { background: none; padding: 0; font-family: inherit; cursor: pointer; margin-left: -4px; }
 .prompt-anatomy-toggle:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
 
 .modal.prompt-anatomy-modal { width: min(920px, calc(100vw - 48px)); padding: 22px 24px 18px; }

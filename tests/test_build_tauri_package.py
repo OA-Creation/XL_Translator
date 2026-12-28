@@ -255,6 +255,12 @@ class UpdaterSigningAvailabilityTests(unittest.TestCase):
 
 
 class BuildPackageTests(unittest.TestCase):
+    def setUp(self) -> None:
+        # 收集许可全文要调 cargo，这里只看它有没有被调用。
+        licenses = patch.object(build_tauri_package, "write_licenses")
+        self.write_licenses = licenses.start()
+        self.addCleanup(licenses.stop)
+
     def test_unsupported_platform_is_rejected(self) -> None:
         # 命令行走 target_platform() 先挡住；这里是第二道闸，防止有人从别处
         # 直接调 build_package 传了个不受支持的平台名。
@@ -290,6 +296,7 @@ class BuildPackageTests(unittest.TestCase):
         self.assertNotIn(
             build_tauri_package.UPDATER_ARTIFACT_CONFIG, run.call_args.args[0]
         )
+        self.write_licenses.assert_called_once_with()
 
     def test_skip_sidecar_leaves_the_existing_binary_in_place(self) -> None:
         with (

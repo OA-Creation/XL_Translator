@@ -18,11 +18,14 @@ from core.concurrent_calls import run_in_background
 from core.context_pack import with_context_note
 from core.document_profile import append_profile, request_document_profile
 from core.engine_dispatcher import get_system_prompt
-from core.internal_switches import PROMPT_V2, env_name, is_enabled
+from core.formats.pdf.pdf_page_text_list import text_layer_rows
+from core.formats.pdf.pdf_vector import classify
+from core.internal_switches import PDF_SHORT_LABELS, PROMPT_EXAMPLES, PROMPT_V2, env_name, is_enabled
 from core.prompt_cache import append_batch_block, split_system
 from core.residual_repair import build_surgical_repair_messages
 from core.term_session import _first_sentence
 from core.text_runner_shared import TextRunnerSharedMixin
+from core.text_translation_service import TextTranslationService
 from core.translation_core.rules_qa import QaIssue, build_qa_correction_prompt
 from core.translation_review import ReviewItem, build_review_prompt, retranslation_hint, review_translations
 from core.unit_order import with_order_note
@@ -35,6 +38,7 @@ from core.word_task_runner import (
 )
 from engines.base_engine import TranslationEngine, translation_system
 from settings import AppSettings
+from tests.quality_bench.samples import every_doc
 
 
 @pytest.fixture
@@ -116,11 +120,13 @@ def test_mixed_sources_keep_the_chinese_rules(monkeypatch):
 
 
 @pytest.mark.parametrize("target", ["ja", "ko", "ru", "ar", "de", "x-custom-1"])
-def test_other_target_languages_keep_their_own_way_of_writing(target):
+def test_other_target_languages_keep_their_own_way_of_writing(monkeypatch, target):
     """日文照写年月日、「万」；中文人名只在拉丁字母的语言里写成拼音。"""
+    monkeypatch.setenv(env_name(PROMPT_EXAMPLES), "1")
     prompt = prompt_v2.core_prompt("zh", target)
     assert "按目标语言的习惯写" in prompt and "拉丁字母书写的语言时用汉语拼音" in prompt
     assert "等）不留在译文里" not in prompt and "人名用汉语拼音" not in prompt
+    assert ("「1.2 亿度」" in prompt) == (target not in {"ja", "ko", "x-custom-1"})
     assert "等）不留在译文里" in prompt_v2.core_prompt("zh", "en")
 
 
@@ -272,3 +278,97 @@ def test_word_text_is_read_in_the_order_of_the_document(tmp_path):
     assert list(places) == ["封面", "正文第一条", "乙方是承包商"]
     read = WordTaskRunner._reading_order(runner, [path], [set(places)], places)
     assert read() == ["封面", "乙方是承包商", "正文第一条"]
+
+
+def _switch(monkeypatch, *names):
+    for name in (PROMPT_V2, *names):
+        monkeypatch.setenv(env_name(name), "1")
+
+
+def test_examples_follow_the_direction_and_do_not_come_from_the_samples(monkeypatch):
+    assert "常见的错误" not in prompt_v2.core_prompt("zh", "en")
+    _switch(monkeypatch, PROMPT_EXAMPLES)
+    assert "Overcast" in prompt_v2.core_prompt("zh", "en") and "Couvert" in prompt_v2.core_prompt("zh", "fr")
+    assert "车道" in prompt_v2.core_prompt("fr", "zh") and "泄水孔" in prompt_v2.core_prompt("en", "zh")
+    both = prompt_v2.core_prompt("auto", "zh")
+    assert "车道" in both and "泄水孔" in both and both.endswith(prompt_v2._PRIORITY)
+    # 例子里引的原文不能是测试样本里的格子或句子
+    cells = {unit.text.strip() for doc in every_doc() for unit in doc.units() if unit.check}
+    for source, target, quoted in (("zh", "en", r"「([^」]+)」"), ("zh", "fr", r"「([^」]+)」"), ("fr", "zh", r"« ([^»]+) »")):
+        found = set(re.findall(quoted, prompt_v2.core_prompt(source, target).split("常见的错误")[1]))
+        assert len(found) > 9 and not found & cells, found & cells
+
+
+def test_short_pdf_labels_go_to_the_model(monkeypatch):
+    def row(text, origin="native"):
+        return {"source_text": text, "origin": origin}
+
+    assert classify.classify(row("GO"), 0.4)[0] == "keep_source"
+    assert classify.page_format("fr", "zh").prompt.startswith("你在翻译工程图纸")
+    _switch(monkeypatch, PDF_SHORT_LABELS)
+    for text in ("GO", "ml", "CVC", "N.C."):
+        assert classify.classify(row(text), 0.4)[0] == ("keep_source" if text == "N.C." else "translate"), text
+    for item in (row("A"), row("HA12"), row("C 25"), row("GO", "ocr"), row("GO", "model_read"), {**row("GO"), "invisible_text": True}):
+        assert classify.classify(item, 0.4)[0] == "keep_source", item
+    assert not classify.needs_another_try("GO", "GO") and classify.needs_another_try("GO", "")
+    assert classify.needs_another_try("Pompe", "Pompe")
+    assert classify.translation_problem("台", "台", "fr") == "residual_source"
+    assert classify.translation_problem("GO", "GO", "zh") == "retained_by_model"
+    prompt = classify.page_format("fr", "zh").prompt
+    assert "所有数值不变" in prompt and "确定不了的原样返回" in prompt and "BAES" not in prompt
+
+
+def test_short_labels_that_differ_in_case_are_asked_apart(monkeypatch):
+    texts = ("MW", "mW", "MPa", "mPa", "5 kWh", "5 KWH", "Réservation", "RESERVATION", "PLAN DE MASSE", "Plan de masse")
+    rows = [{"source_text": text} for text in texts]
+    assert len(set(classify.canonicalize(rows).values())) == 5
+    _switch(monkeypatch, PDF_SHORT_LABELS)
+    assert len(set(classify.canonicalize(rows).values())) == 8
+
+
+def test_short_labels_in_a_hidden_layer_stay_without_the_component(monkeypatch, tmp_path):
+    """没装 PDF 组件时读的文字层：扫描件藏着的识别字不可靠，看得见的才送。"""
+    pymupdf = pytest.importorskip("pymupdf")
+    with pymupdf.open() as doc:
+        page = doc.new_page()
+        page.insert_text((50, 55), "GO", render_mode=3)
+        page.insert_text((50, 90), "ml")
+        doc.save(tmp_path / "a.pdf")
+    before = text_layer_rows(tmp_path / "a.pdf", 0)
+    assert not any("unseen_text" in item for item in before)
+    _switch(monkeypatch, PDF_SHORT_LABELS)
+    rows = text_layer_rows(tmp_path / "a.pdf", 0)
+    assert [(item["source_text"], classify.classify(item, 0.4)[0]) for item in rows] == [("GO", "keep_source"), ("ml", "translate")]
+
+
+class _EchoEngine(_Engine):
+    """短格子原样退回，别的译好；复查按 ``answer`` 回答，``answer`` 是异常就断网。"""
+
+    def translate_batch(self, texts, target_lang, system_prompt, source_lang="zh"):
+        return {text: {"Pompe": "水泵", "水泵": "Pompe"}.get(text, text) for text in texts}
+
+    def chat(self, system: str, user: str) -> str:
+        if isinstance(self.answer, Exception):
+            raise self.answer
+        items = json.loads(user)["items"]
+        return json.dumps({"results": [{"id": item["id"], "verdict": self.answer, "reason": "", "problems": []} for item in items]})
+
+
+@pytest.mark.parametrize("answer", ["equivalent", "not_equivalent", "uncertain", ConnectionError("offline")])
+@pytest.mark.parametrize("text,source,target,decision", [
+    ("台", "zh", "fr", "review"), ("采用 PE 管道输送", "zh", "fr", "review"), ("GO", "fr", "zh", "keep_source"),
+])
+def test_an_echoed_short_cell_through_the_whole_page(monkeypatch, answer, text, source, target, decision):
+    """汉字原样退回一定列复核；字母代号原样退回就照原文留着，复查断网也不算没译。"""
+    _switch(monkeypatch, PDF_SHORT_LABELS)
+    monkeypatch.setattr("core.engine_dispatcher._wait_before_transient_retry", lambda *_a, **_k: True)
+    service = TextTranslationService(AppSettings(), surface_key="pdf", rate_surface="pdf_text", target_lang=target, source_lang=source)
+    monkeypatch.setattr(service, "engine", lambda: _EchoEngine(answer))
+
+    def hook(texts, prompt, source_lang=None, extra_check=None):
+        return service.translate(texts, prompt=prompt, source_lang=source_lang, extra_check=extra_check)
+
+    rows = [{"source_text": cell, "origin": "native"} for cell in (text, "水泵" if source == "zh" else "Pompe")]
+    classify.classify_and_translate(rows, translate=hook, source_lang=source, target_lang=target)
+    assert [row["decision"] for row in rows] == [decision, "write"], rows
+    assert rows[0]["translation"] == text

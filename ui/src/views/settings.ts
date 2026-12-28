@@ -1556,7 +1556,7 @@ export function sectionLabel(labelText: string): HTMLDivElement {
 }
 
 export function hintBadge(hint: string): HTMLSpanElement {
-  return createHintBadge(hint, "swrow-hint");
+  return createHintBadge(hint);
 }
 
 export function fieldWithHint(labelText: string, control: HTMLElement, hint?: string): HTMLDivElement {
@@ -3360,8 +3360,8 @@ function renderAboutPage(host: HTMLElement): void {
   const { root: licenseCard, body: licenseBody } = sec({ title: t("开源许可") });
   const licenseText = document.createElement("p");
   licenseText.className = "license-name";
-  licenseText.textContent = "MIT License";
-  licenseBody.append(licenseText, secNote(t("完整许可文本见项目仓库中的 LICENSE 文件。")));
+  licenseText.textContent = "GNU GPL v3.0";
+  licenseBody.append(licenseText, secNote(t("可以自由使用、修改和分发；分发改过的版本时，须以同一许可公开源代码。本软件不提供任何担保。")), secNote(t("完整许可文本见项目仓库中的 LICENSE 文件。")));
   licenseBody.append(optRow({
     title: t("项目主页"),
     desc: PROJECT_HOME.replace(/^https:\/\//, ""),

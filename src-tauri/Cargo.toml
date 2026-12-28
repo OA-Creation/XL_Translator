@@ -3,7 +3,7 @@ name = "translator"
 version = "11.5.2"
 description = "Translator desktop shell"
 authors = ["OA"]
-license = "MIT"
+license = "GPL-3.0-only"
 edition = "2021"
 
 [build-dependencies]

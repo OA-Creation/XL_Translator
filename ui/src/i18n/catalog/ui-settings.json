@@ -795,6 +795,10 @@
     "en": "Open-source license",
     "fr": "Licence open source"
   },
+  "可以自由使用、修改和分发；分发改过的版本时，须以同一许可公开源代码。本软件不提供任何担保。": {
+    "en": "You may use, change and share it freely. If you distribute a changed version, you must publish its source code under the same license. This software comes with no warranty.",
+    "fr": "Vous pouvez l'utiliser, le modifier et le partager librement. Si vous distribuez une version modifiée, vous devez publier son code source sous la même licence. Ce logiciel est fourni sans aucune garantie."
+  },
   "完整许可文本见项目仓库中的 LICENSE 文件。": {
     "en": "See the LICENSE file in the project repository for the full text.",
     "fr": "Le texte complet figure dans le fichier LICENSE du dépôt du projet."

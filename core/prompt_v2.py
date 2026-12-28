@@ -19,13 +19,18 @@ import re
 from collections.abc import Callable, Iterable, Sequence
 
 from config import SUPPORTED_LANGS
-from core.internal_switches import PROMPT_V2, is_enabled
+from core.internal_switches import PDF_SHORT_LABELS, PROMPT_EXAMPLES, PROMPT_V2, is_enabled
 from core.language_registry import EXPLICIT_LANGUAGE_ALIAS_GROUPS
 from core.prompt_cache import append_batch_block, context_text
+from core.prompt_examples import examples
 
 
 def on() -> bool:
     return is_enabled(PROMPT_V2)
+
+
+def short_labels() -> bool:
+    return on() and is_enabled(PDF_SHORT_LABELS)
 
 
 def _base(code: object) -> str:
@@ -84,10 +89,23 @@ def core_prompt(source_lang: str = "", target_lang: str = "", *, custom: str = "
     留下它后面写的那几句；完全自己写的，补上「内容不增不减」那一段（第一版由返回格式兜底）。
     """
     fidelity = _fidelity(source_lang, target_lang)
+    shown = examples(_base(source_lang), _base(target_lang)) if is_enabled(PROMPT_EXAMPLES) else ""
     if custom and not (legacy and custom.startswith(legacy)):
-        return f"{custom}\n\n{fidelity.strip()}"
+        return f"{custom}\n\n{fidelity.strip()}" + (f"\n{shown.rstrip()}" if shown else "")
     scene = custom[len(legacy):].strip() if custom else ""
-    return _CORE_HEAD + fidelity + (f"\n{scene}\n" if scene else "") + _PRIORITY
+    return _CORE_HEAD + fidelity + (f"\n{scene}\n" if scene else "") + shown + _PRIORITY
+
+
+#: PDF 原位替换的场景说明，接在内置规则后面（开关 ``pdf_short_labels``）。
+_DRAWING_SCENE = (
+    "这些文字取自一页 PDF（多半是工程图纸或表格），一行一条。构件编号、钢筋符号、型号、邮箱、电话和地址照抄。\n"
+    "只有字母的短格子（表头、单位、专业代号）能按专业和旁边的文字确定意思的，译出来；确定不了的原样返回。\n"
+    "识别错误产生的无意义字符原样返回，不猜。"
+)
+
+
+def drawing_prompt(source_lang: str, target_lang: str) -> str:
+    return core_prompt(source_lang, target_lang, custom=f"\n{_DRAWING_SCENE}", legacy="\n")
 
 
 def rules_language(detected: Sequence[str]) -> str:

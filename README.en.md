@@ -23,7 +23,7 @@
 - **Formats are extensible**: Excel, Word, PowerPoint, PDF, CAD, subtitles and text are built in; for anything else, write an extension and it gets the same full translation pipeline.
 - **Your choice of model**: cloud or local (OpenAI, Claude, DeepSeek, Ollama and more); files are processed on your machine.
 - **Your own rules**: custom translation rules, glossary and translation memory, getting more accurate with use.
-- **Free and open source**: MIT license.
+- **Free and open source**: GPL-3.0 license. Use, change and share it freely; if you distribute a changed version, you must publish its source code under the same license.
 
 > 中文：开源免费的文档翻译软件，Excel、Word、PPT、PDF、CAD 图纸（DWG/DXF）都能翻，见 [README.md](README.md)。
 > Français : logiciel libre de traduction de documents (Excel, Word, PowerPoint, PDF) et de plans AutoCAD (DWG/DXF), par exemple du chinois vers le français.
@@ -182,4 +182,4 @@ The desktop shell uses Tauri 2 (Rust), the interface TypeScript, and the documen
 
 ## License
 
-[MIT](LICENSE)
+[GPL-3.0](LICENSE) (version 3 only), with [two additional permissions](ADDITIONAL_PERMISSIONS.md). The extension interface `translator_adapter/` and the extension template `cli/adapter_template/` stay under MIT. <!-- gpl-start -->GPL-3.0 applies from the first version after V11.5.2 on. Earlier versions were released under MIT and stay under MIT.<!-- /gpl-start --> Third-party components: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

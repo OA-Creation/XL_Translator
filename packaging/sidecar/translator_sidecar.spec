@@ -2,6 +2,7 @@
 
 """PyInstaller onedir build for the headless Translator engine sidecar."""
 
+from importlib.metadata import PackageNotFoundError
 from pathlib import Path
 import sys
 
@@ -44,6 +45,18 @@ metadata_packages = [
 ]
 for package_name in metadata_packages:
     datas += copy_metadata(package_name)
+# 其余随包分发的库：许可文件在各自的 dist-info 里，得跟着安装包走。约束文件里别的平台才用的、
+# 构建机没装的跳过；打包和检查工具不收。
+_BUILD_TOOLS = {"altgraph", "macholib", "pefile", "pip", "pyinstaller", "pyinstaller-hooks-contrib",
+                "pywin32-ctypes", "ruff", "setuptools"}
+for _line in (ROOT / "constraints-release-py311.txt").read_text(encoding="utf-8").splitlines():
+    _name = _line.split("==")[0].strip()
+    if not _name or _name.startswith("#") or _name in _BUILD_TOOLS or _name in {p.lower() for p in metadata_packages}:
+        continue
+    try:
+        datas += copy_metadata(_name)
+    except PackageNotFoundError:
+        pass
 
 # 随应用提供的翻译类型（core/format_adapter.py BUNDLED_ADAPTERS_DIR）：每个类型只收
 # adapter.json 与 adapter.py，samples/ 只给测试用。漏收时应用照常启动，只是侧栏少了这些类型。
@@ -189,6 +202,11 @@ a = Analysis(
         # 识别中文线条字的 ONNX Runtime 和它要的 OpenCV 也只在组件里（core/ppocr_component.py
         # 在子进程里加载）；core/ppocr_engine.py 里有 import，构建机装着时不能被顺手收进来。
         "cv2", "onnxruntime",
+        # xlwings.pro 不是开源代码（PolyForm Noncommercial 或付费许可），我们不用它，不能随包分发；
+        # xlwingslib 只有它用。xlwings 对缺这个子包有处理（按 ImportError 跳过）。
+        "xlwings.pro", "xlwings.xlwingslib",
+        # 同在「PDF 处理组件」里的 pdf2docx 和它的依赖：构建机为了跑测试装着，不能被顺手收进来。
+        "pdf2docx", "fontTools", "fire", "termcolor",
     ],
     noarchive=False,
     optimize=0,

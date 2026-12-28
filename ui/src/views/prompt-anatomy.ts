@@ -342,7 +342,7 @@ export function openPromptAnatomy(surfaceLabel: string, anatomy: PromptAnatomy):
 export function promptAnatomyButton(onOpen: () => void): HTMLButtonElement {
   const button = document.createElement("button");
   button.type = "button";
-  button.className = "swrow-hint prompt-anatomy-toggle";
+  button.className = "hint prompt-anatomy-toggle";
   button.textContent = "?";
   button.title = t("提示词的组成");
   button.setAttribute("aria-label", t("提示词的组成"));
