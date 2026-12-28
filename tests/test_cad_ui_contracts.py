@@ -56,7 +56,8 @@ def test_document_workspaces_show_scan_state_in_topbar_and_task_list():
     """The shared renderer must not look idle during a scan."""
     source = WORKSPACE_VIEW.read_text(encoding="utf-8")
     # Choosing a source from the picker scans straight away, on every surface.
-    assert "await runScan(surface);" in source
+    choose = source[source.index("async function applySourcePaths"):source.index("interface StatCell")]
+    assert "await runScan(surface, undefined, background);" in choose
     assert "scanBusy.add(surface);" in source
     update_topbar = source[source.index('function updateTopbar'):source.index('function runningStatusMeta')]
     assert 'scanBusy.has(surface)' in update_topbar
