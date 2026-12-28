@@ -62,6 +62,7 @@ from core.formats.pdf.pdf_review_marks import (
     review_page_items,
     with_boxes,
 )
+from core.formats.pdf.pdf_incomplete_page import mark_incomplete
 from core.formats.pdf.pdf_review_levels import LEVEL_OFF, PDF_QC_REVIEW_LABEL_UNCLEAR, label_notice
 from core.raw_error_digest import with_raw_digest
 
@@ -163,6 +164,8 @@ class PdfImageGenerationMixin:
         page_content_score = (0, 0, 0, 0, 0)
         review_best: _ReviewedCandidate | None = None
         small_spare: tuple[bytes, PageQualityResult] | None = None
+        failed_image = translated_pages_dir / _pit.page_image_name(page_record.page_number, page_count, failed=True)
+        reviewed_late = False
         # 模型不可用、整个任务要停：这一页已有画好的译图时先交付，再把这个错误抛出去。
         fatal_error: Exception | None = None
         initial_quality_flags = list(page_record.quality_flags)
@@ -330,6 +333,7 @@ class PdfImageGenerationMixin:
                         review_feedback="\n".join(filter(None, (review_feedback, instructions))) or None,
                         **optional,
                     )
+                    reviewed_late = kept is not None
                     if kept is not None:
                         self._unreviewed_images.pop(page_key, None)
                         kept = None
@@ -753,6 +757,9 @@ class PdfImageGenerationMixin:
                         minor_suggestions=list(review_result.minor_suggestions),
                         ocr_rows=getattr(self, "_redrawn_ocr_cache", {}).get((str(page_source), int(page_record.page_number))),
                     )
+                    if reviewed_late and not whole_page and source_type != _pit.SOURCE_TYPE_IMAGE:
+                        # 断网时先交出去的就是这张图，现在审出没画全：那一页也不能再当有译文。
+                        self._old_page_is_incomplete(page_record, failed_image, candidate.review_issues)
                     # 一样多时用后一版：它是照着审核意见改过的。
                     if review_best is None or candidate.score <= review_best.score:
                         review_best = candidate
@@ -850,6 +857,18 @@ class PdfImageGenerationMixin:
             shrunk_fallback, review_best, last_review_failed = small_spare, None, False
             page_record.review_status, page_record.review_issues = "skipped", []
             page_record.review_minor_suggestions = []
+
+        if (review_best is not None and not review_best.whole_page and not confirmed_only
+                and source_type != _pit.SOURCE_TYPE_IMAGE):
+            if put_back and fatal_error is None and not self._stopping_page_attempts():
+                return self._page_not_started(page_record, last_error)  # 断网暂停，次数还没用完：继续后再画
+            mark_incomplete(page_record, failed_image, review_best.review_issues)
+            self._record_page_review_failed()
+            self._record_page_placeholder(page_record)
+            self._log_page_not_generated(page_record)
+            if fatal_error is not None:
+                raise fatal_error
+            return page_record
 
         # 按确认过的数字重画时不走这里：没过审核就保留上一版译文。
         if review_best is not None and not confirmed_only and page_record.status != "success":
@@ -1081,6 +1100,7 @@ class PdfImageGenerationMixin:
                         target_language=target_language,
                         model_config=review_model_config,
                         level=self._settings.pdf.review_level,
+                        ui_language=self._settings.appearance.ui_language,
                         **note,
                     )
                 self._service_answered(url)

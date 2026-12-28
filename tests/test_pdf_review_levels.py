@@ -97,6 +97,31 @@ def test_each_level_sends_its_own_prompt(level: str, prompt: str) -> None:
     assert send.call_args.kwargs["instructions"] == prompt
 
 
+@pytest.mark.parametrize(("ui_language", "name"), [
+    ("zh", "Simplified Chinese"), ("zh-Hant", "Traditional Chinese"), ("en", "English"), ("fr", "French"), ("??", "Simplified Chinese"),
+])
+def test_comments_are_asked_for_in_the_interface_language(ui_language: str, name: str) -> None:
+    client = OpenAICompatiblePdfReviewClient()
+    config = type("Config", (), {"model": "m", "base_url": "https://example.test/v1"})()
+    with patch.object(client, "read_images", return_value=_reply()) as send:
+        client.review_page(source_image_path=Path("a"), translated_image_path=Path("b"), target_language="French",
+                           model_config=config, user_note="Corrected: 12.", ui_language=ui_language)
+    text = send.call_args.kwargs["user_text"]
+    assert f"summary in {name}," in text and "Target language: French." in text and text.endswith(" Corrected: 12.")
+
+
+def test_the_page_review_follows_the_interface_language(tmp_path: Path, monkeypatch) -> None:
+    asked: list[str] = []
+    reviews = _Reviews(_reply())
+    review_page = reviews.review_page
+    monkeypatch.setattr(reviews, "review_page", lambda **kwargs: (asked.append(kwargs["ui_language"]), review_page(**kwargs))[1])
+    settings = AppSettings()
+    settings.appearance.ui_language = "fr"
+    monkeypatch.setitem(_generate.__globals__, "AppSettings", lambda: settings)
+    _generate(tmp_path, _Images(100), reviews)
+    assert asked == ["fr"]
+
+
 def test_old_settings_never_start_paying_for_a_review() -> None:
     assert PdfSettings().review_level == "standard" and PdfSettings().review_enabled
     assert PdfSettings.model_validate({"review_enabled": True}).review_level == "standard"

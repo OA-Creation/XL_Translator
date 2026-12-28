@@ -74,6 +74,18 @@ PDF_PAGE_REVIEW_STANDARD_PROMPT = (
 )
 
 
+_COMMENT_LANGUAGES = {"zh": "Simplified Chinese", "zh-Hant": "Traditional Chinese", "en": "English", "fr": "French"}
+
+
+def comment_language_note(ui_language: str) -> str:
+    """审核意见是给用户看的：用界面语言写。照抄的原文、译文不跟着翻。"""
+    language = _COMMENT_LANGUAGES.get(ui_language, _COMMENT_LANGUAGES["zh"])
+    return (
+        f"Write location, problem, suggestion, minor_suggestions and summary in {language}, whatever the two pages are "
+        "written in; words quoted from a page stay as printed. Keep every key, and the values of effect and type, in English."
+    )
+
+
 def issue_effect(item: Any) -> str:
     effect = str(item.get("effect") or "").strip().lower() if isinstance(item, dict) else ""
     return effect if effect in {EFFECT_LABEL, EFFECT_COSMETIC} else EFFECT_MEANING

@@ -87,13 +87,13 @@ def _stopped_inplace_page_numbers(record: PdfFileRecord) -> set[int]:
 
 
 def _page_copied_from_source(page: Any) -> bool:
-    """输出里这一页是源文件原页（按设定保留、没有图像模型、原位替换没换成…）。"""
-    return bool(
+    """输出里这一页是源文件原页（按设定保留、没有图像模型、原位替换没换成、画出来的都不完整…）。"""
+    return bool(getattr(page, "incomplete", False) or (
         getattr(page, "skipped_oversize", False)
         and getattr(page, "inplace_status", "") != "done"
         and getattr(page, "word_status", "") != "done"
         and getattr(page, "babeldoc_status", "") != "done"
-    )
+    ))
 
 
 def _record_translated_nothing(record: PdfFileRecord) -> bool:
@@ -397,6 +397,8 @@ def _record_has_usable_translated_pages(record: PdfFileRecord) -> bool:
         # 但它本身就是一份有效产物；一份全是大幅面页的 PDF 不该被判定成「零
         # 可用页面」而整份失败。没有图像模型而保留原样的页不算：一页都没翻。
         or (page.skipped_oversize and not getattr(page, "kept_reason", ""))
+        # 画出来的都不完整、放了原页并写明「未翻译」的页：PDF 照样装，之后才能单页重新生成。
+        or getattr(page, "incomplete", False)
         for page in record.pages
     )
 

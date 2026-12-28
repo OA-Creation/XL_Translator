@@ -221,6 +221,8 @@ class PdfPageRecord:
     # 实际渲染 DPI；低于 PDF_RENDER_DPI_DEFAULT 表示这一页因为像素上限被降级。
     render_dpi: float = 0.0
     placeholder: bool = False
+    # 占位页里的一种：画出来的几版都不是整页，没采用，PDF 里放的是原页（pdf_incomplete_page）。旧记录没有，按不是算。
+    incomplete: bool = False
     failure_ordinal: str = ""
     source_width_px: int = 0
     source_height_px: int = 0

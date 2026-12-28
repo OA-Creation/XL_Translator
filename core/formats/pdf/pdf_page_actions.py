@@ -21,6 +21,7 @@ from uuid import uuid4
 from typing import NamedTuple, TYPE_CHECKING
 
 from core import call_ledger
+from core.formats.pdf.pdf_incomplete_page import RETRY_KEPT_ERROR, mark_incomplete, usable
 from core.formats.pdf.pdf_layers import copy_page
 from core.formats.pdf.pdf_models import INTERRUPTED, PAGES_BEHIND
 from core.formats.pdf.pdf_page_checks import check_page
@@ -573,6 +574,27 @@ class PdfPageActionsMixin:
         # No lock: a worker asks while it holds the scheduler's lock, and must not wait for ours there.
         return next((item for item in tuple(self._requeued_pages.values()) if item.running is page_record), None)
 
+    def _retry_worse(self: PdfImageTranslationRunner, page_record: PdfPageRecord) -> bool:
+        """重新生成的几版都没画全，而原来有能用的译图：放回原来的，不拿「没有译文」换掉它。"""
+        before = self._retry_of(page_record)
+        return page_record.incomplete and before is not None and usable(before.page)
+
+    def _old_page_is_incomplete(
+        self: PdfImageTranslationRunner, page_record: PdfPageRecord, failed_image: Path, review_issues: list[dict[str, Any]],
+    ) -> None:
+        """断网时先交出去的那张图没画全。再往前有能用的一版就以那一版为准，没有就算翻译失败。"""
+        with self._page_action_lock:
+            before = self._retry_of(page_record)
+            if before is None:
+                return
+            key = next(key for key, item in self._requeued_pages.items() if item is before)
+            good = self._before_late_review.pop(key, None)
+            if good is None:
+                mark_incomplete(before.page, failed_image, review_issues)
+                return
+            self._drop_moved_images(before)
+            before.page, before.images, before.repaired, before.review = good.page, good.images, good.repaired, good.review
+
     def _retry_withdrawn(self: PdfImageTranslationRunner, page_record: PdfPageRecord) -> bool:
         before = self._retry_of(page_record)
         return before is not None and before.state == RETRY_WITHDRAWN
@@ -609,13 +631,21 @@ class PdfPageActionsMixin:
 
     def _retry_answered(self: PdfImageTranslationRunner, prepared: _PreparedPdfFile, page: PdfPageRecord) -> None:
         """The page has a new result, good or bad: the old one is no longer needed."""
+        key = (prepared.record.relative_path, page.page_number)
         with self._page_action_lock:
-            before = self._requeued_pages.pop((prepared.record.relative_path, page.page_number), None)
-        for moved, _original in before.images if before else ():
-            try:
-                moved.unlink(missing_ok=True)
-            except OSError as exc:
-                _pit.logger.debug(f"[PDF] 删除挪开的旧译图失败：{moved}：{exc!r}")
+            before = self._requeued_pages.pop(key, None)
+            older = self.__dict__.get("_before_late_review", {}).pop(key, None)
+            kept = self._unreviewed_images.get((str(prepared.record.source_path), page.page_number)) if before else None
+            if before is not None and kept is not None and kept.queue_again:
+                # 新的这张还没审（断网），补审可能审出没画全：原来能用的那版先留着（_old_page_is_incomplete）。
+                # 已经留着一版时（又断了一次网）还是留那一版，中间这张没审过。
+                if older is None and usable(before.page):
+                    before.images = [self._set_aside(*item) for item in before.images]
+                    older, before = before, None
+                if older is not None:
+                    self._before_late_review[key], older = older, None
+        self._drop_moved_images(before)
+        self._drop_moved_images(older)
         corrections = self._corrections_in_use.get((str(prepared.record.source_path), page.page_number))
         if corrections and self._rerun_page_key is None:  # a rerun after the task settles them itself
             page.corrections = _pit.copy.deepcopy(corrections)  # also on a failed page: for the next try
@@ -624,6 +654,25 @@ class PdfPageActionsMixin:
                 self._settle_corrections(prepared.record, page.page_number, page.corrections)
             elif page.skipped_oversize:  # this time not drawn by the image model, the only one that prints them
                 note_missing(page, page.corrections)
+
+    @staticmethod
+    def _set_aside(moved: Path, original: Path) -> tuple[Path, Path]:
+        """补审时新的那张也要挪开，名字和这一张会一样：先换个名字。"""
+        aside = moved.with_name(f"{_pit.PDF_PAGE_IMAGE_STASH_PREFIX}older.{original.name}")
+        try:
+            moved.replace(aside)
+        except OSError as exc:
+            _pit.logger.debug(f"[PDF] 旧译图没能换名：{moved}：{exc!r}")
+            return moved, original
+        return aside, original
+
+    @staticmethod
+    def _drop_moved_images(before: PageBeforeRetry | None) -> None:
+        for moved, _original in before.images if before else ():
+            try:
+                moved.unlink(missing_ok=True)
+            except OSError as exc:
+                _pit.logger.debug(f"[PDF] 删除挪开的旧译图失败：{moved}：{exc!r}")
 
     def _remember_corrections(self: PdfImageTranslationRunner, record: Any, entry: dict[str, Any]) -> None:
         """Corrections from the task that is continued: a page that has to be drawn again must show them too."""
@@ -675,6 +724,8 @@ class PdfPageActionsMixin:
                 continue
             if future.exception() is None and future.result().status != _pit.PDF_PAGE_STATUS_STOPPED_UNSTARTED:
                 _pit._copy_page_record(future.result(), page)
+                if self._retry_worse(page):
+                    continue  # the loop below gives the old result back
                 self._record_page_completed(page)
                 self._retry_answered(prepared, page)
         by_path = {prepared.record.relative_path: prepared for prepared in prepared_files}
@@ -745,6 +796,9 @@ class PdfPageActionsMixin:
             self._page_actions_open = False
             self._pending_page_actions = []
             self._requeued_pages = {}
+            for older in self._before_late_review.values():
+                self._drop_moved_images(older)
+            self._before_late_review = {}
 
     def _forget_image_checks(self: PdfImageTranslationRunner, record: Any, page_number: int) -> tuple[list, dict | None]:
         """The new image may get the old one's file name; what was found on the old image must not count for it.
@@ -992,6 +1046,8 @@ class PdfPageActionsMixin:
             if self._fatal_model_error:
                 self._log("WARN", f"[{record.name}] 第 {page_number} 页："
                           f"{_pit._with_sentence_end(self._fatal_model_error)}已采用这之前画好的一版。")
+            if drawn is not None and drawn.incomplete and usable(page_backup):
+                raise _pit.PdfPageActionError(RETRY_KEPT_ERROR)
             if corrections:
                 self._settle_corrections(record, page_number, corrections)
             if self._number_redraw:
@@ -1021,7 +1077,7 @@ class PdfPageActionsMixin:
             if stage:
                 updated = next(p for p in record.pages if p.page_number == page_number)
                 if not updated.translated_image_path or updated.placeholder:
-                    raise _pit.PdfPageActionError("本页未能重新生成，已保留上一版。")
+                    raise _pit.PdfPageActionError(RETRY_KEPT_ERROR)
                 files.outputs(prepared, self._replaceable_word_copy(record, prepared))
                 current = Path(page_backup.translated_image_path)
                 previous = prepared.translated_pages_dir / f"{_pit.PDF_PAGE_IMAGE_PREVIOUS_PREFIX}{current.name}"

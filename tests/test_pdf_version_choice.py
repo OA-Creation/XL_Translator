@@ -9,17 +9,21 @@ from pathlib import Path
 from unittest.mock import patch
 
 import pytest
+from PIL import Image
 
 from core.formats.pdf import pdf_image_translation as _pit
 from core.formats.pdf.pdf_image_translation import PdfFileItem, PdfImageTranslationRunner
+from core.formats.pdf.pdf_incomplete_page import INCOMPLETE_PAGE_ERROR, RETRY_KEPT_ERROR, write_untranslated_page
+from core.formats.pdf.pdf_network_wait import READY
 from core.formats.pdf.pdf_page_check_notes import check_state
 from core.formats.pdf.pdf_review import PDF_PAGE_REVIEW_PROMPT, PdfReviewModelUnavailableError, parse_pdf_review_result
 from core.formats.pdf.pdf_review_levels import PDF_PAGE_REVIEW_STANDARD_PROMPT, WHOLE_PAGE_KEY
 from tests.test_pdf_image_translation import _page_review_settings
 from tests.test_pdf_resume import _write_source_pdf
-from tests.test_pdf_review_levels import _generate, _generate_until_fatal, _Images, _png, _Reviews, _shade
+from tests.test_pdf_review_levels import _generate, _Images, _png, _Reviews, _shade
 
 WRONG_NUMBERS = ("12 变成 21", "450 变成 540", "3,20 变成 2,30")
+PASSED = '{"pass": true, "issues": [], "whole_page": true}'
 LEVELS = pytest.mark.parametrize("level", ["standard", "strict"])
 
 
@@ -70,11 +74,18 @@ def test_a_part_of_the_page_never_beats_a_whole_one(tmp_path: Path, level: str, 
 
 
 @LEVELS
-def test_parts_only_are_still_delivered_and_marked(tmp_path: Path, level: str) -> None:
+def test_parts_only_make_the_page_fail(tmp_path: Path, level: str) -> None:
     images = _Images(100, 200)
     _runner, page = _generate(tmp_path, images, _Reviews(_part(level), _part(level)), level=level)
-    assert _shade(page) == 200 and page.status == "success" and not page.placeholder
-    assert page.review_status == "failed" and len(images.feedback) == 2
+    assert page.status == "placeholder_pending" and page.placeholder and page.incomplete
+    assert page.error == INCOMPLETE_PAGE_ERROR and page.review_status == "failed" and len(images.feedback) == 2
+    assert [item["problem"] for item in page.review_issues] == ["只有一张照片的放大图"]
+    assert len(list((tmp_path / "candidates").rglob("attempt_*.png"))) == 2  # 付过钱的两张还在磁盘上
+
+
+def test_an_image_file_still_gets_its_best_drawing(tmp_path: Path) -> None:
+    _runner, page = _generate(tmp_path, _Images(100, 200), _Reviews(_part(), _part()), source_type="image")
+    assert _shade(page) == 200 and page.review_status == "failed" and not page.incomplete
 
 
 def test_replies_without_the_answer_are_compared_as_before(tmp_path: Path) -> None:
@@ -111,7 +122,7 @@ def test_a_page_nobody_could_review_beats_a_part(tmp_path: Path, reply) -> None:
 def test_a_blank_page_nobody_could_review_does_not_beat_a_part(tmp_path: Path) -> None:
     with _marked(200, "blank_page"):
         _runner, page = _generate(tmp_path, _Images(100, 200), _Reviews(_part(), TimeoutError("review timeout")))
-    assert _shade(page) == 100 and page.review_status == "failed"
+    assert page.incomplete and page.review_status == "failed"
 
 
 def test_a_part_is_not_delivered_when_the_review_is_switched_off_meanwhile(tmp_path: Path) -> None:
@@ -132,10 +143,12 @@ def test_a_part_is_not_delivered_when_the_review_model_becomes_unavailable(tmp_p
     assert _shade(kept[0]) == 200 and kept[0].status == "success"
 
 
-def test_a_part_is_kept_when_nothing_else_was_drawn(tmp_path: Path) -> None:
+def test_only_a_part_was_drawn_before_the_image_model_failed(tmp_path: Path) -> None:
     error = _pit.ImageModelUnavailableError
-    page = _generate_until_fatal(tmp_path, _Images(100, error=error("余额不足")), _Reviews(_part()), error)
-    assert _shade(page) == 100 and page.review_status == "failed"
+    with pytest.raises(error):
+        _generate(tmp_path, _Images(100, error=error("余额不足")), _Reviews(_part()))
+    _runner, page = _generate(tmp_path, _Images(100), _Reviews(_part()))  # 只是超时
+    assert page.incomplete and page.placeholder
 
 
 def test_a_page_drawn_small_beats_a_part(tmp_path: Path) -> None:
@@ -161,7 +174,7 @@ def test_a_small_page_drawn_after_a_part_beats_it(tmp_path: Path) -> None:
 def test_a_small_and_blank_page_does_not_beat_a_part(tmp_path: Path) -> None:
     with _marked(100, _pit.PDF_QC_CONTENT_SHRUNK, "blank_page"):
         _runner, page = _generate(tmp_path, _Images(100, 200), _Reviews(_part()))
-    assert _shade(page) == 200 and page.review_status == "failed"
+    assert page.incomplete and page.review_status == "failed"
 
 
 def test_a_page_drawn_small_is_dropped_for_a_whole_one(tmp_path: Path) -> None:
@@ -170,17 +183,17 @@ def test_a_page_drawn_small_is_dropped_for_a_whole_one(tmp_path: Path) -> None:
     assert _shade(page) == 200 and page.review_status == "failed" and not page.quality_flags
 
 
-def _task(tmp_path: Path, images: _Images, reviews: _Reviews, **options) -> PdfImageTranslationRunner:
+def _task(tmp_path: Path, images: _Images, reviews: _Reviews, pages: int = 1, **options) -> PdfImageTranslationRunner:
     source = tmp_path / "source.pdf"
     if not source.exists():
-        _write_source_pdf(source, 1)
+        _write_source_pdf(source, pages)
     settings = _page_review_settings(tmp_path)
     settings.pdf.review_level = "standard"
     role = settings.pdf_review_model_role
     role.source_role, role.cloud_provider, role.cloud_model, role.cloud_base_url = (
         "independent", "custom_openai", "review-model", "https://review.example/v1")
     return PdfImageTranslationRunner(
-        [PdfFileItem(path=source, name="source", size_kb=1.0, page_count=1)], settings, source_root=tmp_path,
+        [PdfFileItem(path=source, name="source", size_kb=1.0, page_count=pages)], settings, source_root=tmp_path,
         image_client=images, review_client=reviews, task_logger_enabled=False, **options)
 
 
@@ -188,24 +201,89 @@ def _only_page(runner: PdfImageTranslationRunner):
     return runner._prepared_files[0].record.pages[0]
 
 
-def test_a_page_drawn_again_and_a_continued_task_choose_the_same_way(tmp_path: Path) -> None:
-    images, reviews = _Images(50, 60, 100, 200), _Reviews(_part(), _part(), _full(), _part())
+def _rerun(runner: PdfImageTranslationRunner) -> str:
+    runner.rerun_page(relative_path="source.pdf", page_number=1)
+    deadline = time.monotonic() + 20
+    while runner.page_rerun_state()["active"] and time.monotonic() < deadline:
+        time.sleep(0.02)
+    return runner.page_rerun_state()["error"]
+
+
+def test_a_failed_page_shows_the_original_and_is_drawn_again_when_the_task_continues(tmp_path: Path) -> None:
+    _write_source_pdf(tmp_path / "source.pdf", 2)
     with patch("core.model_roles.get_key", return_value="secret"):
-        first = _task(tmp_path, images, reviews)
+        first = _task(tmp_path, _Images(50, 60, 90), _Reviews(_part(), _part(), PASSED), pages=2)
         first._run()
-        assert _shade(_only_page(first)) == 60 and _only_page(first).review_status == "failed"
-        # 接着翻：上次只交得出一角的页会重画
-        history = Path(first._finished_output_dir)
-        again_images = _Images(110, 210)
-        again = _task(tmp_path, again_images, _Reviews(_full(), _part()), resume_output_dir=history)
+        failed, good = first._prepared_files[0].record.pages
+        assert failed.status == "placeholder" and failed.incomplete and good.status == "success"
+        with Image.open(failed.translated_image_path) as image:
+            assert image.getpixel((4, 4)) == (178, 34, 34) and image.getpixel((image.width // 2, image.height // 2)) == (255,) * 3
+        entry = first.pdf_page_snapshot()["files"][0]["pages"][0]
+        assert entry["incomplete"] and entry["placeholder"] and entry["error"] == INCOMPLETE_PAGE_ERROR
+        # 接着翻：只重画失败的那一页，两版里交整页的
+        images = _Images(110, 210)
+        again = _task(tmp_path, images, _Reviews(_full(), _part()), pages=2, resume_output_dir=Path(first._finished_output_dir))
         again._run()
-        assert len(again_images.feedback) == 2 and _shade(_only_page(again)) == 110
-        # 重新生成：同一套挑法，原来那张留作上一版
-        first.rerun_page(relative_path="source.pdf", page_number=1)
-        deadline = time.monotonic() + 20
-        while first.page_rerun_state()["active"] and time.monotonic() < deadline:
-            time.sleep(0.02)
-    assert first.page_rerun_state()["error"] == ""
-    page = _only_page(first)
-    assert _shade(page) == 100 and len(images.feedback) == 4
-    assert Path(page.previous_image_path).is_file()
+    page = next(item for item in again._prepared_files[0].record.pages if item.page_number == 1)
+    assert len(images.feedback) == 2 and _shade(page) == 110 and not page.incomplete
+
+
+def test_drawing_again_replaces_a_page_only_with_a_whole_one(tmp_path: Path) -> None:
+    images = _Images(100, 50, 60, 120, 70)
+    reviews = _Reviews(PASSED, _part(), _part(), _full(), _part())
+    with patch("core.model_roles.get_key", return_value="secret"):
+        runner = _task(tmp_path, images, reviews)
+        runner._run()
+        assert _shade(_only_page(runner)) == 100
+        assert _rerun(runner) == RETRY_KEPT_ERROR
+        page = _only_page(runner)
+        assert _shade(page) == 100 and page.review_status == "passed" and not page.incomplete
+        assert _rerun(runner) == ""
+    page = _only_page(runner)
+    assert _shade(page) == 120 and page.review_status == "failed" and Path(page.previous_image_path).is_file()
+
+
+def test_a_retry_while_running_keeps_the_old_page_too(tmp_path: Path) -> None:
+    _write_source_pdf(tmp_path / "source.pdf", 2)
+    images = _Images(100, 90, 50, 60)
+    draw = images.generate_page
+
+    def generate_page(**kwargs):
+        if len(images.feedback) == 1:
+            runner.request_page_regenerate(relative_path="source.pdf", page_number=1)
+        return draw(**kwargs)
+
+    images.generate_page = generate_page  # type: ignore[method-assign]
+    with patch("core.model_roles.get_key", return_value="secret"), patch.object(_pit, "PDF_PAGE_RENDER_AHEAD_COUNT", 0):
+        runner = _task(tmp_path, images, _Reviews(PASSED, PASSED, _part(), _part()), pages=2)
+        runner._run()
+    pages = runner._prepared_files[0].record.pages
+    assert len(images.feedback) == 4 and [_shade(page) for page in pages] == [100, 90]
+    assert not any(page.incomplete or page.placeholder for page in pages) and runner._completed_page_count == 2
+
+
+def test_a_file_with_only_a_failed_page_still_gives_a_pdf_to_draw_again(tmp_path: Path) -> None:
+    with patch("core.model_roles.get_key", return_value="secret"):
+        runner = _task(tmp_path, _Images(50, 60, 100), _Reviews(_part(), _part(), PASSED))
+        runner._run()
+        record = runner._prepared_files[0].record
+        assert record.status == "needs_review" and Path(record.translated_pdf_path).is_file()
+        assert _only_page(runner).incomplete
+        assert _rerun(runner) == ""
+    assert _shade(_only_page(runner)) == 100 and not _only_page(runner).incomplete
+
+
+def test_a_part_is_drawn_again_after_a_network_pause(tmp_path: Path) -> None:
+    ready = iter([READY, "paused"])
+    with patch.object(PdfImageTranslationRunner, "_wait_for_network", lambda *_args: next(ready)):
+        _runner, page = _generate(tmp_path, _Images(100, 200), _Reviews(_part()))
+    assert page.status == _pit.PDF_PAGE_STATUS_STOPPED_UNSTARTED and not page.incomplete
+
+
+def test_the_note_does_not_cover_the_original(tmp_path: Path) -> None:
+    source = tmp_path / "wide.png"
+    Image.new("RGB", (300, 2000), (0, 120, 0)).save(source)
+    size = write_untranslated_page(source, tmp_path / "out" / "page.png", page_number=43, load_font=_pit._load_placeholder_font)
+    with Image.open(tmp_path / "out" / "page.png") as image:
+        assert image.size == size == (300, 2000)
+        assert image.getpixel((150, 62)) == (0, 120, 0) and image.getpixel((150, 1999)) == (0, 120, 0)

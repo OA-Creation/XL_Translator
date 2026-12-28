@@ -40,6 +40,7 @@ from core.formats.pdf.pdf_review_levels import (
     LEVEL_STRICT,
     PDF_PAGE_REVIEW_STANDARD_PROMPT,
     WHOLE_PAGE_KEY,
+    comment_language_note,
     issue_effect,
     shows_whole_page,
 )
@@ -165,6 +166,7 @@ class PdfPageReviewClient(Protocol):
         model_config: EffectiveModelConfig,
         level: str = LEVEL_STRICT,
         user_note: str = "",
+        ui_language: str = "zh",
     ) -> PdfPageReviewResult:
         """Return a pass/fail review for one translated page candidate."""
 
@@ -195,11 +197,13 @@ class OpenAICompatiblePdfReviewClient:
         model_config: EffectiveModelConfig,
         level: str = LEVEL_STRICT,
         user_note: str = "",
+        ui_language: str = "zh",
     ) -> PdfPageReviewResult:
         user_text = (
             f"Target language: {target_language}. "
             "First image is the original source PDF page. "
-            "Second image is the translated candidate page."
+            "Second image is the translated candidate page. "
+            + comment_language_note(ui_language)
         ) + (f" {user_note}" if user_note else "")
         # 账本（core.call_ledger）：每复查一页记一行；回答解析不出来的算作废。
         with call_ledger.external_call(
