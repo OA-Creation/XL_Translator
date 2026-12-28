@@ -392,6 +392,45 @@ class TranslateRowsTests(unittest.TestCase):
         self.assertEqual(pairs, [("防火门", "Fire door"), ("M0921", "M0921"), ("2026.11", "2026.11")])
         self.assertEqual([t for call in translate.calls for t in call], ["防火门"])
 
+    def test_names_the_model_keeps_go_in_unchanged_when_read_from_the_image(self) -> None:
+        # 证书页：公司名原样退回，以前漏在清单外，图像模型会自己给它编一个。样例均为虚构。
+        long_text = "Cette phrase entière est revenue sans aucune traduction du modèle"
+        rows = [
+            {"source_text": "Raison sociale", "origin": "model_read", "display_rotation": 0},
+            {"source_text": "NORVALIS BATIR SARL", "origin": "model_read", "display_rotation": 0},
+            {"source_text": "Duvernoy et Fils", "origin": "model_read", "model_read_unsure": True, "display_rotation": 0},
+            {"source_text": "Atelier Belmont", "origin": "native", "display_rotation": 0},
+            {"source_text": long_text, "origin": "model_read", "display_rotation": 0},
+            {"source_text": "Délivré le 14 mars 2019", "origin": "model_read", "display_rotation": 0},
+        ]
+        answers = {row["source_text"]: row["source_text"] for row in rows}
+        answers |= {"Raison sociale": "公司名称", "Délivré le 14 mars 2019": "签发日期：2019年3月14日"}
+        pairs = ptl.translate_rows(rows, translate=_Translator(answers), profile=None, source_lang="fr",
+                                   target_lang="zh")
+        # 读不准的、文字层的、整句没译成的都不放
+        self.assertEqual(pairs, [("Raison sociale", "公司名称"), ("NORVALIS BATIR SARL", "NORVALIS BATIR SARL"),
+                                 ("Délivré le 14 mars 2019", "签发日期：2019年3月14日")])
+
+    def test_only_a_name_that_came_back_letter_for_letter_is_listed(self) -> None:
+        def listed(source: str, answer: str, lang: str) -> bool:
+            rows = [{"source_text": source, "origin": "model_read", "display_rotation": 0}]
+            return bool(ptl.translate_rows(rows, translate=_Translator({source: answer}), profile=None,
+                                           source_lang=lang, target_lang="zh"))
+
+        self.assertTrue(listed("Belmont SARL", "Belmont SARL", "fr"))
+        self.assertFalse(listed("Plan", "Floor plan", "fr"))  # 答成了别的语言
+        self.assertFalse(listed("Plan", "平面图(Plan)", "fr"))  # 加注译名
+        japanese = "このページにはたくさんのことがかいてありますがまだほんやくされていません"
+        self.assertFalse(listed(japanese, japanese, "ja"))  # 没有空格的整句
+
+    def test_names_never_push_a_translation_out_of_a_full_list(self) -> None:
+        rows = [{"source_text": text, "origin": "model_read", "display_rotation": 0}
+                for text in ("NORVALIS BATIR SARL", "Raison sociale")]
+        translate = _Translator({"NORVALIS BATIR SARL": "NORVALIS BATIR SARL", "Raison sociale": "公司名称"})
+        with patch.object(ptl, "MAX_LIST_CHARS", 30):
+            pairs = ptl.translate_rows(rows, translate=translate, profile=None, source_lang="fr", target_lang="zh")
+        self.assertEqual(pairs, [("Raison sociale", "公司名称")])
+
     def test_simplified_chinese_goes_into_the_list_for_traditional_target(self) -> None:
         # 简体页译成繁體中文：简体字不能算「已是目标语言」，否则清单是空的、图像模型自己转繁体（实测常不转）。
         rows = [
@@ -783,6 +822,16 @@ class ScannedPageTests(unittest.TestCase):
     def test_the_translation_model_reads_first(self) -> None:
         self.assertEqual(self._pairs(set()), [("Porte coupe-feu", "防火门"), ("Sortie de secours", "安全出口")])
         self.assertEqual(self.asked, ["luna"])
+
+    def test_a_scanned_certificate_gives_the_image_model_its_company_name(self) -> None:
+        self.rows = [_ocr_row("Raison sociale", (200, 300, 700, 340)), _ocr_row("N0RVALIS BATIR", (200, 400, 700, 440))]
+        self.translate.answers = {"Raison sociale": "公司名称", "NORVALIS BATIR": "NORVALIS BATIR"}
+        reply = json.dumps({"boxes": [{"id": 1, "text": "Raison sociale"}, {"id": 2, "text": "NORVALIS BATIR"}]})
+        with patch.object(self, "_read_images", return_value=lambda _client, **_kwargs: reply):
+            pairs = self._pairs(set())
+        prompt = build_pdf_image_translation_prompt("简体中文", target_lang_code="zh", page_translations=pairs)
+        self.assertIn("\nNORVALIS BATIR => NORVALIS BATIR", prompt)
+        self.assertIn("numbers, codes and names", prompt)
 
     def test_a_model_that_refuses_images_is_skipped_for_the_rest_of_the_task(self) -> None:
         self.assertEqual(self._pairs({"luna"}), [("Porte coupe-feu", "防火门"), ("Sortie de secours", "安全出口")])
