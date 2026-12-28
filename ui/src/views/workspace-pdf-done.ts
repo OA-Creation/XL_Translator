@@ -86,7 +86,7 @@ function rerunBlocked(surface: Surface, taskId: string, snapshot: PdfPagesSnapsh
       : t("该页未生成结果，单页重新生成无法解决；请重新创建任务。");
   }
   // 批量在跑时 rerun.active 同样为真：先说能按「停止」的那一句。
-  if (batchOf(surface, taskId)) return t("正在批量重新生成失败页，请待完成后再单独操作该页；如需提前停止，请点击上方横幅中的「停止」。");
+  if (batchOf(surface, taskId)) return t("正在批量重新生成失败页，请待完成后再单独操作该页；如需提前停止，请点击上方的「停止」。");
   if (snapshot.rerun.active || pendingRerunFor(surface, taskId)) return t("有页面正在重新生成，请待完成后再操作其他页面。");
   return snapshot.rerun_actionable ? "" : t("该任务的逐页记录已清理，无法再重新生成单页。");
 }
@@ -186,7 +186,7 @@ function buildFailedBar(surface: Surface, taskId: string, snapshot: PdfPagesSnap
     em.textContent = deadUnitsLabel(dead);
     const files = new Set(dead.map(({ file }) => file.relative_path)).size;
     appendAroundEm(txt, files > 1 ? t("{0}未生成译文，这 {1} 个文件均未生成。", "{0}", files) : t("{0}未生成译文，该文件未生成。"), em);
-    small.textContent = t("文件未能生成，单页重新生成无法解决；请在上方清单中仅勾选这些文件，重新开始翻译。");
+    small.textContent = t("文件未能生成，单页重新生成无法解决；请在「文件」页签中仅勾选这些文件，重新开始翻译。");
   }
   txt.append(small);
   bar.append(el("span", "dot"), txt);

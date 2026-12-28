@@ -231,6 +231,8 @@ function buildLegend(kinds: PanelMode["legend"]): HTMLElement {
 function buildDetail(surface: Surface, taskId: string, mode: PanelMode, todo: PanelEntry[], all: PanelEntry[], current: PanelEntry, multiFile: boolean): HTMLElement {
   const { file, page } = current;
   const detail = markMorphBoundary(el("div", "pdf-now"));
+  // 数字核对窗口关掉后，靠它找回这一页的按钮放焦点（workspace-pdf-pages.ts）。
+  detail.dataset.scanPage = JSON.stringify([taskId, file.relative_path, page.page_number]);
   const head = markMorphBoundary(el("div", "pdf-now-head"));
   const title = el("b");
   title.textContent = t("第 {0} 页", page.page_number);
@@ -263,6 +265,7 @@ function buildDetail(surface: Surface, taskId: string, mode: PanelMode, todo: Pa
     title: noImage,
     onClick: () => openPdfPageCompareModal(surface, taskId, file, page),
   });
+  compare.classList.add("scan-compare");
   const pair = markMorphBoundary(el("div", "pdf-now-pair"));
   if (!noImage) {
     for (const kind of ["source", "translated"] as const) pair.append(buildThumb(surface, taskId, current, kind, redrawing));

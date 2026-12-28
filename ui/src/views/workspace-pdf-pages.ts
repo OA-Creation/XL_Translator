@@ -927,7 +927,7 @@ export function buildPdfReviewCard(surface: Surface, local: LocalTask): HTMLElem
       appendAroundEm(txt, deadFiles > 1
         ? t("{0}未生成译文，这 {1} 个文件均未生成。", "{0}", deadFiles)
         : t("{0}未生成译文，该文件未生成。"), em);
-      small.textContent = t("文件未能生成，单页重新生成无法解决；请在上方清单中仅勾选这些文件，重新开始翻译。");
+      small.textContent = t("文件未能生成，单页重新生成无法解决；请在「文件」页签中仅勾选这些文件，重新开始翻译。");
     }
     txt.append(small);
     banner.append(txt);
@@ -1325,7 +1325,7 @@ function buildReviewRow(
         // 问题——按钮文案由下面的 `rerunning ? "重新生成中"` 单独决定，跟这里的悬停
         // 说明是两回事——但别照着「那一行不会走到这里」去改，那个前提不成立。
         : batchRerunActive
-          ? t("正在批量重新生成失败页，请待完成后再单独操作该页；如需提前停止，请点击上方横幅中的「停止」。")
+          ? t("正在批量重新生成失败页，请待完成后再单独操作该页；如需提前停止，请点击上方的「停止」。")
           : rerunBusy
             ? t("有页面正在重新生成，请待完成后再操作其他页面。")
             : !snapshot.rerun_actionable
@@ -1480,7 +1480,7 @@ export function openPdfPageCompareModal(surface: Surface, taskId: string, file: 
   wrap.append(sourceCol.root, translatedCol.root);
   const key = JSON.stringify([taskId, file.relative_path, page.page_number]);
   const task = stateOf(surface).task;
-  const findTable = () => task && reviewTables.get(task);
+  const findTable = (): HTMLElement | null | undefined => (task && reviewTables.get(task)) ?? document.querySelector<HTMLElement>(".pdf-run.ended");
   const findFilter = () => findTable()?.closest(".pdf-review-card")?.querySelector<HTMLInputElement>(".onlybad input");
   const findRow = () => findTable()?.querySelector<HTMLElement>(`[data-scan-page="${CSS.escape(key)}"]`);
   const openerSelector = fromBadge ? ".scan-badge" : ".scan-compare";
@@ -1513,13 +1513,14 @@ export function openPdfPageCompareModal(surface: Surface, taskId: string, file: 
       // on. Restore whatever held focus immediately before this render detached it.
       const active = document.activeElement;
       const onFilter = active === findFilter();
+      const inPanel = Boolean(active?.closest(".pdf-now"));
       // The same snapshot is rendered again, so rows keep their index.
       const rowIndex = findTable()?.contains(active) ? active?.closest("tr")?.rowIndex : undefined;
       const selector = [".grp", ".scan-badge", ".scan-compare", "td:last-child .btn"].find(s => active?.matches(s));
       rerender(surface);
       if (active?.isConnected || document.activeElement !== document.body) return;
-      if (rowIndex !== undefined && selector) restoreReviewFocus(findTable()?.rows[rowIndex], selector);
-      else if (active === returnedTo) restoreReviewFocus();
+      if (rowIndex !== undefined && selector) restoreReviewFocus(findTable()?.querySelectorAll<HTMLElement>("tr")[rowIndex], selector);
+      else if (active === returnedTo || inPanel) restoreReviewFocus();
       else if (onFilter) findFilter()?.focus();
     });
     return current;
