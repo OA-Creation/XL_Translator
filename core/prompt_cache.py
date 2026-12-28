@@ -104,11 +104,6 @@ def split_system(system: str) -> tuple[str, str]:
     return _join([head, *contexts]), _join(batches)
 
 
-def context_text(prompt: str) -> str:
-    """提示词里整份文档共用的那段（文档说明），没有时为空。"""
-    return _join(_sections(prompt)[1])
-
-
 def plain_system(system: str) -> str:
     """发给模型的完整文字（固定段在前，本批段在后，没有记号）。"""
     return _join(split_system(system))

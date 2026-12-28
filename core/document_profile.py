@@ -23,7 +23,6 @@ import re
 from collections import Counter
 from collections.abc import Callable, Iterable
 
-from core import prompt_v2
 from core.call_ledger import with_purpose
 from core.prompt_cache import append_context_block
 from core.user_facing_errors import humanize_error
@@ -131,9 +130,8 @@ def _clean_profile(text: object) -> str:
         value = value.split("\n", 1)[1] if "\n" in value else ""
         value = value.rsplit("```", 1)[0]
     value = "\n".join(line.strip() for line in value.strip().splitlines() if line.strip())
-    limit = prompt_v2.PROFILE_MAX_CHARS if prompt_v2.on() else _PROFILE_MAX_CHARS
-    if len(value) > limit:
-        value = value[:limit].rstrip() + "…"
+    if len(value) > _PROFILE_MAX_CHARS:
+        value = value[:_PROFILE_MAX_CHARS].rstrip() + "…"
     return value
 
 
@@ -153,18 +151,16 @@ def request_document_profile(
     ``neighbor_rows`` are short labels read together with the text beside them
     (CAD: 「FM 甲 1021」), appended under their own heading.
     """
-    v2 = prompt_v2.on()
-    sample = prompt_v2.profile_sample(texts) if v2 else select_profile_sample(texts)
+    sample = select_profile_sample(texts)
     if not sample:
         return ""
-    system = (prompt_v2.PROFILE_SYSTEM if v2 else _PROFILE_SYSTEM).format(target=target_language or "目标语言")
+    system = _PROFILE_SYSTEM.format(target=target_language or "目标语言")
     user = "\n".join(sample)
     rows = [" ".join(str(row).split())[:_SAMPLE_ITEM_CHARS] for row in neighbor_rows if str(row).strip()]
     if rows:
         user += "\n\n短词在原文中和相邻文字连起来的样子（按出现次数）：\n" + "\n".join(rows)
     try:
-        reply = chat(system, user)
-        profile = _clean_profile(prompt_v2.tidy_profile(str(reply or ""), target_language) if v2 else reply)
+        profile = _clean_profile(chat(system, user))
     except Exception as exc:  # noqa: BLE001 - the profile is optional, translation goes on
         if log:
             reason = humanize_error(exc, fallback="模型服务返回了错误")

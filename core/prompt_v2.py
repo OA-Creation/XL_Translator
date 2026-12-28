@@ -1,4 +1,4 @@
-"""第二版翻译提示词（内部开关 ``prompt_brief``，默认关，原型，等对比结果再定）。
+"""第二版翻译提示词（内部开关 ``prompt_brief``，分几个 PR 合入，最后一个再默认打开）。
 
 第一版的规则是一轮一轮加上去的：同一条要求（数字、逐条对应、只回译文）在内置规则、返回格式、Word 规则、
 组批说明里各说一遍，有几处互相打架；复查、审校各有一套自己的标准，也看不到翻译时用的文档说明。
@@ -7,30 +7,20 @@
 
 - 每条要求只写一次，并写明依据冲突时听谁的（``core_prompt``）；
 - 只写这一对语言用得上的规则；
-- 翻译前写的文档说明分栏记当事方、简称、易错短词，后面的复查也带上它（``PROFILE_SYSTEM``、``brief_of``）；
-- 复查和审校知道译者按什么约定翻（``REVIEW_CONVENTIONS``）；
 - 改稿都用同一种写法，附在本批内容那一段（``revision_block``），返回格式不变。
 
 开关关着时，本模块不改任何请求。
 """
 from __future__ import annotations
 
-import re
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Iterable, Sequence
 
-from config import SUPPORTED_LANGS
-from core.internal_switches import PDF_SHORT_LABELS, PROMPT_EXAMPLES, PROMPT_V2, is_enabled
-from core.language_registry import EXPLICIT_LANGUAGE_ALIAS_GROUPS
-from core.prompt_cache import append_batch_block, context_text
-from core.prompt_examples import examples
+from core.internal_switches import PROMPT_V2, is_enabled
+from core.prompt_cache import append_batch_block
 
 
 def on() -> bool:
     return is_enabled(PROMPT_V2)
-
-
-def short_labels() -> bool:
-    return on() and is_enabled(PDF_SHORT_LABELS)
 
 
 def _base(code: object) -> str:
@@ -89,23 +79,10 @@ def core_prompt(source_lang: str = "", target_lang: str = "", *, custom: str = "
     留下它后面写的那几句；完全自己写的，补上「内容不增不减」那一段（第一版由返回格式兜底）。
     """
     fidelity = _fidelity(source_lang, target_lang)
-    shown = examples(_base(source_lang), _base(target_lang)) if is_enabled(PROMPT_EXAMPLES) else ""
     if custom and not (legacy and custom.startswith(legacy)):
-        return f"{custom}\n\n{fidelity.strip()}" + (f"\n{shown.rstrip()}" if shown else "")
+        return f"{custom}\n\n{fidelity.strip()}"
     scene = custom[len(legacy):].strip() if custom else ""
-    return _CORE_HEAD + fidelity + (f"\n{scene}\n" if scene else "") + shown + _PRIORITY
-
-
-#: PDF 原位替换的场景说明，接在内置规则后面（开关 ``pdf_short_labels``）。
-_DRAWING_SCENE = (
-    "这些文字取自一页 PDF（多半是工程图纸或表格），一行一条。构件编号、钢筋符号、型号、邮箱、电话和地址照抄。\n"
-    "只有字母的短格子（表头、单位、专业代号）能按专业和旁边的文字确定意思的，译出来；确定不了的原样返回。\n"
-    "识别错误产生的无意义字符原样返回，不猜。"
-)
-
-
-def drawing_prompt(source_lang: str, target_lang: str) -> str:
-    return core_prompt(source_lang, target_lang, custom=f"\n{_DRAWING_SCENE}", legacy="\n")
+    return _CORE_HEAD + fidelity + (f"\n{scene}\n" if scene else "") + _PRIORITY
 
 
 def rules_language(detected: Sequence[str]) -> str:
@@ -195,149 +172,3 @@ def surgical_repair(lang_name: str) -> str:
 WORD_RETRY = (
     "这一批只有一条，需要单独补译。请从头到尾完整译出，不留空，除名称、型号、公式外不照抄原文。"
 )
-
-
-# ── 文档说明 ──────────────────────────────────────────────────────────────
-
-PROFILE_MAX_CHARS = 1200
-_SAMPLE_BUDGET = 6000
-_SAMPLE_ITEM = 240
-_SAMPLE_HEAD = 2000
-
-PROFILE_SYSTEM = (
-    "你在翻译开始前通读文档，给译者写一份简短的说明。译者一次只看得到二十来条文字，看不到全文，靠这份说明统一理解。"
-    "用户给出文档里的文字，每行一条，尽量按原文先后排列（长文档只有一部分）。\n"
-    "用中文写说明，按下面几栏，每栏一行，没有内容的栏整栏不写；同一项只写在一栏里：\n"
-    "文档：是什么文件，属于什么专业，写给谁看。\n"
-    "各方：合同里的当事方和有职责的角色，在这个专业里通行的称呼。\n"
-    "简称：文中给出过全称、或能从上下文确定的简称和字母缩写。\n"
-    "短词：单独出现时容易译错的单字、短词和表格短格子，按本文档的意思。\n"
-    "术语：逐字直译会译错的专业词。\n"
-    "后四栏的每一项都写成「原文 → {target}译法」，意思不明显的在后面用括号注一句，各项用分号隔开；"
-    "箭头后面必须是{target}，写不出就不写这一项。只写原文能支持的，拿不准的不写；普通词、编号、型号、单位和标准号不写；"
-    "每栏最多 10 项，全文不超过 400 字。\n"
-    "如果后面附了「短词在原文中和相邻文字连起来的样子」，按这些连读判断短词的意思。\n"
-    "只输出说明正文，不要翻译全文，不要解释推理。"
-)
-
-_DEFINITION = re.compile(
-    r"简称|下称|统称|是指|系指|以下称|ci-après|désigné|dénommé|hereinafter|hereafter|referred to as|\bmeans\b"
-    r"|[（(]\s*[A-Z][A-Za-z.]{1,9}\s*[）)]",
-    re.IGNORECASE,
-)
-_LETTER = re.compile(r"[^\W\d_]")
-
-
-def profile_sample(texts: Iterable[str]) -> list[str]:
-    """给模型读的文字：放得下就整份按先后给；放不下时取开头、下定义的句子、其余均匀抽样，仍按先后排。"""
-    lines: list[str] = []
-    seen: set[str] = set()
-    for raw in texts:
-        text = " ".join(str(raw or "").split())
-        if text and text not in seen and _LETTER.search(text):
-            seen.add(text)
-            lines.append(text[:_SAMPLE_ITEM])
-    if sum(len(line) + 1 for line in lines) <= _SAMPLE_BUDGET:
-        return lines
-    picked: set[int] = set()
-    used = 0
-
-    def take(indexes: Iterable[int], limit: int) -> None:
-        nonlocal used
-        for index in indexes:
-            cost = len(lines[index]) + 1
-            if index in picked or used + cost > limit:
-                continue
-            picked.add(index)
-            used += cost
-
-    take(range(len(lines)), _SAMPLE_HEAD)
-    take((i for i, line in enumerate(lines) if _DEFINITION.search(line)), _SAMPLE_HEAD + 1500)
-    # 其余从头到尾均匀隔着取，后面的章节也有机会进样本；长短不一剩下的额度再补一轮。
-    average = max(1, sum(map(len, lines)) // len(lines) + 1)
-    step = max(1, len(lines) * average // max(average, _SAMPLE_BUDGET - used) + 1)
-    take(range(0, len(lines), step), _SAMPLE_BUDGET)
-    take(range(step // 2, len(lines), step), _SAMPLE_BUDGET)
-    return [lines[index] for index in sorted(picked)]
-
-
-_ITEM_ROW = re.compile(r"^[\W\d]*(各方|简称|短词|术语)\W*[：:]\s*(.*)$")
-_ABOUT_ROW = re.compile(r"^[\W\d]*文档\W*[：:]\s*")
-
-
-_CJK = re.compile(r"[\u3400-\u9fff]")
-
-
-_KNOWN_LANGUAGES = {*SUPPORTED_LANGS, *(name for names in EXPLICIT_LANGUAGE_ALIAS_GROUPS.values() for name in names)}
-
-
-def _is_rendering(source: str, target: str, language: str) -> bool:
-    """箭头后面是不是目标语言的译法：译成中文的要有汉字，译成西文的不能是汉字（括号里的注解不算）。"""
-    target = re.sub(r"[（(][^）)]*[）)]", "", target).strip(" 。")
-    if not target or source.strip().casefold() == target.casefold():
-        return False
-    if "中文" in language:
-        return bool(_CJK.search(target))
-    if not _CJK.search(target) or "日" in language or "韩" in language:
-        return True
-    # 自定义的语言（「粤语」）不知道用什么文字，不拦。
-    return bool(language) and language not in _KNOWN_LANGUAGES
-
-
-def tidy_profile(text: str, target_language: str = "") -> str:
-    """只留要求的那几栏：别的话（中转站的提示、模型的客套和推理）带进每批请求会误导译者。
-
-    对照栏里没写出目标语言译法的项也去掉；整栏都没有就去掉整栏。栏名后面换行再列各项的也认。
-    """
-    about: list[str] = []
-    columns: dict[str, list[str]] = {}
-    current = ""
-    for line in (raw.strip() for raw in text.splitlines()):
-        if match := _ITEM_ROW.match(line):
-            current, line = match[1], match[2]
-        elif match := _ABOUT_ROW.match(line):
-            current, line = "文档", line[match.end():]
-        if current == "文档":
-            about += [line] if line and not about else []
-            continue
-        # 括号里的注解也可能有分号，不在那里切。
-        for item in re.split(r"[；;](?![^（(]*[）)])", line) if current else []:
-            source, arrow, target = item.lstrip("-•* ").partition("→")
-            if arrow and _is_rendering(source, target, target_language):
-                columns.setdefault(current, []).append(item.strip(" 。-•*"))
-    kept = [f"文档：{about[0]}"] if about else []
-    return "\n".join([*kept, *(f"{name}：{'；'.join(items)}" for name, items in columns.items())])
-
-
-def reading_order(texts: Sequence[str], in_order: Iterable[str] | Callable[[], Iterable[str]]) -> list[str]:
-    """写文档说明用的文字按原文先后排；``in_order`` 是按先后排的原文，不在里面的接在后面。"""
-    if not on():
-        return list(texts)
-    found = set(texts)
-    ordered = [text for text in (in_order() if callable(in_order) else in_order) if text in found]
-    rest = found.difference(ordered)
-    return [*ordered, *(text for text in texts if text in rest)]
-
-
-def brief_of(prompt: str) -> str:
-    """翻译提示词里已经接上的文档说明，交给复查一起看；没有时为空。"""
-    return context_text(prompt) if on() else ""
-
-
-# ── 复查和审校 ────────────────────────────────────────────────────────────
-
-REVIEW_CONVENTIONS = (
-    "译者按这些约定翻译，照约定写的不算错：日期、金额和数字的写法随目标语言；中文的「万」「亿」换算成完整数值；"
-    "拉丁字母的人名、公司名照原文，译成中文时单独成条的写成「音译（原文）」；文中定义过的简称译成所指对象的说法；"
-    "代词可以换成所指对象的名称；专业词用该专业通行的说法，不要求逐字对应。\n"
-)
-
-
-def review_prompt(prompt: str) -> str:
-    """给复查、审校的提示词加上翻译约定（插在第一行后面，返回格式仍在最后）。"""
-    if not on():
-        return prompt
-    head, _, rest = prompt.partition("\n")
-    return f"{head}\n{REVIEW_CONVENTIONS}{rest}"
-
-

@@ -43,7 +43,7 @@ class TextRunnerSharedMixin:
         if total := self._runner_module().settle_rewritten_units(units, translations, quality_issues):
             self._log("INFO", f"  → {total} 处重新翻译的结果与已有译文完全相同，未重复写入。")  # type: ignore[attr-defined]
 
-    def _start_document_profile(self, engine, texts, target_lang, *, in_order=()):
+    def _start_document_profile(self, engine, texts, target_lang):
         """「自动识别场景」：在后台请模型通读全部文字、写文档说明，返回 Future。"""
         m = self._runner_module()
         # 集合的顺序每次启动都不同，一样长的句子取哪几条会跟着变：先排好。
@@ -56,7 +56,7 @@ class TextRunnerSharedMixin:
             try:
                 return m.request_document_profile(
                     engine.chat,
-                    prompt_v2.reading_order(texts, in_order),
+                    texts,
                     target_language=m.get_target_lang_display(target_lang),
                     log=self._log,  # type: ignore[attr-defined]
                 )

@@ -39,7 +39,6 @@ from pathlib import Path
 
 from loguru import logger
 
-from core import prompt_v2
 from core.text_language import (
     NON_LATIN_SCRIPT_RE,
     TARGET,
@@ -431,15 +430,6 @@ def _range_word(tokens: list[str], lang: str) -> bool:
     return False
 
 
-def _short_label(text: str) -> bool:
-    """只有字母、至少两个字母的短格子（表头「Dés.」、单位「ml」、专业代号「GO」）：是不是代号让模型判断。
-
-    带数字的（C1518、HA12）仍是编号；单个字母多半是轴线号，不送。只用于文字层，识别出来的短字不可靠。"""
-    if not prompt_v2.short_labels() or any(ch.isdigit() for ch in text):
-        return False
-    return any(len(word) >= 2 for word in WORD_RE.findall(text))
-
-
 def classify(row: dict, min_ocr: float, lang: str = "fr", strong_texts: set | None = None,
              target_lang: str = "zh") -> tuple[str, str]:
     t = row["source_text"]
@@ -450,7 +440,7 @@ def classify(row: dict, min_ocr: float, lang: str = "fr", strong_texts: set | No
         return "keep_source", "retained_formula"
     words = [w for w in WORD_RE.findall(t) if wordlike(w)]
     if not words and not NON_LATIN_SCRIPT_RE.search(t):
-        if row.get("origin") != "ocr" and (_range_word(t.split(), lang) or _short_label(t)):
+        if row.get("origin") != "ocr" and _range_word(t.split(), lang):
             return "translate", "candidate"
         return "keep_source", "retained_identifier"
     if classify_text_language(t, target_lang) == TARGET:
@@ -537,11 +527,6 @@ def _sig(t: str) -> tuple:
     return (re.sub(r"\D", "", t), "".join(sorted(re.findall(r"[<>≤≥=±%/×x*+-]", t))))
 
 
-def _case_matters(t: str) -> bool:
-    """短格子里大小写不同就是两个意思（MW 兆瓦、mW 毫瓦），各问各的。"""
-    return _short_label(t) and not any(wordlike(word) for word in WORD_RE.findall(t))
-
-
 def _letters_key(t: str) -> str:
     # letters of every script count (Chinese labels differ only in their characters)
     return "".join(c for c in strip_accents(t.casefold()) if c.isalnum())
@@ -580,7 +565,7 @@ def canonicalize(rows: list[dict]) -> dict[str, str]:
             if _sig(h) != st:
                 continue
             kh = _letters_key(h)
-            if kt == kh and not (h != t and _case_matters(h) and _case_matters(t)):
+            if kt == kh:
                 hit = h
                 break
             short = min(len(kt), len(kh))
@@ -637,9 +622,6 @@ def translation_problem(source: str, translation: str, target_lang: str) -> str:
     """译文能不能写回：空串可以；``retained_by_model`` 是模型原样退回或没译成目标语言的
     文字（保留原文），``residual_source`` 是译文里还夹着原文的文字（列进复核）。"""
     if norm_text(translation).casefold() == norm_text(source).casefold():
-        if prompt_v2.short_labels() and target_script_pattern(target_lang) is None and is_residual_foreign_text(translation, target_lang):
-            # 译成西文时，汉字原样退回（台、套）不会是代号：列进复核，不当作有意保留
-            return "residual_source"
         return "retained_by_model"
     if glosses_source(source, translation):
         # 「玛丽安娜·路易丝(MARIANNE LOUISE)」：模型自己也觉得这是要原样留下的名字、代码，
@@ -692,20 +674,14 @@ def request_error_reason(exc: BaseException) -> str:
 
 def needs_another_try(text: str, translated: str | None) -> bool:
     """Words that came back missing or untouched get one more try (core.translation_core.page_send)."""
-    if translated and _short_label(text) and not any(wordlike(word) for word in WORD_RE.findall(text)):
-        return False  # 短字母代号原样退回就是模型认为该保留，不再追问
     has_words = bool(WORD_RE.search(text)) or bool(NON_LATIN_SCRIPT_RE.search(text))
     return has_words and (not translated or norm_text(translated) == norm_text(text))
 
 
 def page_format(source_lang: str, target_lang: str) -> PageFormat:
     """这一页交给统一核心的格式专属判断（``PageJob.fmt``）。"""
-    if prompt_v2.short_labels():
-        prompt = prompt_v2.drawing_prompt(source_lang, target_lang)
-    else:
-        prompt = PROMPT.format(src=SOURCE_LANG_NAMES.get(source_lang, "外文"), dst=target_language_name(target_lang))
     return PageFormat(
-        prompt=prompt,
+        prompt=PROMPT.format(src=SOURCE_LANG_NAMES.get(source_lang, "外文"), dst=target_language_name(target_lang)),
         named_source=source_lang in SOURCE_LANG_NAMES,
         norm_text=norm_text,
         clean_text=clean_text,

@@ -307,7 +307,7 @@ def number_difference(source: str, translation: str) -> tuple[list[str], list[st
 
 def build_review_prompt(reason_lang: str = "zh") -> str:
     reason_language = _REASON_LANGUAGES.get(str(reason_lang or "zh").split("-", 1)[0], "简体中文")
-    return prompt_v2.review_prompt(
+    return (
         "你是严谨的翻译质量复查员。下面每一条译文都没有通过程序的自动检查，"
         "rule_finding 写了程序发现的问题。程序的检查很死板，经常误判，请你逐条判断"
         "译文是否完整、准确地传达了原文的全部实质信息。\n"
@@ -452,14 +452,12 @@ def _review_batch(
     error_callback,
     context_label: str,
     reason_lang: str = "zh",
-    document_note: str = "",
 ) -> dict[str, ReviewVerdict]:
     """一次请求复查一批；只返回模型答了的条目。出错返回空（调用方按拿不准处理）。"""
     payload = json.dumps(
         {
             "source_language": source_lang,
             "target_language": target_lang,
-            **({"document_note": document_note} if document_note else {}),
             "items": [
                 {
                     "id": item.id,
@@ -531,7 +529,6 @@ def review_translations(
     max_items: int = REVIEW_BATCH_MAX_ITEMS,
     max_chars: int = REVIEW_BATCH_MAX_CHARS,
     system_prompt: str | None = None,
-    document_note: str = "",
 ) -> dict[str, ReviewVerdict]:
     """复查 ``items``，返回 ``{id: ReviewVerdict}``；每个 id 都有结果（拿不准也算一个结果）。
 
@@ -557,7 +554,6 @@ def review_translations(
             error_callback=error_callback,
             context_label=context_label,
             reason_lang=reason_lang,
-            document_note=document_note,
         )
 
     def run_all(batches: list[list[ReviewItem]]) -> dict[str, ReviewVerdict]:
@@ -633,7 +629,6 @@ def review_and_repair(
     concurrency: int = 1,
     contexts: Mapping[str, str] | None = None,
     final_retranslate: Callable[[str, str, Sequence[str]], str | None] | None = None,
-    document_note: str = "",
 ) -> dict[str, RepairOutcome]:
     """规则没过的条目：复查 → 采用 / 带着问题重译 / 按老办法。返回 ``{原文: RepairOutcome}``。
 
@@ -679,7 +674,6 @@ def review_and_repair(
             context_label=context_label,
             reason_lang=reason_lang,
             concurrency=concurrency,
-            document_note=document_note,
         )
         stopped = should_stop is not None and should_stop()
         redo: dict[str, tuple[str, str]] = {}

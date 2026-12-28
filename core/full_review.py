@@ -30,7 +30,6 @@ from dataclasses import dataclass, field
 
 from loguru import logger
 
-from core import prompt_v2
 from core.call_ledger import folded_length, parsing_answer, with_purpose
 from core.prompt_cache import carry_meter
 from translator_adapter import labels
@@ -322,7 +321,7 @@ def split_window(window: Window, sequence_of: Callable[[], list[ReviewUnit]] | N
 
 def build_prompt(reason_lang: str = "zh") -> str:
     reason_language = _REASON_LANGUAGES.get(str(reason_lang or "zh").split("-", 1)[0], "简体中文")
-    return prompt_v2.review_prompt(
+    return (
         "你是严谨的译审，负责通读一段已经翻译好的文档，找出只有把前后几句放在一起读才看得出的问题。"
         "items 是按原文先后排的几条原文和译文；before 是紧挨在前面、已经定稿的几条，after 是紧挨在后面的一条原文，"
         "这两部分只供理解，不要审，也不要改。terms 是本文档已经定下的术语译法，必须照用。\n"

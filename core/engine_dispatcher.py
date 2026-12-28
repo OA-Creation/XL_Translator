@@ -2421,7 +2421,6 @@ def _apply_quality_filter(
                 reason_lang=review.reason_lang,
                 concurrency=review.concurrency,
                 contexts=review.contexts,
-                document_note=prompt_v2.brief_of(review.system_prompt),
             )
         except ApiKeyTemporarilyUnavailableError as exc:
             fatal = exc
