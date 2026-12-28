@@ -21,7 +21,7 @@ from collections.abc import Callable, Iterable, Sequence
 from decimal import Decimal
 
 from core.internal_switches import PDF_SHORT_LABELS, PROMPT_EXAMPLES, PROMPT_FULL_TEXT, PROMPT_V2, is_enabled
-from core.prompt_cache import append_batch_block, append_context_block, context_text, drop_context
+from core.prompt_cache import append_batch_block, append_closed_block, context_text, drop_context
 from core.prompt_examples import examples
 from core.user_rules.active import ACTIVE_RULES
 
@@ -162,21 +162,27 @@ _AFTER_AMOUNT = (
 _AMOUNT_RE = re.compile(
     rf"(?:({_AMOUNT})[ \t]?({_DASH})[ \t]?)?({_AMOUNT})[ \t]?(万亿|[万亿]){_AFTER_AMOUNT}", re.MULTILINE
 )
-#: 前面隔着分隔号还有数字：这个数可能不完整（「1，250 万」「3/5 万」「2、3 万」）。
-_NUMBER_BEFORE = re.compile(rf"[0-9][ \t]*(?:[.,/⁄、，×*]|{_DASH})[ \t]*$")
 #: 只换全角数字和小数点、几种波浪号；别的不换（「①5 万」换了就成了 15 万）。
 _PLAIN_DIGITS = str.maketrans("０１２３４５６７８９．～〜∼－", "0123456789.~~~-")
 _MAGNITUDES = {"万": 10**4, "亿": 10**8, "万亿": 10**12}
 
 
-def _continues_a_number(before: str) -> bool:
-    """前面紧挨着字母、小数点，或是任何一种数字（二、零、万、①、½）：后面这个数只是一截。"""
-    last = before.rstrip(" \t")[-1:]
-    return bool(
-        re.search(r"[A-Za-z.]$", before)
-        or (last and unicodedata.numeric(last, None) is not None)
-        or _NUMBER_BEFORE.search(before)
-    )
+def _starts_a_number(before: str) -> bool:
+    """前面的字能不能确定后面是一个完整的数：句首、汉字、隔着空格的字母，或前面不是数字的标点。
+
+    只认这几种。逐个排除（分组空格、小数点、斜杠、撇号……）总有漏的，漏一个就把错数写给模型。
+    """
+    text = before.rstrip()
+    if not text:
+        return True
+    last = text[-1]
+    if unicodedata.numeric(last, None) is not None:
+        return False
+    if last.isalpha():
+        return "\u3400" <= last <= "\u9fff" or len(text) < len(before)
+    rest = text[:-1].rstrip()
+    # 「3 万、5 万」前一个数到「万」就完了，标点后面是另一个数。
+    return not rest or rest[-1] in "万亿" or unicodedata.numeric(rest[-1], None) is None
 
 
 def amounts(texts: Iterable[str], target_lang: str) -> str:
@@ -198,8 +204,9 @@ def amounts(texts: Iterable[str], target_lang: str) -> str:
             low, dash, high, unit = match.groups()
             values = [full(number, unit) for number in (low, high) if number]
             if (
-                _continues_a_number(text[max(0, match.start() - 12):match.start()])
+                not _starts_a_number(text[:match.start()])
                 or values != sorted(set(values))
+                or values[-1] > values[0] * 100
                 or any(value != value.to_integral_value() for value in values)
                 or (low and re.fullmatch(r"(?:19|20)[0-9]{2}", low))
             ):
@@ -406,7 +413,11 @@ def append_document(prompt: str, texts: Iterable[str], *, local: bool = False, f
     if sum(map(len, dict.fromkeys(originals))) > DOCUMENT_LIMIT * 2:
         return prompt
     rules = ACTIVE_RULES.get()
-    hidden = {" ".join(text.split()) for text in rules.hidden(originals)} if rules else set()
+    hidden: set[str] = set()
+    if rules:
+        # 请求里遮的是原文，或（PDF）合并空格、全角转半角之后的字：两种写法都比。
+        forms = {form: text for text in originals for form in (text, " ".join(unicodedata.normalize("NFKC", text).split()))}
+        hidden = {" ".join(forms[form].split()) for form in rules.hidden(forms)}
     lines: list[str] = []
     used = 0
     joined = False
@@ -422,7 +433,7 @@ def append_document(prompt: str, texts: Iterable[str], *, local: bool = False, f
         else:
             lines.append(raw)
         joined = short
-    return append_context_block(prompt, f"{_DOCUMENT_HEAD}\n" + "\n".join(lines)) if lines else prompt
+    return append_closed_block(prompt, f"{_DOCUMENT_HEAD}\n" + "\n".join(lines)) if lines else prompt
 
 
 def without_document(prompt: str) -> str:

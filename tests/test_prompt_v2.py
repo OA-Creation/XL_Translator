@@ -206,7 +206,7 @@ def test_short_documents_travel_whole(monkeypatch):
     assert prompt_v2.append_document(prompt, ["甲方", "乙方"]) == prompt
     _switch(monkeypatch, PROMPT_FULL_TEXT)
     sent = prompt_v2.append_document(prompt, ["甲方", "乙方", "甲方", "这是一句比较长的话，单独占一行，不和短格子连在一起。", "丙方"])
-    assert "甲方 | 乙方\n这是一句" in plain_system(sent) and sent.rstrip().endswith("丙方")
+    assert "甲方 | 乙方\n这是一句" in plain_system(sent) and plain_system(sent).rstrip().endswith("丙方")
     assert prompt_v2.without_document(append_profile(sent, "文档：合同")) == append_profile(prompt, "文档：合同")
     assert prompt_v2.append_document(prompt, ["长" * 13000]) == prompt
     assert prompt_v2.append_document(prompt, ["甲方"], local=True) == prompt
@@ -260,6 +260,8 @@ def test_chinese_amounts_are_worked_out_by_the_program(monkeypatch):
     "2、3 万元", "3/5 万", "1 250 万", "2 万兆光口", "2025 万科项目", "13800001234 万工", "12\n万科", "1.23456 万",
     "十 5 万", "5 千 3 万", "200×5 万", "13800001234 万元",
     "1 亿零 500 万元", "①5 万元", "⒈5 万元", "1½ 万", "见附表 1，120 万元以上", "1，250 万", "合同 2019-3000 万元", "二〇 5 万",
+    "1\u00a0250 万元", "1\u202f250 万元", "1\u3000250 万元", "1 亿\u00a03000 万元", "3／5 万", "3·5 万", "1'250 万", "HRB400 万元",
+    "合同 18-3000 万元",
 ])
 def test_doubtful_amounts_are_left_to_the_model(monkeypatch, text):
     _switch(monkeypatch)
@@ -268,7 +270,7 @@ def test_doubtful_amounts_are_left_to_the_model(monkeypatch, text):
 
 @pytest.mark.parametrize("text, pair", [
     ("３．５万元", "3.5万 = 35,000"), ("1,250 万。", "1,250 万 = 12,500,000"), ("3〜5 万", "3~5 万 = 30,000~50,000"), ("3 万、5 万元", "3 万 = 30,000；5 万 = 50,000"),
-    ("3 万~5 万元", "5 万 = 50,000"), ("亏损 -3 万元", "3 万 = 30,000"), ("2.5 万余人", "2.5 万 = 25,000"),
+    ("RMB 3 万元", "3 万 = 30,000"), ("（5 万元）", "5 万 = 50,000"), ("3 万~5 万元", "5 万 = 50,000"), ("亏损 -3 万元", "3 万 = 30,000"), ("2.5 万余人", "2.5 万 = 25,000"),
     ("1.5 万亿元", "1.5 万亿 = 1,500,000,000,000"), ("年产 3 万 t/a", "3 万 = 30,000"), ("共 2 万", "2 万 = 20,000"),
     ("每年 4 万 kWh", "4 万 = 40,000"), ("1-1.2 万元", "1-1.2 万 = 10,000-12,000"),
 ])
@@ -352,3 +354,13 @@ def test_short_labels_that_differ_in_case_are_asked_apart(monkeypatch):
 
 def test_numbered_note_lines_are_kept():
     assert prompt_v2.tidy_profile("1. 文档：合同\n2. 各方：乙方 → Contractor", "英文") == "文档：合同\n各方：乙方 → Contractor"
+
+
+def test_what_is_added_after_the_document_text_survives_when_it_is_dropped(monkeypatch):
+    """有的步骤直接把一句话接在提示词末尾（保护标记怎么留、必须遵守的词条），不能算进原文那一段。"""
+    _switch(monkeypatch, PROMPT_FULL_TEXT)
+    prompt = prompt_v2.append_document("规则", ["监理每周巡查一次，并写出书面的巡查记录。"]) + "\n标记照抄。"
+    assert plain_system(prompt).endswith("巡查记录。\n\n标记照抄。")
+    assert plain_system(prompt_v2.without_document(prompt)) == "规则\n\n标记照抄。"
+    noted = append_profile(prompt_v2.append_document("规则", ["监理每周巡查一次，并写出书面的巡查记录。"]), "文档：合同")
+    assert plain_system(prompt_v2.without_document(noted)) == plain_system(append_profile("规则", "文档：合同"))

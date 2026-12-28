@@ -31,6 +31,7 @@ from core.numbered_batch import (
     PartialBatchError,
     json_answer,
     json_output_enabled,
+    should_stop_between_items,
     translate_numbered,
 )
 from core import prompt_v2
@@ -331,7 +332,8 @@ def drops_document_when_too_long(method):
         try:
             return method(self, texts, target_lang, system_prompt, *args, **kwargs)
         except Exception as exc:
-            if not is_context_length_error(exc):
+            stopped = should_stop_between_items()
+            if stopped or not is_context_length_error(exc):
                 raise
         result = method(self, texts, target_lang, shorter, *args, **kwargs)
         self._document_too_long = True

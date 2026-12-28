@@ -72,6 +72,12 @@ def json_answer_requested() -> bool:
 _STOP_BETWEEN: ContextVar[Callable[[], bool] | None] = ContextVar("numbered_stop_between", default=None)
 
 
+def should_stop_between_items() -> bool:
+    """任务是不是已经要停：同一次调用里还想再发一次请求前先问。"""
+    should_stop = _STOP_BETWEEN.get()
+    return should_stop is not None and should_stop()
+
+
 @contextmanager
 def stop_between_items(should_stop: Callable[[], bool] | None) -> Iterator[None]:
     """这段里编号对不上、要接着再问时，每次之前看一眼要不要停。
