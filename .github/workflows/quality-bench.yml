@@ -307,7 +307,7 @@ jobs:
           [[ "$APP_REF" =~ ^[0-9a-f]{40}$ ]] || { echo "app_ref 要填完整提交号" >&2; exit 2; }
           [[ "$RESUME" =~ ^[0-9]*$ ]] || { echo "old 要填上次的 run id" >&2; exit 2; }
           [[ "$DOCS" =~ ^[A-Za-z0-9\ -]*$ ]] || { echo "docs 写法不对" >&2; exit 2; }
-          [[ "$EXTRA_ARGS" == "" || "$EXTRA_ARGS" == "--go-on" || "$EXTRA_ARGS" =~ ^judge\ [0-9]+\ [0-9]+$ ]] || { echo "extra_args 只认 --go-on 或 judge <旧 run> <新 run>" >&2; exit 2; }
+          [[ "$EXTRA_ARGS" == "" || "$EXTRA_ARGS" == "--go-on" || "$EXTRA_ARGS" =~ ^judge(\ [0-9]+){4}$ ]] || { echo "extra_args 只认 --go-on 或 judge <旧 run> <新 run>" >&2; exit 2; }
       - name: Install a Chinese font
         run: sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends fonts-noto-cjk
       - name: Prepare both versions
@@ -324,15 +324,14 @@ jobs:
         run: |
           args=(--new "$APP_REF" $FAKE)
           if [[ "$EXTRA_ARGS" == judge* ]]; then
-            read -r _ off on <<< "$EXTRA_ARGS"
             runs="$BENCH_HOME/$AREA/${APP_REF:0:8}/runs"; mkdir -p "$runs"
-            for id in "$off" "$on"; do
+            for id in ${EXTRA_ARGS#judge}; do
               git fetch -q --depth=1 origin "quality-bench-results/$id"
-              git archive FETCH_HEAD tests/quality_bench/results/runs | tar -x --strip-components=4 -C "$runs" --wildcards '*batch-pv2-*'
+              git archive FETCH_HEAD tests/quality_bench/results/runs | tar -x --strip-components=4 -C "$runs" --wildcards '*batch-pv2*'
             done
             for f in tests/quality_bench/claude/ix/*.json.gz; do gunzip -c "$f" > "$runs/$(basename "$f" .gz)"; done
             ls -la "$runs"
-            args+=(--judge batch-pv2-off:batch-pv2-on ix-off:ix-on)
+            args+=(--judge batch-pv2-off:batch-pv2c ix-off:ix-on)
           elif [ -n "$EXTRA_ARGS" ]; then args+=("$EXTRA_ARGS"); fi
           if [ -n "$DOCS" ]; then read -ra picked <<< "$DOCS"; args+=(--docs "${picked[@]}"); fi
           python tests/quality_bench/claude/bench.py run "${args[@]}"
