@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import Any
 
 from fastapi import FastAPI, HTTPException, Response
 from loguru import logger
 
+from core import key_undo
 from core.model_roles import (
     ROLE_CLEANER,
     ROLE_IMAGE,
@@ -21,6 +23,7 @@ from core.model_roles import (
 )
 from settings import (
     AppSettings,
+    KeyChanges,
     delete_key,
     get_connection_scoped_key,
     is_kept_key_scope,
@@ -34,6 +37,7 @@ from settings import (
 )
 from api.schemas import (
     ApiKeyPayload,
+    KeyUndoPayload,
 )
 from api.routes._model_helpers import (
     _effective_role_signatures,
@@ -64,47 +68,41 @@ def register(app: FastAPI) -> None:
     def put_key(provider: str, payload: ApiKeyPayload) -> dict[str, Any]:
         if not provider.strip():
             raise HTTPException(422, "请先选择服务商。")
-        settings = load_settings()
-        refuse_unread_settings(settings)  # 先查，免得密钥改了、后面存设置才报错
-        before_signatures = _effective_role_signatures(settings)
-        before_credentials = _connection_credentials(settings)
-        save_key(provider, payload.api_key, payload.base_url)
-        _reset_roles_with_changed_effective_signature(
-            settings,
-            before_signatures,
-            message="API 密钥已变化，请重新测试这条连接。",
-        )
-        _reset_connections_with_changed_credential(
-            settings,
-            before_credentials,
-            message="API 密钥已变化，请重新测试这条连接。",
-        )
-        save_settings(settings)
+        changes: KeyChanges = {}
+        _change_keys(lambda: save_key(provider, payload.api_key, payload.base_url, changes=changes))
         return {
             "provider": provider,
             "base_url": payload.base_url,
             "has_key": bool(payload.api_key.strip()),
+            "key_undo": key_undo.offer(changes, extend=payload.undo_token),
         }
 
     @app.delete("/api/keys/{provider}", status_code=204)
     def remove_key(provider: str, base_url: str = "") -> Response:
-        settings = load_settings()
-        refuse_unread_settings(settings)  # 先查，免得密钥改了、后面存设置才报错
-        before_signatures = _effective_role_signatures(settings)
-        before_credentials = _connection_credentials(settings)
-        delete_key(provider, base_url)
-        _reset_roles_with_changed_effective_signature(
-            settings,
-            before_signatures,
-            message="API 密钥已变化，请重新测试这条连接。",
-        )
-        _reset_connections_with_changed_credential(
-            settings,
-            before_credentials,
-            message="API 密钥已变化，请重新测试这条连接。",
-        )
-        save_settings(settings)
+        _change_keys(lambda: delete_key(provider, base_url))
         return Response(status_code=204)
+
+    @app.post("/api/keys/undo", status_code=204)
+    def undo_key(payload: KeyUndoPayload) -> Response:
+        """把刚保存的密钥换回保存前的那把。旧密钥只在内存里留几秒，不经过界面。"""
+        try:
+            _change_keys(lambda: key_undo.undo(payload.token))
+        except key_undo.KeyUndoError as exc:
+            raise HTTPException(410, str(exc)) from exc
+        return Response(status_code=204)
+
+
+def _change_keys(change: Callable[[], None]) -> None:
+    """改密钥，并把用到它的连接打回「未测试」。"""
+    settings = load_settings()
+    refuse_unread_settings(settings)  # 先查，免得密钥改了、后面存设置才报错
+    before_signatures = _effective_role_signatures(settings)
+    before_credentials = _connection_credentials(settings)
+    change()
+    message = "API 密钥已变化，请重新测试这条连接。"
+    _reset_roles_with_changed_effective_signature(settings, before_signatures, message=message)
+    _reset_connections_with_changed_credential(settings, before_credentials, message=message)
+    save_settings(settings)
 
 
 def _connection_credentials(settings: AppSettings) -> dict[tuple[str, str], str]:

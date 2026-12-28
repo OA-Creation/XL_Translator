@@ -9,7 +9,7 @@ from fastapi import FastAPI, HTTPException
 from core.connectivity_check import check_connectivity
 from core.image_generation import check_image_generation_connectivity
 from core.model_catalog import ModelCatalogResult, fetch_openai_compatible_models
-from core import subscription_accounts, subscription_gate
+from core import key_undo, subscription_accounts, subscription_gate
 from core.model_roles import (
     MODEL_ROLES,
     ROLE_CLEANER,
@@ -60,6 +60,7 @@ from config import (
 )
 from settings import (
     AppSettings,
+    KeyChanges,
     ModelConnection,
     connection_key_scope,
     get_key,
@@ -321,8 +322,12 @@ def register(app: FastAPI) -> None:
                 message="API 密钥已变化，请重新测试这条连接。",
             )
         carry_over_throughput_profiles(settings, before_throughput_keys)
-        save_settings(settings, key_updates=_key_updates(connection, payload.api_key))
-        return _model_role_payload(settings_as_saved(settings), role)
+        changes: KeyChanges = {}
+        save_settings(settings, key_updates=_key_updates(connection, payload.api_key), key_changes=changes)
+        return {
+            **_model_role_payload(settings_as_saved(settings), role),
+            "key_undo": key_undo.offer(changes),
+        }
 
     @app.delete("/api/models/roles/{role}/connections/{connection_id}")
     def drop_role_connection(role: str, connection_id: str) -> dict[str, Any]:

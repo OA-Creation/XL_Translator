@@ -25,6 +25,12 @@ def _registered_surface(value: Any, *, file_based: bool) -> str:
 class ApiKeyPayload(BaseModel):
     api_key: str = Field(default="", max_length=16_384)
     base_url: str = Field(default="", max_length=2_048)
+    # 同一次保存里刚存连接时拿到的撤回凭证：并在一起，一次撤回两处都恢复。
+    undo_token: str = Field(default="", max_length=64)
+
+
+class KeyUndoPayload(BaseModel):
+    token: str = Field(min_length=1, max_length=64)
 
 
 class ClassifySourcesRequest(BaseModel):
