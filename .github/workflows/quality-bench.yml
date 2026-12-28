@@ -11,9 +11,9 @@ on:
   workflow_dispatch:
     inputs:
       command:
-        description: "run = 跑一遍；e0 = 同一版本连跑三遍并量波动；e0-judge = 只重做已提交 e0 的盲评；compare = 对比两次已提交的结果；stress = 批大小压力测试（E1）；e1 = 批大小的质量对比（E1）；models = 列出中转站每把密钥能用的模型名；e4 = 全文审校的窗口和审校模型（E4）；q4 = 最后一轮重译换强模型的定向实验（Q4）；cache-probe = 中转站提示词缓存探针（命中怎么报、门槛）；gen-long = 让裁判模型写一次 Q3 长样本的正文；gen-fuzzy = 让裁判模型造一次 Q8 相似句记忆库（docs 可填样本）；review-ask = 复核小窗「按要求重译」30 条真模型实测（extra_args 填模型，例如 luna sol ollama:qwen2.5:3b；ollama: 开头的在运行器上装 Ollama 拉模型跑）；readme = 真翻 README「翻译效果」的合成样本（tests/quality_bench/readme_samples），docs 可填样本文件名只跑这几份，switches 可填 TRANSLATOR_SWITCH_X=1 这类环境变量"
+        description: "run = 跑一遍；e0 = 同一版本连跑三遍并量波动；e0-judge = 只重做已提交 e0 的盲评；compare = 对比两次已提交的结果；stress = 批大小压力测试（E1）；e1 = 批大小的质量对比（E1）；models = 列出中转站每把密钥能用的模型名；e4 = 全文审校的窗口和审校模型（E4）；q4 = 最后一轮重译换强模型的定向实验（Q4）；cache-probe = 中转站提示词缓存探针（命中怎么报、门槛）；gen-long = 让裁判模型写一次 Q3 长样本的正文；gen-fuzzy = 让裁判模型造一次 Q8 相似句记忆库（docs 可填样本）；review-ask = 复核小窗「按要求重译」30 条真模型实测（extra_args 填模型，例如 luna sol ollama:qwen2.5:3b；ollama: 开头的在运行器上装 Ollama 拉模型跑）；readme = 真翻 README「翻译效果」的合成样本（tests/quality_bench/readme_samples），docs 可填样本文件名只跑这几份，switches 可填 TRANSLATOR_SWITCH_X=1 这类环境变量；claude-release = 发版总评改用 Claude Haiku 翻译和裁判（app_ref 填新版的完整提交号，对 v10.5.5 各三遍，累计 18 美元自动停；接着上次跑时 old 填上次的 run id），claude-release-fake = 同一套用假模型，不花钱"
         type: choice
-        options: [run, e0, e0-judge, compare, stress, e1, models, e4, q4, cache-probe, gen-long, gen-fuzzy, readme, pdf-routes, review-ask]
+        options: [run, e0, e0-judge, compare, stress, e1, models, e4, q4, cache-probe, gen-long, gen-fuzzy, readme, pdf-routes, review-ask, claude-release, claude-release-fake]
         default: run
       label:
         description: "run / e0：这次结果的名字（例如 v10.5.5、2b-numbered）；批测用 batch-<批号>-off / batch-<批号>-on，各自单独排队"
@@ -54,13 +54,13 @@ concurrency:
   # 只跑几份样本的小实验（switches 带 small=1）每次自己排队，也不占尺子排队位。
   # 批测（docs/VERIFICATION_BATCHES.md）：label 以 batch- 开头的每个名字自己排队，同一批「全关」「全开」两组同时跑，
   # 不占尺子排队位，也不会被后来的运行顶掉。
-  group: ${{ (inputs.command == 'e4' || inputs.command == 'q4' || inputs.command == 'cache-probe' || inputs.command == 'readme' || inputs.command == 'review-ask') && format('quality-bench-{0}', inputs.command) || (inputs.command == 'pdf-routes' && format('quality-bench-pdf-routes-{0}', inputs.label)) || (inputs.docs == 'zh-x2' && format('quality-bench-xlong-{0}', inputs.label)) || ((inputs.command == 'gen-long' || inputs.docs == 'zh-x1') && 'quality-bench-xlong') || (inputs.command == 'gen-fuzzy' && 'quality-bench-gen-fuzzy') || (contains(inputs.switches, 'small=1') && format('quality-bench-small-{0}', github.run_id)) || (startsWith(inputs.label, 'batch-') && format('quality-bench-batch-{0}', inputs.label)) || 'quality-bench' }}
+  group: ${{ startsWith(inputs.command, 'claude-release') && 'quality-bench-claude-release' || (inputs.command == 'e4' || inputs.command == 'q4' || inputs.command == 'cache-probe' || inputs.command == 'readme' || inputs.command == 'review-ask') && format('quality-bench-{0}', inputs.command) || (inputs.command == 'pdf-routes' && format('quality-bench-pdf-routes-{0}', inputs.label)) || (inputs.docs == 'zh-x2' && format('quality-bench-xlong-{0}', inputs.label)) || ((inputs.command == 'gen-long' || inputs.docs == 'zh-x1') && 'quality-bench-xlong') || (inputs.command == 'gen-fuzzy' && 'quality-bench-gen-fuzzy') || (contains(inputs.switches, 'small=1') && format('quality-bench-small-{0}', github.run_id)) || (startsWith(inputs.label, 'batch-') && format('quality-bench-batch-{0}', inputs.label)) || 'quality-bench' }}
   cancel-in-progress: false
 
 jobs:
   bench:
     name: Quality bench (${{ inputs.command }} ${{ inputs.label }}${{ inputs.old }} ${{ inputs.new }})
-    if: inputs.command != 'readme'
+    if: inputs.command != 'readme' && !startsWith(inputs.command, 'claude-release')
     runs-on: ubuntu-latest
     timeout-minutes: 240
     steps:
@@ -280,4 +280,65 @@ jobs:
           git checkout -q -b "$BRANCH" FETCH_HEAD
           git add -f tests/quality_bench/results
           git commit -q -m "README samples, run ${{ github.run_id }}" || exit 0
+          git push -q origin "$BRANCH"
+
+  claude-release:
+    # 发版总评用 Claude Haiku（tests/quality_bench/claude/）。密钥只进「Run」这一步，由转发进程读走，
+    # 不进软件设置、日志和结果分支。被取消或到上限时结果和账本照样推分支，下次用 old=<run id> 接着跑。
+    name: Claude release bench (${{ inputs.command }})
+    if: startsWith(inputs.command, 'claude-release')
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    env:
+      BENCH_HOME: ${{ github.workspace }}/../claude-bench
+      FAKE: ${{ inputs.command == 'claude-release-fake' && '--fake' || '' }}
+      AREA: ${{ inputs.command == 'claude-release-fake' && 'fake' || 'real' }}
+      APP_REF: ${{ inputs.app_ref }}
+      RESUME: ${{ inputs.old }}
+      DOCS: ${{ inputs.docs }}
+      EXTRA_ARGS: ${{ inputs.extra_args }}
+    steps:
+      - uses: actions/checkout@v6.0.3
+      - uses: actions/setup-python@v6.2.0
+        with:
+          python-version: "3.11"
+      - name: Check inputs
+        run: |
+          [[ "$APP_REF" =~ ^[0-9a-f]{40}$ ]] || { echo "app_ref 要填完整提交号" >&2; exit 2; }
+          [[ "$RESUME" =~ ^[0-9]*$ ]] || { echo "old 要填上次的 run id" >&2; exit 2; }
+          [[ "$DOCS" =~ ^[A-Za-z0-9\ -]*$ ]] || { echo "docs 写法不对" >&2; exit 2; }
+          [[ "$EXTRA_ARGS" == "" || "$EXTRA_ARGS" == "--go-on" ]] || { echo "extra_args 只认 --go-on" >&2; exit 2; }
+      - name: Install a Chinese font
+        run: sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends fonts-noto-cjk
+      - name: Prepare both versions
+        run: python tests/quality_bench/claude/bench.py setup --repo . --new "$APP_REF" --python python
+      - name: Pick up the previous run
+        if: inputs.old != ''
+        run: |
+          git fetch -q --depth=1 origin "quality-bench-results/$RESUME"
+          git archive FETCH_HEAD "tests/quality_bench/results/claude-release/$AREA" | tar -x --strip-components=4 -C "$BENCH_HOME"
+          python tests/quality_bench/claude/bench.py status
+      - name: Run
+        env:
+          BENCH_ANTHROPIC_KEY: ${{ inputs.command == 'claude-release' && secrets.ANTHROPIC_API_KEY || '' }}
+        run: |
+          args=(--new "$APP_REF" $FAKE $EXTRA_ARGS)
+          if [ -n "$DOCS" ]; then read -ra picked <<< "$DOCS"; args+=(--docs "${picked[@]}"); fi
+          python tests/quality_bench/claude/bench.py run "${args[@]}"
+      - name: Push results and ledger to a branch
+        if: always()
+        env:
+          BRANCH: quality-bench-results/${{ github.run_id }}
+        run: |
+          [ -d "$BENCH_HOME/$AREA" ] || exit 0
+          python tests/quality_bench/claude/bench.py status | tee -a "$GITHUB_STEP_SUMMARY"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898283+github-actions[bot]@users.noreply.github.com"
+          git fetch -q --depth=1 origin main
+          git checkout -q --force -b "$BRANCH" FETCH_HEAD
+          mkdir -p tests/quality_bench/results/claude-release
+          rm -rf "$BENCH_HOME/$AREA/scratch-app-data" "$BENCH_HOME/$AREA/gateway.port"
+          cp -r "$BENCH_HOME/$AREA" tests/quality_bench/results/claude-release/
+          git add -f tests/quality_bench/results/claude-release
+          git commit -q -m "claude release bench, run ${{ github.run_id }}"
           git push -q origin "$BRANCH"
