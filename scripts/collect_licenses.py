@@ -30,7 +30,7 @@ def rust_packages() -> list[tuple[str, str, list[str]]]:
     if host is None:
         raise RuntimeError("rustc did not report its host platform")
     metadata = json.loads(subprocess.check_output(
-        ["cargo", "metadata", "--format-version", "1", "--locked", "--filter-platform", host[1],
+        ["cargo", "metadata", "--format-version", "1", "--filter-platform", host[1],
          "--manifest-path", str(ROOT / "src-tauri" / "Cargo.toml")],
         encoding="utf-8",
     ))
