@@ -392,3 +392,122 @@ def test_on_a_russian_page_capitals_that_look_latin_are_read_as_cyrillic():
     assert got == ["ОХРАНА", "A-101", "Gaine technique"]
     # only where Cyrillic is the page's own language (not a page of unknown language)
     assert engine.recognize([None], ("cyrillic",))[0].text == "OXPAHA"
+
+
+def _dark_band(ground=40, ink=255):
+    """深色底上一行浅色的字：色带 80–430 × 80–150，字在 104–122 之间。"""
+    page = np.full((900, 1000), 255, np.uint8)
+    page[80:150, 80:430] = ground
+    for x0, y0, x1, y1 in _letters(112, 260):
+        page[y0:y1, x0:x1] = ink
+    return page
+
+
+@pytest.mark.parametrize(("ground", "ink"), [(40, 255), (150, 255), (20, 170)])
+def test_light_lettering_on_a_dark_ground_stays_one_line(ground, ink):
+    from PIL import Image
+
+    chars = [(c, 0.98, 12 + 14 * n, 22 + 14 * n) for n, c in enumerate("Salledevue")]
+    engine = _FakeEngine((100, 100, 262, 127), [LineRead("Salledevue", 0.98, chars)])
+    rows = cjk_ocr.ppocr_rows(Image.fromarray(_dark_band(ground, ink)), engine)
+    assert [r["source_text"] for r in rows] == ["Salledevue"]   # 以前底色被当成一道道墙，一个字母一行
+    assert rows[0]["display_box"] == [112.0, 104.0, 248.0, 122.0]
+
+
+@pytest.mark.parametrize(("ground", "wall"), [(40, 255), (40, 110), (40, 75), (54, 0), (100, 65), (100, 0), (150, 0)])
+def test_a_wall_between_two_cells_on_a_dark_ground_still_cuts(ground, wall):
+    page = _dark_band(ground)
+    page[80:150, 180:182] = wall
+    box = _box(100, 100, 262, 127)
+    assert cjk_ocr._rules_across(cjk_ocr._inked(page, box), box, "h") == (80.5,)
+
+
+def test_dark_lettering_is_measured_on_the_page_itself():
+    page = _page_with_ink(rects=_letters(112, 260))
+    page[400:500, 100:300] = 20                                  # 没有字的深色底
+    for box in (_box(100, 100, 262, 127), _box(120, 420, 280, 450)):
+        assert cjk_ocr._inked(page, box) is page
+
+
+class _LinesEngine:
+    def __init__(self, boxes, reads):
+        self.boxes, self.reads = boxes, reads
+
+    def detect(self, sub):
+        return [(np.array([[x0, y0], [x1, y0], [x1, y1], [x0, y1]], np.float32), 0.9) for x0, y0, x1, y1 in self.boxes]
+
+    def recognize(self, crops):
+        return self.reads[:len(crops)]
+
+
+def test_a_dark_label_next_to_light_lettering_reads_as_before():
+    from PIL import Image
+
+    label = _page_with_ink(rects=_letters(112, 260))
+    chars = [(c, 0.98, 12 + 14 * n, 22 + 14 * n) for n, c in enumerate("Salledevue")]
+    read = LineRead("Salledevue", 0.98, chars)
+    alone = cjk_ocr.ppocr_rows(Image.fromarray(label), _LinesEngine([(100, 100, 262, 127)], [read]))
+    # 紧贴在上面的深色表头，框和下面这行挨着
+    label[60:99, 80:430] = 40
+    for x0, _y0, x1, _y1 in _letters(112, 260):
+        label[74:92, x0:x1] = 255
+    both = cjk_ocr.ppocr_rows(Image.fromarray(label), _LinesEngine([(100, 70, 262, 99), (100, 100, 262, 127)],
+                                                                   [read, read]))
+    assert both[1] == alone[0]
+    assert both[0]["source_text"] == "Salledevue"
+
+
+def test_light_lettering_that_runs_past_its_box_is_read_again_grown():
+    page = _dark_band()
+    page[80:150, 80:800] = 40
+    for x0, y0, x1, y1 in _letters(112, 400):
+        page[y0:y1, x0:x1] = 255
+    box = _box(100, 100, 300, 127)
+    grown = cjk_ocr._extended(cjk_ocr._inked(page, box), box, [box])
+    assert grown is not None and grown.x1 >= 388   # 最后一个字的右边
+
+
+def test_a_wall_as_wide_as_allowed_cuts_and_a_wider_one_does_not():
+    box = _box(100, 100, 262, 127)
+    for wall in (20, 255):
+        for width, cuts in ((8, 1), (12, 0)):
+            page = np.full((900, 1000), 90, np.uint8)
+            page[104:122, 112:122] = page[104:122, 230:240] = page[104:122, 130:140] = 255
+            page[80:150, 176:176 + width] = wall
+            assert len(cjk_ocr._rules_across(cjk_ocr._inked(page, box), box, "h")) == cuts, (wall, width)
+
+
+def test_both_lines_of_a_double_wall_on_a_dark_ground_cut():
+    page = _dark_band(40)
+    page[80:150, 180:182] = page[80:150, 184:186] = 255
+    box = _box(100, 100, 262, 130)
+    assert cjk_ocr._rules_across(cjk_ocr._inked(page, box), box, "h") == (80.5, 84.5)
+
+
+def test_heavy_dark_lettering_that_fills_its_box_is_no_light_lettering():
+    box = _box(100, 100, 262, 127)
+    heavy = np.full((900, 1000), 255, np.uint8)
+    for n in range(11):
+        heavy[102:125, 102 + 14 * n:114 + 14 * n] = 0
+    on_rule = _page_with_ink(rects=_letters(112, 260))
+    on_rule[123:128, 80:430] = 0
+    for page in (heavy, on_rule):
+        assert cjk_ocr._inked(page, box) is page
+
+
+def test_a_shadow_behind_light_lettering_does_not_hide_it():
+    box = _box(100, 100, 262, 127)
+    page = np.full((900, 1000), 100, np.uint8)
+    page[90:140, 100:140] = 20
+    for n in range(10):
+        page[104:122, 112 + 14 * n:117 + 14 * n] = 255
+    ink = cjk_ocr._inked(page, box)
+    assert isinstance(ink, cjk_ocr._LightInk)
+    assert cjk_ocr._rules_across(ink, box, "h") == ()
+
+
+def test_a_patch_of_a_photo_is_no_wall():
+    page = _dark_band(ground=90)
+    page[80:150, 170:195] = 20
+    box = _box(100, 100, 262, 127)
+    assert cjk_ocr._rules_across(cjk_ocr._inked(page, box), box, "h") == ()
