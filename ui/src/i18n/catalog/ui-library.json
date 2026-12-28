@@ -221,7 +221,6 @@
   "检查更新": {"en": "Check for updates", "fr": "Rechercher des mises à jour"},
   "帮助": {"en": "Help", "fr": "Aide"},
   "快速开始清单与常见问题": {"en": "Quick start checklist and FAQ", "fr": "Liste de démarrage rapide et questions fréquentes"},
-  "翻译 Excel、Word 和 CAD 图纸时优先复用这里的译法": {"en": "Translations saved here are reused first for Excel, Word and CAD drawings", "fr": "Les traductions enregistrées ici sont réutilisées en priorité pour Excel, Word et les plans CAO"},
   "交换语言方向": {"en": "Swap languages", "fr": "Inverser les langues"},
   "自定义目标语言不能交换": {"en": "A custom target language can't be swapped", "fr": "Une langue cible personnalisée ne peut pas être inversée"},
   "当前语言对没有可清洗的词条": {"en": "This language pair has no entries to clean up", "fr": "Cette paire de langues n'a aucune entrée à nettoyer"},

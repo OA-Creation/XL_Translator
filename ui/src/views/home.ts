@@ -80,7 +80,6 @@ function buildHero(types: Surface[]): HTMLElement {
   const big = el("div", "big");
   big.append(icon("upload", { size: "lg" }));
   hero.append(big, el("h2", undefined, t("拖入文件或文件夹")));
-  hero.append(el("p", undefined, t("Excel、Word、PPT、PDF 与图片、CAD 图纸都可以放在这里，Translator 会按类型分到对应的工作区并读取内容。")));
   const chips = el("div", "types");
   for (const surface of types) {
     const chip = el("button", "type-chip");
@@ -193,7 +192,7 @@ async function fillReady(slots: Record<"text" | "image" | "tm" | "domain", HTMLE
 export function mount(container: HTMLElement, _params: ViewParams): void {
   const generation = ++mountGeneration;
   installDropGlow();
-  setTopbar({ title: t("翻译"), subtitle: t("把文件交给 Translator，按类型自动进入对应工作区") });
+  setTopbar({ title: t("翻译") });
   const page = el("div", "home");
   container.append(page);
   disposeListeners?.();

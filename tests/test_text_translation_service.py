@@ -222,7 +222,7 @@ def test_document_profile_names_the_target_language():
     seen: list[str] = []
     def fake_chat(system, user):
         seen.append(system)
-        return "图纸说明"
+        return "文档：图纸说明"
 
     engine.chat = fake_chat
     assert service.document_profile(["Porte coupe-feu EI 60", "Mur porteur"]) != ""

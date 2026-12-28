@@ -351,7 +351,7 @@ class _Engine(TranslationEngine):
         self.chats += 1
         if self.network.kind:
             raise TextTransportError("made-up", kind="unreachable") from httpx.ConnectError("made-up")
-        return "A made-up site report."
+        return "文档：A made-up site report."
 
 
 LINES = [f"编的第{n:02d}行文字说明" for n in range(1, 41)]
@@ -463,7 +463,7 @@ def test_the_shared_description_waits_and_survives_a_pause(tmp_path):
         network.kind = ""
         runner.resume()
         _finish(client, thread)
-        assert list(runner._document_contexts.values()) == ["A made-up site report."]
+        assert list(runner._document_contexts.values()) == ["文档：A made-up site report."]
         assert sorted(client.pages) == [1, 2]
 
 

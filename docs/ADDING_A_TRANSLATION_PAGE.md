@@ -49,7 +49,7 @@ export type BuiltinSurface = "excel" | "word" | "pdf" | "cad" | "新板块";
 |---|---|---|
 | `SURFACE_LABEL` / `SURFACE_ICON` / `SURFACE_SHORT_NAME` / `SURFACE_PAGE_TITLE` | `surfaceLabel` / `surfaceIcon` / `surfaceShortName` / `surfacePageTitle` | 标签、图标、任务名里的简称、页标题 |
 | `SURFACE_FILE_NOUN` | `surfaceFileNoun` | 文件叫什么（「表格文件」「图纸」……），各处文案都会用到 |
-| `SURFACE_EMPTY_SUBTITLE` / `SURFACE_FIRST_EMPTY` / `SURFACE_BANNER_EMPTY` | `surfaceEmptySubtitle` / `surfaceFirstEmpty` / `surfaceBannerEmpty` | 空状态文案 |
+| `SURFACE_BANNER_EMPTY` | `surfaceBannerEmpty` | 空状态文案 |
 | `TOGGLES` | `surfaceToggles` | 运行设置里的开关列表 |
 
 这些表只在各自的访问函数里读一次，别处一律调访问函数（契约测试会数直接下标的次数）：访问函数对
@@ -174,7 +174,7 @@ class 新板块TaskRunner(BaseTaskRunner):
 | 后端登记 | `api/surfaces/__init__.py` 的 `_SURFACES` | `register_surface(surface)`，`builtin = False` |
 | 名称、图标、文件名词、开关 | 前端的表（`SURFACE_LABEL`、`TOGGLES` …） | `Surface` 的 `display_label`、`icon`、`file_noun`、`options`，经 `GET /api/surfaces` 给前端 |
 | 侧栏、路由、任务中心 | `TRANSLATE_ITEMS`、`registerView`、`tasks.ts` 的表 | 描述符到达后自动注册视图；侧栏默认不显示，在「扩展」页打开（顺序和显示与内置四种在同一张 `settings.translation_types` 表里），任务中心按描述符显示 |
-| 内置规则 | `CORE_TRANSLATION_PROMPT`，不能改 | 默认取清单的 `prompt`（`Surface.default_prompt`），没有则是通用的那份；用户可在翻译参数里改写（`settings.extensions[<id>].prompt`） |
+| 内置规则 | `engine_dispatcher.core_prompt_for` 给的通用那份，不能改 | 默认取清单的 `prompt`（`Surface.default_prompt`），没有则是通用的那份；用户可在翻译参数里改写（`settings.extensions[<id>].prompt`） |
 | 语言、补充要求等设置 | `settings.py` 上的平铺字段 | `settings.extensions[<id>]`，经 `core/surface_settings.py` 读写 |
 | 开关值 | `TaskOptions` 上的同名字段 | 请求的 `options` 字典 |
 | 统计格、文件表列 | 板块自己的 `if (surface === "…")` 分支 | 通用的一套（文件数、总大小、跳过项；文件、格式、大小、状态） |

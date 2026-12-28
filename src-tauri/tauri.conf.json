@@ -41,7 +41,10 @@
       "icons/Assets.car"
     ],
     "resources": {
-      "resources/sidecar": "sidecar"
+      "resources/sidecar": "sidecar",
+      "../LICENSE": "LICENSE",
+      "../ADDITIONAL_PERMISSIONS.md": "ADDITIONAL_PERMISSIONS.md",
+      "../THIRD_PARTY_NOTICES.md": "THIRD_PARTY_NOTICES.md"
     },
     "macOS": {
       "minimumSystemVersion": "12.0",

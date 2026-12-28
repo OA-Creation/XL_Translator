@@ -19,10 +19,6 @@
     "en": "Basic PDF capabilities are enabled. Click “Install” to add full layout preservation and drawing text recognition.",
     "fr": "Les fonctions PDF de base sont activées. Cliquez sur «\u00a0Installer\u00a0» pour ajouter la mise en page complète et la reconnaissance du texte des plans."
   },
-  "一站启用 PDF 保持原排版、图纸原位译字与扫描线条字识别；全部在本机运行，不上传文件。": {
-    "en": "Enable PDF layout preservation, in-place drawing translation, and scanned/vector text recognition in one step. Runs locally; files are never uploaded.",
-    "fr": "Activez en une étape la conservation de mise en page PDF, la traduction sur place des plans et la reconnaissance du texte scanné ou vectoriel. Exécution locale, sans envoi de fichiers."
-  },
   "一站式本地 PDF 排版与识别能力，全部在本机运行、不上传文件：自动处理文字页保持原排版、工程图纸原位译字与扫描线条字识别。底层按依赖顺序自动安装，若个别模块需要重试或手动指定路径，可展开「高级明细」处理。": {
     "en": "All-in-one local PDF layout and recognition engine (runs locally, never uploads files): preserves layout on text pages, translates engineering drawings in place, and recognizes scanned/vector text. Dependencies install automatically in order; expand “Details” to retry or locate individual modules.",
     "fr": "Moteur local tout-en-un de mise en page et de reconnaissance PDF (exécution locale, aucun fichier envoyé)\u00a0: conserve la mise en page des pages texte, traduit les plans sur place et reconnaît le texte scanné ou vectoriel. Les dépendances s’installent automatiquement\u00a0; ouvrez «\u00a0Détails\u00a0» pour réessayer ou localiser un module."

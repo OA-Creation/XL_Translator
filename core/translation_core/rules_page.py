@@ -21,7 +21,7 @@ from core.language_retry_guard import LanguageRetryGuard, RetryBudget
 from core.literal_rules import LITERAL_RULES
 from core.residual_classifier import NUMBER_TOKEN_PATTERN
 from core.target_language_check import has_quantity, obvious_wrong_sentence, retry_target_language
-from core.translation_core.page_job import PageJob, single_attempt
+from core.translation_core.page_job import PageJob, single_attempt, trusted_native
 from core.translation_core.page_send import takes_source_lang
 from core.translation_core.qa_checks import check_text
 from core.translation_core.rules_qa import deterministic_qa_issues
@@ -76,7 +76,7 @@ def document_terms(job: PageJob) -> None:
     """R7.1：仅选可信文字层。等查库和续译都结束，再由发送钩子交回实际待译句。"""
     trusted = {
         row["model_input"] for row in job.to_model
-        if _trusted_native(row)
+        if trusted_native(row)
     }
     if not trusted:
         return
@@ -111,13 +111,18 @@ def receive(job: PageJob) -> None:
         written = fmt.clean_text(res.get(r["model_input"]) or "") or dst
         r["model_output"] = dst or None
         problem = fmt.translation_problem(r["model_input"], dst) if dst else ""
-        if not dst and r["model_input"] in job.review_rejected:
+        if not dst and r["model_input"] in job.review_rejected and fmt.keeps_unconfirmed(r["model_input"]):
+            r.update(decision="keep_source", decision_reason="retained_by_model", translation_source="retained_by_model")
+        elif not dst and r["model_input"] in job.review_rejected:
             r.update(decision="review", decision_reason="check_failed",
                      review_note=job.review_rejected[r["model_input"]])
         elif not dst:
             r.update(decision="review", decision_reason="model_missing")
         elif problem == "retained_by_model":
             r.update(decision="keep_source", decision_reason="retained_by_model", translation_source="retained_by_model")
+        elif problem == "residual_source" and dst.casefold() == fmt.norm_text(r["model_input"]).casefold():
+            # 汉字原样退回：复查采用了也不算译好，列复核
+            r.update(decision="review", decision_reason=problem)
         elif r["model_input"] in job.review_drafts:
             # 写回最后一版译文，列给用户复核（带复查意见和修改建议）；不存进记忆库
             r.update(translation=written, translation_source="model", decision="write",
@@ -218,14 +223,6 @@ def terms_not_applied(job: PageJob) -> None:
 
 
 # ── ⑥ 修复 ───────────────────────────────────────────────────────────────
-
-
-def _trusted_native(row: dict) -> bool:
-    return row.get("origin") == "native" and not any(row.get(key) for key in (
-        "invisible_text", "model_read_unsure", "unsure_numeric", "ocr_vision_digit_conflict",
-        "ocr_text_original",
-    ))
-
 
 _MARK = re.compile(r"⟦[^⟧]*⟧|</?g\d+>|<x\d+\s*/>")
 
@@ -382,7 +379,7 @@ def retry_wrong_language(job: PageJob, *, mask: Mask, unmask: Unmask) -> None:
     """R6.13：同一模型输入只问一次，只改可信文字层。已原样重发的错语直接列复核。"""
     groups: dict[str, list[dict]] = {}
     for row in job.to_model:
-        if (row["decision_reason"] == "model_translation" and _trusted_native(row)
+        if (row["decision_reason"] == "model_translation" and trusted_native(row)
                 and not row.get("review_note")
                 and not row.get("term_review") and not row.get("key_info_review")
                 and row["model_input"] not in job.review_rejected):

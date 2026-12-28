@@ -236,7 +236,7 @@ class PptxTaskTests(IsolatedAppDataTestCase):
         assert _texts(out, "ppt/slides/slide2.xml")[0] == french("项目概况")
         # The slide number is a field: the model gets a token for it and the field stays.
         assert french("第 ⟦1⟧ 页").replace("⟦1⟧", "3") in _texts(out, "ppt/slides/slide3.xml")
-        assert engine.prompts[0].startswith(CORE_TRANSLATION_PROMPT)
+        assert engine.prompts[0].startswith("你是专业文档译者。")
         assert "不扩写" in engine.prompts[0]
         # The vertical text box on slide 7 is reported by write and listed for review.
         assert [(item["location"], item["issue"]) for item in done.review["items"]] == [

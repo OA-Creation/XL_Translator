@@ -108,12 +108,13 @@
 | `core/residual_*.py` | 译文残留中文体检、确定性修复、修复阶梯，供统一核心与各执行器共用 |
 | `core/language_preflight.py`、`core/mixed_language.py`、`core/language_registry.py`、`core/zh_hant/` | 自动识别源语言、混合语言段落、目标语言注册排序、繁体中文判定与简转繁，全格式共用 |
 | `core/document_profile.py`、`core/document_terms.py`、`core/context_pack.py`、`core/grid_context.py`、`core/batch_tiers.py`、`core/numbered_batch.py`、`core/unit_ledger.py`、`core/unit_order.py`、`core/header_footer_channel.py`、`core/translation_filter.py`、`core/translation_protocol.py` | 翻译前准备与分批骨架：自动识别场景、全文统一词、上下文包、表格行列上下文、自适应批大小、编号分批、单元台账与顺序、页眉页脚通道、过滤与返回协议，供统一核心与执行器共用 |
-| `core/prompt_v2.py` | 第二版翻译提示词（内部开关 `prompt_brief`，默认关）：内置规则、返回格式、文档说明、复查约定、改稿写法各一份 |
+| `core/prompt_v2.py`、`core/prompt_examples.py` | 第二版翻译提示词（内部开关 `prompt_brief`、`prompt_examples`、`pdf_short_labels`，默认开，关上回到第一版）：内置规则、返回格式、文档说明、复查约定、改稿写法各一份，对错示例按语言方向挑一套 |
 | `core/aligned_quality_steps.py`、`core/full_review.py`、`core/full_review_step.py`、`core/review_context.py`、`core/review_quiz.py`、`core/translation_review.py`、`core/translation_coverage.py`、`core/coverage_arbitration.py`、`core/line_labels.py`、`core/key_info_check.py`、`core/length_anomaly.py`、`core/nothing_translated.py`、`core/strong_retry.py`、`core/target_language_check.py`、`core/language_retry_guard.py`（错语重译的上限、熔断、限流等待）、`core/post_write_check.py` | 通用质量检查、模型复查、全文审校、覆盖率与补译仲裁、关键信息/长度/目标语/全失败校验、强模型重译与写后核对，由统一核心与各执行器调用 |
 | `core/typography_*.py`、`core/math_words.py`、`core/pinyin_readings.py`、`core/font_metrics.py`、`core/text_box_fit.py` | 语言排印规则与词表、公式词判定、汉字读音表、字体测量与文本框缩字估算，跨格式中立辅助（PDF 折行续行判断在 `core/formats/pdf/wrapped_lines.py`） |
 | `core/formats/pdf/babeldoc_*.py`、`core/formats/pdf/ocr_*.py`、`core/formats/cad/oda_component_install.py`、`core/formats/pdf/ppocr_*.py`、`core/install_failures.py` | 可选外部组件（BabelDOC、Tesseract OCR、PP-OCR、ODA）的清单、一键安装、运行时调用与失败诊断记录 |
 | `core/staged_output.py` | 在目标所在卷独占创建暂存文件，退出时清理未发布的副本。是否允许替换由各格式决定。 |
 | `core/busy_files.py` | Windows 上替换、删除文件被短暂占用时有限次重试（共约 1.5 秒）。设置、密钥和解析缓存用它。 |
+| `core/key_undo.py` | 刚保存的密钥可以撤回：旧密钥只在内存里留 10 秒（界面显示 8 秒），凭证交给 `POST /api/keys/undo`，由 `settings.restore_keys` 原样放回；界面在 `ui/src/key-undo.ts`（提示条和 ⌘Z / Ctrl+Z）。 |
 | `core/file_scanner.py`、`core/source_stats.py`、`core/source_layout.py`、`core/phase_progress.py`、`core/task_history.py`、`core/task_history_archive.py`、`core/task_logger.py`、`core/process_artifacts.py`、`core/process_cleanup.py`（完整重置清任务过程文件夹）、`core/resume_detection.py`、`core/output_metadata.py`、`core/output_name_translation.py`、`core/safe_filename.py`、`core/path_utils.py` | 任务通用设施：扫描与统计、输出相对布局与命名、阶段进度、历史与日志、过程产物目录、续译检测、元信息与跨平台安全路径。任务历史不限条数：最近 200 条在 JSON 文件里（每次保存整份重写），更早的转进旁边的归档库 |
 | `core/document_config.py`、`core/config_file_detect.py`、`core/config_crypto.py`、`core/_embedded_key.py`、`core/diagnostics.py`、`core/feedback.py`、`core/raw_error_digest.py`、`core/user_facing_errors.py`、`core/startup_imports.py`、`core/startup_timing.py`、`core/repo_stars.py` | 配置包导入导出与加密、诊断包与反馈、错误脱敏与用户文案、懒加载与启动耗时记录、GitHub Star 计数 |
 | `core/model_*.py`、`core/engine_dispatcher.py`、`core/failover_engine.py`、`core/api_scheduler.py`、`core/api_config_check.py`、`core/connectivity_check.py`、`core/connection_switch_report.py` | 模型配置、角色、吞吐量、连通性/配置检查、失败切换、运行中切换汇报与全局并发调度 |
@@ -208,8 +209,12 @@
   内置四种加每个 `ext:` 类型各一个（标签用类型名，顺序同「扩展」页，隐藏的也保留）：目标语言、源语言写
   `extensions.<id>`；提示词卡片走 `/api/domains/ext:<id>`（只认已注册的类型），其中「内置规则」可以改
   （存 `extensions.<id>.prompt`，与默认相同或清空存成空），「恢复默认」回到清单的 `prompt`，没有则是
-  `CORE_TRANSLATION_PROMPT`；速率与重试只有一句说明。发给模型的基础段由 `engine_dispatcher.core_prompt_for`
+  通用的那份；速率与重试只有一句说明。发给模型的基础段由 `engine_dispatcher.core_prompt_for`
   依次取：用户改过的 → 清单 → 通用的那份，再接补充要求、文档说明和固定术语；内置四种始终是通用的那份。
+  通用的那份在 `prompt_brief` 关着时是 `CORE_TRANSLATION_PROMPT`，开着时是 `core/prompt_v2.py` 按原文语言和目标语言
+  取舍的规则，清单开头照抄 `CORE_TRANSLATION_PROMPT` 的那段也换成它（`prompt_v2.extension_prompt`）。页签里显示的
+  取自 `GET /api/domains/builtin-prompts` 的 `rules`，和发出去的是同一份；用户改过、规则已不完整的，
+  发送时在后面另接一段兜底（`prompt_v2.extension_backstop`），和返回格式一样不在页签里显示。
   翻译参数配置包带 `extensions` 节（不含侧栏的 `pinned` / `order`），导入时按类型逐项合并；单独导出的
   提示词文件只带各类型的语言和提示词。
 - **测试**：`tests/fixtures/sample_surface.py` 注册仅测试用的 `ext:sample`（扫描 `.txt`，原样写出，
@@ -573,6 +578,7 @@ status | stop`（源码里 `./.venv/bin/python3 -m cli …`）。`scripts/launch
 | `ui/src/guide-pages.ts` | 各页「使用说明」的内容（maple 2026-12-05） |
 | `ui/src/guide.ts` | 各页「使用说明」（maple 2026-12-05 定的方案；前身是 2026-10-27 的 PDF / CAD 首次使用指引） |
 | `ui/src/icons.ts` | V9 图标库 —— 从 docs/archive/mockups/2026-08-06_v9_full_redesign.html 的 <symbol> 定义原样迁移 |
+| `ui/src/key-undo.ts` | 刚保存的密钥可以撤回：底部提示条带「撤回」按钮，8 秒内也可以按 ⌘Z（Windows 是 Ctrl+Z） |
 | `ui/src/markdown.ts` | 更新说明的极简 Markdown 渲染器 |
 | `ui/src/model-missing.ts` | 还没连文本翻译模型时的「还差一步：连接翻译模型」：首页「已就绪」一栏和各翻译页顶部说同一句话、给同一个按钮 |
 | `ui/src/model-pill.ts` | 顶栏右侧「当前模型」药丸的数据来源 |
@@ -630,7 +636,8 @@ status | stop`（源码里 `./.venv/bin/python3 -m cli …`）。`scripts/launch
 | `ui/src/views/tm-switches.ts` | 记忆库的三个开关（settings.tm）的名称、说明和默认值，只在记忆库页的「更多 · 记忆库设置」里、 打开高级模式后显示 |
 | `ui/src/views/word.ts` | Word 工作区视图 —— 薄封装 |
 | `ui/src/views/workspace-output-location.ts` | 工作台：「输出位置」区（输出到哪里、文件名怎么起）和它的设置保存 |
-| `ui/src/views/workspace-pdf-grid.ts` | PDF 任务进行中的逐页面板：上面是全部页码的格子（要处理的排最前），下面固定看一页 （原因、原文译文对照、操作按钮），运行日志在旁边的标签里 |
+| `ui/src/views/workspace-pdf-done.ts` | PDF 任务结束后的逐页面板：和进行中同一个样子（workspace-pdf-grid.ts），这里管结束后能做什么： 单页重新生成、改文字、把失败的几页一起重新生成 |
+| `ui/src/views/workspace-pdf-grid.ts` | PDF 任务的逐页面板：上面是全部页码的格子（要处理的排最前），下面固定看一页（原因、原文译文 对照、操作按钮），旁边的标签里进行中是运行日志，结束后是文件清单 |
 | `ui/src/views/workspace-pdf-numbers.ts` | PDF 扫描页数字确认面板、原文放大和双栏定位，按页保存逐处选择 |
 | `ui/src/views/workspace-pdf-page-actions.ts` | 翻译工作区 · PDF 任务没结束时对单页的操作：立即重试 / 重新生成、跳过、取消 |
 | `ui/src/views/workspace-pdf-pages.ts` | 翻译工作区 · PDF 任务结束后的逐页审核卡片（失败页批量重跑、分组折叠、只看有问题的页）、 页对比弹窗、每页的结果和说明文字，以及逐页快照拉取 |

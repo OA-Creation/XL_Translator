@@ -11,7 +11,9 @@
  * 每页先展开所有「高级」折叠块，再逐个点：下拉框（点框、点右边箭头各查一次）、语言框、
  * 带箭头 / aria-expanded / 「更多」「选择」「导出」这类字样的按钮。点一下没弹出东西的不算弹出触发器，跳过。
  *
- * 用法（仓库根目录）：node scripts/ui_popup_toggle_check.mjs [--out 目录]
+ * 同时逐个点开每页的「?」，量气泡箭头有没有对准问号、离问号是不是 8px。
+ *
+ * 用法（仓库根目录）：node scripts/ui_popup_toggle_check.mjs [--out 目录] [--only-motion | --only-hints]
  * 需要：Python 依赖（requirements.txt）、ui/node_modules、Playwright 和 Chromium。
  * 后端和样例同 ui_text_fit_check.mjs（scripts/ui_text_fit_server.py：临时数据目录 + 本机假模型）。
  * 12-05 起同时查动画（docs 见 motion.ts 的 leaveAndRemove）：打开要有进场、关上要有退场，时长在规范内。
@@ -183,6 +185,8 @@ async function checkTrigger(page, where, name, locator) {
 async function checkPage(page, where) {
   await closeOverlays(page);
   await expandFolds(page);
+  await checkHints(page, where);
+  if (args.includes("--only-hints")) return;
   const items = await page.evaluate((start) => {
     let next = start;
     const out = [];
@@ -272,6 +276,54 @@ async function run(info) {
   } finally {
     await browser.close();
   }
+}
+
+/**
+ * 当前画面上每个「?」：气泡箭头要正对问号中间，气泡和问号隔 8px（上方或下方）。
+ * 等 80 毫秒再量：中文断行点是监听插进去的，晚一步行数变了位置就会偏。
+ */
+async function checkHints(page, where) {
+  const { count, problems } = await page.evaluate(async () => {
+    const problems = [];
+    let count = 0;
+    const tips = () => document.querySelector(".tip:not([data-leaving])");
+    for (const badge of document.querySelectorAll("[data-hint-badge]")) {
+      if (!badge.getClientRects().length) continue;
+      badge.scrollIntoView({ block: "nearest" });
+      await new Promise((resolve) => setTimeout(resolve, 30));
+      badge.click();
+      await new Promise((resolve) => setTimeout(resolve, 80));
+      const tip = tips();
+      const name = (badge.getAttribute("aria-label") || "").slice(0, 24);
+      if (!tip) { problems.push(`${name}：点了没有气泡`); continue; }
+      count += 1;
+      const anchor = badge.getBoundingClientRect();
+      const box = tip.getBoundingClientRect();
+      const arrow = getComputedStyle(tip, "::after");
+      // 伪元素默认 content-box：width 不含边框，外框中心要把边框算上。
+      const arrowWidth = parseFloat(arrow.width)
+        + (arrow.boxSizing === "border-box" ? 0 : parseFloat(arrow.borderLeftWidth) + parseFloat(arrow.borderRightWidth));
+      const arrowX = box.left + tip.clientLeft + parseFloat(arrow.left) + parseFloat(arrow.marginLeft) + arrowWidth / 2;
+      const off = arrowX - (anchor.left + anchor.width / 2);
+      const gap = tip.classList.contains("below") ? box.top - anchor.bottom : anchor.top - box.bottom;
+      // 气泡开着时把问号推走（上方内容变高、窗格重排），气泡要跟过去。
+      const row = badge.parentElement;
+      const before = [box.left, box.top];
+      row.style.transform = "translate(-40px, 30px)";
+      await new Promise((resolve) => setTimeout(resolve, 60));
+      const movedTip = tips()?.getBoundingClientRect();
+      const movedAnchor = badge.getBoundingClientRect();
+      row.style.transform = "";
+      const above = movedTip ? movedAnchor.top - movedTip.bottom : NaN;
+      const under = movedTip ? movedTip.top - movedAnchor.bottom : NaN;
+      if (!(Math.abs(above - 8) <= 1 || Math.abs(under - 8) <= 1)) problems.push(`${name}：问号移动后气泡留在原处（${before.map(Math.round).join("，")}）`);
+      if (Math.abs(off) > 0.3) problems.push(`${name}：箭头偏 ${off.toFixed(1)}px`);
+      if (Math.abs(gap - 8) > 1) problems.push(`${name}：离问号 ${gap.toFixed(1)}px，应为 8px`);
+      document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    }
+    return { count, problems };
+  });
+  if (count || problems.length) record(where, `问号气泡对准（${count} 个）`, problems.length ? problems.join("；") : null);
 }
 
 function record(where, name, problem) {
@@ -496,7 +548,7 @@ async function main() {
     writeFileSync(path.join(OUT, "report.md"), lines.join("\n"));
     console.log(`\n共查 ${results.length} 处，不合格 ${bad.length} 处。报告：${path.join(OUT, "report.md")}`);
     if (exitCode === 0 && bad.length) exitCode = 1;
-    if (exitCode === 0 && results.length < 30 && !args.includes("--only-motion")) {
+    if (exitCode === 0 && results.length < 30 && !args.includes("--only-motion") && !args.includes("--only-hints")) {
       console.error(`只查到 ${results.length} 处弹出触发器，少得不正常（页面没打开或选择器失效），按出错处理。`);
       exitCode = 2;
     }

@@ -11,8 +11,9 @@ import json
 import unittest
 from unittest.mock import patch
 
-from config import CORE_TRANSLATION_PROMPT, EXTRA_PROMPT_HEADER
+from config import EXTRA_PROMPT_HEADER
 from core.engine_dispatcher import get_system_prompt
+from core.prompt_v2 import core_prompt
 from core.model_config import (
     MODEL_CONFIG_EXPORT_VERSION,
     apply_model_config_import,
@@ -207,8 +208,8 @@ class Phase3ModelContractTests(unittest.TestCase):
             domain_custom_prompts={"资料员要求": {"_base": "字段名称保持一致"}},
         )
         prompt = get_system_prompt(settings, target_lang="", source_lang="zh")
-        self.assertEqual(prompt, f"{CORE_TRANSLATION_PROMPT}\n\n{EXTRA_PROMPT_HEADER}\n字段名称保持一致")
-        self.assertEqual(get_system_prompt(AppSettings(), target_lang="", source_lang="zh"), CORE_TRANSLATION_PROMPT)
+        self.assertEqual(prompt, f"{core_prompt('zh')}\n\n{EXTRA_PROMPT_HEADER}\n字段名称保持一致")
+        self.assertEqual(get_system_prompt(AppSettings(), target_lang="", source_lang="zh"), core_prompt("zh"))
 
     def test_translation_engine_appends_fixed_output_protocol_after_domain_prompt(self) -> None:
         settings = AppSettings(domain_preset="自定义", custom_prompt="用户领域要求")
@@ -254,7 +255,7 @@ class Phase3ModelContractTests(unittest.TestCase):
             AppSettings(excel_domain_preset="已删除的要求"),
         ):
             prompt = get_system_prompt(settings, target_lang="", page_key="excel")
-            self.assertEqual(prompt, CORE_TRANSLATION_PROMPT)
+            self.assertEqual(prompt, core_prompt("zh"))
 
     def test_cleaning_full_override_cannot_remove_json_protocol(self) -> None:
         """M3B-07: full cleaner overrides must retain protocol boundaries."""

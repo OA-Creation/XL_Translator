@@ -344,7 +344,7 @@ class DomainOverrideUiSourcePinTests(unittest.TestCase):
     def test_core_rules_are_shown_read_only_from_the_backend(self) -> None:
         source = _read_ui("views/settings.ts")
         self.assertIn("/api/domains/builtin-prompts", source)
-        self.assertIn("core_prompt", source)
+        self.assertIn("coreRules[surface]?.sent", source)
         self.assertIn("prompt-readonly", source)
         self.assertNotIn("恢复内置默认", source)
         self.assertNotIn("promptLanguageValue", source)

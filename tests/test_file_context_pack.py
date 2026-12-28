@@ -11,10 +11,10 @@ from unittest.mock import patch
 import pytest
 
 from core import tm_manager
-from core.context_pack import CONTEXT_NOTE
 from core.formats.pdf.pdf_reflow_core import translate_paragraphs
 from core.internal_switches import FILE_CONTEXT_PACK, env_name
 from core.prompt_cache import split_system
+from core.prompt_v2 import CONTEXT_NOTE
 from core.translation_core.job import FileJob
 from core.translation_core.rules_text import (
     _safe_context_text,

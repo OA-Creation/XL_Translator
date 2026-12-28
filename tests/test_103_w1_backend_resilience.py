@@ -554,7 +554,7 @@ class TestA05DeterministicQaAndSelfHeal(IsolatedAppDataTestCase):
         assert healed.strong_retry_used == 1
         assert healed.fixed[src] == "3.2.1 梁高 250 mm，压力 12.50 MPa（标准值）"
         assert healed.flagged == {}
-        assert any("自动质检纠错要求" in p for p in strong_ok.calls)
+        assert any("上一次的译文没有通过检查" in p for p in strong_ok.calls)
 
         # 场景 B：强模型仍未修好时才标需复核
         strong_fail = _QaStrongEngine(fix=False)

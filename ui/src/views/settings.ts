@@ -84,7 +84,6 @@ import {
   isExtSurface,
   loadSurfaceDescriptors,
   orderedTypeKeys,
-  surfaceDescriptor,
   surfaceDescriptors,
   type ExtSurface,
 } from "../surface-descriptors";
@@ -279,28 +278,33 @@ export function formatCheckedAt(value: string): string {
 }
 
 // ---------------------------------------------------------------------------
-// 内置翻译规则：唯一事实来源是后端 GET /api/domains/builtin-prompts（config.py 的
-// CORE_TRANSLATION_PROMPT）。这里绝不能自己存一份硬拷贝——前端那份一过期，设置页
-// 显示的就不是真正发给模型的规则（高-14）。corePrompt 由 refreshSettings() 每次刷新
-// （fetchSettingsBundle 里的 fetchDomainBuiltinPrompts），拿不到时保持上一次的值。
+// 内置翻译规则：唯一事实来源是后端 GET /api/domains/builtin-prompts。这里绝不能自己存
+// 一份硬拷贝——前端那份一过期，设置页显示的就不是真正发给模型的规则（高-14）。规则随每页的
+// 原文语言、目标语言取舍，所以按页各一份；refreshSettings() 每次刷新，改过语言或内置规则后
+// 再读一次（persistSettings）。读不到就是空的：上一次的可能是改语言、导入或重置以前的，
+// 拿来给用户接着改会盖掉刚存的，所以只显示用户存过的，或者说明没读到。
 // ---------------------------------------------------------------------------
 
-let corePrompt = "";
+type CoreRules = Record<string, { sent: string; default: string }>;
+let coreRules: CoreRules = {};
+let coreRulesRead = 0;
 
-/** 读内置翻译规则；读不到返回 null，由 applyDomainBuiltinPrompts 保留上一次的值。 */
-async function fetchDomainBuiltinPrompts(): Promise<string | null> {
+/** 读内置翻译规则；读不到返回空的。 */
+async function fetchDomainBuiltinPrompts(): Promise<CoreRules> {
   try {
-    const payload = await client.request<{ core_prompt?: string }>("/api/domains/builtin-prompts");
-    return typeof payload.core_prompt === "string" ? payload.core_prompt : null;
+    const payload = await client.request<{ rules?: CoreRules }>("/api/domains/builtin-prompts");
+    return payload.rules ?? {};
   } catch (error) {
-    // 保留上一次成功拿到的值：这只是一次刷新失败，不代表内置文本变了。
-    console.warn("内置翻译规则读取失败，本次沿用上一次的缓存：", error); // i18n-ignore 控制台日志，不面向用户
-    return null;
+    console.warn("内置翻译规则读取失败：", error); // i18n-ignore 控制台日志，不面向用户
+    return {};
   }
 }
 
-function applyDomainBuiltinPrompts(value: string | null): void {
-  if (value !== null) corePrompt = value;
+/** 语言或内置规则刚存过，手上那份已经旧了：重读，只认最后一次。 */
+async function rereadCoreRules(): Promise<void> {
+  const mine = ++coreRulesRead;
+  const rules = await fetchDomainBuiltinPrompts();
+  if (mine === coreRulesRead) coreRules = rules;
 }
 
 // 下拉里「＋ 新增补充要求」的占位值。
@@ -591,10 +595,7 @@ export function mount(container: HTMLElement, params: ViewParams): void {
       : "models";
   setModelPillSettingsRole(currentPage === "models" ? modelRole : null);
 
-  setTopbar({
-    title: t("设置"),
-    subtitle: t("模型、翻译参数、外观与数据"),
-  });
+  setTopbar({ title: t("设置") });
 
   const nav = document.createElement("div");
   nav.className = "set-nav";
@@ -1061,7 +1062,7 @@ function applyRevalidateSnapshot(snapshot: RevalidateSnapshot): void {
 /** 屏幕上的设置页由哪些数据画成。后台重读前后一比，一样就不重画。 */
 function viewDataSignature(): string {
   return JSON.stringify([
-    settings, modelRoles, targetOptions, sourceOptions, corePrompt,
+    settings, modelRoles, targetOptions, sourceOptions, coreRules,
     providerBaseUrlDefaults, providerApiKeyPages, apiKeyPagesByHost, providerBaseUrlHintSources,
     providerBaseUrlOptions, [...providerBaseUrlDisabled], disabledBaseUrlPlaceholderSource,
     rateOverview, activeTaskCount, maintenanceOverview,
@@ -1359,7 +1360,7 @@ type SettingsBundle = {
   settings: JsonObject;
   providerDefaults: ProviderDefaultsPayload | null;
   roles: Record<string, JsonObject>;
-  corePrompt: string | null;
+  coreRules: CoreRules;
 };
 
 // 读和写分开：后台刷新（revalidateInBackground）要先把几份数据都读回来、确认这期间没有
@@ -1373,14 +1374,14 @@ async function fetchSettingsBundle(): Promise<SettingsBundle> {
     fetchModelRoles(),
     fetchDomainBuiltinPrompts(),
   ]);
-  return { settings: settingsPayload, providerDefaults, roles, corePrompt: builtinPrompt };
+  return { settings: settingsPayload, providerDefaults, roles, coreRules: builtinPrompt };
 }
 
 function applySettingsBundle(bundle: SettingsBundle, opts: { alignAppearance?: boolean } = {}): void {
   settings = bundle.settings;
   applyProviderDefaults(bundle.providerDefaults);
   applyModelRoles(bundle.roles);
-  applyDomainBuiltinPrompts(bundle.corePrompt);
+  coreRules = bundle.coreRules;
   // 启动后的预取不碰外观：那时用户可能正在快速开始向导里选主题，预取读到的是选之前的值。
   // 进设置页时的后台刷新会再对齐一次。
   if (opts.alignAppearance === false) return;
@@ -1538,6 +1539,7 @@ export async function persistSettings(patch: JsonObject): Promise<void> {
     method: "PUT",
     body: JSON.stringify(patch),
   });
+  if (/_lang"|"extensions"/.test(JSON.stringify(patch))) await rereadCoreRules();
 }
 
 export async function saveSettingPath(path: string, value: string | number | boolean | null): Promise<void> {
@@ -1556,7 +1558,7 @@ export function sectionLabel(labelText: string): HTMLDivElement {
 }
 
 export function hintBadge(hint: string): HTMLSpanElement {
-  return createHintBadge(hint, "swrow-hint");
+  return createHintBadge(hint);
 }
 
 export function fieldWithHint(labelText: string, control: HTMLElement, hint?: string): HTMLDivElement {
@@ -1671,9 +1673,10 @@ export function tcHead(title: string, tools: HTMLElement[] = []): HTMLDivElement
 
 /**
  * 设置页的一节（流光原型 .sec）：节与节之间只有一条发丝线，不再是一张张卡片。
- * 有标题、说明或右上角按钮时画 .sh 头；body 是这一节的内容区，调用方往里放。
+ * 有标题、说明或右上角按钮时画 .sh 头；说明一般用 hint 收进标题旁的「?」，desc 只留给
+ * 动手前必须看到的话（会删什么、要花多少）；body 是这一节的内容区，调用方往里放。
  */
-export function sec(opts: { title?: string; desc?: string; actions?: HTMLElement[]; className?: string } = {}): { root: HTMLDivElement; body: HTMLDivElement } {
+export function sec(opts: { title?: string; desc?: string; hint?: string; actions?: HTMLElement[]; className?: string } = {}): { root: HTMLDivElement; body: HTMLDivElement } {
   const root = document.createElement("div");
   root.className = opts.className ? `sec ${opts.className}` : "sec";
   if (opts.title || opts.desc || opts.actions?.length) {
@@ -1684,6 +1687,7 @@ export function sec(opts: { title?: string; desc?: string; actions?: HTMLElement
     if (opts.title) {
       const h3 = document.createElement("h3");
       h3.textContent = opts.title;
+      if (opts.hint) h3.append(hintBadge(opts.hint));
       copy.append(h3);
     }
     if (opts.desc) {
@@ -1707,7 +1711,7 @@ export function sec(opts: { title?: string; desc?: string; actions?: HTMLElement
   return { root, body };
 }
 
-/** 一行选项（流光原型 .opt-row）：左边标题和一句灰色说明，右边开关、分段或按钮。 */
+/** 一行选项（流光原型 .opt-row）：左边标题，说明用 hint 收进「?」（desc 只留给动手前必须看到的话），右边开关、分段或按钮。 */
 export function optRow(opts: { title: string; desc?: string; hint?: string; control: HTMLElement | HTMLElement[]; className?: string }): HTMLDivElement {
   const row = document.createElement("div");
   row.className = opts.className ? `opt-row ${opts.className}` : "opt-row";
@@ -1905,26 +1909,19 @@ function importPromptConfig(): void {
   pickJsonFile(previewDocumentConfigImport, t("提示词配置导入预览失败"), DOCUMENT_CONFIG_ACCEPT);
 }
 
-// 页签下划线上一次停在哪：切页签会整页重画，新画出的下划线先放在旧位置，下一帧再滑到
-// 新页签下面，看起来就是同一条线滑过去的。
-let paramsTabUnderline: { left: number; top: number; width: number } | null = null;
-
 function renderParamsPage(host: HTMLElement): void {
   // 导入导出是整个「翻译参数」页的入口，放在页首，避免用户滚到页面底部才发现。
   // 配置包同时包含各页面参数、语言和领域提示词，因此这里也就是提示词的一键导入/导出。
   const bundleTitle = t("一键备份或导入 Excel、Word、PDF、CAD 和扩展类型的翻译参数、语言设置和领域提示词。不含模型、密钥和本机输出目录。");
   const head = sec({
     title: t("翻译参数"),
-    desc: t("按文件类型设置；记忆库对所有类型生效。"),
+    hint: t("按文件类型设置；记忆库对所有类型生效。"),
     actions: [
       createBusyButton({ label: t("导出配置"), busyLabel: t("导出中…"), busyKey: "export:document-config", icon: "upload", size: "mini", title: bundleTitle, onClick: () => exportDocumentConfig() }),
       createButton({ label: t("导入配置"), icon: "down", size: "mini", title: bundleTitle, onClick: () => importDocumentConfig() }),
     ],
     className: "params-head",
   });
-  const tabs = document.createElement("div");
-  tabs.className = "tabs";
-  tabs.setAttribute("role", "tablist");
   // 页签：内置四种和每个运行时注册的类型各一个，顺序同「扩展」页。描述符一般在启动时就拉好了；
   // 还没拉到时先画内置四种，拉到后重画。
   if (!surfaceDescriptors().length) {
@@ -1938,30 +1935,20 @@ function renderParamsPage(host: HTMLElement): void {
     return key in BUILTIN_TAB_LABELS ? [{ id: key as ParamsSurface, label: BUILTIN_TAB_LABELS[key] }] : [];
   });
   if (!tabDefs.some((def) => def.id === paramsTab)) paramsTab = tabDefs[0]?.id ?? "excel";
-  let activeTab: HTMLButtonElement | null = null;
-  for (const def of tabDefs) {
-    const tab = document.createElement("button");
-    tab.type = "button";
-    tab.className = def.id === paramsTab ? "tab on" : "tab";
-    tab.setAttribute("role", "tab");
-    tab.setAttribute("aria-selected", String(def.id === paramsTab));
-    tab.textContent = def.label;
-    if (def.id === paramsTab) activeTab = tab;
-    tab.addEventListener("click", () => {
-      if (paramsTab === def.id) return;
-      paramsTab = def.id;
+  head.body.append(createSegmented({
+    options: tabDefs.map((def) => ({ value: def.id, label: def.label })),
+    value: paramsTab,
+    ariaLabel: t("翻译参数"),
+    motionKey: "params-tab",
+    tabs: true,
+    onChange: (value) => {
+      paramsTab = value as ParamsSurface;
       renderBody();
+      document.querySelector<HTMLElement>(".params-head [role='tab'][aria-selected='true']")?.focus({ preventScroll: true });
       riseBelow(".params-head");
-    });
-    tabs.append(tab);
-  }
-  const underline = document.createElement("span");
-  underline.className = "ul";
-  underline.setAttribute("aria-hidden", "true");
-  tabs.append(underline);
-  head.body.append(tabs);
+    },
+  }));
   host.append(head.root);
-  placeTabUnderline(tabs, underline, activeTab);
 
   // 本类型选项：只有这种文件类型自己有的项，没有就不画这一节。
   const options = sec({ title: t("本类型选项") });
@@ -2016,7 +2003,7 @@ function renderParamsPage(host: HTMLElement): void {
   if (isExtSurface(paramsTab)) {
     const extRateSec = sec({
       title: t("速率与重试"),
-      desc: t("速率与重试：扩展类型不单独设置，按文本翻译模型（云端或本地）使用默认值。"),
+      hint: t("速率与重试：扩展类型不单独设置，按文本翻译模型（云端或本地）使用默认值。"),
     });
     extRateSec.root.dataset.settingsSection = "rate";
     host.append(extRateSec.root);
@@ -2024,7 +2011,7 @@ function renderParamsPage(host: HTMLElement): void {
     const rate = renderRateSection(paramsTab);
     const rateSec = sec({
       title: t("速率与重试"),
-      desc: t("选择翻译请求节奏；如需精细调整并发、批次与重试，可展开「高级参数」。"),
+      hint: t("选择翻译请求节奏；如需精细调整并发、批次与重试，可展开「高级参数」。"),
       actions: rate.actions,
     });
     rateSec.root.dataset.settingsSection = "rate";
@@ -2036,35 +2023,6 @@ function renderParamsPage(host: HTMLElement): void {
   const tmCard = renderTmParamsCard();
   tmCard.classList.add("rise-skip");
   host.append(tmCard);
-}
-
-/** 把下划线放到当前页签下面；上一次的位置还在时先停在那里，再滑过来。 */
-function placeTabUnderline(tabs: HTMLElement, underline: HTMLElement, active: HTMLElement | null): void {
-  // 页签多到换行时，下划线跟着落到所在那一行的底边。
-  const target = () => (active ? { left: active.offsetLeft, top: active.offsetTop + active.offsetHeight - 1, width: active.offsetWidth } : null);
-  const apply = (pos: { left: number; top: number; width: number }) => {
-    underline.style.width = `${pos.width}px`;
-    underline.style.transform = `translate(${pos.left}px, ${pos.top}px)`;
-  };
-  requestAnimationFrame(() => {
-    if (!tabs.isConnected) return;
-    const next = target();
-    if (!next) return;
-    const previous = paramsTabUnderline;
-    paramsTabUnderline = next;
-    if (!previous || (previous.left === next.left && previous.top === next.top && previous.width === next.width)) {
-      underline.classList.add("still");
-      apply(next);
-      void underline.offsetWidth;
-      underline.classList.remove("still");
-      return;
-    }
-    underline.classList.add("still");
-    apply(previous);
-    void underline.offsetWidth;
-    underline.classList.remove("still");
-    apply(next);
-  });
 }
 
 /** 运行时注册的类型的页签：目标语言和源语言（速率与重试那一节只放一句说明，这类类型按文本翻译模型取默认值）。 */
@@ -2148,7 +2106,7 @@ function renderReviewColorGroup(colors: JsonObject, onSave: (mark: string, color
 // ---------------------------------------------------------------------------
 
 /** 「自动识别场景」开关行。保存失败时开关退回原状并提示。 */
-function smartContextRow(checked: boolean, note: string, persist: (checked: boolean) => Promise<unknown>): HTMLDivElement {
+function smartContextRow(checked: boolean, cost: string, note: string, persist: (checked: boolean) => Promise<unknown>): HTMLDivElement {
   const sw = createSwitch({
     checked,
     onChange: (next) => {
@@ -2163,7 +2121,7 @@ function smartContextRow(checked: boolean, note: string, persist: (checked: bool
     },
   });
   sw.setAttribute("aria-label", t("自动识别场景"));
-  return optRow({ title: t("自动识别场景"), desc: note, control: sw, className: "prompt-smart-row" });
+  return optRow({ title: t("自动识别场景"), desc: cost, hint: note, control: sw, className: "prompt-smart-row" });
 }
 
 const PARAMS_SURFACE_LABELS: Record<"excel" | "word" | "pdf" | "cad", string> = { excel: "Excel", word: "Word", pdf: "PDF", cad: "CAD" };
@@ -2189,22 +2147,12 @@ function buildPromptAnatomy(surface: ParamsSurface): PromptAnatomy {
     : "";
   return docPromptAnatomy({
     surface: isExtSurface(surface) ? "ext" : surface,
-    corePrompt: isExtSurface(surface) ? extCoreRules(surface) : corePrompt,
+    corePrompt: coreRules[surface]?.sent ?? "",
     extraName: domain.preset,
     extraText,
     smartContext: domain.smartContext,
     termRetries: num(record(settings?.tm).term_retry_attempts, 2),
   });
-}
-
-/** 运行时注册的类型的默认内置规则：清单自带的，没有则是通用的那份。 */
-function extDefaultCoreRules(surface: ExtSurface): string {
-  return (surfaceDescriptor(surface)?.prompt || corePrompt).trim();
-}
-
-/** 运行时注册的类型这一次会发的内置规则：用户改过的优先，否则是默认的。 */
-function extCoreRules(surface: ExtSurface): string {
-  return text(extParams(surface).prompt, "").trim() || extDefaultCoreRules(surface);
 }
 
 /**
@@ -2213,13 +2161,19 @@ function extCoreRules(surface: ExtSurface): string {
  */
 function renderExtCoreRules(surface: ExtSurface, enqueueSave: (task: () => Promise<unknown>) => Promise<unknown>): HTMLDivElement {
   const id = surface.slice("ext:".length);
-  const defaults = extDefaultCoreRules(surface);
+  const defaults = (coreRules[surface]?.default ?? "").trim();
   const saved = text(extParams(surface).prompt, "").trim();
+  const sent = (coreRules[surface]?.sent ?? saved).trim();
   const area = document.createElement("textarea");
   area.className = "domain-prompt core-rules";
   area.rows = 7;
   area.maxLength = 4000;
-  area.value = saved || defaults;
+  area.value = sent;
+  if (!sent) {
+    // 默认规则没读到，用户也没改过：不给编辑，免得把随手写的一句当成整份规则存下来。
+    area.disabled = true;
+    area.placeholder = t("内置规则读取失败，请稍后重新打开此页。");
+  }
   const store = (value: string, message: string): void => {
     void enqueueSave(() => reRenderAfter(async () => {
       await persistSettings({ extensions: { [id]: { prompt: value } } });
@@ -2229,7 +2183,7 @@ function renderExtCoreRules(surface: ExtSurface, enqueueSave: (task: () => Promi
   area.addEventListener("change", () => {
     const value = area.value.trim();
     const next = !value || value === defaults ? "" : value;
-    if (next === saved) {
+    if (next === saved || (saved && value === sent)) {
       if (!value) area.value = defaults;
       return;
     }
@@ -2280,7 +2234,7 @@ function pdfImageReviewRow(): HTMLDivElement {
   sw.setAttribute("aria-label", t("图像翻译页附复核页"));
   return optRow({
     title: t("图像翻译页附复核页"),
-    desc: t("图像翻译页有疑似问题时在后面附一页对照复核页；关闭则改为在 PDF 开头附提示页。"),
+    hint: t("图像翻译页有疑似问题时在后面附一页对照复核页；关闭则改为在 PDF 开头附提示页。"),
     control: sw,
   });
 }
@@ -2290,6 +2244,7 @@ function renderPdfPromptCard(): HTMLDivElement {
   const { root: card, body } = sec({ className: "prompt-sec" });
   body.append(smartContextRow(
     pdfParamsSettings().smart_context !== false,
+    t("每份文件多调用一次模型。"),
     t("开启后，翻译前先让文本翻译模型读一遍 PDF 里的文字，写一段简短的文档说明：这是什么文档、属于哪个专业，以及「甲」「FM」这类单独出现的短词在这里指什么。每页翻译时附上这段说明。每份文件多调用一次模型；扫描件没有可读文字时自动跳过。"),
     (checked) => saveSettingPath("pdf.smart_context", checked),
   ));
@@ -2351,6 +2306,7 @@ function renderDomainPromptCard(surface: TranslationSurface): HTMLDivElement {
   // ① 自动识别场景：开关。翻译前先通读文档写一段文档说明，随每批内容一起发送。
   body.append(smartContextRow(
     current.smartContext,
+    t("每份文件多调用一到两次模型。"),
     t("开启后，每次翻译前先让文本翻译模型通读这份文档，写一段简短的文档说明：这是什么文档、属于哪个专业，以及「甲」「FM」这类单独出现的短词在这里指什么。这段说明随每批内容一起发送，所以同一个词在不同文档里会按各自的意思翻译。内容较多的文件，还会为文中反复出现的词定下统一译法，各批一致采用。每份文件多调用一到两次模型；某批未采用统一译法时，再重新翻译一次。"),
     (checked) => enqueueSave(async () => {
       await putDomain({ ...basePayload(), smart_context: checked });
@@ -2369,7 +2325,7 @@ function renderDomainPromptCard(surface: TranslationSurface): HTMLDivElement {
   } else {
     const coreBox = document.createElement("div");
     coreBox.className = "prompt-readonly";
-    coreBox.textContent = corePrompt || t("内置规则读取失败，请稍后重新打开此页。");
+    coreBox.textContent = coreRules[surface]?.sent || t("内置规则读取失败，请稍后重新打开此页。");
     const coreField = document.createElement("div");
     coreField.className = "core-rules-box";
     coreField.append(coreBox, secNote(t("每次翻译都会发送这些规则，不能修改。补充要求写什么都只会追加在它们后面。返回格式（只回译文、条数与原文一致）另由程序固定附上。")));
@@ -2629,8 +2585,7 @@ function renderDomainPromptCard(surface: TranslationSurface): HTMLDivElement {
     }),
   });
   updateEditor(selectedExtra);
-  const autoSaveNote = secNote(t("修改后自动保存。"));
-  const actionsRow = fieldRow([autoSaveNote, optimizeBtn]);
+  const actionsRow = fieldRow([optimizeBtn]);
   actionsRow.classList.add("prompt-actions");
   actionsHost.replaceWith(actionsRow);
 
@@ -2705,7 +2660,7 @@ function paletteSwatch(palette: (typeof PALETTES)[number], mode: PaletteMode): H
 // 配色方案：浅色模式、深色模式各选一个，可以跨方案搭配。和主题分段控件同样的顺序——
 // 先切可见颜色给即时反馈，落盘成功后才写 localStorage，落盘失败就把颜色回滚。
 function renderPaletteCard(host: HTMLElement): void {
-  const { root: card, body } = sec({ title: t("配色"), desc: t("「流光」是新的默认配色；原有方案保留，可随时换回。") });
+  const { root: card, body } = sec({ title: t("配色"), hint: t("界面处于浅色还是深色由上面的主题决定；两种模式可以选不同的方案，例如白天用素雅灰、晚上用琥珀护眼。") });
   const active = currentPalettePreference();
   const rows: { mode: PaletteMode; label: string }[] = [
     { mode: "light", label: t("浅色模式使用") },
@@ -2726,9 +2681,8 @@ function renderPaletteCard(host: HTMLElement): void {
       option.setAttribute("aria-label", `${row.label} · ${palette.label()}`);
       const b = document.createElement("b");
       b.textContent = palette.label();
-      const span = document.createElement("span");
-      span.textContent = palette.hint();
-      option.append(paletteSwatch(palette, row.mode), b, span);
+      option.title = palette.hint();
+      option.append(paletteSwatch(palette, row.mode), b);
       option.addEventListener("click", () => void reRenderAfter(async () => {
         const previous = currentPalettePreference();
         if (palette.id === previous[row.mode]) return;
@@ -2748,7 +2702,6 @@ function renderPaletteCard(host: HTMLElement): void {
     }
     body.append(rowLabel, grid);
   }
-  body.append(secNote(t("界面处于浅色还是深色由上面的主题决定；两种模式可以选不同的方案，例如白天用素雅灰、晚上用琥珀护眼。")));
   host.append(card);
 }
 
@@ -2762,7 +2715,7 @@ function currentLanguagePreference(): Locale {
 // 选项名用各自语言的原名（中文 / English / Français），不跟着当前语言翻译——
 // 看不懂当前语言的人也要能找到自己的语言。
 function renderLanguageCard(host: HTMLElement): void {
-  const { root: card, body } = sec({ title: t("界面语言"), desc: t("正在运行的任务不受影响，翻译结果的语言仍按各页选择的目标语言。") });
+  const { root: card, body } = sec({ title: t("界面语言"), hint: t("正在运行的任务不受影响，翻译结果的语言仍按各页选择的目标语言。") });
   const active = currentLanguagePreference();
   const hints: Record<Locale, string> = {
     zh: "界面、运行日志和提示显示为简体中文", // i18n-ignore 各语言用自己的原文
@@ -2841,14 +2794,14 @@ function renderMotionRow(host: HTMLElement): void {
   const { root, body } = sec();
   body.append(optRow({
     title: t("动效"),
-    desc: t("选择「减少」后，页面切换与面板展开不再使用过渡动画；系统开启「减弱动态效果」时自动生效。"),
+    hint: t("选择「减少」后，页面切换与面板展开不再使用过渡动画；系统开启「减弱动态效果」时自动生效。"),
     control: seg,
   }));
   host.append(root);
 }
 
 function renderAppearancePage(host: HTMLElement): void {
-  const { root: themeCard, body: themeBody } = sec({ title: t("主题"), desc: t("跟随系统时，浅色与深色各用自己选定的配色。") });
+  const { root: themeCard, body: themeBody } = sec({ title: t("主题"), hint: t("跟随系统时，浅色与深色各用自己选定的配色。") });
   const options: { value: ThemePreference; label: string; hint: string }[] = [
     { value: "light", label: t("浅色"), hint: t("始终使用浅色界面") },
     { value: "dark", label: t("深色"), hint: t("始终使用深色界面") },
@@ -2888,7 +2841,7 @@ function renderAppearancePage(host: HTMLElement): void {
     label: t("新增自定义语言"), size: "mini", icon: "plus",
     onClick: () => openCustomLanguageModal(null),
   });
-  const { root: langCard, body: langBody } = sec({ title: t("自定义语言"), desc: t("自定义语言只能作为目标语言使用。"), actions: [addBtn] });
+  const { root: langCard, body: langBody } = sec({ title: t("自定义语言"), hint: t("自定义语言只能作为目标语言使用。"), actions: [addBtn] });
   const customLanguages = targetOptions.filter((option) => option.builtin === false);
   if (!customLanguages.length) {
     langBody.append(createEmptyState({ title: t("尚无自定义目标语言"), icon: "book" }));
@@ -3096,7 +3049,7 @@ function renderDataPage(host: HTMLElement): void {
   // ① 本地存储与清理：目录位置和「清理记录」（settings-cleanup.ts）；自动保留策略（含 4 个过程文件数字框）默认折叠。
   const location = sec({
     title: t("本地存储与清理"),
-    desc: t("设置、密钥、记忆库与任务记录保存在本机应用数据目录；各项清理不会删除源文件和翻译结果。"),
+    hint: t("设置、密钥、记忆库与任务记录保存在本机应用数据目录；各项清理不会删除源文件和翻译结果。"),
     actions: [
       createBusyButton({ label: t("刷新"), busyLabel: t("刷新中…"), busyKey: "refresh:maintenance", size: "mini", icon: "restart", onClick: () => reRenderAfter(async () => { await refreshMaintenance(); await refreshActiveTaskCount(); }) }),
       createButton({ label: t("打开目录"), size: "mini", icon: "folder", onClick: () => void openAppDataDirectory() }),
@@ -3164,7 +3117,8 @@ function renderDataPage(host: HTMLElement): void {
   // ② 故障诊断：首屏仅留一键导出脱敏诊断包；逐条明细表收进折叠区。
   const diag = sec({
     title: t("故障诊断"),
-    desc: t("诊断仅记录版本、系统、任务进度、已隐去密钥的连接信息、计数和错误代码，不会自动上传。"),
+    desc: t("已隐去密钥，不会自动上传。"),
+    hint: t("诊断仅记录版本、系统、任务进度、已隐去密钥的连接信息、计数和错误代码，不会自动上传。"),
     actions: [
       createBusyButton({ label: t("导出全部诊断"), busyLabel: t("导出中…"), busyKey: "export:diagnostics", icon: "upload", size: "mini", onClick: () => exportDiagnostics("/api/diagnostics/history.zip", "translator-diagnostics.zip") }),
     ],
@@ -3396,7 +3350,7 @@ function renderAboutPage(host: HTMLElement): void {
   const reminder = sec();
   reminder.body.append(optRow({
     title: t("启动时后台检查更新"),
-    desc: t("发现新版本时，左侧「设置」上将显示红点；关闭后仅在手动检查时联网查询新版本。"),
+    hint: t("发现新版本时，左侧「设置」上将显示红点；关闭后仅在手动检查时联网查询新版本。"),
     control: createPauseToggle(paused),
   }));
   host.append(reminder.root);
@@ -3406,8 +3360,8 @@ function renderAboutPage(host: HTMLElement): void {
   const { root: licenseCard, body: licenseBody } = sec({ title: t("开源许可") });
   const licenseText = document.createElement("p");
   licenseText.className = "license-name";
-  licenseText.textContent = "MIT License";
-  licenseBody.append(licenseText, secNote(t("完整许可文本见项目仓库中的 LICENSE 文件。")));
+  licenseText.textContent = "GNU GPL v3.0";
+  licenseBody.append(licenseText, secNote(t("可以自由使用、修改和分发；分发改过的版本时，须以同一许可公开源代码。本软件不提供任何担保。")), secNote(t("完整许可文本见项目仓库中的 LICENSE 文件。")));
   licenseBody.append(optRow({
     title: t("项目主页"),
     desc: PROJECT_HOME.replace(/^https:\/\//, ""),
@@ -3460,7 +3414,7 @@ function renderStarCard(): HTMLElement {
   }
   body.append(optRow({
     title: t("在 GitHub 上点个 Star"),
-    desc: t("觉得好用的话，欢迎到 GitHub 给项目点个 Star。Star 越多，越容易被需要的人找到，也是对作者继续维护的鼓励。"),
+    hint: t("觉得好用的话，欢迎到 GitHub 给项目点个 Star。Star 越多，越容易被需要的人找到，也是对作者继续维护的鼓励。"),
     control: controls,
   }));
   loadRepoStars();

@@ -64,8 +64,8 @@ class PdfPageStopStatusWordingTests(unittest.TestCase):
         # 只认「已停止」这一个终态——这是范围裁剪，不是成因差异：error 终态下同样
         # 会留下 pending 页（_discard_stopped_pages 挂在 finally 上，对所有出口
         # 生效），但那不在审计批次 2 第①条的范围里，另有待办。
-        source = _read_ui("views/workspace-pdf-pages.ts")
-        card = _function_body(source, "buildPdfReviewCard")
+        source = _read_ui("views/workspace-pdf-done.ts")
+        card = _function_body(source, "buildPdfDonePanel")
         self.assertIn('local.task.state === "stopped"', card)
 
 

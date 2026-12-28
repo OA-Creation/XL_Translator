@@ -27,7 +27,7 @@ import { onRulesChanged } from "../user-rules";
 import { invoke } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-dialog";
 
-import { ApiClient, apiErrorReason, SETTINGS_UNREADABLE, type PdfPagesSnapshot, type SseEvent, type TaskStatus } from "../api-client";
+import { ApiClient, apiErrorReason, SETTINGS_UNREADABLE, type PdfPage, type PdfPageFile, type PdfPagesSnapshot, type SseEvent, type TaskStatus } from "../api-client";
 import { consumePendingRestartWarning } from "../update-controller";
 import { openRestartBeforeTaskModal } from "../update-toast";
 import {
@@ -69,9 +69,9 @@ import { createTaskFeedbackButton } from "../task-feedback";
 import { normalizeUserPath, showPathWithMiddleEllipsis } from "../path-input";
 import { dispatchPaths, ownerSurfaceOf } from "../drop-dispatch";
 
-import { buildPdfRunPanel, releasePdfThumbs } from "./workspace-pdf-grid";
+import { buildPdfDonePanel } from "./workspace-pdf-done";
+import { buildPdfRunPanel, releasePdfThumbs, showPdfPanelTab } from "./workspace-pdf-grid";
 import {
-  buildPdfReviewCard,
   fetchPdfPagesSnapshot,
   openPdfTaskReview,
   schedulePdfSnapshotRefresh,
@@ -313,12 +313,6 @@ export function fileNounPhrase(surface: Surface, count: number): string {
     default: return t("{0} 个 DWG / DXF 图纸", count);
   }
 }
-const SURFACE_EMPTY_SUBTITLE: Record<BuiltinSurface, string> = localized(() => ({
-  excel: t("选择文件或文件夹，扫描后勾选要翻译的表格"),
-  word: t("选择文件或文件夹，扫描后勾选要翻译的文档"),
-  pdf: t("选择文件或文件夹，扫描后勾选要翻译的 PDF 与图片"),
-  cad: t("选择文件或文件夹，扫描后勾选要翻译的 DWG / DXF 图纸"),
-}));
 const SURFACE_BANNER_EMPTY: Record<BuiltinSurface, { title: string; description: string }> = localized(() => ({
   excel: { title: t("可开始下一批"), description: t("上一任务的结果已归档，选择新来源即可继续。") },
   word: { title: t("可开始下一批"), description: t("上一任务的结果已归档，选择新来源即可继续。") },
@@ -355,12 +349,6 @@ function surfaceFileNoun(surface: Surface): string {
   return isExtSurface(surface)
     ? localizedText(surfaceDescriptor(surface)?.file_noun, t("文件"))
     : SURFACE_FILE_NOUN[surface];
-}
-
-function surfaceEmptySubtitle(surface: Surface): string {
-  return isExtSurface(surface)
-    ? t("选择文件或文件夹，扫描后勾选要翻译的{0}", nounAfterCjk(surfaceFileNoun(surface)))
-    : SURFACE_EMPTY_SUBTITLE[surface];
 }
 
 function surfaceBannerEmpty(surface: Surface): { title: string; description: string } {
@@ -1428,9 +1416,6 @@ function updateTopbar(surface: Surface, st: SurfaceState, active: boolean): void
     setTopbar({
       title: surfacePageTitle(surface),
       status: { label: info.statusLabel, tone: info.tone === "fail" ? "danger" : info.tone },
-      subtitle: info.tone === "fail"
-        ? t("任务已归档到任务中心，可在完整报告里看失败原因")
-        : t("任务已归档到任务中心，可随时回看完整报告"),
     });
     return;
   }
@@ -1438,7 +1423,6 @@ function updateTopbar(surface: Surface, st: SurfaceState, active: boolean): void
     setTopbar({
       title: surfacePageTitle(surface),
       status: { label: t("读取中"), tone: "run" },
-      subtitle: t("正在读取文件，请稍候"),
     });
     return;
   }
@@ -1471,11 +1455,10 @@ function updateTopbar(surface: Surface, st: SurfaceState, active: boolean): void
     setTopbar({
       title: surfacePageTitle(surface),
       status: { label: t("已扫描 · 待开始"), tone: "run" },
-      subtitle: t("已找到 {0}，勾选后开始翻译", fileNounPhrase(surface, st.files.length)),
     });
     return;
   }
-  setTopbar({ title: surfacePageTitle(surface), status: { label: t("待选择来源"), tone: "idle" }, subtitle: surfaceEmptySubtitle(surface) });
+  setTopbar({ title: surfacePageTitle(surface), status: { label: t("待选择来源"), tone: "idle" } });
 }
 
 function runningStatusMeta(state: TaskStatus["state"]): { label: string; tone: StatusTone } {
@@ -1506,18 +1489,23 @@ function targetLabel(st: SurfaceState): string {
 // ---------------------------------------------------------------------------
 
 /** PDF 直接打开复核窗口；没有能在窗口里处理的页（以前的任务）、其他格式照旧去任务详情。 */
-async function openReview(surface: Surface, st: SurfaceState, opener: HTMLElement): Promise<void> {
+async function openReview(surface: Surface, st: SurfaceState, opener: HTMLElement, start?: { file: PdfPageFile; page: PdfPage }): Promise<void> {
   const taskId = st.lastTaskId;
   if (surface === "pdf" && taskId) {
     const label = text(record(st.task?.task).source_label);
     const visit = mountTokens.get(surface);
     const stillHere = (): boolean => mountTokens.get(surface) === visit && st.lastTaskId === taskId;
-    if (await openPdfTaskReview(taskId, label ? tx(label) : surfacePageTitle(surface), opener, stillHere, true) === "opened") return;
+    if (await openPdfTaskReview(taskId, label ? tx(label) : surfacePageTitle(surface), opener, stillHere, true, start) === "opened") return;
+    // 从某一页点的：这页可能刚在别处处理完，或暂时取不到，刷新一次，不离开这里。
+    if (start) {
+      await fetchPdfPagesSnapshot(surface, taskId);
+      return;
+    }
   }
   navigate("tasks", { taskId });
 }
 
-function buildResultCard(surface: Surface, st: SurfaceState): HTMLElement {
+function buildResultCard(surface: Surface, st: SurfaceState, compact: boolean): HTMLElement {
   const info = st.bannerInfo!;
   const actions: HTMLElement[] = [];
   // Excel / Word 停止后已经写出了一部分：直接从这里接着翻，不用先去「重新读取」才能
@@ -1595,8 +1583,11 @@ function buildResultCard(surface: Surface, st: SurfaceState): HTMLElement {
     subtitle: info.subtitle,
     note: info.note,
     tone: info.tone,
+    compact,
     actions,
     onClose: () => {
+      // 关掉结果多半是要再翻一次：换到文件清单去勾选。
+      if (compact && st.lastTaskId) showPdfPanelTab(st.lastTaskId, "other");
       st.showBanner = false;
       rerender(surface);
     },
@@ -1648,12 +1639,15 @@ function buildColLeft(surface: Surface, st: SurfaceState, active: boolean): HTML
     col.append(buildDropZone(surface, st));
     return col;
   }
+  // PDF 结束后和进行中同一个样子：结果压成一条，下面是逐页面板，文件清单在面板的标签里。
+  const tableCard = buildTableCard(surface, st);
+  const donePanel = surface === "pdf" && local?.task.terminal ? buildPdfDonePanel(surface, local, st.files.length, tableCard, (opener, file, page) => void openReview(surface, st, opener, { file, page })) : null;
   if (st.showBanner && st.bannerInfo) {
-    col.append(buildResultCard(surface, st));
+    col.append(buildResultCard(surface, st, Boolean(donePanel)));
     // 结果卡只说做了什么，这一张说没做什么（图片里的字、批注）。
     if (surface === "excel" && st.excelDoneNotice) col.append(buildExcelDoneCard(st.excelDoneNotice));
   }
-  if (st.files.length) col.append(buildStatsRow(surface, st));
+  if (st.files.length && !donePanel) col.append(buildStatsRow(surface, st));
   const readyNote = buildReadyNote(surface, st);
   if (readyNote) col.append(readyNote);
   if (surface === "cad") {
@@ -1670,30 +1664,17 @@ function buildColLeft(surface: Surface, st: SurfaceState, active: boolean): HTML
   // 续译改为非阻断内联续译条贴在文件表正上方（默认走断点续译，可一键切换「重新完整翻译」）。
   const resumeInlineBar = buildResumeInlineBar(surface, st);
   if (resumeInlineBar) col.append(resumeInlineBar);
-  const tableCard = buildTableCard(surface, st);
-  col.append(tableCard);
+  col.append(donePanel ?? tableCard);
   // 拖着文件经过清单时盖上的投放区（drop-glow 把清单区换成它来点亮），平时不显示。
   const overlay = buildDropOverlay(surface);
   if (overlay) {
     col.classList.add("can-drop-over");
     col.append(overlay);
   }
-  // 逐页表格以前只在运行中的那半边存在，任务一结束整块就消失了。结果页恰恰是用户
-  // 看出某一页翻坏了的地方，看出来了却连表格都回不去，只能整份重翻。终态照样把它
-  // 渲染出来——终态的可操作项只有「重新生成某一页」，由卡片自己按快照判断。
-  if (surface === "pdf" && local?.task.terminal) {
-    if (local.pdfPagesUnavailable) {
-      const note = el("p", "ws-note");
-      note.textContent = t("此历史任务的逐页记录已不可用。文件结果仍可在完整报告中查看。");
-      col.append(note);
-    }
-    const reviewCard = buildPdfReviewCard(surface, local);
-    if (reviewCard) {
-      // 两张卡片对半分这一栏的高度。任务清单默认 min-height:0，逐页表一展开就把它
-      // 挤得只剩标题，所以这里给它留一个能看到几行文件的下限。
-      tableCard.style.minHeight = "200px";
-      col.append(reviewCard);
-    }
+  if (surface === "pdf" && local?.task.terminal && local.pdfPagesUnavailable) {
+    const note = el("p", "ws-note");
+    note.textContent = t("此历史任务的逐页记录已不可用。文件结果仍可在完整报告中查看。");
+    col.append(note);
   }
   return col;
 }
@@ -1808,10 +1789,10 @@ function buildDropZone(surface: Surface, st: SurfaceState): HTMLElement {
   const title = el("b");
   title.textContent = isExtSurface(surface) ? t("拖入{0}", nounAfterCjk(surfaceFileNoun(surface))) : DROP_TITLE[surface];
   const desc = el("p");
+  // 只列支持的格式：能拖文件夹，下面的「选择文件夹」已经说了。
   const extensions = sourceFileFilter(surface, st).extensions.filter((ext) => ext !== "*").map((ext) => `.${ext}`).join(" ");
-  desc.textContent = extensions
-    ? t("支持 {0}，也可以拖入整个文件夹，Translator 会找出其中全部可翻译的文件。", extensions)
-    : t("也可以拖入整个文件夹，Translator 会找出其中全部可翻译的文件。");
+  desc.textContent = extensions;
+  desc.hidden = !extensions;
   const acts = el("div", "acts");
   acts.append(
     createButton({ label: t("选择文件"), icon: "doc-file", variant: "primary", onClick: () => void pickSource(surface, st, false) }),
@@ -2291,9 +2272,9 @@ function buildStatsRow(surface: Surface, st: SurfaceState): HTMLElement {
   }
   const quiet = quietNote(surface, st);
   if (quiet) {
-    const note = el("div", quiet.warn ? "qn warn" : "qn");
+    const note = el("div", "qn warn");
     note.style.setProperty("--i", String(stats.length));
-    note.append(icon(quiet.warn ? "warn" : "spark", { size: "sm" }));
+    note.append(icon("warn", { size: "sm" }));
     const words = el("span");
     words.textContent = quiet.text;
     note.append(words);
@@ -2303,17 +2284,16 @@ function buildStatsRow(surface: Surface, st: SurfaceState): HTMLElement {
 }
 
 /** 统计条右边那句：Excel 有旧版 .xls 时提醒开始时要选转换方式（以前单独占一格），
- *  其余时候说一句去重的事实。PDF 按页出图、扩展类型不经记忆库，不说。 */
-function quietNote(surface: Surface, st: SurfaceState): { text: string; warn?: boolean } | null {
+ *  其余时候不说。 */
+function quietNote(surface: Surface, st: SurfaceState): { text: string; warn: true } | null {
   if (surface === "excel") {
     const xls = st.files.filter((f) => isRisky(surface, f)).length;
     if (xls > 0) return { text: t("{0} 个旧版 .xls，开始时选择转换方式", xls), warn: true };
   }
-  if (surface === "excel" || surface === "word" || surface === "cad") return { text: t("相同内容只翻译一次") };
   return null;
 }
 
-/** 待开始时的一行智能提示：读到了多少要翻的内容，开始后会做什么。 */
+/** 待开始时的一行提示：读到了多少要翻的内容。 */
 function buildReadyNote(surface: Surface, st: SurfaceState): HTMLElement | null {
   if (st.showBanner || st.historyOnly || !st.files.length) return null;
   const files = st.files.filter((f) => st.selected.has(f.path));
@@ -2336,13 +2316,7 @@ function buildReadyNote(surface: Surface, st: SurfaceState): HTMLElement | null 
       // Word 报真正要翻的条数（含表格里的字、不含空段落和纯数字段落）；老的 .doc 转换前数不出来，退回段落数。
       count = files.reduce((sum, f) => sum + num(surface === "excel" ? f.text_cell_count : (f.translatable_count ?? f.paragraph_count)), 0);
     }
-    // 「自动识别场景」关着时不说开始后会识别场景；源语言选定了就不说识别原文语言。
-    const smart = (isExtSurface(surface) ? extSettingsRecord(surface).smart_context : settings[`${surface}_smart_context`]) !== false;
-    template = !smart
-      ? t("读取完成，{0} 处待翻译；记忆库将优先复用已有译法。", "\u0000")
-      : st.sourceLang === "auto"
-        ? t("读取完成，{0} 处待翻译；记忆库将优先复用已有译法，开始后自动识别文档场景与原文语言。", "\u0000")
-        : t("读取完成，{0} 处待翻译；记忆库将优先复用已有译法，开始后自动识别文档场景。", "\u0000");
+    template = t("读取完成，{0} 处待翻译。", "\u0000");
   } else {
     return null;
   }
@@ -3828,8 +3802,6 @@ function buildCadOutputField(st: SurfaceState, active: boolean): HTMLElement {
     onChange: (value) => persistCadOutput("display_mode", value, t("输出")),
   });
   const notesLayout = normalizeCadNotesLayoutMode(cadOutputValue("notes_layout_mode"));
-  const notesNote = el("div", "route-note");
-  notesNote.textContent = cadNotesLayoutNote(notesLayout);
   // 四个选项一行放不下（右栏常见宽度下「图框外副栏」会被挤成一字一行、把标题压住），排成两行两列。
   const notesSeg = createSegmented({
     options: cadNotesLayoutOptions(),
@@ -3840,12 +3812,13 @@ function buildCadOutputField(st: SurfaceState, active: boolean): HTMLElement {
     motionKey: "cad-notes-layout",
     onChange: (value) => {
       const next = normalizeCadNotesLayoutMode(value);
-      notesNote.textContent = cadNotesLayoutNote(next);
       if (next !== notesLayout) persistCadOutput("notes_layout_mode", next, t("设计说明排版"));
     },
   });
   const notesField = createField(t("设计说明排版"), notesSeg);
-  notesField.append(notesNote);
+  notesField.querySelector("label")?.append(createHintBadge(
+    cadNotesLayoutOptions().map(({ value, label }) => t("{0}：{1}", label, cadNotesLayoutNote(normalizeCadNotesLayoutMode(value)))).join("\n"),
+  ));
   // 只在双语时出现，缩进挂在「输出」下面，读起来是它的下级。
   const sub = el("div", "cad-order");
   sub.append(order, notesField);
@@ -3860,9 +3833,8 @@ function buildCadOutputField(st: SurfaceState, active: boolean): HTMLElement {
 function buildCadLayeredOptions(st: SurfaceState, active: boolean): HTMLElement {
   const shown = cadChoice("layered_default", CAD_LAYERED_DEFAULTS, "bilingual");
   const names = cadLayerNames(st.sourceLang, st.targetLang);
-  const note = el("div", "route-note");
   // 原文是「自动识别」时，原文图层名要等读了图纸才知道：只写确定的那个名字，不出现占位符和代码（maple 2026-12-13）。
-  note.textContent = names.sourceKnown
+  const layersHint = names.sourceKnown
     ? t("图纸里写三个图层：{0} 放原文、{1} 放仅译文、{2} 放双语，各自排版完整。存盘时只显示下面「默认显示」选的那一层，另外两层不显示，在图层状态管理器里可以切换。有布局的图纸会给每个布局多复制一份，显示所选那一版。", names.source, names.translation, names.bilingual)
     : t("图纸里写三个图层：原文层、仅译文层 {0}、双语层，名字都以 XLT_ 开头，各自排版完整。存盘时只显示下面「默认显示」选的那一层，另外两层不显示，在图层状态管理器里可以切换。有布局的图纸会给每个布局多复制一份，显示所选那一版。", names.translation);
   const seg = createSegmented({
@@ -3880,6 +3852,7 @@ function buildCadLayeredOptions(st: SurfaceState, active: boolean): HTMLElement 
     },
   });
   const shownField = createField(t("默认显示"), seg);
+  shownField.querySelector("label")?.append(createHintBadge(layersHint));
   const lock = createSwitchRow({
     label: t("发给对方前锁定"),
     hint: t("不打开时，另外两层只是关闭：对方在 CAD 里一键打开全部图层，就会看到几版文字叠在一起。打开后，另外两层冻结并锁住，一键全开也不会显示；要切换得先在图层管理器里解冻。"),
@@ -3888,7 +3861,7 @@ function buildCadLayeredOptions(st: SurfaceState, active: boolean): HTMLElement 
     onChange: (checked) => persistCadOutput("layered_lock_others", checked, t("发给对方前锁定")),
   });
   const sub = el("div", "cad-order");
-  sub.append(note, shownField, lock);
+  sub.append(shownField, lock);
   return sub;
 }
 
@@ -5059,6 +5032,7 @@ function markTaskInterrupted(surface: Surface, taskId: string): void {
   local.phaseName = t("翻译服务意外重启或应用异常退出，此任务无法继续。已生成的文件仍保留在输出目录中；如有需要，请重新开始翻译。");
   showToast({ message: t("与后台服务的连接已断开，此任务已标记为应用中断。"), error: true });
   finishTask(surface, local.task);
+  if (surface === "pdf") void fetchPdfPagesSnapshot(surface, taskId, { silent: true });
 }
 
 function handleTaskEvent(surface: Surface, taskId: string, event: SseEvent): void {
@@ -5303,7 +5277,7 @@ function finishTask(surface: Surface, task: TaskStatus): void {
       st.fileOutcomes.set(key, {
         produced: ok,
         label,
-        tone: unfinished > 0 ? "warn" : undefined,
+        tone: ok && !untranslated && (unfinished > 0 || pending > 0) ? "warn" : undefined,
         detail: unfinished > 0
           ? t("停止时该文件尚未翻译完成，未翻译的部分保留原文；点击上方「继续翻译」即可仅补译这些部分。")
           : (ok && !untranslated) || notReached
@@ -5732,13 +5706,15 @@ function fileResultPendingReview(item: JsonObject): number {
     if (text(record(raw).severity) === "needs_review") pending += 1;
   }
   if (pending > 0) return pending;
+  const pages = num(item.placeholder_page_count) + num(item.suspect_adopted_page_count);
+  if (pages > 0) return pages;
   // CAD：逐条未解决的文字 + 写回后仍像外文的残留文字。
   if (item.status === "needs_review") {
     const stats = record(item.stats);
     const unresolved = Array.isArray(item.unresolved) ? item.unresolved.length : 0;
     return Math.max(1, unresolved + num(stats.residual_foreign_text_count) + num(stats.replacement_characters));
   }
-  return num(item.placeholder_page_count) + num(item.suspect_adopted_page_count);
+  return 0;
 }
 
 function fileResultProduced(item: JsonObject): boolean {

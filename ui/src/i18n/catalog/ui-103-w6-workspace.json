@@ -35,6 +35,7 @@
     "en": "{0} {0|page|pages} ({1} scanned); no image model configured, so scanned pages will be kept as-is.",
     "fr": "{0} {0|page|pages} ({1} {1|page scannée|pages scannées}) ; aucun modèle image configuré, les pages scannées seront conservées telles quelles."
   },
+  "复核这一页": {"en": "Review this page", "fr": "Vérifier cette page"},
   "复核这 {0} 处": {
     "en": "Review {0} {0|item|items}",
     "fr": "Vérifier {0} {0|point|points}"
@@ -82,10 +83,6 @@
   "编辑 ↗": {
     "en": "Edit ↗",
     "fr": "Modifier ↗"
-  },
-  "自动区分正文、图纸与扫描页，按页匹配最佳排版方式。": {
-    "en": "Automatically separates text, drawings, and scans to pick the best layout per page.",
-    "fr": "Distingue automatiquement texte, plans et scans pour choisir la meilleure mise en page."
   },
   "自定义语言只能作为目标语言使用；创建后将自动选为当前目标语言。": {
     "en": "Custom languages can only be used as target languages and will be selected right away after creation.",

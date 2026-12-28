@@ -26,7 +26,6 @@ from openpyxl import Workbook
 from openpyxl.styles import Font
 
 from core.context_pack import (
-    CONTEXT_NOTE,
     DOWNGRADE_MIN_BATCHES,
     LEVEL_FULL,
     LEVEL_NONE,
@@ -43,6 +42,7 @@ from core.batch_tiers import BatchFeed, FixedSizer, WaveFeed
 from core.call_ledger import folded_length
 from core.numbered_batch import NumberedParseError
 from core.prompt_cache import split_system
+from core.prompt_v2 import CONTEXT_NOTE
 from core.unit_order import build_excel_order, build_word_order
 from core.word_document import extract_word_segments
 

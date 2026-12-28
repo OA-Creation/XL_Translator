@@ -1,8 +1,4 @@
 {
-  "Excel、Word、PPT、PDF 与图片、CAD 图纸都可以放在这里，Translator 会按类型分到对应的工作区并读取内容。": {
-    "en": "Excel, Word, PowerPoint, PDF and images, and CAD drawings can all go here. Translator sends each to the matching workspace and reads it.",
-    "fr": "Excel, Word, PowerPoint, PDF et images, plans CAO : déposez-les ici. Translator envoie chaque fichier vers l'espace de travail correspondant et le lit."
-  },
   "{0} 条 · {1} → {2}": {
     "en": "{0} {0|entry|entries} · {1} → {2}",
     "fr": "{0} {0|entrée|entrées} · {1} → {2}"
@@ -30,10 +26,6 @@
   "已就绪": {
     "en": "Ready",
     "fr": "Prêt"
-  },
-  "把文件交给 Translator，按类型自动进入对应工作区": {
-    "en": "Hand files to Translator; each type opens in its own workspace",
-    "fr": "Confiez vos fichiers à Translator ; chaque type s'ouvre dans son espace de travail"
   },
   "拖入文件或文件夹": {
     "en": "Drop files or folders",

@@ -50,20 +50,21 @@ maple 定，定了以后把结论补到这里。
 | 按钮 | `createButton` | 主按钮一屏最多一个 |
 | 要等结果的按钮（测试、获取、保存、导出、重新检测） | `createBusyButton` | onClick 返回 Promise；给 `busyKey`，请求途中整块重画也接着转 |
 | 弹窗（确认、说明、表单） | `openModal` | 不在页面里自己写遮罩 |
-| 按钮弹出的菜单 | `openMenu` | 再点一次触发按钮要能收起 |
+| 按钮弹出的菜单 | `openMenu`，按钮用 `createMenuButton` | 再点一次触发按钮要能收起；小箭头在文字后面 |
 | 下拉框、可输入的下拉 | `createDropdown`、`createSelectField` | 所有下拉都能打字筛选 |
 | 语言选择 | `createLanguagePicker`、`createLanguageField` | |
 | 自己定位的浮层 | `placePopover` | 只在上面几种都不合适时用 |
 | 开关、带说明的开关行 | `createSwitch`、`createSwitchRow` | |
 | 二选一、三选一 | `createSegmented` | 选项多于 4 个改用下拉 |
-| 问号说明 | `createHintBadge` | 说明文字写全，不用省略 |
-| 顶部提示条 | `showToast`，提前收掉用 `dismissToast` | 只报结果，不放需要用户决定的事 |
+| 页签（切换整块内容） | `createSegmented`，加 `tabs: true` | 同一种滑块，不另画下划线 |
+| 问号说明 | `createHintBadge` | 说明文字写全，不用省略。只有一种画法，页面样式只许改外边距；气泡箭头正对问号中间，隔 8px（`ui_popup_toggle_check.mjs` 逐个量） |
+| 顶部提示条 | `showToast`，提前收掉用 `dismissToast` | 只报结果，不放需要用户决定的事；能撤回的操作可带「撤回」按钮，有快捷键就写在按钮后面（`key-undo.ts`） |
 | 要用户决定的顶部卡片（软件有新版、组件可更新） | `update-toast.ts` 的 `updateCardParts` | 「稍后」只管这次运行，下次启动照样提醒 |
 | 任务结果横幅 | `createBanner` | 完成、需复核、失败三种颜色 |
 | 折叠块（「高级」） | `createFold` | 不做高度动画，见第四节 |
 | 进度条 | `createProgressBar` | 进度只按真正完成的量走，不估算 |
 | 复制后的对勾 | `reserveCopied` 加 `flashCopied` | 所有复制都用这一对，按钮宽度不变 |
-| 空状态 | `createEmptyState` | |
+| 空状态 | `createEmptyState` | 不画外框；能拖入文件的区域除外 |
 | 卡片、标签、状态胶囊 | `createCard`、`createChip`、`createStatus`、`createPill` | |
 | 表单的一行 | `createField`、`createTextField` | |
 
@@ -118,6 +119,9 @@ maple 定，定了以后把结论补到这里。
 
 ## 五、文案
 
+- **说明默认收进「?」，不摆在外面**（maple 2026-12-28）：页面标题下不写介绍；标题、按钮、状态已经说清楚的话直接删；
+  要解释的用 `createHintBadge`（设置页是 `sec`、`optRow` 的 `hint`）。只有动手前必须看到的留在外面：
+  警告、报错、费用、会删什么、隐私、当前状态和数量。
 - 用通俗的话，不用内部术语。同一个东西全软件一个叫法，以 `ui/src/i18n/GLOSSARY.md` 为准。
 - 任务结果的说法（文件级结果、内容级结果、需复核）以根目录 `CONTEXT.md` 为准，不写笼统的「成功」。
 - 每个词条都要有中文、英文、法文（`scripts/check_i18n.py`）。新的短说法是文案改动，先给 maple 过目。
@@ -145,11 +149,12 @@ maple 定，定了以后把结论补到这里。
 - **单次风险提示弹窗**：首次切到「订阅账号」时通过共用 `openModal` 弹出**一次**简洁风险提示，仅提供「取消」「继续」两个按钮（**无强制勾选框、无二次确认弹窗**），在同一段正文内写明服务商条款限制以及 Anthropic Claude 与 Google 的主动封号高风险。服务商下拉框直接列出全部渠道（含 Claude、Google）并附轻量静态风险标注。
 - **每账号并发上限与诚实状态提示**：订阅表单提供「该账号并发上限」（默认 10、范围 1–50）；当输入值 `> 10` 时在输入框下方显示 `--warn` 警示提示（仅提醒不硬拦截）。用量与健康采用三段式真实可观测提示（实时健康/冷却态 + 本机请求/Token 计数 + 静态套餐说明），不伪造剩余额度百分比进度条；配置导出回执明确说明 OAuth 订阅凭据仅存本机隔离目录、不会随配置导出。
 
-## 八、PDF 进行中的逐页面板：页码格子 + 当前一页（maple 2026-12-24 选定）
+## 八、PDF 的逐页面板：页码格子 + 当前一页（maple 2026-12-24 选定，12-28 定为结束后也用）
 
-对应代码：`ui/src/views/workspace-pdf-grid.ts`、`workspace-pdf-grid.css`。
+对应代码：`ui/src/views/workspace-pdf-grid.ts`、`workspace-pdf-grid.css`；结束后能做的事在 `workspace-pdf-done.ts`。
 
 - 全部页都在格子里，一格一个页码：「要处理」排最前，然后是「已安排」（排队、重试中、已跳过），最后是其余的页。不只列有问题的页。
 - 格子下面固定看一页：原因、原文译文两张图、操作按钮。第一处问题出现时自动显示一次，之后只由用户换页。
 - 运行日志是旁边的标签，不再和逐页列表抢高度。整块占满进度卡下面的高度，页面本身不滚动；格子太多时只在格子区里滚。
 - 窗口矮于 820px 时不放两张图，用「查看对比」看。
+- 任务结束后还是这块面板：旁边的标签换成「文件」清单，格子只分「要处理」和「其余」，失败页的提示条在格子上面。结果横幅是白底的一条，不再整块上色。

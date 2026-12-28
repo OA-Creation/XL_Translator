@@ -63,7 +63,7 @@ class SceneEngine(FakeEngine):
     def chat(self, system, user):
         with self.lock:
             self.chats.append(system)
-        return '{"source_langs": ["zh"]}' if system == LANGUAGE_PREFLIGHT_SYSTEM_PROMPT else NOTE
+        return '{"source_langs": ["zh"]}' if system == LANGUAGE_PREFLIGHT_SYSTEM_PROMPT else f"文档：{NOTE}"
 
 
 def _write(fmt: str, path: Path, lines: list[str]) -> Path:
@@ -241,7 +241,7 @@ def test_a_word_that_fails_in_one_file_and_passes_in_the_next(run, fmt):
 @pytest.mark.parametrize("fmt", FORMATS)
 def test_cancel_then_resume(run, fmt):
     """自愈途中取消、再接着翻：一直没过质检就一直不存。"""
-    engine = SceneEngine(ANSWERS, stop_on="自动质检纠错要求")
+    engine = SceneEngine(ANSWERS, stop_on="上一次的译文没有通过检查")
     _, end = run(fmt, engine, [[BRACKET, GOOD, SENTENCE]])
     assert isinstance(end, StoppedMsg)
     assert BRACKET not in _memory()

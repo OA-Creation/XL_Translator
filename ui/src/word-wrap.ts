@@ -193,6 +193,14 @@ export function restoreWordBreaks(parent: Node): void {
 
 let observer: MutationObserver | null = null;
 
+/** 立刻切好 root 里的字。要按内容大小定位的浮层在量尺寸前调用：等监听来切，切完行数会变，位置就偏了。 */
+export function applyWordBreaks(root: Node): void {
+  if (!observer) return;
+  const nodes: Text[] = [];
+  collect(root, nodes);
+  splitAll(nodes);
+}
+
 export function installWordWrap(root: HTMLElement = document.body): void {
   if (observer || !getSegmenter()) return;
   observer = new MutationObserver((records) => {

@@ -1,4 +1,24 @@
 {
+  "每份文件多调用一次模型。": {
+    "en": "One extra model call per file.",
+    "fr": "Un appel supplémentaire au modèle par fichier."
+  },
+  "每份文件多调用一到两次模型。": {
+    "en": "One or two extra model calls per file.",
+    "fr": "Un ou deux appels supplémentaires au modèle par fichier."
+  },
+  "已隐去密钥，不会自动上传。": {
+    "en": "Keys are removed; nothing is uploaded automatically.",
+    "fr": "Les clés sont masquées ; rien n'est envoyé automatiquement."
+  },
+  "只在本机运行，不上传文件。": {
+    "en": "Runs only on this computer; files are not uploaded.",
+    "fr": "Fonctionne uniquement sur cet ordinateur ; les fichiers ne sont pas envoyés."
+  },
+  "规则仅在本机生效。": {
+    "en": "Rules apply on this computer only.",
+    "fr": "Les règles ne s'appliquent que sur cet ordinateur."
+  },
   "测试于 {0}": {
     "en": "Tested {0}",
     "fr": "Testé le {0}"
@@ -795,6 +815,10 @@
     "en": "Open-source license",
     "fr": "Licence open source"
   },
+  "可以自由使用、修改和分发；分发改过的版本时，须以同一许可公开源代码。本软件不提供任何担保。": {
+    "en": "You may use, change and share it freely. If you distribute a changed version, you must publish its source code under the same license. This software comes with no warranty.",
+    "fr": "Vous pouvez l'utiliser, le modifier et le partager librement. Si vous distribuez une version modifiée, vous devez publier son code source sous la même licence. Ce logiciel est fourni sans aucune garantie."
+  },
   "完整许可文本见项目仓库中的 LICENSE 文件。": {
     "en": "See the LICENSE file in the project repository for the full text.",
     "fr": "Le texte complet figure dans le fichier LICENSE du dépôt du projet."
@@ -1527,14 +1551,6 @@
     "en": "Harmonized terms are checked too: where one is not used, it is corrected in the first retranslation; if it is still not used, there is no further retranslation and no mark.",
     "fr": "Les termes harmonisés sont aussi vérifiés : s'ils ne sont pas utilisés, ils sont corrigés lors de la première retraduction ; s'ils ne le sont toujours pas, il n'y a ni nouvelle retraduction ni marquage."
   },
-  "模型、翻译参数、外观与数据": {
-    "en": "Models, translation options, appearance and data",
-    "fr": "Modèles, options de traduction, apparence et données"
-  },
-  "「流光」是新的默认配色；原有方案保留，可随时换回。": {
-    "en": "“Lumen” is the new default palette; the earlier palettes are still available.",
-    "fr": "« Lumen » est la nouvelle palette par défaut ; les palettes précédentes restent disponibles."
-  },
   "减少": {
     "en": "Reduced",
     "fr": "Réduites"
@@ -1602,10 +1618,6 @@
   "配色": {
     "en": "Palette",
     "fr": "Palette"
-  },
-  "修改后自动保存。": {
-    "en": "Changes are saved automatically.",
-    "fr": "Les modifications sont enregistrées automatiquement."
   },
   "支持这个项目": {
     "en": "Support the project",

@@ -327,7 +327,9 @@ test("C-05 + C-13 ②: PDF route renders 1 plain-language summary without module
     pdfRoute.summarizePdfRoutePlan({ textMissing: false, caps: null, counts: { text: 0, drawing: 0, scan: 0 }, loading: false, known: false, fileCount: 0 }),
   ];
 
-  for (const item of cases) {
+  // 没选文件、什么都不缺时不写话：怎么选由「翻译方式」的「?」说（maple 2026-12-28）。
+  assert.equal(cases[5].text, "");
+  for (const item of cases.slice(0, 5)) {
     assert.ok(item.text.length > 5);
     assert.ok(!/PyMuPDF|BabelDOC|LibreOffice/i.test(item.text), `internal module name leaked: ${item.text}`);
   }

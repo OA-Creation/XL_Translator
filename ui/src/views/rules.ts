@@ -13,10 +13,13 @@ import {
   createSegmented,
   createSwitch,
   createEmptyState,
+  createMenuButton,
   openMenu,
   openModal,
   showToast,
   type LanguageOption,
+  createHintBadge,
+  joinSentences,
 } from "../components";
 import { icon } from "../icons";
 import { t, tx, fmtNum, localized } from "../i18n";
@@ -160,7 +163,6 @@ function paintTopbar(): void {
   setTopbar({
     title: t("我的规则"),
     status: data ? { label: t("已启用 {0} 条", fmtNum(count)), tone: count ? "ok" : "idle" } : undefined,
-    subtitle: t("按您设定的规则处理特定写法，仅在本机生效。"),
   });
 }
 
@@ -203,7 +205,7 @@ function render(): void {
     createButton({ label: t("导入"), icon: "down", onClick: () => pickImportFile() }),
     createBusyButton({ label: t("导出"), busyLabel: t("导出中…"), busyKey: "export:rules", icon: "upload", onClick: () => exportPacks([]) }),
   );
-  const more = createButton({ label: t("更多"), icon: "chev" });
+  const more = createMenuButton({ label: t("更多") });
   more.addEventListener("click", () => openMenu(more, [{ label: t("新建规则包"), onSelect: () => void createPack() }]));
   top.append(more);
   page.append(top);
@@ -223,14 +225,17 @@ function render(): void {
   };
   filters.append(chip("all", t("全部"), rules.length));
   for (const kind of KIND_ORDER) filters.append(chip(kind, KIND_LABELS[kind], rules.filter((rule) => rule.kind === kind).length));
-  filters.append(el("span", "mr-note", t("术语和固定译法请在「记忆库」中设置。")));
+  filters.append(createHintBadge(joinSentences(
+    t("多条规则同时命中时，依次按保留原文、保护片段、核对、免于复核处理；同类规则按列表顺序处理。"),
+    t("术语和固定译法请在「记忆库」中设置。"),
+    t("规则仅在本机生效。"),
+  )));
   page.append(filters);
 
   const scroll = el("div", "mr-scroll");
   paintPacks(scroll);
   page.append(scroll);
 
-  page.append(el("div", "mr-foot", t("多条规则同时命中时，依次按保留原文、保护片段、核对、免于复核处理；同类规则按列表顺序处理。")));
   root.append(page);
 }
 
@@ -247,7 +252,6 @@ function paintPacks(scroll: HTMLElement): void {
   if (!packs.length || !packs.some((pack) => pack.rules.length)) {
     const empty = createEmptyState({
       title: t("尚无规则"),
-      description: t("新建规则，或导入规则包（.xltrules）。"),
       icon: "rules",
     });
     scroll.append(empty);

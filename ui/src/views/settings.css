@@ -127,11 +127,10 @@
 .set-body input.swatch-input::-webkit-color-swatch-wrapper { padding: 0; border-radius: 6px; }
 .set-body input.swatch-input::-webkit-color-swatch { border: 0; border-radius: 6px; }
 
-/* .field label 里追加的「?」提示角标。皮肤在 app.css（.hint / .swrow-hint 共用）；
+/* .field label 里追加的「?」提示角标。皮肤在 app.css（.hint）；
    这里的标签是 flex，文字和角标的 6px 由 gap 给，去掉 app.css 给块级标签加的外边距。 */
 .set-body .field label { display: flex; align-items: center; gap: 6px; }
-.set-body .field label > .hint,
-.set-body .field label > .swrow-hint { margin-left: 0; }
+.set-body .field label > .hint { margin-left: 0; }
 
 .field-row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 2px; }
 
@@ -163,7 +162,6 @@
 .pal-opt:hover { border-color: var(--line-2); }
 .pal-opt:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
 .pal-opt b { font-size: 13px; font-weight: var(--fw-600); margin-top: 6px; }
-.pal-opt span:not(.pal-swatch):not(.pal-card) { font-size: 11.5px; color: var(--ink-3); line-height: 1.45; }
 .pal-opt.on { border-color: var(--tint-line); background: var(--tint); }
 .pal-opt.on b { color: var(--tint-ink); }
 .pal-swatch { display: flex; align-items: center; justify-content: center; height: 46px; border-radius: 8px; padding: 7px 10px; box-shadow: inset 0 0 0 1px rgb(0 0 0 / 8%); }
@@ -273,7 +271,7 @@
 .set-body .sec-b > .opt-row:first-child { border-top: 0; padding-top: 0; }
 .set-body .opt-row .lb { flex: 1; min-width: 0; }
 .set-body .opt-row .lb-t { display: inline-flex; align-items: center; gap: 6px; color: var(--ink); }
-.set-body .opt-row .lb-t .swrow-hint { margin-left: 0; }
+.set-body .opt-row .lb-t .hint { margin-left: 0; }
 .set-body .opt-row .lb small { display: block; margin-top: 1px; font-size: 11.5px; line-height: 1.5; color: var(--ink-3); }
 .set-body .opt-row .ctl { flex: none; display: flex; align-items: center; gap: 8px; }
 .set-body .opt-row .ctl .sw { margin-left: 0; }
@@ -292,14 +290,9 @@
 .set-body .seg.seg-narrow { max-width: 360px; }
 .set-body .seg.seg-motion { width: 180px; }
 
-/* 页签：底部 2px 主色下划线，切换时滑过去（transform，Safari 15.1 可用）。页签多时换行。 */
-.set-body .tabs { position: relative; display: flex; flex-wrap: wrap; gap: 4px; padding: 0; border-bottom: 1px solid var(--line); }
-.set-body .tabs .tab { height: 36px; padding: 0 12px; margin: 0; border: 0; background: none; font: inherit; font-size: 13px; color: var(--ink-2); cursor: pointer; transition: color var(--t-fast) var(--ease-out); }
-.set-body .tabs .tab:hover { color: var(--ink); }
-.set-body .tabs .tab.on { color: var(--ink); font-weight: var(--fw-600); }
-.set-body .tabs .tab:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; border-radius: 6px; }
-.set-body .tabs .ul { position: absolute; left: 0; top: 0; width: 0; height: 2px; border-radius: 2px; background: var(--accent); pointer-events: none; transition: transform var(--t-page) var(--ease-out), width var(--t-page) var(--ease-out); }
-.set-body .tabs .ul.still { transition: none; }
+/* 文件类型多、名称长（PowerPoint、装上的扩展）：各按自己的字宽，放不下整格换行。 */
+.set-body .params-head .seg { display: flex; flex-wrap: wrap; }
+.set-body .params-head .seg button { flex: none; }
 .set-body .params-head .sec-b { gap: 0; }
 
 /* 折叠块（内置规则、高级）：节内用，不再额外留上边距。 */

@@ -17,6 +17,7 @@ import {
   createLanguagePicker,
   createSwitchRow,
   createEmptyState,
+  createMenuButton,
   openModal,
   showToast,
   hideHint,
@@ -28,6 +29,7 @@ import {
   type ChipTone,
   type LanguageOption,
   setButtonLabel,
+  createHintBadge,
 } from "../components";
 import { icon } from "../icons";
 import { ApiClient, ApiError } from "../api-client";
@@ -560,16 +562,11 @@ async function saveLangPair(source: string, target: string): Promise<void> {
   }
 }
 
-function libSubtitle(): string {
-  return t("翻译 Excel、Word 和 CAD 图纸时优先复用这里的译法");
-}
-
 function renderTopbarStatus(): void {
   if (!mounted) return;
   setTopbar({
     title: t("记忆库"),
     status: { label: t("{0} 条", fmtNum(total)), tone: "idle" },
-    subtitle: libSubtitle(),
   });
 }
 
@@ -2318,9 +2315,7 @@ function rebuildToolbar(): void {
       ]),
   });
   // 「记忆库设置」浮层（toggleTmSettings）挂在「更多」按钮上；工具条重建后浮层改挂到新按钮。
-  const moreBtn = createButton({ label: t("更多"), onClick: () => openMoreMenu(moreBtn) });
-  moreBtn.classList.add("lib-more");
-  moreBtn.append(icon("chev", { size: "sm" }));
+  const moreBtn = createMenuButton({ label: t("更多"), onClick: () => openMoreMenu(moreBtn) });
   moreBtn.setAttribute("aria-haspopup", "menu");
   moreBtn.setAttribute("aria-expanded", String(Boolean(closeTmSettings)));
   tmSettingsBtn = moreBtn;
@@ -2374,10 +2369,7 @@ function renderFilterRow(): void {
   filters.append(pinnedPill);
   libFiltersEl.append(filters);
 
-  const rule = document.createElement("span");
-  rule.className = "lib-rule";
-  rule.textContent = t("手动维护的词条始终按设定译法翻译；自动保存的仅供模型参考，按备注里的场景选用。");
-  libFiltersEl.append(rule);
+  libFiltersEl.append(createHintBadge(t("手动维护的词条始终按设定译法翻译；自动保存的仅供模型参考，按备注里的场景选用。")));
   renderMetaLine();
 }
 
@@ -2560,6 +2552,7 @@ function createTableSkeleton(): HTMLDivElement {
 function renderTable(): void {
   if (!tableScrollEl) return;
   clearElement(tableScrollEl);
+  tableScrollEl.classList.toggle("bare", tmQueryReady() && !entries.length);
   if (!tmQueryReady()) {
     tableScrollEl.append(createTableSkeleton());
     updateSelectionUi();
@@ -2939,10 +2932,10 @@ async function loadLibrary(container: HTMLElement, reviewTaskId: string | null, 
     await Promise.all([refreshTm(), refreshConflicts()]);
   } catch (error) {
     if (!isCurrent()) return;
-    setTopbar({ title: t("记忆库"), status: { label: t("加载失败"), tone: "warn" }, subtitle: libSubtitle() });
+    setTopbar({ title: t("记忆库"), status: { label: t("加载失败"), tone: "warn" } });
     renderLoadFailure(container, errorMessage(error), () => {
       if (!isCurrent()) return;
-      setTopbar({ title: t("记忆库"), status: { label: t("加载中…"), tone: "idle" }, subtitle: libSubtitle() });
+      setTopbar({ title: t("记忆库"), status: { label: t("加载中…"), tone: "idle" } });
       renderLoadingPlaceholder(container);
       void loadLibrary(container, reviewTaskId, focus);
     });
@@ -2988,7 +2981,7 @@ export function mount(container: HTMLElement, params: ViewParams): void {
   selectedIds.clear();
   container.style.flexDirection = "column";
 
-  setTopbar({ title: t("记忆库"), status: { label: t("加载中…"), tone: "idle" }, subtitle: libSubtitle() });
+  setTopbar({ title: t("记忆库"), status: { label: t("加载中…"), tone: "idle" } });
 
   renderLoadingPlaceholder(container);
 

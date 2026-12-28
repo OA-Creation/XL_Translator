@@ -31,9 +31,9 @@
     "en": "These {0} {0|page|pages} will be regenerated one by one, then the placeholders in the output file are replaced.",
     "fr": "Ces {0} {0|page|pages} seront régénérées une par une, puis les pages de substitution du fichier de sortie seront remplacées."
   },
-  "文件未能生成，单页重新生成无法解决；请在上方清单中仅勾选这些文件，重新开始翻译。": {
-    "en": "The files were not generated, so regenerating single pages will not help. Select only these files in the list above and start the translation again.",
-    "fr": "Les fichiers n'ont pas été générés ; régénérer des pages isolées n'aidera pas. Cochez uniquement ces fichiers dans la liste ci-dessus et relancez la traduction."
+  "文件未能生成，单页重新生成无法解决；请在「文件」页签中仅勾选这些文件，重新开始翻译。": {
+    "en": "The files were not generated, so regenerating single pages will not help. Select only these files on the “Files” tab and start the translation again.",
+    "fr": "Les fichiers n'ont pas été générés ; régénérer des pages isolées n'aidera pas. Cochez uniquement ces fichiers dans l'onglet « Fichiers » et relancez la traduction."
   },
   "译文页已生成。": {
     "en": "Translated page generated.",

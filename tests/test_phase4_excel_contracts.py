@@ -217,7 +217,7 @@ class _ProfileEngine:
 
     def chat(self, system: str, user: str) -> str:
         self.calls.append((system, user))
-        return "建筑施工图。「甲」指甲级防火门，常译 Class A。"
+        return "文档：建筑施工图。\n短词：甲 → Class A（甲级防火门）"
 
 
 class ExcelSmartModeContractTests(unittest.TestCase):

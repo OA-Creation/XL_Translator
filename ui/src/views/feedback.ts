@@ -15,7 +15,7 @@ import type { ViewParams } from "../router";
 import { navigate } from "../router";
 import { setTopbar } from "../shell";
 import { ApiClient, ApiError, type TaskStatus } from "../api-client";
-import { clearElement, createButton, createCard, createDropdown, createHintBadge, openModal, showToast } from "../components";
+import { clearElement, createButton, createCard, createDropdown, createFold, createHintBadge, openModal, showToast } from "../components";
 import { icon, type IconName } from "../icons";
 import { currentLocale, localeTag, localized, t, tx } from "../i18n";
 import { taskStateWord } from "../task-state-labels";
@@ -122,10 +122,10 @@ function emptyDraft(): Draft {
   };
 }
 
-const CATEGORIES: { value: Category; label: string; hint: string }[] = localized(() => ([
-  { value: "problem", label: t("问题"), hint: t("功能异常、报错或结果不正确") },
-  { value: "suggestion", label: t("建议"), hint: t("希望新增或改进的功能") },
-  { value: "other", label: t("其他"), hint: t("其他意见或想法") },
+const CATEGORIES: { value: Category; label: string }[] = localized(() => ([
+  { value: "problem", label: t("问题") },
+  { value: "suggestion", label: t("建议") },
+  { value: "other", label: t("其他") },
 ]));
 
 const SURFACE_LABEL: Record<string, string> = localized(() => ({
@@ -317,7 +317,7 @@ async function loadTaskFiles(taskId: string): Promise<void> {
 
 function render(): void {
   if (!mounted || !rootEl) return;
-  setTopbar({ title: t("反馈"), subtitle: t("报告问题或提出建议，附带的日志只用于排查") });
+  setTopbar({ title: t("反馈") });
   rootEl.className = "content feedback-content";
   clearElement(rootEl);
   const fill = document.createElement("div");
@@ -375,9 +375,7 @@ function buildMessageColumn(): HTMLElement {
     item.setAttribute("aria-checked", String(option.value === draft.category));
     const b = document.createElement("b");
     b.textContent = option.label;
-    const span = document.createElement("span");
-    span.textContent = option.hint;
-    item.append(b, span);
+    item.append(b);
     const choose = (): void => {
       draft.category = option.value;
       render();
@@ -625,7 +623,7 @@ function taskFilesCount(kinds: FileKind[]): string {
 
 function kindOption(options: { checked: boolean; title: string; hint: string; count?: string; onChange: (value: boolean) => void }): HTMLLabelElement {
   const row = document.createElement("label");
-  row.className = options.checked ? "feedback-kind on" : "feedback-kind";
+  row.className = "feedback-kind";
   const box = document.createElement("input");
   box.type = "checkbox";
   box.className = "ck";
@@ -993,14 +991,11 @@ function openPreviewModal(preview: PreviewPayload): void {
 }
 
 function previewBlock(title: string, text: string): HTMLElement {
-  const details = document.createElement("details");
-  details.className = "feedback-preview-block";
-  const summary = document.createElement("summary");
-  summary.textContent = title;
   const pre = document.createElement("pre");
   pre.textContent = text;
-  details.append(summary, pre);
-  return details;
+  const { root } = createFold({ title, content: pre });
+  root.classList.add("feedback-preview-block");
+  return root;
 }
 
 async function saveZip(): Promise<void> {

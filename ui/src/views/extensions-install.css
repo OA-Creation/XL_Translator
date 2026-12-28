@@ -10,7 +10,6 @@
 .types-source .ext-uninstall { width: 27px; padding: 0; justify-content: center; flex: none; }
 
 .ext-browse-head { flex-wrap: wrap; }
-.ext-browse-sub { color: var(--ink-3); font-size: 11.5px; }
 .ext-browse-head .ext-search { margin-left: auto; flex: 0 1 220px; min-width: 140px; }
 .ext-browse-body { padding: 6px 0 8px; }
 .ext-browse-body .empty { padding: 26px 16px; }

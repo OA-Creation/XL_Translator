@@ -9,6 +9,8 @@
 - 扩展模板：https://github.com/KlaraGraff/XL_Translator-extension-template
 - 扩展列表：https://github.com/KlaraGraff/XL_Translator-extensions
 
+Translator 按 GPL-3.0 发布，扩展接口 `translator_adapter/` 和扩展模板按 MIT 发布。只通过 `translator_adapter` 与 Translator 配合的扩展，许可证由作者自己选；抄用了 Translator 其他代码的，要按 GPL-3.0 发布。见 [ADDITIONAL_PERMISSIONS.md](../ADDITIONAL_PERMISSIONS.md)。
+
 ## 一个扩展由什么组成
 
 ```

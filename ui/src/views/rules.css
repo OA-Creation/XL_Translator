@@ -10,7 +10,6 @@
 .mr-f b { font-weight: var(--fw-600); color: var(--ink); }
 .mr-f.on { background: var(--tint); border-color: var(--tint-line); color: var(--tint-ink); }
 .mr-f.on b { color: var(--tint-ink); }
-.mr-note { font-size: 12px; color: var(--ink-3); margin-left: 6px; }
 .mr-scroll { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: 14px; }
 .mr-pack { border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--surface); flex: none; }
 .mr-ph { display: flex; align-items: center; gap: 10px; padding: 12px 16px; border-bottom: 1px solid var(--line); }
@@ -39,7 +38,6 @@
 .mrk.ck { background: var(--warn-t); color: var(--warn); }
 .mrk.ps { background: var(--ok-t); color: var(--ok); }
 .mr-banner { display: flex; gap: 10px; align-items: center; padding: 10px 14px; border-radius: var(--r-md); background: var(--warn-t); color: var(--warn); font-size: 12.5px; margin: 10px 16px 2px; }
-.mr-foot { font-size: 12px; color: var(--ink-3); }
 .mr-examples { font-size: 12.5px; color: var(--ink-2); background: var(--surface-2); border-radius: var(--r-md); padding: 8px 12px; }
 
 /* 一句话快速建规则与快捷模板 */
