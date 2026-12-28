@@ -228,7 +228,6 @@ svg.ic.lg { width: 22px; height: 22px; }
 .btn.is-busy > .busy-swap { pointer-events: none; }
 .btn.is-busy > .busy-swap > .busy-now { visibility: hidden; }
 .btn.is-busy > .busy-swap > .busy-mark { visibility: visible; }
-.btn-spin { flex: none; width: 11px; height: 11px; border-radius: 99px; border: 2px solid currentColor; border-top-color: transparent; }
 /* 只在忙的时候转：藏着的转圈也转会白白耗电。 */
 .btn.is-busy .btn-spin { animation: ut-sp var(--t-spin) linear infinite; }
 .btn.pri { background: linear-gradient(180deg, var(--accent), var(--accent-strong)); border-color: transparent; color: var(--on-accent); font-weight: var(--fw-600); box-shadow: inset 0 1px 0 rgb(255 255 255 / 18%), var(--sh-sm); }
@@ -817,6 +816,7 @@ table.review-tbl { table-layout: fixed; }
   color: var(--accent); font: inherit; font-size: 12px; font-weight: var(--fw-600);
   text-decoration: underline; text-underline-offset: 2px;
 }
+.toast-act kbd { display: inline-block; font: inherit; font-size: 11px; opacity: .75; margin-left: 6px; }
 .toast-act:hover { color: var(--accent-strong); }
 .toast.error .toast-act { color: var(--danger); }
 
@@ -884,7 +884,12 @@ table.review-tbl { table-layout: fixed; }
 .ut-x .ic { width: 13px; height: 13px; }
 
 /* 图标位上的转圈：图标库里没有 spinner 符号，用一圈缺口边框转，比塞一个新 <symbol> 省事。 */
-.ut-spin { width: 13px; height: 13px; border-radius: 99px; border: 2px solid currentColor; border-top-color: transparent; animation: ut-sp .9s linear infinite; }
+.ut-spin { animation: ut-sp .9s linear infinite; }
+/* 所有转圈共用的画法。圈画在 ::before 上，转的是外面这层，四周各留 2px 空（负边距抵掉，不占位置）：
+   macOS 的 WebKit 给转动的元素单独开一层，位置不在整像素时会按元素边框裁这一层。以前圈直接画在边框上，
+   就被裁平一两边，转起来不圆。边长用双数：圆心落在整像素上，普通屏上转起来不上下晃。 */
+.btn-spin, .ut-spin, .rva-spin, .pdf-fixbar .spin { flex: none; box-sizing: content-box; width: 12px; height: 12px; padding: 2px; margin: -2px; }
+:is(.btn-spin, .ut-spin, .rva-spin, .pdf-fixbar .spin)::before { content: ""; display: block; box-sizing: border-box; width: 100%; height: 100%; border-radius: 99px; border: 2px solid var(--spin-ring, currentColor); border-top-color: var(--spin-gap, transparent); }
 @keyframes ut-sp { to { transform: rotate(360deg); } }
 
 /* 左侧 40px 内缩 = 图标位 14 + 16 + 间距 10，让说明和进度条与标题对齐。 */
@@ -1027,7 +1032,7 @@ table.review-tbl { table-layout: fixed; }
    照 macOS 的做法：位移、缩放、回弹、错落浮现、流光一律不做（压到 1ms 只剩最终状态）；
    弹窗、弹出层、提示条、气泡、复制对勾只留 --t-fast 以内的淡入；
    表示「正在进行」的转圈和来回滑动照常动，停了看着像卡死。 */
-:root.motion-reduced *:not(.ut-spin, .btn-spin, .pdf-fixbar .spin, .bar.indet i, .ut-bar.indet i), :root.motion-reduced *::before, :root.motion-reduced *::after { animation-duration: 1ms !important; animation-iteration-count: 1 !important; animation-delay: 0ms !important; transition-duration: 1ms !important; transition-delay: 0ms !important; }
+:root.motion-reduced *:not(.ut-spin, .btn-spin, .rva-spin, .pdf-fixbar .spin, .bar.indet i, .ut-bar.indet i), :root.motion-reduced *::before, :root.motion-reduced *::after { animation-duration: 1ms !important; animation-iteration-count: 1 !important; animation-delay: 0ms !important; transition-duration: 1ms !important; transition-delay: 0ms !important; }
 :root.motion-reduced :is(.overlay, .modal, .rvw-backdrop, .rvw, .appear-once, .rve-backdrop, .rve, .menu, .lang-pop, .toast, .utoast, .tip, .is-copied .copied-mark .ic, .rv-copy.is-copied > .rv-copy-ok) { animation: motion-fade var(--t-fast) var(--ease-out) !important; }
 /* 画在 ::after 上的「正在进行」（任务步骤条当前这一步的扫光）上面一刀切停了，这里单独恢复。
    .btn-spin 是忙碌按钮里的转圈（components.ts createBusyButton）。 */

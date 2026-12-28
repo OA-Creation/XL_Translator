@@ -57,7 +57,7 @@ maple 定，定了以后把结论补到这里。
 | 开关、带说明的开关行 | `createSwitch`、`createSwitchRow` | |
 | 二选一、三选一 | `createSegmented` | 选项多于 4 个改用下拉 |
 | 问号说明 | `createHintBadge` | 说明文字写全，不用省略。只有一种画法，页面样式只许改外边距；气泡箭头正对问号中间，隔 8px（`ui_popup_toggle_check.mjs` 逐个量） |
-| 顶部提示条 | `showToast`，提前收掉用 `dismissToast` | 只报结果，不放需要用户决定的事 |
+| 顶部提示条 | `showToast`，提前收掉用 `dismissToast` | 只报结果，不放需要用户决定的事；能撤回的操作可带「撤回」按钮，有快捷键就写在按钮后面（`key-undo.ts`） |
 | 要用户决定的顶部卡片（软件有新版、组件可更新） | `update-toast.ts` 的 `updateCardParts` | 「稍后」只管这次运行，下次启动照样提醒 |
 | 任务结果横幅 | `createBanner` | 完成、需复核、失败三种颜色 |
 | 折叠块（「高级」） | `createFold` | 不做高度动画，见第四节 |
@@ -102,6 +102,8 @@ maple 定，定了以后把结论补到这里。
 - **不动的**：轮询和事件刷新带来的重画（任务列表、统计数字、进度文字）、打字、滚动、筛选结果、排序。
   整块重画时不重播进场动画（`motion.ts` 的 `entranceElapsed`）。
 - 一直在动的东西只留给「正在进行」：运行中的呼吸点、进度条流光、忙碌转圈、读取时的骨架。
+- 转圈只有一种画法，写在 `ui/src/styles/app.css`（`.btn-spin`、`.ut-spin` 那一组）：边长 12px，圈画在 `::before` 上。圈直接画在
+  转动的元素上，macOS 的 WebKit 会把它裁平一两边。
 - 动画期间不挡操作：弹窗退场时下面的页面已经可以点；菜单退场中再点触发按钮直接重新打开。
 - **关掉弹窗、弹出层、气泡、提示条一律用 `motion.ts` 的 `leaveAndRemove`**，不直接 `.remove()`：它播退场、
   退场期间不挡点击、把焦点拿出来，并打上 `data-leaving`。查「现在开着哪个弹窗」的代码要排除它（`NOT_LEAVING`）。

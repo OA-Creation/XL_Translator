@@ -27,7 +27,13 @@ from core.model_config import (
     API_KEY_EXPORT_WITHHELD_IMPORTED,
     build_model_config_export_payload,
 )
-from core.model_roles import ROLE_TRANSLATION, add_role_connection
+from core.model_roles import (
+    ROLE_CLEANER,
+    ROLE_LIGHT_REVIEW,
+    ROLE_TRANSLATION,
+    add_role_connection,
+    role_pool_owner,
+)
 from settings import (
     KEY_ORIGIN_IMPORTED,
     AppSettings,
@@ -41,6 +47,7 @@ from settings import (
     key_origins_path,
     load_imported_key_scopes,
     load_keys,
+    load_settings,
     save_connection_key,
     save_key,
 )
@@ -416,6 +423,95 @@ class ExportEndpointReceiptTests(unittest.TestCase):
         # 界面只把 document 写盘；回执要是混进文件，对方还会额外收到一份本机连接清单。
         self.assertNotIn("api_key_report", exported["document"])
         self.assertEqual(exported["document"]["type"], "translator_model_config")
+
+    # ── 跟随的用途：回执说的是它实际用的那把密钥 ──
+
+    DONOR_URL = "https://donor.example/v1"
+    OWN_URL = "https://own.example/v1"
+
+    def _import_donor_roles(self) -> None:
+        """文本翻译、统一与复核、轻度复核都从别人的文件导入，各带一把密钥。"""
+        cloud = {
+            "provider": "custom_openai", "model": "donor-model",
+            "base_url": self.DONOR_URL, "api_key": "sk-DONOR",
+        }
+        response = self.client.post("/api/model-config/import", json={
+            "type": "translator_model_config", "version": 3, "review_uses_cleaner": True,
+            "model_profiles": {
+                name: {"source_role": "independent", "cloud": cloud}
+                for name in ("translation", "cleaner", "light_review")
+            },
+        })
+        self.assertEqual(response.status_code, 200, response.text)
+
+    def _edit_primary(self, role: str, **body: str) -> None:
+        connection_id = role_pool_owner(load_settings(), role).connections[0].id
+        response = self.client.put(f"/api/models/roles/{role}/connections/{connection_id}", json=body)
+        self.assertEqual(response.status_code, 200, response.text)
+
+    def _type_own_key(self, role: str, base_url: str) -> None:
+        self._edit_primary(
+            role, connection_mode="cloud", source_role="independent", provider="custom_openai",
+            base_url=base_url, model="own-model", api_key="sk-OWN",
+        )
+
+    def _follow_translation(self, role: str) -> None:
+        self._edit_primary(role, connection_mode="follow", source_role=ROLE_TRANSLATION, model="")
+
+    def _export_report(self) -> tuple[dict[str, list[tuple[str, str]]], list[str], str]:
+        body = self.client.get(
+            "/api/model-config/export?include_api_key=true&confirm_sensitive=true"
+        ).json()
+        rows: dict[str, list[tuple[str, str]]] = {}
+        for row in body["api_key_report"]["connections"]:
+            rows.setdefault(row["role"], []).append((row["connection"], row["status"]))
+        memories = [row["role"] for row in body["api_key_report"]["provider_memories"]]
+        document = json.dumps(unseal_model_config_document(body["document"]).document)
+        return rows, memories, document
+
+    def test_followers_of_a_typed_key_are_not_reported_as_imported(self) -> None:
+        self._import_donor_roles()
+        self._type_own_key(ROLE_TRANSLATION, self.OWN_URL)
+        for role in (ROLE_CLEANER, ROLE_LIGHT_REVIEW):
+            self._follow_translation(role)
+
+        rows, memories, document = self._export_report()
+
+        for role in (ROLE_CLEANER, ROLE_LIGHT_REVIEW):
+            self.assertEqual(rows[role], [("跟随文本翻译模型", API_KEY_EXPORT_INCLUDED)])
+            self.assertNotIn(role, memories)
+        self.assertIn("sk-OWN", document)
+        self.assertNotIn("sk-DONOR", document)
+
+    def test_followers_of_an_imported_key_stay_blocked(self) -> None:
+        self._import_donor_roles()
+        # 轻度复核先填过自己的密钥，再改成跟随：它实际用的是文本翻译那把导入来的。
+        self._type_own_key(ROLE_LIGHT_REVIEW, self.OWN_URL)
+        for role in (ROLE_CLEANER, ROLE_LIGHT_REVIEW):
+            self._follow_translation(role)
+
+        rows, _memories, document = self._export_report()
+
+        withheld = ("跟随文本翻译模型", API_KEY_EXPORT_WITHHELD_IMPORTED)
+        self.assertEqual(rows[ROLE_CLEANER], [withheld])
+        # 自己以前填的那把也随文件带走了，单列出来，不能悄悄带走。
+        self.assertEqual(
+            rows[ROLE_LIGHT_REVIEW], [(self.OWN_URL, API_KEY_EXPORT_INCLUDED), withheld]
+        )
+        self.assertNotIn("sk-DONOR", document)
+
+    def test_a_typed_key_on_the_imported_address_is_not_reported_as_imported(self) -> None:
+        self._import_donor_roles()
+        self._type_own_key(ROLE_TRANSLATION, self.DONOR_URL)
+        self.assertTrue(is_imported_provider_key("custom_openai", self.DONOR_URL))
+
+        rows, memories, document = self._export_report()
+
+        self.assertEqual(rows[ROLE_TRANSLATION], [(self.DONOR_URL, API_KEY_EXPORT_INCLUDED)])
+        self.assertNotIn(ROLE_TRANSLATION, memories)
+        # 统一与复核没跟随，自己用的还是导入来的那把，照旧扣下。
+        self.assertEqual(rows[ROLE_CLEANER], [(self.DONOR_URL, API_KEY_EXPORT_WITHHELD_IMPORTED)])
+        self.assertNotIn("sk-DONOR", document)
 
 
 if __name__ == "__main__":

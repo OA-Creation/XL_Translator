@@ -3510,12 +3510,19 @@ def load_settings() -> AppSettings:
     return _remember_persisted_snapshot(settings)
 
 
+# 一个名下的密钥，和它是不是从别人的配置导入的；没有密钥是 ("", False)。
+KeyState = tuple[str, bool]
+# 作用域 → (保存前, 保存后)。只在内存里传，不写文件、不进日志。
+KeyChanges = dict[str, tuple[KeyState, KeyState]]
+
+
 def save_settings(
     settings: AppSettings,
     *,
     replace_incompatible: bool = False,
     key_updates: dict[str, str] | None = None,
     key_origin: str = "local",
+    key_changes: KeyChanges | None = None,
 ) -> None:
     """Persist one caller's edits without discarding a concurrent writer's.
 
@@ -3541,6 +3548,7 @@ def save_settings(
     ``key_updates`` (scope → key, empty to remove) is saved in the same step:
     if either file cannot be written, neither changes.  Saved apart, a new
     provider address could end up next to the previous provider's key.
+    ``key_changes`` receives what those keys were, see ``restore_keys``.
     """
     if not replace_incompatible:
         refuse_unread_settings(settings)
@@ -3594,7 +3602,7 @@ def save_settings(
         _keep_keys_of_changed_providers(stored, settings)
         if key_updates:
             key_updates = _keys_for_the_provider_seen(key_updates, seen, _own_endpoints(settings))
-            _save_settings_and_keys_unlocked(content, key_updates, key_origin)
+            _save_settings_and_keys_unlocked(content, key_updates, key_origin, key_changes)
         else:
             _write_text_atomic(SETTINGS_PATH, content)
         _remember_persisted_snapshot(settings)
@@ -3963,7 +3971,49 @@ def _set_key_unlocked(keys: dict[str, str], scope: str, value: str) -> None:
             del keys[kept]
 
 
-def _save_settings_and_keys_unlocked(content: str, updates: dict[str, str], origin: str) -> None:
+def _key_state(keys: dict[str, str], imported: set[str], scope: str) -> KeyState:
+    return str(keys.get(scope) or ""), scope in imported
+
+
+def restore_keys(changes: KeyChanges) -> KeyChanges:
+    """撤回一次密钥保存，返回这次真正改动的（改前, 改后）；一把都没放回时什么也没写。
+
+    只动仍是那次存进去的密钥。连接自己的那把后来又变了（再存过、换了服务商、删了连接），
+    整次都不撤，免得把旧密钥配到别的服务商上。
+    """
+    with _exclusive_file_lock(_keys_lock_path()):
+        keys = _load_keys_unlocked(strict=True)
+        previous = _load_imported_key_scopes_unlocked(strict_read=True)
+        restored: KeyChanges = {}
+        for scope, (before, after) in changes.items():
+            if _key_state(keys, previous, scope) == after:
+                restored[scope] = after, before
+            elif is_connection_key_scope(scope):
+                return {}
+        if not restored:
+            return {}
+        origins = previous - set(restored)
+        for scope, (_replaced, (value, imported)) in restored.items():
+            if value:
+                keys[scope] = value
+            else:
+                keys.pop(scope, None)
+            if imported:
+                origins.add(scope)
+        # 和 _save_settings_and_keys_unlocked 一样：密钥最后写，写不进就把标记也放回去，才能再撤一次。
+        with ExitStack() as copies, ExitStack() as rollback:
+            if origins != previous:
+                restore_origins = copies.enter_context(_rollback_copy(key_origins_path()))
+                _write_imported_key_scopes_unlocked(origins)
+                rollback.callback(restore_origins)
+            write_private_text_file(KEYS_PATH, json.dumps(keys, indent=2, ensure_ascii=False))
+            rollback.pop_all()
+    return restored
+
+
+def _save_settings_and_keys_unlocked(
+    content: str, updates: dict[str, str], origin: str, changes: KeyChanges | None = None,
+) -> None:
     """Caller holds the settings lock. Keep both locks through any rollback."""
     with _exclusive_file_lock(_keys_lock_path()):
         keys = _load_keys_unlocked(strict=True)
@@ -3997,6 +4047,9 @@ def _save_settings_and_keys_unlocked(content: str, updates: dict[str, str], orig
                 rollback.callback(restore_origins)
             write_private_text_file(KEYS_PATH, key_content)
             rollback.pop_all()
+        if changes is not None:
+            for scope in updates:
+                changes[scope] = _key_state(old_keys, previous, scope), _key_state(keys, origins, scope)
 
 
 def _record_key_origin_unlocked(scopes: set[str], scope: str, origin: str, *, has_key: bool) -> None:
@@ -4058,11 +4111,13 @@ def save_key(
     base_url: str = "",
     *,
     origin: str = KEY_ORIGIN_LOCAL,
+    changes: KeyChanges | None = None,
 ) -> None:
     """Save or remove the API key for one provider/Base URL scope.
 
     ``origin`` 只有导入配置那条路径传 ``imported``；用户自己在面板上填的、测试连接时
     顺手保存的，全部走默认的 ``local``，因而可以随「导出含 Key」传出去。
+    ``changes`` 收下存之前的密钥，供撤回用（见 ``restore_keys``）。
     """
     APP_DATA_DIR.mkdir(parents=True, exist_ok=True)
     scope = api_key_scope(provider, base_url)
@@ -4071,12 +4126,15 @@ def save_key(
     with _exclusive_file_lock(_keys_lock_path()):
         keys = _load_keys_unlocked(strict=True)
         origins = _load_imported_key_scopes_unlocked(strict_read=True)
+        before = _key_state(keys, origins, scope)
         _set_key_unlocked(keys, scope, api_key)
         write_private_text_file(
             KEYS_PATH,
             json.dumps(keys, indent=2, ensure_ascii=False),
         )
         _record_key_origin_unlocked(origins, scope, origin, has_key=bool(api_key))
+        if changes is not None:
+            changes[scope] = before, _key_state(keys, origins, scope)
     logger.debug(f"API Key 已更新：scope={scope} origin={origin}")
 
 
