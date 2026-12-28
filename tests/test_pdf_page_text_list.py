@@ -411,6 +411,18 @@ class TranslateRowsTests(unittest.TestCase):
         self.assertEqual(pairs, [("Raison sociale", "公司名称"), ("NORVALIS BATIR SARL", "NORVALIS BATIR SARL"),
                                  ("Délivré le 14 mars 2019", "签发日期：2019年3月14日")])
 
+    def test_only_a_name_that_came_back_letter_for_letter_is_listed(self) -> None:
+        def listed(source: str, answer: str, lang: str) -> bool:
+            rows = [{"source_text": source, "origin": "model_read", "display_rotation": 0}]
+            return bool(ptl.translate_rows(rows, translate=_Translator({source: answer}), profile=None,
+                                           source_lang=lang, target_lang="zh"))
+
+        self.assertTrue(listed("Belmont SARL", "Belmont SARL", "fr"))
+        self.assertFalse(listed("Plan", "Floor plan", "fr"))  # 答成了别的语言
+        self.assertFalse(listed("Plan", "平面图(Plan)", "fr"))  # 加注译名
+        japanese = "このページにはたくさんのことがかいてありますがまだほんやくされていません"
+        self.assertFalse(listed(japanese, japanese, "ja"))  # 没有空格的整句
+
     def test_names_never_push_a_translation_out_of_a_full_list(self) -> None:
         rows = [{"source_text": text, "origin": "model_read", "display_rotation": 0}
                 for text in ("NORVALIS BATIR SARL", "Raison sociale")]

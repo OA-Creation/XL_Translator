@@ -100,6 +100,10 @@ MAX_LIST_CHARS = 24000
 # 原样退回的一行不超过这么长才当作名称，见 _read_name
 MAX_NAME_CHARS = 80
 MAX_NAME_WORDS = 8
+# 中文、日文、泰文等词间没有空格，数不出词数，用更短的字数
+MAX_UNSPACED_NAME_CHARS = 20
+_UNSPACED_RE = re.compile(r"[\u0e00-\u0eff\u1000-\u109f\u1780-\u17ff\u3040-\u30ff\u3400-\u9fff\uf900-\ufaff]")
+_SENTENCE_END_RE = re.compile(r"[。！？!?；;]")
 
 READ_BOXES_PROMPT = (
     "You are an OCR engine for scanned documents. Image 1 is the page. Image 2 is the same page with numbered red "
@@ -595,13 +599,17 @@ def _read_literal(row: dict) -> bool:
 
 
 def _read_name(row: dict) -> bool:
-    """看图模型读清楚、翻译模型原样退回的名称（公司、人名）。
+    """看图模型读清楚、翻译模型一字不差退回的名称（公司、人名）。
 
-    长句原样退回多半是没译成，不放：放了就等于叫图像模型留着原文。"""
+    答成别的语言、加注译名的不算（多半是普通标签）；长句原样退回多半是没译成，也不放：
+    放了就等于叫图像模型留着原文。"""
+    if (row.get("origin") != "model_read" or row.get("model_read_unsure")
+            or row.get("decision") != "keep_source" or row.get("decision_reason") != "retained_by_model"
+            or not row.get("model_output") or row["model_output"] != row.get("model_input")):
+        return False
     text = one_line(row.get("source_text", ""))
-    return (row.get("origin") == "model_read" and not row.get("model_read_unsure")
-            and row.get("decision") == "keep_source" and row.get("decision_reason") == "retained_by_model"
-            and len(text) <= MAX_NAME_CHARS and len(text.split()) <= MAX_NAME_WORDS)
+    limit = MAX_UNSPACED_NAME_CHARS if _UNSPACED_RE.search(text) else MAX_NAME_CHARS
+    return len(text) <= limit and len(text.split()) <= MAX_NAME_WORDS and not _SENTENCE_END_RE.search(text)
 
 
 _RETRYABLE_READ_ERRORS = (
