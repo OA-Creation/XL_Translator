@@ -882,6 +882,13 @@ input.ws-swatch-input::-webkit-color-swatch {
 @media (max-width: 1079px) {
   .tbl.ws-files th, .tbl.ws-files td { padding-left: 6px; padding-right: 6px; }
   .tbl.ws-files td.fname { min-width: 84px; }
+  /* 徽标和「开始后统计」可以折行；还放不下时（.xls、图片和文本框都有）「状态」列贴在右边，其余列在它下面横向滚。 */
+  .tbl.ws-files td .chip.oob { white-space: normal; line-height: 1.35; border-radius: 10px; }
+  .tbl.ws-files td.num.pending { white-space: normal; }
+  .tbl.ws-files th:last-child, .tbl.ws-files td.fstatus { position: sticky; right: 0; }
+  .tbl.ws-files td.fstatus { z-index: 1; background: var(--surface); }
+  .tbl.ws-files tr:hover td.fstatus { background: var(--surface-2); }
+  .tbl.ws-files th:last-child { z-index: 3; }
 }
 /* 带修订的文件：文件名 + 「有 N 处未接受的修订」徽标排在同一行。徽标不能折行（.chip
    是圆角胶囊），文件名用掉剩下的宽度，放不下才省略。 */

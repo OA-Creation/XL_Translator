@@ -106,6 +106,7 @@ def _write_fixtures(folder: Path) -> dict[str, str]:
     """每种类型一个文件夹，各放两个文件：一个长名字（真会被截断）、一个短名字。"""
     import openpyxl
     from docx import Document
+    from openpyxl.comments import Comment
 
     paths: dict[str, str] = {}
     excel = folder / "excel"
@@ -117,6 +118,7 @@ def _write_fixtures(folder: Path) -> dict[str, str]:
         for row, text in enumerate(CJK_TEXTS, start=1):
             sheet.cell(row=row, column=1, value=text)
             sheet.cell(row=row, column=2, value=row * 3)
+        sheet["B1"].comment = Comment(CJK_TEXTS[0], "示例")  # 让「单元格外内容」列有徽标，文件表更挤
         book.save(excel / f"{stem}.xlsx")
     paths["excel"] = str(excel)
 

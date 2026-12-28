@@ -6,7 +6,7 @@
  *   - 内容（文件名、路径、任务名……，元素带 .fit-clip）可以截断，但鼠标停上去要能看到全文，看不到 → 报红；
  *   - 中文在一个词中间换行（「程序自 / 动」）、英法文单词被拆到两行 → 报红；
  *   - 本来不换行的元素（white-space: nowrap，表头、状态徽章）被拆成多行 → 报红；
- *   - 右栏出现横向滚动、整页出现横向滚动 → 报红；
+ *   - 右栏出现横向滚动、整页出现横向滚动、文件表的「状态」列被挤出去 → 报红；
  *   - 「法文加长 30%」假语言另跑一遍，只出报告，不报红。
  *
  * 覆盖的画面：首次启动的快速开始、各页空白状态（展开「高级」等折叠块、点遍子页和页签）、
@@ -272,6 +272,15 @@ function detect() {
   for (const el of document.querySelectorAll(".ws-side, .ws-side *")) {
     const style = getComputedStyle(el);
     if (["auto", "scroll"].includes(style.overflowX) && el.scrollWidth > el.clientWidth + 1 && visible(el)) hscroll.push(describe(el));
+  }
+  // 文件表的「状态」列要一直看得见，不能被别的列挤到横向滚动区外。
+  for (const cell of document.querySelectorAll(".ws-files td.fstatus")) {
+    let box = cell.closest("table").parentElement;
+    while (box && !["auto", "scroll"].includes(getComputedStyle(box).overflowX)) box = box.parentElement;
+    if (!box || !visible(cell)) continue;
+    const need = Math.round(cell.getBoundingClientRect().right);
+    const have = Math.round(box.getBoundingClientRect().right);
+    if (need > have + 1) issues.push({ kind: "状态列被挤出文件表", text: cell.textContent.trim(), path: describe(cell), need, have });
   }
   const docOverflow = document.documentElement.scrollWidth > document.documentElement.clientWidth + 1;
   ruler.remove();

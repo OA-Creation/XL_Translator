@@ -123,10 +123,10 @@
   .pdf-now { gap: 8px; padding-top: 10px; padding-bottom: 10px; }
   .pdf-map { max-height: 52%; }
 }
-/* 默认窗口（1000 宽）附近：「上一页 / 下一页」收窄，不伸出卡片（法文最长）。 */
+/* 默认窗口（1000 宽）附近：「上一页 / 下一页」收窄，放不下就折两行、按钮跟着长高（法文最长）。 */
 @media (max-width: 1079px) {
   .pdf-now-head { gap: 5px; }
-  .pdf-now-head .btn { padding-left: 6px; padding-right: 6px; }
+  .pdf-now-head .btn { height: auto; min-height: 28px; padding: 2px 6px; line-height: 1.2; }
 }
 
 /* 有逐页面板时进度区压成一条：标题、计数、百分比在一行。 */
