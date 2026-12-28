@@ -115,11 +115,6 @@
 }
 .pdf-thumb-frame:hover { border-color: var(--line-3); }
 .pdf-thumb-frame img { display: block; width: 100%; height: 100%; min-height: 0; object-fit: contain; }
-/* 窗口矮时两张页图只剩一条缝，收起来，用「查看对比」看大图。 */
-@media (max-height: 819px) {
-  .pdf-now-pair { visibility: hidden; }
-  .pdf-map { max-height: 60%; }
-}
 
 /* 有逐页面板时进度区压成一条：标题、计数、百分比在一行。 */
 .runbox.compact { padding: 12px 16px 14px; }
@@ -162,14 +157,28 @@
   .ws-main > .res.compact .acts { order: 1; margin: 0; }
   .ws-main > .res.compact b { padding-right: 22px; }
 }
-/* 结果那一条比进度高，矮窗口里面板保住当前页那几行和按钮，整栏往下滚。 */
-@media (max-height: 819px) {
-  .ws-main > .pdf-run.ended { min-height: 420px; }
-  .pdf-run.ended .pdf-now { flex: none; }
-  .pdf-run.ended .pdf-now-pair { display: none; }
-  .pdf-run.ended .pdf-map { flex: 1 1 0; max-height: none; }
-}
 /* 英法文的「上一页」「下一页」不折成两行，放不下时整组换到下一行。 */
 .pdf-now-head { flex-wrap: wrap; }
 .pdf-now-steps { display: inline-flex; gap: 8px; white-space: nowrap; }
 .pdf-now-head .pdf-now-where { flex-basis: 40px; }
+
+/* 窗口矮时（含默认窗口）仍是上下排：页码压成矮矮一条、组名放在左边；说明和按钮并成一行，高度都让给并排的两张页图。 */
+@media (max-height: 819px) {
+  .ws-main > .pdf-run { min-height: 400px; }
+  .ws-main > .pdf-run.ended { min-height: 460px; }
+  /* 法文的标题、提示条会多折几行，再留高一点给页图，整栏往下滚。 */
+  .ws-main > .pdf-run.ended:lang(fr) { min-height: 540px; }
+  .pdf-run-tabs { padding: 7px 14px; }
+  .pdf-run > .pdf-map { flex: none; display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 6px 14px; max-height: 98px; padding: 9px 16px; }
+  .pdf-run .pdf-map-head { flex-direction: column; flex-wrap: nowrap; align-items: flex-start; align-self: start; margin: 2px 0 0; }
+  .pdf-run .pdf-map-head:first-child { margin-top: 2px; }
+  .pdf-run .pdf-map-legend { gap: 2px 8px; max-width: 110px; }
+  .pdf-now { display: grid; grid-template-columns: minmax(36%, 1fr) minmax(0, auto); grid-template-rows: auto auto minmax(0, 1fr); gap: 7px 12px; padding: 9px 16px 12px; }
+  .pdf-now > * { grid-column: 1 / -1; min-width: 0; }
+  .pdf-now > .pdf-now-why { grid-area: 2 / 1; max-height: 44px; }
+  .pdf-now > .pdf-now-foot { grid-area: 2 / 2; align-self: start; flex-wrap: wrap; justify-content: flex-end; }
+  .pdf-now > .pdf-now-pair { grid-row: 3; }
+  /* 备注另起一行、最多两行（再长就在里面滚）：不撑宽按钮这一列，也不挤掉下面的页图。 */
+  .pdf-now-note { flex: 1 0 100%; width: 0; order: 1; max-height: 36px; overflow-y: auto; line-height: 1.5; text-align: right; overflow-wrap: anywhere; }
+  .pdf-now-note:empty { display: none; }
+}
