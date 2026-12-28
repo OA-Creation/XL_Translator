@@ -52,7 +52,7 @@ from core.api_scheduler import (
     API_REQUEST_CATEGORY_RECOVERY,
     ApiSchedulerAcquireCancelled,
 )
-from engines.base_engine import engine_supports_chat, strip_markdown_json
+from engines.base_engine import engine_supports_chat, is_context_length_error, strip_markdown_json
 
 VERDICT_EQUIVALENT = "equivalent"
 VERDICT_NOT_EQUIVALENT = "not_equivalent"
@@ -507,6 +507,13 @@ def _review_batch(
                 )
                 if decision is not None:
                     continue
+            shorter = prompt_v2.note_without_document(document_note)
+            if is_context_length_error(exc) and shorter != document_note:
+                return _review_batch(
+                    engine, batch, source_lang=source_lang, target_lang=target_lang, system_prompt=system_prompt,
+                    api_scheduler=api_scheduler, should_stop=should_stop, error_callback=error_callback,
+                    context_label=context_label, reason_lang=reason_lang, document_note=shorter,
+                )
             logger.debug(f"{context_label}：复查请求失败原始错误：{exc!r}")
             if error_callback is not None:
                 error_callback(

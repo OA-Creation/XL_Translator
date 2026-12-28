@@ -16,12 +16,14 @@
 from __future__ import annotations
 
 import re
+import unicodedata
 from collections.abc import Callable, Iterable, Sequence
 from decimal import Decimal
 
 from core.internal_switches import PDF_SHORT_LABELS, PROMPT_EXAMPLES, PROMPT_FULL_TEXT, PROMPT_V2, is_enabled
 from core.prompt_cache import append_batch_block, append_context_block, context_text, drop_context
 from core.prompt_examples import examples
+from core.user_rules.active import ACTIVE_RULES
 
 
 def on() -> bool:
@@ -148,14 +150,25 @@ TASK_ARRAY_WITH_SOURCE = (
     + _BATCH_RULES
 )
 
-_AMOUNT = r"\d+(?:,\d{3})*(?:\.\d+)?"
-#: 「12.6 万」「3～5 亿」；「万分之」「万能」「万用」「万向」里的万不是数量单位。
-_AMOUNT_RE = re.compile(rf"(?<![\dA-Za-z.,])(?:({_AMOUNT})\s*([~～\-–—至到])\s*)?({_AMOUNT})\s*(万亿|[万亿])(?!分之|[能用向])")
+_AMOUNT = r"(?:\d{1,3}(?:,\d{3})+|(?!0\d)\d{1,7})(?:\.\d+)?"
+_DASH = r"[~\-–—至到]"
+#: 「万」「亿」后面是这些才当数量：句子断开、币种、单位、量词。「2 万兆光口」「2025 万科」「3 万 5 千」都不算。
+_AFTER_AMOUNT = (
+    r"(?=[ \t]*(?:$|[\n\r。,、;:!?.…|/)\]】」』”’\"'~\-–—至到]|以[上下内]|左右|[余多]"
+    r"|[元美欧港日英]元?|人民币|卢比|卢布|法郎|第纳尔|迪拉姆|平方?|立方|吨|千[瓦克米]|[兆千]?瓦|[伏安]时|度|公[里斤顷]|[米升斤克亩]"
+    r"|人次?|户|个|件|套|台|张|根|块|片|条|只|支|份|座|辆|册|字|股|桶|袋|包|箱|盒|瓶|颗|粒|头|匹|棵|次|工[时日]|小时"
+    r"|[A-Za-z℃°%][^\s]*))"
+)
+_AMOUNT_RE = re.compile(
+    rf"(?:({_AMOUNT})[ \t]?({_DASH})[ \t]?)?({_AMOUNT})[ \t]?(万亿|[万亿]){_AFTER_AMOUNT}", re.MULTILINE
+)
+#: 前面紧挨着数字、字母、单位，或隔着分隔号还有数字：这个数不完整（「1 250 万」「3/5 万」「2、3 万」「2 亿 3000 万」）。
+_PART_OF_NUMBER = re.compile(rf"(?:[A-Za-z.]|[\d万亿千百十][ \t]*|\d[ \t]*(?:[.,/、×*]|{_DASH})[ \t]*)$")
 _MAGNITUDES = {"万": 10**4, "亿": 10**8, "万亿": 10**12}
 
 
 def amounts(texts: Iterable[str], target_lang: str) -> str:
-    """本批里带「万」「亿」的数，先算好写给模型。
+    """本批里带「万」「亿」的数，先算好写给模型；拿不准是不是一个完整的数就不写，照规则让模型换算。
 
     luna 每一遍都把「12.6 万元」写成 12.6 × 10,000，规则里写明、给了例子也不改；这一步程序能算准，不靠模型。
     """
@@ -163,15 +176,22 @@ def amounts(texts: Iterable[str], target_lang: str) -> str:
         return ""
     comma = "," if _base(target_lang) == "en" else " "
 
-    def full(number: str, unit: str) -> str:
-        value = Decimal(number.replace(",", "")) * _MAGNITUDES[unit]
-        return f"{value.normalize():,f}".replace(",", comma)
+    def full(number: str, unit: str) -> Decimal:
+        return Decimal(number.replace(",", "")) * _MAGNITUDES[unit]
 
     found: dict[str, str] = {}
-    for text in texts:
-        for match in _AMOUNT_RE.finditer(str(text or "")):
+    for raw in texts:
+        text = unicodedata.normalize("NFKC", str(raw or ""))
+        for match in _AMOUNT_RE.finditer(text):
             low, dash, high, unit = match.groups()
-            found[match.group(0)] = (f"{full(low, unit)}{dash}" if low else "") + full(high, unit)
+            values = [full(number, unit) for number in (low, high) if number]
+            if (
+                _PART_OF_NUMBER.search(text[max(0, match.start() - 12):match.start()])
+                or values != sorted(set(values))
+                or any(value != value.to_integral_value() for value in values)
+            ):
+                continue
+            found[match.group(0).strip()] = (dash or "").join(f"{int(value):,}".replace(",", comma) for value in values)
     if not found:
         return ""
     pairs = "；".join(f"{raw} = {value}" for raw, value in found.items())
@@ -241,7 +261,6 @@ PROFILE_SYSTEM = (
     "短词：单独出现时容易译错的单字、短词和表格短格子，按本文档的意思。\n"
     "术语：逐字直译会译错的专业词。\n"
     "后四栏的每一项都写成「原文 → {target}译法」，意思不明显的在后面用括号注一句，各项用分号隔开；"
-    "译法会在正文里反复出现，写这个专业平常用的简短说法，解释留在括号里，不写进译法；"
     "箭头后面必须是{target}，写不出就不写这一项。只写原文能支持的，拿不准的不写；普通词、编号、型号、单位和标准号不写；"
     "{size}\n"
     "如果后面附了「短词在原文中和相邻文字连起来的样子」，按这些连读判断短词的意思。\n"
@@ -299,8 +318,8 @@ def profile_sample(texts: Iterable[str]) -> list[str]:
     return [lines[index] for index in sorted(picked)]
 
 
-_ITEM_ROW = re.compile(r"^\W*(各方|简称|短词|术语)\W*[：:]\s*(.*)$")
-_ABOUT_ROW = re.compile(r"^\W*文档\W*[：:]\s*")
+_ITEM_ROW = re.compile(r"^[\W\d]*(各方|简称|短词|术语)\W*[：:]\s*(.*)$")
+_ABOUT_ROW = re.compile(r"^[\W\d]*文档\W*[：:]\s*")
 
 
 _CJK = re.compile(r"[\u3400-\u9fff]")
@@ -362,15 +381,20 @@ _DOCUMENT_HEAD = (
 _SHORT_LINE = 24
 
 
-def append_document(prompt: str, texts: Iterable[str], *, local: bool = False) -> str:
-    """接上整份原文。放不下的长文档、在本机算的小模型不接。"""
-    if local or not full_text():
+def append_document(prompt: str, texts: Iterable[str], *, local: bool = False, files: int = 1) -> str:
+    """接上整份原文。放不下的长文档、在本机算的小模型不接；
+
+    一次翻几份文件（``files``）也不接：提示词是整个任务共用的，一份文件的内容不能进另一份的请求。
+    带「我的规则」保护片段的那几条不列：正文里已经遮住的字，不在这里露出来。
+    """
+    if local or files != 1 or not full_text():
         return prompt
+    rules = ACTIVE_RULES.get()
     lines: list[str] = []
     used = 0
     joined = False
     for raw in dict.fromkeys(" ".join(str(text or "").split()) for text in texts):
-        if not raw:
+        if not raw or (rules is not None and rules.masked_form(raw)[1]):
             continue
         used += len(raw) + 1
         if used > DOCUMENT_LIMIT:
@@ -387,6 +411,11 @@ def append_document(prompt: str, texts: Iterable[str], *, local: bool = False) -
 def without_document(prompt: str) -> str:
     """去掉整份原文那一段：接着翻时认「设置没变」用的指纹不算它。"""
     return drop_context(prompt, _DOCUMENT_HEAD) if on() else prompt
+
+
+def note_without_document(note: str) -> str:
+    """:func:`brief_of` 交出去的那段里去掉整份原文，只留文档说明。"""
+    return "\n\n".join(part for part in note.split("\n\n") if not part.startswith(_DOCUMENT_HEAD))
 
 
 def brief_of(prompt: str) -> str:

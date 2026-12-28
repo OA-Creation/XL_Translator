@@ -1027,6 +1027,7 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
                             sorted(global_unique_texts), self._reading_order(process_paths, file_texts, coverage_plans)
                         ),
                         local=settings_runs_locally(settings),
+                        files=len(process_paths),
                     )
                 system_prompt = append_profile(system_prompt, document_profile)
                 _raise_if_stopped()

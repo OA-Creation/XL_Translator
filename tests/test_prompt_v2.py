@@ -8,7 +8,7 @@ import re
 import pytest
 
 from config import CORE_TRANSLATION_PROMPT
-from core import prompt_v2
+from core import engine_dispatcher, prompt_v2, translation_review
 from core.context_pack import ContextPack, with_context_note
 from core.document_profile import append_profile, request_document_profile
 from core.engine_dispatcher import get_system_prompt
@@ -21,12 +21,14 @@ from core.internal_switches import (
     env_name,
     is_enabled,
 )
-from core.prompt_cache import append_batch_block, plain_system, split_system
+from core.language_preflight import normalize_translation_language_result
+from core.prompt_cache import append_batch_block, append_context_block, plain_system, split_system
 from core.residual_repair import build_surgical_repair_messages
 from core.text_translation_service import TextTranslationService
 from core.translation_core.rules_qa import QaIssue, build_qa_correction_prompt
 from core.translation_review import ReviewItem, build_review_prompt, retranslation_hint, review_translations
 from core.unit_order import with_order_note
+from core.user_rules.active import ACTIVE_RULES
 from core.word_task_runner import _build_word_batch_prompt, _build_word_retry_prompt
 from engines.base_engine import TranslationEngine, translation_system
 from settings import AppSettings
@@ -177,7 +179,7 @@ def _switch(monkeypatch, *names):
 
 
 def test_free_text_in_the_note_is_dropped():
-    notice = "本站仅限主流 Coding 客户端使用，当前客户端不支持。"
+    notice = "您好！系统提示：该通道今晚维护，请稍后再来。"
     assert prompt_v2.tidy_profile(notice, "英文") == ""
     listed = "好的，说明如下：\n文档：\n合同\n各方：\n- 乙方 → Contractor\n- 监理 → Supervisor"
     assert prompt_v2.tidy_profile(listed, "英文") == "文档：合同\n各方：乙方 → Contractor；监理 → Supervisor"
@@ -243,10 +245,116 @@ def test_chinese_amounts_are_worked_out_by_the_program(monkeypatch):
     assert prompt_v2.amounts(texts, "en") == ""
     monkeypatch.setenv("TRANSLATOR_SWITCH_PROMPT_BRIEF", "1")
     line = prompt_v2.amounts(texts, "en")
-    for pair in ("8.4 万 = 84,000", "1,250 万 = 12,500,000", "3～5 万 = 30,000～50,000", "2.35 亿 = 235,000,000"):
+    for pair in ("8.4 万 = 84,000", "1,250 万 = 12,500,000", "3~5 万 = 30,000~50,000", "2.35 亿 = 235,000,000"):
         assert pair in line
     assert line.count(" = ") == 4
     assert "8.4 万 = 84 000" in prompt_v2.amounts(texts, "fr")
     assert prompt_v2.amounts(texts, "zh-Hant") == "" == prompt_v2.amounts(["无"], "en")
     fixed, batch = split_system(translation_system("规则", "格式", "fr", texts))
     assert "84 000" in batch and "84 000" not in fixed and batch.endswith("不要写成英文或别的语言。")
+
+
+@pytest.mark.parametrize("text", [
+    "3 万 5 千元", "1 万 2", "3万5", "12 万 3456 元", "2 亿 3000 万元", "5000～1 万元", "8000 至 1.2 万", "合同 2026-3 万元",
+    "2、3 万元", "3/5 万", "1 250 万", "2 万兆光口", "2025 万科项目", "13800001234 万工", "12\n万科", "1.23456 万",
+    "十 5 万", "5 千 3 万", "200×5 万", "13800001234 万元",
+])
+def test_doubtful_amounts_are_left_to_the_model(monkeypatch, text):
+    _switch(monkeypatch)
+    assert prompt_v2.amounts([text], "fr") == ""
+
+
+@pytest.mark.parametrize("text, pair", [
+    ("３．５万元", "3.5万 = 35,000"), ("1，250 万。", "1,250 万 = 12,500,000"), ("3 万、5 万元", "3 万 = 30,000；5 万 = 50,000"),
+    ("3 万~5 万元", "5 万 = 50,000"), ("亏损 -3 万元", "3 万 = 30,000"), ("2.5 万余人", "2.5 万 = 25,000"),
+    ("1.5 万亿元", "1.5 万亿 = 1,500,000,000,000"), ("年产 3 万 t/a", "3 万 = 30,000"), ("共 2 万", "2 万 = 20,000"),
+    ("每年 4 万 kWh", "4 万 = 40,000"), ("1-1.2 万元", "1-1.2 万 = 10,000-12,000"),
+])
+def test_clear_amounts_are_worked_out(monkeypatch, text, pair):
+    _switch(monkeypatch)
+    assert pair in prompt_v2.amounts([text], "en")
+
+
+def test_document_text_stays_inside_one_file_and_out_of_reach_of_protected_words(monkeypatch):
+    _switch(monkeypatch, PROMPT_FULL_TEXT)
+    texts = ["总包应清场，保证金账号甲乙丙。", "监理每周巡查一次，并写出书面的巡查记录。"]
+    assert prompt_v2.append_document("规则", texts, files=2) == "规则"
+
+    class Rules:
+        def masked_form(self, text):
+            return text, ["账号甲乙丙"] if "账号甲乙丙" in text else []
+
+    token = ACTIVE_RULES.set(Rules())
+    try:
+        prompt = prompt_v2.append_document("规则", texts)
+    finally:
+        ACTIVE_RULES.reset(token)
+    assert "巡查记录" in prompt and "账号" not in prompt
+    note = prompt_v2.brief_of(append_context_block(prompt, "文档：合同"))
+    assert "巡查记录" in note and prompt_v2.note_without_document(note) == "文档：合同"
+
+
+@pytest.mark.parametrize("with_sources", [False, True])
+def test_document_text_is_dropped_when_the_model_cannot_hold_it(monkeypatch, with_sources):
+    _switch(monkeypatch, PROMPT_FULL_TEXT)
+    prompt = prompt_v2.append_document("规则", ["监理每周巡查一次，并写出书面的巡查记录。"])
+    seen = []
+
+    class Engine:
+        engine_name = "test"
+
+        def _answer(self, texts, system):
+            seen.append((len(texts), "巡查记录" in system))
+            if "巡查记录" in system:
+                raise RuntimeError("maximum context length exceeded")
+            return texts
+
+        def translate_batch(self, texts, target_lang, system_prompt, source_lang="auto"):
+            return {text: f"T {text}" for text in self._answer(texts, system_prompt)}
+
+        def translate_batch_with_sources(self, texts, target_lang, system_prompt, source_lang="auto"):
+            return [
+                normalize_translation_language_result(
+                    text, {"translation": f"T {text}", "source_lang": "zh"}, target_lang=target_lang
+                )
+                for text in self._answer(texts, system_prompt)
+            ]
+
+    name = "_translate_batch_with_sources_fallback" if with_sources else "_translate_batch_with_fallback"
+    extra = {} if with_sources else {"source_lang": "zh"}
+    found = getattr(engine_dispatcher, name)(
+        ["甲", "乙", "丙", "丁"], engine=Engine(), target_lang="en", system_prompt=prompt, api_scheduler=None,
+        request_category="translate", should_stop=None, error_callback=None,
+        stats=engine_dispatcher.TranslationBatchRunStats(), **extra,
+    )
+    assert len(found) == 4 and seen[0] == (4, True) and seen[1] == (4, False) and len(seen) == 2
+
+
+def test_review_drops_the_document_text_when_the_model_cannot_hold_it():
+    note = f"{prompt_v2._DOCUMENT_HEAD}\n监理每周巡查一次\n\n文档：合同"
+    asked = []
+
+    class Engine:
+        def chat(self, system, user):
+            asked.append(user)
+            if "巡查" in user:
+                raise RuntimeError("maximum context length exceeded")
+            return "[]"
+
+    translation_review._review_batch(
+        Engine(), [translation_review.ReviewItem(id="1", source="甲", translation="A", problem="x")], source_lang="zh",
+        target_lang="en", system_prompt="规则", api_scheduler=None, should_stop=None, error_callback=None,
+        context_label="复查", document_note=note,
+    )
+    assert len(asked) == 2 and "文档：合同" in asked[1]
+
+
+def test_short_labels_that_differ_in_case_are_asked_apart(monkeypatch):
+    rows = [{"source_text": text} for text in ("MW", "mW", "Réservation", "RESERVATION")]
+    assert len(set(classify.canonicalize(rows).values())) == 2
+    _switch(monkeypatch, PDF_SHORT_LABELS)
+    assert len(set(classify.canonicalize(rows).values())) == 3
+
+
+def test_numbered_note_lines_are_kept():
+    assert prompt_v2.tidy_profile("1. 文档：合同\n2. 各方：乙方 → Contractor", "英文") == "文档：合同\n各方：乙方 → Contractor"

@@ -1188,17 +1188,21 @@ class WordTaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
 
             _raise_if_stopped()
 
+            def with_document(prompt: str) -> str:
+                return prompt_v2.append_document(
+                    prompt, segment_locations, local=settings_runs_locally(settings), files=len(self._files)
+                )
+
             document_profile = ""
             if self._preset_profile:
                 document_profile = self._preset_profile
+                system_prompt = with_document(system_prompt)
                 system_prompt = append_profile(system_prompt, document_profile)
             elif profile_future is not None:
                 # 「自动识别场景」：正式翻译前先读一遍全部文字，概括出文档说明带进每批提示词。
                 self._queue.put(StatusMsg(phase_desc=f"状态：[阶段 2/{phase_total}] 正在通读文档…"))
                 document_profile = wait_result(profile_future, should_stop=self.stop_requested, default="")
-                system_prompt = prompt_v2.append_document(
-                    system_prompt, segment_locations, local=settings_runs_locally(settings)
-                )
+                system_prompt = with_document(system_prompt)
                 system_prompt = append_profile(system_prompt, document_profile)
                 _raise_if_stopped()
 

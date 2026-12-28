@@ -537,6 +537,11 @@ def _sig(t: str) -> tuple:
     return (re.sub(r"\D", "", t), "".join(sorted(re.findall(r"[<>≤≥=±%/×x*+-]", t))))
 
 
+def _case_matters(t: str) -> bool:
+    """短格子里大小写不同就是两个意思（MW 兆瓦、mW 毫瓦），各问各的。"""
+    return _short_label(t) and not any(wordlike(word) for word in WORD_RE.findall(t))
+
+
 def _letters_key(t: str) -> str:
     # letters of every script count (Chinese labels differ only in their characters)
     return "".join(c for c in strip_accents(t.casefold()) if c.isalnum())
@@ -575,7 +580,7 @@ def canonicalize(rows: list[dict]) -> dict[str, str]:
             if _sig(h) != st:
                 continue
             kh = _letters_key(h)
-            if kt == kh:
+            if kt == kh and not (h != t and _case_matters(h) and _case_matters(t)):
                 hit = h
                 break
             short = min(len(kt), len(kh))
