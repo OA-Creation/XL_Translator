@@ -1,7 +1,10 @@
 # 第三方组件许可
 
-Translator 自己的代码按 [LICENSE](LICENSE)（MIT）发布。下面这些第三方组件随程序一起分发，
-各自沿用原来的许可（许可全文见各自的源码仓库），MIT 不覆盖它们。
+Copyright (C) 2026 OA
+
+Translator 自己的代码按 [LICENSE](LICENSE)（GPL-3.0，仅第 3 版）发布，另有[附加许可](ADDITIONAL_PERMISSIONS.md)；
+扩展接口 `translator_adapter/` 和扩展模板 `cli/adapter_template/` 按 MIT 发布。V11.5.2 及更早的版本按 MIT 发布，许可不变。
+下面这些第三方组件随程序一起分发，各自沿用原来的许可，Translator 的许可不改变它们。
 
 | 组件 | 用途 | 许可 | 源码 |
 | --- | --- | --- | --- |
@@ -9,6 +12,16 @@ Translator 自己的代码按 [LICENSE](LICENSE)（MIT）发布。下面这些�
 | pypinyin 汉字读音表（core/pinyin_readings.py，由 pypinyin 0.55.0 的 pinyin_dict 生成） | 核对译文里人名的汉字和原文拼音是否对得上 | MIT | https://github.com/mozillazg/python-pinyin |
 | OpenCC 简繁字词表（core/zh_hant/opencc_s2twp.txt.gz，取自 opencc-js 1.4.2 所带的 OpenCC 词典） | 繁體中文译文里漏出的简体字改成繁体 | Apache-2.0 | https://github.com/BYVoid/OpenCC |
 | opencc-js 1.4.2（界面按需加载，含 OpenCC 词典） | 繁體中文界面：把界面文字换成繁体 | MIT（程序）、Apache-2.0（OpenCC 词典） | https://github.com/nk2028/opencc-js |
+| CAD_translator（拆行标签的判断阈值，core/formats/cad/cad_text_merge.py） | 把拆成几行的图纸标签合成一句 | MIT | https://github.com/etianwang/CAD_translator |
+| Python 3.11 和标准库 | 运行文档处理引擎 | PSF-2.0 | https://github.com/python/cpython |
+| OpenSSL 3 | 加密连接 | Apache-2.0 | https://github.com/openssl/openssl |
+| Python 软件包（完整名单和版本见 constraints-release-py311.txt；其中 pytest 类测试工具不进安装包） | 读写 Office 文件、联网、本机接口等 | MIT、BSD、Apache-2.0、PSF-2.0、MIT-CMU；certifi 为 MPL-2.0，appscript 为公有领域。许可文件在安装包的 `*.dist-info` 文件夹里 | https://pypi.org |
+| xlwings（只含开源部分，不含 `xlwings.pro`） | 控制本机的 Excel | BSD-3-Clause | https://github.com/xlwings/xlwings |
+| PDFium（随 pypdfium2） | 显示 PDF 页面 | BSD-3-Clause、Apache-2.0 等 | https://pdfium.googlesource.com/pdfium |
+| PyInstaller 启动程序 | 打包文档处理引擎 | GPL-2.0-or-later，带允许分发任何许可程序的例外 | https://github.com/pyinstaller/pyinstaller |
+| Tauri 和它用到的 Rust 库（完整名单和版本见 src-tauri/Cargo.lock） | 桌面外壳 | 多为 MIT 或 Apache-2.0；cssparser、selectors、dtoa-short、option-ext 为 MPL-2.0，ICU4X 为 Unicode-3.0，webpki-root-certs 为 CDLA-Permissive-2.0 | https://github.com/tauri-apps/tauri |
+| WebView2 加载库（仅 Windows） | 打开系统自带的网页组件 | BSD-3-Clause（Microsoft） | https://www.nuget.org/packages/Microsoft.Web.WebView2 |
+| Microsoft C/C++ 运行库（仅 Windows） | Python 和各原生库运行时要用 | Microsoft 可再发行组件许可（不是开源软件，见附加许可第 1 条） | https://learn.microsoft.com/cpp/windows/latest-supported-vc-redist |
 
 ## 不随程序分发的可选组件
 
@@ -16,7 +29,7 @@ Translator 自己的代码按 [LICENSE](LICENSE)（MIT）发布。下面这些�
 来自 PyPI，文字识别组件来自 PyPI、conda-forge 和 tessdata_fast，段落重排组件来自 PyPI、BabelDOC-Assets、
 Hugging Face 和 OpenAI 的公开下载地址，官方源连不上时用国内镜像；图纸转换工具
 来自 ODA 官网）下载原版文件，核对文件大小和 SHA-256（图纸转换工具核对 ODA 的数字签名）后解压到
-本机的应用数据目录；也可以自行安装，再用「选择安装位置」连接。它们各自沿用原来的许可，MIT 不覆盖它们。
+本机的应用数据目录；也可以自行安装，再用「选择安装位置」连接。它们各自沿用原来的许可，Translator 的许可不改变它们。
 
 | 组件 | 所属插件 | 用途 | 许可 | 源码 |
 | --- | --- | --- | --- | --- |
@@ -50,3 +63,32 @@ ODA 的使用条款后，从 ODA 官网的公开下载地址直接下载到用�
 BabelDOC 和 DocLayout-YOLO 模型按 AGPL-3.0 使用：本程序没有修改它们，一键安装下载的是原发布渠道的原版
 文件（BabelDOC 来自 PyPI），完整源码见上面的链接。BabelDOC 只在单独的进程里运行，它要译文时由
 Translator 转给用户自己设置的文本翻译模型；组件不装也能翻译 PDF，可提取文字的页照旧转成 Word。
+
+Translator 的代码和 AGPL-3.0 的 PyMuPDF、BabelDOC 一起运行，依据是 GPL-3.0 第 13 条：两种许可的代码可以合在一起使用，
+各部分沿用各自的许可。
+
+## 须随程序保留的 MIT 声明
+
+- pypinyin：Copyright (c) 2016 mozillazg, 闲耘 <hotoo.cn@gmail.com>
+- opencc-js：Copyright (c) 2020-2021 The nk2028 Project
+- CAD_translator：Copyright (c) 2026 etianwang
+
+```
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```

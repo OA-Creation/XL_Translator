@@ -71,6 +71,18 @@ class SidecarSpecDataSourceTests(unittest.TestCase):
             self.assertIn(required, sources, f"{required} 没有写进 spec 的 datas")
             self.assertGreater((ROOT / required).stat().st_size, 0, required)
 
+    def test_modules_we_may_not_distribute_are_excluded_and_checked(self) -> None:
+        """xlwings.pro 不是开源代码，pdf2docx 属于可选组件：spec 里排除，打包后再核对一遍。"""
+        from scripts.build_tauri_sidecar import FORBIDDEN_MODULES, forbidden_modules
+
+        spec = SPEC.read_text(encoding="utf-8")
+        for name in FORBIDDEN_MODULES:
+            self.assertIn(f'"{name}"', spec)
+        self.assertEqual(
+            forbidden_modules(["xlwings", "xlwings.pro.reports", "xlwings.project", "pdf2docx"]),
+            ["pdf2docx", "xlwings.pro.reports"],
+        )
+
     def test_bundled_adapters_are_collected_by_glob_not_by_name(self) -> None:
         """新加的随应用类型要自动进包；写死名字的话下一份扩展会悄悄缺席。"""
         spec = SPEC.read_text(encoding="utf-8")

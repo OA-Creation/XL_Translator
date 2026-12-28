@@ -23,7 +23,7 @@
 - **格式可以扩展**：内置 Excel、Word、PPT、PDF、CAD、字幕和文本；其他格式写个扩展接入，同样用上全套翻译质量。
 - **模型自己选**：云端或本地模型都行（OpenAI、Claude、DeepSeek、Ollama 等），文件在本机处理。
 - **按你的规则翻**：自定义翻译规则、术语和记忆库，越用越准。
-- **开源免费**：MIT 许可证。
+- **开源免费**：GPL-3.0 许可证，可以免费使用、修改和分发；分发改过的版本时，须以同一许可证公开源代码。
 
 > English: free open-source AI document translator for Excel, Word, PowerPoint, PDF and AutoCAD drawings (DWG/DXF), see [README.en.md](README.en.md).
 > Français : logiciel libre de traduction de documents (Excel, Word, PowerPoint, PDF) et de plans AutoCAD (DWG/DXF), par exemple du chinois vers le français.
@@ -182,4 +182,4 @@ Translator 可作为 MCP 服务器，供 Claude Code、Cursor、Claude Desktop �
 
 ## 许可证
 
-[MIT](LICENSE)
+[GPL-3.0](LICENSE)（仅第 3 版），另有[两项附加许可](ADDITIONAL_PERMISSIONS.md)。扩展接口 `translator_adapter/` 和扩展模板 `cli/adapter_template/` 仍为 MIT。V11.5.2 及更早的版本按 MIT 发布，许可不变。第三方组件见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
