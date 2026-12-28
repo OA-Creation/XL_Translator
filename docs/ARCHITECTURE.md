@@ -209,8 +209,12 @@
   内置四种加每个 `ext:` 类型各一个（标签用类型名，顺序同「扩展」页，隐藏的也保留）：目标语言、源语言写
   `extensions.<id>`；提示词卡片走 `/api/domains/ext:<id>`（只认已注册的类型），其中「内置规则」可以改
   （存 `extensions.<id>.prompt`，与默认相同或清空存成空），「恢复默认」回到清单的 `prompt`，没有则是
-  `CORE_TRANSLATION_PROMPT`；速率与重试只有一句说明。发给模型的基础段由 `engine_dispatcher.core_prompt_for`
+  通用的那份；速率与重试只有一句说明。发给模型的基础段由 `engine_dispatcher.core_prompt_for`
   依次取：用户改过的 → 清单 → 通用的那份，再接补充要求、文档说明和固定术语；内置四种始终是通用的那份。
+  通用的那份在 `prompt_brief` 关着时是 `CORE_TRANSLATION_PROMPT`，开着时是 `core/prompt_v2.py` 按原文语言和目标语言
+  取舍的规则，清单开头照抄 `CORE_TRANSLATION_PROMPT` 的那段也换成它（`prompt_v2.extension_prompt`）。页签里显示的
+  取自 `GET /api/domains/builtin-prompts` 的 `rules`，和发出去的是同一份；用户改过、规则已不完整的，
+  发送时在后面另接一段兜底（`prompt_v2.extension_backstop`），和返回格式一样不在页签里显示。
   翻译参数配置包带 `extensions` 节（不含侧栏的 `pinned` / `order`），导入时按类型逐项合并；单独导出的
   提示词文件只带各类型的语言和提示词。
 - **测试**：`tests/fixtures/sample_surface.py` 注册仅测试用的 `ext:sample`（扫描 `.txt`，原样写出，
