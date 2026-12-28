@@ -21,6 +21,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from scripts.build_tauri_sidecar import build_sidecar  # noqa: E402
+from scripts.collect_licenses import write_licenses  # noqa: E402
 
 SUPPORTED_PLATFORMS = {"macos", "windows"}
 
@@ -179,6 +180,7 @@ def package_windows_updater_signature(*, dist_dir: Path = DIST_DIR) -> Path:
 def build_package(*, selected_platform: str, python: Path, skip_sidecar: bool = False) -> None:
     if not skip_sidecar:
         build_sidecar(python=python)
+    write_licenses()
     if selected_platform == "macos":
         # No `createUpdaterArtifacts` here: Tauri would tar the app it just
         # built, which is the *unsigned* one. The macOS update archive is made
