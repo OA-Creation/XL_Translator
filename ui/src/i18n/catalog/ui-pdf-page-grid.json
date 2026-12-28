@@ -1,4 +1,8 @@
 {
+  "这一页不是用图像模型画的，不能单独重新生成；如需重做，请对整份文件重新翻译。": {
+    "en": "The image model did not draw this page, so it cannot be redrawn alone. To redo it, translate the whole file again.",
+    "fr": "Cette page n’a pas été dessinée par le modèle d’image : elle ne peut pas être refaite seule. Pour la refaire, retraduisez tout le fichier."
+  },
   "要处理 {0} 页": {
     "en": "{0} {0|page needs|pages need} attention",
     "fr": "{0} {0|page|pages} à traiter"

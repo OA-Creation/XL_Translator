@@ -551,9 +551,14 @@ export function deadUnitsLabel(rows: PdfPageRow[]): string {
   return parts.join(t("、"));
 }
 
-/** 没有单独页图的页（保留原样、重新排版、原位替换）说明原因；有页图的返回 undefined。 */
+/** 不是图像模型画的页不能单独重新生成。 */
+export function noRedrawReason(page: PdfPage): string | undefined {
+  return page.skipped_oversize ? t("这一页不是用图像模型画的，不能单独重新生成；如需重做，请对整份文件重新翻译。") : undefined;
+}
+
+/** 看不到页图的页（没装「PDF 处理组件」，或过程文件不在了）说明原因；有页图的返回 undefined。 */
 export function noPageImageReason(page: PdfPage): string | undefined {
-  if (!page.skipped_oversize) return undefined;
+  if (!page.skipped_oversize || page.has_source_image) return undefined;
   return page.babeldoc_status === "done"
     ? t("这一页直接在原 PDF 上重新排版，没有单独的页图；如需重做，请对整份文件重新翻译。")
     : page.word_requested

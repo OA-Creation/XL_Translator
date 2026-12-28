@@ -24,6 +24,7 @@ from core.formats.pdf.pdf_models import (
     PdfPageActionError,
     PdfPageRecord,
 )
+from core.formats.pdf.pdf_page_pictures import box_space
 from core.formats.pdf.pdf_review_levels import PDF_QC_REVIEW_LABEL_UNCLEAR
 from core.formats.pdf.pdf_review_page_sync import is_box, remember_attached
 
@@ -132,11 +133,12 @@ def page_doubts(page: PdfPageRecord) -> list[dict[str, Any]]:
         add("check" if item.get("severity") == "cosmetic" else "error", str(item.get("kind") or "number"),
             item.get("source_value"), item.get("printed_value"), item.get("reason"),
             item.get("src_box_px"), item.get("box_px"))
+    space = box_space(page)
     for item in page.inplace_review_items:
-        # Their boxes are in the units of the page as it was read, not of either picture: none is given.
+        # Their boxes are in pixels of the page as it was read (``box_space``), the same place on both pictures.
         severity = "error" if item.get("kind") in {"untranslated", "overflow", "key_info"} else "check"
         add(severity, str(item.get("kind") or "text"), item.get("text"), "",
-            item.get("detail") or item.get("reason"))
+            item.get("detail") or item.get("reason"), *((item.get("box_px"),) * 2 if space else ()))
     for issue in page.review_issues:
         if isinstance(issue, dict):
             parts = [str(issue.get(name) or "").strip() for name in ("location", "problem", "suggestion")]
@@ -179,10 +181,10 @@ def page_version(page: PdfPageRecord) -> str:
 def check_entry(page: PdfPageRecord | None) -> dict[str, Any]:
     """What the review window needs, as part of the page's row in the snapshot."""
     if page is None:
-        return {"checked": False, "can_check": False, "version": "", "doubts": [],
+        return {"checked": False, "can_check": False, "version": "", "doubts": [], "box_space": None,
                 "check_state": "", "check_notes": []}
     return {"checked": page.checked, "can_check": can_check(page), "version": page_version(page), "doubts": page_doubts(page),
-            "check_state": check_state(page), "check_notes": note_texts(page)}
+            "box_space": box_space(page), "check_state": check_state(page), "check_notes": note_texts(page)}
 
 
 def check_page(

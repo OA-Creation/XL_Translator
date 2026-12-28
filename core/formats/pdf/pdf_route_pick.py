@@ -31,6 +31,7 @@ from typing import Any
 
 from loguru import logger
 
+from core.busy_files import replace_file
 from core.formats.pdf.pdf_babeldoc_check import (
     LIST_JOINED_DETAIL,
     REASON_COLUMNS,
@@ -275,5 +276,5 @@ def _remove_stray_rules(source: Path, page_number: int, pdf_path: Path) -> int:
             return 0
         cleaned = pdf_path.with_name(f"{pdf_path.stem}.clean.pdf")
         doc.save(str(cleaned), garbage=1, deflate=True)
-    cleaned.replace(pdf_path)
+    replace_file(cleaned, pdf_path)
     return len(rules)
