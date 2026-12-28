@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from tests.quality_bench.samples import blind_e, en_a, en_c, fr_a, fr_c, fr_d, hard_h, long_l, wrap_r, xlong_x, zh_a, zh_c, zh_d
+from tests.quality_bench.samples import blind_e, en_a, en_c, fr_a, fr_c, fr_d, fresh_v, hard_h, long_l, wrap_r, xlong_x, zh_a, zh_c, zh_d
 
 
 def all_docs():
@@ -39,6 +39,25 @@ def xlong_docs():
     for doc in docs:
         doc.validate()
     return docs
+
+
+def fresh_docs():
+    """Questions written for the prompt comparison of 2026-12 (Word and Excel, two of them also as other types)."""
+    from tests.quality_bench.formats import as_format
+
+    docs = [*fresh_v.fresh_docs(), as_format(fresh_v.doc_zh_pv(), "pptx"), as_format(fresh_v.doc_fr_lab(), "txt")]
+    for doc in docs:
+        doc.validate()
+    return docs
+
+
+def extra_docs():
+    """Sets that are not part of a default run, by the name ``--docs`` picks them with."""
+    return {"xlong": xlong_docs(), "fresh": fresh_docs()}
+
+
+def every_doc():
+    return [*all_docs(), *format_docs(), *(doc for docs in extra_docs().values() for doc in docs)]
 
 
 def format_docs():
