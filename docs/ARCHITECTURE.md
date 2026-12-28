@@ -645,6 +645,7 @@ status | stop`（源码里 `./.venv/bin/python3 -m cli …`）。`scripts/launch
 | `ui/src/views/workspace-pdf-numbers.ts` | PDF 扫描页数字确认面板、原文放大和双栏定位，按页保存逐处选择 |
 | `ui/src/views/workspace-pdf-page-actions.ts` | 翻译工作区 · PDF 任务没结束时对单页的操作：立即重试 / 重新生成、跳过、取消 |
 | `ui/src/views/workspace-pdf-pages.ts` | 翻译工作区 · PDF 任务结束后单页和批量重新生成、页对比弹窗、每页的结果和说明文字，以及逐页快照拉取 |
+| `ui/src/views/workspace-pdf-review.ts` | PDF 完成页里直接复核（样子 maple 2026-12-28 按样图定）：左边一条结果和逐页对照，右栏两个标签「问题 / 翻译设置」 |
 | `ui/src/views/workspace-pdf-route.ts` | 工作台：PDF 页的「翻译方式」区（按页自动选择 / 整页图像翻译）和本机条件、所选文件页面类型的查询 |
 | `ui/src/views/workspace-resume-modal.ts` | 工作台：「上次翻到一半」的续译弹窗 |
 | `ui/src/views/workspace-revision-modal.ts` | 工作台：Word 文件里有未接受的修订时，开始前问怎么处理的弹窗 |

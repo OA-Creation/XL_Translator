@@ -24,7 +24,8 @@
 .rvw-map.fits .rvw-map-row > .btn { display: none; }
 .rvw-map .pdf-map-legend { padding: 2px 4px 4px; }
 .rvw-bar { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin-bottom: 6px; font-size: 12px; }
-.rvw-bar > b { font-size: 14.5px; font-weight: var(--fw-650); white-space: nowrap; }
+.rvw-page-name { flex: 0 1 auto; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
+.rvw-bar b { font-size: 14.5px; font-weight: var(--fw-650); white-space: nowrap; }
 .rvw-route { min-width: 0; color: var(--ink-3); }
 .pgv-controls { display: flex; align-items: center; gap: 5px; margin-left: auto; color: var(--ink-2); white-space: nowrap; }
 .pgv-controls[hidden] { display: none; }
@@ -97,6 +98,25 @@
 .rvw-foot .rvw-note { flex: 1 1 100%; margin: 0; font-size: 12px; color: var(--ink-3); }
 .rvw-foot .btn { flex: 1 1 0; }
 .rvw-foot .btn.pri { flex: 1 1 100%; }
+/* 完成页：左右两块放在工作区的两栏里，宽窄跟着那两栏。 */
+.rvw-host { display: flex; }
+.ws-main > .rvw-host { flex: 1 1 0; min-height: 380px; }
+.ws-side > .rvw-host { flex: 1 1 0; min-height: 0; }
+.ws-main > .rvw-head { margin-bottom: 0; }
+.ws-main > .rvw-done-note { margin: 0; text-align: left; }
+.ws-main > .pdf-fixbar.alone { border: 1px solid var(--danger-l); border-radius: var(--r-md); }
+.ws-main > .pdf-fixbar.busy.alone { border-color: var(--accent-l); }
+.ws-side .rvw-side { flex: 1; width: auto; min-width: 0; padding-left: 0; border-left: 0; }
+.ws-side > .rvw-tabs { flex: none; display: flex; align-self: stretch; width: auto; max-width: none; margin-bottom: 10px; }
+.ws-side > .rvw-tabs button { flex: 1 1 auto; padding-left: 6px; padding-right: 6px; }
+.rvw-dot { flex: none; width: 8px; height: 8px; border-radius: 99px; background: var(--warn); }
+.rvw-dot.ok { background: var(--ok); }
+/* 放不下时先收掉总页数。 */
+.rvw-head > .rvw-total { flex: 0 1000 auto; color: var(--ink-3); }
+@media (max-width: 959px) {
+  .ws-main > .rvw-host { flex: none; height: 560px; }
+  .ws-side > .rvw-host { min-height: 420px; }
+}
 @media (max-width: 1199px) { .rvw-side { width: 268px; } }
 @media (max-width: 1079px) {
   .rvw-page { gap: 14px; }

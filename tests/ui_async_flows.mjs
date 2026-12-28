@@ -1839,6 +1839,91 @@ async function pdf_review_marks_pages_and_moves_on() {
   stop();
 }
 
+/** 完成页里直接复核：外面重画时复核不重来；计数跟着标记走；批量重新生成时锁上；收起后不再留着。 */
+async function pdf_done_page_reviews_in_place() {
+  const { buildDoneMain, buildDoneSide, canReviewHere, closeDoneReview, mountDoneReview } = await loadUi("views/workspace-pdf-review.ts");
+  const { pdfBatchRerunState } = await loadUi("views/workspace-pdf-pages.ts");
+  Object.assign(globalThis, { ResizeObserver: undefined });
+  const doubt = { id: 1, severity: "error", kind: "number", source: "20", printed: "2", note: "", source_box: null, box: null };
+  const page = (number, extra = {}) => ({
+    page_number: number, status: "success", review_status: "passed", attempts: 1, placeholder: false, error: "", review_summary: "",
+    pending_action: "", skipped_oversize: false, has_source_image: false, has_translated_image: false, checked: false, can_check: true,
+    version: `v${number}`, doubts: [], ...extra,
+  });
+  const pages = [page(1), page(2, { doubts: [doubt] }), page(3, { status: "failed", can_check: false }), page(4, { status: "failed", can_check: false })];
+  const shot = {
+    task_id: "done", state: "done", terminal: true, actionable: false, check_actionable: true, review_enabled: true, rerun_actionable: true,
+    rerun: { active: false, relative_path: "", page_number: 0, error: "" },
+    files: [{ relative_path: "a.pdf", name: "a.pdf", page_count: 4, status: "needs_review", error: "", pages }],
+  };
+  const synced = [];
+  globalThis.fetch = async (url, init) => {
+    const path = new URL(url).pathname;
+    if (path.endsWith("/check")) {
+      pages[1].checked = JSON.parse(init.body).checked;
+      shot.files[0].review_pages_out_of_step = true;
+    }
+    if (path.endsWith("/review-pages")) synced.push(path);
+    return okResponse(path.endsWith("/pdf-pages") ? structuredClone(shot) : { available: false, changed: true });
+  };
+  const local = { task: { task_id: "done", state: "completed", terminal: true }, pdfPagesSnapshot: structuredClone(shot) };
+  assert.equal(canReviewHere(local), true);
+  assert.equal(canReviewHere({ ...local, pdfPagesUnavailable: true }), false, "记录清理了：照旧用旧面板");
+  assert.equal(canReviewHere({ ...local, task: { ...local.task, terminal: false } }), false);
+
+  let opened = 0;
+  const bar = { openOutput: () => { opened += 1; }, another: noop, menu: [] };
+  const files = documentStub.createElement("div");
+  const draw = () => {
+    const main = documentStub.createElement("div");
+    main.append(...buildDoneMain(local, bar, files));
+    const { tabs, issues } = buildDoneSide(local);
+    const side = documentStub.createElement("div");
+    side.append(...[tabs, issues].filter(Boolean));
+    const root = documentStub.createElement("div");
+    root.append(main, side);
+    root.querySelector = (query) => findAll(root, (node) => `[data-key="${node.dataset?.key}"]` === query)[0] ?? null;
+    mountDoneReview(root, local, true, bar.openOutput);
+    return root;
+  };
+  const settle = async () => { for (let i = 0; i < 8; i += 1) await sleep(1); };
+  draw();
+  await settle();
+  let root = draw();
+  const button = (label) => buttonsIn(root).find((node) => textOf(node) === label);
+  const cells = () => buttonsIn(root).filter((node) => node.className.startsWith("pdf-cell"));
+  assert.ok(textOf(root).includes("完成，3 页要看"));
+  cells().find((node) => textOf(node) === "2").click();
+  const kept = findAll(root, (node) => node.className === "rvw-main")[0];
+  root = draw();
+  assert.ok(findAll(root, (node) => node.className === "rvw-main")[0] === kept, "外面重画：还是同一份复核");
+  assert.equal(textOf(cells().find((node) => node.getAttribute("aria-pressed") === "true")), "2");
+
+  pdfBatchRerunState.pdf = { taskId: "done", total: 2, done: 0, stopped: false };
+  root = draw();
+  await settle();
+  assert.equal(button("没问题，看下一页").disabled, true, "批量重新生成时不能标");
+  pdfBatchRerunState.pdf = undefined;
+  root = draw();
+  await settle();
+  assert.equal(button("没问题，看下一页").disabled, false);
+
+  button("没问题，看下一页").click();
+  await settle();
+  root = draw();
+  assert.ok(textOf(root).includes("完成，2 页要看"));
+  button("打开输出文件夹").click();
+  await settle();
+  assert.deepEqual([synced.length, opened], [1, 1], "先更新附的复核页，再打开文件夹");
+
+  mountDoneReview(root, null, false, noop);
+  root = draw();
+  await settle();
+  root = draw();
+  assert.ok(findAll(root, (node) => node.className === "rvw-main")[0] !== kept, "收起过的不再用");
+  closeDoneReview();
+}
+
 /** 任务记录里复核时点「改文字」，再去别的页面：编辑框不留在上面。 */
 async function pdf_review_text_editor_closes_on_navigation() {
   const { openPdfTaskReview } = await loadUi("views/workspace-pdf-pages.ts");
@@ -2256,6 +2341,7 @@ const SCENARIOS = {
   pdf_page_grid_refreshes_page_images,
   finished_pdf_panel_survives_a_missing_last_snapshot,
   pdf_review_marks_pages_and_moves_on,
+  pdf_done_page_reviews_in_place,
   pdf_review_text_editor_closes_on_navigation,
   pdf_review_redraws_with_corrections,
   pdf_page_grid_puts_problem_pages_first,

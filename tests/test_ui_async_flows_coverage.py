@@ -97,6 +97,9 @@ class PdfPageGridTests(unittest.TestCase):
     def test_text_editor_opened_from_the_review_window_closes_on_navigation(self) -> None:
         _run_scenario("pdf_review_text_editor_closes_on_navigation")
 
+    def test_pdf_done_page_reviews_in_place(self) -> None:
+        _run_scenario("pdf_done_page_reviews_in_place")
+
     def test_pdf_review_redraws_with_corrections(self) -> None:
         _run_scenario("pdf_review_redraws_with_corrections")
 

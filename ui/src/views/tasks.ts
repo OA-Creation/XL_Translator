@@ -2486,14 +2486,29 @@ async function openPdfPages(task: TaskStatus, titleText: string, start?: PdfRevi
   return opened.result;
 }
 
+function reviewUnavailable(result: "none" | "failed"): { message: string; error?: boolean } {
+  return result === "failed"
+    ? { message: t("暂时读不到这次任务的逐页记录，请稍后再试。"), error: true }
+    : { message: t("这次任务没有留下逐页记录，请打开输出文件对照查看。") };
+}
+
 /** 从完成页点「复核」过来：直接停在复核上；没有逐页记录的旧任务就停在详情。 */
 async function startPdfReview(taskId: string, params: ViewParams): Promise<void> {
   const start = params.review === true ? undefined : params.review as PdfReviewStart;
   try {
     if (!tasks.has(taskId)) upsert(await (await getClient()).getTask(taskId));
     const entry = tasks.get(taskId);
-    if (entry && mounted && selectedId === taskId) await openPdfPages(entry.task, cardTitle(entry.task), start, () => reviewed.add(params));
+    if (!entry || !mounted || selectedId !== taskId) return;
+    const result = await openPdfPages(entry.task, cardTitle(entry.task), start, () => reviewed.add(params));
+    if (result === "left") return;
+    if (result !== "opened") {
+      // 没打开也算用过这次跳转：之后切换界面语言时不突然打开。
+      reviewed.add(params);
+      showToast(reviewUnavailable(result));
+    }
   } catch (error) {
+    reviewed.add(params);
+    showToast(reviewUnavailable("failed"));
     console.debug("[tasks] review not opened", error);
   }
 }
@@ -2518,9 +2533,7 @@ function renderReviewHead(task: TaskStatus, reviewTotal: number, summary: Review
       const result = await openPdfPages(task, titleText);
       if (result === "opened" || result === "left") return;
       if (result === "failed" || !editable) {
-        showToast(result === "failed"
-          ? { message: t("暂时读不到这次任务的逐页记录，请稍后再试。"), error: true }
-          : { message: t("这次任务没有留下逐页记录，请打开输出文件对照查看。") });
+        showToast(reviewUnavailable(result));
         return;
       }
     }

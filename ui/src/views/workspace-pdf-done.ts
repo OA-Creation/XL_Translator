@@ -137,8 +137,9 @@ function buildActions(surface: Surface, taskId: string, snapshot: PdfPagesSnapsh
   return buttons;
 }
 
-/** 格子上面的提示条：数字确认记录的提醒，以及失败的几页（或正在进行的批量重新生成）。 */
-function buildNotices(surface: Surface, taskId: string, snapshot: PdfPagesSnapshot, total: number, unavailable: boolean): HTMLElement[] {
+/** 格子上面的提示条：数字确认记录的提醒，以及失败的几页（或正在进行的批量重新生成）。
+ *  给了 pickFiles 是完成页里直接复核：能单页重新生成的页在那里逐条列着，这里只说整份没生成的文件。 */
+export function buildNotices(surface: Surface, taskId: string, snapshot: PdfPagesSnapshot, total: number, unavailable: boolean, pickFiles?: () => void): HTMLElement[] {
   const notices: HTMLElement[] = [];
   const warning = numberNotices.get(snapshot);
   if (warning) {
@@ -146,7 +147,7 @@ function buildNotices(surface: Surface, taskId: string, snapshot: PdfPagesSnapsh
     line.textContent = warning;
     notices.push(line);
   }
-  const bar = buildBatchBar(surface, taskId) ?? buildFailedBar(surface, taskId, snapshot, total, unavailable);
+  const bar = buildBatchBar(surface, taskId) ?? buildFailedBar(surface, taskId, snapshot, total, unavailable, pickFiles);
   if (bar) notices.push(bar);
   return notices;
 }
@@ -181,12 +182,18 @@ function buildBatchBar(surface: Surface, taskId: string): HTMLElement | null {
   return bar;
 }
 
+/** 没有译文、能单页重新生成的页。 */
+export function failedPagesToRedraw(snapshot: PdfPagesSnapshot): PdfPageRow[] {
+  return snapshot.files.filter(fileProducedOutput).flatMap((file) => file.pages.filter(pageNeedsRerun).map((page) => ({ file, page })));
+}
+
 /** 失败页按所在文件有没有写出来分两拨：写出来的能单页重新生成，没写出来的只能整份再翻。 */
-function buildFailedBar(surface: Surface, taskId: string, snapshot: PdfPagesSnapshot, total: number, unavailable: boolean): HTMLElement | null {
+function buildFailedBar(surface: Surface, taskId: string, snapshot: PdfPagesSnapshot, total: number, unavailable: boolean, pickFiles?: () => void): HTMLElement | null {
   const failed: PdfPageRow[] = snapshot.files.flatMap((file) => file.pages.filter(pageNeedsRerun).map((page) => ({ file, page })));
   if (!failed.length) return null;
-  const again = failed.filter(({ file }) => fileProducedOutput(file));
+  const again = pickFiles ? [] : failedPagesToRedraw(snapshot);
   const dead = failed.filter(({ file }) => !fileProducedOutput(file));
+  if (!again.length && !dead.length) return null;
   const bar = el("div", "pdf-fixbar");
   const txt = el("span", "txt");
   const em = el("em");
@@ -204,10 +211,13 @@ function buildFailedBar(surface: Surface, taskId: string, snapshot: PdfPagesSnap
     em.textContent = deadUnitsLabel(dead);
     const files = new Set(dead.map(({ file }) => file.relative_path)).size;
     appendAroundEm(txt, files > 1 ? t("{0}未生成译文，这 {1} 个文件均未生成。", "{0}", files) : t("{0}未生成译文，该文件未生成。"), em);
-    small.textContent = t("文件未能生成，单页重新生成无法解决；请在「文件」页签中仅勾选这些文件，重新开始翻译。");
+    small.textContent = pickFiles
+      ? t("文件未能生成，单页重新生成无法解决；请仅勾选这些文件，重新开始翻译。")
+      : t("文件未能生成，单页重新生成无法解决；请在「文件」页签中仅勾选这些文件，重新开始翻译。");
   }
   txt.append(small);
   bar.append(el("span", "dot"), txt);
+  if (pickFiles) bar.append(createButton({ label: t("选择文件"), size: "mini", onClick: pickFiles }));
   if (again.length) {
     bar.append(createButton({
       label: t("仅重新生成这 {0} 页", again.length),
