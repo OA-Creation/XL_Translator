@@ -7,6 +7,7 @@
  *    「减少动效」那一段的 1ms / 0ms；行尾注释写了 motion-ok 并说明原因的。
  * 2. 弹窗、弹出层、提示条、气泡不许直接 .remove()：一律走 motion.ts 的 leaveAndRemove，关上时才有退场。
  *    暂时放过的文件写在 PENDING 里，并写明原因和什么时候接上。
+ * 3. 转圈只用 app.css 里共用的画法，减少动效时照转。
  *
  * 用法（仓库根目录或 ui/）：node tests/ui_motion_static.test.mjs
  */
@@ -89,6 +90,28 @@ for (const [kind, token] of [["modal", "modal"], ["popover", "pop"], ["toast", "
   const js = leave.match(new RegExp(`${kind}:\\s*(\\d+)`))?.[1];
   const css = tokens.match(new RegExp(`--t-out-${token}:\\s*(\\d+)ms`))?.[1];
   if (!js || js !== css) problems.push(`motion.ts LEAVE_MS.${kind}=${js} 和 tokens.css --t-out-${token}=${css} 不一致`);
+}
+
+// ---------------------------------------------------------------------------
+// 3. 转圈只用 app.css 里共用的画法（圈画在 ::before 上、外面留空），不各画各的：圈直接画在转动元素的边框上，
+//    macOS 的 WebKit 会把它裁平一两边。减少动效时这些转圈也要照转。
+// ---------------------------------------------------------------------------
+const appCss = readFileSync(path.join(SRC, "styles", "app.css"), "utf8");
+const ringRule = appCss.match(/:is\(([^{}]*)\)::before\s*\{[^}]*--spin-ring/)?.[1] ?? "";
+const reducedRule = appCss.match(/motion-reduced \*:not\(([^)]*)\)/)?.[1] ?? "";
+const listed = (list, selector) => list.split(",").some((item) => selector.endsWith(item.trim()) && item.trim());
+for (const file of walk(SRC, ".css")) {
+  const css = readFileSync(file, "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+  for (const [, name, frames] of css.matchAll(/@keyframes\s+([\w-]+)\s*\{((?:[^{}]*\{[^{}]*\})*)/g)) {
+    if (name !== "ut-sp" && /rotate\((360deg|1turn)\)/.test(frames)) problems.push(`${rel(file)} @keyframes ${name} 又画了一种转圈，请用 ut-sp`);
+  }
+  for (const [, selectors, body] of css.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+    if (!/animation[^;]*\but-sp\b/.test(body)) continue;
+    for (const selector of selectors.split(",").map((item) => item.trim())) {
+      if (!listed(ringRule, selector)) problems.push(`${rel(file)} ${selector} 在转，但没有用 app.css 里转圈的共用画法`);
+      if (!listed(reducedRule, selector)) problems.push(`${rel(file)} ${selector} 在转，但「减少动效」时会停住`);
+    }
+  }
 }
 
 if (problems.length) {

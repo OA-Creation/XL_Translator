@@ -1,0 +1,10 @@
+{
+  "撤回": {"en": "Undo", "fr": "Annuler"},
+  "「{0}」的密钥已保存。": {"en": "Key saved for “{0}”.", "fr": "Clé enregistrée pour « {0} »."},
+  "「{0}」的密钥已替换。": {"en": "Key replaced for “{0}”.", "fr": "Clé remplacée pour « {0} »."},
+  "已恢复「{0}」原来的密钥。": {"en": "Previous key restored for “{0}”.", "fr": "Clé précédente rétablie pour « {0} »."},
+  "已撤回，「{0}」没有保存密钥。": {"en": "Undone. No key is saved for “{0}”.", "fr": "Annulé. Aucune clé n'est enregistrée pour « {0} »."},
+  "撤回失败：{0}": {"en": "Could not undo: {0}", "fr": "Annulation impossible : {0}"},
+  "已超过可以撤回的时间，密钥没有改动。": {"en": "It is too late to undo. The key was not changed.", "fr": "Il est trop tard pour annuler. La clé n'a pas été modifiée."},
+  "这条连接的密钥之后又改过，没有撤回。": {"en": "This connection's key was changed again since then, so nothing was undone.", "fr": "La clé de cette connexion a de nouveau été modifiée depuis ; rien n'a été annulé."}
+}

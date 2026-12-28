@@ -114,6 +114,7 @@
 | `core/formats/pdf/babeldoc_*.py`、`core/formats/pdf/ocr_*.py`、`core/formats/cad/oda_component_install.py`、`core/formats/pdf/ppocr_*.py`、`core/install_failures.py` | 可选外部组件（BabelDOC、Tesseract OCR、PP-OCR、ODA）的清单、一键安装、运行时调用与失败诊断记录 |
 | `core/staged_output.py` | 在目标所在卷独占创建暂存文件，退出时清理未发布的副本。是否允许替换由各格式决定。 |
 | `core/busy_files.py` | Windows 上替换、删除文件被短暂占用时有限次重试（共约 1.5 秒）。设置、密钥和解析缓存用它。 |
+| `core/key_undo.py` | 刚保存的密钥可以撤回：旧密钥只在内存里留 10 秒（界面显示 8 秒），凭证交给 `POST /api/keys/undo`，由 `settings.restore_keys` 原样放回；界面在 `ui/src/key-undo.ts`（提示条和 ⌘Z / Ctrl+Z）。 |
 | `core/file_scanner.py`、`core/source_stats.py`、`core/source_layout.py`、`core/phase_progress.py`、`core/task_history.py`、`core/task_history_archive.py`、`core/task_logger.py`、`core/process_artifacts.py`、`core/process_cleanup.py`（完整重置清任务过程文件夹）、`core/resume_detection.py`、`core/output_metadata.py`、`core/output_name_translation.py`、`core/safe_filename.py`、`core/path_utils.py` | 任务通用设施：扫描与统计、输出相对布局与命名、阶段进度、历史与日志、过程产物目录、续译检测、元信息与跨平台安全路径。任务历史不限条数：最近 200 条在 JSON 文件里（每次保存整份重写），更早的转进旁边的归档库 |
 | `core/document_config.py`、`core/config_file_detect.py`、`core/config_crypto.py`、`core/_embedded_key.py`、`core/diagnostics.py`、`core/feedback.py`、`core/raw_error_digest.py`、`core/user_facing_errors.py`、`core/startup_imports.py`、`core/startup_timing.py`、`core/repo_stars.py` | 配置包导入导出与加密、诊断包与反馈、错误脱敏与用户文案、懒加载与启动耗时记录、GitHub Star 计数 |
 | `core/model_*.py`、`core/engine_dispatcher.py`、`core/failover_engine.py`、`core/api_scheduler.py`、`core/api_config_check.py`、`core/connectivity_check.py`、`core/connection_switch_report.py` | 模型配置、角色、吞吐量、连通性/配置检查、失败切换、运行中切换汇报与全局并发调度 |
@@ -573,6 +574,7 @@ status | stop`（源码里 `./.venv/bin/python3 -m cli …`）。`scripts/launch
 | `ui/src/guide-pages.ts` | 各页「使用说明」的内容（maple 2026-12-05） |
 | `ui/src/guide.ts` | 各页「使用说明」（maple 2026-12-05 定的方案；前身是 2026-10-27 的 PDF / CAD 首次使用指引） |
 | `ui/src/icons.ts` | V9 图标库 —— 从 docs/archive/mockups/2026-08-06_v9_full_redesign.html 的 <symbol> 定义原样迁移 |
+| `ui/src/key-undo.ts` | 刚保存的密钥可以撤回：底部提示条带「撤回」按钮，8 秒内也可以按 ⌘Z（Windows 是 Ctrl+Z） |
 | `ui/src/markdown.ts` | 更新说明的极简 Markdown 渲染器 |
 | `ui/src/model-missing.ts` | 还没连文本翻译模型时的「还差一步：连接翻译模型」：首页「已就绪」一栏和各翻译页顶部说同一句话、给同一个按钮 |
 | `ui/src/model-pill.ts` | 顶栏右侧「当前模型」药丸的数据来源 |
