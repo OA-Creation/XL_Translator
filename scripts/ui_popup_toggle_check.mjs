@@ -300,10 +300,13 @@ async function checkHints(page, where) {
       const anchor = badge.getBoundingClientRect();
       const box = tip.getBoundingClientRect();
       const arrow = getComputedStyle(tip, "::after");
-      const arrowX = box.left + tip.clientLeft + parseFloat(arrow.left) + parseFloat(arrow.marginLeft) + parseFloat(arrow.width) / 2;
+      // 伪元素默认 content-box：width 不含边框，外框中心要把边框算上。
+      const arrowWidth = parseFloat(arrow.width)
+        + (arrow.boxSizing === "border-box" ? 0 : parseFloat(arrow.borderLeftWidth) + parseFloat(arrow.borderRightWidth));
+      const arrowX = box.left + tip.clientLeft + parseFloat(arrow.left) + parseFloat(arrow.marginLeft) + arrowWidth / 2;
       const off = arrowX - (anchor.left + anchor.width / 2);
       const gap = tip.classList.contains("below") ? box.top - anchor.bottom : anchor.top - box.bottom;
-      if (Math.abs(off) > 0.6) problems.push(`${name}：箭头偏 ${off.toFixed(1)}px`);
+      if (Math.abs(off) > 0.3) problems.push(`${name}：箭头偏 ${off.toFixed(1)}px`);
       if (Math.abs(gap - 8) > 1) problems.push(`${name}：离问号 ${gap.toFixed(1)}px，应为 8px`);
       document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
     }
