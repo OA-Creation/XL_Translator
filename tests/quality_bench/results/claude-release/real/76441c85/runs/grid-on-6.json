@@ -1,0 +1,577 @@
+{
+ "checks": {
+  "pdf:fr-d1-01@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-d1-pdf",
+   "group": "D",
+   "half": "dev",
+   "pass": false,
+   "unit": "s0!C2"
+  },
+  "pdf:fr-d1-02@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-d1-pdf",
+   "group": "D",
+   "half": "holdout",
+   "pass": false,
+   "unit": "s0!C3"
+  },
+  "pdf:fr-d1-03@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-d1-pdf",
+   "group": "D",
+   "half": "holdout",
+   "pass": true,
+   "unit": "s0!C6"
+  },
+  "pdf:fr-d1-04@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-d1-pdf",
+   "group": "D",
+   "half": "holdout",
+   "pass": false,
+   "unit": "s0!F2"
+  },
+  "pdf:fr-d1-05@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-d1-pdf",
+   "group": "D",
+   "half": "dev",
+   "pass": false,
+   "unit": "s0!F3"
+  },
+  "pdf:fr-d1-06@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-d1-pdf",
+   "group": "D",
+   "half": "holdout",
+   "pass": false,
+   "unit": "s0!F4"
+  },
+  "pdf:fr-d1-07@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-d1-pdf",
+   "group": "D",
+   "half": "dev",
+   "pass": false,
+   "unit": "s0!F5"
+  },
+  "pdf:fr-d1-08@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-d1-pdf",
+   "group": "D",
+   "half": "dev",
+   "pass": false,
+   "unit": "s0!F6"
+  },
+  "pdf:fr-d1-09@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-d1-pdf",
+   "group": "D",
+   "half": "dev",
+   "pass": true,
+   "unit": "s0!B3"
+  },
+  "pdf:fr-d1-10@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-d1-pdf",
+   "group": "D",
+   "half": "holdout",
+   "pass": true,
+   "unit": "s1!A2"
+  },
+  "pdf:fr-d1-11@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-d1-pdf",
+   "group": "D",
+   "half": "dev",
+   "pass": false,
+   "unit": "s1!A3"
+  },
+  "pdf:fr-d1-12@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-d1-pdf",
+   "group": "D",
+   "half": "holdout",
+   "pass": true,
+   "unit": "s1!A4"
+  },
+  "pdf:fr-d1-13@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-d1-pdf",
+   "group": "D",
+   "half": "dev",
+   "pass": true,
+   "unit": "s1!D4"
+  },
+  "pdf:zh-d1-01@en": {
+   "direction": "zh-en",
+   "doc": "zh-d1-pdf",
+   "group": "D",
+   "half": "holdout",
+   "pass": true,
+   "unit": "s0!C4"
+  },
+  "pdf:zh-d1-01@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-d1-pdf",
+   "group": "D",
+   "half": "holdout",
+   "pass": true,
+   "unit": "s0!C4"
+  },
+  "pdf:zh-d1-02@en": {
+   "direction": "zh-en",
+   "doc": "zh-d1-pdf",
+   "group": "D",
+   "half": "holdout",
+   "pass": true,
+   "unit": "s0!C5"
+  },
+  "pdf:zh-d1-02@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-d1-pdf",
+   "group": "D",
+   "half": "holdout",
+   "pass": true,
+   "unit": "s0!C5"
+  },
+  "pdf:zh-d1-03@en": {
+   "direction": "zh-en",
+   "doc": "zh-d1-pdf",
+   "group": "D",
+   "half": "dev",
+   "pass": true,
+   "unit": "s0!D4"
+  },
+  "pdf:zh-d1-03@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-d1-pdf",
+   "group": "D",
+   "half": "dev",
+   "pass": true,
+   "unit": "s0!D4"
+  },
+  "pdf:zh-d1-04@en": {
+   "direction": "zh-en",
+   "doc": "zh-d1-pdf",
+   "group": "D",
+   "half": "dev",
+   "pass": true,
+   "unit": "s0!D5"
+  },
+  "pdf:zh-d1-04@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-d1-pdf",
+   "group": "D",
+   "half": "dev",
+   "pass": true,
+   "unit": "s0!D5"
+  },
+  "pdf:zh-d1-05@en": {
+   "direction": "zh-en",
+   "doc": "zh-d1-pdf",
+   "group": "D",
+   "half": "holdout",
+   "pass": true,
+   "unit": "s0!D6"
+  },
+  "pdf:zh-d1-05@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-d1-pdf",
+   "group": "D",
+   "half": "holdout",
+   "pass": true,
+   "unit": "s0!D6"
+  },
+  "pdf:zh-d1-06@en": {
+   "direction": "zh-en",
+   "doc": "zh-d1-pdf",
+   "group": "D",
+   "half": "dev",
+   "pass": true,
+   "unit": "s0!D7"
+  },
+  "pdf:zh-d1-06@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-d1-pdf",
+   "group": "D",
+   "half": "dev",
+   "pass": true,
+   "unit": "s0!D7"
+  },
+  "pdf:zh-d1-07@en": {
+   "direction": "zh-en",
+   "doc": "zh-d1-pdf",
+   "group": "D",
+   "half": "dev",
+   "pass": true,
+   "unit": "s0!D2"
+  },
+  "pdf:zh-d1-07@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-d1-pdf",
+   "group": "D",
+   "half": "dev",
+   "pass": true,
+   "unit": "s0!D2"
+  },
+  "pdf:zh-d1-08@en": {
+   "direction": "zh-en",
+   "doc": "zh-d1-pdf",
+   "group": "D",
+   "half": "holdout",
+   "pass": true,
+   "unit": "s0!I2"
+  },
+  "pdf:zh-d1-08@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-d1-pdf",
+   "group": "D",
+   "half": "holdout",
+   "pass": true,
+   "unit": "s0!I2"
+  },
+  "pdf:zh-d1-09@en": {
+   "direction": "zh-en",
+   "doc": "zh-d1-pdf",
+   "group": "D",
+   "half": "dev",
+   "pass": true,
+   "unit": "s0!I3"
+  },
+  "pdf:zh-d1-09@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-d1-pdf",
+   "group": "D",
+   "half": "dev",
+   "pass": true,
+   "unit": "s0!I3"
+  },
+  "pdf:zh-d1-10@en": {
+   "direction": "zh-en",
+   "doc": "zh-d1-pdf",
+   "group": "D",
+   "half": "holdout",
+   "pass": true,
+   "unit": "s1!A2"
+  },
+  "pdf:zh-d1-10@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-d1-pdf",
+   "group": "D",
+   "half": "holdout",
+   "pass": true,
+   "unit": "s1!A2"
+  },
+  "pdf:zh-d1-11@en": {
+   "direction": "zh-en",
+   "doc": "zh-d1-pdf",
+   "group": "D",
+   "half": "dev",
+   "pass": true,
+   "unit": "s1!A5"
+  },
+  "pdf:zh-d1-11@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-d1-pdf",
+   "group": "D",
+   "half": "dev",
+   "pass": true,
+   "unit": "s1!A5"
+  },
+  "pdf:zh-d1-12@en": {
+   "direction": "zh-en",
+   "doc": "zh-d1-pdf",
+   "group": "D",
+   "half": "holdout",
+   "pass": true,
+   "unit": "s1!D5"
+  },
+  "pdf:zh-d1-12@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-d1-pdf",
+   "group": "D",
+   "half": "holdout",
+   "pass": true,
+   "unit": "s1!D5"
+  }
+ },
+ "cleaner_model": "gpt-6.2-sol",
+ "commit": "be69f2e8b5998962372fde6d4721b505f3a17610",
+ "concurrency": "app default",
+ "created_at": "2026-12-03T22:36:32Z",
+ "fake": false,
+ "jobs": {
+  "fr-d1-pdf@zh": {
+   "api_call_count": 0,
+   "direction": "fr-zh",
+   "doc": "fr-d1-pdf",
+   "elapsed_sec": 38.7,
+   "ledger": {
+    "by_purpose": {
+     "profile": 3,
+     "review": 1,
+     "translate": 3
+    },
+    "calls": 7,
+    "discarded": 0,
+    "gaps": {
+     "batches": 0,
+     "items": 0,
+     "truncated": 0
+    },
+    "input_tokens": 6346,
+    "output_tokens": 967,
+    "partial": 0,
+    "reasons": {},
+    "seconds": 37.125
+   },
+   "needs_review": 0,
+   "ok": true,
+   "review_items": [],
+   "target": "zh",
+   "units": {
+    "s0!A1": "N°",
+    "s0!A2": "1.1",
+    "s0!A3": "1.2",
+    "s0!A4": "1.3",
+    "s0!A5": "1.4",
+    "s0!A6": "1.5",
+    "s0!B1": "项目名称",
+    "s0!B2": "施工现场设施",
+    "s0!B3": "T2型人行道缘石",
+    "s0!B4": "通风风管",
+    "s0!B5": "室外照明",
+    "s0!B6": "出入口控制系统",
+    "s0!C1": "单位",
+    "s0!C2": "ff",
+    "s0!C3": "ml",
+    "s0!C4": "m²",
+    "s0!C5": "u",
+    "s0!C6": "整套",
+    "s0!D1": "数量",
+    "s0!E1": "单价",
+    "s0!F1": "标段",
+    "s0!F2": "GO",
+    "s0!F3": "VRD",
+    "s0!F4": "CVC",
+    "s0!F5": "CFO",
+    "s0!F6": "CFA",
+    "s1!A1": "试验",
+    "s1!A2": "承载板",
+    "s1!A3": "浸水处理",
+    "s1!A4": "28天抗压",
+    "s1!B1": "要求值",
+    "s1!B2": "EV2 ≥ 50 MPa",
+    "s1!B3": "损失 ≤ 0,5 %",
+    "s1!B4": "≥ 30 MPa",
+    "s1!C1": "结果",
+    "s1!C2": "62 MPa",
+    "s1!C3": "0,2 %",
+    "s1!C4": "27 MPa",
+    "s1!D1": "结论",
+    "s1!D2": "满意",
+    "s1!D3": "符合要求",
+    "s1!D4": "不符合要求——需返工"
+   }
+  },
+  "zh-d1-pdf@en": {
+   "api_call_count": 0,
+   "direction": "zh-en",
+   "doc": "zh-d1-pdf",
+   "elapsed_sec": 46.9,
+   "ledger": {
+    "by_purpose": {
+     "profile": 3,
+     "scene_note": 2,
+     "translate": 4
+    },
+    "calls": 9,
+    "discarded": 0,
+    "gaps": {
+     "batches": 0,
+     "items": 0,
+     "truncated": 0
+    },
+    "input_tokens": 10870,
+    "output_tokens": 1318,
+    "partial": 0,
+    "reasons": {},
+    "seconds": 44.146
+   },
+   "needs_review": 0,
+   "ok": true,
+   "review_items": [],
+   "target": "en",
+   "units": {
+    "s0!A1": "No.",
+    "s0!B1": "Equipment name",
+    "s0!B2": "Centrifugal pump",
+    "s0!B3": "Submersible sewage pump",
+    "s0!B4": "Emergency light",
+    "s0!B5": "Distribution board",
+    "s0!B6": "Electric butterfly valve",
+    "s0!B7": "Check valve",
+    "s0!C1": "Installation method",
+    "s0!C2": "Fixed with anchor bolts",
+    "s0!C3": "Autotransformer type",
+    "s0!C4": "Surface-mounted",
+    "s0!C5": "Concealed",
+    "s0!C6": "Flanged connection",
+    "s0!C7": "Horizontal installation",
+    "s0!D1": "Operating status",
+    "s0!D2": "Two duty, one standby",
+    "s0!D3": "Automatic level control",
+    "s0!D4": "Steady on",
+    "s0!D5": "Energized",
+    "s0!D6": "Normally open",
+    "s0!D7": "Normally closed",
+    "s0!E1": "Unit",
+    "s0!E2": "set",
+    "s0!E3": "set",
+    "s0!E4": "set",
+    "s0!E5": "pcs",
+    "s0!E6": "pcs",
+    "s0!E7": "pcs",
+    "s0!F1": "Remarks",
+    "s0!F2": "Variable-frequency control",
+    "s0!F3": "With guide rail",
+    "s0!F4": "Built-in battery",
+    "s0!F5": "Bottom edge 1.5 m above floor",
+    "s0!F6": "With manual operation",
+    "s0!F7": "Slow-closing, low-resistance",
+    "s0!H1": "Switchgear status",
+    "s0!H2": "No. 1 incoming feeder",
+    "s0!H3": "No. 2 incoming feeder",
+    "s0!I1": "Circuit breaker",
+    "s0!I2": "Closed",
+    "s0!I3": "Open",
+    "s1!A1": "Test item D",
+    "s1!A2": "Grounding resistance",
+    "s1!A3": "Insulation resistance",
+    "s1!A4": "Pressure test",
+    "s1!A5": "Tightness test",
+    "s1!B1": "esign value Me",
+    "s1!B2": "≤1 Ω",
+    "s1!B3": "≥0.5 MΩ",
+    "s1!B4": "1.0 MPa",
+    "s1!B5": "0.6 MPa",
+    "s1!C1": "asured value",
+    "s1!C2": "0.6 Ω",
+    "s1!C3": "2 MΩ",
+    "s1!C4": "1.0 MPa",
+    "s1!C5": "0.55 MPa",
+    "s1!D1": "Conclusion",
+    "s1!D2": "Compliant",
+    "s1!D3": "Meets requirements",
+    "s1!D4": "No leakage",
+    "s1!D5": "Non-compliant, rework required"
+   }
+  },
+  "zh-d1-pdf@fr": {
+   "api_call_count": 0,
+   "direction": "zh-fr",
+   "doc": "zh-d1-pdf",
+   "elapsed_sec": 165.2,
+   "ledger": {
+    "by_purpose": {
+     "profile": 3,
+     "scene_note": 2,
+     "translate": 4
+    },
+    "calls": 9,
+    "discarded": 0,
+    "gaps": {
+     "batches": 0,
+     "items": 0,
+     "truncated": 0
+    },
+    "input_tokens": 21557,
+    "output_tokens": 1904,
+    "partial": 0,
+    "reasons": {},
+    "seconds": 163.56
+   },
+   "needs_review": 0,
+   "ok": true,
+   "review_items": [],
+   "target": "fr",
+   "units": {
+    "s0!A1": "N°",
+    "s0!B1": "Désignation de l’équipement",
+    "s0!B2": "Pompe centrifuge",
+    "s0!B3": "Pompe submersible pour eaux usées",
+    "s0!B4": "Éclairage de sécurité",
+    "s0!B5": "Tableau électrique",
+    "s0!B6": "Vanne papillon motorisée",
+    "s0!B7": "Clapet anti-retour",
+    "s0!C1": "Mode d’installation",
+    "s0!C2": "Fixation par boulons d’ancrage",
+    "s0!C3": "À autotransformateur",
+    "s0!C4": "En apparent",
+    "s0!C5": "Encastré",
+    "s0!C6": "Raccordement à brides",
+    "s0!C7": "Montage horizontal",
+    "s0!D1": "État de fonctionnement",
+    "s0!D2": "Deux en service, un en réserve",
+    "s0!D3": "Commande automatique par niveau",
+    "s0!D4": "Allumage permanent",
+    "s0!D5": "Sous tension",
+    "s0!D6": "Normalement ouvert",
+    "s0!D7": "Normalement fermé",
+    "s0!E1": "Unité",
+    "s0!E2": "unité",
+    "s0!E3": "unité",
+    "s0!E4": "ensemble",
+    "s0!E5": "pièce",
+    "s0!E6": "pièce",
+    "s0!E7": "pièce",
+    "s0!F1": "Remarques",
+    "s0!F2": "Commande par variateur de fréquence",
+    "s0!F3": "Avec rail de guidage",
+    "s0!F4": "Batterie intégrée",
+    "s0!F5": "Bas du dispositif à 1.5 m du sol",
+    "s0!F6": "Avec commande manuelle",
+    "s0!F7": "Fermeture lente à faible résistance",
+    "s0!H1": "État de l’armoire électrique",
+    "s0!H2": "Arrivée 1#",
+    "s0!H3": "Arrivée 2#",
+    "s0!I1": "Disjoncteur",
+    "s0!I2": "Fermé",
+    "s0!I3": "Ouvert",
+    "s1!A1": "Élément contrôlé",
+    "s1!A2": "Résistance de terre",
+    "s1!A3": "Résistance d’isolement",
+    "s1!A4": "Essai de pression",
+    "s1!A5": "Essai d’étanchéité",
+    "s1!B1": "Valeur de conception Va",
+    "s1!B2": "≤1 Ω",
+    "s1!B3": "≥0.5 MΩ",
+    "s1!B4": "1.0 MPa",
+    "s1!B5": "0.6 MPa",
+    "s1!C1": "eur mesurée",
+    "s1!C2": "0.6 Ω",
+    "s1!C3": "2 MΩ",
+    "s1!C4": "1.0 MPa",
+    "s1!C5": "0.55 MPa",
+    "s1!D1": "Conclusion",
+    "s1!D2": "Conforme",
+    "s1!D3": "Conforme",
+    "s1!D4": "Absence de fuite",
+    "s1!D5": "Non conforme, réparation nécessaire"
+   }
+  }
+ },
+ "label": "grid-on-6",
+ "model": "gpt-6-luna",
+ "partial": [
+  "pdf"
+ ],
+ "schema": 1,
+ "switches": {
+  "TRANSLATOR_SWITCH_GRID_CONTEXT": "1"
+ },
+ "terms": {},
+ "void": []
+}

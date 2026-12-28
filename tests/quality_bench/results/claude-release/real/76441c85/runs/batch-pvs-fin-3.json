@@ -1,0 +1,3804 @@
+{
+ "checks": {
+  "en-s1-01@zh": {
+   "direction": "en-zh",
+   "doc": "en-s1",
+   "group": "A",
+   "half": "dev",
+   "pass": true,
+   "unit": "p2"
+  },
+  "en-s1-02@zh": {
+   "direction": "en-zh",
+   "doc": "en-s1",
+   "group": "A",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p4"
+  },
+  "en-s1-03@zh": {
+   "direction": "en-zh",
+   "doc": "en-s1",
+   "group": "B",
+   "half": "dev",
+   "pass": true,
+   "unit": "p5"
+  },
+  "en-s1-04@zh": {
+   "direction": "en-zh",
+   "doc": "en-s1",
+   "group": "A",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p8"
+  },
+  "en-s1-05@zh": {
+   "direction": "en-zh",
+   "doc": "en-s1",
+   "group": "B",
+   "half": "dev",
+   "pass": true,
+   "unit": "p9"
+  },
+  "en-s1-06@zh": {
+   "direction": "en-zh",
+   "doc": "en-s1",
+   "group": "A",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p10"
+  },
+  "en-s1-07@zh": {
+   "direction": "en-zh",
+   "doc": "en-s1",
+   "group": "A",
+   "half": "dev",
+   "pass": true,
+   "unit": "p11"
+  },
+  "en-s1-08@zh": {
+   "direction": "en-zh",
+   "doc": "en-s1",
+   "group": "A",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p13"
+  },
+  "en-s1-09@zh": {
+   "direction": "en-zh",
+   "doc": "en-s1",
+   "group": "D",
+   "half": "dev",
+   "pass": true,
+   "unit": "t0r0c1"
+  },
+  "en-s1-10@zh": {
+   "direction": "en-zh",
+   "doc": "en-s1",
+   "group": "D",
+   "half": "holdout",
+   "pass": true,
+   "unit": "t0r1c3"
+  },
+  "en-s1-11@zh": {
+   "direction": "en-zh",
+   "doc": "en-s1",
+   "group": "D",
+   "half": "dev",
+   "pass": true,
+   "unit": "t0r1c4"
+  },
+  "en-s1-12@zh": {
+   "direction": "en-zh",
+   "doc": "en-s1",
+   "group": "D",
+   "half": "holdout",
+   "pass": true,
+   "unit": "t0r2c1"
+  },
+  "en-s1-13@zh": {
+   "direction": "en-zh",
+   "doc": "en-s1",
+   "group": "D",
+   "half": "dev",
+   "pass": true,
+   "unit": "t0r2c2"
+  },
+  "en-s1-14@zh": {
+   "direction": "en-zh",
+   "doc": "en-s1",
+   "group": "D",
+   "half": "holdout",
+   "pass": true,
+   "unit": "t0r2c4"
+  },
+  "en-s2-01@zh": {
+   "direction": "en-zh",
+   "doc": "en-s2",
+   "group": "B",
+   "half": "dev",
+   "pass": true,
+   "unit": "p2"
+  },
+  "en-s2-02@zh": {
+   "direction": "en-zh",
+   "doc": "en-s2",
+   "group": "A",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p5"
+  },
+  "en-s2-03@zh": {
+   "direction": "en-zh",
+   "doc": "en-s2",
+   "group": "A",
+   "half": "dev",
+   "pass": true,
+   "unit": "p6"
+  },
+  "en-s2-04@zh": {
+   "direction": "en-zh",
+   "doc": "en-s2",
+   "group": "A",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p7"
+  },
+  "en-s2-05@zh": {
+   "direction": "en-zh",
+   "doc": "en-s2",
+   "group": "B",
+   "half": "dev",
+   "pass": true,
+   "unit": "p10"
+  },
+  "en-s2-06@zh": {
+   "direction": "en-zh",
+   "doc": "en-s2",
+   "group": "B",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p12"
+  },
+  "en-s2-07@zh": {
+   "direction": "en-zh",
+   "doc": "en-s2",
+   "group": "B",
+   "half": "dev",
+   "pass": true,
+   "unit": "p13"
+  },
+  "en-s2-08@zh": {
+   "direction": "en-zh",
+   "doc": "en-s2",
+   "group": "D",
+   "half": "holdout",
+   "pass": true,
+   "unit": "t0r0c3"
+  },
+  "en-s2-09@zh": {
+   "direction": "en-zh",
+   "doc": "en-s2",
+   "group": "D",
+   "half": "dev",
+   "pass": false,
+   "unit": "t0r1c1"
+  },
+  "en-s2-10@zh": {
+   "direction": "en-zh",
+   "doc": "en-s2",
+   "group": "D",
+   "half": "holdout",
+   "pass": true,
+   "unit": "t0r1c2"
+  },
+  "en-s2-11@zh": {
+   "direction": "en-zh",
+   "doc": "en-s2",
+   "group": "D",
+   "half": "dev",
+   "pass": true,
+   "unit": "t0r2c2"
+  },
+  "en-s2-12@zh": {
+   "direction": "en-zh",
+   "doc": "en-s2",
+   "group": "D",
+   "half": "holdout",
+   "pass": true,
+   "unit": "t0r3c3"
+  },
+  "en-s3-01@zh": {
+   "direction": "en-zh",
+   "doc": "en-s3",
+   "group": "D",
+   "half": "dev",
+   "pass": true,
+   "unit": "s0!B2"
+  },
+  "en-s3-02@zh": {
+   "direction": "en-zh",
+   "doc": "en-s3",
+   "group": "D",
+   "half": "holdout",
+   "pass": true,
+   "unit": "s0!C2"
+  },
+  "en-s3-03@zh": {
+   "direction": "en-zh",
+   "doc": "en-s3",
+   "group": "D",
+   "half": "holdout",
+   "pass": true,
+   "unit": "s0!A4"
+  },
+  "en-s3-04@zh": {
+   "direction": "en-zh",
+   "doc": "en-s3",
+   "group": "D",
+   "half": "dev",
+   "pass": true,
+   "unit": "s0!B3"
+  },
+  "en-s3-05@zh": {
+   "direction": "en-zh",
+   "doc": "en-s3",
+   "group": "D",
+   "half": "holdout",
+   "pass": true,
+   "unit": "s0!D3"
+  },
+  "en-s3-06@zh": {
+   "direction": "en-zh",
+   "doc": "en-s3",
+   "group": "D",
+   "half": "dev",
+   "pass": true,
+   "unit": "s0!D4"
+  },
+  "en-s3-07@zh": {
+   "direction": "en-zh",
+   "doc": "en-s3",
+   "group": "D",
+   "half": "dev",
+   "pass": true,
+   "unit": "s0!E3"
+  },
+  "en-s3-08@zh": {
+   "direction": "en-zh",
+   "doc": "en-s3",
+   "group": "D",
+   "half": "holdout",
+   "pass": true,
+   "unit": "s0!E4"
+  },
+  "en-s3-09@zh": {
+   "direction": "en-zh",
+   "doc": "en-s3",
+   "group": "D",
+   "half": "dev",
+   "pass": true,
+   "unit": "s1!A1"
+  },
+  "en-s3-10@zh": {
+   "direction": "en-zh",
+   "doc": "en-s3",
+   "group": "D",
+   "half": "holdout",
+   "pass": true,
+   "unit": "s1!B3"
+  },
+  "en-s3-11@zh": {
+   "direction": "en-zh",
+   "doc": "en-s3",
+   "group": "D",
+   "half": "holdout",
+   "pass": true,
+   "unit": "s1!B4"
+  },
+  "en-s3-12@zh": {
+   "direction": "en-zh",
+   "doc": "en-s3",
+   "group": "D",
+   "half": "dev",
+   "pass": true,
+   "unit": "s1!B5"
+  },
+  "en-s3-13@zh": {
+   "direction": "en-zh",
+   "doc": "en-s3",
+   "group": "D",
+   "half": "dev",
+   "pass": true,
+   "unit": "s1!C3"
+  },
+  "en-s3-14@zh": {
+   "direction": "en-zh",
+   "doc": "en-s3",
+   "group": "D",
+   "half": "dev",
+   "pass": true,
+   "unit": "s1!C4"
+  },
+  "en-s3-15@zh": {
+   "direction": "en-zh",
+   "doc": "en-s3",
+   "group": "D",
+   "half": "holdout",
+   "pass": true,
+   "unit": "s1!D4"
+  },
+  "fr-s1-01@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-s1",
+   "group": "A",
+   "half": "dev",
+   "pass": true,
+   "unit": "p3"
+  },
+  "fr-s1-02@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-s1",
+   "group": "A",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p6"
+  },
+  "fr-s1-03@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-s1",
+   "group": "B",
+   "half": "dev",
+   "pass": true,
+   "unit": "p7"
+  },
+  "fr-s1-04@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-s1",
+   "group": "A",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p9"
+  },
+  "fr-s1-05@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-s1",
+   "group": "A",
+   "half": "dev",
+   "pass": true,
+   "unit": "p10"
+  },
+  "fr-s1-06@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-s1",
+   "group": "A",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p12"
+  },
+  "fr-s1-07@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-s1",
+   "group": "B",
+   "half": "dev",
+   "pass": true,
+   "unit": "p13"
+  },
+  "fr-s1-08@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-s1",
+   "group": "B",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p14"
+  },
+  "fr-s1-09@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-s1",
+   "group": "D",
+   "half": "dev",
+   "pass": true,
+   "unit": "t0r1c1"
+  },
+  "fr-s1-10@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-s1",
+   "group": "D",
+   "half": "holdout",
+   "pass": true,
+   "unit": "t0r1c2"
+  },
+  "fr-s1-11@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-s1",
+   "group": "D",
+   "half": "dev",
+   "pass": true,
+   "unit": "t0r1c3"
+  },
+  "fr-s1-12@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-s1",
+   "group": "D",
+   "half": "holdout",
+   "pass": true,
+   "unit": "t0r2c3"
+  },
+  "fr-s1-13@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-s1",
+   "group": "D",
+   "half": "dev",
+   "pass": true,
+   "unit": "t0r3c1"
+  },
+  "fr-s2-01@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-s2",
+   "group": "A",
+   "half": "dev",
+   "pass": true,
+   "unit": "p2"
+  },
+  "fr-s2-02@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-s2",
+   "group": "A",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p5"
+  },
+  "fr-s2-03@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-s2",
+   "group": "A",
+   "half": "dev",
+   "pass": true,
+   "unit": "p6"
+  },
+  "fr-s2-04@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-s2",
+   "group": "A",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p7"
+  },
+  "fr-s2-05@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-s2",
+   "group": "A",
+   "half": "dev",
+   "pass": true,
+   "unit": "p9"
+  },
+  "fr-s2-06@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-s2",
+   "group": "A",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p10"
+  },
+  "fr-s2-07@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-s2",
+   "group": "A",
+   "half": "dev",
+   "pass": true,
+   "unit": "p11"
+  },
+  "fr-s2-08@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-s2",
+   "group": "B",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p13"
+  },
+  "fr-s2-09@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-s2",
+   "group": "D",
+   "half": "dev",
+   "pass": true,
+   "unit": "t0r1c1"
+  },
+  "fr-s2-10@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-s2",
+   "group": "D",
+   "half": "holdout",
+   "pass": true,
+   "unit": "t0r1c3"
+  },
+  "fr-s2-11@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-s2",
+   "group": "D",
+   "half": "dev",
+   "pass": true,
+   "unit": "t0r2c1"
+  },
+  "fr-s2-12@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-s2",
+   "group": "D",
+   "half": "holdout",
+   "pass": true,
+   "unit": "t0r3c3"
+  },
+  "fr-s3-01@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-s3",
+   "group": "D",
+   "half": "holdout",
+   "pass": true,
+   "unit": "s0!A3"
+  },
+  "fr-s3-02@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-s3",
+   "group": "D",
+   "half": "holdout",
+   "pass": true,
+   "unit": "s0!A5"
+  },
+  "fr-s3-03@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-s3",
+   "group": "D",
+   "half": "dev",
+   "pass": true,
+   "unit": "s0!C2"
+  },
+  "fr-s3-04@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-s3",
+   "group": "D",
+   "half": "holdout",
+   "pass": true,
+   "unit": "s0!C5"
+  },
+  "fr-s3-05@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-s3",
+   "group": "D",
+   "half": "dev",
+   "pass": true,
+   "unit": "s0!B5"
+  },
+  "fr-s3-06@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-s3",
+   "group": "D",
+   "half": "dev",
+   "pass": true,
+   "unit": "s0!D4"
+  },
+  "fr-s3-07@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-s3",
+   "group": "D",
+   "half": "dev",
+   "pass": true,
+   "unit": "s0!D5"
+  },
+  "fr-s3-08@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-s3",
+   "group": "D",
+   "half": "holdout",
+   "pass": true,
+   "unit": "s1!A3"
+  },
+  "fr-s3-09@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-s3",
+   "group": "D",
+   "half": "dev",
+   "pass": true,
+   "unit": "s1!B3"
+  },
+  "fr-s3-10@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-s3",
+   "group": "D",
+   "half": "holdout",
+   "pass": true,
+   "unit": "s1!C3"
+  },
+  "fr-s3-11@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-s3",
+   "group": "D",
+   "half": "dev",
+   "pass": true,
+   "unit": "s1!D3"
+  },
+  "fr-s3-12@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-s3",
+   "group": "D",
+   "half": "holdout",
+   "pass": true,
+   "unit": "s1!B4"
+  },
+  "fr-s3-13@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-s3",
+   "group": "D",
+   "half": "dev",
+   "pass": true,
+   "unit": "s1!C4"
+  },
+  "fr-s3-14@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-s3",
+   "group": "D",
+   "half": "holdout",
+   "pass": true,
+   "unit": "s1!D4"
+  },
+  "fr-s3-15@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-s3",
+   "group": "D",
+   "half": "dev",
+   "pass": true,
+   "unit": "s1!D5"
+  },
+  "pdf:fr-s3-01@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-s3-pdf",
+   "group": "D",
+   "half": "holdout",
+   "pass": null,
+   "unit": "s0!A3"
+  },
+  "pdf:fr-s3-02@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-s3-pdf",
+   "group": "D",
+   "half": "holdout",
+   "pass": null,
+   "unit": "s0!A5"
+  },
+  "pdf:fr-s3-03@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-s3-pdf",
+   "group": "D",
+   "half": "dev",
+   "pass": null,
+   "unit": "s0!C2"
+  },
+  "pdf:fr-s3-04@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-s3-pdf",
+   "group": "D",
+   "half": "holdout",
+   "pass": null,
+   "unit": "s0!C5"
+  },
+  "pdf:fr-s3-05@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-s3-pdf",
+   "group": "D",
+   "half": "dev",
+   "pass": null,
+   "unit": "s0!B5"
+  },
+  "pdf:fr-s3-06@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-s3-pdf",
+   "group": "D",
+   "half": "dev",
+   "pass": null,
+   "unit": "s0!D4"
+  },
+  "pdf:fr-s3-07@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-s3-pdf",
+   "group": "D",
+   "half": "dev",
+   "pass": null,
+   "unit": "s0!D5"
+  },
+  "pdf:fr-s3-08@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-s3-pdf",
+   "group": "D",
+   "half": "holdout",
+   "pass": null,
+   "unit": "s1!A3"
+  },
+  "pdf:fr-s3-09@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-s3-pdf",
+   "group": "D",
+   "half": "dev",
+   "pass": null,
+   "unit": "s1!B3"
+  },
+  "pdf:fr-s3-10@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-s3-pdf",
+   "group": "D",
+   "half": "holdout",
+   "pass": null,
+   "unit": "s1!C3"
+  },
+  "pdf:fr-s3-11@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-s3-pdf",
+   "group": "D",
+   "half": "dev",
+   "pass": null,
+   "unit": "s1!D3"
+  },
+  "pdf:fr-s3-12@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-s3-pdf",
+   "group": "D",
+   "half": "holdout",
+   "pass": null,
+   "unit": "s1!B4"
+  },
+  "pdf:fr-s3-13@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-s3-pdf",
+   "group": "D",
+   "half": "dev",
+   "pass": null,
+   "unit": "s1!C4"
+  },
+  "pdf:fr-s3-14@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-s3-pdf",
+   "group": "D",
+   "half": "holdout",
+   "pass": null,
+   "unit": "s1!D4"
+  },
+  "pdf:fr-s3-15@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-s3-pdf",
+   "group": "D",
+   "half": "dev",
+   "pass": null,
+   "unit": "s1!D5"
+  },
+  "pdf:zh-s3-01@en": {
+   "direction": "zh-en",
+   "doc": "zh-s3-pdf",
+   "group": "D",
+   "half": "dev",
+   "pass": null,
+   "unit": "s0!A3"
+  },
+  "pdf:zh-s3-01@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-s3-pdf",
+   "group": "D",
+   "half": "dev",
+   "pass": null,
+   "unit": "s0!A3"
+  },
+  "pdf:zh-s3-02@en": {
+   "direction": "zh-en",
+   "doc": "zh-s3-pdf",
+   "group": "D",
+   "half": "dev",
+   "pass": null,
+   "unit": "s0!A5"
+  },
+  "pdf:zh-s3-02@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-s3-pdf",
+   "group": "D",
+   "half": "dev",
+   "pass": null,
+   "unit": "s0!A5"
+  },
+  "pdf:zh-s3-03@en": {
+   "direction": "zh-en",
+   "doc": "zh-s3-pdf",
+   "group": "D",
+   "half": "dev",
+   "pass": null,
+   "unit": "s0!B2"
+  },
+  "pdf:zh-s3-03@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-s3-pdf",
+   "group": "D",
+   "half": "dev",
+   "pass": null,
+   "unit": "s0!B2"
+  },
+  "pdf:zh-s3-04@en": {
+   "direction": "zh-en",
+   "doc": "zh-s3-pdf",
+   "group": "D",
+   "half": "holdout",
+   "pass": null,
+   "unit": "s0!B4"
+  },
+  "pdf:zh-s3-04@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-s3-pdf",
+   "group": "D",
+   "half": "holdout",
+   "pass": null,
+   "unit": "s0!B4"
+  },
+  "pdf:zh-s3-05@en": {
+   "direction": "zh-en",
+   "doc": "zh-s3-pdf",
+   "group": "D",
+   "half": "holdout",
+   "pass": null,
+   "unit": "s0!D2"
+  },
+  "pdf:zh-s3-05@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-s3-pdf",
+   "group": "D",
+   "half": "holdout",
+   "pass": null,
+   "unit": "s0!D2"
+  },
+  "pdf:zh-s3-06@en": {
+   "direction": "zh-en",
+   "doc": "zh-s3-pdf",
+   "group": "D",
+   "half": "holdout",
+   "pass": null,
+   "unit": "s0!E3"
+  },
+  "pdf:zh-s3-06@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-s3-pdf",
+   "group": "D",
+   "half": "holdout",
+   "pass": null,
+   "unit": "s0!E3"
+  },
+  "pdf:zh-s3-07@en": {
+   "direction": "zh-en",
+   "doc": "zh-s3-pdf",
+   "group": "D",
+   "half": "dev",
+   "pass": null,
+   "unit": "s0!E4"
+  },
+  "pdf:zh-s3-07@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-s3-pdf",
+   "group": "D",
+   "half": "dev",
+   "pass": null,
+   "unit": "s0!E4"
+  },
+  "pdf:zh-s3-08@en": {
+   "direction": "zh-en",
+   "doc": "zh-s3-pdf",
+   "group": "D",
+   "half": "dev",
+   "pass": null,
+   "unit": "s0!F3"
+  },
+  "pdf:zh-s3-08@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-s3-pdf",
+   "group": "D",
+   "half": "dev",
+   "pass": null,
+   "unit": "s0!F3"
+  },
+  "pdf:zh-s3-09@en": {
+   "direction": "zh-en",
+   "doc": "zh-s3-pdf",
+   "group": "D",
+   "half": "holdout",
+   "pass": null,
+   "unit": "s0!F4"
+  },
+  "pdf:zh-s3-09@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-s3-pdf",
+   "group": "D",
+   "half": "holdout",
+   "pass": null,
+   "unit": "s0!F4"
+  },
+  "pdf:zh-s3-10@en": {
+   "direction": "zh-en",
+   "doc": "zh-s3-pdf",
+   "group": "D",
+   "half": "holdout",
+   "pass": null,
+   "unit": "s0!F5"
+  },
+  "pdf:zh-s3-10@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-s3-pdf",
+   "group": "D",
+   "half": "holdout",
+   "pass": null,
+   "unit": "s0!F5"
+  },
+  "pdf:zh-s3-11@en": {
+   "direction": "zh-en",
+   "doc": "zh-s3-pdf",
+   "group": "D",
+   "half": "dev",
+   "pass": null,
+   "unit": "s1!A3"
+  },
+  "pdf:zh-s3-11@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-s3-pdf",
+   "group": "D",
+   "half": "dev",
+   "pass": null,
+   "unit": "s1!A3"
+  },
+  "pdf:zh-s3-12@en": {
+   "direction": "zh-en",
+   "doc": "zh-s3-pdf",
+   "group": "D",
+   "half": "dev",
+   "pass": null,
+   "unit": "s1!A5"
+  },
+  "pdf:zh-s3-12@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-s3-pdf",
+   "group": "D",
+   "half": "dev",
+   "pass": null,
+   "unit": "s1!A5"
+  },
+  "pdf:zh-s3-13@en": {
+   "direction": "zh-en",
+   "doc": "zh-s3-pdf",
+   "group": "D",
+   "half": "holdout",
+   "pass": null,
+   "unit": "s1!B3"
+  },
+  "pdf:zh-s3-13@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-s3-pdf",
+   "group": "D",
+   "half": "holdout",
+   "pass": null,
+   "unit": "s1!B3"
+  },
+  "pdf:zh-s3-14@en": {
+   "direction": "zh-en",
+   "doc": "zh-s3-pdf",
+   "group": "D",
+   "half": "dev",
+   "pass": null,
+   "unit": "s1!C3"
+  },
+  "pdf:zh-s3-14@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-s3-pdf",
+   "group": "D",
+   "half": "dev",
+   "pass": null,
+   "unit": "s1!C3"
+  },
+  "pdf:zh-s3-15@en": {
+   "direction": "zh-en",
+   "doc": "zh-s3-pdf",
+   "group": "D",
+   "half": "holdout",
+   "pass": null,
+   "unit": "s1!D4"
+  },
+  "pdf:zh-s3-15@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-s3-pdf",
+   "group": "D",
+   "half": "holdout",
+   "pass": null,
+   "unit": "s1!D4"
+  },
+  "pptx:zh-s2-01@en": {
+   "direction": "zh-en",
+   "doc": "zh-s2-pptx",
+   "group": "A",
+   "half": "dev",
+   "pass": true,
+   "unit": "p3"
+  },
+  "pptx:zh-s2-01@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-s2-pptx",
+   "group": "A",
+   "half": "dev",
+   "pass": true,
+   "unit": "p3"
+  },
+  "pptx:zh-s2-02@en": {
+   "direction": "zh-en",
+   "doc": "zh-s2-pptx",
+   "group": "A",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p6"
+  },
+  "pptx:zh-s2-02@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-s2-pptx",
+   "group": "A",
+   "half": "holdout",
+   "pass": false,
+   "unit": "p6"
+  },
+  "pptx:zh-s2-03@en": {
+   "direction": "zh-en",
+   "doc": "zh-s2-pptx",
+   "group": "A",
+   "half": "dev",
+   "pass": true,
+   "unit": "p8"
+  },
+  "pptx:zh-s2-03@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-s2-pptx",
+   "group": "A",
+   "half": "dev",
+   "pass": true,
+   "unit": "p8"
+  },
+  "pptx:zh-s2-04@en": {
+   "direction": "zh-en",
+   "doc": "zh-s2-pptx",
+   "group": "A",
+   "half": "holdout",
+   "pass": false,
+   "unit": "p9"
+  },
+  "pptx:zh-s2-04@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-s2-pptx",
+   "group": "A",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p9"
+  },
+  "pptx:zh-s2-05@en": {
+   "direction": "zh-en",
+   "doc": "zh-s2-pptx",
+   "group": "B",
+   "half": "dev",
+   "pass": true,
+   "unit": "p11"
+  },
+  "pptx:zh-s2-05@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-s2-pptx",
+   "group": "B",
+   "half": "dev",
+   "pass": true,
+   "unit": "p11"
+  },
+  "pptx:zh-s2-06@en": {
+   "direction": "zh-en",
+   "doc": "zh-s2-pptx",
+   "group": "A",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p12"
+  },
+  "pptx:zh-s2-06@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-s2-pptx",
+   "group": "A",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p12"
+  },
+  "pptx:zh-s2-07@en": {
+   "direction": "zh-en",
+   "doc": "zh-s2-pptx",
+   "group": "D",
+   "half": "dev",
+   "pass": true,
+   "unit": "t0r1c0"
+  },
+  "pptx:zh-s2-07@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-s2-pptx",
+   "group": "D",
+   "half": "dev",
+   "pass": true,
+   "unit": "t0r1c0"
+  },
+  "pptx:zh-s2-08@en": {
+   "direction": "zh-en",
+   "doc": "zh-s2-pptx",
+   "group": "D",
+   "half": "holdout",
+   "pass": true,
+   "unit": "t0r2c0"
+  },
+  "pptx:zh-s2-08@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-s2-pptx",
+   "group": "D",
+   "half": "holdout",
+   "pass": true,
+   "unit": "t0r2c0"
+  },
+  "pptx:zh-s2-09@en": {
+   "direction": "zh-en",
+   "doc": "zh-s2-pptx",
+   "group": "D",
+   "half": "dev",
+   "pass": true,
+   "unit": "t0r2c2"
+  },
+  "pptx:zh-s2-09@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-s2-pptx",
+   "group": "D",
+   "half": "dev",
+   "pass": true,
+   "unit": "t0r2c2"
+  },
+  "pptx:zh-s2-10@en": {
+   "direction": "zh-en",
+   "doc": "zh-s2-pptx",
+   "group": "D",
+   "half": "holdout",
+   "pass": true,
+   "unit": "t0r3c3"
+  },
+  "pptx:zh-s2-10@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-s2-pptx",
+   "group": "D",
+   "half": "holdout",
+   "pass": true,
+   "unit": "t0r3c3"
+  },
+  "txt:fr-s2-01@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-s2-txt",
+   "group": "A",
+   "half": "dev",
+   "pass": true,
+   "unit": "p2"
+  },
+  "txt:fr-s2-02@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-s2-txt",
+   "group": "A",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p5"
+  },
+  "txt:fr-s2-03@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-s2-txt",
+   "group": "A",
+   "half": "dev",
+   "pass": true,
+   "unit": "p6"
+  },
+  "txt:fr-s2-04@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-s2-txt",
+   "group": "A",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p7"
+  },
+  "txt:fr-s2-05@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-s2-txt",
+   "group": "A",
+   "half": "dev",
+   "pass": true,
+   "unit": "p9"
+  },
+  "txt:fr-s2-06@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-s2-txt",
+   "group": "A",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p10"
+  },
+  "txt:fr-s2-07@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-s2-txt",
+   "group": "A",
+   "half": "dev",
+   "pass": true,
+   "unit": "p11"
+  },
+  "txt:fr-s2-08@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-s2-txt",
+   "group": "B",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p13"
+  },
+  "txt:fr-s2-09@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-s2-txt",
+   "group": "D",
+   "half": "dev",
+   "pass": true,
+   "unit": "t0r1c1"
+  },
+  "txt:fr-s2-10@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-s2-txt",
+   "group": "D",
+   "half": "holdout",
+   "pass": true,
+   "unit": "t0r1c3"
+  },
+  "txt:fr-s2-11@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-s2-txt",
+   "group": "D",
+   "half": "dev",
+   "pass": true,
+   "unit": "t0r2c1"
+  },
+  "txt:fr-s2-12@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-s2-txt",
+   "group": "D",
+   "half": "holdout",
+   "pass": true,
+   "unit": "t0r3c3"
+  },
+  "zh-s1-01@en": {
+   "direction": "zh-en",
+   "doc": "zh-s1",
+   "group": "A",
+   "half": "dev",
+   "pass": true,
+   "unit": "p3"
+  },
+  "zh-s1-01@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-s1",
+   "group": "A",
+   "half": "dev",
+   "pass": true,
+   "unit": "p3"
+  },
+  "zh-s1-02@en": {
+   "direction": "zh-en",
+   "doc": "zh-s1",
+   "group": "B",
+   "half": "holdout",
+   "pass": false,
+   "unit": "p5"
+  },
+  "zh-s1-02@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-s1",
+   "group": "B",
+   "half": "holdout",
+   "pass": false,
+   "unit": "p5"
+  },
+  "zh-s1-03@en": {
+   "direction": "zh-en",
+   "doc": "zh-s1",
+   "group": "A",
+   "half": "dev",
+   "pass": true,
+   "unit": "p7"
+  },
+  "zh-s1-03@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-s1",
+   "group": "A",
+   "half": "dev",
+   "pass": true,
+   "unit": "p7"
+  },
+  "zh-s1-04@en": {
+   "direction": "zh-en",
+   "doc": "zh-s1",
+   "group": "B",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p8"
+  },
+  "zh-s1-04@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-s1",
+   "group": "B",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p8"
+  },
+  "zh-s1-05@en": {
+   "direction": "zh-en",
+   "doc": "zh-s1",
+   "group": "B",
+   "half": "dev",
+   "pass": false,
+   "unit": "p10"
+  },
+  "zh-s1-05@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-s1",
+   "group": "B",
+   "half": "dev",
+   "pass": false,
+   "unit": "p10"
+  },
+  "zh-s1-06@en": {
+   "direction": "zh-en",
+   "doc": "zh-s1",
+   "group": "B",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p11"
+  },
+  "zh-s1-06@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-s1",
+   "group": "B",
+   "half": "holdout",
+   "pass": false,
+   "unit": "p11"
+  },
+  "zh-s1-07@en": {
+   "direction": "zh-en",
+   "doc": "zh-s1",
+   "group": "B",
+   "half": "dev",
+   "pass": true,
+   "unit": "p12"
+  },
+  "zh-s1-07@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-s1",
+   "group": "B",
+   "half": "dev",
+   "pass": true,
+   "unit": "p12"
+  },
+  "zh-s1-08@en": {
+   "direction": "zh-en",
+   "doc": "zh-s1",
+   "group": "D",
+   "half": "holdout",
+   "pass": true,
+   "unit": "t0r1c1"
+  },
+  "zh-s1-08@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-s1",
+   "group": "D",
+   "half": "holdout",
+   "pass": true,
+   "unit": "t0r1c1"
+  },
+  "zh-s1-09@en": {
+   "direction": "zh-en",
+   "doc": "zh-s1",
+   "group": "D",
+   "half": "dev",
+   "pass": true,
+   "unit": "t0r1c2"
+  },
+  "zh-s1-09@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-s1",
+   "group": "D",
+   "half": "dev",
+   "pass": true,
+   "unit": "t0r1c2"
+  },
+  "zh-s1-10@en": {
+   "direction": "zh-en",
+   "doc": "zh-s1",
+   "group": "D",
+   "half": "holdout",
+   "pass": true,
+   "unit": "t0r2c1"
+  },
+  "zh-s1-10@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-s1",
+   "group": "D",
+   "half": "holdout",
+   "pass": true,
+   "unit": "t0r2c1"
+  },
+  "zh-s1-11@en": {
+   "direction": "zh-en",
+   "doc": "zh-s1",
+   "group": "D",
+   "half": "dev",
+   "pass": true,
+   "unit": "t0r2c2"
+  },
+  "zh-s1-11@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-s1",
+   "group": "D",
+   "half": "dev",
+   "pass": true,
+   "unit": "t0r2c2"
+  },
+  "zh-s1-12@en": {
+   "direction": "zh-en",
+   "doc": "zh-s1",
+   "group": "D",
+   "half": "holdout",
+   "pass": true,
+   "unit": "t0r2c3"
+  },
+  "zh-s1-12@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-s1",
+   "group": "D",
+   "half": "holdout",
+   "pass": true,
+   "unit": "t0r2c3"
+  },
+  "zh-s2-01@en": {
+   "direction": "zh-en",
+   "doc": "zh-s2",
+   "group": "A",
+   "half": "dev",
+   "pass": true,
+   "unit": "p3"
+  },
+  "zh-s2-01@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-s2",
+   "group": "A",
+   "half": "dev",
+   "pass": true,
+   "unit": "p3"
+  },
+  "zh-s2-02@en": {
+   "direction": "zh-en",
+   "doc": "zh-s2",
+   "group": "A",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p6"
+  },
+  "zh-s2-02@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-s2",
+   "group": "A",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p6"
+  },
+  "zh-s2-03@en": {
+   "direction": "zh-en",
+   "doc": "zh-s2",
+   "group": "A",
+   "half": "dev",
+   "pass": true,
+   "unit": "p8"
+  },
+  "zh-s2-03@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-s2",
+   "group": "A",
+   "half": "dev",
+   "pass": true,
+   "unit": "p8"
+  },
+  "zh-s2-04@en": {
+   "direction": "zh-en",
+   "doc": "zh-s2",
+   "group": "A",
+   "half": "holdout",
+   "pass": false,
+   "unit": "p9"
+  },
+  "zh-s2-04@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-s2",
+   "group": "A",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p9"
+  },
+  "zh-s2-05@en": {
+   "direction": "zh-en",
+   "doc": "zh-s2",
+   "group": "B",
+   "half": "dev",
+   "pass": true,
+   "unit": "p11"
+  },
+  "zh-s2-05@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-s2",
+   "group": "B",
+   "half": "dev",
+   "pass": true,
+   "unit": "p11"
+  },
+  "zh-s2-06@en": {
+   "direction": "zh-en",
+   "doc": "zh-s2",
+   "group": "A",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p12"
+  },
+  "zh-s2-06@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-s2",
+   "group": "A",
+   "half": "holdout",
+   "pass": false,
+   "unit": "p12"
+  },
+  "zh-s2-07@en": {
+   "direction": "zh-en",
+   "doc": "zh-s2",
+   "group": "D",
+   "half": "dev",
+   "pass": true,
+   "unit": "t0r1c0"
+  },
+  "zh-s2-07@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-s2",
+   "group": "D",
+   "half": "dev",
+   "pass": true,
+   "unit": "t0r1c0"
+  },
+  "zh-s2-08@en": {
+   "direction": "zh-en",
+   "doc": "zh-s2",
+   "group": "D",
+   "half": "holdout",
+   "pass": true,
+   "unit": "t0r2c0"
+  },
+  "zh-s2-08@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-s2",
+   "group": "D",
+   "half": "holdout",
+   "pass": true,
+   "unit": "t0r2c0"
+  },
+  "zh-s2-09@en": {
+   "direction": "zh-en",
+   "doc": "zh-s2",
+   "group": "D",
+   "half": "dev",
+   "pass": true,
+   "unit": "t0r2c2"
+  },
+  "zh-s2-09@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-s2",
+   "group": "D",
+   "half": "dev",
+   "pass": true,
+   "unit": "t0r2c2"
+  },
+  "zh-s2-10@en": {
+   "direction": "zh-en",
+   "doc": "zh-s2",
+   "group": "D",
+   "half": "holdout",
+   "pass": true,
+   "unit": "t0r3c3"
+  },
+  "zh-s2-10@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-s2",
+   "group": "D",
+   "half": "holdout",
+   "pass": true,
+   "unit": "t0r3c3"
+  },
+  "zh-s3-01@en": {
+   "direction": "zh-en",
+   "doc": "zh-s3",
+   "group": "D",
+   "half": "dev",
+   "pass": true,
+   "unit": "s0!A3"
+  },
+  "zh-s3-01@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-s3",
+   "group": "D",
+   "half": "dev",
+   "pass": true,
+   "unit": "s0!A3"
+  },
+  "zh-s3-02@en": {
+   "direction": "zh-en",
+   "doc": "zh-s3",
+   "group": "D",
+   "half": "dev",
+   "pass": true,
+   "unit": "s0!A5"
+  },
+  "zh-s3-02@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-s3",
+   "group": "D",
+   "half": "dev",
+   "pass": true,
+   "unit": "s0!A5"
+  },
+  "zh-s3-03@en": {
+   "direction": "zh-en",
+   "doc": "zh-s3",
+   "group": "D",
+   "half": "dev",
+   "pass": true,
+   "unit": "s0!B2"
+  },
+  "zh-s3-03@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-s3",
+   "group": "D",
+   "half": "dev",
+   "pass": true,
+   "unit": "s0!B2"
+  },
+  "zh-s3-04@en": {
+   "direction": "zh-en",
+   "doc": "zh-s3",
+   "group": "D",
+   "half": "holdout",
+   "pass": true,
+   "unit": "s0!B4"
+  },
+  "zh-s3-04@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-s3",
+   "group": "D",
+   "half": "holdout",
+   "pass": true,
+   "unit": "s0!B4"
+  },
+  "zh-s3-05@en": {
+   "direction": "zh-en",
+   "doc": "zh-s3",
+   "group": "D",
+   "half": "holdout",
+   "pass": true,
+   "unit": "s0!D2"
+  },
+  "zh-s3-05@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-s3",
+   "group": "D",
+   "half": "holdout",
+   "pass": true,
+   "unit": "s0!D2"
+  },
+  "zh-s3-06@en": {
+   "direction": "zh-en",
+   "doc": "zh-s3",
+   "group": "D",
+   "half": "holdout",
+   "pass": true,
+   "unit": "s0!E3"
+  },
+  "zh-s3-06@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-s3",
+   "group": "D",
+   "half": "holdout",
+   "pass": true,
+   "unit": "s0!E3"
+  },
+  "zh-s3-07@en": {
+   "direction": "zh-en",
+   "doc": "zh-s3",
+   "group": "D",
+   "half": "dev",
+   "pass": true,
+   "unit": "s0!E4"
+  },
+  "zh-s3-07@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-s3",
+   "group": "D",
+   "half": "dev",
+   "pass": true,
+   "unit": "s0!E4"
+  },
+  "zh-s3-08@en": {
+   "direction": "zh-en",
+   "doc": "zh-s3",
+   "group": "D",
+   "half": "dev",
+   "pass": true,
+   "unit": "s0!F3"
+  },
+  "zh-s3-08@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-s3",
+   "group": "D",
+   "half": "dev",
+   "pass": true,
+   "unit": "s0!F3"
+  },
+  "zh-s3-09@en": {
+   "direction": "zh-en",
+   "doc": "zh-s3",
+   "group": "D",
+   "half": "holdout",
+   "pass": true,
+   "unit": "s0!F4"
+  },
+  "zh-s3-09@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-s3",
+   "group": "D",
+   "half": "holdout",
+   "pass": true,
+   "unit": "s0!F4"
+  },
+  "zh-s3-10@en": {
+   "direction": "zh-en",
+   "doc": "zh-s3",
+   "group": "D",
+   "half": "holdout",
+   "pass": true,
+   "unit": "s0!F5"
+  },
+  "zh-s3-10@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-s3",
+   "group": "D",
+   "half": "holdout",
+   "pass": true,
+   "unit": "s0!F5"
+  },
+  "zh-s3-11@en": {
+   "direction": "zh-en",
+   "doc": "zh-s3",
+   "group": "D",
+   "half": "dev",
+   "pass": true,
+   "unit": "s1!A3"
+  },
+  "zh-s3-11@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-s3",
+   "group": "D",
+   "half": "dev",
+   "pass": true,
+   "unit": "s1!A3"
+  },
+  "zh-s3-12@en": {
+   "direction": "zh-en",
+   "doc": "zh-s3",
+   "group": "D",
+   "half": "dev",
+   "pass": true,
+   "unit": "s1!A5"
+  },
+  "zh-s3-12@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-s3",
+   "group": "D",
+   "half": "dev",
+   "pass": true,
+   "unit": "s1!A5"
+  },
+  "zh-s3-13@en": {
+   "direction": "zh-en",
+   "doc": "zh-s3",
+   "group": "D",
+   "half": "holdout",
+   "pass": true,
+   "unit": "s1!B3"
+  },
+  "zh-s3-13@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-s3",
+   "group": "D",
+   "half": "holdout",
+   "pass": true,
+   "unit": "s1!B3"
+  },
+  "zh-s3-14@en": {
+   "direction": "zh-en",
+   "doc": "zh-s3",
+   "group": "D",
+   "half": "dev",
+   "pass": true,
+   "unit": "s1!C3"
+  },
+  "zh-s3-14@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-s3",
+   "group": "D",
+   "half": "dev",
+   "pass": true,
+   "unit": "s1!C3"
+  },
+  "zh-s3-15@en": {
+   "direction": "zh-en",
+   "doc": "zh-s3",
+   "group": "D",
+   "half": "holdout",
+   "pass": true,
+   "unit": "s1!D4"
+  },
+  "zh-s3-15@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-s3",
+   "group": "D",
+   "half": "holdout",
+   "pass": true,
+   "unit": "s1!D4"
+  },
+  "zh-s4-01@en": {
+   "direction": "zh-en",
+   "doc": "zh-s4",
+   "group": "A",
+   "half": "dev",
+   "pass": true,
+   "unit": "p2"
+  },
+  "zh-s4-01@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-s4",
+   "group": "A",
+   "half": "dev",
+   "pass": true,
+   "unit": "p2"
+  },
+  "zh-s4-02@en": {
+   "direction": "zh-en",
+   "doc": "zh-s4",
+   "group": "B",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p4"
+  },
+  "zh-s4-02@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-s4",
+   "group": "B",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p4"
+  },
+  "zh-s4-03@en": {
+   "direction": "zh-en",
+   "doc": "zh-s4",
+   "group": "A",
+   "half": "dev",
+   "pass": true,
+   "unit": "p5"
+  },
+  "zh-s4-03@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-s4",
+   "group": "A",
+   "half": "dev",
+   "pass": true,
+   "unit": "p5"
+  },
+  "zh-s4-04@en": {
+   "direction": "zh-en",
+   "doc": "zh-s4",
+   "group": "A",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p8"
+  },
+  "zh-s4-04@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-s4",
+   "group": "A",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p8"
+  },
+  "zh-s4-05@en": {
+   "direction": "zh-en",
+   "doc": "zh-s4",
+   "group": "B",
+   "half": "dev",
+   "pass": true,
+   "unit": "p9"
+  },
+  "zh-s4-05@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-s4",
+   "group": "B",
+   "half": "dev",
+   "pass": true,
+   "unit": "p9"
+  },
+  "zh-s4-06@en": {
+   "direction": "zh-en",
+   "doc": "zh-s4",
+   "group": "A",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p10"
+  },
+  "zh-s4-06@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-s4",
+   "group": "A",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p10"
+  },
+  "zh-s4-07@en": {
+   "direction": "zh-en",
+   "doc": "zh-s4",
+   "group": "A",
+   "half": "dev",
+   "pass": true,
+   "unit": "p12"
+  },
+  "zh-s4-07@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-s4",
+   "group": "A",
+   "half": "dev",
+   "pass": true,
+   "unit": "p12"
+  },
+  "zh-s4-08@en": {
+   "direction": "zh-en",
+   "doc": "zh-s4",
+   "group": "B",
+   "half": "holdout",
+   "pass": false,
+   "unit": "p14"
+  },
+  "zh-s4-08@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-s4",
+   "group": "B",
+   "half": "holdout",
+   "pass": false,
+   "unit": "p14"
+  },
+  "zh-s4-09@en": {
+   "direction": "zh-en",
+   "doc": "zh-s4",
+   "group": "D",
+   "half": "dev",
+   "pass": true,
+   "unit": "t0r0c2"
+  },
+  "zh-s4-09@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-s4",
+   "group": "D",
+   "half": "dev",
+   "pass": true,
+   "unit": "t0r0c2"
+  },
+  "zh-s4-10@en": {
+   "direction": "zh-en",
+   "doc": "zh-s4",
+   "group": "D",
+   "half": "holdout",
+   "pass": true,
+   "unit": "t0r0c3"
+  },
+  "zh-s4-10@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-s4",
+   "group": "D",
+   "half": "holdout",
+   "pass": true,
+   "unit": "t0r0c3"
+  },
+  "zh-s4-11@en": {
+   "direction": "zh-en",
+   "doc": "zh-s4",
+   "group": "D",
+   "half": "dev",
+   "pass": true,
+   "unit": "t0r1c1"
+  },
+  "zh-s4-11@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-s4",
+   "group": "D",
+   "half": "dev",
+   "pass": true,
+   "unit": "t0r1c1"
+  },
+  "zh-s4-12@en": {
+   "direction": "zh-en",
+   "doc": "zh-s4",
+   "group": "D",
+   "half": "holdout",
+   "pass": true,
+   "unit": "t0r1c3"
+  },
+  "zh-s4-12@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-s4",
+   "group": "D",
+   "half": "holdout",
+   "pass": true,
+   "unit": "t0r1c3"
+  },
+  "zh-s4-13@en": {
+   "direction": "zh-en",
+   "doc": "zh-s4",
+   "group": "D",
+   "half": "dev",
+   "pass": true,
+   "unit": "t0r2c2"
+  },
+  "zh-s4-13@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-s4",
+   "group": "D",
+   "half": "dev",
+   "pass": true,
+   "unit": "t0r2c2"
+  }
+ },
+ "cleaner_model": "gpt-6.1-terra",
+ "commit": "76441c85d1bf2fac5eb16f82596de6ec090f9836",
+ "concurrency": "app default",
+ "created_at": "2026-12-28T05:20:40Z",
+ "fake": false,
+ "jobs": {
+  "en-s1@zh": {
+   "api_call_count": 30,
+   "direction": "en-zh",
+   "doc": "en-s1",
+   "elapsed_sec": 50.7,
+   "ledger": {
+    "by_purpose": {
+     "full_review": 3,
+     "profile": 1,
+     "review_quiz": 12,
+     "scene_note": 1,
+     "translate": 4
+    },
+    "cached_tokens": 0,
+    "calls": 21,
+    "discarded": 0,
+    "gaps": {
+     "batches": 0,
+     "items": 0,
+     "truncated": 0
+    },
+    "input_tokens": 23992,
+    "output_tokens": 1687,
+    "partial": 0,
+    "reasons": {},
+    "seconds": 48.895,
+    "tokens_by_use": {
+     "full_review|gpt-6-luna": {
+      "cached": 0,
+      "in": 4234,
+      "out": 24
+     },
+     "profile|gpt-6-luna": {
+      "cached": 0,
+      "in": 603,
+      "out": 384
+     },
+     "review_quiz|gpt-6-luna": {
+      "cached": 0,
+      "in": 11164,
+      "out": 840
+     },
+     "scene_note|gpt-6-luna": {
+      "cached": 0,
+      "in": 440,
+      "out": 31
+     },
+     "translate|gpt-6-luna": {
+      "cached": 0,
+      "in": 7551,
+      "out": 408
+     }
+    }
+   },
+   "needs_review": 0,
+   "ok": true,
+   "review_items": [],
+   "target": "zh",
+   "term_log": [
+    "\u001b[32m2026-12-28 05:19:27.904\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.runner_base\u001b[0m:\u001b[36m_log\u001b[0m:\u001b[36m193\u001b[0m - \u001b[1m[INFO] 正在进行全文审校：按段通读译文，检查指代、前后连贯和用词是否一致…\u001b[0m",
+    "\u001b[32m2026-12-28 05:19:34.595\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.full_review\u001b[0m:\u001b[36mrun_full_review\u001b[0m:\u001b[36m751\u001b[0m - \u001b[1m[全文审校] {'windows': 3, 'reviewed': 3, 'failed': 0, 'dropped': 0, 'split': 0, 'units': 14, 'skipped_long': 0, 'suggested': 0, 'adopted': 0, 'rejected': 0, 'stopped': False, 'skip",
+    "\u001b[32m2026-12-28 05:19:34.595\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.runner_base\u001b[0m:\u001b[36m_log\u001b[0m:\u001b[36m193\u001b[0m - \u001b[1m[INFO] 全文审校完成：没有需要修改的译文。\u001b[0m",
+    "\u001b[32m2026-12-28 05:19:37.032\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.runner_base\u001b[0m:\u001b[36m_observe_for_ledger\u001b[0m:\u001b[36m189\u001b[0m - \u001b[1m[账本] 各阶段用时：读取文件 12.6 秒，翻译 36.2 秒；其中等模型 48.8 秒（审校小测验 18.6、文档说明 12.6、翻译 8.5、全文审校 6.7、场景备注 2.4）。\u001b[0m",
+    "[{\"task_id\":\"e375b748a26b47c082d2feff75e7699e\",\"surface\":\"word\",\"source_label\":\"en-s1.docx\",\"state\":\"done\",\"terminal\":true,\"created_at\":1798435128.1362503,\"updated_at\":1798435177.0381749,\"model_snapshot\":{\"translation\":{\"role\":\"translation\",\"label\":\"文本翻译模型\",\"capability\":\"text\",\"mode\":\"cloud\",\"provid"
+   ],
+   "units": {
+    "p0": "1. 靠泊",
+    "p1": "港务长负责分配泊位。船舶抵港时递交装卸准备就绪通知书。",
+    "p10": "滞期费按每天12,500美元累计计收，不足一天按比例计收。",
+    "p11": "垫舱物料由装卸作业方提供，费用由承租人承担。",
+    "p12": "3. 安全",
+    "p13": "舷梯值班人员检查通行证并登记每一位来访者。",
+    "p2": "装卸时间自装卸准备就绪通知书被接受六小时后起算。",
+    "p3": "拖轮和系缆工班由船舶代理安排。",
+    "p4": "后者必须在第一根缆绳送上岸前三十分钟到达码头。",
+    "p5": "未经港务长和船舶代理双方同意，任何船舶均不得移泊。",
+    "p6": "2. 货物装卸",
+    "p7": "舱口盖由船上起重机吊离并存放于甲板上。",
+    "p8": "舱口盖堆叠不得超过三层。",
+    "p9": "出现断丝的吊索应停止使用，不得修理。",
+    "t0r0c0": "泊位",
+    "t0r0c1": "吃水",
+    "t0r0c2": "护舷",
+    "t0r0c3": "灯光",
+    "t0r0c4": "备注",
+    "t0r1c0": "",
+    "t0r1c1": "水深较大",
+    "t0r1c2": "磨损",
+    "t0r1c3": "熄灭",
+    "t0r1c4": "待确认",
+    "t0r2c0": "",
+    "t0r2c1": "水浅",
+    "t0r2c2": "一般",
+    "t0r2c3": "亮起",
+    "t0r2c4": "无障碍",
+    "t0r3c0": "",
+    "t0r3c1": "水深较大",
+    "t0r3c2": "无",
+    "t0r3c3": "昏暗",
+    "t0r3c4": "见 B1"
+   }
+  },
+  "en-s2@zh": {
+   "api_call_count": 28,
+   "direction": "en-zh",
+   "doc": "en-s2",
+   "elapsed_sec": 30.8,
+   "ledger": {
+    "by_purpose": {
+     "full_review": 5,
+     "profile": 1,
+     "review_quiz": 12,
+     "scene_note": 1,
+     "translate": 4
+    },
+    "cached_tokens": 0,
+    "calls": 23,
+    "discarded": 0,
+    "gaps": {
+     "batches": 0,
+     "items": 0,
+     "truncated": 0
+    },
+    "input_tokens": 26093,
+    "output_tokens": 1651,
+    "partial": 0,
+    "reasons": {},
+    "seconds": 28.966,
+    "tokens_by_use": {
+     "full_review|gpt-6-luna": {
+      "cached": 0,
+      "in": 6528,
+      "out": 81
+     },
+     "profile|gpt-6-luna": {
+      "cached": 0,
+      "in": 588,
+      "out": 263
+     },
+     "review_quiz|gpt-6-luna": {
+      "cached": 0,
+      "in": 11164,
+      "out": 892
+     },
+     "scene_note|gpt-6-luna": {
+      "cached": 0,
+      "in": 419,
+      "out": 39
+     },
+     "translate|gpt-6-luna": {
+      "cached": 0,
+      "in": 7394,
+      "out": 376
+     }
+    }
+   },
+   "needs_review": 0,
+   "ok": true,
+   "review_items": [],
+   "target": "zh",
+   "term_log": [
+    "\u001b[32m2026-12-28 05:19:40.708\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.runner_base\u001b[0m:\u001b[36m_log\u001b[0m:\u001b[36m193\u001b[0m - \u001b[1m[INFO] 正在进行全文审校：按段通读译文，检查指代、前后连贯和用词是否一致…\u001b[0m",
+    "\u001b[32m2026-12-28 05:19:44.227\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.full_review\u001b[0m:\u001b[36mrun_full_review\u001b[0m:\u001b[36m751\u001b[0m - \u001b[1m[全文审校] {'windows': 5, 'reviewed': 5, 'failed': 0, 'dropped': 0, 'split': 0, 'units': 15, 'skipped_long': 0, 'suggested': 0, 'adopted': 0, 'rejected': 0, 'stopped': False, 'skip",
+    "\u001b[32m2026-12-28 05:19:44.227\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.runner_base\u001b[0m:\u001b[36m_log\u001b[0m:\u001b[36m193\u001b[0m - \u001b[1m[INFO] 全文审校完成：没有需要修改的译文。\u001b[0m",
+    "\u001b[32m2026-12-28 05:19:47.226\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.runner_base\u001b[0m:\u001b[36m_observe_for_ledger\u001b[0m:\u001b[36m189\u001b[0m - \u001b[1m[账本] 各阶段用时：读取文件 8.5 秒，翻译 20.4 秒；其中等模型 28.8 秒（翻译 8.6、文档说明 8.4、审校小测验 5.3、全文审校 3.5、场景备注 2.9）。\u001b[0m",
+    "[{\"task_id\":\"8c7807e3e70546f9beac1a74a221b233\",\"surface\":\"word\",\"source_label\":\"en-s2.docx\",\"state\":\"done\",\"terminal\":true,\"created_at\":1798435158.2593591,\"updated_at\":1798435187.2321842,\"model_snapshot\":{\"translation\":{\"role\":\"translation\",\"label\":\"文本翻译模型\",\"capability\":\"text\",\"mode\":\"cloud\",\"provid"
+   ],
+   "units": {
+    "p0": "1. 预期用途",
+    "p1": "本泵以受控流速向成人患者输注液体。",
+    "p10": "不得将外壳或滴数传感器浸入液体中，严禁对本设备进行高压蒸汽灭菌。",
+    "p11": "4. 电池",
+    "p12": "充满电的电池可供泵以25 ml/h的流速运行至少四小时。",
+    "p13": "每两年或经过300次充放电循环后更换电池，以先到者为准。",
+    "p14": "5. 维护",
+    "p2": "本泵不适用于新生儿，也不适用于磁共振成像环境。",
+    "p3": "2. 报警",
+    "p4": "可能发出两种报警：阻塞报警和保持静脉通畅报警。",
+    "p5": "在保持静脉通畅期间，流速降至1毫升/小时；输注并未停止。",
+    "p6": "如果阻塞报警持续存在，应先夹闭输液管路，再解锁泵门。",
+    "p7": "报警静音并不消除该报警的原因。",
+    "p8": "3. 清洁",
+    "p9": "用湿布擦拭外壳和滴数传感器。",
+    "t0r0c0": "部件",
+    "t0r0c1": "维护周期",
+    "t0r0c2": "维护操作",
+    "t0r0c3": "执行人员",
+    "t0r1c0": "泵门锁扣",
+    "t0r1c1": "",
+    "t0r1c2": "涂润滑脂",
+    "t0r1c3": "生物医学工程人员",
+    "t0r2c0": "滴数传感器",
+    "t0r2c1": "",
+    "t0r2c2": "调零",
+    "t0r2c3": "生物医学工程人员",
+    "t0r3c0": "外壳",
+    "t0r3c1": "每周",
+    "t0r3c2": "擦拭",
+    "t0r3c3": "病区医护人员"
+   }
+  },
+  "en-s3@zh": {
+   "api_call_count": 37,
+   "direction": "en-zh",
+   "doc": "en-s3",
+   "elapsed_sec": 23.5,
+   "ledger": {
+    "by_purpose": {
+     "file_name": 1,
+     "profile": 1,
+     "translate": 3
+    },
+    "cached_tokens": 0,
+    "calls": 5,
+    "discarded": 0,
+    "gaps": {
+     "batches": 0,
+     "items": 0,
+     "truncated": 0
+    },
+    "input_tokens": 6711,
+    "output_tokens": 707,
+    "partial": 0,
+    "reasons": {},
+    "seconds": 21.816,
+    "tokens_by_use": {
+     "file_name|gpt-6-luna": {
+      "cached": 0,
+      "in": 333,
+      "out": 14
+     },
+     "profile|gpt-6-luna": {
+      "cached": 0,
+      "in": 509,
+      "out": 391
+     },
+     "translate|gpt-6-luna": {
+      "cached": 0,
+      "in": 5869,
+      "out": 302
+     }
+    }
+   },
+   "needs_review": 0,
+   "ok": true,
+   "review_items": [],
+   "target": "zh",
+   "term_log": [
+    "\u001b[32m2026-12-28 05:19:54.599\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.full_review_step\u001b[0m:\u001b[36mrun_step\u001b[0m:\u001b[36m146\u001b[0m - \u001b[1m[全文审校] 文档很短，不做窗口审校\u001b[0m"
+   ],
+   "units": {
+    "s0!A1": "轨道检查（临时限速，单位：千米/小时）",
+    "s0!A2": "检查项目",
+    "s0!A3": "道岔 12",
+    "s0!A4": "辙叉",
+    "s0!A5": "曲线 7",
+    "s0!B2": "轨距",
+    "s0!B3": "轨距偏窄",
+    "s0!B4": "轨距偏宽",
+    "s0!B5": "良好",
+    "s0!C2": "超高",
+    "s0!C3": "超高偏高",
+    "s0!C4": "超高偏低",
+    "s0!C5": "无超高",
+    "s0!D2": "道砟",
+    "s0!D3": "道砟脏污",
+    "s0!D4": "道砟不足",
+    "s0!D5": "清洁",
+    "s0!E2": "判定结果",
+    "s0!E3": "临时限速 40",
+    "s0!E4": "判定不合格、停用",
+    "s0!E5": "继续监测",
+    "s1!A1": "夜间封锁作业排班表",
+    "s1!A2": "姓名",
+    "s1!A3": "奥杜亚·马什（Oduya Marsh）",
+    "s1!A4": "苔丝·卡洛韦（Tess Calloway）",
+    "s1!A5": "伊沃·伦纳（Ivo Renner）",
+    "s1!B2": "岗位",
+    "s1!B3": "防护员",
+    "s1!B4": "养路工班长",
+    "s1!B5": "替班人员",
+    "s1!C2": "班次",
+    "s1!C3": "深夜班",
+    "s1!C4": "中晚班",
+    "s1!C5": "休息日",
+    "s1!D2": "携带工具及装备",
+    "s1!D3": "信号旗、号角",
+    "s1!D4": "扳手",
+    "s1!D5": ""
+   }
+  },
+  "fr-s1@zh": {
+   "api_call_count": 32,
+   "direction": "fr-zh",
+   "doc": "fr-s1",
+   "elapsed_sec": 54.7,
+   "ledger": {
+    "by_purpose": {
+     "full_review": 4,
+     "heading_review": 1,
+     "profile": 1,
+     "review_quiz": 12,
+     "scene_note": 1,
+     "translate": 5
+    },
+    "cached_tokens": 0,
+    "calls": 24,
+    "discarded": 0,
+    "gaps": {
+     "batches": 0,
+     "items": 0,
+     "truncated": 0
+    },
+    "input_tokens": 28505,
+    "output_tokens": 1837,
+    "partial": 0,
+    "reasons": {},
+    "seconds": 52.827,
+    "tokens_by_use": {
+     "full_review|gpt-6-luna": {
+      "cached": 0,
+      "in": 5634,
+      "out": 78
+     },
+     "heading_review|gpt-6-luna": {
+      "cached": 0,
+      "in": 686,
+      "out": 8
+     },
+     "profile|gpt-6-luna": {
+      "cached": 0,
+      "in": 712,
+      "out": 501
+     },
+     "review_quiz|gpt-6-luna": {
+      "cached": 0,
+      "in": 11164,
+      "out": 805
+     },
+     "scene_note|gpt-6-luna": {
+      "cached": 0,
+      "in": 423,
+      "out": 17
+     },
+     "translate|gpt-6-luna": {
+      "cached": 0,
+      "in": 9886,
+      "out": 428
+     }
+    }
+   },
+   "needs_review": 0,
+   "ok": true,
+   "review_items": [],
+   "target": "zh",
+   "term_log": [
+    "\u001b[32m2026-12-28 05:19:28.270\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.runner_base\u001b[0m:\u001b[36m_log\u001b[0m:\u001b[36m193\u001b[0m - \u001b[1m[INFO] 正在进行全文审校：按段通读译文，检查指代、前后连贯和用词是否一致…\u001b[0m",
+    "\u001b[32m2026-12-28 05:19:34.759\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.full_review\u001b[0m:\u001b[36mrun_full_review\u001b[0m:\u001b[36m751\u001b[0m - \u001b[1m[全文审校] {'windows': 4, 'reviewed': 4, 'failed': 0, 'dropped': 0, 'split': 0, 'units': 16, 'skipped_long': 0, 'suggested': 0, 'adopted': 0, 'rejected': 0, 'stopped': False, 'skip",
+    "\u001b[32m2026-12-28 05:19:34.759\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.runner_base\u001b[0m:\u001b[36m_log\u001b[0m:\u001b[36m193\u001b[0m - \u001b[1m[INFO] 全文审校完成：没有需要修改的译文。\u001b[0m",
+    "\u001b[32m2026-12-28 05:19:37.776\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.runner_base\u001b[0m:\u001b[36m_observe_for_ledger\u001b[0m:\u001b[36m189\u001b[0m - \u001b[1m[账本] 各阶段用时：读取文件 12.3 秒，翻译 40.4 秒；其中等模型 52.7 秒（审校小测验 17.4、文档说明 12.3、翻译 11.2、全文审校 6.5、场景备注 3.0、标题审校 2.3）。\u001b[0m",
+    "[{\"task_id\":\"17bb4a1d65ae4007976a192bfe0588ef\",\"surface\":\"word\",\"source_label\":\"fr-s1.docx\",\"state\":\"done\",\"terminal\":true,\"created_at\":1798435124.9483206,\"updated_at\":1798435177.7832482,\"model_snapshot\":{\"translation\":{\"role\":\"translation\",\"label\":\"文本翻译模型\",\"capability\":\"text\",\"mode\":\"cloud\",\"provid"
+   ],
+   "units": {
+    "p0": "第1条——合同标的",
+    "p1": "本合同由 Résidence des Tilleuls（以下简称“客户方”）与 Vertcampagne 公司（以下简称“服务提供方”）签订。",
+    "p10": "使用树桩粉碎机清除树桩，清除深度至原地面以下20厘米。",
+    "p11": "第3条——价款与违约金",
+    "p12": "年度包干价为不含税18 450,00欧元，即含税22 140,00欧元。",
+    "p13": "凡延误超过十五天的，每日按年度包干价的1/1000计收违约金。",
+    "p14": "服务提供方不得将树木修枝或树木砍伐分包。",
+    "p15": "第4条——跟踪检查",
+    "p2": "用水管理计划作为本合同附件。",
+    "p3": "用水管理计划由服务提供方每年春季修订。",
+    "p4": "第2条 – 服务内容",
+    "p5": "绿篱和花坛每年修剪两次。",
+    "p6": "后者还应在秋季铺设覆盖物。",
+    "p7": "干旱时暂停草坪修剪，客户方提出书面要求的除外。",
+    "p8": "每个灌溉分区均配备一个阀门和一个灌溉控制器。",
+    "p9": "后者由服务提供方调试；前者仍由客户方负责。",
+    "t0r0c0": "区域",
+    "t0r0c1": "状况",
+    "t0r0c2": "灌溉",
+    "t0r0c3": "后续措施",
+    "t0r1c0": "北侧草坪",
+    "t0r1c1": "稀疏",
+    "t0r1c2": "已关闭",
+    "t0r1c3": "待补种",
+    "t0r2c0": "果园",
+    "t0r2c1": "良好",
+    "t0r2c2": "运行中",
+    "t0r2c3": "无异常",
+    "t0r3c0": "园路",
+    "t0r3c1": "路面松动",
+    "t0r3c2": "无",
+    "t0r3c3": "同上"
+   }
+  },
+  "fr-s2-txt@zh": {
+   "api_call_count": 3,
+   "direction": "fr-zh",
+   "doc": "fr-s2-txt",
+   "elapsed_sec": 45.1,
+   "ledger": {
+    "by_purpose": {
+     "full_review": 3,
+     "profile": 1,
+     "review": 1,
+     "review_quiz": 12,
+     "translate": 2
+    },
+    "cached_tokens": 0,
+    "calls": 19,
+    "discarded": 0,
+    "gaps": {
+     "batches": 0,
+     "items": 0,
+     "truncated": 0
+    },
+    "input_tokens": 21268,
+    "output_tokens": 1889,
+    "partial": 0,
+    "reasons": {},
+    "seconds": 43.506,
+    "tokens_by_use": {
+     "full_review|gpt-6-luna": {
+      "cached": 0,
+      "in": 4245,
+      "out": 131
+     },
+     "profile|gpt-6-luna": {
+      "cached": 0,
+      "in": 636,
+      "out": 326
+     },
+     "review_quiz|gpt-6-luna": {
+      "cached": 0,
+      "in": 11164,
+      "out": 767
+     },
+     "review|gpt-6-luna": {
+      "cached": 0,
+      "in": 1415,
+      "out": 70
+     },
+     "translate|gpt-6-luna": {
+      "cached": 0,
+      "in": 3808,
+      "out": 595
+     }
+    }
+   },
+   "needs_review": 0,
+   "ok": true,
+   "review_items": [
+    {
+     "location": "第 53 行",
+     "problem": null,
+     "snippet": null
+    }
+   ],
+   "target": "zh",
+   "term_log": [
+    "\u001b[32m2026-12-28 05:20:27.596\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.runner_base\u001b[0m:\u001b[36m_log\u001b[0m:\u001b[36m193\u001b[0m - \u001b[1m[INFO] fr-s2-txt.txt：正在进行全文审校：按段通读译文，检查指代、前后连贯和用词是否一致…\u001b[0m",
+    "\u001b[32m2026-12-28 05:20:32.354\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.full_review\u001b[0m:\u001b[36mrun_full_review\u001b[0m:\u001b[36m751\u001b[0m - \u001b[1m[全文审校] {'windows': 3, 'reviewed': 3, 'failed': 0, 'dropped': 0, 'split': 0, 'units': 27, 'skipped_long': 0, 'suggested': 0, 'adopted': 0, 'rejected': 0, 'stopped': False, 'skip",
+    "\u001b[32m2026-12-28 05:20:32.354\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.runner_base\u001b[0m:\u001b[36m_log\u001b[0m:\u001b[36m193\u001b[0m - \u001b[1m[INFO] fr-s2-txt.txt：全文审校完成：没有需要修改的译文。\u001b[0m",
+    "\u001b[32m2026-12-28 05:20:32.366\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.runner_base\u001b[0m:\u001b[36m_observe_for_ledger\u001b[0m:\u001b[36m189\u001b[0m - \u001b[1m[账本] 各阶段用时：翻译 43.5 秒；其中等模型 43.5 秒（审校小测验 15.3、翻译 10.7、文档说明 9.3、全文审校 4.8、复查 3.5）。\u001b[0m",
+    "[{\"task_id\":\"fcd8a753bbfe4fd487353ab203543508\",\"surface\":\"ext:text\",\"source_label\":\"fr-s2-txt.txt\",\"state\":\"done\",\"terminal\":true,\"created_at\":1798435188.86037,\"updated_at\":1798435232.3748991,\"model_snapshot\":{\"translation\":{\"role\":\"translation\",\"label\":\"文本翻译模型\",\"capability\":\"text\",\"mode\":\"cloud\",\"p"
+   ],
+   "units": {
+    "p0": "与会人员",
+    "p1": "设计与施工管理方：Fauvel事务所；木结构承包商：Boisdor公司；技术检查机构：Veridac。",
+    "p10": "截至4月30日尚未整改销项的缺陷，将按5%扣留款项。",
+    "p11": "未经设计与施工管理方书面同意，不得在结构墙体上开孔。",
+    "p12": "其他事项",
+    "p13": "下次会议于12日星期二14时30分在现场召开。",
+    "p2": "设计与施工管理方在48小时内分发会议纪要。",
+    "p3": "施工进度",
+    "p4": "屋面覆盖层已拆卸完毕；外墙覆面的拆卸于周一开始。",
+    "p5": "外墙覆面的拆卸将持续八个工作日。",
+    "p6": "屋架已在车间返修，将于第14周重新安装。",
+    "p7": "涂装分项工程进度滞后三周，将于5月底前追回。",
+    "p8": "待处理事项",
+    "p9": "Boisdor公司将向技术检查机构提交计算书，由技术检查机构在施工前审核签认。",
+    "t0r0c0": "参与方",
+    "t0r0c1": "任务",
+    "t0r0c2": "截止期限",
+    "t0r0c3": "状态",
+    "t0r1c0": "布瓦多尔（Boisdor）",
+    "t0r1c1": "吊装",
+    "t0r1c2": "S14",
+    "t0r1c3": "已排定",
+    "t0r2c0": "福韦尔事务所（Fauvel）",
+    "t0r2c1": "图纸审核签认",
+    "t0r2c2": "S13",
+    "t0r2c3": "进行中",
+    "t0r3c0": "韦里达克技术检查机构（Veridac）",
+    "t0r3c1": "试验",
+    "t0r3c2": "S15",
+    "t0r3c3": "待排定"
+   }
+  },
+  "fr-s2@zh": {
+   "api_call_count": 27,
+   "direction": "fr-zh",
+   "doc": "fr-s2",
+   "elapsed_sec": 49.7,
+   "ledger": {
+    "by_purpose": {
+     "full_review": 4,
+     "profile": 1,
+     "review_quiz": 12,
+     "translate": 4
+    },
+    "cached_tokens": 0,
+    "calls": 21,
+    "discarded": 0,
+    "gaps": {
+     "batches": 0,
+     "items": 0,
+     "truncated": 0
+    },
+    "input_tokens": 24713,
+    "output_tokens": 2367,
+    "partial": 0,
+    "reasons": {},
+    "seconds": 47.9,
+    "tokens_by_use": {
+     "full_review|gpt-6-luna": {
+      "cached": 0,
+      "in": 5280,
+      "out": 32
+     },
+     "profile|gpt-6-luna": {
+      "cached": 0,
+      "in": 636,
+      "out": 555
+     },
+     "review_quiz|gpt-6-luna": {
+      "cached": 0,
+      "in": 11164,
+      "out": 821
+     },
+     "translate|gpt-6-luna": {
+      "cached": 0,
+      "in": 7633,
+      "out": 959
+     }
+    }
+   },
+   "needs_review": 0,
+   "ok": true,
+   "review_items": [],
+   "target": "zh",
+   "term_log": [
+    "\u001b[32m2026-12-28 05:19:28.871\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.runner_base\u001b[0m:\u001b[36m_log\u001b[0m:\u001b[36m193\u001b[0m - \u001b[1m[INFO] 正在进行全文审校：按段通读译文，检查指代、前后连贯和用词是否一致…\u001b[0m",
+    "\u001b[32m2026-12-28 05:19:34.106\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.full_review\u001b[0m:\u001b[36mrun_full_review\u001b[0m:\u001b[36m751\u001b[0m - \u001b[1m[全文审校] {'windows': 4, 'reviewed': 4, 'failed': 0, 'dropped': 0, 'split': 0, 'units': 14, 'skipped_long': 0, 'suggested': 0, 'adopted': 0, 'rejected': 0, 'stopped': False, 'skip",
+    "\u001b[32m2026-12-28 05:19:34.106\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.runner_base\u001b[0m:\u001b[36m_log\u001b[0m:\u001b[36m193\u001b[0m - \u001b[1m[INFO] 全文审校完成：没有需要修改的译文。\u001b[0m",
+    "\u001b[32m2026-12-28 05:19:34.160\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.runner_base\u001b[0m:\u001b[36m_observe_for_ledger\u001b[0m:\u001b[36m189\u001b[0m - \u001b[1m[账本] 各阶段用时：读取文件 14.5 秒，翻译 33.3 秒；其中等模型 47.7 秒（审校小测验 16.8、文档说明 14.4、翻译 11.3、全文审校 5.2）。\u001b[0m",
+    "[{\"task_id\":\"cfd4cb8a69dd4d8ca716c73e777023f1\",\"surface\":\"word\",\"source_label\":\"fr-s2.docx\",\"state\":\"done\",\"terminal\":true,\"created_at\":1798435126.2596855,\"updated_at\":1798435174.1661744,\"model_snapshot\":{\"translation\":{\"role\":\"translation\",\"label\":\"文本翻译模型\",\"capability\":\"text\",\"mode\":\"cloud\",\"provid"
+   ],
+   "units": {
+    "p0": "出席人员",
+    "p1": "设计与施工管理方：cabinet Fauvel；木结构承包商：société Boisdor；技术审查机构：Veridac。",
+    "p10": "对截至4月30日尚未完成整改的验收遗留问题，将扣款5%。",
+    "p11": "未经设计与施工管理方书面同意，不得在结构墙上开孔。",
+    "p12": "其他事项",
+    "p13": "下次会议于12日（星期二）14时30分在现场召开。",
+    "p2": "设计与施工管理方在48小时内分发会议纪要。",
+    "p3": "施工进展",
+    "p4": "屋面覆盖层已拆卸完毕；外墙覆面的拆卸于周一开始。",
+    "p5": "外墙覆面的拆卸将持续八个工作日。",
+    "p6": "屋架已在车间返修，将于第14周重新安装。",
+    "p7": "涂装分项工程进度滞后三周，将于五月底前赶上进度。",
+    "p8": "待处理事项",
+    "p9": "Boisdor将向技术审查机构提交结构计算书，由该机构在施工前审核签认。",
+    "t0r0c0": "责任单位",
+    "t0r0c1": "任务",
+    "t0r0c2": "完成期限",
+    "t0r0c3": "状态",
+    "t0r1c0": "博瓦多尔（Boisdor）",
+    "t0r1c1": "吊装",
+    "t0r1c2": "",
+    "t0r1c3": "已确定",
+    "t0r2c0": "福韦尔（Fauvel）",
+    "t0r2c1": "图纸审核签认",
+    "t0r2c2": "",
+    "t0r2c3": "进行中",
+    "t0r3c0": "维里达克（Veridac）",
+    "t0r3c1": "试验",
+    "t0r3c2": "",
+    "t0r3c3": "待确定"
+   }
+  },
+  "fr-s3-pdf@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-s3-pdf",
+   "elapsed_sec": 0.2,
+   "error": "ModuleNotFoundError: No module named 'fitz'",
+   "ok": false,
+   "target": "zh"
+  },
+  "fr-s3@zh": {
+   "api_call_count": 37,
+   "direction": "fr-zh",
+   "doc": "fr-s3",
+   "elapsed_sec": 30.8,
+   "ledger": {
+    "by_purpose": {
+     "file_name": 1,
+     "profile": 1,
+     "scene_note": 1,
+     "translate": 2
+    },
+    "cached_tokens": 0,
+    "calls": 5,
+    "discarded": 0,
+    "gaps": {
+     "batches": 0,
+     "items": 0,
+     "truncated": 0
+    },
+    "input_tokens": 5729,
+    "output_tokens": 930,
+    "partial": 0,
+    "reasons": {},
+    "seconds": 29.113,
+    "tokens_by_use": {
+     "file_name|gpt-6-luna": {
+      "cached": 0,
+      "in": 337,
+      "out": 15
+     },
+     "profile|gpt-6-luna": {
+      "cached": 0,
+      "in": 543,
+      "out": 476
+     },
+     "scene_note|gpt-6-luna": {
+      "cached": 0,
+      "in": 439,
+      "out": 84
+     },
+     "translate|gpt-6-luna": {
+      "cached": 0,
+      "in": 4410,
+      "out": 355
+     }
+    }
+   },
+   "needs_review": 0,
+   "ok": true,
+   "review_items": [],
+   "target": "zh",
+   "term_log": [
+    "\u001b[32m2026-12-28 05:19:09.364\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.full_review_step\u001b[0m:\u001b[36mrun_step\u001b[0m:\u001b[36m146\u001b[0m - \u001b[1m[全文审校] 文档很短，不做窗口审校\u001b[0m"
+   ],
+   "units": {
+    "s0!A1": "机械车间设备工具清单",
+    "s0!A2": "工具",
+    "s0!A3": "钻头 Ø 8",
+    "s0!A4": "阶梯钻",
+    "s0!A5": "数控车床",
+    "s0!B2": "刃磨",
+    "s0!B3": "已完成",
+    "s0!B4": "待刃磨",
+    "s0!B5": "不适用",
+    "s0!C2": "间隙",
+    "s0!C3": "小",
+    "s0!C4": "无",
+    "s0!C5": "大",
+    "s0!D2": "存放位置",
+    "s0!D3": "上层抽屉",
+    "s0!D4": "钳工台",
+    "s0!D5": "3号工位",
+    "s0!E2": "数量",
+    "s0!E3": "12件",
+    "s0!E4": "2件",
+    "s0!E5": "",
+    "s1!A1": "零件跟踪（热处理；批准执行；需返工；无损检测）",
+    "s1!A2": "零件",
+    "s1!A3": "轴",
+    "s1!A4": "凸轮",
+    "s1!A5": "螺母",
+    "s1!B2": "处理",
+    "s1!B3": "热处理",
+    "s1!B4": "未处理",
+    "s1!B5": "镀锌",
+    "s1!C2": "检验",
+    "s1!C3": "渗透检测",
+    "s1!C4": "无损检测",
+    "s1!C5": "目视检查",
+    "s1!D2": "处置意见",
+    "s1!D3": "批准执行",
+    "s1!D4": "需返工",
+    "s1!D5": "报废"
+   }
+  },
+  "zh-s1@en": {
+   "api_call_count": 26,
+   "direction": "zh-en",
+   "doc": "zh-s1",
+   "elapsed_sec": 51.3,
+   "ledger": {
+    "by_purpose": {
+     "full_review": 4,
+     "profile": 1,
+     "review_quiz": 12,
+     "scene_note": 1,
+     "translate": 6
+    },
+    "cached_tokens": 0,
+    "calls": 24,
+    "discarded": 0,
+    "gaps": {
+     "batches": 0,
+     "items": 0,
+     "truncated": 0
+    },
+    "input_tokens": 28397,
+    "output_tokens": 2071,
+    "partial": 0,
+    "reasons": {},
+    "seconds": 46.561,
+    "tokens_by_use": {
+     "full_review|gpt-6-luna": {
+      "cached": 0,
+      "in": 5100,
+      "out": 78
+     },
+     "profile|gpt-6-luna": {
+      "cached": 0,
+      "in": 623,
+      "out": 432
+     },
+     "review_quiz|gpt-6-luna": {
+      "cached": 0,
+      "in": 11164,
+      "out": 845
+     },
+     "scene_note|gpt-6-luna": {
+      "cached": 0,
+      "in": 377,
+      "out": 160
+     },
+     "translate|gpt-6-luna": {
+      "cached": 0,
+      "in": 11133,
+      "out": 556
+     }
+    }
+   },
+   "needs_review": 0,
+   "ok": true,
+   "review_items": [],
+   "target": "en",
+   "term_log": [
+    "\u001b[32m2026-12-28 05:18:28.221\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.runner_base\u001b[0m:\u001b[36m_log\u001b[0m:\u001b[36m193\u001b[0m - \u001b[1m[INFO] 正在进行全文审校：按段通读译文，检查指代、前后连贯和用词是否一致…\u001b[0m",
+    "\u001b[32m2026-12-28 05:18:33.284\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.full_review\u001b[0m:\u001b[36mrun_full_review\u001b[0m:\u001b[36m751\u001b[0m - \u001b[1m[全文审校] {'windows': 4, 'reviewed': 4, 'failed': 0, 'dropped': 0, 'split': 0, 'units': 14, 'skipped_long': 0, 'suggested': 0, 'adopted': 0, 'rejected': 0, 'stopped': False, 'skip",
+    "\u001b[32m2026-12-28 05:18:33.284\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.runner_base\u001b[0m:\u001b[36m_log\u001b[0m:\u001b[36m193\u001b[0m - \u001b[1m[INFO] 全文审校完成：没有需要修改的译文。\u001b[0m",
+    "\u001b[32m2026-12-28 05:18:45.584\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.runner_base\u001b[0m:\u001b[36m_observe_for_ledger\u001b[0m:\u001b[36m189\u001b[0m - \u001b[1m[账本] 各阶段用时：读取文件 12.8 秒，翻译 33.7 秒，生成文件 0.1 秒；其中等模型 46.3 秒（翻译 15.8、文档说明 12.7、审校小测验 8.0、全文审校 5.1、场景备注 4.7）。\u001b[0m",
+    "[{\"task_id\":\"d235cd8e9b5441b5bad9d87679277659\",\"surface\":\"word\",\"source_label\":\"zh-s1.docx\",\"state\":\"done\",\"terminal\":true,\"created_at\":1798435079.0218604,\"updated_at\":1798435125.5901163,\"model_snapshot\":{\"translation\":{\"role\":\"translation\",\"label\":\"文本翻译模型\",\"capability\":\"text\",\"mode\":\"cloud\",\"provid"
+   ],
+   "units": {
+    "p0": "I. Definitions",
+    "p1": "The depositor is Qinghe Food Co., Ltd. (hereinafter referred to as “Qinghe”), and the warehouse keeper is Beian Cold Chain Logistics Co., Ltd. (hereinafter referred to as “Beian”).",
+    "p10": "The storage fee is RMB 4.8 × 10,000 per month, to be settled quarterly.",
+    "p11": "Except in cases of force majeure, Beian shall be liable for loss of or damage to goods caused by power outages.",
+    "p12": "If Qinghe fails to collect the goods within thirty days after the due date and still fails to collect the goods following a written demand, Beian may sell the goods.",
+    "p13": "IV. Operational Records",
+    "p2": "The temperature logger (hereinafter referred to as the “temperature logger”) shall be provided by Beian.",
+    "p3": "The temperature logger shall record the temperature every ten minutes, and its data shall be retained for at least two years.",
+    "p4": "II. Goods Receipt",
+    "p5": "Beian has the right to refuse receipt of goods whose temperature upon arrival is above minus fifteen degrees.",
+    "p6": "Goods shall be stacked by batch, and each batch shall bear a label.",
+    "p7": "The label shall face outward and indicate the product name, batch number and expiry date.",
+    "p8": "The damage rate shall not exceed 0.2%.",
+    "p9": "III. Fees and Liability",
+    "t0r0c0": "Warehouse area",
+    "t0r0c1": "Goods configuration",
+    "t0r0c2": "Temperature zone",
+    "t0r0c3": "Remarks",
+    "t0r1c0": "Warehouse No. 1",
+    "t0r1c1": "Full-case",
+    "t0r1c2": "Frozen",
+    "t0r1c3": "Cleared",
+    "t0r2c0": "Warehouse No. 2",
+    "t0r2c1": "loose",
+    "t0r2c2": "chilled",
+    "t0r2c3": "pending stocktake"
+   }
+  },
+  "zh-s1@fr": {
+   "api_call_count": 26,
+   "direction": "zh-fr",
+   "doc": "zh-s1",
+   "elapsed_sec": 52.0,
+   "ledger": {
+    "by_purpose": {
+     "full_review": 4,
+     "profile": 1,
+     "review_quiz": 12,
+     "scene_note": 1,
+     "translate": 6
+    },
+    "cached_tokens": 0,
+    "calls": 24,
+    "discarded": 0,
+    "gaps": {
+     "batches": 0,
+     "items": 0,
+     "truncated": 0
+    },
+    "input_tokens": 28901,
+    "output_tokens": 2783,
+    "partial": 0,
+    "reasons": {},
+    "seconds": 47.235,
+    "tokens_by_use": {
+     "full_review|gpt-6-luna": {
+      "cached": 0,
+      "in": 5238,
+      "out": 102
+     },
+     "profile|gpt-6-luna": {
+      "cached": 0,
+      "in": 624,
+      "out": 451
+     },
+     "review_quiz|gpt-6-luna": {
+      "cached": 0,
+      "in": 11164,
+      "out": 789
+     },
+     "scene_note|gpt-6-luna": {
+      "cached": 0,
+      "in": 401,
+      "out": 149
+     },
+     "translate|gpt-6-luna": {
+      "cached": 0,
+      "in": 11474,
+      "out": 1292
+     }
+    }
+   },
+   "needs_review": 3,
+   "ok": true,
+   "review_items": [
+    {
+     "location": "正文段落 5",
+     "problem": "译文中残留未翻译的原文片段",
+     "snippet": "二、入库"
+    },
+    {
+     "location": "输出正文段落 9",
+     "problem": "输出文档仍存在未译源文",
+     "snippet": "二、入库"
+    },
+    {
+     "location": "输出正文段落 10",
+     "problem": "输出文档仍存在未译源文",
+     "snippet": "二、Entrée en stock"
+    }
+   ],
+   "target": "fr",
+   "term_log": [
+    "\u001b[32m2026-12-28 05:18:32.167\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.runner_base\u001b[0m:\u001b[36m_log\u001b[0m:\u001b[36m193\u001b[0m - \u001b[1m[INFO] 正在进行全文审校：按段通读译文，检查指代、前后连贯和用词是否一致…\u001b[0m",
+    "\u001b[32m2026-12-28 05:18:36.689\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.full_review\u001b[0m:\u001b[36mrun_full_review\u001b[0m:\u001b[36m751\u001b[0m - \u001b[1m[全文审校] {'windows': 4, 'reviewed': 4, 'failed': 0, 'dropped': 0, 'split': 0, 'units': 13, 'skipped_long': 0, 'suggested': 0, 'adopted': 0, 'rejected': 0, 'stopped': False, 'skip",
+    "\u001b[32m2026-12-28 05:18:36.689\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.runner_base\u001b[0m:\u001b[36m_log\u001b[0m:\u001b[36m193\u001b[0m - \u001b[1m[INFO] 全文审校完成：没有需要修改的译文。\u001b[0m",
+    "\u001b[32m2026-12-28 05:18:46.259\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.runner_base\u001b[0m:\u001b[36m_observe_for_ledger\u001b[0m:\u001b[36m189\u001b[0m - \u001b[1m[账本] 各阶段用时：读取文件 12.7 秒，翻译 34.4 秒，生成文件 0.1 秒；其中等模型 46.9 秒（翻译 18.0、文档说明 12.6、审校小测验 7.5、全文审校 4.5、场景备注 4.3）。\u001b[0m",
+    "[{\"task_id\":\"029b047ddb9747cd83d20fb80cf24c71\",\"surface\":\"word\",\"source_label\":\"zh-s1.docx\",\"state\":\"completed_with_issues\",\"terminal\":true,\"created_at\":1798435079.0229082,\"updated_at\":1798435126.2674267,\"model_snapshot\":{\"translation\":{\"role\":\"translation\",\"label\":\"文本翻译模型\",\"capability\":\"text\",\"mode"
+   ],
+   "units": {
+    "p0": "I. Définitions",
+    "p1": "Le déposant est la société Qinghe Shipin Youxian Gongsi (ci-après le « déposant ») et le dépositaire est la société Bei’an Lenglian Wuliu Youxian Gongsi (ci-après le « dépositaire »).",
+    "p10": "Les frais d’entreposage s’élèvent à 4.8 dizaines de milliers de yuans par mois, avec règlement trimestriel.",
+    "p11": "Sauf en cas de force majeure, les dommages aux marchandises causés par une coupure d’électricité sont à la charge de Bei'an.",
+    "p12": "Si Qinghe accuse un retard de trente jours dans l’enlèvement des marchandises et ne procède toujours pas à leur enlèvement après une mise en demeure écrite, Bei'an peut vendre les marchandises.",
+    "p13": "IV. Registre des opérations",
+    "p2": "L’enregistreur de température (ci-après l’« enregistreur de température ») est fourni par le dépositaire.",
+    "p3": "Celui-ci effectue un enregistrement toutes les dix minutes et les données sont conservées pendant au moins deux ans.",
+    "p4": "二、Entrée en stock",
+    "p5": "Le dépositaire est en droit de refuser les marchandises dont la température à l’arrivée est supérieure à −15 °C.",
+    "p6": "Les marchandises sont entreposées par lot ; chaque lot doit porter une étiquette.",
+    "p7": "Celle-ci doit être orientée vers l’extérieur et indiquer la dénomination du produit, le numéro de lot et la date d’expiration.",
+    "p8": "Le taux de marchandises endommagées ne doit pas dépasser 2 ‰.",
+    "p9": "III. Frais et responsabilités",
+    "t0r0c0": "Zone de stockage",
+    "t0r0c1": "État des marchandises",
+    "t0r0c2": "Régime de température",
+    "t0r0c3": "Observations",
+    "t0r1c0": "Entrepôt n° 1",
+    "t0r1c1": "Intactes",
+    "t0r1c2": "Congelé",
+    "t0r1c3": "Nettoyage effectué",
+    "t0r2c0": "Entrepôt n° 2",
+    "t0r2c1": "En vrac",
+    "t0r2c2": "Réfrigéré",
+    "t0r2c3": "Inventaire à effectuer"
+   }
+  },
+  "zh-s2-pptx@en": {
+   "api_call_count": 3,
+   "direction": "zh-en",
+   "doc": "zh-s2-pptx",
+   "elapsed_sec": 62.9,
+   "ledger": {
+    "by_purpose": {
+     "full_review": 2,
+     "profile": 1,
+     "review_quiz": 12,
+     "scene_note": 1,
+     "translate": 2
+    },
+    "cached_tokens": 0,
+    "calls": 18,
+    "discarded": 0,
+    "gaps": {
+     "batches": 0,
+     "items": 0,
+     "truncated": 0
+    },
+    "input_tokens": 18754,
+    "output_tokens": 1919,
+    "partial": 0,
+    "reasons": {},
+    "seconds": 61.322,
+    "tokens_by_use": {
+     "full_review|gpt-6-luna": {
+      "cached": 0,
+      "in": 2689,
+      "out": 59
+     },
+     "profile|gpt-6-luna": {
+      "cached": 0,
+      "in": 621,
+      "out": 433
+     },
+     "review_quiz|gpt-6-luna": {
+      "cached": 0,
+      "in": 11164,
+      "out": 801
+     },
+     "scene_note|gpt-6-luna": {
+      "cached": 0,
+      "in": 396,
+      "out": 199
+     },
+     "translate|gpt-6-luna": {
+      "cached": 0,
+      "in": 3884,
+      "out": 427
+     }
+    }
+   },
+   "needs_review": 0,
+   "ok": true,
+   "review_items": [],
+   "target": "en",
+   "term_log": [
+    "\u001b[32m2026-12-28 05:20:28.060\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.runner_base\u001b[0m:\u001b[36m_log\u001b[0m:\u001b[36m193\u001b[0m - \u001b[1m[INFO] zh-s2-pptx.pptx：正在进行全文审校：按段通读译文，检查指代、前后连贯和用词是否一致…\u001b[0m",
+    "\u001b[32m2026-12-28 05:20:33.774\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.full_review\u001b[0m:\u001b[36mrun_full_review\u001b[0m:\u001b[36m751\u001b[0m - \u001b[1m[全文审校] {'windows': 2, 'reviewed': 2, 'failed': 0, 'dropped': 0, 'split': 0, 'units': 13, 'skipped_long': 0, 'suggested': 0, 'adopted': 0, 'rejected': 0, 'stopped': False, 'skip",
+    "\u001b[32m2026-12-28 05:20:33.774\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.runner_base\u001b[0m:\u001b[36m_log\u001b[0m:\u001b[36m193\u001b[0m - \u001b[1m[INFO] zh-s2-pptx.pptx：全文审校完成：没有需要修改的译文。\u001b[0m",
+    "\u001b[32m2026-12-28 05:20:39.989\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.runner_base\u001b[0m:\u001b[36m_observe_for_ledger\u001b[0m:\u001b[36m189\u001b[0m - \u001b[1m[账本] 各阶段用时：翻译 61.3 秒；其中等模型 61.2 秒（审校小测验 26.2、文档说明 13.1、翻译 10.0、场景备注 6.2、全文审校 5.7）。\u001b[0m",
+    "[{\"task_id\":\"086126c48d1046269764a0ef24ba620b\",\"surface\":\"ext:pptx\",\"source_label\":\"zh-s2-pptx.pptx\",\"state\":\"done\",\"terminal\":true,\"created_at\":1798435178.6666784,\"updated_at\":1798435239.9978707,\"model_snapshot\":{\"translation\":{\"role\":\"translation\",\"label\":\"文本翻译模型\",\"capability\":\"text\",\"mode\":\"cloud"
+   ],
+   "units": {
+    "p0": "1 Overview",
+    "p1": "The inspected entity is Yunshan Building Property Service Center, and the inspection date is 9 March 2026.",
+    "p10": "3 Corrective Action Requirements",
+    "p11": "The above facilities shall not be shut down or removed without approval from the fire authority.",
+    "p12": "The person responsible shall complete the corrective action and request reinspection within five days.",
+    "p2": "This inspection covers the automatic fire alarm system, automatic sprinkler system and fire shutters.",
+    "p3": "The first two systems passed inspection; the fire shutters require corrective action.",
+    "p4": "2 Inspection Results",
+    "p5": "Two sprinkler heads on the east side of the third floor are obstructed by the suspended ceiling.",
+    "p6": "The two sprinkler heads shall be lowered below the suspended ceiling, with their spacing unchanged.",
+    "p7": "The fire shutter on the first basement level stops when lowered to the intermediate position.",
+    "p8": "Inspection confirmed that the fire shutter's limit switch had failed; the switch has been replaced on site.",
+    "p9": "The end-of-line test pressure is 0.05 MPa, below the specified value, but the waterflow indicator operates normally.",
+    "t0r0c0": "Facility",
+    "t0r0c1": "Location",
+    "t0r0c2": "Status",
+    "t0r0c3": "Corrective Action",
+    "t0r1c0": "Manual call point",
+    "t0r1c1": "Third floor",
+    "t0r1c2": "Inoperative",
+    "t0r1c3": "Replace",
+    "t0r2c0": "Smoke detector",
+    "t0r2c1": "Lobby",
+    "t0r2c2": "False alarm",
+    "t0r2c3": "Adjust",
+    "t0r3c0": "Emergency light",
+    "t0r3c1": "Basement Level 1",
+    "t0r3c2": "Continuously lit",
+    "t0r3c3": "Same as above"
+   }
+  },
+  "zh-s2-pptx@fr": {
+   "api_call_count": 3,
+   "direction": "zh-fr",
+   "doc": "zh-s2-pptx",
+   "elapsed_sec": 58.7,
+   "ledger": {
+    "by_purpose": {
+     "full_review": 2,
+     "profile": 1,
+     "review": 1,
+     "review_quiz": 12,
+     "scene_note": 1,
+     "translate": 2
+    },
+    "cached_tokens": 0,
+    "calls": 19,
+    "discarded": 0,
+    "gaps": {
+     "batches": 0,
+     "items": 0,
+     "truncated": 0
+    },
+    "input_tokens": 20327,
+    "output_tokens": 1893,
+    "partial": 0,
+    "reasons": {},
+    "seconds": 57.087,
+    "tokens_by_use": {
+     "full_review|gpt-6-luna": {
+      "cached": 0,
+      "in": 2803,
+      "out": 50
+     },
+     "profile|gpt-6-luna": {
+      "cached": 0,
+      "in": 620,
+      "out": 309
+     },
+     "review_quiz|gpt-6-luna": {
+      "cached": 0,
+      "in": 11164,
+      "out": 779
+     },
+     "review|gpt-6-luna": {
+      "cached": 0,
+      "in": 1348,
+      "out": 62
+     },
+     "scene_note|gpt-6-luna": {
+      "cached": 0,
+      "in": 415,
+      "out": 181
+     },
+     "translate|gpt-6-luna": {
+      "cached": 0,
+      "in": 3977,
+      "out": 512
+     }
+    }
+   },
+   "needs_review": 0,
+   "ok": true,
+   "review_items": [
+    {
+     "location": "第 4 页 · QB table · 第 2 行第 1 列",
+     "problem": null,
+     "snippet": null
+    }
+   ],
+   "target": "fr",
+   "term_log": [
+    "\u001b[32m2026-12-28 05:20:26.600\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.runner_base\u001b[0m:\u001b[36m_log\u001b[0m:\u001b[36m193\u001b[0m - \u001b[1m[INFO] zh-s2-pptx.pptx：正在进行全文审校：按段通读译文，检查指代、前后连贯和用词是否一致…\u001b[0m",
+    "\u001b[32m2026-12-28 05:20:30.293\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.full_review\u001b[0m:\u001b[36mrun_full_review\u001b[0m:\u001b[36m751\u001b[0m - \u001b[1m[全文审校] {'windows': 2, 'reviewed': 2, 'failed': 0, 'dropped': 0, 'split': 0, 'units': 13, 'skipped_long': 0, 'suggested': 0, 'adopted': 0, 'rejected': 0, 'stopped': False, 'skip",
+    "\u001b[32m2026-12-28 05:20:30.293\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.runner_base\u001b[0m:\u001b[36m_log\u001b[0m:\u001b[36m193\u001b[0m - \u001b[1m[INFO] zh-s2-pptx.pptx：全文审校完成：没有需要修改的译文。\u001b[0m",
+    "\u001b[32m2026-12-28 05:20:36.595\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.runner_base\u001b[0m:\u001b[36m_observe_for_ledger\u001b[0m:\u001b[36m189\u001b[0m - \u001b[1m[账本] 各阶段用时：翻译 57.0 秒，生成文件 0.1 秒；其中等模型 56.8 秒（审校小测验 21.4、翻译 11.2、文档说明 10.7、场景备注 6.0、复查 3.7、全文审校 3.7）。\u001b[0m",
+    "[{\"task_id\":\"0820c303977b46a79e8cdf5d45757469\",\"surface\":\"ext:pptx\",\"source_label\":\"zh-s2-pptx.pptx\",\"state\":\"done\",\"terminal\":true,\"created_at\":1798435179.5076354,\"updated_at\":1798435236.6047027,\"model_snapshot\":{\"translation\":{\"role\":\"translation\",\"label\":\"文本翻译模型\",\"capability\":\"text\",\"mode\":\"cloud"
+   ],
+   "units": {
+    "p0": "1 Présentation générale",
+    "p1": "L’entité contrôlée est le centre de gestion immobilière de la tour Yunshan ; le contrôle a été effectué le 9 mars 2026.",
+    "p10": "3 Exigences relatives aux travaux correctifs",
+    "p11": "Il est interdit de mettre hors service ou de déposer les installations susmentionnées sans l’autorisation des services de sécurité incendie.",
+    "p12": "Le responsable des travaux correctifs doit achever les travaux correctifs dans un délai de 5 jours et demander une contre-visite.",
+    "p2": "Le présent contrôle porte sur le système de détection et d’alarme incendie, le système d’extinction automatique à sprinkleurs et les rideaux coupe-feu.",
+    "p3": "Les deux premiers sont conformes ; les rideaux coupe-feu nécessitent des travaux correctifs.",
+    "p4": "2 Résultats du contrôle",
+    "p5": "Deux têtes de sprinkleur situées du côté est du 3e étage sont masquées par le faux plafond.",
+    "p6": "Elles doivent être abaissées sous le faux plafond, sans modification de leur espacement.",
+    "p7": "Le rideau coupe-feu du premier sous-sol se bloque en position intermédiaire lors de sa descente.",
+    "p8": "Après vérification, son interrupteur de fin de course s’est révélé défectueux et a été remplacé sur place.",
+    "p9": "La pression lors de l’essai au point terminal est de 0,05 MPa, inférieure à la valeur prescrite, mais le détecteur de débit fonctionne normalement.",
+    "t0r0c0": "Installation",
+    "t0r0c1": "Emplacement",
+    "t0r0c2": "État",
+    "t0r0c3": "Mesure à prendre",
+    "t0r1c0": "Déclencheur manuel d’alarme incendie",
+    "t0r1c1": "3e étage",
+    "t0r1c2": "Défectueux",
+    "t0r1c3": "Remplacement par du neuf",
+    "t0r2c0": "Détecteur de fumée",
+    "t0r2c1": "Hall d’entrée",
+    "t0r2c2": "Fausse alarme",
+    "t0r2c3": "Réglage",
+    "t0r3c0": "Éclairage de secours",
+    "t0r3c1": "Premier sous-sol",
+    "t0r3c2": "Allumé en permanence",
+    "t0r3c3": "Idem"
+   }
+  },
+  "zh-s2@en": {
+   "api_call_count": 29,
+   "direction": "zh-en",
+   "doc": "zh-s2",
+   "elapsed_sec": 48.8,
+   "ledger": {
+    "by_purpose": {
+     "full_review": 3,
+     "profile": 1,
+     "review_quiz": 12,
+     "scene_note": 1,
+     "short_terms": 1,
+     "translate": 5
+    },
+    "cached_tokens": 0,
+    "calls": 23,
+    "discarded": 0,
+    "gaps": {
+     "batches": 0,
+     "items": 0,
+     "truncated": 0
+    },
+    "input_tokens": 27176,
+    "output_tokens": 1851,
+    "partial": 0,
+    "reasons": {},
+    "seconds": 44.071,
+    "tokens_by_use": {
+     "full_review|gpt-6-luna": {
+      "cached": 0,
+      "in": 3855,
+      "out": 50
+     },
+     "profile|gpt-6-luna": {
+      "cached": 0,
+      "in": 617,
+      "out": 416
+     },
+     "review_quiz|gpt-6-luna": {
+      "cached": 0,
+      "in": 11164,
+      "out": 791
+     },
+     "scene_note|gpt-6-luna": {
+      "cached": 0,
+      "in": 393,
+      "out": 211
+     },
+     "short_terms|gpt-6-luna": {
+      "cached": 0,
+      "in": 1791,
+      "out": 24
+     },
+     "translate|gpt-6-luna": {
+      "cached": 0,
+      "in": 9356,
+      "out": 359
+     }
+    }
+   },
+   "needs_review": 0,
+   "ok": true,
+   "review_items": [],
+   "target": "en",
+   "term_log": [
+    "\u001b[32m2026-12-28 05:18:34.099\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.runner_base\u001b[0m:\u001b[36m_log\u001b[0m:\u001b[36m193\u001b[0m - \u001b[1m[INFO] 正在进行全文审校：按段通读译文，检查指代、前后连贯和用词是否一致…\u001b[0m",
+    "\u001b[32m2026-12-28 05:18:37.415\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.full_review\u001b[0m:\u001b[36mrun_full_review\u001b[0m:\u001b[36m751\u001b[0m - \u001b[1m[全文审校] {'windows': 3, 'reviewed': 3, 'failed': 0, 'dropped': 0, 'split': 0, 'units': 13, 'skipped_long': 0, 'suggested': 0, 'adopted': 0, 'rejected': 0, 'stopped': False, 'skip",
+    "\u001b[32m2026-12-28 05:18:37.415\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.runner_base\u001b[0m:\u001b[36m_log\u001b[0m:\u001b[36m193\u001b[0m - \u001b[1m[INFO] 全文审校完成：没有需要修改的译文。\u001b[0m",
+    "\u001b[32m2026-12-28 05:18:43.097\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.runner_base\u001b[0m:\u001b[36m_observe_for_ledger\u001b[0m:\u001b[36m189\u001b[0m - \u001b[1m[账本] 各阶段用时：读取文件 13.9 秒，翻译 30.1 秒；其中等模型 43.8 秒（文档说明 13.8、翻译 7.2、审校小测验 7.1、短句用词统一 6.8、场景备注 5.6、全文审校 3.3）。\u001b[0m",
+    "[{\"task_id\":\"0a5afee83af04a32889bab02563f8fe4\",\"surface\":\"word\",\"source_label\":\"zh-s2.docx\",\"state\":\"done\",\"terminal\":true,\"created_at\":1798435079.024446,\"updated_at\":1798435123.103503,\"model_snapshot\":{\"translation\":{\"role\":\"translation\",\"label\":\"文本翻译模型\",\"capability\":\"text\",\"mode\":\"cloud\",\"provider"
+   ],
+   "units": {
+    "p0": "1 Overview",
+    "p1": "The inspected entity is the Yunshan Building Property Service Center. The inspection date was March 9, 2026.",
+    "p10": "3 Rectification Requirements",
+    "p11": "The above facilities shall not be shut down or removed without approval from the fire authority.",
+    "p12": "The person responsible shall complete the rectification and request reinspection within five days.",
+    "p2": "This inspection covered the automatic fire alarm system, the automatic sprinkler system, and the fire shutters.",
+    "p3": "The first two items passed the inspection; the last item requires rectification.",
+    "p4": "2 Inspection Results",
+    "p5": "Two sprinkler heads on the east side of the third floor are obstructed by the suspended ceiling.",
+    "p6": "They shall be lowered to below the suspended ceiling, with their spacing unchanged.",
+    "p7": "The fire shutter on Basement Level 1 stalls when descending to the intermediate position.",
+    "p8": "Inspection confirmed that the fire shutter's limit switch had failed; the switch was replaced on site.",
+    "p9": "The end-of-line water test pressure was 0.05 MPa, below the specified value, but the waterflow switch operated normally.",
+    "t0r0c0": "Equipment",
+    "t0r0c1": "Location",
+    "t0r0c2": "Status",
+    "t0r0c3": "Corrective action",
+    "t0r1c0": "Manual call point",
+    "t0r1c1": "Third floor",
+    "t0r1c2": "Inoperative",
+    "t0r1c3": "Replace with a new unit",
+    "t0r2c0": "Smoke detector",
+    "t0r2c1": "Lobby",
+    "t0r2c2": "False alarm",
+    "t0r2c3": "Adjustment and calibration",
+    "t0r3c0": "Emergency light",
+    "t0r3c1": "Basement Level 1",
+    "t0r3c2": "Continuously lit",
+    "t0r3c3": "Same as above"
+   }
+  },
+  "zh-s2@fr": {
+   "api_call_count": 29,
+   "direction": "zh-fr",
+   "doc": "zh-s2",
+   "elapsed_sec": 42.7,
+   "ledger": {
+    "by_purpose": {
+     "full_review": 3,
+     "profile": 1,
+     "review_quiz": 12,
+     "scene_note": 1,
+     "translate": 5
+    },
+    "cached_tokens": 0,
+    "calls": 22,
+    "discarded": 0,
+    "gaps": {
+     "batches": 0,
+     "items": 0,
+     "truncated": 0
+    },
+    "input_tokens": 25861,
+    "output_tokens": 2043,
+    "partial": 0,
+    "reasons": {},
+    "seconds": 38.022,
+    "tokens_by_use": {
+     "full_review|gpt-6-luna": {
+      "cached": 0,
+      "in": 4031,
+      "out": 70
+     },
+     "profile|gpt-6-luna": {
+      "cached": 0,
+      "in": 619,
+      "out": 384
+     },
+     "review_quiz|gpt-6-luna": {
+      "cached": 0,
+      "in": 11164,
+      "out": 856
+     },
+     "scene_note|gpt-6-luna": {
+      "cached": 0,
+      "in": 414,
+      "out": 203
+     },
+     "translate|gpt-6-luna": {
+      "cached": 0,
+      "in": 9633,
+      "out": 530
+     }
+    }
+   },
+   "needs_review": 0,
+   "ok": true,
+   "review_items": [],
+   "target": "fr",
+   "term_log": [
+    "\u001b[32m2026-12-28 05:18:26.403\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.runner_base\u001b[0m:\u001b[36m_log\u001b[0m:\u001b[36m193\u001b[0m - \u001b[1m[INFO] 正在进行全文审校：按段通读译文，检查指代、前后连贯和用词是否一致…\u001b[0m",
+    "\u001b[32m2026-12-28 05:18:31.391\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.full_review\u001b[0m:\u001b[36mrun_full_review\u001b[0m:\u001b[36m751\u001b[0m - \u001b[1m[全文审校] {'windows': 3, 'reviewed': 3, 'failed': 0, 'dropped': 0, 'split': 0, 'units': 13, 'skipped_long': 0, 'suggested': 0, 'adopted': 0, 'rejected': 0, 'stopped': False, 'skip",
+    "\u001b[32m2026-12-28 05:18:31.392\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.runner_base\u001b[0m:\u001b[36m_log\u001b[0m:\u001b[36m193\u001b[0m - \u001b[1m[INFO] 全文审校完成：没有需要修改的译文。\u001b[0m",
+    "\u001b[32m2026-12-28 05:18:37.047\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.runner_base\u001b[0m:\u001b[36m_observe_for_ledger\u001b[0m:\u001b[36m189\u001b[0m - \u001b[1m[账本] 各阶段用时：读取文件 12.5 秒，翻译 25.5 秒；其中等模型 37.3 秒（文档说明 12.3、翻译 9.9、场景备注 5.2、审校小测验 5.0、全文审校 5.0）。\u001b[0m",
+    "[{\"task_id\":\"94ed53bc0b5749b1a98d86d1499c74f5\",\"surface\":\"word\",\"source_label\":\"zh-s2.docx\",\"state\":\"done\",\"terminal\":true,\"created_at\":1798435079.0240197,\"updated_at\":1798435117.053593,\"model_snapshot\":{\"translation\":{\"role\":\"translation\",\"label\":\"文本翻译模型\",\"capability\":\"text\",\"mode\":\"cloud\",\"provide"
+   ],
+   "units": {
+    "p0": "1 Généralités",
+    "p1": "L’entité contrôlée est le centre de services de gestion immobilière de l’immeuble Yunshan. Le contrôle a été effectué le 9 mars 2026.",
+    "p10": "3 Exigences de mise en conformité",
+    "p11": "Il est interdit de mettre hors service ou de démonter les installations susmentionnées sans l’autorisation de l’autorité compétente en matière de sécurité incendie.",
+    "p12": "Le responsable doit achever les travaux de mise en conformité dans un délai de cinq jours et demander un contrôle de vérification.",
+    "p2": "Le présent contrôle porte sur le système de détection et d’alarme incendie, le système d’extinction automatique à sprinkleurs et les rideaux coupe-feu.",
+    "p3": "Les deux premiers systèmes sont conformes ; les rideaux coupe-feu nécessitent une mise en conformité.",
+    "p4": "2 Résultats du contrôle",
+    "p5": "Deux têtes de sprinkleur situées du côté est du troisième étage sont masquées par le faux plafond.",
+    "p6": "Ces deux têtes de sprinkleur doivent être abaissées sous le faux plafond, sans modification de leur espacement.",
+    "p7": "Le rideau coupe-feu du premier sous-sol se bloque à mi-course lors de sa descente.",
+    "p8": "Après vérification, l’interrupteur de fin de course de ce rideau coupe-feu s’est révélé défectueux et a été remplacé sur place.",
+    "p9": "La pression lors de l’essai en bout de réseau est de 0,05 MPa, inférieure à la valeur prescrite, mais le détecteur de débit fonctionne normalement.",
+    "t0r0c0": "Équipement",
+    "t0r0c1": "Emplacement",
+    "t0r0c2": "État",
+    "t0r0c3": "Mesure corrective",
+    "t0r1c0": "Déclencheur manuel",
+    "t0r1c1": "Niveau 3",
+    "t0r1c2": "Hors service",
+    "t0r1c3": "Remplacement par un équipement neuf",
+    "t0r2c0": "Détecteur de fumée",
+    "t0r2c1": "Hall d’entrée",
+    "t0r2c2": "Fausse alarme",
+    "t0r2c3": "Réglage",
+    "t0r3c0": "Luminaire d’éclairage de sécurité",
+    "t0r3c1": "Premier sous-sol",
+    "t0r3c2": "Allumé en permanence",
+    "t0r3c3": "Idem"
+   }
+  },
+  "zh-s3-pdf@en": {
+   "direction": "zh-en",
+   "doc": "zh-s3-pdf",
+   "elapsed_sec": 0.2,
+   "error": "ModuleNotFoundError: No module named 'fitz'",
+   "ok": false,
+   "target": "en"
+  },
+  "zh-s3-pdf@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-s3-pdf",
+   "elapsed_sec": 0.2,
+   "error": "ModuleNotFoundError: No module named 'fitz'",
+   "ok": false,
+   "target": "fr"
+  },
+  "zh-s3@en": {
+   "api_call_count": 36,
+   "direction": "zh-en",
+   "doc": "zh-s3",
+   "elapsed_sec": 50.0,
+   "ledger": {
+    "by_purpose": {
+     "file_name": 1,
+     "profile": 1,
+     "scene_note": 1,
+     "translate": 3
+    },
+    "cached_tokens": 0,
+    "calls": 6,
+    "discarded": 0,
+    "gaps": {
+     "batches": 0,
+     "items": 0,
+     "truncated": 0
+    },
+    "input_tokens": 7146,
+    "output_tokens": 941,
+    "partial": 0,
+    "reasons": {},
+    "seconds": 45.987,
+    "tokens_by_use": {
+     "file_name|gpt-6-luna": {
+      "cached": 0,
+      "in": 347,
+      "out": 14
+     },
+     "profile|gpt-6-luna": {
+      "cached": 0,
+      "in": 500,
+      "out": 364
+     },
+     "scene_note|gpt-6-luna": {
+      "cached": 0,
+      "in": 394,
+      "out": 295
+     },
+     "translate|gpt-6-luna": {
+      "cached": 0,
+      "in": 5905,
+      "out": 268
+     }
+    }
+   },
+   "needs_review": 0,
+   "ok": true,
+   "review_items": [],
+   "target": "en",
+   "term_log": [
+    "\u001b[32m2026-12-28 05:18:20.818\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.full_review_step\u001b[0m:\u001b[36mrun_step\u001b[0m:\u001b[36m146\u001b[0m - \u001b[1m[全文审校] 文档很短，不做窗口审校\u001b[0m"
+   ],
+   "units": {
+    "s0!A1": "Incoming Fabric Inspection",
+    "s0!A2": "Fabric Name",
+    "s0!A3": "Corduroy",
+    "s0!A4": "Oxford fabric",
+    "s0!A5": "Polyester",
+    "s0!B2": "Fabric Hand",
+    "s0!B3": "Soft",
+    "s0!B4": "Stiff",
+    "s0!B5": "Smooth",
+    "s0!C2": "Colorfastness",
+    "s0!C3": "Grade 4",
+    "s0!C4": "Grade 3",
+    "s0!C5": "Grade 4",
+    "s0!D2": "Weft Density",
+    "s0!D3": "",
+    "s0!D4": "",
+    "s0!D5": "",
+    "s0!E2": "Defects",
+    "s0!E3": "Broken warp",
+    "s0!E4": "Uneven dyeing",
+    "s0!E5": "None",
+    "s0!F2": "Disposition",
+    "s0!F3": "Accept under concession",
+    "s0!F4": "Reject and return",
+    "s0!F5": "Accept",
+    "s1!A1": "Daily Loom Report",
+    "s1!A2": "Loom",
+    "s1!A3": "Rapier Loom 01",
+    "s1!A4": "Rapier Loom 02",
+    "s1!A5": "Air-Jet Loom 03",
+    "s1!B2": "Shift",
+    "s1!B3": "A",
+    "s1!B4": "B",
+    "s1!B5": "C",
+    "s1!C2": "Running/Stopped",
+    "s1!C3": "Running",
+    "s1!C4": "Stopped",
+    "s1!C5": "Stopped",
+    "s1!D2": "Reason",
+    "s1!D3": "",
+    "s1!D4": "Awaiting Materials",
+    "s1!D5": "Article Changeover"
+   }
+  },
+  "zh-s3@fr": {
+   "api_call_count": 36,
+   "direction": "zh-fr",
+   "doc": "zh-s3",
+   "elapsed_sec": 38.7,
+   "ledger": {
+    "by_purpose": {
+     "file_name": 1,
+     "profile": 1,
+     "scene_note": 1,
+     "translate": 3
+    },
+    "cached_tokens": 0,
+    "calls": 6,
+    "discarded": 0,
+    "gaps": {
+     "batches": 0,
+     "items": 0,
+     "truncated": 0
+    },
+    "input_tokens": 7363,
+    "output_tokens": 1037,
+    "partial": 0,
+    "reasons": {},
+    "seconds": 34.677,
+    "tokens_by_use": {
+     "file_name|gpt-6-luna": {
+      "cached": 0,
+      "in": 333,
+      "out": 16
+     },
+     "profile|gpt-6-luna": {
+      "cached": 0,
+      "in": 479,
+      "out": 405
+     },
+     "scene_note|gpt-6-luna": {
+      "cached": 0,
+      "in": 437,
+      "out": 298
+     },
+     "translate|gpt-6-luna": {
+      "cached": 0,
+      "in": 6114,
+      "out": 318
+     }
+    }
+   },
+   "needs_review": 0,
+   "ok": true,
+   "review_items": [],
+   "target": "fr",
+   "term_log": [
+    "\u001b[32m2026-12-28 05:18:20.653\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.full_review_step\u001b[0m:\u001b[36mrun_step\u001b[0m:\u001b[36m146\u001b[0m - \u001b[1m[全文审校] 文档很短，不做窗口审校\u001b[0m"
+   ],
+   "units": {
+    "s0!A1": "Contrôle des tissus à réception",
+    "s0!A2": "Désignation",
+    "s0!A3": "Velours côtelé",
+    "s0!A4": "Tissu Oxford",
+    "s0!A5": "Polyester",
+    "s0!B2": "Toucher",
+    "s0!B3": "Souple",
+    "s0!B4": "Raide",
+    "s0!B5": "Lisse",
+    "s0!C2": "Solidité des teintures",
+    "s0!C3": "Classe 4",
+    "s0!C4": "Classe 3",
+    "s0!C5": "Classe 4",
+    "s0!D2": "Densité de trame",
+    "s0!D3": "",
+    "s0!D4": "",
+    "s0!D5": "",
+    "s0!E2": "Défauts",
+    "s0!E3": "Rupture de chaîne",
+    "s0!E4": "Irrégularité de teinte",
+    "s0!E5": "Aucun",
+    "s0!F2": "Décision",
+    "s0!F3": "Accepté par dérogation",
+    "s0!F4": "À retourner",
+    "s0!F5": "accepté",
+    "s1!A1": "Rapport journalier des métiers à tisser",
+    "s1!A2": "Métier à tisser",
+    "s1!A3": "Métier à lances 01",
+    "s1!A4": "Métier à lances 02",
+    "s1!A5": "Métier à jet d’air 03",
+    "s1!B2": "Équipe",
+    "s1!B3": "A",
+    "s1!B4": "B",
+    "s1!B5": "C",
+    "s1!C2": "Marche/arrêt",
+    "s1!C3": "en marche",
+    "s1!C4": "à l’arrêt",
+    "s1!C5": "à l’arrêt",
+    "s1!D2": "Motif",
+    "s1!D3": "",
+    "s1!D4": "En attente de matière",
+    "s1!D5": "changement d’article"
+   }
+  },
+  "zh-s4@en": {
+   "api_call_count": 24,
+   "direction": "zh-en",
+   "doc": "zh-s4",
+   "elapsed_sec": 83.8,
+   "ledger": {
+    "by_purpose": {
+     "full_review": 3,
+     "profile": 1,
+     "review_quiz": 12,
+     "scene_note": 1,
+     "translate": 7
+    },
+    "cached_tokens": 0,
+    "calls": 24,
+    "discarded": 0,
+    "gaps": {
+     "batches": 0,
+     "items": 0,
+     "truncated": 0
+    },
+    "input_tokens": 29375,
+    "output_tokens": 2090,
+    "partial": 0,
+    "reasons": {},
+    "seconds": 81.933,
+    "tokens_by_use": {
+     "full_review|gpt-6-luna": {
+      "cached": 0,
+      "in": 4161,
+      "out": 96
+     },
+     "profile|gpt-6-luna": {
+      "cached": 0,
+      "in": 643,
+      "out": 337
+     },
+     "review_quiz|gpt-6-luna": {
+      "cached": 0,
+      "in": 11164,
+      "out": 795
+     },
+     "scene_note|gpt-6-luna": {
+      "cached": 0,
+      "in": 397,
+      "out": 143
+     },
+     "translate|gpt-6-luna": {
+      "cached": 0,
+      "in": 13010,
+      "out": 719
+     }
+    }
+   },
+   "needs_review": 0,
+   "ok": true,
+   "review_items": [],
+   "target": "en",
+   "term_log": [
+    "\u001b[32m2026-12-28 05:19:29.828\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.runner_base\u001b[0m:\u001b[36m_log\u001b[0m:\u001b[36m193\u001b[0m - \u001b[1m[INFO] 正在进行全文审校：按段通读译文，检查指代、前后连贯和用词是否一致…\u001b[0m",
+    "\u001b[32m2026-12-28 05:19:36.021\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.full_review\u001b[0m:\u001b[36mrun_full_review\u001b[0m:\u001b[36m751\u001b[0m - \u001b[1m[全文审校] {'windows': 3, 'reviewed': 3, 'failed': 0, 'dropped': 0, 'split': 0, 'units': 15, 'skipped_long': 0, 'suggested': 0, 'adopted': 0, 'rejected': 0, 'stopped': False, 'skip",
+    "\u001b[32m2026-12-28 05:19:36.021\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.runner_base\u001b[0m:\u001b[36m_log\u001b[0m:\u001b[36m193\u001b[0m - \u001b[1m[INFO] 全文审校完成：没有需要修改的译文。\u001b[0m",
+    "\u001b[32m2026-12-28 05:19:56.813\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.runner_base\u001b[0m:\u001b[36m_observe_for_ledger\u001b[0m:\u001b[36m189\u001b[0m - \u001b[1m[账本] 各阶段用时：读取文件 20.6 秒，翻译 61.3 秒；其中等模型 81.8 秒（审校小测验 27.7、翻译 22.4、文档说明 20.5、全文审校 6.2、场景备注 4.9）。\u001b[0m",
+    "[{\"task_id\":\"17002af3eb024bb9b3d24dadd59697b4\",\"surface\":\"word\",\"source_label\":\"zh-s4.docx\",\"state\":\"done\",\"terminal\":true,\"created_at\":1798435114.879468,\"updated_at\":1798435196.8188503,\"model_snapshot\":{\"translation\":{\"role\":\"translation\",\"label\":\"文本翻译模型\",\"capability\":\"text\",\"mode\":\"cloud\",\"provide"
+   ],
+   "units": {
+    "p0": "1 Preparations for Lifting",
+    "p1": "The space frame is divided into four lifting units for ground-level assembly followed by lifting as a whole.",
+    "p10": "A safety factor of 6 shall be adopted for the wire ropes, and the shackles shall be compatible with the wire ropes.",
+    "p11": "3 Welding and Acceptance",
+    "p12": "Butt welds shall be inspected to Grade II requirements, and weld repairs shall not exceed two attempts.",
+    "p13": "The lifting cost is RMB 36.5 × 10,000, of which construction measures costs account for 20%.",
+    "p14": "The self-weight of the steel space frame is approximately 2.4 × 10,000 kg.",
+    "p2": "Upon completion of the assembly of each unit, its deflection and bolted spherical joints shall be inspected.",
+    "p3": "Before lifting, the signaler, rigger and crane operator shall jointly conduct a trial lift.",
+    "p4": "During the trial lift, the load shall be raised 200 mm above the ground and held stationary for ten minutes. Lifting may continue only after it has been confirmed that there are no abnormalities.",
+    "p5": "The rigger is responsible for sling attachment and shall not also act as the signaler.",
+    "p6": "2 Lifting",
+    "p7": "Four hydraulic jacks shall lift synchronously under centralized control from a single control cabinet.",
+    "p8": "The difference in elevation between the hydraulic jacks shall not exceed 10 mm; otherwise, lifting shall be stopped and the jacks leveled.",
+    "p9": "Lifting operations are strictly prohibited in winds of Beaufort force 6 or above, heavy rain, or dense fog.",
+    "t0r0c0": "Work activity",
+    "t0r0c1": "Self-inspection",
+    "t0r0c2": "Mutual inspection",
+    "t0r0c3": "Inspection by designated quality inspectors",
+    "t0r1c0": "Assembly",
+    "t0r1c1": "Passed",
+    "t0r1c2": "Passed",
+    "t0r1c3": "Not submitted for inspection",
+    "t0r2c0": "Welding",
+    "t0r2c1": "Passed",
+    "t0r2c2": "On hold",
+    "t0r2c3": ""
+   }
+  },
+  "zh-s4@fr": {
+   "api_call_count": 24,
+   "direction": "zh-fr",
+   "doc": "zh-s4",
+   "elapsed_sec": 73.2,
+   "ledger": {
+    "by_purpose": {
+     "full_review": 3,
+     "profile": 1,
+     "review_quiz": 12,
+     "scene_note": 1,
+     "translate": 7
+    },
+    "cached_tokens": 0,
+    "calls": 24,
+    "discarded": 0,
+    "gaps": {
+     "batches": 0,
+     "items": 0,
+     "truncated": 0
+    },
+    "input_tokens": 29554,
+    "output_tokens": 2414,
+    "partial": 0,
+    "reasons": {},
+    "seconds": 71.326,
+    "tokens_by_use": {
+     "full_review|gpt-6-luna": {
+      "cached": 0,
+      "in": 4194,
+      "out": 94
+     },
+     "profile|gpt-6-luna": {
+      "cached": 0,
+      "in": 643,
+      "out": 436
+     },
+     "review_quiz|gpt-6-luna": {
+      "cached": 0,
+      "in": 11164,
+      "out": 826
+     },
+     "scene_note|gpt-6-luna": {
+      "cached": 0,
+      "in": 373,
+      "out": 139
+     },
+     "translate|gpt-6-luna": {
+      "cached": 0,
+      "in": 13180,
+      "out": 919
+     }
+    }
+   },
+   "needs_review": 0,
+   "ok": true,
+   "review_items": [],
+   "target": "fr",
+   "term_log": [
+    "\u001b[32m2026-12-28 05:19:08.331\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.runner_base\u001b[0m:\u001b[36m_log\u001b[0m:\u001b[36m193\u001b[0m - \u001b[1m[INFO] 正在进行全文审校：按段通读译文，检查指代、前后连贯和用词是否一致…\u001b[0m",
+    "\u001b[32m2026-12-28 05:19:27.299\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.full_review\u001b[0m:\u001b[36mrun_full_review\u001b[0m:\u001b[36m751\u001b[0m - \u001b[1m[全文审校] {'windows': 3, 'reviewed': 3, 'failed': 0, 'dropped': 0, 'split': 0, 'units': 15, 'skipped_long': 0, 'suggested': 0, 'adopted': 0, 'rejected': 0, 'stopped': False, 'skip",
+    "\u001b[32m2026-12-28 05:19:27.299\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.runner_base\u001b[0m:\u001b[36m_log\u001b[0m:\u001b[36m193\u001b[0m - \u001b[1m[INFO] 全文审校完成：没有需要修改的译文。\u001b[0m",
+    "\u001b[32m2026-12-28 05:19:50.274\u001b[0m | \u001b[1mINFO    \u001b[0m | \u001b[36mcore.runner_base\u001b[0m:\u001b[36m_observe_for_ledger\u001b[0m:\u001b[36m189\u001b[0m - \u001b[1m[账本] 各阶段用时：读取文件 12.3 秒，翻译 59.0 秒，生成文件 0.1 秒；其中等模型 71.2 秒（翻译 26.8、全文审校 19.0、文档说明 12.2、审校小测验 8.7、场景备注 4.5）。\u001b[0m",
+    "[{\"task_id\":\"dc0330d56648464cb8a01145318dcb21\",\"surface\":\"word\",\"source_label\":\"zh-s4.docx\",\"state\":\"done\",\"terminal\":true,\"created_at\":1798435118.9474053,\"updated_at\":1798435190.2805276,\"model_snapshot\":{\"translation\":{\"role\":\"translation\",\"label\":\"文本翻译模型\",\"capability\":\"text\",\"mode\":\"cloud\",\"provid"
+   ],
+   "units": {
+    "p0": "1 Préparation du levage",
+    "p1": "La structure réticulée spatiale est divisée en quatre unités de levage, assemblées au sol puis levées dans leur ensemble.",
+    "p10": "Le coefficient de sécurité des câbles en acier est fixé à 6 ; les manilles doivent être adaptées à ces câbles.",
+    "p11": "3 Soudage et réception",
+    "p12": "Les soudures bout à bout doivent être contrôlées selon le niveau de qualité II ; le nombre de réparations ne doit pas dépasser deux.",
+    "p13": "Le coût du levage s’élève à 36.5 dizaines de milliers de yuans, dont 20 % de frais liés aux mesures d’exécution.",
+    "p14": "Le poids propre de la structure réticulée spatiale en acier est d’environ 2.4 dizaines de milliers de kilogrammes.",
+    "p2": "Une fois l’assemblage de chaque unité achevé, sa flèche et ses nœuds sphériques boulonnés doivent être contrôlés.",
+    "p3": "Avant le levage, le signaleur, l’élingueur et le grutier doivent effectuer conjointement un levage d’essai.",
+    "p4": "Lors du levage d’essai, la charge doit être soulevée à 200 mm du sol et maintenue immobile pendant dix minutes ; le levage ne peut se poursuivre qu’après confirmation de l’absence d’anomalie.",
+    "p5": "L’élingueur est responsable de l’élingage et ne doit pas assurer simultanément la direction des manœuvres.",
+    "p6": "2 Levage",
+    "p7": "Quatre vérins hydrauliques assurent un levage synchronisé et sont commandés de manière centralisée depuis une seule armoire de commande.",
+    "p8": "L’écart de hauteur entre les quatre vérins ne doit pas dépasser 10 mm ; dans le cas contraire, le levage doit être arrêté pour procéder à la mise à niveau.",
+    "p9": "Toute opération de levage est strictement interdite par vent de force 6 ou supérieure, par forte pluie ou par brouillard dense.",
+    "t0r0c0": "Opération",
+    "t0r0c1": "Autocontrôle",
+    "t0r0c2": "Contrôle croisé",
+    "t0r0c3": "Contrôle spécialisé",
+    "t0r1c0": "Assemblage",
+    "t0r1c1": "Validé",
+    "t0r1c2": "Validé",
+    "t0r1c3": "Non déclaré",
+    "t0r2c0": "Soudage",
+    "t0r2c1": "Validé",
+    "t0r2c2": "différé",
+    "t0r2c3": ""
+   }
+  }
+ },
+ "label": "batch-pvs-fin-3",
+ "model": "gpt-6-luna",
+ "partial": [
+  "sealed"
+ ],
+ "schema": 1,
+ "switches": {
+  "TRANSLATOR_SWITCH_PDF_SHORT_LABELS": "1",
+  "TRANSLATOR_SWITCH_PROMPT_BRIEF": "1",
+  "TRANSLATOR_SWITCH_PROMPT_EXAMPLES": "1"
+ },
+ "terms": {},
+ "void": [
+  "3/20 jobs failed",
+  "45/258 checked units missing"
+ ]
+}

@@ -1,0 +1,441 @@
+{
+ "checks": {
+  "en-h1-01@zh": {
+   "direction": "en-zh",
+   "doc": "en-h1",
+   "group": "D",
+   "half": "dev",
+   "pass": true,
+   "unit": "s0!B3"
+  },
+  "en-h1-02@zh": {
+   "direction": "en-zh",
+   "doc": "en-h1",
+   "group": "D",
+   "half": "holdout",
+   "pass": true,
+   "unit": "s0!C3"
+  },
+  "en-h1-03@zh": {
+   "direction": "en-zh",
+   "doc": "en-h1",
+   "group": "D",
+   "half": "dev",
+   "pass": false,
+   "unit": "s0!C5"
+  },
+  "en-h1-04@zh": {
+   "direction": "en-zh",
+   "doc": "en-h1",
+   "group": "D",
+   "half": "holdout",
+   "pass": true,
+   "unit": "s0!B5"
+  },
+  "en-h1-05@zh": {
+   "direction": "en-zh",
+   "doc": "en-h1",
+   "group": "D2",
+   "half": "dev",
+   "pass": true,
+   "unit": "s0!F4"
+  },
+  "fr-h1-01@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-h1",
+   "group": "A",
+   "half": "dev",
+   "pass": true,
+   "unit": "p2"
+  },
+  "fr-h1-02@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-h1",
+   "group": "A",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p3"
+  },
+  "fr-h1-03@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-h1",
+   "group": "A",
+   "half": "dev",
+   "pass": true,
+   "unit": "p4"
+  },
+  "fr-h1-04@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-h1",
+   "group": "A",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p7"
+  },
+  "fr-h1-05@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-h1",
+   "group": "A",
+   "half": "dev",
+   "pass": true,
+   "unit": "p8"
+  },
+  "fr-h1-06@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-h1",
+   "group": "A",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p10"
+  },
+  "fr-h1-07@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-h1",
+   "group": "A",
+   "half": "dev",
+   "pass": true,
+   "unit": "p11"
+  },
+  "fr-h1-08@zh": {
+   "direction": "fr-zh",
+   "doc": "fr-h1",
+   "group": "A",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p12"
+  },
+  "zh-h1-01@en": {
+   "direction": "zh-en",
+   "doc": "zh-h1",
+   "group": "A",
+   "half": "dev",
+   "pass": true,
+   "unit": "p2"
+  },
+  "zh-h1-01@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-h1",
+   "group": "A",
+   "half": "dev",
+   "pass": true,
+   "unit": "p2"
+  },
+  "zh-h1-02@en": {
+   "direction": "zh-en",
+   "doc": "zh-h1",
+   "group": "A",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p4"
+  },
+  "zh-h1-02@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-h1",
+   "group": "A",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p4"
+  },
+  "zh-h1-03@en": {
+   "direction": "zh-en",
+   "doc": "zh-h1",
+   "group": "A",
+   "half": "dev",
+   "pass": true,
+   "unit": "p6"
+  },
+  "zh-h1-03@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-h1",
+   "group": "A",
+   "half": "dev",
+   "pass": true,
+   "unit": "p6"
+  },
+  "zh-h1-04@en": {
+   "direction": "zh-en",
+   "doc": "zh-h1",
+   "group": "A",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p9"
+  },
+  "zh-h1-04@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-h1",
+   "group": "A",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p9"
+  },
+  "zh-h1-05@en": {
+   "direction": "zh-en",
+   "doc": "zh-h1",
+   "group": "A",
+   "half": "dev",
+   "pass": true,
+   "unit": "p11"
+  },
+  "zh-h1-05@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-h1",
+   "group": "A",
+   "half": "dev",
+   "pass": true,
+   "unit": "p11"
+  },
+  "zh-h1-06@en": {
+   "direction": "zh-en",
+   "doc": "zh-h1",
+   "group": "A",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p13"
+  },
+  "zh-h1-06@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-h1",
+   "group": "A",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p13"
+  },
+  "zh-h1-07@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-h1",
+   "group": "A",
+   "half": "dev",
+   "pass": true,
+   "unit": "p15"
+  },
+  "zh-h1-08@en": {
+   "direction": "zh-en",
+   "doc": "zh-h1",
+   "group": "A",
+   "half": "dev",
+   "pass": true,
+   "unit": "p18"
+  },
+  "zh-h1-08@fr": {
+   "direction": "zh-fr",
+   "doc": "zh-h1",
+   "group": "A",
+   "half": "holdout",
+   "pass": true,
+   "unit": "p18"
+  }
+ },
+ "cleaner_model": "gpt-6.2-sol",
+ "commit": "7265644113b0a77a121997ed42e7519460a3dab6",
+ "concurrency": "app default",
+ "created_at": "2026-12-03T13:16:02Z",
+ "fake": false,
+ "jobs": {
+  "en-h1@zh": {
+   "api_call_count": 19,
+   "direction": "en-zh",
+   "doc": "en-h1",
+   "elapsed_sec": 15.7,
+   "ledger": {
+    "by_purpose": {
+     "file_name": 1,
+     "profile": 1,
+     "translate": 1
+    },
+    "calls": 3,
+    "discarded": 0,
+    "gaps": {
+     "batches": 0,
+     "items": 0,
+     "truncated": 0
+    },
+    "input_tokens": 2501,
+    "output_tokens": 308,
+    "partial": 0,
+    "reasons": {},
+    "seconds": 12.569
+   },
+   "needs_review": 0,
+   "ok": true,
+   "review_items": [],
+   "target": "zh",
+   "units": {
+    "s0!A1": "泵启动器",
+    "s0!A2": "驱动装置",
+    "s0!A3": "",
+    "s0!A4": "",
+    "s0!A5": "",
+    "s0!B2": "选择开关",
+    "s0!B3": "手动",
+    "s0!B4": "自动",
+    "s0!B5": "停止",
+    "s0!C2": "运行任务",
+    "s0!C3": "辅助泵",
+    "s0!C4": "主泵",
+    "s0!C5": "滞后泵 2",
+    "s0!E1": "输入/输出清单",
+    "s0!E2": "信号",
+    "s0!E3": "泵运行",
+    "s0!E4": "电机过载",
+    "s0!E5": "轴封泄漏",
+    "s0!F2": "类型",
+    "s0!F3": "状态",
+    "s0!F4": "跳闸",
+    "s0!F5": "报警"
+   }
+  },
+  "fr-h1@zh": {
+   "api_call_count": 13,
+   "direction": "fr-zh",
+   "doc": "fr-h1",
+   "elapsed_sec": 16.0,
+   "ledger": {
+    "by_purpose": {
+     "heading_review": 1,
+     "profile": 1,
+     "translate": 2
+    },
+    "calls": 4,
+    "discarded": 0,
+    "gaps": {
+     "batches": 0,
+     "items": 0,
+     "truncated": 0
+    },
+    "input_tokens": 3970,
+    "output_tokens": 450,
+    "partial": 0,
+    "reasons": {},
+    "seconds": 12.56
+   },
+   "needs_review": 0,
+   "ok": true,
+   "review_items": [],
+   "target": "zh",
+   "units": {
+    "p0": "第1条—合同各方",
+    "p1": "采购方为 Régie des eaux；项目设计与监理方为承诺书中指定的设计事务所。",
+    "p10": "工程验收可附有或不附有保留意见。",
+    "p11": "保留意见应在三个月内完成整改并予以消除。",
+    "p12": "最终结算单通知中标承包方，中标承包方有三十日时间签署。",
+    "p2": "施工企业应指定一名有权在施工现场作出决定的代表。",
+    "p3": "项目设计与监理方可以拒收任何不符合要求的材料。",
+    "p4": "采购方通过工程指令通知该决定。",
+    "p5": "第2条——工期和违约金",
+    "p6": "施工期限自规定开工的工程指令日期起算。",
+    "p7": "即使没有造成损害，中标承包方仍须承担违约金。",
+    "p8": "经确认的恶劣天气相应延长工期。",
+    "p9": "第3条——工程验收"
+   }
+  },
+  "zh-h1@en": {
+   "api_call_count": 19,
+   "direction": "zh-en",
+   "doc": "zh-h1",
+   "elapsed_sec": 15.8,
+   "ledger": {
+    "by_purpose": {
+     "profile": 1,
+     "translate": 3
+    },
+    "calls": 4,
+    "discarded": 0,
+    "gaps": {
+     "batches": 0,
+     "items": 0,
+     "truncated": 0
+    },
+    "input_tokens": 5236,
+    "output_tokens": 497,
+    "partial": 0,
+    "reasons": {},
+    "seconds": 12.379
+   },
+   "needs_review": 0,
+   "ok": true,
+   "review_items": [],
+   "target": "en",
+   "units": {
+    "p0": "1 Flocculation and Sedimentation",
+    "p1": "Each flocculation tank group is equipped with six mechanical mixers with three speed settings.",
+    "p10": "Combined air-water backwashing is used, with two blowers and three backwash water pumps.",
+    "p11": "The former are configured as one duty and one standby; the latter as two duty and one standby.",
+    "p12": "The filter effluent valves are electrically actuated modulating butterfly valves, controlled to maintain a constant filter water level.",
+    "p13": "They shall provide linear adjustment over the full stroke, with hysteresis no greater than 1%.",
+    "p14": "The filter media is homogeneous quartz sand, with an effective size of 0.95 mm and a uniformity coefficient no greater than 1.3.",
+    "p15": "Before loading, each batch shall be tested for particle size and silt content.",
+    "p16": "3 Chemical Dosing",
+    "p17": "Three diaphragm metering pumps and two screw pumps are provided in the chemical dosing room.",
+    "p18": "The outlet of each metering pump shall be fitted with a back-pressure valve and a safety valve. Their set pressures shall be determined by the supplier.",
+    "p2": "The gear reducers shall use hardened-tooth gears, with a service factor of no less than 1.5.",
+    "p3": "There are two sedimentation tanks, each equipped with one center-drive sludge scraper.",
+    "p4": "All drive units are equipped with overload protection and will automatically shut down and trigger an alarm in the event of an overload.",
+    "p5": "Pneumatic quick-opening valves shall be used as sludge discharge valves, with eight valves per sedimentation tank.",
+    "p6": "The opening time and interval are set by the control system and can be modified in the central control room.",
+    "p7": "2 Filters",
+    "p8": "There are twelve filter cells, arranged in a single row, each with an area of 96 m².",
+    "p9": "The elevations of their inlet weir crests shall be consistent, with a deviation of no more than 2 mm."
+   }
+  },
+  "zh-h1@fr": {
+   "api_call_count": 19,
+   "direction": "zh-fr",
+   "doc": "zh-h1",
+   "elapsed_sec": 12.9,
+   "ledger": {
+    "by_purpose": {
+     "profile": 1,
+     "translate": 3
+    },
+    "calls": 4,
+    "discarded": 0,
+    "gaps": {
+     "batches": 0,
+     "items": 0,
+     "truncated": 0
+    },
+    "input_tokens": 5312,
+    "output_tokens": 645,
+    "partial": 0,
+    "reasons": {},
+    "seconds": 9.6
+   },
+   "needs_review": 0,
+   "ok": true,
+   "review_items": [],
+   "target": "fr",
+   "units": {
+    "p0": "1 Floculation-décantation",
+    "p1": "Chaque groupe de bassins de floculation est équipé de six agitateurs mécaniques à trois vitesses.",
+    "p10": "Le lavage à contre-courant est effectué par un procédé combinant air et eau ; deux soufflantes et trois pompes de lavage sont prévues.",
+    "p11": "La première fonctionne selon une configuration une en service et une en réserve ; la seconde, deux en service et une en réserve.",
+    "p12": "La vanne de sortie des filtres est une vanne papillon motorisée de régulation, commandée de manière à maintenir constant le niveau d’eau dans les filtres.",
+    "p13": "Elles doivent assurer une régulation linéaire sur toute leur course, avec une hystérésis ne dépassant pas 1%.",
+    "p14": "Le média filtrant est du sable de quartz homogène, de diamètre effectif 0.95 mm et de coefficient d’uniformité ne dépassant pas 1.3.",
+    "p15": "Avant le remplissage, la granulométrie et la teneur en matières argileuses doivent être contrôlées pour chaque lot.",
+    "p16": "3 Dosage des réactifs",
+    "p17": "Le local de dosage est équipé de trois pompes doseuses à membrane et de deux pompes à vis.",
+    "p18": "Les sorties de toutes les pompes doseuses sont équipées d’une vanne de contre-pression et d’une soupape de sécurité ; leurs pressions de consigne sont déterminées par le fournisseur.",
+    "p2": "Leur réducteur doit être à engrenages à denture dure, avec un facteur de service d’au moins 1.5.",
+    "p3": "Il y a deux décanteurs, chacun équipé d’un racleur à entraînement central.",
+    "p4": "Tous leurs dispositifs d’entraînement sont équipés d’une protection contre les surcharges, qui provoque l’arrêt automatique et déclenche une alarme en cas de surcharge.",
+    "p5": "Les vannes de purge des boues sont des vannes pneumatiques à ouverture rapide, à raison de huit par décanteur.",
+    "p6": "Leur durée d’ouverture et leur intervalle sont définis par le système de commande et peuvent être modifiés depuis la salle de commande centrale.",
+    "p7": "2 Filtres",
+    "p8": "Les filtres comprennent douze cellules disposées sur une seule rangée, d’une superficie de 96 mètres carrés chacune.",
+    "p9": "La cote de la crête de leur déversoir d’entrée doit être uniforme, avec un écart maximal de 2 mm."
+   }
+  }
+ },
+ "label": "main-1203h-3",
+ "model": "gpt-6-luna",
+ "partial": [
+  "en-h1",
+  "fr-h1",
+  "zh-h1"
+ ],
+ "schema": 1,
+ "switches": {},
+ "terms": {},
+ "void": []
+}
