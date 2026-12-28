@@ -19,6 +19,7 @@ import re
 from collections.abc import Callable, Iterable, Sequence
 
 from core.internal_switches import PDF_SHORT_LABELS, PROMPT_EXAMPLES, PROMPT_V2, is_enabled
+from core.language_registry import EXPLICIT_LANGUAGE_ALIAS_GROUPS
 from core.prompt_cache import append_batch_block, context_text
 from core.prompt_examples import examples
 
@@ -60,6 +61,11 @@ _FROM_CHINESE = (
     "4. 原文的中文计量用语（年、月、日、时、分、岁、元等）不留在译文里；目标语言不用「万」「亿」计数时换算成完整数值"
     "（12 万 → 120 000）；中文人名用汉语拼音（王伟 → Wang Wei）。\n"
 )
+#: 译成英文、法文以外的语言：日文照样写年月日、分，韩文、日文也用「万」「亿」；拼音只给拉丁字母的语言。
+_FROM_CHINESE_OTHER = (
+    "4. 原文的中文计量用语按目标语言的习惯写，目标语言里没有的字不留在译文里；目标语言不用「万」「亿」计数时换算成完整数值；"
+    "中文人名译成拉丁字母书写的语言时用汉语拼音（王伟 → Wang Wei）。\n"
+)
 _PRIORITY = (
     "\n"
     "依据不一致时，按这个顺序：原文的意思，必须采用的词条，补充要求，本文档统一用词和已定译文，文档说明。"
@@ -69,8 +75,10 @@ _PRIORITY = (
 def _fidelity(source_lang: str, target_lang: str) -> str:
     source, target = _base(source_lang), _base(target_lang)
     cjk_target = target in {"", "zh", "ja", "ko"}
-    chinese = source in {"", "auto", "zh"} and target != "zh"
-    return _FIDELITY + _NAMES + (_NAMES_CJK if cjk_target else "") + "。\n" + (_FROM_CHINESE if chinese else "")
+    from_chinese = ""
+    if source in {"", "auto", "zh"} and target != "zh":
+        from_chinese = _FROM_CHINESE if target in {"", "en", "fr"} else _FROM_CHINESE_OTHER
+    return _FIDELITY + _NAMES + (_NAMES_CJK if cjk_target else "") + "。\n" + from_chinese
 
 
 def core_prompt(source_lang: str = "", target_lang: str = "", *, custom: str = "", legacy: str = "") -> str:
@@ -266,7 +274,10 @@ def _is_rendering(source: str, target: str, language: str) -> bool:
         return False
     if "中文" in language:
         return bool(_CJK.search(target))
-    return "日" in language or "韩" in language or not _CJK.search(target)
+    if not _CJK.search(target) or "日" in language or "韩" in language:
+        return True
+    # 自定义的语言（「粤语」）不知道用什么文字，不拦。
+    return bool(language) and not any(language in names for names in EXPLICIT_LANGUAGE_ALIAS_GROUPS.values())
 
 
 def tidy_profile(text: str, target_language: str = "") -> str:
