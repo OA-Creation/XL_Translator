@@ -36,6 +36,7 @@
 由 `gen-long` 命令让裁判模型写一次后提交；它按真实的 3 万字一轮分轮，一遍要四五十分钟，`docs` 只填 `zh-x2` 时每个结果名各自排队。`switches` 里 `term_round_chars=5000` 让统一用词每 5000 折算字一轮（Q3 量分轮用）。
 
 **第二版提示词的题（2026-12-28）**：`--docs fresh`（`samples/fresh_v.py`，电梯、化验、餐饮、光伏、IT、印刷），默认不跑。调提示词时用过，分数只能看有没有变差。
+`--docs sealed`（`samples/sealed_s.py`）是最后只开过一次的题，不拿来调；下次改提示词要另出新题。其中两份是 PDF，工作流 `docs` 要填 `sealed zh-s3-pdf` 才会装 PDF 组件。
 
 **裁判和基础清洗用 terra（2026-12-07，maple 要求省 sol）**：盲评裁判和应用流程里的「基础清洗」都改成 `gpt-6.1-terra`（`RELAY_TERRA_API_KEY`），翻译仍是 gpt-6-luna。**换裁判后的分数和此前各批不能直接比，新基线从第 5 批起算**；比较一律用同一批同时段的 off / on。
 
