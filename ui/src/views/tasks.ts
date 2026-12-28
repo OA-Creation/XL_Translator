@@ -46,6 +46,7 @@ import {
 } from "../review-edit/pdf-helpers";
 import { forgetReviewDrafts } from "../review-edit/drafts";
 import { isSummaryUnsupported, SummaryRetry } from "../review-edit/summary-retry";
+import type { PdfReviewStart } from "./workspace-pdf-pages";
 import { refreshTermsAdvancedMode, renderTermsSection, resetTermsEntryCache } from "./task-terms";
 import { createTaskFeedbackButton } from "../task-feedback";
 import { formatImageReviewHint } from "../task-panels";
@@ -2458,6 +2459,45 @@ async function refreshTask(taskId: string): Promise<void> {
   }
 }
 
+/** 正开着的逐页复核：离开任务页时关掉。 */
+let closePdfReview: (() => void) | null = null;
+/** 已经从复核返回过的那次跳转：切换界面语言时本页用同样的参数重画，不再打开一次。 */
+const reviewed = new WeakSet<ViewParams>();
+
+async function openPdfPages(task: TaskStatus, titleText: string, start?: PdfReviewStart, onBack?: () => void): Promise<"opened" | "left" | "none" | "failed"> {
+  const { openPdfTaskReview } = await import("./workspace-pdf-pages");
+  const host = detailRootEl?.parentElement;
+  if (!host || closePdfReview) return "left";
+  const [output, ...rest] = taskResultReferences(task);
+  const open = (reference: { path: string; reveal: boolean }): void => void openTaskLocalFile(reference.path, reference.reveal);
+  const more = createButton({ label: "⋯", size: "mini", title: t("更多"), onClick: () => openMenu(more, rest.map((reference) => ({ label: reference.label, onSelect: () => open(reference) }))) });
+  more.setAttribute("aria-label", t("更多"));
+  const opened = await openPdfTaskReview(host, {
+    taskId: task.task_id, title: titleText, start, 
+    actions: output ? [createButton({ label: t("打开输出文件夹"), size: "mini", onClick: () => open(output) }), ...(rest.length ? [more] : [])] : [],
+    onClose: () => {
+      closePdfReview = null;
+      if (!mounted) return;
+      onBack?.();
+      renderDetail();
+    },
+  }, () => mounted && host.isConnected && selectedId === task.task_id && !closePdfReview);
+  if (opened.result === "opened") closePdfReview = opened.close;
+  return opened.result;
+}
+
+/** 从完成页点「复核」过来：直接停在复核上；没有逐页记录的旧任务就停在详情。 */
+async function startPdfReview(taskId: string, params: ViewParams): Promise<void> {
+  const start = params.review === true ? undefined : params.review as PdfReviewStart;
+  try {
+    if (!tasks.has(taskId)) upsert(await (await getClient()).getTask(taskId));
+    const entry = tasks.get(taskId);
+    if (entry && mounted && selectedId === taskId) await openPdfPages(entry.task, cardTitle(entry.task), start, () => reviewed.add(params));
+  } catch (error) {
+    console.debug("[tasks] review not opened", error);
+  }
+}
+
 function renderReviewHead(task: TaskStatus, reviewTotal: number, summary: ReviewEditSummary | null, titleText: string): HTMLElement {
   const head = document.createElement("div");
   head.className = "rv-head";
@@ -2472,12 +2512,11 @@ function renderReviewHead(task: TaskStatus, reviewTotal: number, summary: Review
   const pending = editable && summary?.available ? summary.totals.pending : 0;
   countEl.textContent = pending ? t("{0} 处 · 已改 {1}", reviewTotal, pending) : t("{0} 处", reviewTotal);
   head.append(titleEl, countEl);
-  // PDF：有页图的页也能看了，先开逐页的复核窗口；以前的任务没有逐页记录，照旧开改文字的那个。
+  // PDF：在页面里逐页复核；以前的任务没有逐页记录，照旧开改文字的那个。
   const openReview = async (opener: HTMLElement): Promise<void> => {
     if (task.surface === "pdf") {
-      const { openPdfTaskReview } = await import("./workspace-pdf-pages");
-      const result = await openPdfTaskReview(task.task_id, titleText, opener, () => mounted && selectedId === task.task_id);
-      if (result === "opened") return;
+      const result = await openPdfPages(task, titleText);
+      if (result === "opened" || result === "left") return;
       if (result === "failed" || !editable) {
         showToast(result === "failed"
           ? { message: t("暂时读不到这次任务的逐页记录，请稍后再试。"), error: true }
@@ -2508,7 +2547,7 @@ function renderReviewHead(task: TaskStatus, reviewTotal: number, summary: Review
     openBtn.dataset.reviewEditTrigger = "1";
     btns.append(
       openBtn,
-      // 复核窗口只管要看的页；整份文字页的译文仍然从这里逐条改。
+      // 逐页复核只管要看的页；整份文字页的译文仍然从这里逐条改。
       ...(task.surface === "pdf" ? [createButton({ label: t("改文字"), size: "mini", onClick: (event) => openReviewEdit(task, titleText, null, event.currentTarget as HTMLElement) })] : []),
       // 导出 / 导入 Excel 外面也放一份（maple 12-05）：不用先打开小窗。
       createButton({
@@ -3294,6 +3333,9 @@ export function mount(container: HTMLElement, params: ViewParams): void {
   renderList();
   renderDetail();
 
+  const { review, taskId } = params;
+  if (review && typeof taskId === "string" && !reviewed.has(params)) void startPdfReview(taskId, params);
+
   // 进入任务中心先立刻拉一次：否则第一份画面用的是上一次巡检的成像，最长能差 12 秒。
   void refreshRegistry().then(loadArchivedTasks);
   void loadLanguageNames();
@@ -3344,6 +3386,7 @@ function renderFilters(): void {
 
 export function unmount(): void {
   mounted = false;
+  closePdfReview?.();
   reviewEditor?.close();
   // 「更多」菜单挂在 body 上，不随视图一起清掉。
   closeMenu();

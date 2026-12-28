@@ -386,5 +386,93 @@
   "没能按改正重画，已保留上一版译文。": {
     "en": "The page could not be redrawn with the corrections. The previous translation was kept.",
     "fr": "La page n’a pas pu être redessinée avec les corrections. La traduction précédente est conservée."
+  },
+  "{0} 处问题": {
+    "en": "{0} {0|issue|issues}",
+    "fr": "{0} {0|problème|problèmes}"
+  },
+  "{0} 页要看": {
+    "en": "{0} {0|page|pages} to check",
+    "fr": "{0} {0|page|pages} à vérifier"
+  },
+  "一共画了 {0} 次。": {
+    "en": "Drawn {0} {0|time|times} in total.",
+    "fr": "Dessinée {0} fois au total."
+  },
+  "全部页码": {
+    "en": "All pages",
+    "fr": "Toutes les pages"
+  },
+  "左右同步": {
+    "en": "Move together",
+    "fr": "Synchroniser"
+  },
+  "放大": {
+    "en": "Zoom in",
+    "fr": "Agrandir"
+  },
+  "缩小": {
+    "en": "Zoom out",
+    "fr": "Réduire"
+  },
+  "整页没画完整": {
+    "en": "The page is not complete",
+    "fr": "La page est incomplète"
+  },
+  "查看原因": {
+    "en": "See why",
+    "fr": "Voir pourquoi"
+  },
+  "画出来的图不完整，已经不用。PDF 里这一页先放原文，并写明「未翻译」。": {
+    "en": "The drawn page was not complete, so it is not used. The PDF shows the original page, marked “Not translated”.",
+    "fr": "La page dessinée était incomplète : elle n’est pas utilisée. Le PDF montre la page d’origine, marquée « Non traduit »."
+  },
+  "看下一页": {
+    "en": "Next page",
+    "fr": "Page suivante"
+  },
+  "第 {0} 页为什么失败": {
+    "en": "Why page {0} failed",
+    "fr": "Pourquoi la page {0} a échoué"
+  },
+  "红：没有译文　橙：有问题": {
+    "en": "Red: no translation   Orange: has issues",
+    "fr": "Rouge : pas de traduction   Orange : problèmes"
+  },
+  "翻译失败": {
+    "en": "Failed",
+    "fr": "Échec"
+  },
+  "要看 {0} 页": {
+    "en": "{0} {0|page|pages} to check",
+    "fr": "{0} {0|page|pages} à vérifier"
+  },
+  "返回任务": {
+    "en": "Back",
+    "fr": "Retour"
+  },
+  "这一页没有译文": {
+    "en": "This page has no translation",
+    "fr": "Cette page n’a pas de traduction"
+  },
+  "这张图没有放进 PDF。": {
+    "en": "This picture was not put in the PDF.",
+    "fr": "Cette image n’a pas été mise dans le PDF."
+  },
+  "都看完了": {
+    "en": "All checked",
+    "fr": "Tout est vérifié"
+  },
+  "重新排版后页数变了，这里是位置最近的一页。": {
+    "en": "The page count changed after the new layout. This is the closest page.",
+    "fr": "Le nombre de pages a changé après la mise en page. Voici la page la plus proche."
+  },
+  "重新生成这一页": {
+    "en": "Redraw this page",
+    "fr": "Refaire cette page"
+  },
+  "会调用图像模型，按次计费。画好后，PDF 里只换这一页，别的页不变。": {
+    "en": "This calls the image model, which is billed per use. Only this page of the PDF is replaced; the other pages stay the same.",
+    "fr": "Cela appelle le modèle d’image, facturé à l’usage. Seule cette page du PDF est remplacée ; les autres ne changent pas."
   }
 }

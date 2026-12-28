@@ -15,8 +15,8 @@ import {
 } from "./workspace-pdf-pages";
 import { el, redactedText } from "./workspace-util";
 
-/** 打开复核窗口，直接停在这一页。 */
-export type OpenPageReview = (opener: HTMLElement, file: PdfPageFile, page: PdfPage) => void;
+/** 打开逐页复核，直接停在这一页。 */
+export type OpenPageReview = (file: PdfPageFile, page: PdfPage) => void;
 
 /** 没有逐页记录时返回 null，调用方照旧画文件清单。任务结束后最后那次逐页状态可能没取到
  *  （snapshot.terminal 还是 false）：照样画，只能看，取到了再放开按钮。 */
@@ -67,8 +67,7 @@ export function buildPdfDonePanel(surface: Surface, local: LocalTask, fileCount:
     note: (file, page) => redrawing(file, page) ? "" : rerunBlocked(surface, taskId, snapshot, file, page, stopped, unavailable) || lastRerunError(snapshot),
     lead: (file, page) => {
       if (!snapshot.terminal || !pageNeedsLook(page)) return null;
-      const button = createButton({ label: t("复核这一页"), size: "mini", disabled: redrawing(file, page), onClick: () => review(button, file, page) });
-      return button;
+      return createButton({ label: t("复核这一页"), size: "mini", disabled: redrawing(file, page), onClick: () => review(file, page) });
     },
     actions: (file, page) => buildActions(surface, taskId, snapshot, file, page, stopped, unavailable),
   };

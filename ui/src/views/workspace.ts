@@ -27,7 +27,7 @@ import { onRulesChanged } from "../user-rules";
 import { invoke } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-dialog";
 
-import { ApiClient, apiErrorReason, SETTINGS_UNREADABLE, type PdfPage, type PdfPageFile, type PdfPagesSnapshot, type SseEvent, type TaskStatus } from "../api-client";
+import { ApiClient, apiErrorReason, SETTINGS_UNREADABLE, type PdfPagesSnapshot, type SseEvent, type TaskStatus } from "../api-client";
 import { consumePendingRestartWarning } from "../update-controller";
 import { openRestartBeforeTaskModal } from "../update-toast";
 import {
@@ -73,7 +73,7 @@ import { buildPdfDonePanel } from "./workspace-pdf-done";
 import { buildPdfRunPanel, releasePdfThumbs, showPdfPanelTab } from "./workspace-pdf-grid";
 import {
   fetchPdfPagesSnapshot,
-  openPdfTaskReview,
+  type PdfReviewStart,
   schedulePdfSnapshotRefresh,
   stopPdfRerunTicker,
 } from "./workspace-pdf-pages";
@@ -1488,21 +1488,9 @@ function targetLabel(st: SurfaceState): string {
 // 完成横幅
 // ---------------------------------------------------------------------------
 
-/** PDF 直接打开复核窗口；没有能在窗口里处理的页（以前的任务）、其他格式照旧去任务详情。 */
-async function openReview(surface: Surface, st: SurfaceState, opener: HTMLElement, start?: { file: PdfPageFile; page: PdfPage }): Promise<void> {
-  const taskId = st.lastTaskId;
-  if (surface === "pdf" && taskId) {
-    const label = text(record(st.task?.task).source_label);
-    const visit = mountTokens.get(surface);
-    const stillHere = (): boolean => mountTokens.get(surface) === visit && st.lastTaskId === taskId;
-    if (await openPdfTaskReview(taskId, label ? tx(label) : surfacePageTitle(surface), opener, stillHere, true, start) === "opened") return;
-    // 从某一页点的：这页可能刚在别处处理完，或暂时取不到，刷新一次，不离开这里。
-    if (start) {
-      await fetchPdfPagesSnapshot(surface, taskId);
-      return;
-    }
-  }
-  navigate("tasks", { taskId });
+/** 到任务记录里复核；PDF 直接打开逐页复核，停在点的那一页或第一处问题。 */
+function openReview(surface: Surface, st: SurfaceState, start?: PdfReviewStart): void {
+  navigate("tasks", surface === "pdf" ? { taskId: st.lastTaskId, review: start ?? true } : { taskId: st.lastTaskId });
 }
 
 function buildResultCard(surface: Surface, st: SurfaceState): HTMLElement {
@@ -1550,7 +1538,7 @@ function buildResultCard(surface: Surface, st: SurfaceState): HTMLElement {
       icon: "check",
       variant: "primary",
       size: "mini",
-      onClick: (event) => openReview(surface, st, event.currentTarget as HTMLElement),
+      onClick: () => openReview(surface, st),
     }));
   }
   // 一个文件都没产出时不给「打开输出文件夹」：点进去只有空目录，等于骗他跑一趟。
@@ -1641,7 +1629,7 @@ function buildColLeft(surface: Surface, st: SurfaceState, active: boolean): HTML
   }
   // PDF 结束后和进行中同一个样子：结果下面是逐页面板，文件清单在面板的标签里。
   const tableCard = buildTableCard(surface, st);
-  const donePanel = surface === "pdf" && local?.task.terminal ? buildPdfDonePanel(surface, local, st.files.length, tableCard, (opener, file, page) => void openReview(surface, st, opener, { file, page })) : null;
+  const donePanel = surface === "pdf" && local?.task.terminal ? buildPdfDonePanel(surface, local, st.files.length, tableCard, (file, page) => openReview(surface, st, { file, page })) : null;
   if (st.showBanner && st.bannerInfo) {
     col.append(buildResultCard(surface, st));
     // 结果卡只说做了什么，这一张说没做什么（图片里的字、批注）。

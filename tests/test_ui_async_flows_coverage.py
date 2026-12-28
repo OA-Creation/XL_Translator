@@ -91,14 +91,14 @@ class PdfPageGridTests(unittest.TestCase):
     def test_finished_pdf_panel_survives_a_missing_last_snapshot(self) -> None:
         _run_scenario("finished_pdf_panel_survives_a_missing_last_snapshot")
 
-    def test_review_window_marks_a_page_and_moves_on(self) -> None:
-        _run_scenario("pdf_review_window_marks_pages_and_moves_on")
+    def test_review_marks_a_page_and_moves_on(self) -> None:
+        _run_scenario("pdf_review_marks_pages_and_moves_on")
 
     def test_text_editor_opened_from_the_review_window_closes_on_navigation(self) -> None:
         _run_scenario("pdf_review_text_editor_closes_on_navigation")
 
-    def test_pdf_review_window_redraws_with_corrections(self) -> None:
-        _run_scenario("pdf_review_window_redraws_with_corrections")
+    def test_pdf_review_redraws_with_corrections(self) -> None:
+        _run_scenario("pdf_review_redraws_with_corrections")
 
 
 class WatchTaskReconnectTests(unittest.TestCase):

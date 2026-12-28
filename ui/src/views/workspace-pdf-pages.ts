@@ -78,17 +78,17 @@ export function confirmPdfPageRerun(surface: Surface, taskId: string, file: PdfP
 
 export function askPdfPageRerun(pageNumber: number, onConfirm: () => void): void {
   openModal({
-    tone: "danger",
-    icon: "warn",
+    tone: "tint",
+    icon: "restart",
     title: t("重新生成第 {0} 页？", pageNumber),
     body: [
-      t("该页当前译文将保留为「上一版」；如对重新生成的结果不满意，可在对比窗口中换回。重新生成将再次调用模型，按该页用量计费。输出文件将随之更新；如已对外发送，请重新发送。"),
+      t("会调用图像模型，按次计费。画好后，PDF 里只换这一页，别的页不变。"),
     ],
     actions: [
       { label: t("取消") },
       {
         label: t("重新生成"),
-        variant: "danger-solid",
+        variant: "primary",
         onClick: onConfirm,
       },
     ],
@@ -305,29 +305,30 @@ export function openPdfWorkspaceReviewEdit(surface: Surface, taskId: string, fil
   });
 }
 
-/** 「复核这 N 处」「复核译文」：打开复核窗口。
- *  opened：开了，或者等的时候用户已经走开；none：这里没有能看的页（旧任务）；failed：暂时取不到。
- *  onlyTodo：没有要处理的页也算 none。start：先停在这一页，不给就从第一处问题开始。 */
+/** 在 host 里打开逐页复核（任务记录用）。
+ *  opened：开了，或者等的时候用户已经走开；none：这个任务没有逐页记录（旧任务）；failed：暂时取不到。 */
 export async function openPdfTaskReview(
-  taskId: string, title: string, opener: HTMLElement | null, stillHere: () => boolean, onlyTodo = false,
-  start?: { file: PdfPageFile; page: PdfPage },
-): Promise<"opened" | "none" | "failed"> {
+  host: HTMLElement, options: { taskId: string; title: string; actions: HTMLElement[]; start?: PdfReviewStart; onClose: () => void }, stillHere: () => boolean,
+): Promise<{ result: "opened"; close: () => void } | { result: "left" | "none" | "failed" }> {
+  const { taskId } = options;
   try {
     const client = await getClient();
-    const [snapshot, view] = await Promise.all([client.getPdfPages(taskId), import("./pdf-review-window")]);
-    if (!stillHere()) return "opened";
-    if (!(onlyTodo ? view.canReviewPages(snapshot) : view.hasPageRecords(snapshot))) return "none";
-    view.openPdfReviewWindow({
-      client, taskId, title, opener, start,
-      editText: (file, page) => openPdfWorkspaceReviewEdit("pdf", taskId, file, page),
+    const [snapshot, view] = await Promise.all([client.getPdfPages(taskId), import("./pdf-review")]);
+    if (!stillHere()) return { result: "left" };
+    if (!view.hasPageRecords(snapshot)) return { result: "none" };
+    const close = view.openPdfReviewPage(host, {
+      ...options, client, editText: (file, page) => openPdfWorkspaceReviewEdit("pdf", taskId, file, page),
     }, snapshot);
-    return "opened";
+    return { result: "opened", close };
   } catch (error) {
-    console.debug("[pdf-review-window] page snapshot unavailable", error);
-    if (!stillHere()) return "opened";
-    return error instanceof ApiError && error.status === 404 ? "none" : "failed";
+    console.debug("[pdf-review] page snapshot unavailable", error);
+    if (!stillHere()) return { result: "left" };
+    return { result: error instanceof ApiError && error.status === 404 ? "none" : "failed" };
   }
 }
+
+/** 复核先停在哪一页。 */
+export type PdfReviewStart = { file: PdfPageFile; page: PdfPage };
 
 /** 这一页算不算「失败页批量重跑」的目标：跟 reviewResultChip 同一套失败判断
  *  （status === "failed" || placeholder），但排除用户已经在面板里主动跳过的占位页——
@@ -586,7 +587,7 @@ function hasVisibleKeyInfoReview(page: PdfPage): boolean {
 const LANGUAGE_RETRIED = "已自动重译，请核对意思"; // i18n-ignore 用来比较，显示时用下面的 t()
 
 export function reviewResultChip(page: PdfPage, taskStopped: boolean, reviewEnabled = true): HTMLElement {
-  // 用户在复核窗口看过、点了「没问题」。后端只让有译文的页这样标，页一变就作废。
+  // 用户在逐页复核里看过、点了「没问题」。后端只让有译文的页这样标，页一变就作废。
   if (page.checked) return createChip({ label: t("已看过 · 没问题"), tone: "ok" });
   // 按尺寸跳过的页必须排在最前面判断，而且不能落到「待复核」上：它没有译文也没有页图，
   // 但那是按设定不翻，不是翻译失败。混进复核队列会让人挨个点开看一堆没必要看的页。

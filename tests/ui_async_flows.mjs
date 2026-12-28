@@ -714,7 +714,7 @@ function blockedSettings(answers) {
   };
   Object.assign(globalThis, {
     requestAnimationFrame: noop, dispatchEvent: noop, EventTarget: FakeNode, Element: FakeNode, HTMLElement: FakeNode, HTMLSelectElement,
-    HTMLInputElement: class {}, HTMLTextAreaElement: class {}, ResizeObserver: class { observe() {} },
+    HTMLInputElement: class {}, HTMLTextAreaElement: class {}, ResizeObserver: class { observe() {} disconnect() {} },
   });
   FakeNode.prototype.querySelector = function (selector) {
     const named = (node) => node.tagName === selector.toUpperCase() || `.${node.className}`.replace(" ", " .").includes(selector);
@@ -1646,10 +1646,23 @@ async function pdf_page_grid_puts_problem_pages_first() {
 }
 
 // ---------------------------------------------------------------------------
-// 场景：PDF 翻译完的复核窗口——要处理的页排最前，点「没问题」带上看到的版本再去下一页，关窗通知外面
+// 场景：PDF 翻译完在页面里复核——要处理的页排最前，点「没问题」带上看到的版本再去下一页，离开时通知外面
 // ---------------------------------------------------------------------------
-async function pdf_review_window_marks_pages_and_moves_on() {
-  const { canReviewPages, openPdfReviewWindow } = await import(pathToFileURL(resolvePath(UI, "views/pdf-review-window.ts")).href);
+/** 把复核的左右两块放到页面上，像任务记录里那样。 */
+async function pdfReviewOnPage() {
+  const { createPdfReview, hasPageRecords } = await import(pathToFileURL(resolvePath(UI, "views/pdf-review.ts")).href);
+  const openReview = (options, shot) => {
+    const review = createPdfReview({ finish: { label: "返回任务", run: noop }, ...options }, shot);
+    const root = documentStub.createElement("div");
+    root.append(review.main, review.side);
+    documentStub.body.append(root);
+    return { ...review, root };
+  };
+  return { openReview, hasPageRecords };
+}
+
+async function pdf_review_marks_pages_and_moves_on() {
+  const { openReview, hasPageRecords } = await pdfReviewOnPage();
   const { onReviewRewriteComplete } = await import(pathToFileURL(resolvePath(UI, "review-edit/pdf-helpers.ts")).href);
   const page = (number, extra = {}) => ({
     page_number: number, status: "success", review_status: "passed", attempts: 1, placeholder: false, error: "", review_summary: "",
@@ -1664,8 +1677,8 @@ async function pdf_review_window_marks_pages_and_moves_on() {
     rerun: { active: false, relative_path: "", page_number: 0, error: "" },
     files: [{ relative_path: "a.pdf", name: "a.pdf", page_count: 5, status: "needs_review", error: "", pages }],
   };
-  assert.equal(canReviewPages(shot), true);
-  assert.equal(canReviewPages({ ...shot, files: [{ ...shot.files[0], pages: pages.map((item) => ({ ...item, version: undefined })) }] }), false, "以前的任务照旧去任务详情");
+  assert.equal(hasPageRecords(shot), true);
+  assert.equal(hasPageRecords({ ...shot, files: [{ ...shot.files[0], pages: pages.map((item) => ({ ...item, version: undefined })) }] }), false, "以前的任务照旧去任务详情");
 
   const posts = [];
   let refuse = false;
@@ -1696,7 +1709,8 @@ async function pdf_review_window_marks_pages_and_moves_on() {
   const synced = [];
   const notified = [];
   const stop = onReviewRewriteComplete((id) => notified.push(id));
-  const handle = openPdfReviewWindow({ client, taskId: "w", title: "a.pdf", editText: noop }, structuredClone(shot));
+  const counts = [];
+  const handle = openReview({ onChange: (...count) => counts.push(count), client, taskId: "w", title: "a.pdf", editText: noop }, structuredClone(shot));
   const root = documentStub.body.children.at(-1);
   const cells = () => buttonsIn(root).filter((node) => node.className.startsWith("pdf-cell"));
   const order = () => cells().map((node) => Number(textOf(node)));
@@ -1704,17 +1718,17 @@ async function pdf_review_window_marks_pages_and_moves_on() {
   const button = (label) => buttonsIn(root).find((node) => textOf(node) === label);
   const settle = async () => { for (let i = 0; i < 5; i += 1) await sleep(0); };
 
-  assert.deepEqual([order(), selected()], [[5, 2, 4, 1, 3], 5], "没有译文的最前，只是「请看一眼」的不算要处理");
+  assert.deepEqual([order(), selected(), counts.at(-1)], [[5, 2, 4, 1, 3], 5, [3, 5]], "没有译文的最前，只是「请看一眼」的不算要处理");
   assert.equal(button("没问题，看下一页"), undefined, "没有译文的页不能标没问题");
   // 没有译文：主按钮是「重新生成」，确认后才发；跑着时锁住，跑完自己变。
-  button("重新生成").click();
+  button("重新生成这一页").click();
   assert.deepEqual(posts, [], "先问一次，不直接花钱");
   const confirm = buttonsIn(documentStub.body.children.at(-1)).filter((node) => textOf(node) === "重新生成").at(-1);
   timers.length = 0;
   offline = true;
   confirm.click();
   await settle();
-  assert.deepEqual([posts.pop(), button("重新生成").disabled], [["rerun", 5], true]);
+  assert.deepEqual([posts.pop(), button("重新生成这一页").disabled], [["rerun", 5], true]);
   assert.ok(textOf(root).includes("重新生成中") && timers.length > 0, "已经发出去了：刷新取不到也显示正在重画，并接着问");
   offline = false;
   shot.rerun = { active: true, relative_path: "", page_number: 0, error: "没有返回页图" };
@@ -1722,9 +1736,9 @@ async function pdf_review_window_marks_pages_and_moves_on() {
   await settle();
   shot.rerun = { ...shot.rerun, active: false };
   while (await runTimer()) await settle();
-  assert.equal(button("重新生成").disabled, false);
+  assert.equal(button("重新生成这一页").disabled, false);
   assert.ok(textOf(root).includes("没有返回页图"), "没重画成要说出来");
-  button("下一页").click();
+  button("先看下一页").click();
   assert.equal(selected(), 2);
   assert.ok(!textOf(root).includes("没有返回页图"), "只写在那一页");
   assert.ok(!textOf(root).includes("（缺失）"), "占位字不当成译文显示");
@@ -1759,19 +1773,19 @@ async function pdf_review_window_marks_pages_and_moves_on() {
   await settle();
   button("没问题，看下一页").click();
   handle.close();
-  assert.deepEqual(notified, ["w"], "关窗后外面的计数和报告跟着刷新");
+  assert.deepEqual(notified, ["w"], "离开后外面的计数和报告跟着刷新");
   await settle();
   await settle();
   assert.deepEqual([posts.at(-1), notified, synced], [[2, true, "v2"], ["w", "w", "w"], ["a.pdf"]], "关窗时还没标完：标好以后再更新输出文件，再刷新");
-  openPdfReviewWindow({ client, taskId: "w", title: "a.pdf", editText: noop }, structuredClone(shot)).close();
+  openReview({ client, taskId: "w", title: "a.pdf", editText: noop }, structuredClone(shot)).close();
   await settle();
   assert.equal(synced.length, 1, "没有要更新的，关窗不动输出文件");
   shot.files[0].review_pages_out_of_step = true;
-  openPdfReviewWindow({ client, taskId: "w", title: "a.pdf", editText: noop }, structuredClone(shot)).close();
+  openReview({ client, taskId: "w", title: "a.pdf", editText: noop }, structuredClone(shot)).close();
   await settle();
   assert.equal(synced.length, 2, "上次没更新成的，下次关窗再试");
   // 关窗时另一份文件在重画，或文字正在写回：等它结束再更新；又打开了窗口，就留给新窗口。
-  const reopen = () => openPdfReviewWindow({ client, taskId: "w", title: "a.pdf", editText: noop }, structuredClone(shot));
+  const reopen = () => openReview({ client, taskId: "w", title: "a.pdf", editText: noop }, structuredClone(shot));
   shot.files[0].review_pages_out_of_step = true;
   shot.rerun = { ...shot.rerun, active: true, relative_path: "b.pdf" };
   timers.length = 0;
@@ -1808,8 +1822,8 @@ async function pdf_review_window_marks_pages_and_moves_on() {
     },
   };
   const before = notified.length;
-  const last = openPdfReviewWindow({ client: both, taskId: "w", title: "两份", editText: noop }, structuredClone(two));
-  const window2 = documentStub.body.children.at(-1);
+  const last = openReview({ client: both, taskId: "w", title: "两份", editText: noop }, structuredClone(two));
+  const window2 = last.root;
   const good = () => buttonsIn(window2).find((node) => textOf(node) === "没问题，看下一页");
   buttonsIn(window2).filter((node) => node.className.startsWith("pdf-cell")).find((node) => textOf(node) === "4").click();
   good().click();
@@ -1820,12 +1834,12 @@ async function pdf_review_window_marks_pages_and_moves_on() {
   await settle();
   await settle();
   assert.deepEqual([tried, notified.length - before], [[4, "a.pdf", "b.pdf"], 3]);
-  openPdfReviewWindow({ client, taskId: "w", title: "a.pdf", editText: noop }, structuredClone(shot)).close();
+  openReview({ client, taskId: "w", title: "a.pdf", editText: noop }, structuredClone(shot)).close();
   assert.ok(textOf(documentStub.body.children.at(-1)).includes("没有返回页图"), "关窗期间没重画成的，再打开也看得到原因");
   stop();
 }
 
-/** 任务中心打开的复核窗口里点「改文字」，再去别的页面：窗口和编辑框都不留在上面。 */
+/** 任务记录里复核时点「改文字」，再去别的页面：编辑框不留在上面。 */
 async function pdf_review_text_editor_closes_on_navigation() {
   const { openPdfTaskReview } = await loadUi("views/workspace-pdf-pages.ts");
   const { mountRouter, navigate, registerView } = await loadUi("router.ts");
@@ -1846,22 +1860,25 @@ async function pdf_review_text_editor_closes_on_navigation() {
   documentStub.body.children = [];
   registerView("tasks", { mount: noop });
   mountRouter(documentStub.createElement("div"));
-  assert.equal(await openPdfTaskReview("nav", "a.pdf", null, () => true), "opened");
+  const host = documentStub.createElement("div");
+  const opened = await openPdfTaskReview(host, { taskId: "nav", title: "a.pdf", actions: [], onClose: noop }, () => true);
+  assert.equal(opened.result, "opened");
   await sleep(10);
-  buttonsIn(documentStub.body).find((node) => textOf(node) === "改文字").click();
+  buttonsIn(host).find((node) => textOf(node) === "改文字").click();
   await sleep(10);
   const layers = [...documentStub.body.children];
-  assert.equal(layers.length, 2, "编辑框开在复核窗口上面");
-  // 退场动画在这里跑不了：只看有没有去撤这两层（撤之前先问还在不在页面上）。
-  const closing = new Set();
-  layers.forEach((node) => Object.defineProperty(node, "isConnected", { get: () => { closing.add(node); return false; } }));
+  assert.equal(layers.length, 1, "编辑框开在页面上面");
+  // 退场动画在这里跑不了：只看有没有去撤这一层（撤之前先问还在不在页面上）。
+  let closing = 0;
+  Object.defineProperty(layers[0], "isConnected", { get: () => { closing += 1; return false; } });
   navigate("tasks");
-  assert.equal(closing.size, 2);
+  assert.ok(closing > 0);
+  opened.close();
 }
 
-/** 改正：写好几处只发一次，带着看的那一版；没重画成时写的还在，换了一版就不算；关窗前问一句。 */
-async function pdf_review_window_redraws_with_corrections() {
-  const { openPdfReviewWindow } = await import(pathToFileURL(resolvePath(UI, "views/pdf-review-window.ts")).href);
+/** 改正：写好几处只发一次，带着看的那一版；没重画成时写的还在，换了一版就不算；离开再回来还在。 */
+async function pdf_review_redraws_with_corrections() {
+  const { openReview } = await pdfReviewOnPage();
   const { notifyReviewRewriteComplete } = await import(pathToFileURL(resolvePath(UI, "review-edit/pdf-helpers.ts")).href);
   const doubt = { id: 1, severity: "error", kind: "number", source: "20 cm", printed: "2 cm", note: "", source_box: null, box: null };
   const whole = { ...doubt, id: 2, kind: "page", source: "", printed: "" };
@@ -1883,7 +1900,7 @@ async function pdf_review_window_redraws_with_corrections() {
       sent.push([number, fix]);
     },
   };
-  const opened = openPdfReviewWindow({ client, taskId: "w", title: "a.pdf", editText: noop }, structuredClone(shot));
+  const opened = openReview({ client, taskId: "w", title: "a.pdf", editText: noop }, structuredClone(shot));
   const root = documentStub.body.children.at(-1);
   const button = (label) => buttonsIn(root).find((node) => textOf(node) === label);
   const inputs = () => findAll(root, (node) => node.tagName === "INPUT");
@@ -1926,10 +1943,6 @@ async function pdf_review_window_redraws_with_corrections() {
   await settle();
   assert.deepEqual(inputs().map((node) => node.value), ["20 cm ", "干燥", "很干燥"], "开始重画后又没成：写的还在");
   assert.deepEqual(sent, [[1, { corrections: [{ doubt: 1, value: "20 cm" }, { find: "干燥", value: "很干燥" }], version: "v1" }]]);
-  const layers = documentStub.body.children.length;
-  button("关闭").click();
-  assert.ok(documentStub.body.children.length > layers, "还没重画的改正：关窗前问一句");
-  buttonsIn(documentStub.body.children.at(-1)).find((node) => textOf(node) === "继续改").click();
   page.version = "v2";
   button("取消改正").click();
   assert.equal(inputs().length, 0);
@@ -1957,9 +1970,9 @@ async function pdf_review_window_redraws_with_corrections() {
   await settle();
   assert.ok(inputs()[0] === half);
   type(0, "20 cm 厚的层");
-  // 从搜索面板去别的页面：窗口关掉，写的留着，再打开还在。
+  // 去了别的页面：写的留着，再打开还在。
   opened.close();
-  openPdfReviewWindow({ client, taskId: "w", title: "a.pdf", editText: noop }, structuredClone(shot)).close();
+  openReview({ client, taskId: "w", title: "a.pdf", editText: noop }, structuredClone(shot)).close();
   assert.equal(findAll(documentStub.body.children.at(-1), (node) => node.tagName === "INPUT")[0].value, "20 cm 厚的层");
 }
 
@@ -1978,7 +1991,7 @@ async function finished_pdf_panel_survives_a_missing_last_snapshot() {
   };
   const local = { task: { task_id: "end-1", surface: "pdf", state: "completed_with_issues", terminal: true }, pdfPagesSnapshot: snapshot };
   const asked = [];
-  const draw = () => buildPdfDonePanel("pdf", local, 1, new FakeNode("div"), (_opener, file, one) => asked.push([file.relative_path, one.page_number]));
+  const draw = () => buildPdfDonePanel("pdf", local, 1, new FakeNode("div"), (file, one) => asked.push([file.relative_path, one.page_number]));
   const button = (card, label) => buttonsIn(card).find((node) => textOf(node) === label);
   const frames = (card) => buttonsIn(card).filter((node) => node.className === "pdf-thumb-frame").map((node) => Boolean(node.disabled));
 
@@ -2242,9 +2255,9 @@ const SCENARIOS = {
   memory_switches_save_in_order,
   pdf_page_grid_refreshes_page_images,
   finished_pdf_panel_survives_a_missing_last_snapshot,
-  pdf_review_window_marks_pages_and_moves_on,
+  pdf_review_marks_pages_and_moves_on,
   pdf_review_text_editor_closes_on_navigation,
-  pdf_review_window_redraws_with_corrections,
+  pdf_review_redraws_with_corrections,
   pdf_page_grid_puts_problem_pages_first,
   review_typed_text_is_never_dropped,
   review_fine_button_saves_typed_text,
