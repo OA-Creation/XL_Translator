@@ -87,6 +87,12 @@ def assert_modules_not_bundled(executable: Path) -> None:
             names.update(archive.open_embedded_archive(entry).toc)
     if not names:
         raise RuntimeError(f"No Python modules found in {executable}")
+    # 原生扩展（.so / .pyd）不在归档里，是 _internal 下的单独文件。
+    internal = executable.parent / "_internal"
+    names.update(
+        ".".join((*path.relative_to(internal).parent.parts, path.name.split(".", 1)[0]))
+        for path in internal.rglob("*") if path.suffix in {".so", ".pyd"}
+    )
     leaked = forbidden_modules(names)
     if leaked:
         raise RuntimeError(f"Modules that must not be distributed are bundled: {', '.join(leaked[:5])}")

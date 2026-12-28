@@ -182,4 +182,4 @@ Translator 可作为 MCP 服务器，供 Claude Code、Cursor、Claude Desktop �
 
 ## 许可证
 
-[GPL-3.0](LICENSE)（仅第 3 版），另有[两项附加许可](ADDITIONAL_PERMISSIONS.md)。扩展接口 `translator_adapter/` 和扩展模板 `cli/adapter_template/` 仍为 MIT。V11.5.2 及更早的版本按 MIT 发布，许可不变。第三方组件见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
+[GPL-3.0](LICENSE)（仅第 3 版），另有[两项附加许可](ADDITIONAL_PERMISSIONS.md)。扩展接口 `translator_adapter/` 和扩展模板 `cli/adapter_template/` 仍为 MIT。<!-- gpl-start -->从 V11.5.2 之后的第一个版本起按 GPL-3.0 发布；更早的版本仍按 MIT 发布，许可不变。<!-- /gpl-start -->第三方组件见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。

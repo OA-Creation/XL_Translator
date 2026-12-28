@@ -25,6 +25,11 @@ import re
 import sys
 from pathlib import Path
 
+if __package__ in (None, ""):
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from scripts.gpl_start_version import START_VERSION  # noqa: E402
+
 PLACEHOLDER_MARKERS = (
     "发布说明整理中",
     "Release notes are being written",
@@ -100,6 +105,10 @@ def notes_errors(notes: str, version: str, channel: str) -> list[str]:
         errors.append("发布说明需要「## 中文」和「## English」两节。")
     elif zh > en:
         errors.append("中文一节必须写在英文一节前面。")
+    elif version == START_VERSION:
+        for name, section in (("中文", text[zh:en]), ("English", text[en:])):
+            if "GPL-3.0" not in section or "MIT" not in section:
+                errors.append(f"「{name}」一节没写明从这一版起按 GPL-3.0 发布、更早的版本仍是 MIT。")
 
     if channel not in KNOWN_CHANNELS:
         errors.append(f"无法识别的构建渠道：{channel!r}，只接受 {', '.join(KNOWN_CHANNELS)}。")

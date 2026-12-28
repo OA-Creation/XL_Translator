@@ -182,4 +182,4 @@ The desktop shell uses Tauri 2 (Rust), the interface TypeScript, and the documen
 
 ## License
 
-[GPL-3.0](LICENSE) (version 3 only), with [two additional permissions](ADDITIONAL_PERMISSIONS.md). The extension interface `translator_adapter/` and the extension template `cli/adapter_template/` stay under MIT. V11.5.2 and earlier were released under MIT and keep that license. Third-party components: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+[GPL-3.0](LICENSE) (version 3 only), with [two additional permissions](ADDITIONAL_PERMISSIONS.md). The extension interface `translator_adapter/` and the extension template `cli/adapter_template/` stay under MIT. <!-- gpl-start -->GPL-3.0 applies from the first version after V11.5.2 on. Earlier versions were released under MIT and stay under MIT.<!-- /gpl-start --> Third-party components: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
