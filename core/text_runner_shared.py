@@ -16,6 +16,9 @@ import threading
 from pathlib import Path
 from types import ModuleType
 from typing import Any
+
+from loguru import logger
+
 from core import prompt_v2
 from core.call_ledger import with_purpose
 from core.language_preflight import LanguagePreflightResult, stable_sample_order
@@ -43,16 +46,20 @@ class TextRunnerSharedMixin:
         if total := self._runner_module().settle_rewritten_units(units, translations, quality_issues):
             self._log("INFO", f"  → {total} 处重新翻译的结果与已有译文完全相同，未重复写入。")  # type: ignore[attr-defined]
 
-    def _start_document_profile(self, engine, texts, target_lang):
+    def _start_document_profile(self, engine, texts, target_lang, *, in_order=()):
         """「自动识别场景」：在后台请模型通读全部文字、写文档说明，返回 Future。"""
         m = self._runner_module()
         # 集合的顺序每次启动都不同，一样长的句子取哪几条会跟着变：先排好。
         texts = sorted(texts)
         replaying = m.review_replay.current() is not None
+        if not replaying:
+            # 排先后要读一遍文件，在这里读完再开后台：任务停下时会删临时副本，后台还开着文件就删不掉。
+            texts = self._in_reading_order(texts, in_order)
+        stopped = self._stop_event.is_set()  # type: ignore[attr-defined]
 
         def run() -> str:
-            if replaying:
-                return ""  # 「复核译文」写回时核心不翻译，用不到文档说明
+            if replaying or stopped:
+                return ""  # 「复核译文」写回时核心不翻译，用不到文档说明；停了也不用再问
             try:
                 return m.request_document_profile(
                     engine.chat,
@@ -65,6 +72,14 @@ class TextRunnerSharedMixin:
                 return ""
 
         return m.run_in_background(run, name="document-profile")
+
+    @staticmethod
+    def _in_reading_order(texts, in_order):
+        try:
+            return prompt_v2.reading_order(texts, in_order)
+        except Exception as exc:  # noqa: BLE001 - 读不出先后时照原来的排法写说明
+            logger.debug(f"文档说明取样的先后读不出来：{exc!r}")
+            return texts
 
     def _detect_source_languages(
         self,

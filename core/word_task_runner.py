@@ -1151,7 +1151,10 @@ class WordTaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
             profile_future = None
             if (self._preset_profile is None and smart_mode and global_unique_texts
                     and engine_supports_chat(engine)):
-                profile_future = self._start_document_profile(engine, global_unique_texts, target_lang)
+                profile_future = self._start_document_profile(
+                    engine, global_unique_texts, target_lang,
+                    in_order=self._reading_order(process_paths, file_texts, segment_locations),
+                )
             parallel_requests = concurrency if not settings_runs_locally(settings) else 1
 
             if auto_source_lang:
@@ -2564,6 +2567,7 @@ class WordTaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
                 error_callback=lambda message: self._log("INFO", message),
                 context_label="Word 表格行数复查",
                 concurrency=concurrency,
+                document_note=prompt_v2.brief_of(system_prompt),
             )
             if can_judge
             else {}
@@ -2705,6 +2709,16 @@ class WordTaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
         """带了前后文翻的、原文里有指代词的不自动存进记忆库（细则 6.2 最后一行）。"""
         pack = getattr(self, "_context_pack", None)
         return pack is not None and pack.level > 0 and has_anaphora(source)
+
+    def _reading_order(self, process_paths, file_texts, segment_locations):
+        """写文档说明时按文档里的先后读（抽取时先正文后表格）；真要用（第二版提示词）时才在调用处读一遍结构。"""
+        paths, texts, locations = list(process_paths), [set(item) for item in file_texts], dict(segment_locations)
+
+        def read() -> list[str]:
+            order = self._build_unit_order(process_paths=paths, file_texts=texts, segment_locations=locations)
+            return [text for text, _place in order.entries()]
+
+        return read
 
     def _build_unit_order(
         self,

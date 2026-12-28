@@ -940,7 +940,10 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
             # 同时进行。只补译未翻译内容时，语言识别之后待译文字还会重算，那时再发。
             profile_future = None
             if wants_profile and not (auto_source_lang and self._untranslated_only):
-                profile_future = self._start_document_profile(engine, global_unique_texts, target_lang)
+                profile_future = self._start_document_profile(
+                    engine, global_unique_texts, target_lang,
+                    in_order=self._reading_order(process_paths, file_texts, coverage_plans),
+                )
 
             if auto_source_lang:
                 source_lang, system_prompt, raw_text_count, file_language_preflights = self._preflight_source_languages(
@@ -1012,7 +1015,10 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
                 # 「自动识别场景」：正式翻译前先读一遍全部文字，概括出文档说明带进每批提示词。
                 self._queue.put(StatusMsg(phase_desc=f"状态：[阶段 2/{phase_total}] 正在通读文档…"))
                 if profile_future is None:
-                    profile_future = self._start_document_profile(engine, global_unique_texts, target_lang)
+                    profile_future = self._start_document_profile(
+                        engine, global_unique_texts, target_lang,
+                        in_order=self._reading_order(process_paths, file_texts, coverage_plans),
+                    )
                 document_profile = wait_result(profile_future, should_stop=self._stop_event.is_set, default="")
                 system_prompt = append_profile(system_prompt, document_profile)
                 _raise_if_stopped()
@@ -4458,6 +4464,18 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
         except Exception as e:
             logger.debug(f"续译底稿探活失败原始错误 {path}：{e!r}")
             return False
+
+    def _reading_order(self, process_paths, file_texts, coverage_plans):
+        """写文档说明时按表格原来的先后读；真要用（第二版提示词）时才在调用处读一遍结构。"""
+        paths, texts, plans = list(process_paths), [set(item) for item in file_texts], list(coverage_plans)
+
+        def read() -> list[str]:
+            order = self._build_unit_order(
+                process_paths=paths, file_texts=texts, coverage_plans=plans, batch_items=self._rate.batch_items
+            )
+            return [text for text, _place in order.entries()]
+
+        return read
 
     def _build_unit_order(
         self,

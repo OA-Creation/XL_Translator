@@ -1147,6 +1147,7 @@ class _WordRecoveryPool:
             problem=describe_validation(validation),
             context=self._review_contexts.get(source, ""),
             history=history,
+            document_note=prompt_v2.brief_of(self._retry_prompt),
         )
         with self._condition:
             # 记账已经由本函数接手，_future_done 不再兜底复位
@@ -1285,6 +1286,7 @@ def _run_semantic_arbitration(
     problem: str = "",
     context: str = "",
     history: tuple[str, ...] = (),
+    document_note: str = "",
 ) -> _SemanticArbitrationResult:
     """一条译文的「意思是否一致」复查：请求、提示词和解析都在 core/translation_review，
     与 Excel、CAD、PDF 原位替换、扩展格式共用。拿不准、出错一律 uncertain。"""
@@ -1303,6 +1305,7 @@ def _run_semantic_arbitration(
         should_stop=should_stop,
         error_callback=error_callback,
         context_label="Word 复查",
+        document_note=document_note,
     ).get("1")
     if verdict is None:
         return _SemanticArbitrationResult(_SEMANTIC_VERDICT_UNCERTAIN, "", answered=False)

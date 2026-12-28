@@ -35,6 +35,7 @@ from typing import Any
 
 from loguru import logger
 
+from core import prompt_v2
 from core.call_ledger import with_purpose
 from core.concurrent_calls import run_in_background, wait_result
 from core.document_profile import is_context_sensitive
@@ -83,7 +84,7 @@ def _has_cjk(text: str) -> bool:
 
 
 def _first_sentence(text: str) -> str:
-    value = " ".join(str(text or "").split())
+    value = " ".join(prompt_v2.scene_of(str(text or "")).split())
     for mark in ("。", "；", ";", "\n", ". "):
         if mark in value:
             value = value.split(mark, 1)[0]
