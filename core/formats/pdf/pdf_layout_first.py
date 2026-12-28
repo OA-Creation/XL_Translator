@@ -46,6 +46,7 @@ class PdfLayoutFirstMixin:
     _run_babeldoc_pages: Any
     _use_candidate: Any
     _drop_stray_rules: Any
+    _curve_lines_read: Any
 
     def _layout_pages_fallback(self, prepared_files: list[Any]) -> None:
         """原位替换译好的版式页查一遍；没过的交给段落重排，再挑毛病轻的那份。"""
@@ -62,7 +63,8 @@ class PdfLayoutFirstMixin:
             layout = {item.page_number for item in (kind.pages if kind else []) if getattr(item, "layout", False)}
             pages = [page for page in record.pages
                      if page.page_number in layout and page.inplace_requested and page.inplace_status == "done"
-                     and page.inplace_pdf_path and not page.route_note and (key, page.page_number) not in checked]
+                     and page.inplace_pdf_path and not page.route_note and (key, page.page_number) not in checked
+                     and not self._curve_lines_read(record, page)]
             if not pages:
                 continue
             for page in pages:

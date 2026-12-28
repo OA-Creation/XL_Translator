@@ -1,4 +1,4 @@
-"""这一页看得见的字是不是多半画成了曲线（没有文字层，要靠文字识别才读得到）。
+"""这一页有没有画成曲线的字（没有文字层，要靠文字识别才读得到），是不是多半都这样。
 
 排版软件导出 PDF 时可以把字「转成曲线」：每个字形是一块填充路径。页上另有一小条真文字（页边的
 图号、栏目名）时，只数文字层会把这一页当成普通文字页，画成曲线的字不识别、也不翻。
@@ -14,7 +14,7 @@ from collections.abc import Iterable, Sequence
 Box = tuple[float, float, float, float]
 
 # 画成曲线的字至少这么多个，而且不少于看得见的文字层字数的一半，才算「多半画成了曲线」：
-# 正文页上的徽标、插图里的几个标注达不到，照旧不识别。
+# 正文页上的徽标、插图里的几个标注达不到，照旧不识别。版式页本来就用原位替换，够这么多个就识别。
 MIN_GLYPHS = 30
 MIN_SHARE = 0.5
 _MIN_HEIGHT_PT = 2.0
@@ -111,9 +111,17 @@ def _count(boxes: Sequence[tuple[Box, bool]]) -> int:
 
 
 def mostly_outlined(drawings: Iterable[dict], words: Sequence[Sequence], *, visible: int, slanted: int) -> bool:
-    """看得见的字多半画成了曲线。``words``：文字层的词框（前四项是坐标），落在里面的字形不算；
-    ``visible``：文字层里看得见的字数；``slanted``：页上曲线和斜线的段数。"""
-    need = max(MIN_GLYPHS, MIN_SHARE * visible)
+    """看得见的字多半画成了曲线。``visible``：文字层里看得见的字数；其余同 some_outlined。"""
+    return _enough(drawings, words, slanted, max(MIN_GLYPHS, MIN_SHARE * visible))
+
+
+def some_outlined(drawings: Iterable[dict], words: Sequence[Sequence], *, slanted: int) -> bool:
+    """文字层以外还有几行字画成了曲线。``words``：文字层的词框（前四项是坐标），落在里面的字形不算；
+    ``slanted``：页上曲线和斜线的段数。"""
+    return _enough(drawings, words, slanted, MIN_GLYPHS)
+
+
+def _enough(drawings: Iterable[dict], words: Sequence[Sequence], slanted: int, need: float) -> bool:
     if slanted < _MIN_CURVED * need:
         return False  # 正文页、没有曲线的页到这里就完了
     boxes = _contours(drawings)
