@@ -1905,10 +1905,6 @@ function importPromptConfig(): void {
   pickJsonFile(previewDocumentConfigImport, t("提示词配置导入预览失败"), DOCUMENT_CONFIG_ACCEPT);
 }
 
-// 页签下划线上一次停在哪：切页签会整页重画，新画出的下划线先放在旧位置，下一帧再滑到
-// 新页签下面，看起来就是同一条线滑过去的。
-let paramsTabUnderline: { left: number; top: number; width: number } | null = null;
-
 function renderParamsPage(host: HTMLElement): void {
   // 导入导出是整个「翻译参数」页的入口，放在页首，避免用户滚到页面底部才发现。
   // 配置包同时包含各页面参数、语言和领域提示词，因此这里也就是提示词的一键导入/导出。
@@ -1922,9 +1918,6 @@ function renderParamsPage(host: HTMLElement): void {
     ],
     className: "params-head",
   });
-  const tabs = document.createElement("div");
-  tabs.className = "tabs";
-  tabs.setAttribute("role", "tablist");
   // 页签：内置四种和每个运行时注册的类型各一个，顺序同「扩展」页。描述符一般在启动时就拉好了；
   // 还没拉到时先画内置四种，拉到后重画。
   if (!surfaceDescriptors().length) {
@@ -1938,30 +1931,21 @@ function renderParamsPage(host: HTMLElement): void {
     return key in BUILTIN_TAB_LABELS ? [{ id: key as ParamsSurface, label: BUILTIN_TAB_LABELS[key] }] : [];
   });
   if (!tabDefs.some((def) => def.id === paramsTab)) paramsTab = tabDefs[0]?.id ?? "excel";
-  let activeTab: HTMLButtonElement | null = null;
-  for (const def of tabDefs) {
-    const tab = document.createElement("button");
-    tab.type = "button";
-    tab.className = def.id === paramsTab ? "tab on" : "tab";
-    tab.setAttribute("role", "tab");
-    tab.setAttribute("aria-selected", String(def.id === paramsTab));
-    tab.textContent = def.label;
-    if (def.id === paramsTab) activeTab = tab;
-    tab.addEventListener("click", () => {
-      if (paramsTab === def.id) return;
-      paramsTab = def.id;
+  head.body.append(createSegmented({
+    options: tabDefs.map((def) => ({ value: def.id, label: def.label })),
+    value: paramsTab,
+    ariaLabel: t("翻译参数"),
+    motionKey: "params-tab",
+    columns: 7,
+    tabs: true,
+    onChange: (value) => {
+      paramsTab = value as ParamsSurface;
       renderBody();
+      document.querySelector<HTMLElement>(".params-head [role='tab'][aria-selected='true']")?.focus({ preventScroll: true });
       riseBelow(".params-head");
-    });
-    tabs.append(tab);
-  }
-  const underline = document.createElement("span");
-  underline.className = "ul";
-  underline.setAttribute("aria-hidden", "true");
-  tabs.append(underline);
-  head.body.append(tabs);
+    },
+  }));
   host.append(head.root);
-  placeTabUnderline(tabs, underline, activeTab);
 
   // 本类型选项：只有这种文件类型自己有的项，没有就不画这一节。
   const options = sec({ title: t("本类型选项") });
@@ -2036,35 +2020,6 @@ function renderParamsPage(host: HTMLElement): void {
   const tmCard = renderTmParamsCard();
   tmCard.classList.add("rise-skip");
   host.append(tmCard);
-}
-
-/** 把下划线放到当前页签下面；上一次的位置还在时先停在那里，再滑过来。 */
-function placeTabUnderline(tabs: HTMLElement, underline: HTMLElement, active: HTMLElement | null): void {
-  // 页签多到换行时，下划线跟着落到所在那一行的底边。
-  const target = () => (active ? { left: active.offsetLeft, top: active.offsetTop + active.offsetHeight - 1, width: active.offsetWidth } : null);
-  const apply = (pos: { left: number; top: number; width: number }) => {
-    underline.style.width = `${pos.width}px`;
-    underline.style.transform = `translate(${pos.left}px, ${pos.top}px)`;
-  };
-  requestAnimationFrame(() => {
-    if (!tabs.isConnected) return;
-    const next = target();
-    if (!next) return;
-    const previous = paramsTabUnderline;
-    paramsTabUnderline = next;
-    if (!previous || (previous.left === next.left && previous.top === next.top && previous.width === next.width)) {
-      underline.classList.add("still");
-      apply(next);
-      void underline.offsetWidth;
-      underline.classList.remove("still");
-      return;
-    }
-    underline.classList.add("still");
-    apply(previous);
-    void underline.offsetWidth;
-    underline.classList.remove("still");
-    apply(next);
-  });
 }
 
 /** 运行时注册的类型的页签：目标语言和源语言（速率与重试那一节只放一句说明，这类类型按文本翻译模型取默认值）。 */

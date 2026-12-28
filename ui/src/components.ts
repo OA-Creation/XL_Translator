@@ -215,6 +215,14 @@ export function createButton(options: ButtonOptions): HTMLButtonElement {
   return button;
 }
 
+/** 点了会弹出菜单的按钮（「更多」）：文字在前，小箭头在后。 */
+export function createMenuButton(options: Omit<ButtonOptions, "icon">): HTMLButtonElement {
+  const button = createButton(options);
+  button.classList.add("menu-btn");
+  button.append(icon("chev", { size: "sm" }));
+  return button;
+}
+
 // ---------------------------------------------------------------------------
 // busy button（要等结果的按钮：转圈 + 「测试中…」，锁住不能连点）
 // ---------------------------------------------------------------------------
@@ -1827,6 +1835,8 @@ export interface SegmentedOptions {
   motionKey?: string;
   /** 每行放几个，放不下一行的（四个选项挤在窄栏里）排成几行几列，滑块在格子间移动。不给就是一行。 */
   columns?: number;
+  /** 切换的是整块内容（页签），不是一个选项：读屏按页签念，方向键在页签之间移动。 */
+  tabs?: boolean;
 }
 
 // 滑块正在滑的那一段，按 motionKey 记：重画出来的新控件读到它就从同一时刻接着播。
@@ -1844,7 +1854,7 @@ export function createSegmented(options: SegmentedOptions): HTMLDivElement {
   }
   // 第 i 项在第几行第几列：滑块按自身宽高平移，格子等宽等高，所以列号、行号乘 100% 正好落到那一格。
   const at = (i: number) => `translate(${(i % columns) * 100}%, ${Math.floor(i / columns) * 100}%)`;
-  root.setAttribute("role", "radiogroup");
+  root.setAttribute("role", options.tabs ? "tablist" : "radiogroup");
   if (options.ariaLabel) root.setAttribute("aria-label", options.ariaLabel);
   const thumb = el("span", { className: "thumb" });
   thumb.setAttribute("aria-hidden", "true");
@@ -1853,7 +1863,7 @@ export function createSegmented(options: SegmentedOptions): HTMLDivElement {
   const buttons = options.options.map((option) => {
     const button = el("button", { text: option.label });
     button.type = "button";
-    button.setAttribute("role", "radio");
+    button.setAttribute("role", options.tabs ? "tab" : "radio");
     button.disabled = Boolean(options.disabled);
     button.addEventListener("click", () => {
       if (option.value === current) return;
@@ -1879,9 +1889,24 @@ export function createSegmented(options: SegmentedOptions): HTMLDivElement {
     }
     buttons.forEach((button, i) => {
       button.classList.toggle("on", i === index);
-      button.setAttribute("aria-checked", String(i === index));
+      button.setAttribute(options.tabs ? "aria-selected" : "aria-checked", String(i === index));
+      if (options.tabs) button.tabIndex = i === index ? 0 : -1;
     });
   };
+  if (options.tabs) {
+    // ←/→ 移到哪个就选中哪个，Home/End 到两头。
+    root.addEventListener("keydown", (event) => {
+      const index = indexOf(current);
+      const last = buttons.length - 1;
+      const next = event.key === "ArrowRight" ? (index === last ? 0 : index + 1)
+        : event.key === "ArrowLeft" ? (index === 0 ? last : index - 1)
+          : event.key === "Home" ? 0 : event.key === "End" ? last : -1;
+      if (next < 0) return;
+      event.preventDefault();
+      buttons[next].focus();
+      buttons[next].click();
+    });
+  }
   const slide = options.motionKey ? segSlides.get(options.motionKey) : undefined;
   const elapsed = slide ? performance.now() - slide.started : Infinity;
   if (slide && elapsed < T_BASE && slide.to === indexOf(current) && slide.count === options.options.length) paint(slide.from, elapsed);

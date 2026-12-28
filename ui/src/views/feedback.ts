@@ -15,7 +15,7 @@ import type { ViewParams } from "../router";
 import { navigate } from "../router";
 import { setTopbar } from "../shell";
 import { ApiClient, ApiError, type TaskStatus } from "../api-client";
-import { clearElement, createButton, createCard, createDropdown, createHintBadge, openModal, showToast } from "../components";
+import { clearElement, createButton, createCard, createDropdown, createFold, createHintBadge, openModal, showToast } from "../components";
 import { icon, type IconName } from "../icons";
 import { currentLocale, localeTag, localized, t, tx } from "../i18n";
 import { taskStateWord } from "../task-state-labels";
@@ -625,7 +625,7 @@ function taskFilesCount(kinds: FileKind[]): string {
 
 function kindOption(options: { checked: boolean; title: string; hint: string; count?: string; onChange: (value: boolean) => void }): HTMLLabelElement {
   const row = document.createElement("label");
-  row.className = options.checked ? "feedback-kind on" : "feedback-kind";
+  row.className = "feedback-kind";
   const box = document.createElement("input");
   box.type = "checkbox";
   box.className = "ck";
@@ -993,14 +993,11 @@ function openPreviewModal(preview: PreviewPayload): void {
 }
 
 function previewBlock(title: string, text: string): HTMLElement {
-  const details = document.createElement("details");
-  details.className = "feedback-preview-block";
-  const summary = document.createElement("summary");
-  summary.textContent = title;
   const pre = document.createElement("pre");
   pre.textContent = text;
-  details.append(summary, pre);
-  return details;
+  const { root } = createFold({ title, content: pre });
+  root.classList.add("feedback-preview-block");
+  return root;
 }
 
 async function saveZip(): Promise<void> {

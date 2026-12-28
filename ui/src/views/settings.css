@@ -292,14 +292,6 @@
 .set-body .seg.seg-narrow { max-width: 360px; }
 .set-body .seg.seg-motion { width: 180px; }
 
-/* 页签：底部 2px 主色下划线，切换时滑过去（transform，Safari 15.1 可用）。页签多时换行。 */
-.set-body .tabs { position: relative; display: flex; flex-wrap: wrap; gap: 4px; padding: 0; border-bottom: 1px solid var(--line); }
-.set-body .tabs .tab { height: 36px; padding: 0 12px; margin: 0; border: 0; background: none; font: inherit; font-size: 13px; color: var(--ink-2); cursor: pointer; transition: color var(--t-fast) var(--ease-out); }
-.set-body .tabs .tab:hover { color: var(--ink); }
-.set-body .tabs .tab.on { color: var(--ink); font-weight: var(--fw-600); }
-.set-body .tabs .tab:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; border-radius: 6px; }
-.set-body .tabs .ul { position: absolute; left: 0; top: 0; width: 0; height: 2px; border-radius: 2px; background: var(--accent); pointer-events: none; transition: transform var(--t-page) var(--ease-out), width var(--t-page) var(--ease-out); }
-.set-body .tabs .ul.still { transition: none; }
 .set-body .params-head .sec-b { gap: 0; }
 
 /* 折叠块（内置规则、高级）：节内用，不再额外留上边距。 */

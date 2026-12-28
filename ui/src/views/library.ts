@@ -17,6 +17,7 @@ import {
   createLanguagePicker,
   createSwitchRow,
   createEmptyState,
+  createMenuButton,
   openModal,
   showToast,
   hideHint,
@@ -2318,9 +2319,7 @@ function rebuildToolbar(): void {
       ]),
   });
   // 「记忆库设置」浮层（toggleTmSettings）挂在「更多」按钮上；工具条重建后浮层改挂到新按钮。
-  const moreBtn = createButton({ label: t("更多"), onClick: () => openMoreMenu(moreBtn) });
-  moreBtn.classList.add("lib-more");
-  moreBtn.append(icon("chev", { size: "sm" }));
+  const moreBtn = createMenuButton({ label: t("更多"), onClick: () => openMoreMenu(moreBtn) });
   moreBtn.setAttribute("aria-haspopup", "menu");
   moreBtn.setAttribute("aria-expanded", String(Boolean(closeTmSettings)));
   tmSettingsBtn = moreBtn;
@@ -2560,6 +2559,7 @@ function createTableSkeleton(): HTMLDivElement {
 function renderTable(): void {
   if (!tableScrollEl) return;
   clearElement(tableScrollEl);
+  tableScrollEl.classList.toggle("bare", tmQueryReady() && !entries.length);
   if (!tmQueryReady()) {
     tableScrollEl.append(createTableSkeleton());
     updateSelectionUi();
