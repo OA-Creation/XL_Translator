@@ -4249,8 +4249,8 @@ function buildRightFoot(surface: Surface, st: SurfaceState, active: boolean): HT
     const busy = submittingSurfaces.has(surface);
     // 完成后：「再翻译一次」= 按当前来源重新读取，读完直接开始。
     if (st.showBanner && st.bannerInfo && !busy) {
-      // PDF 完成页里打开了文件清单、或只勾了几个：同样先重新读取（停过的能接着翻），但只翻勾着的。
-      const picking = reviewsHere(surface, st) && (pickingFiles() || st.selected.size < st.files.length);
+      // 只勾了几个（或 PDF 完成页里打开了文件清单在挑）：同样先重新读取，停过的能接着翻，但只翻勾着的。
+      const picking = st.selected.size < st.files.length || (reviewsHere(surface, st) && pickingFiles());
       // 重新读取会换掉这个任务，排在后面的页就不再重画。
       const batch = batchRedrawing(surface);
       return createTaskControlFoot({ idle: {
