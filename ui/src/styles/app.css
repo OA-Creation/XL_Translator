@@ -816,6 +816,7 @@ table.review-tbl { table-layout: fixed; }
   color: var(--accent); font: inherit; font-size: 12px; font-weight: var(--fw-600);
   text-decoration: underline; text-underline-offset: 2px;
 }
+.toast-act kbd { display: inline-block; font: inherit; font-size: 11px; opacity: .75; margin-left: 6px; }
 .toast-act:hover { color: var(--accent-strong); }
 .toast.error .toast-act { color: var(--danger); }
 

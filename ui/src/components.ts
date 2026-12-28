@@ -2188,6 +2188,9 @@ export function openModal(options: ModalOptions): ModalHandle {
 
 export interface ToastAction {
   label: string;
+  /** 按钮后面显示的快捷键（platform.ts 的 shortcutLabel、ariaKeyShortcut）；按键由调用方监听。 */
+  shortcut?: string;
+  ariaShortcut?: string;
   onClick: () => void;
 }
 
@@ -2216,6 +2219,8 @@ export function showToast(options: ToastOptions): HTMLElement {
     const text = el("span", { className: "toast-text", text: options.message });
     const action = el("button", { className: "toast-act", text: options.action.label });
     action.type = "button";
+    if (options.action.shortcut) action.append(el("kbd", { text: options.action.shortcut }));
+    if (options.action.ariaShortcut) action.setAttribute("aria-keyshortcuts", options.action.ariaShortcut);
     action.addEventListener("click", () => {
       dismissToast(toast);
       options.action?.onClick();
