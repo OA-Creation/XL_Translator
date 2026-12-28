@@ -74,10 +74,6 @@ export async function loadNumbers(client: ApiClient, id: string, snapshot: PdfPa
   }
 }
 
-export function hasNumbers(page: PdfPage) {
-  return pages.has(page);
-}
-
 /** 重画后没能自动核对的处。「暂不确定」另外计数，不算在内。 */
 function unverified(entry: Numbers) {
   return entry.items.filter(notVerified);

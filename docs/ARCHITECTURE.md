@@ -640,7 +640,7 @@ status | stop`（源码里 `./.venv/bin/python3 -m cli …`）。`scripts/launch
 | `ui/src/views/workspace-pdf-grid.ts` | PDF 任务的逐页面板：上面是全部页码的格子（要处理的排最前），下面固定看一页（原因、原文译文 对照、操作按钮），旁边的标签里进行中是运行日志，结束后是文件清单 |
 | `ui/src/views/workspace-pdf-numbers.ts` | PDF 扫描页数字确认面板、原文放大和双栏定位，按页保存逐处选择 |
 | `ui/src/views/workspace-pdf-page-actions.ts` | 翻译工作区 · PDF 任务没结束时对单页的操作：立即重试 / 重新生成、跳过、取消 |
-| `ui/src/views/workspace-pdf-pages.ts` | 翻译工作区 · PDF 任务结束后的逐页审核卡片（失败页批量重跑、分组折叠、只看有问题的页）、 页对比弹窗、每页的结果和说明文字，以及逐页快照拉取 |
+| `ui/src/views/workspace-pdf-pages.ts` | 翻译工作区 · PDF 任务结束后单页和批量重新生成、页对比弹窗、每页的结果和说明文字，以及逐页快照拉取 |
 | `ui/src/views/workspace-pdf-route.ts` | 工作台：PDF 页的「翻译方式」区（按页自动选择 / 整页图像翻译）和本机条件、所选文件页面类型的查询 |
 | `ui/src/views/workspace-resume-modal.ts` | 工作台：「上次翻到一半」的续译弹窗 |
 | `ui/src/views/workspace-revision-modal.ts` | 工作台：Word 文件里有未接受的修订时，开始前问怎么处理的弹窗 |

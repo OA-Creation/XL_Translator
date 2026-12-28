@@ -114,6 +114,7 @@ try {
     }
     return route.fulfill({ json: entry });
   });
+  const cell = number => tab.locator(".pdf-cell").getByText(String(number), { exact: true }).first();
   const render = async () => {
     await tab.goto(base);
     await tab.evaluate(async () => {
@@ -122,13 +123,22 @@ try {
       const { injectIconSprite } = await import("/src/icons.ts");
       injectIconSprite();
       const { stateOf } = await import("/src/views/workspace.ts");
-      const { buildPdfReviewCard, fetchPdfPagesSnapshot } = await import("/src/views/workspace-pdf-pages.ts");
+      const { fetchPdfPagesSnapshot } = await import("/src/views/workspace-pdf-pages.ts");
+      const { buildPdfDonePanel } = await import("/src/views/workspace-pdf-done.ts");
+      const { morphNode } = await import("/src/morph.ts");
       const st = stateOf("pdf");
       st.task = { task: { task_id: "demo", state: "done", terminal: true } };
-      st.renderer = () => document.querySelector("section").replaceChildren(buildPdfReviewCard("pdf", st.task));
+      // Same as the app: the old panel is updated in place.
+      st.renderer = () => {
+        const host = document.querySelector("section");
+        const panel = buildPdfDonePanel("pdf", st.task, 1, document.createElement("div"), () => {});
+        if (host.firstChild) morphNode(host.firstChild, panel);
+        else host.append(panel);
+      };
       assertLoaded(await fetchPdfPagesSnapshot("pdf", "demo"));
       function assertLoaded(ok) { if (!ok) throw Error("snapshot unavailable"); }
     });
+    await cell(2).click();
   };
   const text = s => tab.getByText(s, { exact: !s.startsWith("已选") && !s.startsWith("有 1") });
   const press = key => tab.keyboard.press(key);
@@ -136,7 +146,7 @@ try {
   await render();
   assert.equal(await badge.count(), 0);
   assert.equal(await text("Not Found").count(), 0);
-  await text("查看对比").nth(1).click();
+  await tab.locator(".scan-compare").click();
   assert.equal(await tab.locator(".scan-panel").count(), 0);
   await press("Escape");
   enabled = true;
@@ -173,9 +183,7 @@ try {
   await render();
   assert.match(await badge.innerText(), /数字待确认 3 处/);
   await tab.screenshot({ path: out+"/review.png" });
-  await tab.locator(".pdf-review-card input").check();
-  assert.equal(await tab.locator(".pdf-review-card tr:visible").count(), 2);
-  await tab.locator(".pdf-review-card input").uncheck();
+  assert.equal(await tab.locator(".pdf-cell").first().innerText(), "2", "a page with open numbers comes first");
   await badge.click();
   await tab.locator(".scan-layer .active").nth(1).waitFor();
   assert.ok(await tab.locator(".macts .pri").isDisabled());
@@ -224,35 +232,15 @@ try {
   assert.equal(confirms, 2);
   await press("Escape");
   await tab.locator(".modal").waitFor({ state: "detached" });
-  assert.ok(await text("查看对比").nth(1).evaluate(node => node === document.activeElement));
+  assert.ok(await tab.locator(".scan-compare").evaluate(node => node === document.activeElement));
   const resetChoices = () => {
     entry.pending = entry.items.length;
     entry.confirmed = false;
     entry.unsure = 0;
     for (const item of entry.items) item.choice = null;
   };
-  const filter = tab.locator(".pdf-review-card .onlybad input");
+  const next = tab.getByRole("button", { name: "下一页" });
   const focused = node => node === document.activeElement && node.getClientRects().length > 0;
-  for (const multi of [false, true]) {
-    resetChoices();
-    if (multi) snapshot.files.push({ ...snapshot.files[0], name: "other.pdf", relative_path: "other.pdf" });
-    await render();
-    if (!multi) await filter.check();
-    await badge.click();
-    for (let i = 1; i <= 3; i++) {
-      await press("1");
-      await text(`已选 ${i} / 3 处`).waitFor();
-    }
-    await text("确认本页").click();
-    await text("已记录本页选择").waitFor();
-    await press("Escape");
-    await tab.locator(".modal").waitFor({ state: "detached" });
-    assert.equal(await filter.isChecked(), !multi);
-    assert.ok(await tab.locator("[data-scan-page]").isHidden());
-    if (multi) assert.equal(await tab.locator(".grp").first().getAttribute("aria-expanded"), "false");
-    assert.ok(await tab.locator(".pdf-review-card table").evaluate(focused), multi ? "collapsed group" : "filtered row");
-    if (multi) snapshot.files.pop();
-  }
 
   // Release the response after dismissal, without relying on a timing race.
   for (const moveAway of [false, true]) {
@@ -267,28 +255,23 @@ try {
     await press("Escape");
     await tab.locator(".modal").waitFor({ state: "detached" });
     assert.ok(await badge.evaluate(focused));
-    if (moveAway) await filter.focus();
+    if (moveAway) await next.focus();
     release();
     await tab.getByText(/数字待确认 2 处/).waitFor();
-    assert.ok(await (moveAway ? filter : badge).evaluate(focused), "late choice response");
+    assert.ok(await (moveAway ? next : badge).evaluate(focused), "late choice response");
     delayedChoice = undefined;
   }
   // Keyboard moves made while the response is held must survive the rebuild.
   const lost = [];
-  const rows = tab.locator("[data-scan-page]");
-  const groups = tab.locator(".grp");
   const editText = tab.getByRole("button", { name: "改文字" });
   await tab.route("**/api/tasks/demo/review-edit/summary", route => route.fulfill({ json: { available: true } }));
-  for (const [tabs, target, { key = "Tab", multi, inplace } = {}] of [
-    [1, rows.nth(0).locator(".scan-compare")], [2, rows.nth(1).locator(".scan-badge")],
-    [1, groups.nth(0), { key: "Shift+Tab", multi: true }], [2, groups.nth(1), { multi: true }],
-    [2, editText, { inplace: true }],
+  for (const [tabs, target, { key = "Tab", inplace } = {}] of [
+    [1, next], [1, cell(6), { key: "Shift+Tab" }], [6, editText, { inplace: true }],
   ]) {
     resetChoices();
-    others = multi || inplace ? [] : [{ ...structuredClone(entry), page: 4 }];
-    if (multi) snapshot.files.push({ ...snapshot.files[0], name: "other.pdf", relative_path: "other.pdf" });
-    const plain = snapshot.files[0].pages[2];
-    if (inplace) snapshot.files[0].pages[2] = { ...plain, inplace_status: "done", inplace_review: 1 };
+    others = inplace ? [] : [{ ...structuredClone(entry), page: 4 }];
+    const plain = snapshot.files[0].pages[1];
+    if (inplace) snapshot.files[0].pages[1] = { ...plain, inplace_status: "done", inplace_review: 1 };
     await render();
     if (inplace) await editText.waitFor();
     let release;
@@ -305,10 +288,9 @@ try {
     release();
     await tab.getByText(/数字待确认 2 处/).waitFor();
     if (!await target.evaluate(focused))
-      lost.push(`${key} x${tabs}${multi ? " multi" : ""}${inplace ? " inplace" : ""}: focus on ${await tab.evaluate(() => document.activeElement.tagName)}`);
+      lost.push(`${key} x${tabs}${inplace ? " inplace" : ""}: focus on ${await tab.evaluate(() => document.activeElement.tagName)}`);
     delayedChoice = undefined;
-    if (multi) snapshot.files.pop();
-    snapshot.files[0].pages[2] = plain;
+    snapshot.files[0].pages[1] = plain;
   }
   assert.deepEqual(lost, []);
 
@@ -357,12 +339,12 @@ try {
   assert.match(await tab.locator(".scan-tabs .btn").first().innerText(), /^!/);
   assert.equal(await primary.innerText(), "已核对");
   await tab.waitForFunction(() => document.querySelectorAll(".pdf-compare-imgwrap > svg").length === 2);
-  assert.equal(images, before + 1, "the new page image is loaded once");
+  assert.equal(images, before + 2, "the new page image is loaded once for the window and once for the panel");
   await tab.locator(".scan-tabs .btn").first().click();
   await tab.getByText(/这一处重画后没能自动核对/).waitFor();
   await tab.screenshot({ path: out+"/unverified.png" });
   // A person can settle what the check could not. A failed save changes nothing.
-  const row = tab.locator(".pdf-review-card tr").nth(2);
+  const row = tab.locator(".pdf-now");
   assert.doesNotMatch(await row.innerText(), /你已核对本页数字/);
   unavailable = true;
   await primary.click();

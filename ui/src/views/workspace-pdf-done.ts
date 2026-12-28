@@ -48,7 +48,7 @@ export function buildPdfDonePanel(surface: Surface, local: LocalTask, fileCount:
   const mode: PanelMode = {
     ended: true,
     other: { label: [t("文件"), fileCount].join(" "), build: () => files },
-    notices: buildNotices(surface, taskId, snapshot, pages.length),
+    notices: buildNotices(surface, taskId, snapshot, pages.length, unavailable),
     group: (page) => pageNeedsLook(page) ? "todo" : "rest",
     cell,
     chip: (file, page) => redrawing(file, page) ? createChip({ label: t("重新生成中"), tone: "tint" }) : reviewResultChip(page, stopped, snapshot.review_enabled),
@@ -139,7 +139,7 @@ function buildActions(surface: Surface, taskId: string, snapshot: PdfPagesSnapsh
 }
 
 /** 格子上面的提示条：数字确认记录的提醒，以及失败的几页（或正在进行的批量重新生成）。 */
-function buildNotices(surface: Surface, taskId: string, snapshot: PdfPagesSnapshot, total: number): HTMLElement[] {
+function buildNotices(surface: Surface, taskId: string, snapshot: PdfPagesSnapshot, total: number, unavailable: boolean): HTMLElement[] {
   const notices: HTMLElement[] = [];
   const warning = numberNotices.get(snapshot);
   if (warning) {
@@ -147,7 +147,7 @@ function buildNotices(surface: Surface, taskId: string, snapshot: PdfPagesSnapsh
     line.textContent = warning;
     notices.push(line);
   }
-  const bar = buildBatchBar(surface, taskId) ?? buildFailedBar(surface, taskId, snapshot, total);
+  const bar = buildBatchBar(surface, taskId) ?? buildFailedBar(surface, taskId, snapshot, total, unavailable);
   if (bar) notices.push(bar);
   return notices;
 }
@@ -183,7 +183,7 @@ function buildBatchBar(surface: Surface, taskId: string): HTMLElement | null {
 }
 
 /** 失败页按所在文件有没有写出来分两拨：写出来的能单页重新生成，没写出来的只能整份再翻。 */
-function buildFailedBar(surface: Surface, taskId: string, snapshot: PdfPagesSnapshot, total: number): HTMLElement | null {
+function buildFailedBar(surface: Surface, taskId: string, snapshot: PdfPagesSnapshot, total: number, unavailable: boolean): HTMLElement | null {
   const failed: PdfPageRow[] = snapshot.files.flatMap((file) => file.pages.filter(pageNeedsRerun).map((page) => ({ file, page })));
   if (!failed.length) return null;
   const again = failed.filter(({ file }) => fileProducedOutput(file));
@@ -213,7 +213,7 @@ function buildFailedBar(surface: Surface, taskId: string, snapshot: PdfPagesSnap
     bar.append(createButton({
       label: t("仅重新生成这 {0} 页", again.length),
       size: "mini",
-      disabled: rerunGoing(surface, taskId, snapshot) || !snapshot.terminal || !snapshot.rerun_actionable,
+      disabled: rerunGoing(surface, taskId, snapshot) || unavailable || !snapshot.terminal || !snapshot.rerun_actionable,
       onClick: () => confirmPdfBatchRerun(surface, taskId, again),
     }));
   }

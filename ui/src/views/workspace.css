@@ -892,31 +892,11 @@ input.ws-swatch-input::-webkit-color-swatch {
 }
 
 /*
- * PDF 逐页审核卡片专属样式：
- *   .linklike.disabled     —— actionable=false 时的操作链接，保留常驻但不可点。
- *   .pdf-file-group        —— 逐页审核表按 relative_path 分组的文件小标题行（多文件时才出现）。
+ * PDF 页对比弹窗：
  *   .pdf-compare*          —— 对比模态里原文/译文页图并排的两栏布局。
  *   .modal:has(.pdf-compare) —— app.css 把 .modal 定死 400px，页对比需要更宽，用 :has() 局部加宽，
  *                                不改 components.ts 的通用模态结构。
  */
-
-.linklike.disabled {
-  color: var(--ink-3);
-  cursor: not-allowed;
-}
-.linklike.disabled:hover {
-  text-decoration: none;
-}
-
-.pdf-file-group td {
-  background: var(--surface-2);
-  color: var(--ink-2);
-  font-weight: var(--fw-600);
-  font-size: 12px;
-  /* padding 归零：这个 td 现在整个塞一个 .grp 按钮，按钮自己有 padding，
-     两层 padding 叠在一起会把标题行的点击热区往里挤一圈。 */
-  padding: 0;
-}
 
 .modal:has(.pdf-compare) {
   width: min(920px, 92vw);
@@ -965,17 +945,7 @@ input.ws-swatch-input::-webkit-color-swatch {
   text-align: center;
 }
 
-/*
- * 失败页横幅 + 分组折叠 + 「只看有问题的页」筛选，照抄
- * docs/archive/mockups/2026-08-28_pdf_review_panel.html 的类名和配色（色值全部是 tokens.css
- * 的变量，样张本身也是抄的这一份，没有另起一套）：
- *   .pdf-fixbar      —— 卡片顶部的失败页横幅；.busy 是批量重跑进行中的蓝色变体。
- *   .grp / .cv / .fn / .sum —— 可折叠的文件分组标题行，.cv 跟着 aria-expanded 转向。
- *   .onlybad / .row-ok / .grp-clean —— 「只看有问题的页」筛选。挂在卡片根元素
- *     .pdf-review-card 上而不是 body：这张卡片会被反复插进真实页面里，污染全局类
- *     会连累别的卡片。
- *   tr.hid           —— 分组收起时隐藏的行，纯 display:none。
- */
+/* 失败页的提示条（workspace-pdf-done.ts）；.busy 是批量重新生成进行中的蓝色变体。 */
 
 .pdf-fixbar {
   display: flex;
@@ -1021,100 +991,6 @@ input.ws-swatch-input::-webkit-color-swatch {
   --spin-ring: var(--tint-line);
   --spin-gap: var(--accent);
   animation: ut-sp var(--t-spin) linear infinite;
-}
-
-.grp {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  width: 100%;
-  padding: 7px 12px;
-  background: none;
-  border: 0;
-  font: inherit;
-  font-weight: var(--fw-600);
-  font-size: 12px;
-  color: var(--ink-2);
-  cursor: pointer;
-  text-align: left;
-}
-.grp:hover {
-  background: var(--ground-2);
-}
-/* 尺寸交给 svg.ic.sm（app.css 里已定义 15x15），这里只管颜色和转向动画。 */
-.grp .cv {
-  flex: none;
-  color: var(--ink-3);
-  transition: transform var(--t-fast) var(--ease-out);
-}
-.grp[aria-expanded="false"] .cv {
-  transform: rotate(-90deg);
-}
-.grp .fn {
-  flex: 1;
-  color: var(--ink);
-  font-weight: var(--fw-600);
-}
-.grp .sum {
-  flex: none;
-  display: flex;
-  gap: 6px;
-  align-items: center;
-  font-weight: var(--fw-500);
-  color: var(--ink-3);
-}
-.grp .sum .bad {
-  color: var(--danger);
-  font-weight: var(--fw-650);
-}
-/* .flag 是 .bad 的建议复核版本：样张的示例数据没有「没失败但有页要复核」这种文件，
-   真实数据会有，收起状态下同样不能看起来像「全部通过」，见 buildGroupSummaryNodes()。 */
-.grp .sum .flag {
-  color: var(--warn);
-  font-weight: var(--fw-650);
-}
-
-.onlybad {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 12.5px;
-  color: var(--ink-2);
-  cursor: pointer;
-  user-select: none;
-}
-.onlybad input {
-  accent-color: var(--accent);
-  width: 14px;
-  height: 14px;
-  margin: 0;
-}
-.pdf-review-card.filter .row-ok {
-  display: none;
-}
-.pdf-review-card.filter .grp-clean {
-  display: none;
-}
-.pdf-review-card .row-none-bad {
-  display: none;
-}
-.pdf-review-card.filter .row-none-bad {
-  display: table-row;
-}
-.pdf-review-card .row-none-bad td {
-  color: var(--ink-3);
-  text-align: center;
-}
-
-tr.hid {
-  display: none;
-}
-
-/* 逐页审核表的「页」和「审核结果」两列不许折行：窗口一窄，「第 1 页」会断成
-   「第 1 / 页」、「建议复核」徽章断成两行半截，整行跟着被撑高。说明列照常折行。 */
-.pdf-review-card .tbl tr:not(.pdf-file-group) > td:nth-child(-n+2),
-.pdf-review-card .tbl th:nth-child(-n+2) {
-  white-space: nowrap;
 }
 
 /*

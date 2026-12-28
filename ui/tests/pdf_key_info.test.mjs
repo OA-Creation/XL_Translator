@@ -5,7 +5,7 @@ import test from "node:test";
 
 // Exercise the actual workspace renderers without loading the desktop shell.
 const src = readFileSync(new URL("../src/views/workspace-pdf-pages.ts", import.meta.url), "utf8");
-const body = src.slice(src.indexOf("function hasVisibleKeyInfoReview"), src.indexOf("function buildReviewRow"));
+const body = src.slice(src.indexOf("function hasVisibleKeyInfoReview"), src.indexOf("export function appendAroundEm"));
 const { reviewResultChip, pageNote } = Function(
   "createChip", "inplacePending", "t", "tx", "isChineseLocale", "pageIsUnreviewed", "redactedText",
   stripTypeScriptTypes(body).replace(/^export /gm, "") + "\nreturn {reviewResultChip, pageNote}"

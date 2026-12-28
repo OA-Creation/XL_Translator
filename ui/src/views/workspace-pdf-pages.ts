@@ -1,9 +1,8 @@
-// 翻译工作区 · PDF 任务结束后的逐页审核卡片（失败页批量重跑、分组折叠、只看有问题的页）、
-// 页对比弹窗、每页的结果和说明文字，以及逐页快照拉取。进行中的面板在 workspace-pdf-grid.ts。
+// 翻译工作区 · PDF 任务结束后单页和批量重新生成、页对比弹窗、每页的结果和说明文字，以及逐页快照拉取。
+// 面板在 workspace-pdf-grid.ts（怎么摆）和 workspace-pdf-done.ts（结束后能做什么）。
 //
 // 从 workspace.ts 拆出来，因为这一块只服务 PDF 板块、自成一体，却占了模板文件四分之一。
 // 主要入口：
-//   buildPdfReviewCard —— 左栏渲染时调用，返回卡片或 null；
 //   fetchPdfPagesSnapshot / schedulePdfSnapshotRefresh —— 任务事件流触发的快照拉取；
 //   stopPdfRerunTicker —— 任务结束、离开页面时停掉单页重跑的轮询。
 //
@@ -22,21 +21,15 @@ import {
 } from "../api-client";
 import { createButton, createChip, openModal, showToast, type ModalHandle } from "../components";
 import { isChineseLocale, t, tx } from "../i18n";
-import { icon } from "../icons";
 import { onNavigate } from "../router";
 import { getClient, refreshTerminalTask, rerender, stateOf, surfaceLabel, type LocalTask, type Surface } from "./workspace";
 import { el, redactedText } from "./workspace-util";
-import { hasNumbers, loadNumbers, numberBadge, numberNotices, numberPanel, numbersChecked } from "./workspace-pdf-numbers";
-import { pageActionsNote } from "./workspace-pdf-page-actions";
-import { FIT_CLIP } from "../text-fit";
+import { loadNumbers, numberBadge, numberPanel } from "./workspace-pdf-numbers";
 import { openReviewEditor, type ReviewEditHandle } from "./tasks-review-edit";
 import { positionLines } from "./tasks-review-position";
 import {
-  hasBabeldocPageReviewIssue,
   isScreenshotInplacePage,
   onReviewRewriteComplete,
-  resolveEditablePagesForFile,
-  shouldShowPdfPageEditButton,
 } from "../review-edit/pdf-helpers";
 import { isSummaryUnsupported, SummaryRetry } from "../review-edit/summary-retry";
 
@@ -62,27 +55,6 @@ const pendingReruns = new Map<Surface, PendingRerun>();
 export function pendingRerunFor(surface: Surface, taskId: string): PendingRerun | undefined {
   const pending = pendingReruns.get(surface);
   return pending && pending.taskId === taskId ? pending : undefined;
-}
-
-/** actionable=false 时按钮全部禁用但常驻显示，这句短话解释原因。
- *
- *  只在卡片顶部说一次。早先每个按钮的 title 上也挂着同一句，一张十几行的表里
- *  就有二十多个一模一样的悬浮提示，读起来像出了二十个不同的问题。按行不同的原因
- *  （比如按幅面跳过的页）仍然挂在该行的按钮上——那才是 title 该承担的。 */
-function pdfActionsDisabledReason(snapshot: PdfPagesSnapshot, pending?: PendingRerun): string {
-  if (!snapshot.terminal) return pageActionsNote(snapshot);
-  // 快照还没确认之前，用本地记的那一页说话——否则这句会写着「仍可单独重新生成某一页」，
-  // 而下面每一行的入口都已经是灰的，一屏之内自相矛盾。
-  // page_number > 0 这道额外的门槛是防「重跑刚结束那一瞬间」的显示闪烁：后端把 rerun
-  // 状态标记为「不在跑」和把 page_number 归零不保证是同一次写入，轮询有可能正好夹在
-  // 中间读到 active=true、page_number=0——页码从 1 开始，0 从来不是一页真实的页，
-  // 直接当「没有有效页码」处理，不把这个假页码报给用户。
-  const rerunningPage = snapshot.rerun.active && snapshot.rerun.page_number > 0 ? snapshot.rerun.page_number : pending?.pageNumber;
-  if (rerunningPage !== undefined) return t("第 {0} 页正在重新生成，完成后才能操作其他页；其他页仍可查看。", rerunningPage);
-  if (snapshot.rerun.error) return t("上次重新生成未成功：{0}", tx(redactedText(snapshot.rerun.error, t("输出文件未改动。"))));
-  // 终态能做的只有单页重生成：它不排队，点了立刻重跑，并把输出文件重新合成一遍。
-  if (snapshot.rerun_actionable) return t("任务已结束，仍可单独重新生成某一页。重新生成将立即重新处理该页并更新输出文件，原版本保留为「上一版」，可随时在对比窗口中换回。");
-  return t("任务已结束，仅可查看页面对比，无法执行其他操作。");
 }
 
 /** 这一页是不是正在被重新生成。终态没有逐页 SSE，这个判断只能来自快照。 */
@@ -357,32 +329,6 @@ export async function openPdfTaskReview(
   }
 }
 
-// ---------------------------------------------------------------------------
-// 逐页审核卡片：失败页横幅批量重跑 + 文件分组折叠 + 「只看有问题的页」筛选。
-// 三件事有个共同前提——这张卡片每次快照刷新都是整体重建 DOM（buildColLeft 每次都
-// 重新调用 buildPdfReviewCard()，不是增量更新），所以「哪个分组展开了」「筛选勾没勾」
-// 「批量重跑跑到第几页了」都不能存在 DOM 属性或函数局部变量上，一刷新就清零。全部搬到
-// 下面这几个模块级状态里，键是 taskId：同一个任务内随便怎么重渲染都不丢，切到别的
-// 任务或重启应用则从空开始（这正是任务书要的行为，不是偷懒没做持久化）。
-// ---------------------------------------------------------------------------
-
-interface PdfReviewUiState {
-  /** 每个文件分组的展开/收起，键是 file.relative_path；没记录过的文件按
-   *  defaultGroupOpen 规则现算，不预先填满整张表。 */
-  collapse: Map<string, boolean>;
-  /** 「只看有问题的页」勾选框。 */
-  onlyBad: boolean;
-}
-const pdfReviewUiState = new Map<string, PdfReviewUiState>();
-function reviewUiState(taskId: string): PdfReviewUiState {
-  let state = pdfReviewUiState.get(taskId);
-  if (!state) {
-    state = { collapse: new Map(), onlyBad: false };
-    pdfReviewUiState.set(taskId, state);
-  }
-  return state;
-}
-
 /** 这一页算不算「失败页批量重跑」的目标：跟 reviewResultChip 同一套失败判断
  *  （status === "failed" || placeholder），但排除用户已经在面板里主动跳过的占位页——
  *  那是用户自己认下的结果，批量重跑不该替他们翻案；真要改主意，这一行自己的
@@ -401,9 +347,7 @@ export function fileProducedOutput(file: PdfPageFile): boolean {
 
 /** 「这一页算不算有问题」统一按 reviewResultChip 判出来的颜色定，不重新发明一套规则：
  *  dgr（失败 / 已跳过占位）和 warn（建议复核 / 审核未通过 / 待复核 / 任务已停止时的
- *  待处理页）都算。折叠默认展开、分组小结、「只看有问题的页」筛选三处共用这一个答案，
- *  保证它们说的是同一件事，不会出现「筛选说这页没问题，分组小结却把它算进失败」这种
- *  对不上。taskStopped 只影响 reviewResultChip 对 pending 页给出的颜色，见那边注释。 */
+ *  待处理页）都算。各处共用这一个答案。taskStopped 只影响 reviewResultChip 对 pending 页给出的颜色，见那边注释。 */
 export function pageIsProblem(page: PdfPage, taskStopped: boolean): boolean {
   if (page.checked) return false;
   if (numberBadge(page)) return true;
@@ -415,39 +359,6 @@ export function pageIsProblem(page: PdfPage, taskStopped: boolean): boolean {
 export function pageNeedsLook(page: PdfPage): boolean {
   if (page.checked) return false;
   return pageIsProblem(page, false) || Boolean(page.doubts?.some((doubt) => doubt.severity === "error"));
-}
-
-interface PdfGroupHandle {
-  fileKey: string;
-  /** 这个文件里有没有需要批量重跑的失败页——只看 pageNeedsRerun，不算「建议复核」。
-   *  「定位到这几页」按的就是这条：只展开真正失败的分组，跟决定默认展开/收起状态、
-   *  分组小结用的「有问题」（失败 + 建议复核）不是同一个判断，两者故意分开。 */
-  hasFailingPage: boolean;
-  rows: HTMLTableRowElement[];
-  /** 单文件任务不建分组标题行，这时候没有按钮可切，toggleGroupOpen 对它是空操作。 */
-  button?: HTMLButtonElement;
-}
-
-/** 展开/收起一个文件分组：aria-expanded 驱动箭头旋转（CSS 选择器，见 workspace.css
- *  的 .grp[aria-expanded="false"] .cv），行的 hid 类直接控制显示；顺手把新状态写回
- *  reviewUiState，不用等下一次整卡重渲染。 */
-function toggleGroupOpen(ui: PdfReviewUiState, handle: PdfGroupHandle, open?: boolean): void {
-  const btn = handle.button;
-  if (!btn) return;
-  const next = open ?? btn.getAttribute("aria-expanded") !== "true";
-  btn.setAttribute("aria-expanded", String(next));
-  handle.rows.forEach((row) => row.classList.toggle("hid", !next));
-  ui.collapse.set(handle.fileKey, next);
-}
-
-/** 「定位到这几页」：照抄样张 focusBad() 的效果——含失败页的分组展开、干净分组收起，
- *  再滚到第一个失败页。单文件任务没有分组按钮可切（toggleGroupOpen 对它是空操作），
- *  滚动仍然生效。 */
-function focusFailingPages(ui: PdfReviewUiState, handles: PdfGroupHandle[], firstFailingRow: HTMLTableRowElement | null): void {
-  for (const handle of handles) {
-    if (handle.button) toggleGroupOpen(ui, handle, handle.hasFailingPage);
-  }
-  firstFailingRow?.scrollIntoView({ block: "center", behavior: "smooth" });
 }
 
 /** 有译文，但审核模型没看过：没有能用的模型，或没审成。 */
@@ -466,80 +377,6 @@ export function pageIsUnfinished(page: PdfPage): boolean {
  *  原位替换在其余页翻完后才做，做完才有 inplace_status。这期间它不是「按幅面跳过」。 */
 function inplacePending(page: PdfPage): boolean {
   return Boolean(page.inplace_requested) && !page.inplace_status;
-}
-
-/** 分组标题右侧常驻小结。
- *
- *  这里只说数得出来的事，不下「全部通过」这种总结论，除非真的每一页都跑完且没问题。
- *  之前的写法把「还没跑完」和「通过」混成一档，代价是两处睁眼说瞎话：
- *
- *  1. 任务刚开跑，快照里所有文件的所有页都是 pending，小结却写「17 页全部通过」——
- *     一页都还没翻。多文件任务必然经过这一刻，不是边角情况。
- *  2. 预处理就失败的文件（PDF 打不开、图片校验没过）page_count 是 0、一页都没有，
- *     `total - failed` 算出来是 0，小结写「0 页全部通过」。改动前这里是中性的
- *     「xxx.pdf · 0 页」，不说谎；这是新引入的虚假肯定，而且正好落在最该被看见的
- *     文件上。文件级的失败原因 status/error 快照里现成有，直接用。
- *
- *  所以改成分桶累加：失败 / 已停止 / 建议复核 / 待处理 / 通过，哪档是 0 就不出现。 */
-function buildGroupSummaryNodes(file: PdfPageFile, taskStopped: boolean, reviewEnabled: boolean): HTMLElement[] {
-  if (file.pages.length === 0) {
-    // 一页都没有：要么预处理就失败（打不开、图片校验没过），要么还没轮到预处理。
-    // 有页的失败文件（例如单张图片那一页没生成出来）不是「打不开」，往下按页分桶说。
-    const span = el("span", file.status === "failed" ? "bad" : "");
-    span.textContent = file.status === "failed" ? t("无法打开文件") : t("待处理");
-    return [span];
-  }
-
-  const pages = file.pages;
-  const failed = pages.filter(pageNeedsRerun);
-  // 停止时还没排上号的页单独一档：它既不是「试过没通过」（失败/建议复核），也不是
-  // 「还在排队，等着轮到」（待处理）——任务已经定格在终态，它不会再自己轮到。混进
-  // 前两档的任何一档都会让用户会错意（以为程序判定这页有质量问题，或以为程序还在
-  // 后台继续跑），见 reviewResultChip 对 pending 页在 taskStopped 下的处理。
-  const stoppedSet = new Set(taskStopped ? pages.filter((page) => !pageNeedsRerun(page) && (page.status === "pending" || inplacePending(page))) : []);
-  const flagged = pages.filter((page) => !pageNeedsRerun(page) && !stoppedSet.has(page) && pageIsProblem(page, taskStopped));
-  const unfinished = pages.filter((page) => !pageNeedsRerun(page) && !stoppedSet.has(page) && !pageIsProblem(page, taskStopped) && pageIsUnfinished(page));
-  // 按幅面跳过的 A3+ 页没有翻译，只是原样保留——不能算进「通过」。以前一份只有一页
-  // A3 的文件汇总写着「1 页全部通过」，展开才看到那一页是「按幅面跳过」。
-  const isSkippedOversize = (page: PdfPage): boolean =>
-    Boolean(page.skipped_oversize) && page.inplace_status !== "done" && !inplacePending(page) && !page.kept_reason && page.word_status !== "done" && page.babeldoc_status !== "done";
-  const oversize = pages.filter((page) => !pageNeedsRerun(page) && !stoppedSet.has(page) && !flagged.includes(page) && !unfinished.includes(page) && isSkippedOversize(page));
-  const placed = new Set([...failed, ...stoppedSet, ...flagged, ...unfinished, ...oversize]);
-  // 审核模型没看过的页不能算进「通过」。
-  const unreviewed = pages.filter((page) => !placed.has(page) && pageIsUnreviewed(page));
-  const passed = pages.length - placed.size - unreviewed.length;
-
-  if (passed === pages.length) {
-    const all = el("span");
-    // 没开逐页审核时谁也没判过「通过」，只能说「已生成」。
-    all.textContent = reviewEnabled ? t("{0} 页全部通过", pages.length) : t("{0} 页已生成", pages.length);
-    return [all];
-  }
-
-  const parts: HTMLElement[] = [];
-  const push = (text: string, className?: string): void => {
-    const node = el("span", className);
-    node.textContent = text;
-    parts.push(node);
-  };
-  if (failed.length > 0) push(t("{0} 失败", failed.length), "bad");
-  if (stoppedSet.size > 0) push(t("{0} 已停止", stoppedSet.size), "flag");
-  if (flagged.length > 0) push(t("{0} 建议复核", flagged.length), "flag");
-  if (unfinished.length > 0) push(t("{0} 待处理", unfinished.length));
-  if (oversize.length > 0) push(t("{0} 原样保留", oversize.length));
-  if (unreviewed.length > 0) push(t("{0} 未审核", unreviewed.length));
-  if (passed > 0) push(reviewEnabled ? t("{0} 通过", passed) : t("{0} 已生成", passed));
-
-  const out: HTMLElement[] = [];
-  parts.forEach((node, i) => {
-    if (i > 0) {
-      const dot = el("span");
-      dot.textContent = "·";
-      out.push(dot);
-    }
-    out.push(node);
-  });
-  return out;
 }
 
 interface PdfBatchRerunState {
@@ -568,7 +405,7 @@ function sleep(ms: number): Promise<void> {
 
 /** 等当前这一页真正跑完（rerun.active 归 false）才能发下一页。终态的单页重跑只有一个
  *  槽位——PdfPagesSnapshot.rerun 是整个任务一份，不是按页分的（见它上面的注释，以及
- *  pdfActionsDisabledReason 里「第 N 页正在重新生成，跑完再操作下一页」那句），批量
+ *  workspace-pdf-done.ts 的 rerunBlocked 里「第 N 页正在重新生成，跑完再操作下一页」那句），批量
  *  重跑没法并发发起，只能串行等。轮询节奏跟 startPdfRerunTicker 一样是 2 秒一次，但
  *  不复用那个 interval：那套是给「用户手动点了单独一页」配的独立计时器，跟这里
  *  「等完一页再发下一页」的串行 await 用途不一样，硬凑一起只会让两边互相踩状态。
@@ -607,8 +444,8 @@ async function waitForRerunSlot(surface: Surface, taskId: string): Promise<boole
 /** 「只重跑这 N 页」确认后的批量执行。走的是终态专用的 rerunPdfPage——立即触发、跑完
  *  覆盖输出，不是 runPdfPageAction 包的 regeneratePdfPage 那条「排队」
  *  的路：后者是给还没结束的任务用的（触发后要等任务继续跑才生效），api-client.ts 在
- *  rerunPdfPage 上明确写着「终态任务专用：现在就重跑」。这条横幅只在 snapshot.terminal
- *  时出现（见 buildPdfReviewCard），用 regeneratePdfPage 会跟 rerun_actionable 的语义
+ *  rerunPdfPage 上明确写着「终态任务专用：现在就重跑」。那个提示条只在任务结束后
+ *  出现（workspace-pdf-done.ts），用 regeneratePdfPage 会跟 rerun_actionable 的语义
  *  对不上——终态任务本来就不该走「排队等继续翻译」这条路，因为它不会再继续翻译了。 */
 async function runPdfBatchRerun(surface: Surface, taskId: string, rows: PdfPageRow[]): Promise<void> {
   const batch: PdfBatchRerunState = { taskId, total: rows.length, done: 0, current: null, stopped: false };
@@ -698,279 +535,6 @@ export function confirmPdfBatchRerun(surface: Surface, taskId: string, rows: Pdf
       },
     ],
   });
-}
-
-const reviewTables = new WeakMap<LocalTask, HTMLTableElement>();
-
-export function buildPdfReviewCard(surface: Surface, local: LocalTask): HTMLElement | null {
-  const snapshot = local.pdfPagesSnapshot;
-  if (!snapshot || !snapshot.files.length) return null;
-  const taskId = local.task.task_id;
-  if (pdfWorkspaceReviewEditor && pdfWorkspaceReviewEditor.taskId !== taskId) {
-    pdfWorkspaceReviewEditor.close();
-  }
-  const hasEditCandidate =
-    snapshot.terminal &&
-    snapshot.files.some((file) =>
-      file.pages.some(
-        (page) =>
-          shouldShowPdfPageEditButton({ terminal: snapshot.terminal, file, page }) ||
-          ((file.status === "completed" || file.status === "needs_review") &&
-            page.babeldoc_status === "done" &&
-            hasBabeldocPageReviewIssue(page)),
-      ),
-    );
-  const reviewSummary = hasEditCandidate ? ensurePdfReviewEditSummary(surface, taskId) : null;
-  const multiFile = snapshot.files.length > 1;
-  const ui = reviewUiState(taskId);
-  const batch = pdfBatchRerunState[surface];
-  const batchRerunActive = !!batch && batch.taskId === taskId;
-  // 只认「已停止」这一个终态。注意这是范围裁剪、不是成因差异：error 终态下同样
-  // 会留下 pending 页（_discard_stopped_pages 在 _process_prepared_pages 的
-  // finally 里，对致命模型错误等所有出口一样生效，见
-  // core/pdf_image_translation.py），那些页现在仍显示灰色「待处理」。审计批次 2
-  // 第①条的范围只覆盖「停止」，error 终态的同类改进是另一条待办。
-  const taskStopped = local.task.state === "stopped";
-
-  // .pdf-review-card 是「只看有问题的页」筛选的挂载点（card.filter .row-ok /
-  // .grp-clean 定义在 workspace.css），特意挂在这张卡片自己身上而不是 body：卡片会
-  // 反复整体重建并重新插入页面，全局类名一勾就会连累界面上其它跟这次筛选无关的东西。
-  const card = el("div", "card pdf-review-card");
-  card.classList.toggle("filter", ui.onlyBad);
-  // 终态和上面的任务清单对半分高度（见 buildColLeft）；按内容撑高的话，展开几个文件
-  // 就会把任务清单压成只剩标题。
-  card.style.cssText = "flex:1 1 0%;min-height:240px;display:flex;flex-direction:column;overflow:hidden";
-  const head = el("div", "tc-head");
-  const b = el("b");
-  // 没开审核时这块只是逐页的生成结果，叫「逐页审核」会让人以为每页都审过了。
-  b.textContent = snapshot.review_enabled ? t("逐页审核") : t("逐页结果");
-  const span = el("span");
-  // 审核关着的时候不能还说「审核模型逐页检查」：同一张表里每一行写的都是「未审核 · 本次
-  // 没有让审核模型看这一页」，一屏之内两句话对不上。卡片本身照常用（重试、跳过都在这里）。
-  span.textContent = snapshot.review_enabled
-    ? t("审核模型逐页检查版式与译文完整性")
-    : t("本次未开启逐页审核，以下为各页的生成结果");
-  head.append(b, span);
-
-  const tools = el("div", "tc-tools");
-  const onlyBadLabel = el("label", "onlybad");
-  const onlyBadInput = document.createElement("input");
-  onlyBadInput.type = "checkbox";
-  onlyBadInput.checked = ui.onlyBad;
-  onlyBadInput.addEventListener("change", () => {
-    ui.onlyBad = onlyBadInput.checked;
-    card.classList.toggle("filter", ui.onlyBad);
-  });
-  onlyBadLabel.append(onlyBadInput, document.createTextNode(" " + t("只看有问题的页")));
-  tools.append(onlyBadLabel);
-  head.append(tools);
-  card.append(head);
-  const notice = numberNotices.get(snapshot);
-  if (notice) {
-    const warning = el("div");
-    warning.style.cssText = "padding:8px 14px;color:var(--warn);overflow-wrap:anywhere";
-    warning.textContent = notice;
-    card.append(warning);
-  }
-
-  if (!snapshot.actionable) {
-    const note = el("p", "ws-note");
-    note.style.cssText = "text-align:left;padding:8px 14px 0";
-    note.textContent = pdfActionsDisabledReason(snapshot, pendingRerunFor(surface, taskId));
-    card.append(note);
-  }
-
-  // 表先建、横幅后建：横幅要报「一共 N 页失败」「第一处失败在哪一行」，这些数只有
-  // 扫过整张表才数得出来，所以构建顺序是表在前；最后再按视觉顺序（头→提示→横幅→表）
-  // 把节点拼回卡片，构建顺序和视觉顺序不必是同一件事。
-  const table = el("table", "tbl");
-  reviewTables.set(local, table);
-  const headRow = el("tr");
-  const headLabels = [t("页"), snapshot.review_enabled ? t("审核结果") : t("结果"), t("说明"), ""];
-  headLabels.forEach((label, i) => {
-    const th = el("th");
-    th.textContent = label;
-    if (i === 3) th.style.width = "190px";
-    headRow.append(th);
-  });
-  table.append(headRow);
-
-  const groupHandles: PdfGroupHandle[] = [];
-  const failingRows: PdfPageRow[] = [];
-  let firstFailingRow: HTMLTableRowElement | null = null;
-  let totalPages = 0;
-  let anyProblemFile = false;
-
-  for (const file of snapshot.files) {
-    const fileKey = file.relative_path;
-    // 预处理就失败的文件一页都没有，file.pages.some(...) 恒为 false——不额外认一下
-    // file.status，它就会被当成「干净」：默认收起，勾上「只看有问题的页」时整行消失。
-    // 最该被看见的文件反而是唯一看不见的，正好反了。
-    const anyProblem = file.status === "failed" || file.pages.length === 0 || file.pages.some((page) => pageIsProblem(page, taskStopped));
-    const handle: PdfGroupHandle = { fileKey, hasFailingPage: file.pages.some(pageNeedsRerun), rows: [] };
-    if (file.pages.length === 0 && anyProblem) anyProblemFile = true;
-
-    if (multiFile) {
-      // 默认展开规则：有失败或建议复核的文件默认展开，全部通过的文件默认收起——打开
-      // 这张表多数是为了找问题页，不是逐页确认几十个「通过」。
-      //
-      // ui.collapse 只存用户自己点过的分组，默认值每次现算，绝不写回去。原先第一次
-      // 渲染就把默认值固化进 Map，而「第一次渲染」发生在任务刚开跑、所有页都还是
-      // pending 的时刻：那时 anyProblem 一律是 false，全部分组被钉死成收起状态。
-      // 等文件真的跑出失败页，stored 已经有值，默认展开永远不会再生效——「有失败的
-      // 文件默认展开」这条规则在主流程里等于不存在。
-      const open = ui.collapse.get(fileKey) ?? anyProblem;
-      const groupRow = el("tr", anyProblem ? "pdf-file-group" : "pdf-file-group grp-clean");
-      const cell = el("td");
-      cell.colSpan = 4;
-      const btn = el("button", "grp");
-      btn.type = "button";
-      btn.setAttribute("aria-expanded", String(open));
-      btn.append(icon("chev", { size: "sm", className: "cv" }));
-      const fn = el("span", `fn ${FIT_CLIP}`);
-      fn.textContent = file.name;
-      const sum = el("span", "sum");
-      sum.append(...buildGroupSummaryNodes(file, taskStopped, snapshot.review_enabled));
-      btn.append(fn, sum);
-      btn.addEventListener("click", () => toggleGroupOpen(ui, handle));
-      cell.append(btn);
-      groupRow.append(cell);
-      table.append(groupRow);
-      handle.button = btn;
-    }
-
-    const open = multiFile ? ui.collapse.get(fileKey) ?? anyProblem : true;
-    for (const page of file.pages) {
-      const row = buildReviewRow(surface, taskId, snapshot, file, page, batchRerunActive, taskStopped, reviewSummary);
-      if (!pageIsProblem(page, taskStopped)) row.classList.add("row-ok");
-      if (multiFile && !open) row.classList.add("hid");
-      table.append(row);
-      handle.rows.push(row);
-      totalPages += 1;
-      if (pageNeedsRerun(page)) {
-        failingRows.push({ file, page });
-        if (!firstFailingRow) firstFailingRow = row;
-      }
-    }
-    groupHandles.push(handle);
-  }
-
-  // 勾上「只看有问题的页」而一页问题都没有时，表格只剩表头，像是没加载出来。
-  // 这一行平时隐藏，只在筛选打开时由 CSS 显示（.pdf-review-card.filter .row-none-bad）。
-  // 一页都没有的失败文件（打不开）只有分组标题行、没有页行，它在筛选下照样露出来，
-  // 这时再说「没有需要处理的页」就跟它对不上，所以也要排除。
-  if (totalPages > 0 && !anyProblemFile && !table.querySelector("tr:not(.row-ok):not(.pdf-file-group) td")) {
-    const noneRow = el("tr", "row-none-bad");
-    const cell = el("td");
-    cell.colSpan = 4;
-    cell.textContent = t("没有需要处理的页。");
-    noneRow.append(cell);
-    table.append(noneRow);
-  }
-
-  // 失败页横幅：只在终态出现——非终态的失败页在 workspace-pdf-grid.ts 里
-  // 处理（排队式的 regeneratePdfPage），这里的批量重跑走的
-  // 是终态专用、点了立刻重跑的 rerunPdfPage，两条路语义不同，不能在还没结束的任务上
-  // 出现「立刻重跑」的横幅。
-  let banner: HTMLElement | null = null;
-  if (snapshot.terminal && batchRerunActive && batch) {
-    banner = el("div", "pdf-fixbar busy");
-    banner.append(el("span", "spin"));
-    const txt = el("span", "txt");
-    const em = el("em");
-    const small = el("small");
-    if (batch.stopped) {
-      // 按下停止之后，剩下多少页比「第几页」更要紧——用户按刹车就是想知道还会不会
-      // 继续烧钱，答案是「不会，就这一页了」。停在最后一页上时剩余是 0，那句话得换
-      // 个说法，否则界面上会出现「剩下的 0 页不再重跑」这种绕口的废话。
-      const remaining = Math.max(0, batch.total - batch.done - 1);
-      if (remaining > 0) {
-        em.textContent = t("{0} 页", remaining);
-        appendAroundEm(txt, t("已停止，其余 {0} 不再重新生成"), em);
-      } else {
-        txt.append(document.createTextNode(t("已停止，当前为最后一页")));
-      }
-      if (batch.current) txt.append(document.createTextNode(t("；正在等待 {0} 第 {1} 页完成", batch.current.fileName, batch.current.pageNumber)));
-      small.textContent = t("已发送的当前页无法中止，将处理完成并照常计费；该页完成后即停止。");
-    } else {
-      em.textContent = t("第 {0} / {1} 页", batch.done + 1, batch.total);
-      appendAroundEm(txt, t("正在重新生成 {0}"), em);
-      if (batch.current) txt.append(document.createTextNode(t("：{0} 第 {1} 页", batch.current.fileName, batch.current.pageNumber)));
-      small.textContent = t("完成后将自动替换译文页并重新合成该文件的输出 PDF，其余页面不受影响。");
-    }
-    txt.append(small);
-    banner.append(txt);
-    if (!batch.stopped) {
-      banner.append(createButton({
-        label: t("停止"),
-        size: "mini",
-        onClick: () => stopPdfBatchRerun(surface, taskId),
-      }));
-    }
-  } else if (snapshot.terminal && failingRows.length > 0) {
-    // 失败页按「所在文件有没有写出来」分两拨说：写出来的文件里，失败页是一张占位图，
-    // 可以单页重跑；没写出来的文件（每一页都失败）压根没有「输出的 PDF」，单页重跑
-    // 后端也不接（rerun_page 直接拒绝），只能整份重新翻译。以前不分，全部页失败时横幅
-    // 写「输出的 PDF 里这几页是占位图」，上面的大横幅却是「没有生成文件」。
-    const rerunRows = failingRows.filter(({ file }) => fileProducedOutput(file));
-    const deadRows = failingRows.filter(({ file }) => !fileProducedOutput(file));
-    banner = el("div", "pdf-fixbar");
-    banner.append(el("span", "dot"));
-    const txt = el("span", "txt");
-    const small = el("small");
-    if (rerunRows.length > 0) {
-      const em = el("em");
-      em.textContent = t("{0} 页", rerunRows.length);
-      if (deadRows.length > 0) {
-        appendAroundEm(txt, t("{0}未生成译文，输出 PDF 中这些页面为占位图；另有 {1}及其所在文件均未生成。", "{0}", deadUnitsLabel(deadRows)), em);
-      } else {
-        appendAroundEm(txt, t("{0}未生成译文，输出 PDF 中这些页面为占位图。"), em);
-      }
-      // 「其余」得真有其余：页页都要重跑时不说「其余 0 页」。没生成的文件里那几页前面
-      // 已经单独说过，不再算进「其余」。
-      const rest = totalPages - failingRows.length;
-      small.textContent = rest > 0
-        ? t("重新生成仅涉及这 {0} 页，其余 {1} 页不会再次调用模型。", rerunRows.length, rest)
-        : t("将逐页重新生成这 {0} 页，完成后替换输出文件中的占位图。", rerunRows.length);
-    } else {
-      const em = el("em");
-      em.textContent = deadUnitsLabel(deadRows);
-      const deadFiles = new Set(deadRows.map(({ file }) => file.relative_path)).size;
-      appendAroundEm(txt, deadFiles > 1
-        ? t("{0}未生成译文，这 {1} 个文件均未生成。", "{0}", deadFiles)
-        : t("{0}未生成译文，该文件未生成。"), em);
-      small.textContent = t("文件未能生成，单页重新生成无法解决；请在「文件」页签中仅勾选这些文件，重新开始翻译。");
-    }
-    txt.append(small);
-    banner.append(txt);
-    banner.append(createButton({
-      label: t("定位到这几页"),
-      size: "mini",
-      onClick: () => focusFailingPages(ui, groupHandles, firstFailingRow),
-    }));
-    if (rerunRows.length > 0) {
-      banner.append(createButton({
-        label: t("仅重新生成这 {0} 页", rerunRows.length),
-        size: "mini",
-        variant: "primary",
-        onClick: () => confirmPdfBatchRerun(surface, taskId, rerunRows),
-      }));
-    }
-  }
-
-  const tableWrap = el("div");
-  // 真正的修复是这两行的先后顺序：style.cssText 是整体替换，原先写在它前面的
-  // maxHeight 会被整块冲掉，420px 的上限等于没写，84 行的表就把外层顶穿了。
-  // min-height:0 是顺手补的保险，不是这次生效的原因——flex 子项的 min-height:auto
-  // 只在 overflow 计算值为 visible 时才按内容撑开，而这里已经是 overflow:auto。
-  tableWrap.style.cssText = "flex:1;min-height:0;overflow:auto";
-  tableWrap.dataset.keepScroll = "pdf-review";
-  // 运行中和终态都由外层 flex 定高度，表格在卡片里自己滚动。
-  tableWrap.append(table);
-
-  if (banner) card.append(banner);
-  card.append(tableWrap);
-  return card;
 }
 
 /** reviewEnabled 只影响「没经过审核模型」那一档的说法，不改颜色分档——pageIsProblem
@@ -1209,183 +773,12 @@ function reviewNote(page: PdfPage, taskStopped: boolean, reviewEnabled = true): 
   return "";
 }
 
-function buildReviewRow(
-  surface: Surface,
-  taskId: string,
-  snapshot: PdfPagesSnapshot,
-  file: PdfPageFile,
-  page: PdfPage,
-  batchRerunActive: boolean,
-  taskStopped: boolean,
-  reviewSummary: ReviewEditSummary | null,
-): HTMLTableRowElement {
-  const row = el("tr");
-  const pendingRerun = pendingRerunFor(surface, taskId);
-  const rerunning = isPageRerunning(snapshot, file, page, pendingRerun);
-  const pageCell = el("td");
-  pageCell.textContent = t("第 {0} 页", page.page_number);
-  row.append(pageCell);
-
-  const resultCell = el("td");
-  resultCell.append(rerunning ? createChip({ label: t("重新生成中"), tone: "tint" }) : reviewResultChip(page, taskStopped, snapshot.review_enabled));
-  const badge = numberBadge(page);
-  if (badge) {
-    const button = createButton({ label: badge + "  ›", size: "mini", disabled: rerunning,
-      onClick: () => openPdfPageCompareModal(surface, taskId, file, page, true) });
-    button.classList.add("scan-badge");
-    resultCell.append(button);
-  }
-  row.append(resultCell);
-
-  const noteCell = el("td");
-  noteCell.style.color = "var(--ink-2)";
-  noteCell.textContent = rerunning ? t("正在重新生成该页，完成后将更新输出文件") : pageNote(page, taskStopped, snapshot.review_enabled);
-  if (!rerunning && numbersChecked(page)) noteCell.append(" " + t("你已核对本页数字。"));
-  row.append(noteCell);
-
-  const actionsCell = el("td");
-  // 三个链接挤在一格里，窄一点的窗口就会折成两行；不许折行，标签也压短（见下面「跳过」）。
-  actionsCell.style.whiteSpace = "nowrap";
-  const notFinished = page.status === "pending";
-
-  // 按幅面跳过的页既没有原页图也没有译文页图（压根没渲染过），重新生成也只会按同一条尺寸
-  // 规则再跳一次。两个入口都关掉并说明原因，比让人点进一个空白对比框强。
-  const oversizeSkipped = page.skipped_oversize;
-  const oversizeReason = noPageImageReason(page);
-
-  const editablePageNumbers = resolveEditablePagesForFile(reviewSummary, file, snapshot.files);
-  const showEditText =
-    Boolean(reviewSummary?.available) &&
-    shouldShowPdfPageEditButton({
-      terminal: snapshot.terminal,
-      file,
-      page,
-      reviewSummary,
-      editablePageNumbers,
-    });
-  const isShotInplace = isScreenshotInplacePage(file, page);
-  const rerunBusy = snapshot.rerun.active || pendingRerun !== undefined;
-
-  // 原位替换（非截图）或段落重排且需要复核的文字页：没有独立页图对比，直接放「改文字」快捷按钮。
-  // 已通过无需复核的文字页绝不显示「改文字」按钮。
-  if (snapshot.terminal && showEditText && !isShotInplace) {
-    const editDisabled = rerunBusy || batchRerunActive;
-    const editBtn = createButton({
-      label: t("改文字"),
-      size: "mini",
-      disabled: editDisabled,
-      title: editDisabled
-        ? t("有页面正在重新生成，请待完成后再修改文字。")
-        : t("修改该页需要复核的译文，不重新调用模型"),
-      onClick: () => openPdfWorkspaceReviewEdit(surface, taskId, file, page),
-    });
-    actionsCell.append(editBtn);
-    row.append(actionsCell);
-    return row;
-  }
-
-  const compare = buildActionLink(
-    t("查看对比"),
-    oversizeSkipped || rerunning,
-    oversizeSkipped ? oversizeReason : rerunning ? t("该页正在重新生成，请在完成后查看。") : undefined,
-    () => openPdfPageCompareModal(surface, taskId, file, page),
-  );
-  if (hasNumbers(page) && !oversizeSkipped && !rerunning) {
-    row.dataset.scanPage = JSON.stringify([taskId, file.relative_path, page.page_number]);
-    compare.tabIndex = 0;
-    compare.setAttribute("role", "button");
-    compare.classList.add("scan-compare");
-    compare.onkeydown = event => {
-      if (event.key === "Enter" || event.key === " ") {
-        event.preventDefault();
-        compare.click();
-      }
-    };
-  }
-  actionsCell.append(compare);
-  actionsCell.append(document.createTextNode(" · "));
-
-  if (snapshot.terminal) {
-    // 终态不排队：点下去立刻重跑并覆盖输出文件，所以先过一道危险操作确认。
-    // 「跳过该页」在终态没有意义（它的含义是「接受这张失败占位页」），不给入口。
-    // 文件整份没生成出来时后端不接单页重跑（rerun_page 直接拒绝），入口要提前关上，
-    // 不能等用户点了、确认了、花了一个来回才看到报错。
-    const fileDead = !fileProducedOutput(file);
-    const rerunnable = !oversizeSkipped && !fileDead && !notFinished && page.status !== "rendered" && page.status !== "placeholder_pending";
-    // rerun_actionable 在后端就已经带上了 not rerun.active，但那是快照说的话；本地
-    // 这笔刚发出去的还没进快照，所以两个来源都要看。
-    const rerunReason = oversizeSkipped
-      ? oversizeReason
-      : fileDead && !notFinished
-        ? file.status === "stopped"
-          ? t("该文件在停止前未处理完成，尚未生成；对同一输出目录执行「继续上次翻译」即可补全。")
-          : t("该文件本次未能生成，单页重新生成无法解决；请仅勾选该文件，重新开始翻译。")
-      : !rerunnable
-        ? notFinished && taskStopped
-          // 停止时还没跑到的页不是「试过没成」，「单页重新生成」这个动作本身也不适用
-          // （它的前提是已经有一版结果可以推倒重来）。真正能补上它的路是续译——同一个
-          // 输出目录发起「接着上次继续」会把这一页重新排进队列，不需要整份推倒重来，
-          // 「请重新建立任务」这句在这里是错的，会让用户以为要连已经跑完的页一起重翻。
-          ? t("停止时尚未处理到该页，并非生成失败，单页重新生成无法解决；请对同一输出目录执行「继续上次翻译」，将其重新加入队列。")
-          : t("该页未生成结果，单页重新生成无法解决；请重新创建任务。")
-        // 三把锁串在一起，从具体到笼统：批量在跑（这一批还剩好几页）→ 有一页在跑
-        // （含本地那笔还没进快照的）→ 逐页记录已释放。顺序不能反：批量重跑期间
-        // rerunBusy 同样为真，先撞上笼统那句，用户就看不到「可以按停止」这个出路了。
-        //
-        // 注意这条链子不看 rerunning：正在被批量处理的那一行也会落到 batchRerunActive
-        // 这句提示上（它的 status 仍是 failed/placeholder，rerunnable 为真）。显示没
-        // 问题——按钮文案由下面的 `rerunning ? "重新生成中"` 单独决定，跟这里的悬停
-        // 说明是两回事——但别照着「那一行不会走到这里」去改，那个前提不成立。
-        : batchRerunActive
-          ? t("正在批量重新生成失败页，请待完成后再单独操作该页；如需提前停止，请点击上方的「停止」。")
-          : rerunBusy
-            ? t("有页面正在重新生成，请待完成后再操作其他页面。")
-            : !snapshot.rerun_actionable
-              ? t("该任务的逐页记录已清理，无法再重新生成单页。")
-              : undefined;
-    actionsCell.append(
-      buildActionLink(
-        rerunning ? t("重新生成中") : t("重新生成"),
-        rerunning || rerunBusy || !rerunnable || !snapshot.rerun_actionable || batchRerunActive,
-        rerunReason,
-        () => confirmPdfPageRerun(surface, taskId, file, page),
-      ),
-    );
-    if (showEditText && isShotInplace) {
-      actionsCell.append(document.createTextNode(" · "));
-      actionsCell.append(
-        buildActionLink(
-          t("改文字"),
-          rerunBusy || batchRerunActive,
-          rerunBusy || batchRerunActive
-            ? t("有页面正在重新生成，请待完成后再修改文字。")
-            : t("修改该页需要复核的译文，不重新调用模型"),
-          () => openPdfWorkspaceReviewEdit(surface, taskId, file, page),
-        ),
-      );
-    }
-    row.append(actionsCell);
-    return row;
-  }
-
-  row.append(actionsCell);
-  return row;
-}
-
 /** 把一句带 {0} 的译文拆开，{0} 处放强调节点（各语言 {0} 位置不同，不能写死前后两段）。 */
 export function appendAroundEm(parent: HTMLElement, template: string, em: HTMLElement): void {
   const [before, after = ""] = template.split("{0}");
   if (before) parent.append(document.createTextNode(before));
   parent.append(em);
   if (after) parent.append(document.createTextNode(after));
-}
-
-function buildActionLink(label: string, disabled: boolean, title: string | undefined, onClick: () => void): HTMLElement {
-  const span = el("span", disabled ? "linklike disabled" : "linklike");
-  span.textContent = label;
-  if (title) span.title = title;
-  if (!disabled) span.addEventListener("click", onClick);
-  return span;
 }
 
 // ---------------------------------------------------------------------------
@@ -1491,17 +884,15 @@ export function openPdfPageCompareModal(surface: Surface, taskId: string, file: 
   const translatedCol = buildCompareCol(t("译文 · 第 {0} 页", page.page_number));
   wrap.append(sourceCol.root, translatedCol.root);
   const key = JSON.stringify([taskId, file.relative_path, page.page_number]);
-  const task = stateOf(surface).task;
-  const findTable = (): HTMLElement | null | undefined => (task && reviewTables.get(task)) ?? document.querySelector<HTMLElement>(".pdf-run.ended");
-  const findFilter = () => findTable()?.closest(".pdf-review-card")?.querySelector<HTMLInputElement>(".onlybad input");
-  const findRow = () => findTable()?.querySelector<HTMLElement>(`[data-scan-page="${CSS.escape(key)}"]`);
+  const findPanel = () => document.querySelector<HTMLElement>(".pdf-run.ended");
   const openerSelector = fromBadge ? ".scan-badge" : ".scan-compare";
   let returnedTo: HTMLElement | undefined;
-  function restoreReviewFocus(row = findRow(), selector = openerSelector) {
-    const table = findTable();
-    if (table) table.tabIndex = -1;
-    const candidates = [row?.querySelector<HTMLElement>(selector),
-      row?.querySelector<HTMLElement>(".scan-compare"), table];
+  /** 按钮跟着这一页的状态变：先找打开窗口的那个，没了就找「查看对比」，再没有就落在面板上。 */
+  function restoreReviewFocus() {
+    const panel = findPanel();
+    if (panel) panel.tabIndex = -1;
+    const page = panel?.querySelector<HTMLElement>(`[data-scan-page="${CSS.escape(key)}"]`);
+    const candidates = [page?.querySelector<HTMLElement>(openerSelector), page?.querySelector<HTMLElement>(".scan-compare"), panel];
     for (const target of candidates) {
       if (!target?.isConnected || !target.getClientRects().length || getComputedStyle(target).visibility !== "visible") continue;
       target.focus();
@@ -1524,16 +915,15 @@ export function openPdfPageCompareModal(surface: Surface, taskId: string, file: 
       // Esc can precede the save response, and the user may already have tabbed
       // on. Restore whatever held focus immediately before this render detached it.
       const active = document.activeElement;
-      const onFilter = active === findFilter();
       const inPanel = Boolean(active?.closest(".pdf-now"));
-      // The same snapshot is rendered again, so rows keep their index.
-      const rowIndex = findTable()?.contains(active) ? active?.closest("tr")?.rowIndex : undefined;
-      const selector = [".grp", ".scan-badge", ".scan-compare", "td:last-child .btn"].find(s => active?.matches(s));
       rerender(surface);
       if (active?.isConnected || document.activeElement !== document.body) return;
-      if (rowIndex !== undefined && selector) restoreReviewFocus(findTable()?.querySelectorAll<HTMLElement>("tr")[rowIndex], selector);
+      // 已经移到这一页的别的按钮上：重画后换了一个新的，按文字找回它。
+      const same = inPanel && active !== returnedTo
+        ? [...(findPanel()?.querySelectorAll<HTMLElement>(".pdf-now button") ?? [])].find((button) => !(button as HTMLButtonElement).disabled && button.textContent === active?.textContent)
+        : undefined;
+      if (same) same.focus();
       else if (active === returnedTo || inPanel) restoreReviewFocus();
-      else if (onFilter) findFilter()?.focus();
     });
     return current;
   }, () => void fetchPdfPagesSnapshot(surface, taskId, { silent: true }));
@@ -1850,7 +1240,7 @@ async function loadPdfPagesSnapshot(surface: Surface, taskId: string, options?: 
     }
     // 任务已经结束，不会再有事件来触发刷新：自己接着取，取到为止。重新生成已经发出、还没取到它的
     // 状态时也一样；取到过的由 startPdfRerunTicker 接着问。
-    const waiting = !local.pdfPagesSnapshot?.terminal || (watchedReruns.has(taskId) && !rerunTickers.has(surface) && !local.pdfPagesSnapshot.rerun.active);
+    const waiting = !local.pdfPagesSnapshot?.terminal || (watchedReruns.has(taskId) && !local.pdfPagesSnapshot.rerun.active);
     if (local.task.terminal && waiting && st.renderer) retryLastSnapshot(surface, taskId);
     return false;
   }
