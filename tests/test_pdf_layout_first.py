@@ -129,6 +129,11 @@ class _Runner(PdfLayoutFirstMixin, PdfRoutePickMixin):
         self.reflow_runs: list = []
         self.logs: list = []
 
+    curve_lines = False
+
+    def _page_kind_info(self, _source, _index):
+        return SimpleNamespace(outlined_text=self.curve_lines, kind=KIND_TEXT)
+
     def _log(self, level: str, text: str) -> None:
         self.logs.append((level, text))
 
@@ -171,6 +176,31 @@ def test_passing_in_place_page_is_kept(tmp_path):
     with patch("core.formats.pdf.pdf_babeldoc_check.check_pages", check):
         runner._layout_pages_fallback([prepared])
     assert runner.reflow_runs == [] and page.inplace_requested and not page.route_note and not page.route_review
+
+
+@pytest.mark.parametrize("reader", [object(), None])
+def test_page_with_lettering_read_by_ocr_is_not_held_against_its_text_layer(tmp_path, reader):
+    """画成曲线的几行是识别出来的，段落重排看不见：不拿文字层查，更不能换成段落重排（那几行又会漏掉）。
+    没装文字识别组件时没读那几行，照旧查。"""
+    runner, prepared, page, check = _setup(tmp_path, [REASON_NUMBERS], reflow={
+        "status": "done", "message": "", "pdf_path": _file(tmp_path / "reflow.pdf")})
+    runner.curve_lines = True
+    runner._inplace_hooks = SimpleNamespace(ocr_reader=reader, tesseract=None)
+    with patch("core.formats.pdf.pdf_babeldoc_check.check_pages", check):
+        runner._layout_pages_fallback([prepared])
+    assert bool(runner.reflow_runs) == (reader is None) and page.inplace_requested == (reader is not None)
+    assert not page.route_review
+
+
+def test_fallback_page_with_lettering_read_by_ocr_is_left_for_review(tmp_path):
+    """段落重排、转 Word 都没成才改用原位替换的页，没有查：和没查成一样要复核。"""
+    runner, prepared, page, check = _setup(tmp_path, [], reflow=None)
+    runner.curve_lines = True
+    runner._inplace_hooks = SimpleNamespace(ocr_reader=object(), tesseract=None)
+    page.route_note = "转成 Word 失败，改用原位替换"
+    with patch("core.formats.pdf.pdf_babeldoc_check.check_pages", check):
+        runner._pick_least_bad_pages([prepared])
+    assert page.inplace_requested and page.route_review and page.route_note == "转成 Word 失败，改用原位替换"
 
 
 def test_failing_in_place_page_uses_passing_reflow(tmp_path):

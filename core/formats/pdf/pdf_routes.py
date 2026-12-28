@@ -18,7 +18,8 @@ Word 失败、本机没有 Word……）程序自己选保底：能用整页图�
 （maple 2026-10-21）：扫描页不论多大都是扫描页；可提取文字的页放得进 Word 就按文字页
 处理；线条密集、字都是零散标注的图纸页，以及大到放不进 Word 的文字页，才算「图纸和
 大图」。成段正文配一张插图的页线条再密也是文字页（_PROSE_MIN_SHARE，反馈 #34）。
-看得见的字多半画成了曲线、文字层只有一小条的页也按图纸处理，并识别文字（pdf_outlined_text）。
+看得见的字多半画成了曲线、文字层只有一小条的页也按图纸处理，并识别文字（pdf_outlined_text）；
+只有几行画成曲线的版式页还是版式页，原位替换时也识别。
 """
 from __future__ import annotations
 
@@ -30,7 +31,7 @@ from typing import Any
 from loguru import logger
 
 from core.formats.pdf import pdf_component
-from core.formats.pdf.pdf_outlined_text import mostly_outlined
+from core.formats.pdf.pdf_outlined_text import mostly_outlined, some_outlined
 from core.parse_cache import register_memory_cache_clearer
 from core.formats.pdf.pdf_parse_cache import get_or_build_pdf_doc_kinds
 from core.formats.pdf.pdf_routes_types import PageKind
@@ -175,7 +176,7 @@ def needs_ocr(page: PageKind) -> bool:
     能直接读到文字、线条也不密的页（文字页，或只因为放不进 Word 才算图纸的大页面）不跑：
     符号密集、字都在文字层里的大图纸上，识别只认出符号乱码和公司标志，却要在慢电脑上多等几分钟
     （maple 2026-10-21）。线条密的图纸常有画成线条的字，读不到文字的页只能靠识别；线条不算密、
-    但看得见的字多半画成了曲线的页（outlined_text）也要识别，不然只译出文字层那一小条。
+    但有字画成了曲线的图纸页、版式页（outlined_text）也要识别，不然只译出文字层里的字。
     """
     if page.outlined_text:
         return True
@@ -263,6 +264,9 @@ def classify_page(page, page_number: int, *, oversized: bool) -> PageKind:
     kind.image_grid = image_grid and kind.kind == KIND_TEXT
     kind.layout = (kind.kind == KIND_TEXT and not kind.image_grid and not oversized
                    and prose_share < _LAYOUT_MAX_PROSE)
+    if kind.layout and not _dense_lines(items, slanted):
+        # 版式页原位替换时，文字层照旧直接读，画成曲线的那几行靠识别；段落重排看不见它们
+        kind.outlined_text = some_outlined(drawings, page.get_text("words"), slanted=slanted)
     kind.garbled_text_layer = garbled_text_layer
     kind.garbled_reason = garbled_reason
     return kind

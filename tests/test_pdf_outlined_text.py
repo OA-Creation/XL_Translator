@@ -118,6 +118,27 @@ def test_ordinary_pages_are_not_read(build):
     assert kind.kind == KIND_TEXT and not kind.outlined_text and not needs_ocr(kind)
 
 
+NOTES = ["Ouvert tous les jours", "Fermeture annuelle", "Acces par le jardin", "Vestiaire gratuit", "Boutique au rez de chaussee",
+         "Visite sans rendez-vous", "Groupes sur demande", "Ateliers pour enfants"]
+
+
+def _leaflet(lines=LINES[:3]):
+    """版式页：多数是真文字的短行，另有几行画成了曲线。返回 (文档, 曲线行的框)。"""
+    doc = fitz.open()
+    page = doc.new_page()
+    for i, text in enumerate(NOTES):
+        page.insert_text((60, 80 + 24 * i), text, fontsize=11)
+    return doc, [draw_outlined(page, (60, 500 + 40 * i), text, 12) for i, text in enumerate(lines)]
+
+
+def test_layout_page_with_a_few_lines_in_curves_stays_one_and_is_read():
+    kind = _kind(_leaflet()[0])
+    assert kind.kind == KIND_TEXT and kind.layout and kind.outlined_text and needs_ocr(kind)
+    for lines in ([], ["Atelier Exemple"]):  # 没有曲线字、只有一个徽标
+        kind = _kind(_leaflet(lines)[0])
+        assert kind.layout and not kind.outlined_text and not needs_ocr(kind)
+
+
 def test_curves_already_in_the_text_layer_are_not_read_again():
     """曲线字下面叠着同样的文字层（字读得到）：不用再识别。"""
     doc, _boxes = _board()
@@ -127,8 +148,12 @@ def test_curves_already_in_the_text_layer_are_not_read_again():
     assert not _kind(doc).outlined_text
 
 
-def test_every_line_is_translated_once(tmp_path):
-    doc, boxes = _board()
+@pytest.mark.parametrize("build, lines, native, native_area", [
+    (_board, LINES, [STRIP], (555, 250, 580, 510)),
+    (_leaflet, LINES[:3], NOTES, (50, 60, 400, 260)),
+])
+def test_every_line_is_translated_once(tmp_path, build, lines, native, native_area):
+    doc, boxes = build()
     source = tmp_path / "board.pdf"
     doc.save(source)
     asked: list[str] = []
@@ -139,13 +164,13 @@ def test_every_line_is_translated_once(tmp_path):
 
     def reader(gray, progress=None, **_kw):
         k = gray.width / 595
-        strip = gray.crop(tuple(round(v * k) for v in (555, 250, 580, 510)))
+        strip = gray.crop(tuple(round(v * k) for v in native_area))
         assert strip.getextrema()[0] > 200  # 文字层的字已经擦掉，不会再读一遍
         return [{"origin": "ocr", "engine": "ppocr", "source_text": text, "ocr_score": 0.98, "display_rotation": 0,
                  "display_box": [v * k for v in box], "source_passes": ["ppocr"], "words": []}
-                for text, box in zip(LINES, boxes)]
+                for text, box in zip(lines, boxes)]
 
     result = translate_page_inplace(source, 0, tmp_path / "work", translate=translate, ocr_reader=reader,
                                     native_only=not needs_ocr(_kind(doc)), source_lang="fr", target_lang="en")
-    assert sorted(asked) == sorted([*LINES, STRIP])
-    assert result.written == len(LINES) + 1
+    assert sorted(asked) == sorted([*lines, *native])
+    assert result.written == len(lines) + len(native)

@@ -125,6 +125,14 @@ class PdfRoutePickMixin:
             return False
         return scan_overlay_page(self._page_kind_info(record.source_path, page.page_number - 1))
 
+    def _curve_lines_read(self, record: PdfFileRecord, page: Any) -> bool:
+        """文字页上另有几行画成了曲线，原位替换时用文字识别读了出来：不能拿这里的检查去查。检查比的是原文的
+        文字层，识别出的字、数字会算成多出来的，换下的笔画会算成丢了细线；段落重排、转 Word 又看不见那几行。"""
+        kind = self._page_kind_info(record.source_path, page.page_number - 1)
+        hooks = getattr(self, "_inplace_hooks", None)
+        return bool(kind is not None and getattr(kind, "outlined_text", False)
+                    and (getattr(hooks, "ocr_reader", None) or getattr(hooks, "tesseract", None)))
+
     def _pick_least_bad_pages(self, prepared_files: list[Any]) -> None:
         """原位替换译好的、段落重排或转 Word 没通过检查才退过来的页：查原位替换的结果，没过就挑毛病最轻的一份。"""
         for prepared in prepared_files:
@@ -141,10 +149,12 @@ class PdfRoutePickMixin:
             if not pages:
                 continue
             picked.update((key, page.page_number) for page in pages)
+            unchecked = {page.page_number for page in pages if self._curve_lines_read(record, page)}
             try:
                 stop_event = getattr(self, "_stop_event", None)
                 verdicts = _check_single_pages(Path(record.source_copy_path),
-                                               {page.page_number: Path(page.inplace_pdf_path) for page in pages},
+                                               {page.page_number: Path(page.inplace_pdf_path) for page in pages
+                                                if page.page_number not in unchecked},
                                                str(self._settings.pdf.target_lang or "zh"),
                                                should_stop=stop_event.is_set if stop_event is not None else None)
             except Exception:  # noqa: BLE001 - in-place pages stay as they are (logger.exception keeps the traceback)
