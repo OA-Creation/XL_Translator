@@ -56,8 +56,8 @@
     "fr": "Déposez des fichiers ou un dossier, ou collez un chemin puis Entrée"
   },
   "粘贴路径后回车": {
-    "en": "Paste a path and press Enter",
-    "fr": "Collez un chemin puis Entrée"
+    "en": "Paste path, press Enter",
+    "fr": "Coller un chemin + Entrée"
   },
   "支持 Excel、Word、PDF / 图片和 CAD 图纸（DWG / DXF）。通过路径栏的「选择」选择文件或文件夹后将自动读取。源语言默认自动识别，PDF 和图片仅需选择目标语言。": {
     "en": "Excel, Word, PDF / images and CAD drawings (DWG / DXF) are supported. Choose a file or folder with “Choose” in the path bar and it is read automatically. The source language is detected automatically by default; for PDF and images, only the target language needs to be chosen.",

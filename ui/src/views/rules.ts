@@ -24,6 +24,7 @@ import {
 import { icon } from "../icons";
 import { t, tx, fmtNum, localized } from "../i18n";
 import { saveJsonFile } from "../save-file";
+import { fitPlaceholder } from "../text-fit";
 import {
   KIND_ORDER,
   loadRules,
@@ -622,7 +623,7 @@ function buildQuickRuleBar(): HTMLElement {
   const quickInput = el("input", "mr-input");
   quickInput.type = "text";
   quickInput.maxLength = 300;
-  quickInput.placeholder = t("用一句话添加规则，例如：KX-#### 不翻译、CIVISAFE 保留原文、遇到表头要求使用名词短语…");
+  fitPlaceholder(quickInput, t("用一句话添加规则，例如：KX-#### 不翻译、CIVISAFE 保留原文、遇到表头要求使用名词短语…"), t("用一句话添加规则，例如：KX-#### 不翻译"));
   const submit = () => {
     const raw = quickInput.value.trim();
     if (!raw) {

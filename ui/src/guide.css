@@ -43,7 +43,7 @@
 .guide .g-pg { display: flex; flex-direction: column; align-items: center; gap: 3px; min-width: 0; }
 .guide .g-pg svg { width: 34px; height: 44px; }
 .guide .g-pg small { font-size: 11px; color: var(--ink-3); text-align: center; line-height: 1.3; }
-.guide .g-chip { font-size: 11px; font-weight: var(--fw-600); padding: 1px 8px; border-radius: 99px; background: var(--surface); border: 1px solid var(--tint-line); color: var(--tint-ink); text-align: center; max-width: 100%; }
+.guide .g-chip { font-size: 11px; font-weight: var(--fw-600); padding: 1px 5px; border-radius: 99px; background: var(--surface); border: 1px solid var(--tint-line); color: var(--tint-ink); text-align: center; max-width: 100%; }
 .guide .g-arrow { color: var(--ink-3); font-size: 16px; flex: none; }
 .guide .g-out { display: flex; flex-direction: column; align-items: center; gap: 3px; flex: none; }
 .guide .g-out svg { width: 34px; height: 44px; }
@@ -142,8 +142,8 @@
 .modal.guide.g-fit2 dt { display: inline; margin-right: 6px; }
 .modal.guide.g-fit2 dd { display: inline; }
 .modal.guide.g-fit2 dd:not(:last-child)::after { content: ""; display: block; height: 3px; }
-/* 窗口较矮时插图压低一些。常用窗口 1380×900 下中、英、法文都一屏看完（scripts/ui_text_fit_check.mjs 把关）；
-   最小窗口 1080×700 放不下时在弹窗里滚动。 */
+/* 窗口较矮时插图压低一些。宽窗口 1380×900 下中、英、法文都一屏看完（scripts/ui_text_fit_check.mjs 把关）；
+   默认窗口 1000×760 和最小窗口放不下时在弹窗里滚动。 */
 @media (max-height: 820px) {
   .modal.guide { padding-top: 16px; padding-bottom: 14px; }
   .guide .g-ill { height: 70px; }

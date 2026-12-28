@@ -43,6 +43,10 @@
     "en": "Describe a rule in one sentence, e.g. Do not translate KX-####, keep CIVISAFE…",
     "fr": "Une règle en une phrase, ex.\u00a0: ne pas traduire KX-####, conserver CIVISAFE…"
   },
+  "用一句话添加规则，例如：KX-#### 不翻译": {
+    "en": "Describe a rule, e.g. Do not translate KX-####",
+    "fr": "Une règle, ex.\u00a0: ne pas traduire KX-####"
+  },
   "编号格式不翻译": {
     "en": "Keep code pattern",
     "fr": "Conserver les codes"

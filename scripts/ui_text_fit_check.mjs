@@ -1,12 +1,12 @@
 #!/usr/bin/env node
 /**
- * 界面文字检查：简体中文、繁體中文、英文、法文 × 常用（1380×900）和最小（1080×700）窗口，逐页找放不下的文字。
+ * 界面文字检查：简体中文、繁體中文、英文、法文 × 宽窗口（1380×900）和最小（1000×640）窗口，逐页找放不下的文字。
  * 规则见 docs/UI_TEXT_FIT.md：
  *   - 名称（按钮、标签、标题、菜单、下拉选项、提示、报错）被截断、被裁掉或伸出框外 → 报红；
  *   - 内容（文件名、路径、任务名……，元素带 .fit-clip）可以截断，但鼠标停上去要能看到全文，看不到 → 报红；
  *   - 中文在一个词中间换行（「程序自 / 动」）、英法文单词被拆到两行 → 报红；
  *   - 本来不换行的元素（white-space: nowrap，表头、状态徽章）被拆成多行 → 报红；
- *   - 右栏出现横向滚动、整页出现横向滚动 → 报红；
+ *   - 右栏出现横向滚动、整页出现横向滚动、文件表的「状态」列被挤出去 → 报红；
  *   - 「法文加长 30%」假语言另跑一遍，只出报告，不报红。
  *
  * 覆盖的画面：首次启动的快速开始、各页空白状态（展开「高级」等折叠块、点遍子页和页签）、
@@ -38,7 +38,7 @@ const opt = (name, fallback) => {
 };
 const OUT = path.resolve(opt("out", path.join(ROOT, ".runtime", "self-tests", "ui-text-fit", "report")));
 const LOCALES = opt("locales", "zh,zh-Hant,en,fr").split(",");
-const SIZE_DEFS = { std: { w: 1380, h: 900 }, min: { w: 1080, h: 700 } };
+const SIZE_DEFS = { std: { w: 1380, h: 900 }, min: { w: 1000, h: 640 } };
 const SIZES = opt("sizes", "std,min").split(",").map((tag) => ({ tag, ...SIZE_DEFS[tag] }));
 const PSEUDO = !args.includes("--no-pseudo");
 // --all-shots：每个画面都存截图（给人看改前改后），不只是出问题的画面。
@@ -272,6 +272,15 @@ function detect() {
   for (const el of document.querySelectorAll(".ws-side, .ws-side *")) {
     const style = getComputedStyle(el);
     if (["auto", "scroll"].includes(style.overflowX) && el.scrollWidth > el.clientWidth + 1 && visible(el)) hscroll.push(describe(el));
+  }
+  // 文件表的「状态」列要一直看得见，不能被别的列挤到横向滚动区外。
+  for (const cell of document.querySelectorAll(".ws-files td.fstatus")) {
+    let box = cell.closest("table").parentElement;
+    while (box && !["auto", "scroll"].includes(getComputedStyle(box).overflowX)) box = box.parentElement;
+    if (!box || !visible(cell)) continue;
+    const need = Math.round(cell.getBoundingClientRect().right);
+    const have = Math.round(box.getBoundingClientRect().right);
+    if (need > have + 1) issues.push({ kind: "状态列被挤出文件表", text: cell.textContent.trim(), path: describe(cell), need, have });
   }
   const docOverflow = document.documentElement.scrollWidth > document.documentElement.clientWidth + 1;
   ruler.remove();
@@ -515,7 +524,7 @@ async function workedStates(browser, info, root, locale, size, pseudo) {
     await page.locator(".overlay").first().waitFor({ state: "visible", timeout: 5000 });
     await settle(page, 800);
     await scan(page, run, "19_弹窗_PDF图文指引");
-    // 使用说明在常用窗口（1380×900）要一屏看全，不用在弹窗里往下滚（maple 2026-11-28 Mac 复查）。
+    // 使用说明在宽窗口（1380×900）要一屏看全，不用在弹窗里往下滚（maple 2026-11-28 Mac 复查）。
     const fit = await page.locator(".modal.guide > .g-body").first()
       .evaluate((el) => ({ need: el.scrollHeight, have: el.clientHeight }));
     console.log(`  使用说明正文 ${run.locale}/${run.size}：内容 ${fit.need}px，可见 ${fit.have}px`);

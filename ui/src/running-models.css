@@ -2,7 +2,7 @@
  * 模型名、连接名是内容：.fit-clip 单行截断、悬停看全文；用途名、任务数、「+N」是名称，写全或折行
  * （docs/UI_TEXT_FIT.md）。 */
 
-/* 模型名最多占 200px；窗口窄到接近最小宽度 1080 时收到 130px，把地方留给左边的页面标题。 */
+/* 模型名最多占 200px；窗口较窄（含默认的 1000 宽）时收到 130px，把地方留给左边的页面标题。 */
 .pill.model-pill { max-width: 100%; }
 .pill .pill-name { max-width: 200px; }
 @media (max-width: 1240px) {

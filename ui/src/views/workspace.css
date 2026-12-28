@@ -63,12 +63,19 @@
   z-index: 1;
   background: var(--surface);
 }
-/* 接近最小窗口（1080）时右栏收窄一点，把宽度让给文件表格，状态列不被挤出去。 */
+/* 窗口较窄时右栏收窄一点，把宽度让给文件表格，状态列不被挤出去。 */
 @media (max-width: 1199px) {
   .ws-side { width: 268px; }
 }
+/* 默认窗口（1000 宽）附近再收紧一档，把宽度让给文件表格（表格自己的收紧在 .ws-files 一节）。 */
+@media (max-width: 1079px) {
+  .ws { gap: 14px; }
+  .ws-side { padding-left: 14px; width: 222px; }
+  .ws-side .seg.n3 button { padding-left: 2px; padding-right: 2px; }
+  .ws-side .btn.big { height: auto; min-height: 40px; line-height: 1.25; padding-top: 4px; padding-bottom: 4px; }
+}
 /* 窗口窄到放不下两栏时右栏折到主栏下面，整页上下滚动，不出现横向滚动条，也不叠压主栏按钮。 */
-@media (max-width: 999px) {
+@media (max-width: 959px) {
   .ws { flex-direction: column; overflow-y: auto; overflow-x: hidden; }
   .ws-main { flex: none; min-height: auto; overflow: visible; padding: 4px; margin: 0; }
   .ws-main > .drop { flex: none; min-height: 220px; }
@@ -817,7 +824,7 @@ input.ws-swatch-input::-webkit-color-swatch {
 
 /* 工作台文件清单（.ws-files）：文件名单行省略（悬停 title 看全名），其余各列——格式、
    计数、大小、页数、状态胶囊——一律不折行，让出宽度的只有文件名。文件名格 max-width:0
-   让它只拿其余列用剩的宽度，省略号才生效；min-width 给它留底，1080 宽的窗口里也能看到
+   让它只拿其余列用剩的宽度，省略号才生效；min-width 给它留底，窄窗口里也能看到
    六七个字，而不是「材料...」。窄窗口里长表头可以折成两行（「单元格外内容」比它下面的
    内容宽得多），省下的宽度留给状态列；再窄就放不下了：表格在卡片里横向滚动，不再压文件名。
    只认 .ws-files：任务中心「生成的文件」等表格也用 .fname（一行两列），各有自己的规则。 */
@@ -864,6 +871,17 @@ input.ws-swatch-input::-webkit-color-swatch {
   max-width: 0;
   min-width: 112px;
   width: 100%;
+}
+/* 默认窗口（1000 宽）附近：格子内边距和文件名的底宽再让一点，「状态」列留在表格里（法文也放得下）。 */
+@media (max-width: 1079px) {
+  .tbl.ws-files th, .tbl.ws-files td { padding-left: 6px; padding-right: 6px; }
+  .tbl.ws-files td.fname { min-width: 84px; }
+  /* 长徽标可以折行；还放不下时「状态」列贴在右边，其余列在它下面横向滚。 */
+  .tbl.ws-files td .chip.oob { white-space: normal; line-height: 1.35; border-radius: 10px; width: max-content; max-width: 130px; }
+  .tbl.ws-files th:last-child, .tbl.ws-files td.fstatus { position: sticky; right: 0; }
+  .tbl.ws-files td.fstatus { z-index: 1; background: var(--surface); }
+  .tbl.ws-files tr:hover td.fstatus { background: var(--surface-2); }
+  .tbl.ws-files th:last-child { z-index: 3; }
 }
 /* 带修订的文件：文件名 + 「有 N 处未接受的修订」徽标排在同一行。徽标不能折行（.chip
    是圆角胶囊），文件名用掉剩下的宽度，放不下才省略。 */
