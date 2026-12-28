@@ -54,13 +54,17 @@ const DIALOG_LAYERS = ".overlay, .rve-backdrop, .cmdk";
 
 /** Mac 的红绿灯画在网页上面，弹窗的灰层盖不到：有弹窗时让系统把它们一起变暗，关掉时变回来。 */
 function dimButtonsUnderDialogs(): void {
-  let dimmed = false;
+  // 页面重新载入时窗口还是原来的：第一次总要说一声。
+  let dimmed: boolean | null = null;
   const sync = (): void => {
     const next = Array.from(document.body.children).some((node) => node.matches(DIALOG_LAYERS));
     if (next === dimmed) return;
     dimmed = next;
     // 变不了只是不好看，弹窗照常用。
-    void invoke("dim_window_buttons", { dimmed }).catch((error) => console.debug("[window] buttons not dimmed", error));
+    void invoke("dim_window_buttons", { dimmed }).catch((error) => {
+      dimmed = null;
+      console.debug("[window] buttons not dimmed", error);
+    });
   };
   new MutationObserver(sync).observe(document.body, { childList: true });
   sync();
