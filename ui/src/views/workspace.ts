@@ -5303,7 +5303,7 @@ function finishTask(surface: Surface, task: TaskStatus): void {
       st.fileOutcomes.set(key, {
         produced: ok,
         label,
-        tone: unfinished > 0 ? "warn" : undefined,
+        tone: ok && !untranslated && (unfinished > 0 || pending > 0) ? "warn" : undefined,
         detail: unfinished > 0
           ? t("停止时该文件尚未翻译完成，未翻译的部分保留原文；点击上方「继续翻译」即可仅补译这些部分。")
           : (ok && !untranslated) || notReached

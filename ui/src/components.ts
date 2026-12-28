@@ -216,6 +216,14 @@ export function createButton(options: ButtonOptions): HTMLButtonElement {
   return button;
 }
 
+/** 点了会弹出菜单的按钮（「更多」）：文字在前，小箭头在后。 */
+export function createMenuButton(options: Omit<ButtonOptions, "icon">): HTMLButtonElement {
+  const button = createButton(options);
+  button.classList.add("menu-btn");
+  button.append(icon("chev", { size: "sm" }));
+  return button;
+}
+
 // ---------------------------------------------------------------------------
 // busy button（要等结果的按钮：转圈 + 「测试中…」，锁住不能连点）
 // ---------------------------------------------------------------------------
@@ -1857,6 +1865,8 @@ export interface SegmentedOptions {
   motionKey?: string;
   /** 每行放几个，放不下一行的（四个选项挤在窄栏里）排成几行几列，滑块在格子间移动。不给就是一行。 */
   columns?: number;
+  /** 切换的是整块内容（页签），不是一个选项：读屏按页签念，方向键在页签之间移动。 */
+  tabs?: boolean;
 }
 
 // 滑块正在滑的那一段，按 motionKey 记：重画出来的新控件读到它就从同一时刻接着播。
@@ -1873,17 +1883,24 @@ export function createSegmented(options: SegmentedOptions): HTMLDivElement {
     root.style.setProperty("--seg-rows", String(Math.ceil(count / columns)));
   }
   // 第 i 项在第几行第几列：滑块按自身宽高平移，格子等宽等高，所以列号、行号乘 100% 正好落到那一格。
-  const at = (i: number) => `translate(${(i % columns) * 100}%, ${Math.floor(i / columns) * 100}%)`;
-  root.setAttribute("role", "radiogroup");
+  // 页签各有各的宽度，还可能换行：滑块照着那一格量出来的位置放（.thumb 自己已经离边 3px）。
+  const at = (i: number) => options.tabs
+    ? `translate(${(buttons[i]?.offsetLeft ?? 3) - 3}px, ${(buttons[i]?.offsetTop ?? 3) - 3}px)`
+    : `translate(${(i % columns) * 100}%, ${Math.floor(i / columns) * 100}%)`;
+  root.setAttribute("role", options.tabs ? "tablist" : "radiogroup");
   if (options.ariaLabel) root.setAttribute("aria-label", options.ariaLabel);
   const thumb = el("span", { className: "thumb" });
   thumb.setAttribute("aria-hidden", "true");
   root.append(thumb);
+  const fitThumb = (i: number) => {
+    thumb.style.width = `${buttons[i]?.offsetWidth ?? 0}px`;
+    thumb.style.height = `${buttons[i]?.offsetHeight ?? 0}px`;
+  };
   let current = options.value;
   const buttons = options.options.map((option) => {
     const button = el("button", { text: option.label });
     button.type = "button";
-    button.setAttribute("role", "radio");
+    button.setAttribute("role", options.tabs ? "tab" : "radio");
     button.disabled = Boolean(options.disabled);
     button.addEventListener("click", () => {
       if (option.value === current) return;
@@ -1901,21 +1918,60 @@ export function createSegmented(options: SegmentedOptions): HTMLDivElement {
   // 靠 .thumb 的 CSS 过渡滑块就会直接跳过去。
   const paint = (from?: number, elapsed = 0) => {
     const index = indexOf(current);
+    // 选中的字加粗会变宽：先标好选中，再量位置。
+    buttons.forEach((button, i) => {
+      button.classList.toggle("on", i === index);
+      button.setAttribute(options.tabs ? "aria-selected" : "aria-checked", String(i === index));
+      if (options.tabs) button.tabIndex = i === index ? 0 : -1;
+    });
     const to = at(index);
     thumb.style.transform = to;
+    if (options.tabs) fitThumb(index);
     if (from !== undefined && from !== index && motionAllowed()) {
       const slide = thumb.animate([{ transform: at(from) }, { transform: to }], { duration: T_BASE, easing: EASE_SNAP });
       slide.currentTime = elapsed;
     }
-    buttons.forEach((button, i) => {
-      button.classList.toggle("on", i === index);
-      button.setAttribute("aria-checked", String(i === index));
-    });
   };
+  if (options.tabs) {
+    if (options.motionKey) {
+      // 整块重画会把正有焦点的页签换掉：新画的接着拿焦点，方向键才能一直按下去。
+      const key = options.motionKey;
+      root.dataset.tabs = key;
+      if (document.activeElement?.closest<HTMLElement>("[data-tabs]")?.dataset.tabs === key) {
+        queueMicrotask(() => {
+          if (root.isConnected && (!document.activeElement || document.activeElement === document.body)) buttons[indexOf(current)]?.focus({ preventScroll: true });
+        });
+      }
+    }
+    // ←/→ 移到哪个就选中哪个，Home/End 到两头。
+    root.addEventListener("keydown", (event) => {
+      const index = indexOf(current);
+      const last = buttons.length - 1;
+      const next = event.key === "ArrowRight" ? (index === last ? 0 : index + 1)
+        : event.key === "ArrowLeft" ? (index === 0 ? last : index - 1)
+          : event.key === "Home" ? 0 : event.key === "End" ? last : -1;
+      if (next < 0) return;
+      event.preventDefault();
+      buttons[next].focus();
+      buttons[next].click();
+    });
+  }
   const slide = options.motionKey ? segSlides.get(options.motionKey) : undefined;
   const elapsed = slide ? performance.now() - slide.started : Infinity;
-  if (slide && elapsed < T_BASE && slide.to === indexOf(current) && slide.count === options.options.length) paint(slide.from, elapsed);
-  else paint();
+  const resume = () => {
+    if (slide && elapsed < T_BASE && slide.to === indexOf(current) && slide.count === options.options.length) paint(slide.from, elapsed);
+    else paint();
+  };
+  if (options.tabs && typeof ResizeObserver === "function") {
+    // 放进页面、排好版才量得到每格的位置；窗口变窄换了行也跟着重放。第一次之前先标好选中的是哪个。
+    paint();
+    let placed = false;
+    new ResizeObserver(() => {
+      if (placed) paint();
+      else resume();
+      placed = true;
+    }).observe(root);
+  } else resume();
   return root;
 
   function indexOf(value: string): number {

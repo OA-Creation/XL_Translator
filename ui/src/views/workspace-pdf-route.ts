@@ -104,17 +104,16 @@ function buildRouteRow(opts: {
     options: opts.options,
     value: opts.value,
     disabled: opts.disabled,
-    // className 还会拼成菜单的类名（compact-menu），只能是一个词；宽版另加类。
+    // className 还会拼成菜单的类名（compact-menu），只能是一个词。
     className: "compact",
     onChange: opts.onChange,
   });
-  dropdown.root.classList.add("wide");
   dropdown.input.setAttribute("aria-label", opts.label);
   row.append(dropdown.root);
   return row;
 }
 
-// 缺组件的提示右下角带一个「安装 ↗ 组件」，直接跳到「扩展 → 组件」并定位到那张卡片。
+// 缺组件的提示右下角带一个「安装组件 ↗」，直接跳到「扩展 → 组件」并定位到那张卡片。
 function note(text: string, warn = false, link?: { label: string; onClick: () => void }): HTMLElement {
   const node = el("div", warn ? "route-note warn" : "route-note");
   node.textContent = text;
@@ -265,7 +264,7 @@ export function buildPdfRouteSection(st: SurfaceState, active: boolean): HTMLEle
   const link = summary.action === "connect_model"
     ? { label: t("去连接 ↗"), onClick: goConnectModel }
     : summary.action === "install_pdf"
-      ? installComponents(t("安装 ↗ 组件"))
+      ? installComponents(t("安装组件 ↗"))
       : summary.action === "setup_image_model"
         ? { label: t("去设置 ↗"), onClick: () => navigate("settings", { page: "models", role: "image" }) }
         : undefined;

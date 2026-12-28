@@ -88,7 +88,7 @@ export function openTaskFeedback(options: TaskFeedbackOptions): void {
   const renderKinds = (): void => {
     const option = (title: string, key: "includeSystem" | "includeLogs" | "includeSources" | "includeOutputs"): HTMLElement => {
       const row = document.createElement("label");
-      row.className = state[key] ? "feedback-kind on" : "feedback-kind";
+      row.className = "feedback-kind";
       const box = document.createElement("input");
       box.type = "checkbox";
       box.className = "ck";

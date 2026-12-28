@@ -11,9 +11,6 @@
   padding: 10px 14px;
   border-bottom: 1px solid var(--line);
 }
-/* 两格都按较长的那个标签等宽，滑块（宽度按格数平分）才对得上。 */
-.pdf-run-tabs .seg { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; width: max-content; }
-.pdf-run-tabs .seg button { padding: 4px 16px; white-space: nowrap; }
 .pdf-run > .log-body {
   flex: 1;
   min-height: 0;

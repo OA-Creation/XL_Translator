@@ -1142,25 +1142,10 @@ tr.hid {
   font-size: 12.5px;
   color: var(--ink);
 }
-/* 「名称 + 下拉」并排放不下（英文、法文的长名称配长选项）时换排法：下拉换到下一行并占满宽度，
-   和上面「目标语言」一样上下排；名称和选项都写全，不截断。放得下时照旧：下拉靠右、宽度不变。
-   做法：名称和下拉之间垫一个看不见的弹性空隙（::after，order 排在中间），同一行时它吃掉几乎
-   全部空余，下拉保持原宽；下拉被挤到下一行时那一行只剩它自己，空余全归它，于是占满整行。 */
-.selrow::after {
-  content: "";
-  order: 1;
-  flex: 999 1 0px;
-  margin-left: -6px;
-}
-.selrow > .dropdown,
-.selrow > .selrow-fixed {
-  order: 2;
-}
+.selrow-label { font-size: 12px; font-weight: var(--fw-550); color: var(--ink-2); }
+/* 名称在上、下拉在下占满宽度，和右栏别的选项一样。 */
+.selrow > .dropdown { flex: 1 0 100%; }
 .swrow.sub {
-  color: var(--ink-2);
-  padding-left: 10px;
-}
-.selrow.sub {
   color: var(--ink-2);
   padding-left: 10px;
 }
@@ -1193,37 +1178,12 @@ tr.hid {
 .cad-order .seg.n4 button {
   padding: 4px 3px;
 }
-.selrow .dropdown.compact {
-  flex: 1 0 auto;
-  width: auto;
-  min-width: min(146px, 100%);
-  max-width: 100%;
-}
-.selrow .dropdown.compact.wide {
-  min-width: min(168px, 100%);
-}
 /* 「高级」里的数字 + 单位：输入框占满，单位下拉固定宽，两者同高（.dropdown-btn 是 34px）。 */
 .num-unit { display: flex; gap: 8px; align-items: stretch; }
 .field .num-unit > input.num-unit-value { flex: 1; min-width: 0; width: auto; height: 34px; font-size: 13px; padding: 0 11px; }
 .num-unit > .dropdown.unit { flex: none; width: 96px; }
 /* 从属于上一项的选项（描述符 show_when）：缩进，左边一道竖线接着上面那一项，表示它是那一项的细项。 */
 .adv > .opt-sub { margin-left: 6px; padding-left: 12px; border-left: 2px solid var(--line-2); }
-.selrow .dropdown.compact .dropdown-btn {
-  min-height: 28px;
-  font-size: 12px;
-  padding: 0 2px 0 9px;
-}
-.selrow .dropdown.compact .dropdown-caret {
-  width: 22px;
-  height: 22px;
-}
-.selrow-fixed {
-  margin-left: auto;
-  width: 146px;
-  font-size: 12px;
-  color: var(--ink-3);
-  padding-left: 10px;
-}
 .route-note {
   font-size: 11.5px;
   line-height: 1.5;
@@ -1262,7 +1222,7 @@ tr.hid {
   width: max-content;
   max-width: 280px;
 }
-/* 提示右下角的「安装 ↗ 组件」：浮在最后一行右边，放不下就换到下一行靠右。 */
+/* 提示右下角的「安装组件 ↗」：浮在最后一行右边，放不下就换到下一行靠右。 */
 .route-note.warn { display: flow-root; }
 .route-note-link {
   float: right;
