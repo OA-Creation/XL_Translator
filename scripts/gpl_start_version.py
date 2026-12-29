@@ -14,7 +14,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 
-START_VERSION = ""
+START_VERSION = "11.6.0"
 
 _BLOCK = re.compile(r"(<!-- gpl-start -->).*?(<!-- /gpl-start -->)", re.S)
 

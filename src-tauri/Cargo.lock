@@ -4446,7 +4446,7 @@ dependencies = [
 
 [[package]]
 name = "translator"
-version = "11.5.2"
+version = "11.6.0"
 dependencies = [
  "objc2-app-kit",
  "serde",
