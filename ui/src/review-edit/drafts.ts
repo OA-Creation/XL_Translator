@@ -58,8 +58,13 @@ export class ReviewDrafts {
   }
 }
 
+/** PDF 逐页复核里写了还没重画的改正（pdf-review.ts）：只在内存里，按任务记，去了别的页面再回来还在。 */
+export const pageCorrectionDrafts = new Map<string, unknown>();
+
 /** 删任务记录、清空历史或复核数据、完整重置时一起删，不留下文件里的句子。不给 taskId 就全删。 */
 export function forgetReviewDrafts(taskId?: string): void {
+  if (taskId === undefined) pageCorrectionDrafts.clear();
+  else pageCorrectionDrafts.delete(taskId);
   try {
     if (taskId !== undefined) {
       window.localStorage.removeItem(PREFIX + taskId);

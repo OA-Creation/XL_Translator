@@ -1048,7 +1048,7 @@ export function openPdfPageCompareModal(surface: Surface, taskId: string, file: 
 type PdfSnapshotWatcher = (snapshot: PdfPagesSnapshot) => void;
 const pdfSnapshotWatchers = new Map<string, Set<PdfSnapshotWatcher>>();
 
-function watchPdfPagesSnapshot(taskId: string, watcher: PdfSnapshotWatcher): () => void {
+export function watchPdfPagesSnapshot(taskId: string, watcher: PdfSnapshotWatcher): () => void {
   let set = pdfSnapshotWatchers.get(taskId);
   if (!set) {
     set = new Set();

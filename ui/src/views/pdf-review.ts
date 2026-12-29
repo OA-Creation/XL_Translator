@@ -9,10 +9,11 @@ import { createBusyButton, createButton, createChip, createMenuButton, createSeg
 import { fmtNum, t, tx } from "../i18n";
 import { notifyReviewRewriteComplete, onReviewRewriteComplete, resolveEditablePagesForFile, shouldShowPdfPageEditButton } from "../review-edit/pdf-helpers";
 import { navigate } from "../router";
+import { pageCorrectionDrafts } from "../review-edit/drafts";
 import { FIT_CLIP } from "../text-fit";
 import { cellOf } from "./workspace-pdf-grid";
 import { createPageView, type PageSide } from "./pdf-page-view";
-import { askPdfPageRerun, checkNoteText, fileProducedOutput, noPageImageReason, pageNeedsLook, pageNote, reviewResultChip } from "./workspace-pdf-pages";
+import { askPdfPageRerun, checkNoteText, fileProducedOutput, noPageImageReason, pageIsUnfinished, pageNeedsLook, pageNote, reviewResultChip } from "./workspace-pdf-pages";
 import { el, redactedText } from "./workspace-util";
 import "./workspace-pdf-grid.css";
 import "./pdf-review.css";
@@ -33,11 +34,23 @@ export interface PdfReviewOptions {
   finish: { label: string; run: () => void };
   /** 逐页状态变了：外面的「N 页要看」跟着变。 */
   onChange?: (todo: number, total: number) => void;
+  /** 用户停止的任务：没轮到的页写「停止前未处理」。 */
+  stopped?: boolean;
+  /** 在这里重画、换回了一页：外面的结果和报告也要刷新。 */
+  onRedrawn?: () => void;
+  /** 外面正在批量重新生成时，这里不能动的原因。 */
+  locked?: () => string;
 }
 
 export interface PdfReview {
   main: HTMLElement;
   side: HTMLElement;
+  /** 手上最新的逐页状态：在这里重画过的页，外面那份还没跟上。 */
+  snapshot(): PdfPagesSnapshot;
+  /** 外面知道有变化：先按现在的画，再重新取一次。 */
+  refresh(): void;
+  /** 标记过的页现在就从输出文件附的复核页里去掉，不等离开。 */
+  settle(): Promise<void>;
   close(): void;
 }
 
@@ -46,9 +59,6 @@ const POLL_MS = 2000;
 const opened = new Map<string, object>();
 /** 说过的「复核页没有更新」：任务和原因。 */
 const toldReasons = new Set<string>();
-
-/** 每个任务写了还没重画的改正。去了别的页面再回来还在。 */
-const savedDrafts = new Map<string, Map<string, Draft>>();
 
 const pageKey = (file: PdfPageFile, page: PdfPage): string => JSON.stringify([file.relative_path, page.page_number]);
 const hasTranslation = (page: PdfPage): boolean => Boolean(page.can_check);
@@ -112,7 +122,7 @@ function named<T extends HTMLElement>(button: T, stop: string): T {
 
 /** 快照由调用方先取好（要靠它决定能不能这样复核）。 */
 export function createPdfReview(options: PdfReviewOptions, first: PdfPagesSnapshot): PdfReview {
-  const { client, taskId } = options;
+  const { client, taskId, stopped = false } = options;
   const turn = {};
   opened.set(taskId, turn);
   let snapshot = first;
@@ -136,8 +146,8 @@ export function createPdfReview(options: PdfReviewOptions, first: PdfPagesSnapsh
   let redrawn = "";
   /** 在这里标记过或撤回过。 */
   let touched = false;
-  const drafts = savedDrafts.get(taskId) ?? new Map<string, Draft>();
-  savedDrafts.set(taskId, drafts);
+  const drafts = (pageCorrectionDrafts.get(taskId) as Map<string, Draft> | undefined) ?? new Map<string, Draft>();
+  pageCorrectionDrafts.set(taskId, drafts);
   let listed = ""; // 右栏的疑点列表是照什么画的
   let texts: ReviewEditSummary | null = null;
 
@@ -171,6 +181,7 @@ export function createPdfReview(options: PdfReviewOptions, first: PdfPagesSnapsh
     snapshot.rerun.active && snapshot.rerun.relative_path === file.relative_path && snapshot.rerun.page_number === page.page_number;
 
   function accept(next: PdfPagesSnapshot): void {
+    const finished = snapshot.rerun.active && !next.rerun.active;
     snapshot = next;
     entries = next.files.flatMap((file) => file.pages.map((page) => ({ key: pageKey(file, page), file, page })));
     stale = false;
@@ -181,6 +192,8 @@ export function createPdfReview(options: PdfReviewOptions, first: PdfPagesSnapsh
     if (active && page_number > 0) redrawn = JSON.stringify([relative_path, page_number]);
     window.clearTimeout(timer);
     if (active) timer = window.setTimeout(() => void reload(true), POLL_MS);
+    // 批量重新生成由外面自己跟着。
+    if (finished && !options.locked?.()) options.onRedrawn?.();
   }
 
   async function reload(quiet = false): Promise<void> {
@@ -220,8 +233,14 @@ export function createPdfReview(options: PdfReviewOptions, first: PdfPagesSnapsh
     return [...order.slice(at + 1), ...order.slice(0, Math.max(at, 0))].find(({ page }) => pageNeedsLook(page));
   }
 
-  async function run(action: () => Promise<void>, failed: string, lock = false): Promise<void> {
-    if (busy) return;
+  /** 正在存的那一次：打开输出文件夹前先等它。 */
+  let saving: Promise<void> = Promise.resolve();
+  function run(action: () => Promise<void>, failed: string, lock = false): Promise<void> {
+    if (!busy) saving = save(action, failed, lock);
+    return saving;
+  }
+
+  async function save(action: () => Promise<void>, failed: string, lock: boolean): Promise<void> {
     busy = true;
     // 从确认框里发起的，这里的按钮要马上锁住；其余由按钮自己转圈。
     if (lock) render();
@@ -296,6 +315,7 @@ export function createPdfReview(options: PdfReviewOptions, first: PdfPagesSnapsh
               page.version = "";
               page.doubts = [];
               showToast({ message: t("已换回上一版，输出文件已重新合成。") });
+              options.onRedrawn?.();
             }, t("换回上一版失败。"), true);
           },
         },
@@ -420,7 +440,7 @@ export function createPdfReview(options: PdfReviewOptions, first: PdfPagesSnapsh
     if (redrawing(entry)) return createChip({ label: t("重新生成中"), tone: "tint" });
     if (failedPage(entry) && !entry.page.user_skipped) return createChip({ label: t("翻译失败"), tone: "dgr" });
     const count = issueCount(entry);
-    return count ? createChip({ label: t("{0} 处问题", fmtNum(count)), tone: "warn" }) : reviewResultChip(entry.page, false, snapshot.review_enabled);
+    return count ? createChip({ label: t("{0} 处问题", fmtNum(count)), tone: "warn" }) : reviewResultChip(entry.page, stopped, snapshot.review_enabled);
   }
 
   function renderBar(entry: Entry): void {
@@ -430,7 +450,11 @@ export function createPdfReview(options: PdfReviewOptions, first: PdfPagesSnapsh
     const route = el("span", `rvw-route ${FIT_CLIP}`);
     // 没有问题时，状态本身写的就是这几个字。
     if (issueCount(entry)) route.textContent = page.inplace_status === "done" ? t("原位替换") : page.word_status === "done" || page.babeldoc_status === "done" ? t("重新排版") : "";
-    bar.replaceChildren(title, chipOf(entry), route, view.controls);
+    const words = el("span", "rvw-page-name");
+    words.append(title, chipOf(entry), route);
+    // 放大按钮不跟着重画：键盘焦点停在上面时不丢。
+    if (view.controls.parentElement !== bar) bar.replaceChildren(words, view.controls);
+    else bar.firstElementChild?.replaceWith(words);
   }
 
   function renderBody(open: Entry[]): void {
@@ -492,7 +516,7 @@ export function createPdfReview(options: PdfReviewOptions, first: PdfPagesSnapsh
     draft?.others.forEach((_other, index) => list.append(buildOther(entry, index)));
     if (!page.checked && !page.incomplete) {
       // 疑点已经逐条列在上面，下面只补「没审核」「没读到改正」这类说明
-      const note = doubts.length ? checkNoteText(page) : pageNote(page, false, snapshot.review_enabled);
+      const note = doubts.length ? checkNoteText(page) : pageNote(page, stopped, snapshot.review_enabled);
       if (note || !doubts.length) list.append(paragraph(note));
     }
 
@@ -538,7 +562,7 @@ export function createPdfReview(options: PdfReviewOptions, first: PdfPagesSnapsh
     return node;
   }
 
-  const canRedraw = ({ file, page }: Entry): boolean => !page.skipped_oversize && fileProducedOutput(file);
+  const canRedraw = ({ file, page }: Entry): boolean => !page.skipped_oversize && !pageIsUnfinished(page) && fileProducedOutput(file);
   const canFix = (entry: Entry): boolean => canRedraw(entry) && hasTranslation(entry.page) && !redrawing(entry) && Boolean(entry.page.version);
   const draftOf = (entry: Entry): Draft | undefined => (canFix(entry) ? drafts.get(entry.key) : undefined);
 
@@ -653,9 +677,10 @@ export function createPdfReview(options: PdfReviewOptions, first: PdfPagesSnapsh
     const { file, page } = entry;
     const foot = el("div", "rvw-foot");
     const next = nextTodo(entry.key);
-    const locked = busy || snapshot.rerun.active;
+    const held = options.locked?.() ?? "";
+    const locked = busy || snapshot.rerun.active || Boolean(held);
     const markable = snapshot.check_actionable !== false;
-    const wait = snapshot.rerun.active ? t("有页面正在重新生成，请待完成后再操作其他页面。") : "";
+    const wait = held ? held : snapshot.rerun.active ? t("有页面正在重新生成，请待完成后再操作其他页面。") : "";
     const main = (label: string, onClick: () => unknown, disabled = false, title = ""): void => {
       foot.append(named(createBusyButton({ label, busyLabel: label, variant: "primary", disabled, title, onClick }), label));
     };
@@ -832,7 +857,7 @@ export function createPdfReview(options: PdfReviewOptions, first: PdfPagesSnapsh
   function close(): void {
     if (closed) return;
     closed = true;
-    if (!drafts.size) savedDrafts.delete(taskId);
+    if (!drafts.size) pageCorrectionDrafts.delete(taskId);
     window.clearTimeout(timer);
     resized?.disconnect();
     releaseImages();
@@ -848,7 +873,8 @@ export function createPdfReview(options: PdfReviewOptions, first: PdfPagesSnapsh
     while (opened.get(taskId) === turn) {
       try {
         const now = await client.getPdfPages(taskId);
-        if (!now.rerun.active) return opened.get(taskId) === turn ? now : null;
+        // 批量重新生成的两页之间也算没空：这时更新会让下一页发不出去。
+        if (!now.rerun.active && !options.locked?.()) return opened.get(taskId) === turn ? now : null;
         missed = 0;
       } catch (error) {
         missed += 1;
@@ -904,7 +930,23 @@ export function createPdfReview(options: PdfReviewOptions, first: PdfPagesSnapsh
   }, () => {
     // 取不到就不给「改文字」，其余照常。
   });
-  return { main, side, close };
+  function refresh(): void {
+    if (closed) return;
+    render();
+    void reload(true);
+  }
+
+  let settling: Promise<void> | null = null;
+  async function settle(): Promise<void> {
+    if (busy) await saving;
+    // 正在更新的那一次可能没赶上刚存的标记：等它完，再看一遍。
+    while (settling) await settling;
+    // 批量重新生成也在改同一份文件：等它结束、离开时再更新。
+    if (closed || options.locked?.() || (!touched && !snapshot.files.some((file) => file.review_pages_out_of_step))) return;
+    settling = settleOutput().finally(() => { settling = null; });
+    return settling;
+  }
+  return { main, side, snapshot: () => snapshot, refresh, settle, close };
 }
 
 /** 任务记录里的复核：盖住列表和详情，上面一条是「返回任务」。返回关掉它的办法。 */

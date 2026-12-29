@@ -65,14 +65,16 @@ import { noteTaskStarted } from "./tasks";
 import { fileProgressLabel, fileProgressTone, reduceFileProgress, type FileProgress } from "../file-progress";
 import { markMorphBoundary, morphNode } from "../morph";
 import { createTaskControlFoot, createTaskListPanel, createTaskLogLines, createTaskResultCard, createTaskRunBox, formatImageReviewHint, type TaskPipeStep } from "../task-panels";
-import { createTaskFeedbackButton } from "../task-feedback";
+import { createTaskFeedbackButton, openTaskFeedback, type TaskFeedbackOptions } from "../task-feedback";
 import { normalizeUserPath, showPathWithMiddleEllipsis } from "../path-input";
 import { dispatchPaths, ownerSurfaceOf } from "../drop-dispatch";
 
 import { buildPdfDonePanel } from "./workspace-pdf-done";
+import { buildDoneMain, buildDoneSide, canReviewHere, closeDoneReview, mountDoneReview, pickingFiles } from "./workspace-pdf-review";
 import { buildPdfRunPanel, releasePdfThumbs, showPdfPanelTab } from "./workspace-pdf-grid";
 import {
   fetchPdfPagesSnapshot,
+  pdfBatchRerunState,
   type PdfReviewStart,
   schedulePdfSnapshotRefresh,
   stopPdfRerunTicker,
@@ -506,6 +508,8 @@ interface BannerInfo {
   hasOutput: boolean;
   /** 本次任务需人工复核的条目/页数；大于 0 时完成卡提供「复核这 N 处」一键直达按钮。 */
   reviewCount?: number;
+  /** 停止、失败、有文件没生成、改存到桌面这类：完成页里直接复核时也要把原来的标题和小结写出来。 */
+  unusual?: boolean;
 }
 
 interface FileOutcome {
@@ -1182,7 +1186,10 @@ export function unmountWorkspace(surface: Surface): void {
   // 快照——拉失败时那条报错 toast 会跟着用户跨页面弹，直到应用重启（高-10）。回到这一屏
   // 时 fetchPdfPagesSnapshot 看到 snapshot.rerun.active 仍会自己把计时器重新起起来。
   stopPdfRerunTicker(surface);
-  if (surface === "pdf") releasePdfThumbs();
+  if (surface === "pdf") {
+    releasePdfThumbs();
+    closeDoneReview();
+  }
   // 提示气泡、语言选择器浮层、「浏览」按钮的锚定菜单都挂在 document.body 上，不随 container
   // 一起被清掉。不主动关就会留下一个悬在半空的面板，而且模块级的「当前展开项」指针还指着已死的闭包。
   hideHint();
@@ -1371,6 +1378,7 @@ function renderInto(container: HTMLElement, surface: Surface): void {
     container.removeAttribute("style");
     container.append(ws);
   }
+  if (surface === "pdf") mountDoneReview(container, st.task, reviewsHere(surface, st), openTaskOutput(st));
   restoreLogScroll(container, logScroll);
   restoreKeptScrolls(container, keptScrolls);
   restoreKeptFocus(container, keptFocus);
@@ -1493,6 +1501,47 @@ function openReview(surface: Surface, st: SurfaceState, start?: PdfReviewStart):
   navigate("tasks", surface === "pdf" ? { taskId: st.lastTaskId, review: start ?? true } : { taskId: st.lastTaskId });
 }
 
+/** PDF 完成页直接逐页复核（workspace-pdf-review.ts）；没有产出、没有逐页记录的照旧是结果卡和旧面板。 */
+function reviewsHere(surface: Surface, st: SurfaceState): boolean {
+  return surface === "pdf" && !scanBusy.has(surface) && st.showBanner && Boolean(st.bannerInfo?.hasOutput) && canReviewHere(st.task);
+}
+
+function taskFeedbackOptions(surface: Surface, st: SurfaceState): TaskFeedbackOptions {
+  const task = st.task?.task;
+  const label = text(record(task).source_label);
+  const tone = st.bannerInfo?.tone;
+  return {
+    taskId: st.lastTaskId ?? "",
+    taskLabel: label ? `${surfaceShortName(surface)} · ${tx(label)}` : surfacePageTitle(surface),
+    hasProblem: tone === "fail" || (tone === "warn" && task?.state !== "stopped"),
+  };
+}
+
+/** 路径先记下：打开前要等一小会儿，这期间可能已经换了文件。 */
+function openTaskOutput(st: SurfaceState): () => void {
+  const path = st.lastOutputPath;
+  return () => openTaskLocalFile(path, true);
+}
+
+function buildReviewHere(surface: Surface, st: SurfaceState, local: LocalTask): HTMLElement[] {
+  const info = st.bannerInfo!;
+  return buildDoneMain(local, {
+    title: info.unusual ? info.title : undefined,
+    note: [info.unusual ? info.subtitle : "", info.note].filter(Boolean).join(" · "),
+    openOutput: openTaskOutput(st),
+    another: () => {
+      clearWorkspaceInput(surface);
+      st.sourcePath = "";
+      st.sourcePaths = [];
+      rerender(surface);
+    },
+    menu: [
+      { label: info.tone === "fail" ? t("查看失败原因") : t("查看报告"), onSelect: () => navigate("tasks", { taskId: st.lastTaskId }) },
+      ...(st.lastTaskId ? [{ label: t("反馈此任务"), onSelect: () => openTaskFeedback(taskFeedbackOptions(surface, st)) }] : []),
+    ],
+  }, buildTableCard(surface, st));
+}
+
 function buildResultCard(surface: Surface, st: SurfaceState): HTMLElement {
   const info = st.bannerInfo!;
   const actions: HTMLElement[] = [];
@@ -1558,13 +1607,7 @@ function buildResultCard(surface: Surface, st: SurfaceState): HTMLElement {
   }));
   // 结果不对就地反馈，不用先去任务中心找这一次任务。停止是用户自己按的，不算异常。
   if (st.lastTaskId) {
-    const label = text(record(lastTask).source_label);
-    actions.push(createTaskFeedbackButton({
-      taskId: st.lastTaskId,
-      taskLabel: label ? `${surfaceShortName(surface)} · ${tx(label)}` : surfacePageTitle(surface),
-      hasProblem: info.tone === "fail" || (info.tone === "warn" && lastTask?.state !== "stopped"),
-      size: "mini",
-    }));
+    actions.push(createTaskFeedbackButton({ ...taskFeedbackOptions(surface, st), size: "mini" }));
   }
   return createTaskResultCard({
     title: info.title,
@@ -1591,6 +1634,11 @@ function buildColLeft(surface: Surface, st: SurfaceState, active: boolean): HTML
   const col = markMorphBoundary(el("div", "ws-main"));
   col.dataset.keepScroll = "ws-main";
   const local = st.task;
+  if (local && reviewsHere(surface, st)) {
+    col.append(...buildReviewHere(surface, st, local));
+    appendDropOverlay(surface, col);
+    return col;
+  }
   col.append(buildSrcBar(surface, st, active));
   if (active && local) {
     const cards: HTMLElement[] = [];
@@ -1654,11 +1702,7 @@ function buildColLeft(surface: Surface, st: SurfaceState, active: boolean): HTML
   if (resumeInlineBar) col.append(resumeInlineBar);
   col.append(donePanel ?? tableCard);
   // 拖着文件经过清单时盖上的投放区（drop-glow 把清单区换成它来点亮），平时不显示。
-  const overlay = buildDropOverlay(surface);
-  if (overlay) {
-    col.classList.add("can-drop-over");
-    col.append(overlay);
-  }
+  appendDropOverlay(surface, col);
   if (surface === "pdf" && local?.task.terminal && local.pdfPagesUnavailable) {
     const note = el("p", "ws-note");
     note.textContent = t("此历史任务的逐页记录已不可用。文件结果仍可在完整报告中查看。");
@@ -1744,6 +1788,13 @@ function openSourceMenu(anchor: HTMLElement, surface: Surface, st: SurfaceState)
     { label: t("选择文件"), description: t("可多选，只读取并翻译选中的文件"), onSelect: () => void pickSource(surface, st, false) },
     { label: t("选择文件夹"), description: t("读取文件夹及其子文件夹中的全部可翻译文件"), onSelect: () => void pickSource(surface, st, true) },
   ]);
+}
+
+function appendDropOverlay(surface: Surface, col: HTMLElement): void {
+  const overlay = buildDropOverlay(surface);
+  if (!overlay) return;
+  col.classList.add("can-drop-over");
+  col.append(overlay);
 }
 
 /** 已有清单时的投放区：只在拖着文件经过时出现，盖住路径栏以下的部分，松手或拖走就收起。 */
@@ -1909,6 +1960,10 @@ export async function openSourcePaths(surface: Surface, paths: string[], options
   if (!settingsLoaded) return false;
   if (st.task && !st.task.task.terminal) {
     if (!options.background) showToast({ message: t("{0}正在翻译，完成后再放入新的文件。", surfaceLabel(surface)), error: true });
+    return false;
+  }
+  if (batchRedrawing(surface)) {
+    if (!options.background) showToast({ message: t("正在批量重新生成，完成或停止后再换文件。"), error: true });
     return false;
   }
   if (options.append && canAppendSource(surface)) {
@@ -3613,6 +3668,14 @@ function buildColRight(surface: Surface, st: SurfaceState, active: boolean): HTM
   // 只有「运行中」才锁定右栏。未读取不是锁定理由：这些设置是长期设置，
   // 用户本来就该在挑文件之前先把它们调好。
   const side = markMorphBoundary(el("aside", active ? "ws-side locked" : "ws-side"));
+  if (st.task && reviewsHere(surface, st)) {
+    const { tabs, issues } = buildDoneSide(st.task);
+    side.append(tabs);
+    if (issues) {
+      side.append(issues);
+      return side;
+    }
+  }
   const scroll = el("div", active ? "ws-side-scroll dis" : "ws-side-scroll");
   scroll.dataset.keepScroll = "run-settings";
 
@@ -4122,6 +4185,8 @@ function rescanAfterScanInputChange(surface: Surface): void {
   const st = stateOf(surface);
   if (!normalizeUserPath(st.sourcePath)) return;
   if (st.task && !st.task.task.terminal) return;
+  // 设置已经存下，下次开始前会重新读取；现在读会让正在批量重画的页停下。
+  if (batchRedrawing(surface)) return;
   void runScan(surface);
 }
 
@@ -4173,17 +4238,27 @@ export async function handlePdfRouteChange<K extends "pdfRoute" | "pdfAlsoSaveWo
   );
 }
 
+/** 这一页的任务正在批量重新生成失败的页。 */
+function batchRedrawing(surface: Surface): boolean {
+  const batch = pdfBatchRerunState[surface];
+  return Boolean(batch && batch.taskId === stateOf(surface).task?.task.task_id);
+}
+
 function buildRightFoot(surface: Surface, st: SurfaceState, active: boolean): HTMLElement {
   if (!active) {
     const busy = submittingSurfaces.has(surface);
     // 完成后：「再翻译一次」= 按当前来源重新读取，读完直接开始。
     if (st.showBanner && st.bannerInfo && !busy) {
+      // 只勾了几个（或 PDF 完成页里打开了文件清单在挑）：同样先重新读取，停过的能接着翻，但只翻勾着的。
+      const picking = st.selected.size < st.files.length || (reviewsHere(surface, st) && pickingFiles());
+      // 重新读取会换掉这个任务，排在后面的页就不再重画。
+      const batch = batchRedrawing(surface);
       return createTaskControlFoot({ idle: {
-        label: t("再翻译一次"),
-        icon: "restart",
-        variant: "default",
-        disabled: !normalizeUserPath(st.sourcePath) || scanBusy.has(surface),
-        onClick: () => void translateAgain(surface, st),
+        label: picking ? t("开始翻译（{0} 个文件）", st.selected.size) : t("再翻译一次"),
+        icon: picking ? undefined : "restart",
+        variant: picking ? "primary" : "default",
+        disabled: !normalizeUserPath(st.sourcePath) || scanBusy.has(surface) || batch || (picking && !st.selected.size),
+        onClick: () => void translateAgain(surface, st, picking ? new Set(st.selected) : undefined),
       } });
     }
     const disabled = st.selected.size === 0 || !st.sourcePath.trim() || scanBusy.has(surface) || busy;
@@ -4219,8 +4294,9 @@ function buildRightFoot(surface: Surface, st: SurfaceState, active: boolean): HT
 
 /** 「再翻译一次」：重新读取再开始。读到上次的产出时会先弹「接着上次继续」的选择，
  *  这时等用户选完自己点「开始翻译」，不替他做这个决定。 */
-async function translateAgain(surface: Surface, st: SurfaceState): Promise<void> {
-  await runScan(surface);
+async function translateAgain(surface: Surface, st: SurfaceState, only?: Set<string>): Promise<void> {
+  // 读取途中又换了来源或设置：那是另一份清单，不替用户开始。
+  if (!await runScan(surface, undefined, false, undefined, only)) return;
   if (st.resumeInfo || !st.selected.size || (st.task && !st.task.task.terminal)) return;
   await startTask(surface, st);
 }
@@ -4423,13 +4499,14 @@ export function scanPayload(surface: Surface, st: SurfaceState, path: string): J
   return payload;
 }
 
-/** preferredResumeDir：用户在弹窗里换了历史输出目录，带着它重扫一遍拿新的逐文件比对结果。 */
-export async function runScan(surface: Surface, preferredResumeDir?: string, _background = false, keepUnchecked?: Set<string>): Promise<void> {
+/** preferredResumeDir：用户在弹窗里换了历史输出目录，带着它重扫一遍拿新的逐文件比对结果。
+ *  only：只勾这几个，这次新读到的文件也不勾。返回这一次读取的结果有没有用上（没被后来的读取取代、没出错）。 */
+export async function runScan(surface: Surface, preferredResumeDir?: string, _background = false, keepUnchecked?: Set<string>, only?: Set<string>): Promise<boolean> {
   const st = stateOf(surface);
   const path = normalizeUserPath(st.sourcePath);
-  if (!path) return;
+  if (!path) return false;
   st.sourcePath = path;
-  if (st.task && !st.task.task.terminal) return;
+  if (st.task && !st.task.task.terminal) return false;
   clearWorkspaceInput(surface);
   st.resumePromptPending = false;
   const token = nextToken(scanTokens, surface);
@@ -4442,7 +4519,7 @@ export async function runScan(surface: Surface, preferredResumeDir?: string, _ba
     const payload = scanPayload(surface, st, path);
     if (preferredResumeDir) payload.preferred_resume_dir = preferredResumeDir;
     const response = await c.request<JsonObject>("/api/sources/scan", { method: "POST", body: JSON.stringify(payload), timeoutMs: SCAN_TIMEOUT_MS });
-    if (token !== scanTokens.get(surface)) return; // 已被更晚的扫描取代，这份结果一个字都不能落地
+    if (token !== scanTokens.get(surface)) return false; // 已被更晚的扫描取代，这份结果一个字都不能落地
     const result = record(response.result) && Object.keys(record(response.result)).length ? record(response.result) : response;
     const items = Array.isArray(result.items) ? (result.items as FileItem[]) : [];
     const skipped = Array.isArray(result.skipped) ? (result.skipped as ScanSkippedItem[]) : [];
@@ -4454,7 +4531,7 @@ export async function runScan(surface: Surface, preferredResumeDir?: string, _ba
     // 在缺字段时给回 {}，取值自然落回 false，不用按 surface 分支特判。
     st.libreofficeAvailable = Boolean(record(result.risk).libreoffice_available);
     if (surface === "cad" && Object.keys(record(response.capability)).length) st.cadCapability = record(response.capability);
-    st.selected = new Set(items.map((f) => f.path).filter((path) => !keepUnchecked?.has(path)));
+    st.selected = new Set(items.map((f) => f.path).filter((path) => only ? only.has(path) : !keepUnchecked?.has(path)));
     st.showBanner = false;
     // 新清单配旧结果没有意义：上一次跑的是别的文件。
     st.fileOutcomes = new Map();
@@ -4483,7 +4560,7 @@ export async function runScan(surface: Surface, preferredResumeDir?: string, _ba
     } catch {
       // 下次进入这个界面得重新选路径而已，不值得打断当前流程。
     }
-    if (token !== scanTokens.get(surface)) return;
+    if (token !== scanTokens.get(surface)) return false;
     // 一个都没跳过时不提「跳过 0 个」；西文名词前后都要留空格。
     const skipCount = skipped.length;
     const toastMessage = isExtSurface(surface)
@@ -4501,8 +4578,9 @@ export async function runScan(surface: Surface, preferredResumeDir?: string, _ba
     if (here) scanToasts.set(surface, showToast({ message: toastMessage }));
     if (surface === "cad") autoCountCadAfterScan(st, token);
     else inspectPendingAfterScan(surface, st);
+    return true;
   } catch (error) {
-    if (token !== scanTokens.get(surface)) return;
+    if (token !== scanTokens.get(surface)) return false;
     // 扫描失败必须把上一次的清单清掉：留着旧结果，用户看到的是「路径 B + B 之外的文件」，
     // 会当成 B 目录的内容直接开翻。宁可空着让他重扫，也不能拿上一次的结果冒充这一次。
     st.files = [];
@@ -4514,6 +4592,7 @@ export async function runScan(surface: Surface, preferredResumeDir?: string, _ba
       ? t("读取超过 5 分钟仍没有结果，已停止等待。可以点「重新读取」再试；文件很多时，分几批选择。")
       : redactedText((error as Error)?.message, t("扫描失败。"));
     showToast({ message, error: true });
+    return false;
   } finally {
     if (token === scanTokens.get(surface)) {
       scanBusy.delete(surface);
@@ -5599,6 +5678,7 @@ function finishTask(surface: Surface, task: TaskStatus): void {
       reviewCount,
     };
   }
+  st.bannerInfo.unusual = tone === "fail" || task.state === "stopped" || failed > 0 || savedToDesktop || Boolean(rateLimited) || reviewSwitchedOff || untranslatedFiles > 0;
   st.showBanner = true;
   // 清单、勾选、来源路径都保留：任务结束正是用户要重跑失败文件、或换个设置再来一遍的
   // 时候。以前这里全部清空，等于把「再来一次」的入口一起删了，他只能重新选路径重扫。

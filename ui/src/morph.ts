@@ -39,6 +39,14 @@ export function markMorphBoundary<T extends Element>(node: T): T {
   return node;
 }
 
+const opaques = new WeakSet<Element>();
+
+/** 这个空位里的东西由别处放进来、自己更新：原地更新时留旧的，不比里面。 */
+export function markMorphOpaque<T extends Element>(node: T): T {
+  opaques.add(node);
+  return node;
+}
+
 /** 绑一个原地更新时可以跟着旧按钮留下的点击：处理函数不能抓这次新建的任何节点。 */
 export function setReusableClick(node: Element, handler: (event: MouseEvent) => void): void {
   const slot = { handler };
@@ -99,6 +107,7 @@ function canKeep(old: Element, fresh: Element, memo: Map<Element, boolean>): boo
   if (oldClick && freshClick) return !listened.has(old) && !listened.has(fresh);
   if (oldClick || freshClick || listened.has(old) || listened.has(fresh)) return false;
   if (boundaries.has(old) && boundaries.has(fresh)) return true;
+  if (opaques.has(old) || opaques.has(fresh)) return opaques.has(old) && opaques.has(fresh);
   return pureSubtree(old, memo) && pureSubtree(fresh, memo);
 }
 
@@ -113,6 +122,7 @@ export function morphNode(old: Node, fresh: Node, memo = new Map<Element, boolea
       return fresh;
     }
     syncAttributes(old, fresh);
+    if (opaques.has(old)) return old;
     const oldClick = reusableClicks.get(old);
     const freshClick = reusableClicks.get(fresh);
     if (oldClick && freshClick) oldClick.handler = freshClick.handler;

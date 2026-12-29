@@ -474,5 +474,53 @@
   "会调用图像模型，按次计费。画好后，PDF 里只换这一页，别的页不变。": {
     "en": "This calls the image model, which is billed per use. Only this page of the PDF is replaced; the other pages stay the same.",
     "fr": "Cela appelle le modèle d’image, facturé à l’usage. Seule cette page du PDF est remplacée ; les autres ne changent pas."
+  },
+  "右栏": {
+    "en": "Right panel",
+    "fr": "Panneau de droite"
+  },
+  "回到逐页对照": {
+    "en": "Back to page comparison",
+    "fr": "Revenir à la comparaison"
+  },
+  "完成，{0} 页要看": {
+    "en": "Done, {0} {0|page|pages} to check",
+    "fr": "Terminé, {0} à voir"
+  },
+  "完成，都看完了": {
+    "en": "Done, all checked",
+    "fr": "Terminé, tout est vu"
+  },
+  "文件未能生成，单页重新生成无法解决；请仅勾选这些文件，重新开始翻译。": {
+    "en": "The file was not created, so redoing single pages will not help. Tick only these files and start the translation again.",
+    "fr": "Le fichier n’a pas été créé : refaire une page ne suffit pas. Cochez seulement ces fichiers et relancez la traduction."
+  },
+  "文件清单": {
+    "en": "File list",
+    "fr": "Liste des fichiers"
+  },
+  "翻译别的文件": {
+    "en": "Other files",
+    "fr": "Autre fichier"
+  },
+  "翻译失败的页": {
+    "en": "Pages that failed",
+    "fr": "Pages en échec"
+  },
+  "翻译设置": {
+    "en": "Settings",
+    "fr": "Réglages"
+  },
+  "逐页": {
+    "en": "Pages",
+    "fr": "Pages"
+  },
+  "问题 {0} 页": {
+    "en": "To check: {0}",
+    "fr": "À voir : {0}"
+  },
+  "正在批量重新生成，完成或停止后再换文件。": {
+    "en": "Pages are being redone. Change files after it ends or after you stop it.",
+    "fr": "Des pages sont en cours de régénération. Changez de fichiers après la fin ou l’arrêt."
   }
 }
