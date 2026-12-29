@@ -335,6 +335,8 @@ def main() -> int:
             step("no refused certificate or proxy error", not problems, problems[:6])
     except Exception as error:  # noqa: BLE001 - keep evidence, then fail
         step("run finished", False, f"{type(error).__name__}: {error}")
+        for r in read_log(log)[-12:]:
+            print("  request", r.get("client"), r.get("status"), r.get("host"), r.get("path"), r.get("error", ""), flush=True)
         shot(out / "error.png")
     finally:
         report["requests"] = [f"{r.get('client')} {r.get('status')} {r.get('blocked') or '-'} {r.get('host')}{r.get('path')}" for r in read_log(log)]

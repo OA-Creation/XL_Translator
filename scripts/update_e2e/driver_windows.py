@@ -68,7 +68,9 @@ class Page:
           const seen = [...document.querySelectorAll('button,a,[role=button],[role=tab],li,nav *,.side-item,span,div')].filter(e => {
             const r = e.getBoundingClientRect();
             return !e.disabled && r.width && r.height && e.innerText && e.innerText.trim().split('\\n')[0].trim() === label });
-          const e = seen.reverse().find(x => x.closest('dialog,[role=dialog],.modal')) || seen[seen.length - 1] || null;
+          seen.reverse();
+          const real = seen.filter(x => x.matches('button,a,[role=button],[role=tab]'));
+          const e = real.find(x => x.closest('dialog,[role=dialog],.modal')) || real[real.length - 1] || seen[0] || null;
           if (!e) return null;
           e.scrollIntoView({block: 'center'});
           const r = e.getBoundingClientRect(), x = r.x + r.width / 2, y = r.y + r.height / 2;
@@ -327,6 +329,8 @@ def main() -> int:
             step("no refused certificate or proxy error", not [r for r in seen if r.get("tls_failed") or r.get("error")], [r for r in seen if r.get("tls_failed") or r.get("error")][:6])
     except Exception as error:  # noqa: BLE001 - keep evidence, then fail
         step("run finished", False, f"{type(error).__name__}: {error}")
+        for r in read_log(log)[-12:]:
+            print("  request", r.get("client"), r.get("status"), r.get("host"), r.get("path"), r.get("error", ""), flush=True)
         try:
             page.shot(out / "error.png")
         except Exception:  # noqa: BLE001
