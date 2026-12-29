@@ -20,6 +20,11 @@ tauri-plugin-process = "2.3.1"
 tauri-plugin-single-instance = "2.4.3"
 tauri-plugin-updater = "2.14.1"
 
+# Already in the tree through tauri/tao; used directly to dim the traffic lights
+# while a dialog is open (`dim_window_buttons`).
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSButton", "NSControl", "NSResponder", "NSView", "NSWindow"] }
+
 [dev-dependencies]
 # `tauri::test::mock_app()`: pins the `cleanup_before_exit()` behaviour that
 # `SidecarShutdownHook` relies on (docs/TAURI_UPGRADE_CHECKLIST.md, item 1).

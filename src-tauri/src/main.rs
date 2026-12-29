@@ -442,6 +442,48 @@ fn directory_is_writable(directory: &Path) -> bool {
     }
 }
 
+/// Dim the macOS traffic lights while a dialog covers the page.
+///
+/// They are native buttons drawn above the webview, so the dialog's grey layer
+/// cannot reach them. They stay clickable. Other platforms have nothing to do:
+/// their window buttons are part of the page.
+#[tauri::command]
+fn dim_window_buttons(window: tauri::WebviewWindow, dimmed: bool) -> Result<(), String> {
+    #[cfg(target_os = "macos")]
+    {
+        use objc2_app_kit::{NSWindow, NSWindowButton};
+
+        let target = window.clone();
+        window
+            .run_on_main_thread(move || {
+                let Ok(handle) = target.ns_window() else {
+                    return;
+                };
+                // SAFETY: tauri returns this window's live NSWindow, and AppKit is
+                // only touched here, on the main thread.
+                let Some(ns_window) = (unsafe { handle.cast::<NSWindow>().as_ref() }) else {
+                    return;
+                };
+                for kind in [
+                    NSWindowButton::CloseButton,
+                    NSWindowButton::MiniaturizeButton,
+                    NSWindowButton::ZoomButton,
+                ] {
+                    if let Some(button) = ns_window.standardWindowButton(kind) {
+                        button.setAlphaValue(if dimmed { 0.5 } else { 1.0 });
+                    }
+                }
+            })
+            .map_err(|error| format!("无法调整窗口按钮：{error}"))
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = (window, dimmed);
+        Ok(())
+    }
+}
+
 /// Report whether this particular installation can replace itself in place.
 ///
 /// The About page needs this *before* the user clicks "download and install":
@@ -966,7 +1008,8 @@ fn main() {
             open_external_url,
             save_text_file,
             save_binary_file,
-            update_environment
+            update_environment,
+            dim_window_buttons
         ])
         .build(tauri::generate_context!())
         .expect("error while building Translator shell")
