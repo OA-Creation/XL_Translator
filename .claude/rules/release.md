@@ -55,7 +55,9 @@ Loaded when a matching file is read. The always-on rules are in `AGENTS.md`; thi
      `step=promote` later turns it into the formal release (Latest, confirms both endpoints switched, then sends feedback emails);
      both need maple's confirmation, and promoting needs its own.
    - `step=notes`: revise the body after publishing; `step=retract`: revert to draft (no artifacts deleted, tag untouched),
-     and confirm the latest version has fallen back to the previous formal release. Retracting also requires maple's confirmation.
+     and confirm that installed apps no longer see it. The latest version falls back to an older formal release only if one is still
+     published; if none is, publish the last version again from its private copy first, then retract, or update checks fail and the
+     README download link leads to no installer. Retracting also requires maple's confirmation.
    - `step=discard`: delete an unpublished draft and its tag so the same version number can be rebuilt; before deleting,
      preserve the original commit (an archive tag, or confirm it's already in main's history). A published release must be retracted first, likewise with
      maple's confirmation.
