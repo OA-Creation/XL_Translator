@@ -473,6 +473,20 @@ fn dim_window_buttons(window: tauri::WebviewWindow, dimmed: bool) -> Result<(), 
                         button.setAlphaValue(if dimmed { 0.5 } else { 1.0 });
                     }
                 }
+                // Changing the opacity makes AppKit lay out the title bar again, which
+                // puts the buttons back at the system position. Let that layout finish
+                // now, then have tao restore `trafficLightPosition`: setting the title
+                // (to what it already is) is the call that does so.
+                let title_bar = ns_window
+                    .standardWindowButton(NSWindowButton::CloseButton)
+                    .and_then(|button| unsafe { button.superview() })
+                    .and_then(|view| unsafe { view.superview() });
+                if let Some(title_bar) = title_bar {
+                    title_bar.layoutSubtreeIfNeeded();
+                }
+                if let Ok(title) = target.title() {
+                    let _ = target.set_title(&title);
+                }
             })
             .map_err(|error| format!("无法调整窗口按钮：{error}"))
     }

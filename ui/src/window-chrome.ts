@@ -56,9 +56,9 @@ const DIALOG_LAYERS = ".overlay, .rve-backdrop, .cmdk";
 function dimButtonsUnderDialogs(): void {
   // 页面重新载入时窗口还是原来的：第一次总要说一声。
   let dimmed: boolean | null = null;
-  const sync = (): void => {
+  const sync = (again = false): void => {
     const next = Array.from(document.body.children).some((node) => node.matches(DIALOG_LAYERS));
-    if (next === dimmed) return;
+    if (next === dimmed && !(again && next)) return;
     dimmed = next;
     // 变不了只是不好看，弹窗照常用。
     void invoke("dim_window_buttons", { dimmed }).catch((error) => {
@@ -66,8 +66,12 @@ function dimButtonsUnderDialogs(): void {
       console.debug("[window] buttons not dimmed", error);
     });
   };
-  new MutationObserver(sync).observe(document.body, { childList: true });
+  new MutationObserver(() => sync()).observe(document.body, { childList: true });
   sync();
+  // 退出全屏时系统会把按钮画回原样；那时窗口大小会变，弹窗还开着就再变暗一次。
+  void import("@tauri-apps/api/window")
+    .then(({ getCurrentWindow }) => getCurrentWindow().onResized(() => sync(true)))
+    .catch((error) => console.debug("[window] resize not followed", error));
 }
 
 // Windows 自带的图标字体（Win11 是 Segoe Fluent Icons，Win10 是 Segoe MDL2 Assets），
