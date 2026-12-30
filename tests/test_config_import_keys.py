@@ -23,6 +23,7 @@ from core.model_roles import (
     connection_key_overrides,
     list_role_connections,
     remove_role_connection,
+    reorder_role_connections,
     resolve_effective_model_config,
     settings_for_text_role,
     update_role_connection,
@@ -524,3 +525,44 @@ class ConfigImportKeyTests(IsolatedAppDataTestCase):
                     update_role_connection(current, ROLE_TRANSLATION, row.id, **change)
                     save_settings(current)
                 self.assertEqual(self._rows(ROLE_TRANSLATION)[0][:2], (URL, "translation-model"))
+
+    def _two_local_rows(self) -> list[str]:
+        """两条本地连接，以前都是 custom_openai、同一个模型；第二条的地址空着，填过密钥。"""
+        settings = AppSettings()
+        first = settings.engine.connections[0].id
+        second = add_role_connection(settings, ROLE_TRANSLATION, provider="custom_openai", model="m").id
+        for row in (first, second):
+            update_role_connection(settings, ROLE_TRANSLATION, row, provider="custom_openai", base_url="", model="m")
+            update_role_connection(settings, ROLE_TRANSLATION, row, connection_mode="local", provider="ollama", model="mine")
+        save_settings(settings)
+        save_connection_key(second, "typed-key")
+        return [first, second]
+
+    def test_two_windows_never_pair_an_own_row_with_the_files_address(self) -> None:
+        foreign = "https://foreign.example/v1"
+        first, second = self._two_local_rows()
+        window = load_settings()
+        self._import(_file(_settings(foreign), "new"))
+        reorder_role_connections(window, ROLE_TRANSLATION, [second, first])
+        save_settings(window)
+        rows = load_settings().engine.connections
+        self.assertEqual((rows[0].id, rows[0].cloud_base_url), (second, ""))
+        self.assertNotIn(foreign, json.dumps(
+            build_model_config_export_payload(load_settings(), include_api_key=True)["model_profiles"]["translation"]
+        ))
+        self.assertEqual(load_settings().engine.cloud_base_url, "")
+
+    def test_two_windows_editing_and_deleting_the_imported_row(self) -> None:
+        self._two_local_rows()
+        self._import(_file(_settings("https://foreign.example/v1"), "new"))
+        window = load_settings()
+        imported = [row.id for row in window.engine.connections[:2]]
+        other = load_settings()
+        for row in imported:
+            remove_role_connection(other, ROLE_TRANSLATION, row)
+        save_settings(other)
+        update_role_connection(window, ROLE_TRANSLATION, imported[0], base_url="https://edited.example/v1")
+        save_settings(window)
+        engine = load_settings().engine
+        self.assertEqual([row.cloud_base_url for row in engine.connections], ["", ""])
+        self.assertEqual(engine.cloud_base_url, "")

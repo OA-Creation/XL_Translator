@@ -3404,6 +3404,41 @@ def _baseline_with_new_profiles(baseline: dict, updated: dict) -> dict:
     return {**baseline, "model_throughput_profiles": patched}
 
 
+def _keep_primary_cloud_fields_together(merged: dict[str, Any], sides: tuple[dict[str, Any], ...]) -> None:
+    """两个窗口的改动合在一起后，主用连接来自一边、用途上的云端地址来自另一边时，以连接自己的为准。
+
+    本地和订阅连接的空地址读设置时会从用途上补，补到别的连接的地址，它的密钥就会发到那里去。
+    任何一边本来就是这样配着的不动。
+    """
+    def pairing(payload: dict[str, Any], key: str) -> tuple[str, str, str]:
+        owner = payload.get(key) or {}
+        primary = (owner.get("connections") or [{}])[0]
+        return (
+            str(primary.get("id") or ""),
+            str(owner.get("cloud_provider") or ""),
+            str(owner.get("cloud_base_url") or ""),
+        )
+
+    for key in ("engine", "cleaner_model_role", "image_model_role", "light_review_model_role"):
+        owner = merged.get(key) or {}
+        primary = (owner.get("connections") or [{}])[0]
+        provider = primary.get("cloud_provider")
+        if primary.get("connection_mode") not in {"local", "subscription"} or not provider:
+            continue
+        if pairing(merged, key) in {pairing(side, key) for side in sides}:
+            continue
+        owner.update(
+            cloud_provider=provider,
+            cloud_model=primary.get("cloud_model"),
+            cloud_base_url=primary.get("cloud_base_url"),
+            api_mode=primary.get("cloud_api_mode") or "auto",
+        )
+        owner["cloud_provider_configs"] = {
+            **(owner.get("cloud_provider_configs") or {}),
+            provider: {field: owner[field] for field in ("cloud_model", "cloud_base_url", "api_mode")},
+        }
+
+
 def _merged_settings_payload(settings: AppSettings, stored: AppSettings) -> AppSettings | None:
     """Fold this caller's edits into ``stored``, the file as just read under the lock (a second read may fail).
 
@@ -3418,6 +3453,7 @@ def _merged_settings_payload(settings: AppSettings, stored: AppSettings) -> AppS
     delta = _settings_delta(_baseline_with_new_profiles(baseline, updated), updated)
     current = stored.model_dump(mode="json")
     merged = _apply_settings_delta(current, delta)
+    _keep_primary_cloud_fields_together(merged, (updated, current))
     try:
         return AppSettings.model_validate(merged)
     except Exception as exc:
