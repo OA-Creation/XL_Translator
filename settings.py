@@ -3397,6 +3397,34 @@ def _baseline_with_new_profiles(baseline: dict, updated: dict) -> dict:
     return {**baseline, "model_throughput_profiles": patched}
 
 
+def _primaries_paired_with_other_fields(merged: dict, updated: dict, current: dict) -> dict[str, dict]:
+    """用途 → 主用连接：合并后的主用和某一边不是同一条的。
+
+    主用的服务商、地址、模型在用途上还有一份，读设置时用途上的那份会盖到主用连接上。两个窗口
+    一个换了主用、一个改了原来那条，合并后的两份就不是同一条连接的：不处理的话，新主用会接上
+    别的连接的地址，把自己的密钥发过去。两边主用是同一条时照旧逐项合并。
+    """
+    def primary(payload: dict, key: str) -> dict:
+        return ((payload.get(key) or {}).get("connections") or [{}])[0]
+
+    return {
+        key: dict(primary(merged, key))
+        for key in ("engine", "cleaner_model_role", "image_model_role", "light_review_model_role")
+        if any(primary(side, key).get("id") != primary(merged, key).get("id") for side in (updated, current))
+    }
+
+
+def _restore_primary_connections(settings: AppSettings, primaries: dict[str, dict]) -> AppSettings:
+    """把主用连接自己的那份放回去，用途上的跟着它走。"""
+    from core.model_roles import _apply_primary_to_legacy_fields
+
+    for key, primary in primaries.items():
+        owner = getattr(settings, key)
+        owner.connections[0] = ModelConnection.model_validate(primary)
+        _apply_primary_to_legacy_fields(owner)
+    return AppSettings.model_validate(settings.model_dump(mode="json"))
+
+
 def _merged_settings_payload(settings: AppSettings, stored: AppSettings) -> AppSettings | None:
     """Fold this caller's edits into ``stored``, the file as just read under the lock (a second read may fail).
 
@@ -3411,8 +3439,10 @@ def _merged_settings_payload(settings: AppSettings, stored: AppSettings) -> AppS
     delta = _settings_delta(_baseline_with_new_profiles(baseline, updated), updated)
     current = stored.model_dump(mode="json")
     merged = _apply_settings_delta(current, delta)
+    primaries = _primaries_paired_with_other_fields(merged, updated, current)
     try:
-        return AppSettings.model_validate(merged)
+        result = AppSettings.model_validate(merged)
+        return _restore_primary_connections(result, primaries) if primaries else result
     except Exception as exc:
         # Two independent edits should not be able to make settings
         # unsavable.  Fall back to this caller's own view instead.
