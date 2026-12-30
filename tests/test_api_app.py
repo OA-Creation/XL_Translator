@@ -613,9 +613,15 @@ class ApiAppTests(unittest.TestCase):
                 self.assertFalse(list(settings_module.APP_DATA_DIR.glob("*.rollback")))
 
         self.assertEqual(self.client.post("/api/model-config/import", json=payload).status_code, 200)
-        expected = {settings_module.api_key_scope("custom_openai", row["base_url"]) for row in connections}
-        self.assertEqual(set(settings_module.load_keys()), expected)
-        self.assertEqual(settings_module.load_imported_key_scopes(), expected)
+        rows = settings_module.load_settings().engine.connections
+        self.assertEqual([row.model for row in rows[:2]], ["imported-0", "imported-1"])
+        self.assertEqual(rows[2].id, old_id)
+        expected = {
+            settings_module.connection_key_scope(row.id): key
+            for row, key in zip(rows, ["fake-0", "fake-1", "fake-old"], strict=True)
+        }
+        self.assertEqual(settings_module.load_keys(), expected)
+        self.assertEqual(settings_module.load_imported_key_scopes(), set(expected))
 
     def test_token_protects_every_api_route_including_health(self) -> None:
         client = TestClient(create_app(auth_token="sidecar-token"))

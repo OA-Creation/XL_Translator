@@ -22,6 +22,11 @@ from config import (
     SUBSCRIPTION_CONCURRENCY_MIN,
     normalize_cloud_base_url,
 )
+from core.model_config_merge import (
+    address_key_is_free,
+    merge_imported_connections,
+    merge_provider_memory,
+)
 from core.model_roles import (
     MODEL_ROLES,
     ROLE_CLEANER,
@@ -30,8 +35,8 @@ from core.model_roles import (
     ROLE_PDF_REVIEW,
     ROLE_TRANSLATION,
     SOURCE_INDEPENDENT,
+    list_role_connections,
     normalize_source_role,
-    reset_all_model_role_availability,
     resolve_effective_model_config,
     role_label,
     validate_all_model_roles,
@@ -40,19 +45,22 @@ from core.model_throughput import (
     batch_size_bounds,
     concurrency_bounds,
     get_model_throughput,
+    model_throughput_key,
     set_model_throughput,
 )
 from settings import (
     KEY_ORIGIN_IMPORTED,
+    KEY_ORIGIN_LOCAL,
     AppSettings,
     ModelRoleSettings,
     clamp_int,
     connection_key_scope,
-    delete_connection_key,
     get_connection_scoped_key,
     get_key,
     is_imported_connection_key,
     is_imported_provider_key,
+    load_imported_key_scopes,
+    load_keys,
     new_connection_id,
     provider_key_overrides,
     save_connection_key,
@@ -137,12 +145,12 @@ class ImportedModelConfig:
     """Validated model-settings and key updates extracted from JSON."""
 
     model_config: dict[str, dict[str, Any]]
-    api_keys: dict[str, str]
     scoped_api_keys: list[dict[str, str]]
-    throughput_profiles: dict[str, dict[str, Any]]
     profile_throughputs: dict[str, dict[str, Any]]
     # 用途 → {第几条连接: 文件里写给它的密钥}。同一地址的几条连接可以各用各的。
     connection_api_keys: dict[str, dict[int, str]]
+    # 用途 → {服务商: 密钥}：换服务商时记住的那些，不是连接。
+    memory_api_keys: dict[str, dict[str, str]]
     # 文件是新版导出的（逐页审核用统一与复核）。旧文件为 False，审核那一节要并过去。
     review_merged: bool = False
 
@@ -213,149 +221,135 @@ def parse_model_config_import(raw: object) -> ImportedModelConfig:
     raise ValueError("model_profiles must be a JSON object.")
 
 
-def apply_model_config_import(
-    settings: AppSettings,
-    imported: ImportedModelConfig,
-    *,
-    save_api_key: ApiKeySaver = save_key,
-    save_scoped_api_key: ApiKeySaver = save_connection_key,
-    delete_scoped_api_key: Callable[[str], None] = delete_connection_key,
-    throughput_errors: list[str] | None = None,
-    defer_key_writes: list[Callable[[], None]] | None = None,
-) -> AppSettings:
-    """Apply an import to a copied settings model and persist supplied keys.
-
-    The caller owns persistence of the returned settings object. This lets the
-    API and the native UI preserve their existing save timing and error UX.
-
-    Pass ``defer_key_writes`` to receive the key mutations as one callable
-    instead of having them applied here: the key store and the settings file
-    are two files, and writing the secrets first means a failed settings save
-    leaves credentials on disk that no stored configuration points at.  Callers
-    that persist the returned settings should run the collected callables only
-    after that write succeeds.
-    """
-    payload = settings.model_dump(mode="json")
-    dropped_connection_ids: list[str] = []
-    # 连接 id → 文件里给它的密钥。
-    connection_keys: dict[str, str] = {}
+def _settings_from_file(imported: ImportedModelConfig) -> tuple[AppSettings, dict[str, str]]:
+    """只用文件的内容拼出一份设置；同时返回「连接 id → 文件写给它的密钥」。"""
+    payload = AppSettings().model_dump(mode="json")
+    file_keys: dict[str, str] = {}
     review_key = MODEL_PROFILE_SETTING_KEY_BY_ROLE[ROLE_PDF_REVIEW]
     legacy_review = not imported.review_merged and review_key in imported.model_config
-    # 本机风险确认永远只读本机设置，绝不随配置文件导入传播。
-    payload["subscription_risk_ack"] = settings.subscription_risk_ack.model_dump(mode="json")
     if legacy_review:
         # 旧文件里审核是单独配置的。从旧版的默认审核（跟随文本翻译、模型留空）起步套上
         # 文件里那一节，下面再按升级同样的规则并进统一与复核。
         payload[review_key] = ModelRoleSettings(
             source_role="translation", cloud_model=""
         ).model_dump(mode="json")
-        # 默认 id 是占位的，读设置时会换掉；先定下来，密钥才跟得上。
-        payload[review_key]["connections"][0]["id"] = new_connection_id()
     for key in MODEL_CONFIG_SETTING_KEYS:
-        if key not in imported.model_config:
-            continue
+        fields = imported.model_config.get(key, {})
         if key == review_key and not legacy_review:
             # 新版文件里那一节只是给旧版软件看的副本，审核跟着统一与复核走。
-            continue
-        current = dict(payload.get(key) or {})
-        imported_fields = imported.model_config[key]
-        if isinstance(imported_fields.get("connections"), list):
-            imported_fields = dict(imported_fields)
-            imported_fields["connections"] = _rebind_imported_connections(
-                [
-                    connection
-                    for connection in (current.get("connections") or [])
-                    if isinstance(connection, dict)
-                ],
-                [
-                    connection
-                    for connection in imported_fields["connections"]
-                    if isinstance(connection, dict)
-                ],
-                dropped_connection_ids,
-            )
-        current = _merge_imported_fields(current, imported_fields)
-        _synchronize_selected_provider_memory(current, imported_fields)
-        if "mode" not in imported_fields:
-            # Existing local mode remains local when an import does not
-            # explicitly choose a mode.  A sparse v3 file must never silently
-            # replace an unmentioned setting.  Every role has a mode now, so
-            # this is no longer only the engine's concern.
-            current.setdefault("mode", "cloud")
+            fields = {}
+        current = _merge_imported_fields(dict(payload[key]), fields)
+        _synchronize_selected_provider_memory(current, fields)
+        # id 只在本机有意义，每次导入都给新的；密钥只认文件里写给这条连接的，不借本机的。
+        current["connections"] = [
+            {**connection, "id": new_connection_id(), "own_key_only": True}
+            for connection in current["connections"]
+        ]
         payload[key] = current
-        for index, api_key in imported.connection_api_keys.get(key, {}).items():
-            connection = current["connections"][index]
-            if connection.get("connection_mode") != "subscription":
-                connection_keys[connection["id"]] = api_key
-    if imported.throughput_profiles:
-        profiles = dict(payload.get("model_throughput_profiles") or {})
-        profiles.update(imported.throughput_profiles)
-        payload["model_throughput_profiles"] = profiles
+        if fields:
+            for index, api_key in imported.connection_api_keys.get(key, {}).items():
+                connection = current["connections"][index]
+                if connection["connection_mode"] != "subscription":
+                    file_keys[connection["id"]] = api_key
+    if not legacy_review:
+        return AppSettings.model_validate(payload), file_keys
 
-    # 本机风险确认永远只读本机设置，绝不随配置文件导入传播。
-    payload["subscription_risk_ack"] = settings.subscription_risk_ack.model_dump(mode="json")
-    if legacy_review:
-        from core.model_roles_merge import merge_legacy_review_payload
+    from core.model_roles_merge import merge_legacy_review_payload
 
-        # 合并时按文件里的密钥解析，搬走或改成独立的连接才带得上自己那把。
-        with provider_key_overrides(
-            {connection_key_scope(cid): api_key for cid, api_key in connection_keys.items()}
-        ):
-            updated, merge_report = merge_legacy_review_payload(
-                payload, imported_keys=connection_keys
-            )
-        if merge_report.moved_models or merge_report.converted_followers:
-            logger.info(
-                "导入旧配置：图像翻译审核已并入统一与复核，挪进连接列表 {} 条，跟随审核的连接改独立 {} 条",
-                len(merge_report.moved_models),
-                len(merge_report.converted_followers),
-            )
-    else:
-        updated = AppSettings.model_validate(payload)
-    # Verify the complete follow graph before writing any imported secret, then
-    # reset all role test states because no imported result is trustworthy.
-    # A follower whose source cannot serve it (review following a text-only
-    # translation provider) is imported as is and shown as unavailable, the
-    # same as when the user switches that provider in the panel.
-    # A role's own endpoint that cannot serve it is still rejected.
-    validate_all_model_roles(updated, strict_independent=True)
-    # 上面解析时会把不合法的跟随（跟随图像翻译）就地改成独立连接；审核是统一与复核的
-    # 镜像，要在改完之后再照一次，不然镜像里还留着改之前的跟随。
+    if MODEL_PROFILE_SETTING_KEY_BY_ROLE[ROLE_LIGHT_REVIEW] not in imported.model_config:
+        # 有这一节就当成「已经设过轻度复核」，原来的审核模型接不过去。
+        payload.pop(MODEL_PROFILE_SETTING_KEY_BY_ROLE[ROLE_LIGHT_REVIEW])
+    # 合并时按文件里的密钥解析，搬走或改成独立的连接才带得上自己那把。
+    with provider_key_overrides(
+        {connection_key_scope(connection_id): key for connection_id, key in file_keys.items()}
+    ):
+        incoming, report = merge_legacy_review_payload(payload, imported_keys=file_keys)
+    if report.moved_models or report.converted_followers:
+        logger.info(
+            "导入旧配置：图像翻译审核已并入统一与复核，挪进连接列表 {} 条，跟随审核的连接改独立 {} 条",
+            len(report.moved_models),
+            len(report.converted_followers),
+        )
+    for role in MODEL_ROLES:
+        for connection in list_role_connections(incoming, role):
+            connection.own_key_only = True
+    return incoming, file_keys
+
+
+def apply_model_config_import(
+    settings: AppSettings,
+    imported: ImportedModelConfig,
+    *,
+    save_api_key: ApiKeySaver = save_key,
+    save_scoped_api_key: ApiKeySaver = save_connection_key,
+    throughput_errors: list[str] | None = None,
+    summary: dict[str, int] | None = None,
+) -> AppSettings:
+    """Add the file's connections to a copy of ``settings`` and save their keys.
+
+    The importer's own connections stay as they are (``core.model_config_merge``
+    has the rules).  The caller owns persistence of the returned settings object.
+    ``summary`` receives how many connections and keys were added.
+    """
+    incoming, file_keys = _settings_from_file(imported)
+    # What the file configures for a role directly must suit that role; checked
+    # before anything local is touched.
+    validate_all_model_roles(incoming, strict_independent=True)
+
+    updated = AppSettings.model_validate(settings.model_dump(mode="json"))
+    review_key = MODEL_PROFILE_SETTING_KEY_BY_ROLE[ROLE_PDF_REVIEW]
+    legacy_review = not imported.review_merged and review_key in imported.model_config
+    roles = {
+        role for role in MODEL_ROLES
+        if MODEL_PROFILE_SETTING_KEY_BY_ROLE[role] in imported.model_config
+        # 旧文件里审核那一节已经并进这两个用途。
+        or (legacy_review and role in (ROLE_CLEANER, ROLE_LIGHT_REVIEW))
+    }
+    merged = merge_imported_connections(updated, incoming, file_keys, roles)
+    # 换服务商时记住的那些不是连接，密钥按地址存；会影响本机自己的连接的就不写。
+    memory_keys: dict[tuple[str, str], str] = {}
+    for role in sorted(roles):
+        setting_key = MODEL_PROFILE_SETTING_KEY_BY_ROLE[role]
+        keys = imported.memory_api_keys.get(setting_key, {})
+        for provider, base_url in merge_provider_memory(updated, incoming, role, keys).items():
+            api_key = keys.get(provider, "")
+            if api_key and address_key_is_free(updated, provider, base_url):
+                memory_keys[provider, base_url] = api_key
+    # Verify the complete follow graph before writing any imported secret.
+    validate_all_model_roles(updated)
     updated.sync_review_with_cleaner()
-    reset_all_model_role_availability(updated)
-    def _commit_keys() -> None:
-        # 这里写的每一把 Key 都来自别人的配置文件，必须标成 imported：本机之后再
-        # 「导出含 Key」时它们会被扣下，免得 A 的密钥经 B 之手传到 C。用户自己在面板上
-        # 重新填一次同一个作用域的 Key，标记就会被清掉，那把新 Key 是他自己的，可以导出。
-        for provider, api_key in imported.api_keys.items():
-            save_api_key(provider, api_key, origin=KEY_ORIGIN_IMPORTED)
-        for entry in imported.scoped_api_keys:
-            save_api_key(
-                entry["provider"],
-                entry["api_key"],
-                entry["base_url"],
-                origin=KEY_ORIGIN_IMPORTED,
-            )
-        # 连接自己名下的密钥优先于上面按地址存的：不写这里，本机旧密钥会一直压着导入的，
-        # 同一地址的几条连接也会共用最后写入的那一把。
-        for connection_id, api_key in connection_keys.items():
-            save_scoped_api_key(connection_id, api_key, origin=KEY_ORIGIN_IMPORTED)
-        # 清理放在写入之后：删的是已经没有连接在用的 id，和上面写的互不相干，
-        # 但万一上面抛错，旧密钥还留着，配置也还是旧的。
-        for connection_id in dropped_connection_ids:
-            if connection_id:
-                delete_scoped_api_key(connection_id)
 
-    if defer_key_writes is None:
-        _commit_keys()
-    else:
-        defer_key_writes.append(_commit_keys)
+    # 导入的密钥标成 imported：再「导出含 Key」时会被扣下，免得 A 的密钥经 B 之手传到 C。
+    # 本机自己本来就有的同一把密钥不算导入的，照常能导出。标记只在内部用，界面上不显示。
+    imported_scopes = load_imported_key_scopes()
+    own_keys = {value for scope, value in load_keys().items() if scope not in imported_scopes}
+
+    def origin_of(api_key: str) -> str:
+        return KEY_ORIGIN_LOCAL if api_key in own_keys else KEY_ORIGIN_IMPORTED
+
+    for (provider, base_url), api_key in memory_keys.items():
+        save_api_key(provider, api_key, base_url, origin=origin_of(api_key))
+    for connection_id, api_key in merged.connection_keys.items():
+        save_scoped_api_key(connection_id, api_key, origin=origin_of(api_key))
+    if summary is not None:
+        summary["connections"] = merged.added_count
+        summary["keys"] = len(memory_keys) + sum(
+            connection_id in merged.connection_keys
+            for connection_ids in merged.added.values()
+            for connection_id in connection_ids
+        )
+
     for role, throughput in imported.profile_throughputs.items():
         if role == ROLE_PDF_REVIEW:
             # 审核没有自己的连接了；按审核那条端点写速率会改到统一与复核的连接上。
             continue
+        primary = list_role_connections(incoming, role)[0].id
+        if primary not in merged.added.get(role, []):
+            continue  # 文件里的主用连接没加进来：这份速率不是说本机那条的
         try:
-            config = resolve_effective_model_config(updated, role)
+            config = resolve_effective_model_config(updated, role, connection_id=primary)
+            if model_throughput_key(config) in settings.model_throughput_profiles:
+                continue  # 本机已经给同一个模型设过速率
             # A model export does not need to carry the private unlock flag.  The
             # values themselves are the portable evidence: when an imported
             # batch/concurrency value is above the normal safety range, preserve
@@ -396,62 +390,6 @@ def apply_model_config_import(
             if throughput_errors is not None:
                 throughput_errors.append(role)
     return updated
-
-
-def _connection_endpoint(connection: dict[str, Any]) -> tuple[str, str, str]:
-    """What "the same connection" means when a pool is replaced wholesale."""
-    if str(connection.get("connection_mode") or "").strip() == "subscription":
-        vendor = str(connection.get("sub_provider") or connection.get("provider") or "").strip().lower()
-        return "subscription", vendor, ""
-    provider = str(connection.get("provider") or "").strip()
-    base_url = str(connection.get("base_url") or "").strip()
-    normalized = normalize_cloud_base_url(provider, base_url) if provider else base_url
-    return "endpoint", provider, normalized
-
-
-def _rebind_imported_connections(
-    local: list[dict[str, Any]],
-    incoming: list[dict[str, Any]],
-    dropped_connection_ids: list[str],
-) -> list[dict[str, Any]]:
-    """Keep a slot's connection id when the imported entry is the same endpoint.
-
-    连接池是整份替换的（见 ``connection_values``），而导出文件里从来不带 id——id 是
-    本机的密钥作用域，换台机器就指不到东西。于是导入一次，本机每条连接都换了新 id，
-    ``conn::<id>`` 下存的密钥全成了没人指得到的孤儿。最刺眼的是「导出（不含 Key）→
-    原样导入回来」：配置一个字没变，密钥却被清空了，用户得把每条连接的 Key 重新粘一遍。
-
-    所以按位置认领：同一个槽位上服务商和 Base URL 都没变，就是同一条连接，沿用本机
-    原来的 id，密钥原地留着。端点变了（换了服务商或换了服务器）或者槽位在新池子里
-    根本不存在了，那条 id 才真的没了主人——照旧删掉它的密钥，不然 keys.json 会随每
-    次导入越堆越多，堆的还是没有任何界面能看见、能改、能删的凭据。
-    """
-    rebound: list[dict[str, Any]] = []
-    for index, connection in enumerate(incoming):
-        entry = dict(connection)
-        # 订阅账号绑定身份永远只来自本机，导入文件即使伪造这些字段也一律清掉。
-        entry["sub_account_id"] = ""
-        entry["sub_account_label"] = ""
-        local_entry = local[index] if index < len(local) else None
-        local_id = str((local_entry or {}).get("id") or "").strip()
-        if (
-            local_entry is not None
-            and local_id
-            and _connection_endpoint(local_entry) == _connection_endpoint(entry)
-        ):
-            entry["id"] = local_id
-            if str(entry.get("connection_mode") or "").strip() == "subscription":
-                entry["sub_account_id"] = str(local_entry.get("sub_account_id") or "").strip()
-                entry["sub_account_label"] = str(local_entry.get("sub_account_label") or "").strip()
-        elif local_id:
-            dropped_connection_ids.append(local_id)
-        entry.setdefault("id", new_connection_id())
-        rebound.append(entry)
-    for local_entry in local[len(incoming):]:
-        local_id = str(local_entry.get("id") or "").strip()
-        if local_id:
-            dropped_connection_ids.append(local_id)
-    return rebound
 
 
 def _merge_imported_fields(current: dict[str, Any], update: dict[str, Any]) -> dict[str, Any]:
@@ -672,6 +610,11 @@ def _exportable_connection_key(
     )
 
 
+def _no_key(_provider: str, _base_url: str) -> str:
+    """只认自己密钥的连接没有回退可用（``ModelConnection.own_key_only``）。"""
+    return ""
+
+
 def _connection_report_name(raw: dict[str, Any], index: int, base_url: str) -> str:
     """回执里怎么称呼这条连接：连接名 → Base URL → 序号。
 
@@ -707,9 +650,8 @@ def _connections_for_export(
 
     Ids are deliberately not exported: they scope the local key store, and
     reusing one machine's id on another would point at a key that is not there.
-    The importing side keeps its own id wherever the endpoint at that slot is
-    unchanged (see ``_rebind_imported_connections``) and mints a fresh one
-    otherwise; each entry's own ``api_key`` below is stored under that id.
+    The importing side mints a fresh id for every entry it adds and stores the
+    entry's own ``api_key`` below under it.
     """
     entries: list[dict[str, Any]] = []
     for index, raw in enumerate(owner.get("connections") or []):
@@ -763,7 +705,7 @@ def _connections_for_export(
                     str(raw.get("id") or "").strip(),
                     provider,
                     base_url,
-                    get_api_key=get_api_key,
+                    get_api_key=_no_key if raw.get("own_key_only") else get_api_key,
                     get_scoped_api_key=get_scoped_api_key,
                     is_imported_api_key=is_imported_api_key,
                     is_imported_scoped_api_key=is_imported_scoped_api_key,
@@ -867,7 +809,7 @@ def _primary_key_for_export(
         str(primary.get("id") or "").strip(),
         provider,
         base_url,
-        get_api_key=get_api_key,
+        get_api_key=_no_key if primary.get("own_key_only") else get_api_key,
         get_scoped_api_key=get_scoped_api_key,
         is_imported_api_key=is_imported_api_key,
         is_imported_scoped_api_key=is_imported_scoped_api_key,
@@ -1051,6 +993,7 @@ def _parse_model_profiles(raw: dict[str, Any]) -> ImportedModelConfig:
     model_config: dict[str, dict[str, Any]] = {}
     scoped_api_keys: list[dict[str, str]] = []
     connection_api_keys: dict[str, dict[int, str]] = {}
+    memory_api_keys: dict[str, dict[str, str]] = {}
     profile_throughputs: dict[str, dict[str, Any]] = {}
 
     def add_key(provider: str, base_url: str, api_key: str) -> str:
@@ -1076,7 +1019,9 @@ def _parse_model_profiles(raw: dict[str, Any]) -> ImportedModelConfig:
                 return True, mapping[key]
         return False, None
 
-    def cloud_values(profile: dict[str, Any], own_keys: dict[int, str]) -> dict[str, Any]:
+    def cloud_values(
+        profile: dict[str, Any], own_keys: dict[int, str], memory_keys: dict[str, str]
+    ) -> dict[str, Any]:
         """Extract only fields that are explicitly present in ``cloud``.
 
         v3 configuration imports are merging imports.  In particular, a
@@ -1148,7 +1093,8 @@ def _parse_model_profiles(raw: dict[str, Any]) -> ImportedModelConfig:
                     entry["api_mode"] = str(raw_config_api_mode or "auto").strip() or "auto"
                 has_config_key, raw_config_key = _first_present(raw_config, "api_key")
                 if has_config_key:
-                    add_key(config_provider, config_base_url, str(raw_config_key or ""))
+                    if api_key := add_key(config_provider, config_base_url, str(raw_config_key or "")):
+                        memory_keys[config_provider] = api_key
                 if entry:
                     provider_configs[config_provider] = entry
             if provider_configs:
@@ -1217,12 +1163,11 @@ def _parse_model_profiles(raw: dict[str, Any]) -> ImportedModelConfig:
             continue
 
         setting_key = MODEL_PROFILE_SETTING_KEY_BY_ROLE[role]
-        # 池里的连接先读，``cloud`` 块后读：每条连接的密钥各存各的，但按
-        # provider + Base URL 存的那份只有一把，后写的覆盖先写的。``cloud`` 块描述的
-        # 是主用连接，让它最后落地。
+        # 池里的连接先读，``cloud`` 块后读：它描述的就是主用连接，以它为准。
         own_keys: dict[int, str] = {}
         connections = connection_values(profile, own_keys)
-        values = cloud_values(profile, own_keys)
+        memory_keys: dict[str, str] = {}
+        values = cloud_values(profile, own_keys, memory_keys)
         if connections is not None:
             # A pool is a list, so this replaces rather than merges: the file
             # describes a complete pool, and appending would leave the reader
@@ -1272,6 +1217,7 @@ def _parse_model_profiles(raw: dict[str, Any]) -> ImportedModelConfig:
         if values:
             model_config[setting_key] = values
             connection_api_keys[setting_key] = own_keys
+            memory_api_keys[setting_key] = memory_keys
 
         throughput = profile.get("throughput")
         if isinstance(throughput, dict):
@@ -1281,9 +1227,8 @@ def _parse_model_profiles(raw: dict[str, Any]) -> ImportedModelConfig:
         raise ValueError("No model configuration was found in the import.")
     return ImportedModelConfig(
         model_config=model_config,
-        api_keys={},
         scoped_api_keys=scoped_api_keys,
         connection_api_keys=connection_api_keys,
-        throughput_profiles={},
+        memory_api_keys=memory_api_keys,
         profile_throughputs=profile_throughputs,
     )

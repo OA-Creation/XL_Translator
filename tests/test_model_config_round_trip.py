@@ -36,8 +36,15 @@ def _round_trip(settings: AppSettings) -> AppSettings:
 
 
 class ModelConfigRoundTripTests(unittest.TestCase):
+    def _configured(self) -> AppSettings:
+        """文件里空着的用途不导入，所以先配好一个模型。"""
+        settings = AppSettings()
+        settings.engine.cloud_model = "text-model"
+        settings.engine.cloud_base_url = "https://text.example/v1"
+        return AppSettings.model_validate(settings.model_dump())
+
     def test_importing_throughput_above_locked_limit_preserves_the_unlock(self) -> None:
-        payload = build_model_config_export_payload(AppSettings(), get_api_key=lambda *_: "")
+        payload = build_model_config_export_payload(self._configured(), get_api_key=lambda *_: "")
         payload["model_profiles"]["translation"]["throughput"]["concurrency"] = 51
 
         restored = apply_model_config_import(
@@ -51,7 +58,7 @@ class ModelConfigRoundTripTests(unittest.TestCase):
         self.assertEqual(get_model_throughput(restored, config).concurrency, 51)
 
     def test_importing_throughput_inside_locked_limit_does_not_unlock(self) -> None:
-        payload = build_model_config_export_payload(AppSettings(), get_api_key=lambda *_: "")
+        payload = build_model_config_export_payload(self._configured(), get_api_key=lambda *_: "")
         payload["model_profiles"]["translation"]["throughput"]["concurrency"] = 20
 
         restored = apply_model_config_import(
@@ -69,6 +76,8 @@ class ModelConfigRoundTripTests(unittest.TestCase):
         # Cleaner has to become independent first: following a follower is the
         # one shape the graph still rejects.
         settings.cleaner_model_role.source_role = "independent"
+        settings.cleaner_model_role.cloud_model = "cleaner-model"
+        settings.engine.cloud_model = "text-model"
         settings.image_model_role.source_role = "independent"
         settings.pdf_review_model_role.source_role = "independent"
         settings.engine.source_role = "cleaner"
@@ -136,7 +145,7 @@ class ModelConfigRoundTripTests(unittest.TestCase):
         assert restored.cleaner_model_role.mode == "local"
 
     def test_mixed_cloud_and_follow_rows_keep_mode_source_and_own_model(self) -> None:
-        settings = AppSettings()
+        settings = self._configured()
         settings.cleaner_model_role.source_role = "independent"
         settings.cleaner_model_role.cloud_model = "manual-cleaner"
         settings = AppSettings.model_validate(settings.model_dump())
@@ -159,6 +168,7 @@ class ModelConfigRoundTripTests(unittest.TestCase):
     def test_secondary_mode_memories_survive_export_import(self) -> None:
         settings = AppSettings()
         settings.cleaner_model_role.source_role = "independent"
+        settings.cleaner_model_role.cloud_model = "primary-cleaner"
         settings = AppSettings.model_validate(settings.model_dump())
         row = add_role_connection(
             settings, "cleaner", provider="custom_openai", model="saved-cloud",
@@ -239,8 +249,14 @@ class IllegalFollowImportTests(unittest.TestCase):
     """
 
     def _bundle_with_source(self, profile_key: str, source_role: str) -> dict:
+        settings = AppSettings()
+        settings.engine.cloud_model = "text-model"
+        settings.image_model_role.source_role = "independent"
+        settings.image_model_role.cloud_model = "image-model"
+        settings.cleaner_model_role.source_role = "independent"
+        settings.cleaner_model_role.cloud_model = "cleaner-model"
         payload = build_model_config_export_payload(
-            AppSettings(), get_api_key=lambda *_: ""
+            AppSettings.model_validate(settings.model_dump()), get_api_key=lambda *_: ""
         )
         payload["model_profiles"][profile_key]["source_role"] = source_role
         return payload
@@ -350,115 +366,22 @@ class WithKeysRoundTripTests(unittest.TestCase):
             get_scoped_api_key=lambda connection_id: scoped.get(connection_id, ""),
             include_api_key=True,
         )
-        saved: dict[tuple[str, str], str] = {}
+        saved: dict[str, str] = {}
 
-        def _save(
-            provider: str,
-            api_key: str,
-            base_url: str = "",
-            **_kwargs: object,
-        ) -> None:
-            # 导入侧现在还会带一个 origin=imported，这里一并吃掉。
-            saved[(provider, base_url)] = api_key
+        def _save(connection_id: str, api_key: str, **_kwargs: object) -> None:
+            saved[connection_id] = api_key
 
-        apply_model_config_import(
+        restored = apply_model_config_import(
             AppSettings(),
             parse_model_config_import(payload),
-            save_api_key=_save,
+            save_scoped_api_key=_save,
         )
 
-        # 两条连接共用一个 provider + Base URL 作用域，文件里没有 id 能把它们分开，
-        # 所以只有一把 Key 存得下——那必须是主用连接的。
+        # 两条连接同一个地址，各用各的密钥。
         self.assertEqual(
-            saved.get(("custom_openai", "https://vendor.example/v1")),
-            "sk-PRIMARY",
+            [saved.get(conn.id) for conn in restored.engine.connections],
+            ["sk-PRIMARY", "sk-BACKUP"],
         )
-
-
-class ReplacedConnectionKeyCleanupTests(unittest.TestCase):
-    """只有真正失去主人的 ``conn::<id>`` 密钥才该被删。
-
-    池是整份替换的，导出文件里也不带 id。要是每次导入都给每条连接换一个新 id，
-    本机存着的密钥就全成了没人指得到的孤儿——「导出（不含 Key）再原样导入回来」
-    会把每条连接的 Key 都清空。反过来，槽位真的消失了、或者换成了另一个端点，
-    那条 id 就再没有任何界面能看见、能改、能删，留着只会随每次导入越堆越多。
-    """
-
-    def _import_with_a_pool(self, *, include_pool: bool) -> list[str]:
-        reader = AppSettings()
-        add_role_connection(reader, ROLE_TRANSLATION, label="本机备用")
-        reader = AppSettings(**reader.model_dump())
-        self.old_ids = [
-            conn.id
-            for owner in (
-                reader.engine,
-                reader.cleaner_model_role,
-                reader.image_model_role,
-                reader.pdf_review_model_role,
-            )
-            for conn in owner.connections
-        ]
-        # 文件只描述每个角色一条连接，所以本机多出来的那条备用没有对应槽位。
-        self.orphan_id = reader.engine.connections[1].id
-
-        payload = build_model_config_export_payload(
-            AppSettings(), get_api_key=lambda *_: ""
-        )
-        if not include_pool:
-            for profile in payload["model_profiles"].values():
-                del profile["connections"]
-        deleted: list[str] = []
-        self.restored = apply_model_config_import(
-            reader,
-            parse_model_config_import(payload),
-            save_api_key=lambda *_args, **_kwargs: None,
-            delete_scoped_api_key=deleted.append,
-        )
-        return deleted
-
-    def test_only_the_slot_that_disappeared_is_purged(self) -> None:
-        deleted = self._import_with_a_pool(include_pool=True)
-
-        self.assertEqual(deleted, [self.orphan_id])
-
-    def test_an_unchanged_endpoint_keeps_its_connection_id(self) -> None:
-        """自家导出原样导回来，密钥必须还在原地。"""
-        self._import_with_a_pool(include_pool=True)
-
-        self.assertEqual(
-            self.restored.engine.connections[0].id,
-            self.old_ids[0],
-        )
-
-    def test_a_changed_endpoint_gives_up_its_key(self) -> None:
-        reader = AppSettings()
-        reader.engine.cloud_provider = "custom_openai"
-        reader.engine.cloud_base_url = "https://old-vendor.example/v1"
-        reader = AppSettings(**reader.model_dump())
-        old_id = reader.engine.connections[0].id
-
-        donor = AppSettings()
-        donor.engine.cloud_provider = "custom_openai"
-        donor.engine.cloud_base_url = "https://new-vendor.example/v1"
-        donor = AppSettings(**donor.model_dump())
-        payload = build_model_config_export_payload(donor, get_api_key=lambda *_: "")
-
-        deleted: list[str] = []
-        restored = apply_model_config_import(
-            reader,
-            parse_model_config_import(payload),
-            save_api_key=lambda *_args, **_kwargs: None,
-            delete_scoped_api_key=deleted.append,
-        )
-
-        self.assertIn(old_id, deleted)
-        self.assertNotEqual(restored.engine.connections[0].id, old_id)
-
-    def test_nothing_is_purged_when_the_pool_is_left_alone(self) -> None:
-        # 老文件不带 connections，池原封不动，密钥当然一个都不能动。
-        deleted = self._import_with_a_pool(include_pool=False)
-
-        self.assertEqual(deleted, [])
 
 
 if __name__ == "__main__":

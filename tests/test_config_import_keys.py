@@ -1,13 +1,17 @@
-"""导入配置：文件里写给哪条连接的密钥，导入后那条连接就用哪一把。"""
+"""导入配置：本机的连接全留，文件里的加在前面，各用各的密钥（规则见 core.model_config_merge）。"""
 from __future__ import annotations
 
 import json
 from pathlib import Path
+from unittest.mock import patch
 
 from fastapi.testclient import TestClient
 
 from api.app import create_app
+from core.api_config_check import check_translation_api_config
 from core.config_crypto import seal_model_config_document
+from core.connectivity_check import ConnectivityResult, check_connectivity
+from core.model_api_identity import task_api_context_for_page
 from core.model_config import build_model_config_export_payload
 from core.model_roles import (
     ROLE_CLEANER,
@@ -15,6 +19,7 @@ from core.model_roles import (
     ROLE_LIGHT_REVIEW,
     ROLE_TRANSLATION,
     add_role_connection,
+    connection_key_overrides,
     list_role_connections,
     resolve_effective_model_config,
     update_role_connection,
@@ -23,9 +28,11 @@ from settings import (
     AppSettings,
     connection_key_scope,
     delete_all_keys,
-    is_imported_connection_key,
+    get_key,
+    is_imported_provider_key,
     load_keys,
     load_settings,
+    provider_key_overrides,
     save_connection_key,
     save_key,
     save_settings,
@@ -67,14 +74,23 @@ def _file(settings: AppSettings, prefix: str) -> dict:
     )
 
 
+def _own(prefix: str) -> dict[str, list[str]]:
+    return {
+        ROLE_TRANSLATION: [f"{prefix}-translation-0", f"{prefix}-translation-1"],
+        ROLE_CLEANER: [f"{prefix}-{ROLE_CLEANER}-0"],
+        ROLE_IMAGE: [f"{prefix}-{ROLE_IMAGE}-0"],
+    }
+
+
 class ConfigImportKeyTests(IsolatedAppDataTestCase):
     def setUp(self) -> None:
         super().setUp()
         self.client = TestClient(create_app())
 
-    def _import(self, document: dict) -> None:
+    def _import(self, document: dict) -> dict:
         response = self.client.post("/api/model-config/import", json=document)
         self.assertEqual(response.status_code, 200, response.text)
+        return response.json()
 
     def _have_local(self, url: str = URL) -> None:
         settings = _settings(url)
@@ -83,84 +99,205 @@ class ConfigImportKeyTests(IsolatedAppDataTestCase):
             for index, conn in enumerate(list_role_connections(settings, role)):
                 save_connection_key(conn.id, f"old-{role}-{index}")
 
-    def _in_use(self, role: str) -> list[str]:
+    def _rows(self, role: str) -> list[tuple[str, str, str]]:
         settings = load_settings()
-        return [
-            resolve_effective_model_config(settings, role, connection_id=conn.id, check_capability=False).api_key
+        configs = [
+            resolve_effective_model_config(settings, role, connection_id=conn.id, check_capability=False)
             for conn in list_role_connections(settings, role)
         ]
+        return [(config.base_url, config.model, config.api_key) for config in configs]
 
-    def _assert_all(self, prefix: str) -> None:
-        self.assertEqual(self._in_use(ROLE_TRANSLATION), [f"{prefix}-translation-0", f"{prefix}-translation-1"])
-        self.assertEqual(self._in_use(ROLE_CLEANER), [f"{prefix}-{ROLE_CLEANER}-0"])
-        self.assertEqual(self._in_use(ROLE_IMAGE), [f"{prefix}-{ROLE_IMAGE}-0"])
+    def _keys(self, role: str) -> list[str]:
+        return [key for _url, _model, key in self._rows(role)]
 
-    def test_the_files_keys_replace_the_old_ones_on_the_same_endpoint(self) -> None:
+    def _exported_keys(self) -> str:
+        return json.dumps(build_model_config_export_payload(load_settings(), include_api_key=True))
+
+    def test_same_url_other_keys_come_first_and_the_own_ones_stay(self) -> None:
         self._have_local()
-        self._import(seal_model_config_document(_file(_settings(), "new")))
-        self._assert_all("new")
-        self.assertFalse([key for key in load_keys().values() if key.startswith("old-")])
-        for conn in list_role_connections(load_settings(), ROLE_TRANSLATION):
-            self.assertTrue(is_imported_connection_key(conn.id))
+        before = {role: list_role_connections(load_settings(), role) for role in ROLES}
+        result = self._import(seal_model_config_document(_file(_settings(), "new")))
+        self.assertEqual((result["added_connection_count"], result["imported_key_count"]), (4, 4))
+        for role in ROLES:
+            self.assertEqual(self._keys(role), _own("new")[role] + _own("old")[role])
+            after = list_role_connections(load_settings(), role)[-len(before[role]):]
+            self.assertEqual([c.model_dump() for c in after], [c.model_dump() for c in before[role]])
 
-    def test_one_url_with_several_keys_on_a_new_computer(self) -> None:
+    def test_a_new_computer_gets_only_the_files_connections(self) -> None:
         self._import(_file(_settings(), "new"))
-        self._assert_all("new")
+        for role in ROLES:
+            self.assertEqual(self._keys(role), _own("new")[role])
 
-    def test_another_endpoint_leaves_no_old_key_behind(self) -> None:
-        self._have_local("https://old.example/v1")
-        self._import(_file(_settings(), "new"))
-        self._assert_all("new")
-        self.assertFalse([key for key in load_keys().values() if key.startswith("old-")])
+    def test_importing_the_same_file_twice_adds_nothing(self) -> None:
+        for prefix in ("new", ""):
+            with self.subTest(prefix=prefix):
+                self._import(_file(_settings(), prefix))
+                before = load_settings().model_dump(), load_keys()
+                self.assertEqual(self._import(_file(_settings(), prefix))["added_connection_count"], 0)
+                self.assertEqual((load_settings().model_dump(), load_keys()), before)
 
-    def test_a_file_without_keys_keeps_the_local_ones(self) -> None:
+    def test_file_one_then_file_two_with_another_url(self) -> None:
+        self._import(_file(_settings("https://first.example/v1"), "first"))
+        self._import(_file(_settings(), "second"))
+        self.assertEqual(self._rows(ROLE_CLEANER), [
+            (URL, f"{ROLE_CLEANER}-model", f"second-{ROLE_CLEANER}-0"),
+            ("https://first.example/v1", f"{ROLE_CLEANER}-model", f"first-{ROLE_CLEANER}-0"),
+        ])
+
+    def test_an_own_connection_with_another_name_is_not_repeated_and_can_be_exported(self) -> None:
         self._have_local()
-        self._import(_file(_settings(), ""))
-        self._assert_all("old")
+        source = _settings()
+        source.engine.connections[1].label = "别的名字"
+        self.assertEqual(self._import(_file(source, "old"))["added_connection_count"], 0)
+        self.assertEqual(list_role_connections(load_settings(), ROLE_TRANSLATION)[1].label, "备用")
+        self.assertIn("old-translation-1", self._exported_keys())
 
-    def test_a_file_without_pools_still_gives_the_primary_its_key(self) -> None:
+    def test_an_own_key_with_another_model_counts_as_own(self) -> None:
+        self._have_local()
+        source = _settings()
+        update_role_connection(source, ROLE_CLEANER, source.cleaner_model_role.connections[0].id, model="other")
+        document = _file(source, "new")
+        for block in (document["model_profiles"]["cleaner"]["cloud"], document["model_profiles"]["cleaner"]["connections"][0]):
+            block["api_key"] = f"old-{ROLE_CLEANER}-0"
+        self._import(document)
+        self.assertEqual([row[1:] for row in self._rows(ROLE_CLEANER)], [
+            ("other", f"old-{ROLE_CLEANER}-0"), (f"{ROLE_CLEANER}-model", f"old-{ROLE_CLEANER}-0"),
+        ])
+        exported = json.loads(self._exported_keys())["model_profiles"]
+        self.assertEqual(exported["cleaner"]["connections"][0]["api_key"], f"old-{ROLE_CLEANER}-0")
+        self.assertNotIn("new-", json.dumps(exported))  # 别人的密钥照旧不导出
+
+    def test_a_connection_without_a_key_never_borrows_one(self) -> None:
+        save_key("custom_openai", "old-shared", URL)
+        with patch.dict("os.environ", {"CUSTOM_OPENAI_API_KEY": "env-key"}):
+            self._import(_file(_settings(), ""))
+            self.assertEqual(self._keys(ROLE_TRANSLATION)[:2], ["", ""])
+            settings = load_settings()
+            self.assertEqual(check_translation_api_config(settings).status, "missing_api_key")
+            with patch("core.connectivity_check._check_openai_compatible") as probe:
+                probe.return_value = ConnectivityResult(ok=False, status="missing_api_key", message="")
+                check_connectivity(settings, role=ROLE_TRANSLATION)
+            self.assertEqual(probe.call_args.kwargs["api_key"], "")
+            self.assertNotIn("old-shared", json.dumps([
+                build_model_config_export_payload(settings, include_api_key=True)["model_profiles"][name]["connections"]
+                for name in ("translation", "cleaner")
+            ]))
+        first = list_role_connections(settings, ROLE_TRANSLATION)[0].id
+        self.client.put(f"/api/models/roles/translation/connections/{first}", json={"api_key": "typed"})
+        self.assertEqual(self._keys(ROLE_TRANSLATION)[:2], ["typed", ""])
+
+    def test_blank_uses_change_nothing(self) -> None:
+        blank = build_model_config_export_payload(AppSettings(), include_api_key=True)
+        self._have_local()
+        before = load_settings().model_dump(), load_keys()
+        self._import(blank)
+        self.assertEqual((load_settings().model_dump(), load_keys()), before)
+
+    def test_own_followers_keep_using_their_old_address(self) -> None:
+        """跟随文本翻译的连接：文本翻译换了主用以后，它原来的地址和密钥不变。"""
+        self._have_local()
+        settings = load_settings()
+        update_role_connection(
+            settings, ROLE_CLEANER, settings.cleaner_model_role.connections[0].id,
+            connection_mode="follow", source_role=ROLE_TRANSLATION, model="mine",
+        )
+        save_settings(settings)
+        source = _settings("https://new.example/v1")
+        self._import(_file(source, "new"))
+        self.assertEqual(self._rows(ROLE_CLEANER)[1], (URL, "mine", "old-translation-0"))
+        self.assertIn(f"old-{ROLE_CLEANER}-0", load_keys().values())  # 它自己以前填的也还在
+
+    def test_a_follower_in_the_file_follows_the_files_connection(self) -> None:
+        """本机的文本翻译跟随统一与复核，文件里正好反过来：不能互相跟随，也不能整份导不进。"""
+        self._have_local()
+        settings = load_settings()
+        update_role_connection(
+            settings, ROLE_TRANSLATION, settings.engine.connections[0].id,
+            connection_mode="follow", source_role=ROLE_CLEANER, model="mine",
+        )
+        save_settings(settings)
+        source = _settings("https://new.example/v1")
+        update_role_connection(
+            source, ROLE_CLEANER, source.cleaner_model_role.connections[0].id,
+            connection_mode="follow", source_role=ROLE_TRANSLATION, model="theirs",
+        )
+        self._import(_file(source, "new"))
+        self.assertEqual(self._rows(ROLE_CLEANER)[0], ("https://new.example/v1", "theirs", "new-translation-0"))
+        self.assertEqual(self._rows(ROLE_TRANSLATION)[2], (URL, "mine", f"old-{ROLE_CLEANER}-0"))
+        # 只带统一与复核一节、它又跟随文件里空着的文本翻译：没有地址可用，不加。
+        self.assertEqual(self._import({**_file(source, "new"), "model_profiles": {
+            "cleaner": _file(source, "new")["model_profiles"]["cleaner"]}})["added_connection_count"], 0)
+
+    def test_a_file_without_pools(self) -> None:
         self._have_local()
         document = _file(_settings(), "new")
         for profile in document["model_profiles"].values():
             del profile["connections"]
         self._import(document)
-        self.assertEqual(self._in_use(ROLE_TRANSLATION), ["new-translation-0", "old-translation-1"])
-
-    def test_a_key_saved_by_address_does_not_win_over_the_file(self) -> None:
-        save_settings(_settings())
-        save_key("custom_openai", "old-shared", URL)
-        self._import(_file(_settings(), "new"))
-        self._assert_all("new")
+        self.assertEqual(self._keys(ROLE_TRANSLATION), ["new-translation-0", *_own("old")[ROLE_TRANSLATION]])
 
     def test_an_old_file_keeps_the_review_models_own_key(self) -> None:
         """v44 前的文件：审核那条搬进统一与复核，并设成轻度复核，都用审核自己的密钥。"""
         document = json.loads(json.dumps(LEGACY["different_models"]))
         for name, key in (("translation", "k-text"), ("cleaner", "k-clean"), ("pdf_review", "k-review")):
             profile = document["model_profiles"][name]
+            profile["source_role"] = "independent"
             for block in (profile["cloud"], profile["connections"][0]):
                 block.update(provider="custom_openai", base_url=URL, api_key=key)
         self._import(document)
-        self.assertEqual(self._in_use(ROLE_CLEANER), ["k-clean", "k-review"])
-        self.assertEqual(self._in_use(ROLE_LIGHT_REVIEW), ["k-review"])
+        self.assertEqual(self._keys(ROLE_CLEANER), ["k-clean", "k-review"])
+        self.assertEqual(self._keys(ROLE_LIGHT_REVIEW), ["k-review"])
+        self.assertEqual(self._import(document)["added_connection_count"], 0)
 
     def test_an_old_follower_of_review_takes_the_review_key(self) -> None:
-        for review_key, expected in (("k-review", "k-review"), ("", "")):
+        for review_key in ("k-review", ""):
             with self.subTest(review_key=review_key):
                 document = json.loads(json.dumps(LEGACY["translation_follows_review"]))
-                follower = document["model_profiles"]["translation"]
-                follower["cloud"].update(provider="deepseek", base_url="https://own.example/v1", api_key="k-own")
+                document["model_profiles"]["translation"]["cloud"].update(
+                    provider="deepseek", base_url="https://own.example/v1", api_key="k-own"
+                )
                 review = document["model_profiles"]["pdf_review"]
                 for block in (review["cloud"], review["connections"][0]):
                     block["api_key"] = review_key
-                self._import(document)
-                self.assertEqual(self._in_use(ROLE_TRANSLATION), [expected])
+                save_settings(AppSettings(), replace_incompatible=True)
                 delete_all_keys()
+                self._import(document)
+                self.assertEqual(self._keys(ROLE_TRANSLATION), [review_key])
+
+    def test_remembered_providers_come_along_without_touching_own_ones(self) -> None:
+        document = _file(_settings(), "new")
+        document["model_profiles"]["translation"]["cloud"]["provider_configs"]["deepseek"] = {
+            "model": "remembered", "base_url": "https://memory.example/v1", "api_key": "k-memory",
+        }
+        self._import(document)
+        self.assertEqual(load_settings().engine.cloud_provider_configs["deepseek"].cloud_model, "remembered")
+        self.assertEqual(get_key("deepseek", "https://memory.example/v1"), "k-memory")
+        self.assertTrue(is_imported_provider_key("deepseek", "https://memory.example/v1"))
+        # 本机自己有一条同地址、没填密钥的连接：不能因为导入就悄悄有了密钥。
+        save_settings(AppSettings(), replace_incompatible=True)
+        delete_all_keys()
+        own = _settings()
+        add_role_connection(own, ROLE_CLEANER, provider="deepseek", base_url="https://memory.example/v1", model="x")
+        save_settings(own)
+        self._import(document)
+        self.assertEqual(self._rows(ROLE_CLEANER)[-1], ("https://memory.example/v1", "x", ""))
 
     def test_a_subscription_connection_gets_no_key(self) -> None:
         document = _file(_settings(), "new")
         profile = document["model_profiles"]["translation"]
         profile["mode"] = "subscription"
-        profile["connections"][0].update(connection_mode="subscription", sub_provider="chatgpt")
+        profile["connections"][0].update(connection_mode="subscription", sub_provider="chatgpt", sub_model="m")
         self._import(document)
         primary = list_role_connections(load_settings(), ROLE_TRANSLATION)[0]
+        self.assertEqual(primary.connection_mode, "subscription")
         self.assertNotIn(connection_key_scope(primary.id), load_keys())
+
+    def test_word_in_a_pdf_task_uses_the_translation_key(self) -> None:
+        """PDF 任务里图像翻译和文本翻译同地址不同密钥：建文本引擎时用文本翻译那把。"""
+        self._import(_file(_settings(), "new"))
+        settings = load_settings()
+        settings.pdf.translation_route = "auto"
+        context = task_api_context_for_page(settings, "pdf_translate")
+        text = resolve_effective_model_config(settings, ROLE_TRANSLATION)
+        with provider_key_overrides({**context.key_overrides, **connection_key_overrides(text)}):
+            self.assertEqual(get_key("custom_openai", URL), "new-translation-0")

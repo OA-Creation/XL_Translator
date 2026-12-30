@@ -2034,12 +2034,10 @@ function confirmDeleteConnection(role: string, connection: PoolConnection): void
 // 原样抛出的这句话。要求原文照抄，不能换成界面自己的措辞。
 const CORRUPT_IMPORT_DETAIL = "此文件在传输过程中已损坏或被修改，未导入任何内容。请让发送方重新发送。"; // i18n-ignore 与后端原文比较，显示时 tx()
 
-// 三条导入路径（正常 / 过期 / 版本太旧）提交的 payload 是同一份，连接列表一律整份
-// 替换。别再写「不删除未提及配置」：本机在这些角色下自己加的连接会连同它们保存的
-// Key 一起消失，说成「只合并」等于骗人。过期与版本太旧那两条路径的按钮写着「仅导入
-// 配置」，更需要这句话——「仅」字很容易被读成「影响有限」。
-const replacesConnectionsNotice = (): string =>
-  t("文件中所含用途的连接列表将整体替换本机现有连接（本机添加的连接及已保存的密钥将被清除）；文件中未包含的用途保持不变。");
+// 三条导入路径（正常 / 过期 / 版本太旧）提交的 payload 是同一份，合并规则也相同，
+// 见 core/model_config_merge.py。
+const keepsConnectionsNotice = (): string =>
+  t("本机现有的连接和密钥全部保留。文件中的新连接会加到各用途的最前面，优先使用；本机已有的相同连接不会重复添加。");
 
 // 有效期选项与 core/config_crypto.py::DEFAULT_VALID_DAYS 对齐：0 = 长期有效。
 const VALID_DAYS_OPTIONS: { label: string; value: number }[] = localized(() => ([
@@ -2341,15 +2339,15 @@ function openImportCorruptModal(): void {
 }
 
 /** 实际提交导入。四条分支路径（正常/旧版明文/过期/版本太旧）末尾都调这个，
- * 只是「仅导入配置」两条路径提交的 payload 和「确认替换并导入」是同一份——
+ * 只是「仅导入配置」两条路径提交的 payload 和「确认导入」是同一份——
  * 有效期只锁密钥，配置部分从不因为过期或版本不支持被拦下（决策见样张底部）。 */
 async function runModelConfigImport(preview: ModelImportPreview, handle: ModalHandle): Promise<void> {
   try {
-    const result = await client.request<{ imported_key_count: number }>("/api/model-config/import", {
+    const result = await client.request<{ imported_key_count: number; added_connection_count: number }>("/api/model-config/import", {
       method: "POST", body: JSON.stringify(preview.payload),
     });
     setModelImportPreview(null);
-    // 连接列表整份换掉了：旧连接的选中项、连接方式草稿和表单草稿都不再有主人。
+    // 主用连接可能换成了文件里的那条：选中项和表单草稿都重新来。
     for (const role of MODEL_ROLE_ORDER) {
       selectConnection(role, null);
       delete modelFormDrafts[role];
@@ -2366,7 +2364,11 @@ async function runModelConfigImport(preview: ModelImportPreview, handle: ModalHa
         ? t("；同时解开并写入 {0} 个密钥", result.imported_key_count)
         : t("；同时写入 {0} 个密钥", result.imported_key_count))
       : "";
-    showToast({ message: t("配置已导入。文件中所含用途的连接列表已全部替换{0}。请重新测试这些用途的连接。", keysClause) });
+    showToast({
+      message: result.added_connection_count > 0
+        ? t("配置已导入：新增 {0} 个连接{1}。请测试新增的连接。", result.added_connection_count, keysClause)
+        : t("文件中的连接本机都已有，没有新增连接{0}。", keysClause),
+    });
   } catch (error) {
     showToast({ message: errorMessage(error), error: true });
   }
@@ -2415,9 +2417,9 @@ function openImportNormalModal(preview: ModelImportPreview): void {
     body.push(buildInlineBanner("warn", t("此文件由旧版本导出，密钥以明文保存，任何人用文本编辑器打开即可看到。可正常导入，建议导入后立即删除此文件。")));
   }
   body.push(
-    replacesConnectionsNotice(),
+    keepsConnectionsNotice(),
     buildRolesList(preview),
-    t("导入后，这些用途将标记为「未测试」，不会自动发送任何请求。"),
+    t("新增的连接会标记为「未测试」，不会自动发送任何请求。"),
   );
 
   let handle: ModalHandle;
@@ -2431,9 +2433,7 @@ function openImportNormalModal(preview: ModelImportPreview): void {
     actions: [
       { label: t("取消"), variant: "default" },
       {
-        // 按钮和 toast 都跟着正文的口径走：连接列表是整份替换的，再说「合并」会让用户
-        // 以为本机自己加的连接还在，而它们连同已保存的 Key 已经没了。
-        label: t("确认替换并导入"), variant: "primary", keepOpen: true,
+        label: t("确认导入"), variant: "primary", keepOpen: true,
         onClick: () => runModelConfigImport(preview, handle),
       },
     ],
@@ -2456,14 +2456,11 @@ function openImportExpiredModal(preview: ModelImportPreview): void {
         [t("密钥"), textAndChip(t("{0} 个密钥 ", preview.sealed_key_count), createChip({ label: t("已失效，无法解开"), tone: "warn" }))],
       ]),
       buildInlineBanner("tint", t("连接和模型名称仍可正常导入，导入后需手动填写各连接的密钥。如需密钥，请让发送方重新导出。")),
-      // 「仅导入配置」提交的 payload 和正常导入的完全一样，连接列表照样整份替换。
-      // 不写这一句，「仅」字会让人以为影响有限，而本机自己加的连接和它们的 Key
-      // 已经没了，用户只能在事后的 toast 里第一次看到这件事。
-      replacesConnectionsNotice(),
+      keepsConnectionsNotice(),
     ],
     actions: [
       { label: t("取消"), variant: "default" },
-      { label: t("仅导入配置（替换现有连接）"), variant: "primary", keepOpen: true, onClick: () => runModelConfigImport(preview, handle) },
+      { label: t("仅导入配置"), variant: "primary", keepOpen: true, onClick: () => runModelConfigImport(preview, handle) },
     ],
   });
 }
@@ -2479,10 +2476,10 @@ function openImportUnsupportedModal(preview: ModelImportPreview): void {
     body: [
       t("此文件由更高版本的 Translator 导出，当前版本（{0}）无法解开其中的密钥。", PACKAGE_VERSION),
       buildInlineBanner("tint", t("请更新到最新版本后重新导入，或先仅导入配置，之后手动填写密钥。")),
-      replacesConnectionsNotice(), // 同过期弹窗：「仅」字不代表影响有限，见那边的注释
+      keepsConnectionsNotice(),
     ],
     actions: [
-      { label: t("仅导入配置（替换现有连接）"), keepOpen: true, onClick: () => runModelConfigImport(preview, handle) },
+      { label: t("仅导入配置"), keepOpen: true, onClick: () => runModelConfigImport(preview, handle) },
       { label: t("前往更新"), variant: "primary", onClick: () => navigate("settings", { page: "about" }) },
     ],
   });

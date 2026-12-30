@@ -82,7 +82,8 @@ class ProtocolModelConfigTests(unittest.TestCase):
             settings, parse_model_config_import(payload),
             save_api_key=lambda *_args, **_kwargs: None,
         )
-        self.assertEqual(restored.engine.api_mode, "responses")
+        # 本机那条排在导入的后面，自己的协议不变。
+        self.assertEqual([c.api_mode for c in restored.engine.connections], ["auto", "responses"])
         imported = parse_model_config_import(payload)
         self.assertEqual(imported.scoped_api_keys[0]["base_url"], "https://root.example")
 

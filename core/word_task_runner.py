@@ -102,7 +102,7 @@ from core.mixed_language import (
     collapse_echoed_repeat,
     translate_mixed_language_texts,
 )
-from core.model_roles import ROLE_TRANSLATION, resolve_effective_model_config
+from core.model_roles import ROLE_TRANSLATION, connection_key_overrides, resolve_effective_model_config
 from core.batch_tiers import remember as remember_batch_tier, task_sizer
 from core.strong_retry import strong_retry_for
 from core.surface_rate import engine_settings_for_rate, resolve_surface_rate
@@ -224,7 +224,7 @@ from core.request_log import BatchRequestLog
 from engines.base_engine import engine_supports_chat, strip_markdown_json
 from core.markup_wrappers import output_may_miss_text, unwrap_wrapper_tags
 from core.word_positions import attach_word_positions
-from settings import AppSettings
+from settings import AppSettings, current_key_overrides, provider_key_overrides
 # 以下名字已拆到 core.word_quality_report，这里原样再导出，保持旧的导入路径可用。
 from core.word_quality_report import (  # noqa: F401
     _WORD_REVIEW_MARK_PRIORITY,
@@ -899,7 +899,9 @@ class WordTaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
             batch_sizer = task_sizer(settings, "word", self._rate, model_config)
             # 最后一轮重译换更强的模型（细则 Q4，core.strong_retry）：配了另一个清洗模型才换。
             strong_retry = strong_retry_for(settings, log=self._log)
-            engine = self._review_engine(lambda: build_engine(engine_settings_for_rate(settings, self._rate)))
+            # PDF 任务里几个用途可能用同一个地址、不同的密钥，这里要用文本翻译自己那把。
+            with provider_key_overrides({**(current_key_overrides() or {}), **connection_key_overrides(model_config)}):
+                engine = self._review_engine(lambda: build_engine(engine_settings_for_rate(settings, self._rate)))
             system_prompt = get_system_prompt(
                 settings,
                 target_lang=target_lang,

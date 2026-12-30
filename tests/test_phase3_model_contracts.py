@@ -449,7 +449,7 @@ class Phase3ModelContractTests(unittest.TestCase):
         imported = parse_model_config_import(raw)
         settings = AppSettings()
         with patch("core.model_config.save_key") as save_key:
-            updated = apply_model_config_import(settings, imported, save_api_key=save_key)
+            updated = apply_model_config_import(settings, imported, save_scoped_api_key=save_key)
 
         self.assertEqual(updated.engine.cloud_model, "imported-translation")
         self.assertEqual(updated.cleaner_model_role.source_role, ROLE_TRANSLATION)

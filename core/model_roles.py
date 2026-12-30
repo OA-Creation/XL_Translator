@@ -31,6 +31,7 @@ from core.subscription_gate import (
     role_supports_subscription,
 )
 from settings import (
+    KEY_WITHHELD,
     _PROVIDER_DISPLAY_NAMES,
     SUBSCRIPTION_PROVIDER_DISPLAY_NAMES,
     AppSettings,
@@ -160,6 +161,8 @@ class EffectiveModelConfig:
     sub_account_id: str = ""
     sub_account_label: str = ""
     sub_max_concurrency: int = SUBSCRIPTION_CONCURRENCY_DEFAULT
+    # 没有密钥，也不许按地址借用别的（ModelConnection.own_key_only）。
+    key_withheld: bool = False
 
     @property
     def engine_label(self) -> str:
@@ -182,7 +185,8 @@ def _connection_api_key(connection: ModelConnection, provider: str, base_url: st
     The fallback deliberately goes through the module-level ``get_key`` so the
     provider/Base URL lookup stays one substitutable seam for callers and tests.
     """
-    return get_connection_scoped_key(connection.id, provider) or get_key(provider, base_url)
+    own_key = get_connection_scoped_key(connection.id, provider)
+    return own_key or ("" if connection.own_key_only else get_key(provider, base_url))
 
 
 def role_pool_owner(settings: AppSettings, role: str):
@@ -1281,6 +1285,7 @@ def resolve_effective_model_config(
             api_mode=source_config.api_mode,
             thinking=source_config.thinking,
             api_key=source_config.api_key,
+            key_withheld=source_config.key_withheld,
             sub_provider=source_config.sub_provider,
             sub_account_id=source_config.sub_account_id,
             sub_account_label=source_config.sub_account_label,
@@ -1365,6 +1370,7 @@ def resolve_effective_model_config(
         else connection.model or _own_model_name(settings, normalized_role, "cloud")
     )
     base_url = provider_config.cloud_base_url if provider_config else connection.base_url
+    api_key = _connection_api_key(connection, provider, base_url)
     config = EffectiveModelConfig(
         role=normalized_role,
         label=label,
@@ -1375,7 +1381,8 @@ def resolve_effective_model_config(
         base_url=base_url,
         api_mode=provider_config.api_mode if provider_config else connection.api_mode,
         thinking=connection.thinking,
-        api_key=_connection_api_key(connection, provider, base_url),
+        api_key=api_key,
+        key_withheld=connection.own_key_only and not api_key,
         connection_id=connection.id,
         connection_label=connection.display_label,
         source_role=SOURCE_INDEPENDENT,
@@ -1495,11 +1502,13 @@ def connection_key_overrides(config: EffectiveModelConfig) -> dict[str, str]:
     if config.mode != "cloud":
         return {}
     api_key = str(config.api_key or "").strip()
+    if not api_key and config.key_withheld:
+        api_key = KEY_WITHHELD
     if not api_key:
         return {}
     overrides: dict[str, str] = {}
     scope = connection_key_scope(config.connection_id)
-    if scope:
+    if scope and api_key != KEY_WITHHELD:
         overrides[scope] = api_key
     normalized_base_url = normalize_cloud_base_url(config.provider, config.base_url)
     for base_url in (normalized_base_url, config.base_url):
@@ -1549,6 +1558,7 @@ def settings_for_text_role(
     copy_settings.engine.api_mode = config.api_mode
     if copy_settings.engine.connections:
         copy_settings.engine.connections[0].id = config.connection_id
+        copy_settings.engine.connections[0].own_key_only = config.key_withheld
     set_cloud_provider_config(
         copy_settings.engine,
         config.provider,
