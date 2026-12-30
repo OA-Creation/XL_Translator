@@ -193,6 +193,10 @@ def register(app: FastAPI) -> None:
             if scope := api_key_scope(provider, base_url):
                 key_updates[scope] = value
 
+        def stage_connection_key(connection_id: str, value: str, *, origin: str) -> None:
+            if scope := connection_key_scope(connection_id):
+                key_updates[scope] = value
+
         def stage_removal(connection_id: str) -> None:
             if scope := connection_key_scope(connection_id):
                 key_updates[scope] = ""
@@ -207,6 +211,7 @@ def register(app: FastAPI) -> None:
                 imported,
                 throughput_errors=throughput_errors,
                 save_api_key=stage_key,
+                save_scoped_api_key=stage_connection_key,
                 delete_scoped_api_key=stage_removal,
             )
         except ValueError as exc:

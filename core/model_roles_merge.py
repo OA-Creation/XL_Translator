@@ -78,16 +78,27 @@ def _effective(settings: AppSettings, role: str, connection_id: str) -> Effectiv
         return None
 
 
-def _carry_connection_key(target_id: str, source: EffectiveModelConfig, *, enabled: bool = True) -> None:
+def _carry_connection_key(
+    target_id: str, source: EffectiveModelConfig, *, imported_keys: dict[str, str] | None,
+) -> None:
     """把来源连接实际用的密钥抄到 ``conn::<target_id>`` 下（目标已有自己的就不动）。
 
     跟随时密钥一直借的是来源那条连接的；改成独立连接后，如果来源的密钥存在它自己的
     ``conn::<id>`` 作用域里，按服务商 + 地址回落是找不到的。
+
+    导入配置文件时（给了 ``imported_keys``）不碰密钥库，只改这张「连接 id → 文件里的密钥」表。
     """
     from settings import get_connection_scoped_key, get_key, save_connection_key
 
     api_key = str(source.api_key or "").strip()
-    if not enabled or not api_key or not target_id:
+    if imported_keys is not None:
+        if api_key and api_key in imported_keys.values():
+            imported_keys[target_id] = api_key
+        else:
+            # 来源在文件里没有密钥。这条连接已换成来源的地址，它原来那把不能跟过去。
+            imported_keys.pop(target_id, None)
+        return
+    if not api_key or not target_id:
         return
     if get_connection_scoped_key(target_id, source.provider):
         return
@@ -110,7 +121,7 @@ def _convert_review_followers(
     review_primary: EffectiveModelConfig | None,
     report: ReviewMergeReport,
     *,
-    carry_keys: bool,
+    imported_keys: dict[str, str] | None,
 ) -> None:
     """跟随审核的连接改成独立连接，端点取审核主用连接当时的那个。"""
     for role in (ROLE_TRANSLATION, ROLE_CLEANER):
@@ -139,7 +150,7 @@ def _convert_review_followers(
                     thinking=review_primary.thinking,
                     model=own_model,
                 )
-                _carry_connection_key(connection.id, review_primary, enabled=carry_keys)
+                _carry_connection_key(connection.id, review_primary, imported_keys=imported_keys)
             _drop_follow_label(owner, connection.id)
             if index == 0:
                 owner.source_role = SOURCE_INDEPENDENT
@@ -170,7 +181,7 @@ def _move_review_connections(
     review_configs: list[tuple[Any, EffectiveModelConfig | None]],
     report: ReviewMergeReport,
     *,
-    carry_keys: bool,
+    imported_keys: dict[str, str] | None,
 ) -> None:
     """审核单独配置过的连接挪进统一与复核的连接列表，排在后面。"""
     cleaner_owner = role_pool_owner(settings, ROLE_CLEANER)
@@ -230,7 +241,7 @@ def _move_review_connections(
                 moved.label = ""
             if config.follows or moved.id != original.id:
                 # 密钥原来借的是来源连接的，或者存在旧 id 下：抄到这条连接自己名下。
-                _carry_connection_key(moved.id, config, enabled=carry_keys)
+                _carry_connection_key(moved.id, config, imported_keys=imported_keys)
         moved.availability_status = "unknown"
         moved.availability_message = "当前配置尚未测试。"
         moved.availability_signature = ""
@@ -241,7 +252,7 @@ def _move_review_connections(
 
 def _keep_review_as_light(
     settings: AppSettings, config: EffectiveModelConfig | None, original: Any, report: ReviewMergeReport,
-    *, carry_keys: bool,
+    *, imported_keys: dict[str, str] | None,
 ) -> None:
     """审核单独选过模型的，轻度复核就用它。已经有轻度复核设置的（导入到新版）不动。"""
     if "light_review_model_role" in settings.model_fields_set:
@@ -259,18 +270,18 @@ def _keep_review_as_light(
             connection_mode="cloud", source_role=SOURCE_INDEPENDENT, provider=config.provider,
             base_url=config.base_url, api_mode=config.api_mode, thinking=config.thinking, model=config.model,
         )
-        _carry_connection_key(light.connections[0].id, config, enabled=carry_keys)
+        _carry_connection_key(light.connections[0].id, config, imported_keys=imported_keys)
     report.light_review_set = True
 
 
-def merge_review_into_cleaner(settings: AppSettings, *, carry_keys: bool = True) -> ReviewMergeReport:
+def merge_review_into_cleaner(settings: AppSettings, *, imported_keys: dict[str, str] | None = None) -> ReviewMergeReport:
     """把一份 v44 之前的设置（审核单独配置）就地并成新结构，并套上镜像。
 
     调用前不能先套镜像：传进来的对象里 ``pdf_review_model_role`` 必须还是原来那份
     （``settings_version`` 低于 v44 时 AppSettings 不会自动套）。
 
-    ``carry_keys=False`` 用于导入配置文件：那时本机密钥库里的东西跟文件无关，导入的密钥
-    都按服务商 + 地址存，改成独立连接后照样找得到。
+    ``imported_keys``（连接 id → 文件里的密钥）只在导入配置文件时给：那时本机密钥库跟文件
+    无关，连接搬家后该用文件里的哪一把，就地改在这张表里，由导入一起写盘。
     """
     report = ReviewMergeReport()
     review_connections = list(list_role_connections(settings, ROLE_PDF_REVIEW))
@@ -279,16 +290,16 @@ def merge_review_into_cleaner(settings: AppSettings, *, carry_keys: bool = True)
         for connection in review_connections
     ]
     review_primary = review_configs[0][1] if review_configs else None
-    _convert_review_followers(settings, review_primary, report, carry_keys=carry_keys)
-    _move_review_connections(settings, review_configs, report, carry_keys=carry_keys)
+    _convert_review_followers(settings, review_primary, report, imported_keys=imported_keys)
+    _move_review_connections(settings, review_configs, report, imported_keys=imported_keys)
     if review_configs:
-        _keep_review_as_light(settings, review_primary, review_configs[0][0], report, carry_keys=carry_keys)
+        _keep_review_as_light(settings, review_primary, review_configs[0][0], report, imported_keys=imported_keys)
     settings.sync_review_with_cleaner()
     return report
 
 
 def merge_legacy_review_payload(
-    payload: dict, *, carry_keys: bool = True
+    payload: dict, *, imported_keys: dict[str, str] | None = None
 ) -> tuple[AppSettings, ReviewMergeReport]:
     """从一份旧结构的设置字典得到合并后的 AppSettings。
 
@@ -305,6 +316,6 @@ def merge_legacy_review_payload(
         stored = 0
     legacy["settings_version"] = min(stored, REVIEW_MERGED_SETTINGS_VERSION - 1)
     settings = AppSettings.model_validate(legacy)
-    report = merge_review_into_cleaner(settings, carry_keys=carry_keys)
+    report = merge_review_into_cleaner(settings, imported_keys=imported_keys)
     settings.settings_version = stored
     return settings, report
