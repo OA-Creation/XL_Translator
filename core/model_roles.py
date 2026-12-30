@@ -303,6 +303,27 @@ def _refresh_primary_from_legacy(settings: AppSettings, owner, role: str) -> Non
     primary.cloud_api_mode = primary.api_mode
 
 
+def _apply_remembered_cloud(owner, primary) -> None:
+    """A local or subscription primary's own cloud fields, as one set.
+
+    A blank address stays blank: taking the role-wide one would pair this
+    connection's key with the address another connection left behind.
+    """
+    if not primary.cloud_provider:
+        return
+    owner.cloud_provider = primary.cloud_provider
+    owner.cloud_model = primary.cloud_model
+    owner.cloud_base_url = primary.cloud_base_url
+    # The per-provider stash outranks the flat fields inside the validator.
+    set_cloud_provider_config(
+        owner,
+        owner.cloud_provider,
+        cloud_model=owner.cloud_model,
+        cloud_base_url=owner.cloud_base_url,
+        api_mode=primary.cloud_api_mode,
+    )
+
+
 def _apply_primary_to_legacy_fields(owner) -> None:
     """Copy entry 0 onto the legacy single-connection fields.
 
@@ -323,15 +344,11 @@ def _apply_primary_to_legacy_fields(owner) -> None:
         owner.local_provider = primary.provider
         owner.local_model = primary.model
         owner.local_base_url = primary.base_url
-        owner.cloud_provider = primary.cloud_provider or owner.cloud_provider
-        owner.cloud_model = primary.cloud_model or owner.cloud_model
-        owner.cloud_base_url = primary.cloud_base_url or owner.cloud_base_url
+        _apply_remembered_cloud(owner, primary)
     elif primary.connection_mode == "subscription":
         # Preserve the role's remembered cloud/local fallback fields so switching
         # back or rolling back to v44 does not lose them.
-        owner.cloud_provider = primary.cloud_provider or owner.cloud_provider
-        owner.cloud_model = primary.cloud_model or owner.cloud_model
-        owner.cloud_base_url = primary.cloud_base_url or owner.cloud_base_url
+        _apply_remembered_cloud(owner, primary)
         if primary.local_provider:
             owner.local_provider = primary.local_provider
         if primary.local_base_url:

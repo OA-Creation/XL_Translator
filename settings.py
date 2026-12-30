@@ -779,11 +779,12 @@ def _sync_connection_pool(owner) -> None:
             conn.local_provider = conn.local_provider or conn.provider
             conn.local_model = conn.local_model or conn.model
             conn.local_base_url = conn.local_base_url or conn.base_url
-            if index == 0:
-                conn.cloud_provider = conn.cloud_provider or owner.cloud_provider
-                conn.cloud_model = conn.cloud_model or owner.cloud_model
-                conn.cloud_base_url = conn.cloud_base_url or owner.cloud_base_url
-                conn.cloud_api_mode = conn.cloud_api_mode or owner.api_mode
+            if index == 0 and not conn.cloud_provider:
+                # 四项一起取：只补地址，会把这条连接的密钥配到别的连接留下的地址上。
+                conn.cloud_provider = owner.cloud_provider
+                conn.cloud_model = owner.cloud_model
+                conn.cloud_base_url = owner.cloud_base_url
+                conn.cloud_api_mode = owner.api_mode
         elif conn.connection_mode == "subscription":
             conn.sub_provider = conn.sub_provider or (
                 conn.provider.lower()
@@ -794,11 +795,13 @@ def _sync_connection_pool(owner) -> None:
             conn.sub_model = conn.sub_model or conn.model
             conn.model = conn.sub_model
             conn.base_url = ""
+            if index == 0 and not conn.cloud_provider:
+                # 四项一起取：只补地址，会把这条连接的密钥配到别的连接留下的地址上。
+                conn.cloud_provider = owner.cloud_provider
+                conn.cloud_model = owner.cloud_model
+                conn.cloud_base_url = owner.cloud_base_url
+                conn.cloud_api_mode = owner.api_mode
             if index == 0:
-                conn.cloud_provider = conn.cloud_provider or owner.cloud_provider
-                conn.cloud_model = conn.cloud_model or owner.cloud_model
-                conn.cloud_base_url = conn.cloud_base_url or owner.cloud_base_url
-                conn.cloud_api_mode = conn.cloud_api_mode or owner.api_mode
                 conn.local_provider = conn.local_provider or owner.local_provider
                 conn.local_model = conn.local_model or owner.local_model
                 conn.local_base_url = conn.local_base_url or owner.local_base_url
