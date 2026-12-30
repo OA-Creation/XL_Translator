@@ -650,6 +650,20 @@ class ConfigImportKeyTests(IsolatedAppDataTestCase):
                 if not local:
                     self.assertEqual(follower[0], "https://new.example/v1")
 
+    def test_a_subscription_without_an_account_goes_after_the_own_ones(self) -> None:
+        self._have_local()
+        document = _file(_settings("https://new.example/v1"), "new")
+        profile = document["model_profiles"]["translation"]
+        profile["mode"] = "subscription"
+        profile["connections"][0].update(
+            connection_mode="subscription", sub_provider="chatgpt", sub_model="m", sub_account_id="theirs",
+        )
+        self._import(document)
+        rows = list_role_connections(load_settings(), ROLE_TRANSLATION)
+        self.assertEqual([row.connection_mode for row in rows], ["cloud", "cloud", "cloud", "subscription"])
+        self.assertEqual(rows[-1].sub_account_id, "")
+        self.assertEqual(self._keys(ROLE_TRANSLATION)[:3], ["new-translation-1", *_own("old")[ROLE_TRANSLATION]])
+
     def test_a_keyless_import_keeps_the_remembered_cloud_setup(self) -> None:
         """主用没换：本地主用记着的云端设置一项都不变。"""
         self._have_local()

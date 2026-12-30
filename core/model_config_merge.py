@@ -1,7 +1,8 @@
 """把配置文件里的连接加进本机设置（maple 2026-12-30 定的规则）。
 
 - 本机自己的连接全部保留，名称、地址、模型、密钥都不变；文件里的新连接排在它们前面。
-- 需要密钥、文件里又没写的新连接排到最后：填好之前用不了，不能顶掉本机能用的那条。
+- 需要密钥、文件里又没写的新连接，和还没登录账号的订阅连接排到最后：填好或登录之前用不了，
+  不能顶掉本机能用的那条。
 - 服务商、地址、模型、密钥都相同的不重复添加，保留本机那条和它的名称。文件里没写密钥时
   只比前三项：本机已有的那条就是它。
 - 文件里没写密钥的新连接等用户自己填，不借用本机存着的密钥（``ModelConnection.own_key_only``）。
@@ -207,7 +208,7 @@ def merge_imported_connections(
     # 跟随的连接原来实际用的地址、模型和密钥。来源的主用连接一换，它们会跟着变，下面要对回来。
     wanted: dict[tuple[str, str], EffectiveModelConfig] = {}
     fresh: dict[str, list[ModelConnection]] = {}
-    keyless: set[str] = set()  # 还不能用的新连接：云端的（含跟随到云端的），没有密钥
+    not_ready: set[str] = set()  # 还不能用的新连接（含跟随到它们的）：云端的没有密钥，订阅的没有账号
     kept: dict[str, list[ModelConnection]] = {}
 
     for role in MODEL_ROLES:
@@ -243,8 +244,9 @@ def merge_imported_connections(
                 if known:
                     continue
                 fresh[role].append(connection.model_copy(deep=True))
-                if config.mode == "cloud" and not config.api_key:
-                    keyless.add(connection.id)
+                # 文件里的订阅连接都不带账号，见 parse_model_config_import。
+                if not {"cloud": config.api_key, "subscription": config.sub_account_id}.get(config.mode, True):
+                    not_ready.add(connection.id)
                 if connection.id in file_keys:
                     result.connection_keys[connection.id] = file_keys[connection.id]
                 if _follow_source(role, connection):
@@ -256,9 +258,9 @@ def merge_imported_connections(
         owner = role_pool_owner(settings, role)
         former_primary = owner.connections[0].id
         owner.connections = [
-            *(row for row in connections if row.id not in keyless),
+            *(row for row in connections if row.id not in not_ready),
             *kept[role],
-            *(row for row in connections if row.id in keyless),
+            *(row for row in connections if row.id in not_ready),
         ] if kept[role] else connections  # 本机没有自己的连接：照文件里的顺序
         primary = owner.connections[0]
         if primary.id != former_primary:  # 主用没换时，用途上记着的那份不用动

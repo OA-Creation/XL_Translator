@@ -692,8 +692,7 @@ class SubscriptionSecurityBoundaryApiTests(IsolatedAppDataTestCase):
             save_api_key=lambda *a, **kw: saved_keys.append((a, kw)),
         )
         self.assertFalse(updated.subscription_risk_ack.acknowledged)
-        # 订阅连接不需要密钥，排在没带密钥的云端连接前面。
-        sub_row = updated.engine.connections[0]
+        sub_row = updated.engine.connections[-1]
         self.assertEqual(sub_row.connection_mode, "subscription")
         self.assertEqual(sub_row.sub_account_id, "")
         self.assertEqual(sub_row.sub_account_label, "")
