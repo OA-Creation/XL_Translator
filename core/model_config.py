@@ -622,6 +622,27 @@ def _no_key(_provider: str, _base_url: str) -> str:
     return ""
 
 
+def _would_borrow(owner: dict[str, Any], provider: str, base_url: str, get_api_key: ApiKeyGetter) -> bool:
+    """这个用途记着的地址，按地址取密钥会不会取到不该写在它旁边的本机密钥。
+
+    用这个地址的连接只认自己的密钥；或者连接已经换走，地址可能是从别人的文件来的，取到的
+    又只是不分地址的那把。
+    """
+    rows = [
+        raw for raw in owner.get("connections") or []
+        if isinstance(raw, dict)
+        and raw.get("connection_mode") != "local"
+        and raw.get("provider") == provider
+        and normalize_cloud_base_url(provider, str(raw.get("base_url") or "")) == base_url
+    ]
+    if rows:
+        return any(raw.get("own_key_only") for raw in rows)
+    return (
+        base_url != normalize_cloud_base_url(provider, "")
+        and get_api_key(provider, base_url) == get_api_key(provider, "")
+    )
+
+
 def _connection_report_name(raw: dict[str, Any], index: int, base_url: str) -> str:
     """回执里怎么称呼这条连接：连接名 → Base URL → 序号。
 
@@ -816,7 +837,9 @@ def _primary_key_for_export(
         str(primary.get("id") or "").strip(),
         provider,
         base_url,
-        get_api_key=_no_key if primary.get("own_key_only") else get_api_key,
+        get_api_key=_no_key if primary.get("own_key_only") or _would_borrow(
+            owner, provider, base_url, get_api_key
+        ) else get_api_key,
         get_scoped_api_key=get_scoped_api_key,
         is_imported_api_key=is_imported_api_key,
         is_imported_scoped_api_key=is_imported_scoped_api_key,
@@ -886,13 +909,6 @@ def _provider_configs_for_export(
     connections = owner.get("connections") or []
     primary = connections[0] if connections and isinstance(connections[0], dict) else {}
     follows = bool(_followed_role(primary, role))
-    # 只认自己密钥的连接也记在这里：不能把本机的密钥写到它的地址旁边。
-    in_use = {
-        (raw.get("provider"), normalize_cloud_base_url(str(raw.get("provider") or ""), str(raw.get("base_url") or "")))
-        : bool(raw.get("own_key_only"))
-        for raw in connections if isinstance(raw, dict)
-    }
-    own_key_only = {endpoint for endpoint, own in in_use.items() if own}
     primary_base_url = normalize_cloud_base_url(
         current_provider, str(owner.get("cloud_base_url") or "").strip()
     )
@@ -917,17 +933,10 @@ def _provider_configs_for_export(
         # 而回执存在的意义就是不许有悄悄扣下的密钥。
         api_key = ""
         if include_api_key:
-            # 记住的地址可能是从别人的文件来的，而连接已经换走：眼下没有连接用它，密钥又
-            # 只是不分地址的那把，就不写到这个地址旁边。
-            borrowed = (
-                (provider, base_url) not in in_use
-                and base_url != normalize_cloud_base_url(provider, "")
-                and get_api_key(provider, base_url) == get_api_key(provider, "")
-            )
             api_key, status = _exportable_provider_key(
                 provider,
                 base_url,
-                get_api_key=_no_key if (provider, base_url) in own_key_only or borrowed else get_api_key,
+                get_api_key=_no_key if _would_borrow(owner, provider, base_url, get_api_key) else get_api_key,
                 is_imported_api_key=is_imported_api_key,
             )
             # 两种情况不进回执，文件里照样不写这把导入来的密钥：

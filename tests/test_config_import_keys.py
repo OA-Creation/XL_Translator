@@ -22,6 +22,7 @@ from core.model_roles import (
     add_role_connection,
     connection_key_overrides,
     list_role_connections,
+    remove_role_connection,
     resolve_effective_model_config,
     settings_for_text_role,
     update_role_connection,
@@ -438,3 +439,33 @@ class ConfigImportKeyTests(IsolatedAppDataTestCase):
         cloud = build_model_config_export_payload(load_settings(), include_api_key=True)["model_profiles"]["translation"]["cloud"]
         self.assertEqual(cloud["provider_configs"]["custom_openai"]["base_url"], foreign)
         self.assertNotIn("api_key", cloud["provider_configs"]["custom_openai"])
+
+    def test_a_local_primary_does_not_export_a_loose_key_with_a_foreign_address(self) -> None:
+        settings = AppSettings()
+        own = settings.engine.connections[0].id
+        update_role_connection(settings, ROLE_TRANSLATION, own, connection_mode="local", provider="ollama", model="mine")
+        save_settings(settings)
+        save_key("custom_openai", "loose-key")
+        foreign = "https://foreign.example/v1"
+        self._import(_file(_settings(foreign), ""))
+        settings = load_settings()
+        for row in list_role_connections(settings, ROLE_TRANSLATION):
+            if row.id != own:
+                remove_role_connection(settings, ROLE_TRANSLATION, row.id)
+        save_settings(settings)
+        cloud = build_model_config_export_payload(load_settings(), include_api_key=True)["model_profiles"]["translation"]["cloud"]
+        self.assertEqual(cloud["base_url"], foreign)
+        self.assertNotIn("loose-key", json.dumps(cloud))
+
+    def test_a_follower_from_another_provider_keeps_the_same_key(self) -> None:
+        settings = _settings()
+        row = settings.cleaner_model_role.connections[0]
+        update_role_connection(settings, ROLE_CLEANER, row.id, provider="claude", base_url=URL, model="mine")
+        update_role_connection(
+            settings, ROLE_CLEANER, row.id, connection_mode="follow", source_role=ROLE_TRANSLATION, model="mine",
+        )
+        save_settings(settings)
+        for connection_id in (row.id, settings.engine.connections[0].id):
+            save_connection_key(connection_id, "same-key")
+        self._import(_file(_settings("https://second.example/v1"), "new"))
+        self.assertEqual(self._rows(ROLE_CLEANER)[1], (URL, "mine", "same-key"))

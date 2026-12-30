@@ -161,7 +161,9 @@ def _keep_own_key(
     if not before.api_key:
         connection.own_key_only = connection.own_key_only or before.key_withheld
     reachable = get_connection_scoped_key(connection.id, before.provider)
-    if reachable == before.api_key:
+    # 换了服务商时，保存设置会把它名下那把挪到原服务商名下：即使是同一把也要重新写一次。
+    moves_away = former_provider != before.provider and connection_key_scope(connection.id) in load_keys()
+    if reachable == before.api_key and not moves_away:
         return
     if not reachable and not connection.own_key_only and get_key(before.provider, before.base_url) == before.api_key:
         return  # 按地址本来就取得到
