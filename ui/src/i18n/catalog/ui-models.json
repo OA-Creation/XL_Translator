@@ -96,7 +96,7 @@
   "打开配置": {"en": "Open settings", "fr": "Configurer"},
   "文件有效期": {"en": "File valid for", "fr": "Validité du fichier"},
   "文件校验未通过": {"en": "File verification failed", "fr": "Échec de la vérification du fichier"},
-  "本机现有的连接和密钥全部保留。文件中的新连接会加到各用途的最前面，优先使用；本机已有的相同连接不会重复添加。": {"en": "All connections and keys on this computer are kept. New connections from the file go to the top of each use and are used first. Connections you already have are not added again.", "fr": "Toutes les connexions et clés de cet ordinateur sont conservées. Les nouvelles connexions du fichier sont placées en tête de chaque usage et utilisées en premier. Celles que vous avez déjà ne sont pas ajoutées à nouveau."},
+  "本机现有的连接和密钥全部保留。文件中的新连接会加到各用途的最前面，优先使用；本机已有的相同连接不会重复添加。没带密钥的排在后面，填好密钥再用。": {"en": "All connections and keys on this computer are kept. New connections from the file go to the top of each use and are used first. Connections you already have are not added again. Connections without a key go to the end; enter their keys before using them.", "fr": "Toutes les connexions et clés de cet ordinateur sont conservées. Les nouvelles connexions du fichier sont placées en tête de chaque usage et utilisées en premier. Celles que vous avez déjà ne sont pas ajoutées à nouveau. Les connexions sans clé sont placées à la fin ; saisissez leur clé avant de les utiliser."},
   "文本请求协议": {"en": "Text request protocol", "fr": "Protocole des requêtes texte"},
   "文档翻译配置导入预览失败": {"en": "Could not preview the document translation settings", "fr": "Impossible de prévisualiser la configuration de traduction des documents"},
   "模型配置导入预览失败": {"en": "Could not preview the model settings", "fr": "Impossible de prévisualiser la configuration des modèles"},

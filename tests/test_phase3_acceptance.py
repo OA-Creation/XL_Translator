@@ -405,13 +405,15 @@ class Phase3SnapshotAndExchangeAcceptanceTests(IsolatedAppDataTestCase):
         with patch("core.model_config.save_key"):
             updated = apply_model_config_import(settings, imported)
 
-        self.assertEqual(updated.engine.cloud_model, "imported-translation")
+        # 文件没带密钥：加在本机那条后面，本机那条仍是主用，测试结果也留着。
+        self.assertEqual(updated.engine.cloud_model, "before-translation")
         self.assertEqual(updated.image_model_role.cloud_model, image_before.cloud_model)
         self.assertEqual(updated.image_model_role.cloud_base_url, image_before.cloud_base_url)
-        self.assertEqual(updated.engine.availability_status, "unknown")
-        self.assertEqual(updated.engine.availability_signature, "")
-        self.assertEqual(updated.engine.connections[1].model, "before-translation")
-        self.assertEqual(updated.engine.connections[1].availability_status, "available")
+        self.assertEqual(updated.engine.availability_status, "available")
+        self.assertEqual(updated.engine.connections[0].availability_status, "available")
+        self.assertEqual(updated.engine.connections[1].model, "imported-translation")
+        self.assertEqual(updated.engine.connections[1].availability_status, "unknown")
+        self.assertEqual(updated.engine.connections[1].availability_signature, "")
         self.assertEqual(updated.image_model_role.availability_status, "available")
 
     def test_task_start_freezes_model_throughput_key_scope_and_page_prompt_state(self) -> None:

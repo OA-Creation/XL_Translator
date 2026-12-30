@@ -1,6 +1,7 @@
 """把配置文件里的连接加进本机设置（maple 2026-12-30 定的规则）。
 
 - 本机自己的连接全部保留，名称、地址、模型、密钥都不变；文件里的新连接排在它们前面。
+- 需要密钥、文件里又没写的新连接排到最后：填好之前用不了，不能顶掉本机能用的那条。
 - 服务商、地址、模型、密钥都相同的不重复添加，保留本机那条和它的名称。文件里没写密钥时
   只比前三项：本机已有的那条就是它。
 - 文件里没写密钥的新连接等用户自己填，不借用本机存着的密钥（``ModelConnection.own_key_only``）。
@@ -206,6 +207,7 @@ def merge_imported_connections(
     # 跟随的连接原来实际用的地址、模型和密钥。来源的主用连接一换，它们会跟着变，下面要对回来。
     wanted: dict[tuple[str, str], EffectiveModelConfig] = {}
     fresh: dict[str, list[ModelConnection]] = {}
+    keyless: set[str] = set()  # 还不能用的新连接：云端的（含跟随到云端的），没有密钥
     kept: dict[str, list[ModelConnection]] = {}
 
     for role in MODEL_ROLES:
@@ -241,6 +243,8 @@ def merge_imported_connections(
                 if known:
                     continue
                 fresh[role].append(connection.model_copy(deep=True))
+                if config.mode == "cloud" and not config.api_key:
+                    keyless.add(connection.id)
                 if connection.id in file_keys:
                     result.connection_keys[connection.id] = file_keys[connection.id]
                 if _follow_source(role, connection):
@@ -250,10 +254,17 @@ def merge_imported_connections(
         if not connections:
             continue
         owner = role_pool_owner(settings, role)
-        owner.connections = [*connections, *kept[role]]
-        _apply_primary_to_legacy_fields(owner)
-        if role == ROLE_TRANSLATION and connections[0].connection_mode == "local":
-            settings.engine.ollama_model = connections[0].model  # 改名前的旧字段，只有文本翻译有
+        former_primary = owner.connections[0].id
+        owner.connections = [
+            *(row for row in connections if row.id not in keyless),
+            *kept[role],
+            *(row for row in connections if row.id in keyless),
+        ] if kept[role] else connections  # 本机没有自己的连接：照文件里的顺序
+        primary = owner.connections[0]
+        if primary.id != former_primary:  # 主用没换时，用途上记着的那份不用动
+            _apply_primary_to_legacy_fields(owner)
+            if role == ROLE_TRANSLATION and primary.connection_mode == "local":
+                settings.engine.ollama_model = primary.model  # 改名前的旧字段，只有文本翻译有
         result.added[role] = [connection.id for connection in connections]
 
     for role in MODEL_ROLES:
@@ -290,10 +301,17 @@ def merge_provider_memory(
     """
     owner = role_pool_owner(settings, role)
     configs = dict(owner.cloud_provider_configs)
+    # 本机有一条用着这个服务商、地址还没填：记上文件里的地址，它做主用时就会接上，把自己的密钥发过去。
+    in_use = {
+        provider
+        for row in list_role_connections(settings, role) if not row.own_key_only
+        for provider in (row.provider, row.cloud_provider)
+    }
     added = {
         provider: config
         for provider, config in role_pool_owner(incoming, role).cloud_provider_configs.items()
         if provider not in configs
+        and provider not in in_use
         and keys.get(provider)
         and _address_key_is_free(settings, provider, config.cloud_base_url)
     }

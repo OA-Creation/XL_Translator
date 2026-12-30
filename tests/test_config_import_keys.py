@@ -592,3 +592,103 @@ class ConfigImportKeyTests(IsolatedAppDataTestCase):
                     remove_role_connection(settings, ROLE_TRANSLATION, row)
                     save_settings(settings)
                 self.assertEqual(load_settings().engine.connections[0].cloud_base_url, "" if imported else URL)
+
+    def test_connections_without_a_key_go_after_the_own_ones(self) -> None:
+        self._have_local()
+        before = load_settings()
+        self._import(_file(_settings("https://new.example/v1"), ""))
+        after = load_settings()
+        for role in ROLES:
+            self.assertEqual(self._keys(role), _own("old")[role] + [""] * len(_own("old")[role]))
+            self.assertEqual(
+                list_role_connections(after, role)[0].model_dump(), list_role_connections(before, role)[0].model_dump()
+            )
+        self.assertEqual(after.engine.cloud_base_url, URL)
+        self.assertNotEqual(check_translation_api_config(after).status, "missing_api_key")
+
+    def test_only_the_connection_with_a_key_goes_first(self) -> None:
+        """文件里第一条没密钥、第二条有：有密钥的排最前，没密钥的排最后。"""
+        self._have_local()
+        document = _file(_settings("https://new.example/v1"), "new")
+        profile = document["model_profiles"]["translation"]
+        for block in (profile["cloud"], profile["connections"][0]):
+            block.pop("api_key")
+        self._import(document)
+        self.assertEqual(
+            self._keys(ROLE_TRANSLATION), ["new-translation-1", *_own("old")[ROLE_TRANSLATION], ""]
+        )
+        self.assertEqual(self._rows(ROLE_TRANSLATION)[0][1], "spare")
+        self.assertEqual(load_settings().engine.cloud_model, "spare")
+
+    def test_connections_that_need_no_key_still_go_first(self) -> None:
+        """本地模型，以及跟随本地模型的，不算没带密钥；跟随没密钥的来源算，也不借本机的密钥。"""
+        for local in (True, False):
+            with self.subTest(local=local):
+                save_settings(AppSettings(), replace_incompatible=True)
+                delete_all_keys()
+                self._have_local()
+                source = _settings("https://new.example/v1")
+                if local:
+                    update_role_connection(
+                        source, ROLE_TRANSLATION, source.engine.connections[0].id,
+                        connection_mode="local", provider="ollama", model="theirs",
+                    )
+                update_role_connection(
+                    source, ROLE_CLEANER, source.cleaner_model_role.connections[0].id,
+                    connection_mode="follow", source_role=ROLE_TRANSLATION, model="follower",
+                )
+                self._import(_file(source, ""))
+                self.assertEqual(
+                    [row[1] for row in self._rows(ROLE_TRANSLATION)],
+                    ["theirs", "translation-model", "spare", "spare"] if local
+                    else ["translation-model", "spare", "translation-model", "spare"],
+                )
+                rows = self._rows(ROLE_CLEANER)
+                follower = rows[0 if local else 1]
+                self.assertEqual((follower[1], follower[2]), ("follower", ""))
+                self.assertEqual(rows[1 if local else 0], (URL, f"{ROLE_CLEANER}-model", f"old-{ROLE_CLEANER}-0"))
+                if not local:
+                    self.assertEqual(follower[0], "https://new.example/v1")
+
+    def test_a_keyless_import_keeps_the_remembered_cloud_setup(self) -> None:
+        """主用没换：本地主用记着的云端设置一项都不变。"""
+        self._have_local()
+        settings = load_settings()
+        update_role_connection(
+            settings, ROLE_TRANSLATION, settings.engine.connections[0].id,
+            connection_mode="local", provider="ollama", model="mine",
+        )
+        save_settings(settings)
+        before = load_settings().engine.model_dump(exclude={"connections"})
+        self._import(_file(_settings("https://new.example/v1"), ""))
+        self.assertEqual(load_settings().engine.model_dump(exclude={"connections"}), before)
+
+    def test_a_remembered_foreign_address_never_reaches_a_half_filled_own_connection(self) -> None:
+        """本机主用只填了密钥、没填地址：文件里记住的同服务商地址不能接上来。"""
+        for keyed in (False, True):  # 文件的主用有没有密钥：决定本机那条还是不是主用
+            with self.subTest(keyed=keyed):
+                save_settings(AppSettings(), replace_incompatible=True)
+                delete_all_keys()
+                own = load_settings().engine.connections[0]
+                self.assertEqual(own.provider, "custom_openai")
+                save_connection_key(own.id, "typed")
+                source = _settings()
+                update_role_connection(
+                    source, ROLE_TRANSLATION, source.engine.connections[0].id,
+                    provider="deepseek", base_url="https://new.example/v1", model="m",
+                )
+                document = _file(source, "new" if keyed else "")
+                document["model_profiles"]["translation"]["connections"] = (
+                    document["model_profiles"]["translation"]["connections"][:1]
+                )
+                document["model_profiles"]["translation"]["cloud"]["provider_configs"]["custom_openai"] = {
+                    "model": "foreign", "base_url": "https://foreign.example/v1", "api_key": "k-memory",
+                }
+                self._import(document)
+                settings = load_settings()
+                ids = [row.id for row in settings.engine.connections]
+                self.assertEqual(ids.index(own.id), 1 if keyed else 0)
+                reorder_role_connections(settings, ROLE_TRANSLATION, [own.id, *(i for i in ids if i != own.id)])
+                save_settings(settings)
+                self.assertNotIn("foreign.example", self._rows(ROLE_TRANSLATION)[0][0])
+                self.assertEqual(self._rows(ROLE_TRANSLATION)[0][1:], ("", "typed"))

@@ -2037,7 +2037,7 @@ const CORRUPT_IMPORT_DETAIL = "此文件在传输过程中已损坏或被修改�
 // 三条导入路径（正常 / 过期 / 版本太旧）提交的 payload 是同一份，合并规则也相同，
 // 见 core/model_config_merge.py。
 const keepsConnectionsNotice = (): string =>
-  t("本机现有的连接和密钥全部保留。文件中的新连接会加到各用途的最前面，优先使用；本机已有的相同连接不会重复添加。");
+  t("本机现有的连接和密钥全部保留。文件中的新连接会加到各用途的最前面，优先使用；本机已有的相同连接不会重复添加。没带密钥的排在后面，填好密钥再用。");
 
 // 有效期选项与 core/config_crypto.py::DEFAULT_VALID_DAYS 对齐：0 = 长期有效。
 const VALID_DAYS_OPTIONS: { label: string; value: number }[] = localized(() => ([
