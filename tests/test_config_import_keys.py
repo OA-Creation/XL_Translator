@@ -28,6 +28,7 @@ from core.model_roles import (
     update_role_connection,
 )
 from core.tm_cleaning_task_runner import _build_cleaner_engine
+import settings as settings_module
 from settings import (
     AppSettings,
     connection_key_scope,
@@ -506,3 +507,20 @@ class ConfigImportKeyTests(IsolatedAppDataTestCase):
                 save_settings(settings)
                 ((base_url, model, key),) = self._rows(ROLE_TRANSLATION)
                 self.assertEqual((base_url.rstrip("/"), model, key), (resolved, "cloud-model", "typed-key"))
+
+    def test_an_older_file_keeps_the_cloud_setup_of_a_local_primary(self) -> None:
+        """旧版可能存成：用途上记着云端模型和地址，本地主用那条却空着。读和改都不能弄丢。"""
+        settings = _settings()
+        row = settings.engine.connections[0]
+        update_role_connection(settings, ROLE_TRANSLATION, row.id, connection_mode="local", provider="ollama", model="mine")
+        row = settings.engine.connections[0]
+        for blank in (("cloud_model", "cloud_base_url"), ("cloud_base_url",)):
+            with self.subTest(blank=blank):
+                payload = settings.model_dump(mode="json")
+                payload["engine"]["connections"][0].update(dict.fromkeys(blank, ""))
+                settings_module.SETTINGS_PATH.write_text(json.dumps(payload), encoding="utf-8")
+                for change in ({"label": "x"}, {"connection_mode": "cloud"}):
+                    current = load_settings()
+                    update_role_connection(current, ROLE_TRANSLATION, row.id, **change)
+                    save_settings(current)
+                self.assertEqual(self._rows(ROLE_TRANSLATION)[0][:2], (URL, "translation-model"))
