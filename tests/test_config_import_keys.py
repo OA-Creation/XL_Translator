@@ -469,3 +469,27 @@ class ConfigImportKeyTests(IsolatedAppDataTestCase):
             save_connection_key(connection_id, "same-key")
         self._import(_file(_settings("https://second.example/v1"), "new"))
         self.assertEqual(self._rows(ROLE_CLEANER)[1], (URL, "mine", "same-key"))
+
+    def test_a_local_primary_does_not_export_its_former_cloud_key_with_a_foreign_address(self) -> None:
+        settings = _settings()
+        own = settings.engine.connections[0].id
+        save_connection_key(own, "typed-key")
+        update_role_connection(settings, ROLE_TRANSLATION, own, connection_mode="local", provider="ollama", model="mine")
+        save_settings(settings)
+        cloud = build_model_config_export_payload(load_settings(), include_api_key=True)["model_profiles"]["translation"]["cloud"]
+        self.assertEqual((cloud["base_url"], cloud["api_key"]), (URL, "typed-key"))
+        foreign = "https://foreign.example/v1"
+        self._import(_file(_settings(foreign), "new"))
+        settings = load_settings()
+        for row in list_role_connections(settings, ROLE_TRANSLATION):
+            if row.id != own:
+                remove_role_connection(settings, ROLE_TRANSLATION, row.id)
+        save_settings(settings)
+        cloud = build_model_config_export_payload(load_settings(), include_api_key=True)["model_profiles"]["translation"]["cloud"]
+        self.assertEqual(cloud["base_url"], foreign)
+        self.assertNotIn("typed-key", json.dumps(cloud))
+        # 换回云端时仍是它自己的地址和密钥。
+        settings = load_settings()
+        update_role_connection(settings, ROLE_TRANSLATION, own, connection_mode="cloud")
+        save_settings(settings)
+        self.assertEqual(self._rows(ROLE_TRANSLATION), [(URL, "translation-model", "typed-key")])

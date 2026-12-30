@@ -833,6 +833,12 @@ def _primary_key_for_export(
         provider,
         str(owner.get("cloud_base_url") or "").strip(),
     )
+    if primary.get("connection_mode") == "local" and (provider, base_url) != (
+        str(primary.get("cloud_provider") or "").strip(),
+        normalize_cloud_base_url(provider, str(primary.get("cloud_base_url") or "").strip()),
+    ):
+        # 用途上记着的地址是别的连接留下的，这条连接以前填的云端密钥不能写到它旁边。
+        return "", API_KEY_EXPORT_MISSING
     return _exportable_connection_key(
         str(primary.get("id") or "").strip(),
         provider,
