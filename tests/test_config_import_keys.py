@@ -566,3 +566,29 @@ class ConfigImportKeyTests(IsolatedAppDataTestCase):
         engine = load_settings().engine
         self.assertEqual([row.cloud_base_url for row in engine.connections], ["", ""])
         self.assertEqual(engine.cloud_base_url, "")
+
+    def test_the_users_own_remembered_address_still_fills_a_blank_local_primary(self) -> None:
+        """没有外来地址时和以前一样：删掉自己的云端连接，本地那条还记得它的地址；有外来的时不接。"""
+        for imported in (False, True):
+            with self.subTest(imported=imported):
+                save_settings(AppSettings(), replace_incompatible=True)
+                delete_all_keys()
+                settings = _settings()
+                cloud = [row.id for row in settings.engine.connections]
+                local = add_role_connection(settings, ROLE_TRANSLATION, provider="custom_openai").id
+                update_role_connection(
+                    settings, ROLE_TRANSLATION, local, connection_mode="local", provider="ollama", model="mine"
+                )
+                save_settings(settings)
+                if imported:
+                    self._import(_file(_settings("https://foreign.example/v1"), "new"))
+                settings = load_settings()
+                reorder_role_connections(settings, ROLE_TRANSLATION, [
+                    local, *(row.id for row in settings.engine.connections if row.id != local)
+                ])
+                save_settings(settings)
+                for row in cloud:
+                    settings = load_settings()
+                    remove_role_connection(settings, ROLE_TRANSLATION, row)
+                    save_settings(settings)
+                self.assertEqual(load_settings().engine.connections[0].cloud_base_url, "" if imported else URL)

@@ -3404,39 +3404,35 @@ def _baseline_with_new_profiles(baseline: dict, updated: dict) -> dict:
     return {**baseline, "model_throughput_profiles": patched}
 
 
-def _keep_primary_cloud_fields_together(merged: dict[str, Any], sides: tuple[dict[str, Any], ...]) -> None:
-    """两个窗口的改动合在一起后，主用连接来自一边、用途上的云端地址来自另一边时，以连接自己的为准。
+def _primaries_paired_with_other_fields(
+    merged: dict, baseline: dict, updated: dict, current: dict
+) -> dict[str, dict]:
+    """用途 → 主用连接：两边都改过、合并后的主用和某一边不是同一条的。
 
-    本地和订阅连接的空地址读设置时会从用途上补，补到别的连接的地址，它的密钥就会发到那里去。
-    任何一边本来就是这样配着的不动。
+    主用的服务商、地址、模型在用途上还有一份，读设置时用途上的那份会盖到主用连接上。两个窗口
+    一个换了主用、一个改了原来那条，合并后的两份就不是同一条连接的：不处理的话，新主用会接上
+    别的连接的地址，把自己的密钥发过去。只有一边改过、或两边主用是同一条时照旧。
     """
-    def pairing(payload: dict[str, Any], key: str) -> tuple[str, str, str]:
-        owner = payload.get(key) or {}
-        primary = (owner.get("connections") or [{}])[0]
-        return (
-            str(primary.get("id") or ""),
-            str(owner.get("cloud_provider") or ""),
-            str(owner.get("cloud_base_url") or ""),
-        )
+    def primary(payload: dict, key: str) -> dict:
+        return ((payload.get(key) or {}).get("connections") or [{}])[0]
 
-    for key in ("engine", "cleaner_model_role", "image_model_role", "light_review_model_role"):
-        owner = merged.get(key) or {}
-        primary = (owner.get("connections") or [{}])[0]
-        provider = primary.get("cloud_provider")
-        if primary.get("connection_mode") not in {"local", "subscription"} or not provider:
-            continue
-        if pairing(merged, key) in {pairing(side, key) for side in sides}:
-            continue
-        owner.update(
-            cloud_provider=provider,
-            cloud_model=primary.get("cloud_model"),
-            cloud_base_url=primary.get("cloud_base_url"),
-            api_mode=primary.get("cloud_api_mode") or "auto",
+    return {
+        key: dict(primary(merged, key))
+        for key in ("engine", "cleaner_model_role", "image_model_role", "light_review_model_role")
+        # 两边各删一条，合并后可能一条不剩：由用途上的那份重新得出，和以前一样。
+        if primary(merged, key)
+        and all(side.get(key) != baseline.get(key) for side in (updated, current))
+        and any(primary(side, key).get("id") != primary(merged, key).get("id") for side in (updated, current))
+    }
+
+
+def _restore_primary_connections(settings: AppSettings, primaries: dict[str, dict]) -> AppSettings:
+    """把主用连接自己的那份放回去，用途上的跟着它走。"""
+    for key, primary in primaries.items():
+        _model_roles().restore_primary_connection(
+            getattr(settings, key), ModelConnection.model_validate(primary)
         )
-        owner["cloud_provider_configs"] = {
-            **(owner.get("cloud_provider_configs") or {}),
-            provider: {field: owner[field] for field in ("cloud_model", "cloud_base_url", "api_mode")},
-        }
+    return AppSettings.model_validate(settings.model_dump(mode="json"))
 
 
 def _merged_settings_payload(settings: AppSettings, stored: AppSettings) -> AppSettings | None:
@@ -3453,9 +3449,10 @@ def _merged_settings_payload(settings: AppSettings, stored: AppSettings) -> AppS
     delta = _settings_delta(_baseline_with_new_profiles(baseline, updated), updated)
     current = stored.model_dump(mode="json")
     merged = _apply_settings_delta(current, delta)
-    _keep_primary_cloud_fields_together(merged, (updated, current))
+    primaries = _primaries_paired_with_other_fields(merged, baseline, updated, current)
     try:
-        return AppSettings.model_validate(merged)
+        result = AppSettings.model_validate(merged)
+        return _restore_primary_connections(result, primaries) if primaries else result
     except Exception as exc:
         # Two independent edits should not be able to make settings
         # unsavable.  Fall back to this caller's own view instead.

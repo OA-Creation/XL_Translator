@@ -303,14 +303,8 @@ def _refresh_primary_from_legacy(settings: AppSettings, owner, role: str) -> Non
     primary.cloud_api_mode = primary.api_mode
 
 
-def _apply_remembered_cloud(owner, primary) -> None:
-    """A local or subscription primary's own cloud fields, as one set.
-
-    A blank address stays blank: taking the role-wide one would pair this
-    connection's key with the address another connection left behind.
-    """
-    if not primary.cloud_provider:
-        return
+def _keep_own_cloud_fields(owner, primary) -> None:
+    """Make the role-wide cloud fields exactly this connection's, blanks included."""
     owner.cloud_provider = primary.cloud_provider
     owner.cloud_model = primary.cloud_model
     owner.cloud_base_url = primary.cloud_base_url
@@ -324,12 +318,44 @@ def _apply_remembered_cloud(owner, primary) -> None:
     )
 
 
-def _apply_primary_to_legacy_fields(owner) -> None:
+def _apply_remembered_cloud(owner, primary, known) -> None:
+    """The cloud setup a local or subscription primary switches back to.
+
+    Blanks are filled from what the role remembers, as long as that address is
+    one of the user's own connections (``known``).  An address from an imported
+    file stays out: this connection's key would be sent there.
+    """
+    provider = primary.cloud_provider
+    stash = owner.cloud_provider_configs.get(provider) if provider else None
+    remembered = (
+        stash.cloud_base_url
+        if stash and (stash.cloud_model or stash.cloud_base_url)
+        else primary.cloud_base_url or owner.cloud_base_url
+    )
+    own = {""} | {
+        normalize_cloud_base_url(provider, address)
+        for address in ["", primary.cloud_base_url]
+        + [
+            row.cloud_base_url or row.base_url
+            for row in known
+            if not row.own_key_only and row.cloud_provider == provider
+        ]
+    }
+    if provider and (primary.own_key_only or normalize_cloud_base_url(provider, remembered) not in own):
+        _keep_own_cloud_fields(owner, primary)
+        return
+    owner.cloud_provider = provider or owner.cloud_provider
+    owner.cloud_model = primary.cloud_model or owner.cloud_model
+    owner.cloud_base_url = primary.cloud_base_url or owner.cloud_base_url
+
+
+def _apply_primary_to_legacy_fields(owner, known=()) -> None:
     """Copy entry 0 onto the legacy single-connection fields.
 
     The settings validator syncs legacy fields *onto* entry 0, so any edit that
     changes which entry is primary has to push the new primary outwards first
-    or the validator will put the old values straight back.
+    or the validator will put the old values straight back.  ``known`` are the
+    connections there were before the edit, when it removes or replaces some.
     """
     primary = owner.connections[0]
     owner.source_role = (
@@ -344,11 +370,11 @@ def _apply_primary_to_legacy_fields(owner) -> None:
         owner.local_provider = primary.provider
         owner.local_model = primary.model
         owner.local_base_url = primary.base_url
-        _apply_remembered_cloud(owner, primary)
+        _apply_remembered_cloud(owner, primary, [*known, *owner.connections])
     elif primary.connection_mode == "subscription":
         # Preserve the role's remembered cloud/local fallback fields so switching
         # back or rolling back to v44 does not lose them.
-        _apply_remembered_cloud(owner, primary)
+        _apply_remembered_cloud(owner, primary, [*known, *owner.connections])
         if primary.local_provider:
             owner.local_provider = primary.local_provider
         if primary.local_base_url:
@@ -377,6 +403,19 @@ def _apply_primary_to_legacy_fields(owner) -> None:
     owner.availability_message = primary.availability_message
     owner.availability_checked_at = primary.availability_checked_at
     owner.availability_signature = primary.availability_signature
+
+
+def restore_primary_connection(owner, primary: ModelConnection) -> None:
+    """Put ``primary`` back as entry 0 and make the role-wide fields its own.
+
+    For merging two windows' edits, where the role-wide fields may describe the
+    other window's primary.  A blank cloud address therefore stays blank here:
+    borrowing the role's would send this connection's key to that address.
+    """
+    owner.connections[0] = primary
+    _apply_primary_to_legacy_fields(owner)
+    if primary.connection_mode in {"local", "subscription"} and primary.cloud_provider:
+        _keep_own_cloud_fields(owner, primary)
 
 
 def add_role_connection(
@@ -666,8 +705,8 @@ def remove_role_connection(settings: AppSettings, role: str, connection_id: str)
         raise ModelRoleConfigError("找不到要删除的连接。")
     if not remaining:
         raise ModelRoleConfigError(f"{role_label(role)}至少要保留一条连接。")
-    owner.connections = remaining
-    _apply_primary_to_legacy_fields(owner)
+    known, owner.connections = owner.connections, remaining
+    _apply_primary_to_legacy_fields(owner, known)
 
 
 def reorder_role_connections(
