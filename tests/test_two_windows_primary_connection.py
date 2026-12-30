@@ -4,9 +4,12 @@ from __future__ import annotations
 
 from core.model_roles import (
     ROLE_CLEANER,
+    ROLE_IMAGE,
+    ROLE_LIGHT_REVIEW,
     ROLE_TRANSLATION,
     add_role_connection,
     list_role_connections,
+    record_model_role_availability,
     remove_role_connection,
     reorder_role_connections,
     resolve_effective_model_config,
@@ -48,7 +51,7 @@ class TwoWindowsPrimaryConnectionTests(IsolatedSettingsFileTestCase):
         return config.connection_id, config.base_url, config.api_key
 
     def test_reordering_while_the_other_window_changes_the_address(self) -> None:
-        for role in (ROLE_TRANSLATION, ROLE_CLEANER):
+        for role in (ROLE_TRANSLATION, ROLE_CLEANER, ROLE_IMAGE, ROLE_LIGHT_REVIEW):
             for mode, address in (("cloud", OWN), ("local", OWN), ("local", ""), ("subscription", OWN), ("subscription", "")):
                 for reorder_last in (True, False):
                     with self.subTest(role=role, mode=mode, address=address, reorder_last=reorder_last):
@@ -98,3 +101,65 @@ class TwoWindowsPrimaryConnectionTests(IsolatedSettingsFileTestCase):
         save_settings(model)
         self.assertEqual(self._cloud_target(ROLE_TRANSLATION), (first, OTHER, "key-first"))
         self.assertEqual(load_settings().engine.cloud_model, "newer")
+
+    def test_each_window_deleting_a_different_connection_keeps_the_last_address(self) -> None:
+        for second_window_first in (True, False):
+            with self.subTest(second_window_first=second_window_first):
+                first, second = self._two_rows(ROLE_TRANSLATION)
+                windows = [load_settings(), load_settings()]
+                remove_role_connection(windows[0], ROLE_TRANSLATION, first)
+                remove_role_connection(windows[1], ROLE_TRANSLATION, second)
+                for window in reversed(windows) if second_window_first else windows:
+                    save_settings(window)
+                (row,) = load_settings().engine.connections
+                self.assertEqual((row.provider, row.base_url, row.model), ("custom_openai", OWN, "m"))
+
+    def test_a_follower_becomes_primary_while_the_other_window_edits(self) -> None:
+        first, second = self._two_rows(ROLE_CLEANER)
+        settings = load_settings()
+        update_role_connection(
+            settings, ROLE_CLEANER, second, connection_mode="follow", source_role=ROLE_TRANSLATION, model="mine"
+        )
+        update_role_connection(
+            settings, ROLE_TRANSLATION, settings.engine.connections[0].id,
+            provider="custom_openai", base_url="https://text.example/v1", model="text",
+        )
+        save_settings(settings)
+        reordering, editing = load_settings(), load_settings()
+        reorder_role_connections(reordering, ROLE_CLEANER, [second, first])
+        update_role_connection(editing, ROLE_CLEANER, first, base_url=OTHER)
+        save_settings(reordering)
+        save_settings(editing)
+        config = resolve_effective_model_config(load_settings(), ROLE_CLEANER, check_capability=False)
+        self.assertEqual((config.base_url, config.model), ("https://text.example/v1", "mine"))
+        self.assertEqual(list_role_connections(load_settings(), ROLE_CLEANER)[1].base_url, OTHER)
+
+    def test_adding_and_testing_connections_at_the_same_time(self) -> None:
+        first, second = self._two_rows(ROLE_TRANSLATION)
+        reordering, testing, adding = load_settings(), load_settings(), load_settings()
+        reorder_role_connections(reordering, ROLE_TRANSLATION, [second, first])
+        record_model_role_availability(testing, ROLE_TRANSLATION, ok=True, message="ok", connection_id=first)
+        third = add_role_connection(adding, ROLE_TRANSLATION, provider="custom_openai", base_url=OTHER, model="n").id
+        for window in (testing, reordering, adding):
+            save_settings(window)
+        rows = load_settings().engine.connections
+        self.assertEqual(self._cloud_target(ROLE_TRANSLATION), (second, OWN, "key-second"))
+        self.assertEqual({row.id for row in rows}, {first, second, third})
+        self.assertEqual({row.id: row.availability_status for row in rows}[second], "unknown")
+
+    def test_one_window_alone_is_saved_as_before(self) -> None:
+        """没有同时保存时不插手：本地主用照旧记着用途上的云端地址。"""
+        settings = AppSettings()
+        first = settings.engine.connections[0].id
+        local = add_role_connection(settings, ROLE_TRANSLATION, provider="custom_openai", model="").id
+        update_role_connection(settings, ROLE_TRANSLATION, local, connection_mode="local", provider="ollama", model="mine")
+        update_role_connection(settings, ROLE_TRANSLATION, first, provider="custom_openai", base_url=OWN, model="m")
+        save_settings(settings, replace_incompatible=True)
+        window = load_settings()
+        reorder_role_connections(window, ROLE_TRANSLATION, [local, first])
+        save_settings(window)
+        window = load_settings()
+        remove_role_connection(window, ROLE_TRANSLATION, first)
+        save_settings(window)
+        engine = load_settings().engine
+        self.assertEqual((engine.cloud_base_url, engine.connections[0].cloud_base_url), (OWN, OWN))
