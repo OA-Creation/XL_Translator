@@ -358,6 +358,29 @@ def _apply_primary_to_legacy_fields(owner) -> None:
     owner.availability_signature = primary.availability_signature
 
 
+def restore_primary_connection(owner, primary: ModelConnection) -> None:
+    """Put ``primary`` back as entry 0 and make the role-wide fields its own.
+
+    For merging two windows' edits, where the role-wide fields may describe the
+    other window's primary.  A blank cloud address therefore stays blank here:
+    borrowing the role's would send this connection's key to that address.
+    """
+    owner.connections[0] = primary
+    _apply_primary_to_legacy_fields(owner)
+    if primary.connection_mode not in {"local", "subscription"} or not primary.cloud_provider:
+        return
+    owner.cloud_model = primary.cloud_model
+    owner.cloud_base_url = primary.cloud_base_url
+    # The per-provider stash outranks the flat fields inside the validator.
+    set_cloud_provider_config(
+        owner,
+        owner.cloud_provider,
+        cloud_model=owner.cloud_model,
+        cloud_base_url=owner.cloud_base_url,
+        api_mode=primary.cloud_api_mode,
+    )
+
+
 def add_role_connection(
     settings: AppSettings,
     role: str,
