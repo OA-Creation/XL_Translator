@@ -82,7 +82,7 @@ from engines.base_engine import (
     split_oversized_text,
 )
 from engines.subscription_engine import build_subscription_engine
-from settings import AppSettings, get_cloud_provider_config, get_key
+from settings import AppSettings, get_cloud_provider_config, get_connection_scoped_key, get_key
 from core.translation_filter import (  # 质量闭环拦截
     VALIDATION_PROFILE_STRICT,
     validate_translation,
@@ -342,6 +342,16 @@ def is_local_engine_name(engine_name: str) -> bool:
     return str(engine_name or "").startswith(("ollama/", "local_openai/"))
 
 
+def _cloud_api_key(settings: AppSettings, provider: str, base_url: str) -> str:
+    """The key for this engine; an ``own_key_only`` connection never borrows one."""
+    if getattr(settings, "_runtime_key_withheld", False):
+        return ""
+    connections = settings.engine.connections
+    if connections and connections[0].own_key_only and connections[0].connection_mode != "follow":
+        return get_connection_scoped_key(connections[0].id, provider)
+    return get_key(provider, base_url)
+
+
 def build_engine(settings: AppSettings) -> TranslationEngine:
     """根据当前配置构建并返回翻译引擎实例。"""
     s = settings.engine
@@ -384,7 +394,7 @@ def build_engine(settings: AppSettings) -> TranslationEngine:
     provider_config = get_cloud_provider_config(s, provider)
     cloud_model = provider_config.cloud_model or s.cloud_model
     cloud_base_url = provider_config.cloud_base_url
-    api_key = get_key(provider, cloud_base_url)
+    api_key = _cloud_api_key(settings, provider, cloud_base_url)
 
     if provider == "claude":
         from engines.claude_engine import ClaudeEngine

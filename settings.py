@@ -1886,6 +1886,8 @@ class AppSettings(BaseModel):
     _runtime_model_role: str = PrivateAttr(default="translation")
     # settings_for_text_role 填入：这次拨号的连接的深度思考设置（auto / off / on）。
     _runtime_thinking: str = PrivateAttr(default="auto")
+    # 同上：这条连接没有密钥，也不许借别的（EffectiveModelConfig.key_withheld）。
+    _runtime_key_withheld: bool = PrivateAttr(default=False)
     engine: EngineSettings = Field(default_factory=EngineSettings)
     tm: TMSettings = Field(default_factory=TMSettings)
     output: OutputSettings = Field(default_factory=OutputSettings)
@@ -4323,6 +4325,17 @@ def _api_key_env_names(provider: str) -> tuple[str, ...]:
     if normalized_provider == "qianfan":
         return ("QIANFAN_API_KEY", "BAIDU_QIANFAN_API_KEY")
     return ()
+
+
+def environment_api_keys() -> set[str]:
+    """Every key this computer supplies through environment variables."""
+    names = {name for provider in CLOUD_ENGINES.values() for name in _api_key_env_names(provider)}
+    return {value for name in names if (value := str(os.environ.get(name) or "").strip())}
+
+
+def key_scope_reaches(scope: str, provider: str, base_url: str) -> bool:
+    """Whether a key saved under ``scope`` would be found for this provider and address."""
+    return scope in _api_key_lookup_scopes(provider, base_url)
 
 
 def delete_key(provider: str, base_url: str = "") -> None:

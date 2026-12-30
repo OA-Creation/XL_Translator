@@ -13,6 +13,7 @@ from core.config_crypto import seal_model_config_document
 from core.connectivity_check import ConnectivityResult, check_connectivity
 from core.model_api_identity import task_api_context_for_page
 from core.model_config import build_model_config_export_payload
+from core.engine_dispatcher import build_engine
 from core.model_roles import (
     ROLE_CLEANER,
     ROLE_IMAGE,
@@ -22,8 +23,10 @@ from core.model_roles import (
     connection_key_overrides,
     list_role_connections,
     resolve_effective_model_config,
+    settings_for_text_role,
     update_role_connection,
 )
+from core.tm_cleaning_task_runner import _build_cleaner_engine
 from settings import (
     AppSettings,
     connection_key_scope,
@@ -301,3 +304,109 @@ class ConfigImportKeyTests(IsolatedAppDataTestCase):
         text = resolve_effective_model_config(settings, ROLE_TRANSLATION)
         with provider_key_overrides({**context.key_overrides, **connection_key_overrides(text)}):
             self.assertEqual(get_key("custom_openai", URL), "new-translation-0")
+
+    def test_no_path_borrows_a_key_for_a_foreign_address(self) -> None:
+        """环境变量里的密钥不分地址，最容易被带到文件里写的地址去。"""
+        foreign = "https://foreign.example/v1"
+        with patch.dict("os.environ", {"CUSTOM_OPENAI_API_KEY": "env-key"}):
+            self._import(_file(_settings(foreign), ""))
+            settings = load_settings()
+            overrides = task_api_context_for_page(settings, "excel_translate").key_overrides
+            for name, value in (("task", overrides), ("bare", {})):
+                with self.subTest(name), provider_key_overrides(value), patch(
+                    "engines.openai_engine.OpenAIEngine"
+                ) as engine:
+                    build_engine(settings)
+                    build_engine(settings_for_text_role(settings, ROLE_CLEANER))
+                    _build_cleaner_engine(settings, settings_for_text_role(settings, ROLE_CLEANER))
+                    self.assertEqual([call.kwargs["api_key"] for call in engine.call_args_list], ["", "", ""])
+            exported = [json.loads(self._exported_keys())]
+            while exported:
+                node = exported.pop()
+                children = node.values() if isinstance(node, dict) else node if isinstance(node, list) else ()
+                exported.extend(children)
+                if isinstance(node, dict) and node.get("base_url") == foreign:
+                    self.assertNotIn("api_key", node)
+
+    def test_cleaning_the_memory_uses_the_cleaner_key(self) -> None:
+        self._import(_file(_settings(), "new"))
+        settings = load_settings()
+        overrides = task_api_context_for_page(settings, "excel_translate").key_overrides
+        with provider_key_overrides(overrides), patch("engines.openai_engine.OpenAIEngine") as engine:
+            _build_cleaner_engine(settings, settings_for_text_role(settings, ROLE_CLEANER))
+        self.assertEqual(engine.call_args.kwargs["api_key"], f"new-{ROLE_CLEANER}-0")
+
+    def test_a_sender_without_an_image_model_does_not_displace_the_own_one(self) -> None:
+        sender = AppSettings()
+        update_role_connection(
+            sender, ROLE_TRANSLATION, sender.engine.connections[0].id,
+            provider="custom_openai", base_url="https://sender.example/v1", model="text",
+        )
+        document = build_model_config_export_payload(sender, get_api_key=lambda *_: "k", include_api_key=True)
+        self._have_local()
+        before = self._rows(ROLE_IMAGE)
+        self._import(document)
+        self.assertEqual(self._rows(ROLE_IMAGE), before)
+        self.assertEqual(self._rows(ROLE_TRANSLATION)[0][:2], ("https://sender.example/v1", "text"))
+
+    def test_an_own_follower_of_a_keyless_source_never_sends_its_former_key(self) -> None:
+        for former in ("old-cleaner", ""):
+            with self.subTest(former=former), patch.dict("os.environ", {"CUSTOM_OPENAI_API_KEY": "env-key"}):
+                save_settings(AppSettings(), replace_incompatible=True)
+                delete_all_keys()
+                self._import(_file(_settings("https://first.example/v1"), ""))
+                settings = load_settings()
+                row = settings.cleaner_model_role.connections[0]
+                update_role_connection(
+                    settings, ROLE_CLEANER, row.id,
+                    connection_mode="follow", source_role=ROLE_TRANSLATION, model="mine",
+                )
+                settings.cleaner_model_role.connections[0].own_key_only = False
+                save_settings(settings)
+                if former:
+                    save_connection_key(row.id, former)
+                self._import(_file(_settings("https://second.example/v1"), "new"))
+                self.assertEqual(self._rows(ROLE_CLEANER)[1], ("https://first.example/v1", "mine", ""))
+                if former:
+                    self.assertIn(former, load_keys().values())
+
+    def test_a_local_model_in_a_file_without_pools(self) -> None:
+        source = AppSettings()
+        source.engine.mode, source.engine.local_model = "local", "local-text"
+        document = build_model_config_export_payload(source)
+        for profile in document["model_profiles"].values():
+            profile.pop("connections", None)
+        document["model_profiles"]["translation"].update(
+            mode="local", local={"provider": "ollama", "model": "local-text", "base_url": ""}
+        )
+        self.assertEqual(self._import(document)["added_connection_count"], 1)
+        primary = list_role_connections(load_settings(), ROLE_TRANSLATION)[0]
+        self.assertEqual((primary.connection_mode, primary.model), ("local", "local-text"))
+
+    def test_an_environment_key_counts_as_own(self) -> None:
+        with patch.dict("os.environ", {"CUSTOM_OPENAI_API_KEY": "env-key"}):
+            self._import(json.loads(json.dumps(_file(_settings(), "new")).replace("new-translation-0", "env-key")))
+            self.assertIn("env-key", self._exported_keys())
+            self.assertNotIn("new-translation-1", self._exported_keys())
+
+    def test_a_half_filled_own_connection_stays(self) -> None:
+        settings = AppSettings()
+        update_role_connection(
+            settings, ROLE_TRANSLATION, settings.engine.connections[0].id,
+            connection_mode="local", provider="custom_local", base_url="http://192.0.2.7:8000/v1",
+        )
+        save_settings(settings)
+        self._import(_file(_settings(), "new"))
+        self.assertEqual(
+            list_role_connections(load_settings(), ROLE_TRANSLATION)[-1].local_base_url, "http://192.0.2.7:8000/v1"
+        )
+
+    def test_a_remembered_provider_without_an_address_is_left_out(self) -> None:
+        document = _file(_settings(), "new")
+        document["model_profiles"]["cleaner"]["cloud"]["provider_configs"]["lanyi"] = {"api_key": "k-loose"}
+        document["model_profiles"]["translation"]["cloud"]["provider_configs"]["lanyi"] = {
+            "model": "m", "base_url": "https://no-key.example/v1",
+        }
+        self._import(document)
+        self.assertNotIn("k-loose", load_keys().values())
+        self.assertNotIn("lanyi", load_settings().engine.cloud_provider_configs)

@@ -2367,7 +2367,7 @@ async function runModelConfigImport(preview: ModelImportPreview, handle: ModalHa
     showToast({
       message: result.added_connection_count > 0
         ? t("配置已导入：新增 {0} 个连接{1}。请测试新增的连接。", result.added_connection_count, keysClause)
-        : t("文件中的连接本机都已有，没有新增连接{0}。", keysClause),
+        : t("文件中没有需要新增的连接{0}。", keysClause),
     });
   } catch (error) {
     showToast({ message: errorMessage(error), error: true });

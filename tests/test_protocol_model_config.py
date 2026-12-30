@@ -74,6 +74,7 @@ class ProtocolModelConfigTests(unittest.TestCase):
             "version": 2,
             "model_profiles": {"translation": {"cloud": {
                 "provider": "custom_openai",
+                "model": "m",
                 "base_url": "https://root.example",
                 "api_key": "secret",
             }}},

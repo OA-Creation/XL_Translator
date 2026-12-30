@@ -34,7 +34,10 @@ from settings import (
     configured_cloud_base_url,
     connection_key_scope,
     get_connection_scoped_key,
+    get_key,
+    key_scope_reaches,
     load_keys,
+    new_connection_id,
     provider_key_overrides,
 )
 
@@ -92,10 +95,8 @@ def _is_blank(settings: AppSettings, role: str, connection: ModelConnection) -> 
         if _is_blank(settings, source, list_role_connections(settings, source)[0]):
             return True
         return role != ROLE_LIGHT_REVIEW and not config.model
-    if config.model or config.api_key:
+    if config.model or config.mode != "cloud":
         return False
-    if config.mode != "cloud":
-        return True
     return str(config.base_url or "").rstrip("/") in {
         "", configured_cloud_base_url(config.provider, "").rstrip("/")
     }
@@ -104,8 +105,12 @@ def _is_blank(settings: AppSettings, role: str, connection: ModelConnection) -> 
 def _is_untouched(settings: AppSettings, role: str, connection: ModelConnection, saved_scopes: set[str]) -> bool:
     """新装时自带、没人动过的那条：加进新连接后不用留着。起过名、存过密钥的都留。"""
     scope = connection_key_scope(connection.id)
+    factory = list_role_connections(AppSettings(), role)[0]
     return (
         not connection.label
+        and connection.cloud_provider in {"", factory.cloud_provider}
+        and connection.local_base_url in {"", factory.local_base_url}
+        and not connection.sub_account_id
         and not any((
             connection.cloud_model, connection.cloud_base_url, connection.local_model,
             connection.sub_model, _own_model(connection),
@@ -150,6 +155,24 @@ def _pin(connection: ModelConnection, wanted: EffectiveModelConfig) -> None:
     connection.availability_checked_at = ""
 
 
+def _keep_own_key(
+    connection: ModelConnection, before: EffectiveModelConfig, previous: str,
+    former_provider: str, keys: dict[str, str],
+) -> None:
+    """本机的跟随连接改成独立后，用的仍是来源那把密钥；``previous`` 是它自己以前填的。"""
+    if not before.api_key:
+        connection.own_key_only = connection.own_key_only or before.key_withheld
+        if previous:
+            # 以前那把不是这个地址的。换一个新 id，它留在旧 id 名下，发不到新地址去。
+            connection.id = new_connection_id()
+        return
+    if not previous and not connection.own_key_only and get_key(before.provider, before.base_url) == before.api_key:
+        return  # 按地址本来就取得到
+    if previous and previous != before.api_key:
+        keys[f"{connection.id}{API_KEY_SCOPE_SEPARATOR}{former_provider}"] = previous
+    keys[connection.id] = before.api_key
+
+
 def _overrides(keys: dict[str, str]) -> dict[str, str]:
     return {connection_key_scope(connection_id): key for connection_id, key in keys.items()}
 
@@ -191,7 +214,8 @@ def merge_imported_connections(
         with provider_key_overrides(_overrides(file_keys)):
             for connection in list_role_connections(incoming, role):
                 config = _resolve(incoming, role, connection)
-                if config is None or _is_blank(incoming, role, connection):
+                # 没有模型名的用不了，排到最前面还会顶掉能用的那条：当作文件里空着。
+                if config is None or not config.model or _is_blank(incoming, role, connection):
                     continue
                 if role == ROLE_LIGHT_REVIEW and _follow_source(role, connection) and not _own_model(connection):
                     continue  # 「跟随文本翻译」是没单独设置，不动本机的
@@ -228,12 +252,14 @@ def merge_imported_connections(
                 previous = get_connection_scoped_key(connection.id)
             if same:
                 continue
-            if previous and before.api_key and previous != before.api_key:
-                aside = f"{connection.id}{API_KEY_SCOPE_SEPARATOR}{connection.provider}"
-                result.connection_keys[aside] = previous
+            former_provider = connection.provider
             _pin(connection, before)
-            if before.api_key:
-                result.connection_keys[connection.id] = before.api_key
+            if connection.id in result.added.get(role, []):
+                result.connection_keys.pop(connection.id, None)  # 文件里它以前的密钥，不是这个地址的
+                if before.api_key:
+                    result.connection_keys[connection.id] = before.api_key
+            else:
+                _keep_own_key(connection, before, previous, former_provider, result.connection_keys)
             if index == 0:
                 _apply_primary_to_legacy_fields(owner)
     return result
@@ -242,9 +268,10 @@ def merge_imported_connections(
 def merge_provider_memory(
     settings: AppSettings, incoming: AppSettings, role: str, keys: dict[str, str]
 ) -> dict[str, str]:
-    """带上文件里这个用途记住的其他服务商；本机记过的、文件里空着的不动。
+    """带上文件里这个用途记住的其他服务商；本机记过的不动。返回新加的：服务商 → 地址。
 
-    ``keys``：服务商 → 文件写给它的密钥。返回新加的：服务商 → 地址。
+    ``keys``：服务商 → 文件写给它的密钥。只带有地址、有密钥、密钥又影响不到本机连接的：
+    少了密钥，以后换到这个服务商就会把本机的密钥发到文件里的地址。
     """
     owner = role_pool_owner(settings, role)
     configs = dict(owner.cloud_provider_configs)
@@ -252,18 +279,18 @@ def merge_provider_memory(
         provider: config
         for provider, config in role_pool_owner(incoming, role).cloud_provider_configs.items()
         if provider not in configs
-        and (config.cloud_model or config.cloud_base_url or keys.get(provider))
+        and keys.get(provider)
+        and _address_key_is_free(settings, provider, config.cloud_base_url)
     }
     owner.cloud_provider_configs = {**configs, **added}
     return {provider: config.cloud_base_url for provider, config in added.items()}
 
 
-def address_key_is_free(settings: AppSettings, provider: str, base_url: str) -> bool:
-    """按地址存一把密钥会不会影响本机的连接：地址下还没有密钥，也没有自己的连接在用这个地址。"""
+def _address_key_is_free(settings: AppSettings, provider: str, base_url: str) -> bool:
     scope = api_key_scope(provider, base_url)
-    return bool(scope) and scope not in load_keys() and not any(
+    return API_KEY_SCOPE_SEPARATOR in scope and scope not in load_keys() and not any(
         not connection.own_key_only
-        and api_key_scope(connection.provider, connection.base_url) == scope
+        and key_scope_reaches(scope, connection.provider, connection.base_url)
         for role in MODEL_ROLES
         for connection in list_role_connections(settings, role)
     )

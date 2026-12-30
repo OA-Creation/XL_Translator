@@ -73,7 +73,7 @@
   "已自动解开": {"en": "Unlocked", "fr": "Déverrouillées"},
   "明文": {"en": "Plain text", "fr": "En clair"},
   "配置已导入：新增 {0} 个连接{1}。请测试新增的连接。": {"en": "Settings imported: connections added: {0}{1}. Test the new connections.", "fr": "Configuration importée : connexions ajoutées : {0}{1}. Testez les nouvelles connexions."},
-  "文件中的连接本机都已有，没有新增连接{0}。": {"en": "This computer already has all connections in the file. No connections were added{0}.", "fr": "Cet ordinateur a déjà toutes les connexions du fichier. Aucune connexion n'a été ajoutée{0}."},
+  "文件中没有需要新增的连接{0}。": {"en": "The file has no new connections to add{0}.", "fr": "Le fichier ne contient aucune nouvelle connexion à ajouter{0}."},
   "；同时写入 {0} 个密钥": {"en": ", and {0} {0|key was|keys were} saved", "fr": ", et {0} {0|clé a été enregistrée|clés ont été enregistrées}"},
   "；同时解开并写入 {0} 个密钥": {"en": ", and {0} {0|key was|keys were} unlocked and saved", "fr": ", et {0} {0|clé a été déverrouillée et enregistrée|clés ont été déverrouillées et enregistrées}"},
   "已导出文档翻译配置到 {0}；不含模型、密钥和本机输出目录。": {"en": "Document translation settings exported to {0}. Models, keys and local output folders are not included.", "fr": "Configuration de traduction des documents exportée vers {0}. Les modèles, les clés et les dossiers de sortie locaux ne sont pas inclus."},

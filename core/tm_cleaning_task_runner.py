@@ -10,7 +10,7 @@ from typing import Any
 from loguru import logger
 
 from core.engine_dispatcher import build_engine
-from core.model_roles import ROLE_CLEANER, resolve_effective_model_config, settings_for_text_role
+from core.model_roles import ROLE_CLEANER, connection_key_overrides, resolve_effective_model_config, settings_for_text_role
 from core.model_throughput import get_model_throughput
 from core.runner_base import BaseTaskRunner
 from core.task_runner_messages import (
@@ -25,7 +25,14 @@ from core.user_facing_errors import user_facing_reason
 from core.tm_cleaner import TmCleaningBatchError, run_cleaning
 from core.tm_checkup import CheckupError, run_checkup
 from core.tm_conflict_judge import ConflictJudgeError, as_int, run_conflict_judging
-from settings import AppSettings
+from settings import AppSettings, current_key_overrides, provider_key_overrides
+
+
+def _build_cleaner_engine(settings: AppSettings, cleaner_settings: AppSettings):
+    """同一个地址可能有几把密钥，这里要用统一与复核自己那把。"""
+    config = resolve_effective_model_config(settings, ROLE_CLEANER)
+    with provider_key_overrides({**(current_key_overrides() or {}), **connection_key_overrides(config)}):
+        return build_engine(cleaner_settings)
 
 
 class TmCleaningTaskRunner(BaseTaskRunner):
@@ -70,7 +77,7 @@ class TmCleaningTaskRunner(BaseTaskRunner):
             clean_settings = settings_for_text_role(self._settings, ROLE_CLEANER)
             suggestions = run_cleaning(
                 self._lang_pair,
-                build_engine(clean_settings),
+                _build_cleaner_engine(self._settings, clean_settings),
                 batch_size=throughput.batch_size or clean_settings.engine.batch_size,
                 concurrency=throughput.concurrency,
                 extra_prompt=self._settings.cleaner_prompt_extras.get(self._lang_pair, ""),
@@ -132,7 +139,7 @@ class TmCleaningTaskRunner(BaseTaskRunner):
             judge_settings = settings_for_text_role(self._settings, ROLE_CLEANER)
             summary = run_conflict_judging(
                 self._lang_pair,
-                build_engine(judge_settings),
+                _build_cleaner_engine(self._settings, judge_settings),
                 custom_target_langs=self._settings.custom_target_langs,
                 cancel_event=self._stop_event,
                 api_scheduler=self._api_scheduler,
@@ -189,7 +196,7 @@ class TmCleaningTaskRunner(BaseTaskRunner):
             checkup_settings = settings_for_text_role(self._settings, ROLE_CLEANER)
             summary = run_checkup(
                 self._lang_pair,
-                build_engine(checkup_settings),
+                _build_cleaner_engine(self._settings, checkup_settings),
                 include_manual=self._include_manual,
                 only_new=self._only_new,
                 concurrency=throughput.concurrency,

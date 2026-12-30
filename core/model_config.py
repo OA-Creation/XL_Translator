@@ -23,7 +23,6 @@ from config import (
     normalize_cloud_base_url,
 )
 from core.model_config_merge import (
-    address_key_is_free,
     merge_imported_connections,
     merge_provider_memory,
 )
@@ -55,6 +54,7 @@ from settings import (
     ModelRoleSettings,
     clamp_int,
     connection_key_scope,
+    environment_api_keys,
     get_connection_scoped_key,
     get_key,
     is_imported_connection_key,
@@ -245,6 +245,13 @@ def _settings_from_file(imported: ImportedModelConfig) -> tuple[AppSettings, dic
             {**connection, "id": new_connection_id(), "own_key_only": True}
             for connection in current["connections"]
         ]
+        if fields and "connections" not in fields:
+            # 没有连接列表的旧文件：由用途上的那几项（含本地模型）得出主用连接。
+            owner_type = type(getattr(AppSettings(), key))
+            seeded = owner_type.model_validate({**current, "connections": []}).connections[0]
+            current["connections"] = [{
+                **seeded.model_dump(mode="json"), "id": new_connection_id(), "own_key_only": True,
+            }]
         payload[key] = current
         if fields:
             for index, api_key in imported.connection_api_keys.get(key, {}).items():
@@ -306,15 +313,13 @@ def apply_model_config_import(
         or (legacy_review and role in (ROLE_CLEANER, ROLE_LIGHT_REVIEW))
     }
     merged = merge_imported_connections(updated, incoming, file_keys, roles)
-    # 换服务商时记住的那些不是连接，密钥按地址存；会影响本机自己的连接的就不写。
+    # 换服务商时记住的那些不是连接，密钥按地址存。
     memory_keys: dict[tuple[str, str], str] = {}
     for role in sorted(roles):
         setting_key = MODEL_PROFILE_SETTING_KEY_BY_ROLE[role]
         keys = imported.memory_api_keys.get(setting_key, {})
         for provider, base_url in merge_provider_memory(updated, incoming, role, keys).items():
-            api_key = keys.get(provider, "")
-            if api_key and address_key_is_free(updated, provider, base_url):
-                memory_keys[provider, base_url] = api_key
+            memory_keys[provider, base_url] = keys[provider]
     # Verify the complete follow graph before writing any imported secret.
     validate_all_model_roles(updated)
     updated.sync_review_with_cleaner()
@@ -322,7 +327,9 @@ def apply_model_config_import(
     # 导入的密钥标成 imported：再「导出含 Key」时会被扣下，免得 A 的密钥经 B 之手传到 C。
     # 本机自己本来就有的同一把密钥不算导入的，照常能导出。标记只在内部用，界面上不显示。
     imported_scopes = load_imported_key_scopes()
-    own_keys = {value for scope, value in load_keys().items() if scope not in imported_scopes}
+    own_keys = environment_api_keys() | {
+        value for scope, value in load_keys().items() if scope not in imported_scopes
+    }
 
     def origin_of(api_key: str) -> str:
         return KEY_ORIGIN_LOCAL if api_key in own_keys else KEY_ORIGIN_IMPORTED
@@ -879,6 +886,11 @@ def _provider_configs_for_export(
     connections = owner.get("connections") or []
     primary = connections[0] if connections and isinstance(connections[0], dict) else {}
     follows = bool(_followed_role(primary, role))
+    # 只认自己密钥的连接也记在这里：不能把本机的密钥写到它的地址旁边。
+    own_key_only = {
+        (raw.get("provider"), normalize_cloud_base_url(str(raw.get("provider") or ""), str(raw.get("base_url") or "")))
+        for raw in connections if isinstance(raw, dict) and raw.get("own_key_only")
+    }
     primary_base_url = normalize_cloud_base_url(
         current_provider, str(owner.get("cloud_base_url") or "").strip()
     )
@@ -906,7 +918,7 @@ def _provider_configs_for_export(
             api_key, status = _exportable_provider_key(
                 provider,
                 base_url,
-                get_api_key=get_api_key,
+                get_api_key=_no_key if (provider, base_url) in own_key_only else get_api_key,
                 is_imported_api_key=is_imported_api_key,
             )
             # 两种情况不进回执，文件里照样不写这把导入来的密钥：

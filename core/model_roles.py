@@ -1499,7 +1499,7 @@ def connection_key_overrides(config: EffectiveModelConfig) -> dict[str, str]:
     ``provider_key_overrides`` is how the task runners solve the same problem
     (see ``core.model_api_identity``); this is that mapping for one connection.
     """
-    if config.mode != "cloud":
+    if getattr(config, "mode", "") != "cloud":
         return {}
     api_key = str(config.api_key or "").strip()
     if not api_key and config.key_withheld:
@@ -1528,6 +1528,7 @@ def settings_for_text_role(
     copy_settings = settings.model_copy(deep=True)
     copy_settings._runtime_model_role = role
     copy_settings._runtime_thinking = config.thinking
+    copy_settings._runtime_key_withheld = config.key_withheld
     if config.mode == "subscription":
         copy_settings.engine.mode = "subscription"
         if copy_settings.engine.connections:
