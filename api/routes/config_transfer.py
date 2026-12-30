@@ -41,7 +41,6 @@ from core.model_roles import (
 )
 from settings import (
     api_key_scope,
-    KEY_ORIGIN_IMPORTED,
     carry_settings_baseline,
     connection_key_scope,
     load_settings,
@@ -176,26 +175,29 @@ def register(app: FastAPI) -> None:
                 # 新版文件里的「审核」一节只是给旧版软件看的副本，导入时不读它。
                 if not (imported.review_merged and setting_key == "pdf_review_model_role")
             ],
-            "throughput_profile_count": len(imported.profile_throughputs)
-            + len(imported.throughput_profiles),
-            "api_key_count": len(imported.api_keys) + len(imported.scoped_api_keys),
+            "throughput_profile_count": len(imported.profile_throughputs),
+            "api_key_count": len(imported.scoped_api_keys),
             **_seal_state_payload(unsealed),
         }
 
     @app.post("/api/model-config/import")
     def import_model_config(payload: dict[str, Any]) -> dict[str, Any]:
         throughput_errors: list[str] = []
-        # Collect the final value per scope, including removals. Nothing on disk
-        # changes until all roles and throughput settings have been processed.
+        summary: dict[str, int] = {}
+        # Nothing on disk changes until the whole import has been worked out.
         key_updates: dict[str, str] = {}
+        key_origins: dict[str, str] = {}
+
+        def stage(scope: str, value: str, origin: str) -> None:
+            if scope:
+                key_updates[scope] = value
+                key_origins[scope] = origin
 
         def stage_key(provider: str, value: str, base_url: str = "", *, origin: str) -> None:
-            if scope := api_key_scope(provider, base_url):
-                key_updates[scope] = value
+            stage(api_key_scope(provider, base_url), value, origin)
 
-        def stage_removal(connection_id: str) -> None:
-            if scope := connection_key_scope(connection_id):
-                key_updates[scope] = ""
+        def stage_connection_key(connection_id: str, value: str, *, origin: str) -> None:
+            stage(connection_key_scope(connection_id), value, origin)
 
         before_settings = load_settings()
         refuse_unread_settings(before_settings)
@@ -207,17 +209,19 @@ def register(app: FastAPI) -> None:
                 imported,
                 throughput_errors=throughput_errors,
                 save_api_key=stage_key,
-                delete_scoped_api_key=stage_removal,
+                save_scoped_api_key=stage_connection_key,
+                summary=summary,
             )
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from exc
         # ``apply_model_config_import`` returns a rebuilt model; keep the
         # load-time snapshot so the save stays a merge, not an overwrite.
         carry_settings_baseline(before_settings, settings)
-        save_settings(settings, key_updates=key_updates, key_origin=KEY_ORIGIN_IMPORTED)
+        save_settings(settings, key_updates=key_updates, key_origin=key_origins)
         return {
             "settings": settings.model_dump(mode="json"),
-            "imported_key_count": len(imported.api_keys) + len(imported.scoped_api_keys),
+            "imported_key_count": summary["keys"],
+            "added_connection_count": summary["connections"],
             # Roles whose imported batch_size/concurrency could not be applied;
             # the rest of the import still succeeded.
             "skipped_throughput_roles": throughput_errors,

@@ -31,6 +31,7 @@ from core.subscription_gate import (
     role_supports_subscription,
 )
 from settings import (
+    KEY_WITHHELD,
     _PROVIDER_DISPLAY_NAMES,
     SUBSCRIPTION_PROVIDER_DISPLAY_NAMES,
     AppSettings,
@@ -160,6 +161,8 @@ class EffectiveModelConfig:
     sub_account_id: str = ""
     sub_account_label: str = ""
     sub_max_concurrency: int = SUBSCRIPTION_CONCURRENCY_DEFAULT
+    # 没有密钥，也不许按地址借用别的（ModelConnection.own_key_only）。
+    key_withheld: bool = False
 
     @property
     def engine_label(self) -> str:
@@ -182,7 +185,8 @@ def _connection_api_key(connection: ModelConnection, provider: str, base_url: st
     The fallback deliberately goes through the module-level ``get_key`` so the
     provider/Base URL lookup stays one substitutable seam for callers and tests.
     """
-    return get_connection_scoped_key(connection.id, provider) or get_key(provider, base_url)
+    own_key = get_connection_scoped_key(connection.id, provider)
+    return own_key or ("" if connection.own_key_only else get_key(provider, base_url))
 
 
 def role_pool_owner(settings: AppSettings, role: str):
@@ -299,12 +303,59 @@ def _refresh_primary_from_legacy(settings: AppSettings, owner, role: str) -> Non
     primary.cloud_api_mode = primary.api_mode
 
 
-def _apply_primary_to_legacy_fields(owner) -> None:
+def _keep_own_cloud_fields(owner, primary) -> None:
+    """Make the role-wide cloud fields exactly this connection's, blanks included."""
+    owner.cloud_provider = primary.cloud_provider
+    owner.cloud_model = primary.cloud_model
+    owner.cloud_base_url = primary.cloud_base_url
+    # The per-provider stash outranks the flat fields inside the validator.
+    set_cloud_provider_config(
+        owner,
+        owner.cloud_provider,
+        cloud_model=owner.cloud_model,
+        cloud_base_url=owner.cloud_base_url,
+        api_mode=primary.cloud_api_mode,
+    )
+
+
+def _apply_remembered_cloud(owner, primary, known) -> None:
+    """The cloud setup a local or subscription primary switches back to.
+
+    Blanks are filled from what the role remembers, as long as that address is
+    one of the user's own connections (``known``).  An address from an imported
+    file stays out: this connection's key would be sent there.
+    """
+    provider = primary.cloud_provider
+    stash = owner.cloud_provider_configs.get(provider) if provider else None
+    remembered = (
+        stash.cloud_base_url
+        if stash and (stash.cloud_model or stash.cloud_base_url)
+        else primary.cloud_base_url or owner.cloud_base_url
+    )
+    own = {""} | {
+        normalize_cloud_base_url(provider, address)
+        for address in ["", primary.cloud_base_url]
+        + [
+            row.cloud_base_url or row.base_url
+            for row in known
+            if not row.own_key_only and row.cloud_provider == provider
+        ]
+    }
+    if provider and (primary.own_key_only or normalize_cloud_base_url(provider, remembered) not in own):
+        _keep_own_cloud_fields(owner, primary)
+        return
+    owner.cloud_provider = provider or owner.cloud_provider
+    owner.cloud_model = primary.cloud_model or owner.cloud_model
+    owner.cloud_base_url = primary.cloud_base_url or owner.cloud_base_url
+
+
+def _apply_primary_to_legacy_fields(owner, known=()) -> None:
     """Copy entry 0 onto the legacy single-connection fields.
 
     The settings validator syncs legacy fields *onto* entry 0, so any edit that
     changes which entry is primary has to push the new primary outwards first
-    or the validator will put the old values straight back.
+    or the validator will put the old values straight back.  ``known`` are the
+    connections there were before the edit, when it removes or replaces some.
     """
     primary = owner.connections[0]
     owner.source_role = (
@@ -319,15 +370,11 @@ def _apply_primary_to_legacy_fields(owner) -> None:
         owner.local_provider = primary.provider
         owner.local_model = primary.model
         owner.local_base_url = primary.base_url
-        owner.cloud_provider = primary.cloud_provider or owner.cloud_provider
-        owner.cloud_model = primary.cloud_model or owner.cloud_model
-        owner.cloud_base_url = primary.cloud_base_url or owner.cloud_base_url
+        _apply_remembered_cloud(owner, primary, [*known, *owner.connections])
     elif primary.connection_mode == "subscription":
         # Preserve the role's remembered cloud/local fallback fields so switching
         # back or rolling back to v44 does not lose them.
-        owner.cloud_provider = primary.cloud_provider or owner.cloud_provider
-        owner.cloud_model = primary.cloud_model or owner.cloud_model
-        owner.cloud_base_url = primary.cloud_base_url or owner.cloud_base_url
+        _apply_remembered_cloud(owner, primary, [*known, *owner.connections])
         if primary.local_provider:
             owner.local_provider = primary.local_provider
         if primary.local_base_url:
@@ -367,18 +414,8 @@ def restore_primary_connection(owner, primary: ModelConnection) -> None:
     """
     owner.connections[0] = primary
     _apply_primary_to_legacy_fields(owner)
-    if primary.connection_mode not in {"local", "subscription"} or not primary.cloud_provider:
-        return
-    owner.cloud_model = primary.cloud_model
-    owner.cloud_base_url = primary.cloud_base_url
-    # The per-provider stash outranks the flat fields inside the validator.
-    set_cloud_provider_config(
-        owner,
-        owner.cloud_provider,
-        cloud_model=owner.cloud_model,
-        cloud_base_url=owner.cloud_base_url,
-        api_mode=primary.cloud_api_mode,
-    )
+    if primary.connection_mode in {"local", "subscription"} and primary.cloud_provider:
+        _keep_own_cloud_fields(owner, primary)
 
 
 def add_role_connection(
@@ -668,8 +705,8 @@ def remove_role_connection(settings: AppSettings, role: str, connection_id: str)
         raise ModelRoleConfigError("找不到要删除的连接。")
     if not remaining:
         raise ModelRoleConfigError(f"{role_label(role)}至少要保留一条连接。")
-    owner.connections = remaining
-    _apply_primary_to_legacy_fields(owner)
+    known, owner.connections = owner.connections, remaining
+    _apply_primary_to_legacy_fields(owner, known)
 
 
 def reorder_role_connections(
@@ -1304,6 +1341,7 @@ def resolve_effective_model_config(
             api_mode=source_config.api_mode,
             thinking=source_config.thinking,
             api_key=source_config.api_key,
+            key_withheld=source_config.key_withheld,
             sub_provider=source_config.sub_provider,
             sub_account_id=source_config.sub_account_id,
             sub_account_label=source_config.sub_account_label,
@@ -1388,6 +1426,7 @@ def resolve_effective_model_config(
         else connection.model or _own_model_name(settings, normalized_role, "cloud")
     )
     base_url = provider_config.cloud_base_url if provider_config else connection.base_url
+    api_key = _connection_api_key(connection, provider, base_url)
     config = EffectiveModelConfig(
         role=normalized_role,
         label=label,
@@ -1398,7 +1437,8 @@ def resolve_effective_model_config(
         base_url=base_url,
         api_mode=provider_config.api_mode if provider_config else connection.api_mode,
         thinking=connection.thinking,
-        api_key=_connection_api_key(connection, provider, base_url),
+        api_key=api_key,
+        key_withheld=connection.own_key_only and not api_key,
         connection_id=connection.id,
         connection_label=connection.display_label,
         source_role=SOURCE_INDEPENDENT,
@@ -1515,14 +1555,16 @@ def connection_key_overrides(config: EffectiveModelConfig) -> dict[str, str]:
     ``provider_key_overrides`` is how the task runners solve the same problem
     (see ``core.model_api_identity``); this is that mapping for one connection.
     """
-    if config.mode != "cloud":
+    if getattr(config, "mode", "") != "cloud":
         return {}
     api_key = str(config.api_key or "").strip()
+    if not api_key and config.key_withheld:
+        api_key = KEY_WITHHELD
     if not api_key:
         return {}
     overrides: dict[str, str] = {}
     scope = connection_key_scope(config.connection_id)
-    if scope:
+    if scope and api_key != KEY_WITHHELD:
         overrides[scope] = api_key
     normalized_base_url = normalize_cloud_base_url(config.provider, config.base_url)
     for base_url in (normalized_base_url, config.base_url):
@@ -1542,6 +1584,7 @@ def settings_for_text_role(
     copy_settings = settings.model_copy(deep=True)
     copy_settings._runtime_model_role = role
     copy_settings._runtime_thinking = config.thinking
+    copy_settings._runtime_key_withheld = config.key_withheld
     if config.mode == "subscription":
         copy_settings.engine.mode = "subscription"
         if copy_settings.engine.connections:
@@ -1572,6 +1615,7 @@ def settings_for_text_role(
     copy_settings.engine.api_mode = config.api_mode
     if copy_settings.engine.connections:
         copy_settings.engine.connections[0].id = config.connection_id
+        copy_settings.engine.connections[0].own_key_only = config.key_withheld
     set_cloud_provider_config(
         copy_settings.engine,
         config.provider,

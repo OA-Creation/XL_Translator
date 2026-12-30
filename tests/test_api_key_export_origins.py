@@ -396,11 +396,7 @@ class ExportEndpointReceiptTests(unittest.TestCase):
     def test_refilling_the_key_locally_makes_it_exportable_again(self) -> None:
         self._import_donor_config()
 
-        refilled = self.client.put(
-            "/api/keys/custom_openai",
-            json={"api_key": "sk-MINE", "base_url": "https://donor.example/v1"},
-        )
-        self.assertEqual(refilled.status_code, 200)
+        self._edit_primary(ROLE_TRANSLATION, api_key="sk-MINE")
 
         exported = self.client.get(
             "/api/model-config/export?include_api_key=true&confirm_sensitive=true"
@@ -503,7 +499,6 @@ class ExportEndpointReceiptTests(unittest.TestCase):
     def test_a_typed_key_on_the_imported_address_is_not_reported_as_imported(self) -> None:
         self._import_donor_roles()
         self._type_own_key(ROLE_TRANSLATION, self.DONOR_URL)
-        self.assertTrue(is_imported_provider_key("custom_openai", self.DONOR_URL))
 
         rows, memories, document = self._export_report()
 

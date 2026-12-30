@@ -352,8 +352,8 @@ class Phase3SnapshotAndExchangeAcceptanceTests(IsolatedAppDataTestCase):
                 apply_model_config_import(AppSettings(), imported)
         save_key.assert_not_called()
 
-    def test_partial_v3_import_merges_explicit_values_but_invalidates_all_role_tests(self) -> None:
-        """M3C-11: imports preserve unrelated config but no old test result remains valid."""
+    def test_partial_v3_import_adds_its_connection_and_leaves_other_roles_alone(self) -> None:
+        """M3C-11: an import adds what it names; the other uses keep their settings and test results."""
         settings = AppSettings()
         settings.engine.mode = "cloud"
         set_cloud_provider_config(
@@ -405,18 +405,16 @@ class Phase3SnapshotAndExchangeAcceptanceTests(IsolatedAppDataTestCase):
         with patch("core.model_config.save_key"):
             updated = apply_model_config_import(settings, imported)
 
-        self.assertEqual(updated.engine.cloud_model, "imported-translation")
+        # 文件没带密钥：加在本机那条后面，本机那条仍是主用，测试结果也留着。
+        self.assertEqual(updated.engine.cloud_model, "before-translation")
         self.assertEqual(updated.image_model_role.cloud_model, image_before.cloud_model)
         self.assertEqual(updated.image_model_role.cloud_base_url, image_before.cloud_base_url)
-        for owner in (
-            updated.engine,
-            updated.cleaner_model_role,
-            updated.image_model_role,
-            updated.pdf_review_model_role,
-        ):
-            self.assertEqual(owner.availability_status, "unknown")
-            self.assertEqual(owner.availability_signature, "")
-            self.assertEqual(owner.availability_checked_at, "")
+        self.assertEqual(updated.engine.availability_status, "available")
+        self.assertEqual(updated.engine.connections[0].availability_status, "available")
+        self.assertEqual(updated.engine.connections[1].model, "imported-translation")
+        self.assertEqual(updated.engine.connections[1].availability_status, "unknown")
+        self.assertEqual(updated.engine.connections[1].availability_signature, "")
+        self.assertEqual(updated.image_model_role.availability_status, "available")
 
     def test_task_start_freezes_model_throughput_key_scope_and_page_prompt_state(self) -> None:
         """M3A-09/M3B-02/M3C-07: later settings edits cannot mutate a running task."""

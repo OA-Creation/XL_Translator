@@ -174,6 +174,8 @@ def api_key_scope(provider: str, base_url: str = "") -> str:
 
 
 CONNECTION_KEY_SCOPE_PREFIX = "conn"
+# 只用在 provider_key_overrides 里：这个地址这次没有密钥可用，也不去密钥文件里找。
+KEY_WITHHELD = "<withheld>"
 
 
 def connection_key_scope(connection_id: str) -> str:
@@ -470,6 +472,9 @@ class ModelConnection(TextProtocolSettings):
     # infers its former role-wide mode once and persists the explicit value.
     connection_mode: str = ""
     source_role: str = "independent"
+    # 只认自己名下的密钥，不按服务商和地址去找别的：导入的连接没带密钥时等用户填，
+    # 不能悄悄用上本机的。加法字段，旧设置都是 False。
+    own_key_only: bool = False
     availability_status: str = "unknown"
     availability_message: str = ""
     availability_checked_at: str = ""
@@ -1881,6 +1886,8 @@ class AppSettings(BaseModel):
     _runtime_model_role: str = PrivateAttr(default="translation")
     # settings_for_text_role 填入：这次拨号的连接的深度思考设置（auto / off / on）。
     _runtime_thinking: str = PrivateAttr(default="auto")
+    # 同上：这条连接没有密钥，也不许借别的（EffectiveModelConfig.key_withheld）。
+    _runtime_key_withheld: bool = PrivateAttr(default=False)
     engine: EngineSettings = Field(default_factory=EngineSettings)
     tm: TMSettings = Field(default_factory=TMSettings)
     output: OutputSettings = Field(default_factory=OutputSettings)
@@ -2740,7 +2747,7 @@ def _has_legacy_review_data(stored_version: int | None) -> bool:
     from core.model_roles_merge import merge_legacy_review_payload
 
     try:
-        _merged, report = merge_legacy_review_payload(raw, carry_keys=False)
+        _merged, report = merge_legacy_review_payload(raw, imported_keys={})
     except Exception as exc:
         logger.debug(f"[设置] 判断 v44 合并是否要备份时解析失败，按要备份处理：{exc!r}")
         return True
@@ -3554,7 +3561,7 @@ def save_settings(
     *,
     replace_incompatible: bool = False,
     key_updates: dict[str, str] | None = None,
-    key_origin: str = "local",
+    key_origin: str | dict[str, str] = "local",
     key_changes: KeyChanges | None = None,
 ) -> None:
     """Persist one caller's edits without discarding a concurrent writer's.
@@ -3581,6 +3588,7 @@ def save_settings(
     ``key_updates`` (scope → key, empty to remove) is saved in the same step:
     if either file cannot be written, neither changes.  Saved apart, a new
     provider address could end up next to the previous provider's key.
+    ``key_origin`` is one origin for all of them, or scope → origin.
     ``key_changes`` receives what those keys were, see ``restore_keys``.
     """
     if not replace_incompatible:
@@ -4045,7 +4053,7 @@ def restore_keys(changes: KeyChanges) -> KeyChanges:
 
 
 def _save_settings_and_keys_unlocked(
-    content: str, updates: dict[str, str], origin: str, changes: KeyChanges | None = None,
+    content: str, updates: dict[str, str], origin: str | dict[str, str], changes: KeyChanges | None = None,
 ) -> None:
     """Caller holds the settings lock. Keep both locks through any rollback."""
     with _exclusive_file_lock(_keys_lock_path()):
@@ -4055,7 +4063,9 @@ def _save_settings_and_keys_unlocked(
         origins = previous.copy()
         for scope, value in updates.items():
             _set_key_unlocked(keys, scope, value)
-            if value and origin == KEY_ORIGIN_IMPORTED:
+            # 逐把给来源时，没写明的当成导入的：宁可少导出一把，不能把别人的传出去。
+            source = origin.get(scope, KEY_ORIGIN_IMPORTED) if isinstance(origin, dict) else origin
+            if value and source == KEY_ORIGIN_IMPORTED:
                 origins.add(scope)
             else:
                 origins.discard(scope)
@@ -4298,7 +4308,7 @@ def get_key(provider: str, base_url: str = "") -> str:
         for scope in lookup_scopes:
             value = str(overrides.get(scope) or "").strip()
             if value:
-                return value
+                return "" if value == KEY_WITHHELD else value
 
     keys = load_keys()
     for scope in lookup_scopes:
@@ -4348,6 +4358,17 @@ def _api_key_env_names(provider: str) -> tuple[str, ...]:
     if normalized_provider == "qianfan":
         return ("QIANFAN_API_KEY", "BAIDU_QIANFAN_API_KEY")
     return ()
+
+
+def environment_api_keys() -> set[str]:
+    """Every key this computer supplies through environment variables."""
+    names = {name for provider in CLOUD_ENGINES.values() for name in _api_key_env_names(provider)}
+    return {value for name in names if (value := str(os.environ.get(name) or "").strip())}
+
+
+def key_scope_reaches(scope: str, provider: str, base_url: str) -> bool:
+    """Whether a key saved under ``scope`` would be found for this provider and address."""
+    return scope in _api_key_lookup_scopes(provider, base_url)
 
 
 def delete_key(provider: str, base_url: str = "") -> None:

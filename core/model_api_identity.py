@@ -27,7 +27,7 @@ from core.model_roles import (
 from core.rate_lanes import IMAGE_LANES, LANE_IMAGE_ALL, role_lane
 from core.surface_rate import task_role_rate, task_role_start
 from core.surface_settings import EXTENSION_PAGE_KEY
-from settings import AppSettings, api_key_scope, connection_key_scope
+from settings import KEY_WITHHELD, AppSettings, api_key_scope, connection_key_scope
 
 
 @dataclass(frozen=True)
@@ -301,10 +301,12 @@ def task_api_context_for_page(
         if config.mode != "cloud":
             continue
         api_key = str(config.api_key or "").strip()
-        if not api_key:
-            continue
         provider = str(config.provider or "").strip()
         base_url = normalize_cloud_base_url(provider, config.base_url).rstrip("/")
+        if not api_key:
+            if config.key_withheld and (scope := api_key_scope(provider, base_url)):
+                key_overrides.setdefault(scope, KEY_WITHHELD)
+            continue
         # Freeze under the connection scope first: two pool entries can share a
         # provider and Base URL, so the provider scope alone would let one
         # entry's key overwrite the other's for the whole task.
@@ -312,8 +314,8 @@ def task_api_context_for_page(
         if pool_scope:
             key_overrides[pool_scope] = api_key
         scope = api_key_scope(provider, base_url)
-        if scope:
-            key_overrides.setdefault(scope, api_key)
+        if scope and key_overrides.get(scope, KEY_WITHHELD) == KEY_WITHHELD:
+            key_overrides[scope] = api_key
 
     # 「自动」档：同一个池从 20 起，最多 64，不管池里有几种用途（各用途的上限加起来
     # 超过 64 也按 64 算）；图像请求在池里另有子上限，看图和生图合计最多 32。

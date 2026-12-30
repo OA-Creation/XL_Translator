@@ -81,7 +81,9 @@ def check_translation_api_config(settings: AppSettings) -> ApiConfigCheckResult:
             message=f"{provider_label} 尚未填写 Base URL。",
         )
 
-    if not _primary_connection_key(settings) and not str(get_key(provider, base_url) or "").strip():
+    connections = getattr(engine, "connections", None) or []
+    shared_key = "" if connections and connections[0].own_key_only else get_key(provider, base_url)
+    if not _primary_connection_key(settings) and not str(shared_key or "").strip():
         return ApiConfigCheckResult(
             ok=False,
             status="missing_api_key",
