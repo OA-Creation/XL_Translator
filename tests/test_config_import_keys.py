@@ -31,6 +31,7 @@ from settings import (
     AppSettings,
     connection_key_scope,
     delete_all_keys,
+    get_connection_scoped_key,
     get_key,
     is_imported_provider_key,
     load_keys,
@@ -350,8 +351,8 @@ class ConfigImportKeyTests(IsolatedAppDataTestCase):
         self.assertEqual(self._rows(ROLE_TRANSLATION)[0][:2], ("https://sender.example/v1", "text"))
 
     def test_an_own_follower_of_a_keyless_source_never_sends_its_former_key(self) -> None:
-        for former in ("old-cleaner", ""):
-            with self.subTest(former=former), patch.dict("os.environ", {"CUSTOM_OPENAI_API_KEY": "env-key"}):
+        for former, slot in (("old-cleaner", ""), ("old-cleaner", "::custom_openai"), ("", "")):
+            with self.subTest(former=former, slot=slot), patch.dict("os.environ", {"CUSTOM_OPENAI_API_KEY": "env-key"}):
                 save_settings(AppSettings(), replace_incompatible=True)
                 delete_all_keys()
                 self._import(_file(_settings("https://first.example/v1"), ""))
@@ -364,11 +365,13 @@ class ConfigImportKeyTests(IsolatedAppDataTestCase):
                 settings.cleaner_model_role.connections[0].own_key_only = False
                 save_settings(settings)
                 if former:
-                    save_connection_key(row.id, former)
+                    save_connection_key(row.id + slot, former)
+                    save_connection_key(row.id + "::openai", "kept-openai")
                 self._import(_file(_settings("https://second.example/v1"), "new"))
                 self.assertEqual(self._rows(ROLE_CLEANER)[1], ("https://first.example/v1", "mine", ""))
                 if former:
                     self.assertIn(former, load_keys().values())
+                    self.assertEqual(get_connection_scoped_key(row.id, "openai"), "kept-openai")
 
     def test_a_local_model_in_a_file_without_pools(self) -> None:
         source = AppSettings()
@@ -410,3 +413,28 @@ class ConfigImportKeyTests(IsolatedAppDataTestCase):
         self._import(document)
         self.assertNotIn("k-loose", load_keys().values())
         self.assertNotIn("lanyi", load_settings().engine.cloud_provider_configs)
+
+    def test_a_key_kept_for_the_provider_does_not_shadow_the_sources_key(self) -> None:
+        save_key("custom_openai", "source-key", URL)
+        settings = _settings()
+        row = settings.cleaner_model_role.connections[0]
+        update_role_connection(
+            settings, ROLE_CLEANER, row.id, connection_mode="follow", source_role=ROLE_TRANSLATION, model="mine",
+        )
+        save_settings(settings)
+        save_connection_key(row.id + "::custom_openai", "kept-key")
+        self._import(_file(_settings("https://second.example/v1"), "new"))
+        self.assertEqual(self._rows(ROLE_CLEANER)[1], (URL, "mine", "source-key"))
+        self.assertIn("kept-key", load_keys().values())
+
+    def test_a_remembered_foreign_address_is_not_exported_with_a_loose_key(self) -> None:
+        foreign = "https://foreign.example/v1"
+        self._import(_file(_settings(foreign), ""))
+        save_key("custom_openai", "loose-key")
+        settings = load_settings()
+        for row in settings.engine.connections:
+            update_role_connection(settings, ROLE_TRANSLATION, row.id, provider="deepseek", base_url="", model="m")
+        save_settings(settings)
+        cloud = build_model_config_export_payload(load_settings(), include_api_key=True)["model_profiles"]["translation"]["cloud"]
+        self.assertEqual(cloud["provider_configs"]["custom_openai"]["base_url"], foreign)
+        self.assertNotIn("api_key", cloud["provider_configs"]["custom_openai"])

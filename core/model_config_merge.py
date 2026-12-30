@@ -37,7 +37,6 @@ from settings import (
     get_key,
     key_scope_reaches,
     load_keys,
-    new_connection_id,
     provider_key_overrides,
 )
 
@@ -156,21 +155,37 @@ def _pin(connection: ModelConnection, wanted: EffectiveModelConfig) -> None:
 
 
 def _keep_own_key(
-    connection: ModelConnection, before: EffectiveModelConfig, previous: str,
-    former_provider: str, keys: dict[str, str],
+    connection: ModelConnection, before: EffectiveModelConfig, former_provider: str, keys: dict[str, str],
 ) -> None:
-    """本机的跟随连接改成独立后，用的仍是来源那把密钥；``previous`` 是它自己以前填的。"""
+    """本机的跟随连接改成独立后，用的仍是来源那把密钥；它自己以前填的挪到一边，不发到新地址。"""
     if not before.api_key:
         connection.own_key_only = connection.own_key_only or before.key_withheld
-        if previous:
-            # 以前那把不是这个地址的。换一个新 id，它留在旧 id 名下，发不到新地址去。
-            connection.id = new_connection_id()
+    reachable = get_connection_scoped_key(connection.id, before.provider)
+    if reachable == before.api_key:
         return
-    if not previous and not connection.own_key_only and get_key(before.provider, before.base_url) == before.api_key:
+    if not reachable and not connection.own_key_only and get_key(before.provider, before.base_url) == before.api_key:
         return  # 按地址本来就取得到
-    if previous and previous != before.api_key:
+    saved = load_keys()
+    kept_scope = f"{connection.id}{API_KEY_SCOPE_SEPARATOR}{before.provider}"
+    kept = saved.get(connection_key_scope(kept_scope), "")
+    previous = saved.get(connection_key_scope(connection.id), "")
+    # 清空一个位置会连它下面留着的一起清掉，所以先清空，再写要留的。
+    if before.api_key or previous:
+        keys[connection.id] = before.api_key
+    if not before.api_key:
+        prefix = connection_key_scope(connection.id) + API_KEY_SCOPE_SEPARATOR
+        for scope, value in saved.items():
+            if scope.startswith(prefix):
+                keys[f"{connection.id}{API_KEY_SCOPE_SEPARATOR}{scope.removeprefix(prefix)}"] = value
+    if kept:
+        keys[kept_scope] = ""
+    if previous and former_provider != before.provider:
+        # 换回原来的服务商时还找得到。
         keys[f"{connection.id}{API_KEY_SCOPE_SEPARATOR}{former_provider}"] = previous
-    keys[connection.id] = before.api_key
+        previous = ""
+    if former := previous or kept:
+        # 同一个服务商、不同的地址：留着，但不能再按服务商取到。
+        keys[f"{kept_scope}{API_KEY_SCOPE_SEPARATOR}former"] = former
 
 
 def _overrides(keys: dict[str, str]) -> dict[str, str]:
@@ -248,8 +263,6 @@ def merge_imported_connections(
             with provider_key_overrides(_overrides(result.connection_keys)):
                 now = _resolve(settings, role, connection)
                 same = now is not None and (_target(now), now.api_key) == (_target(before), before.api_key)
-                # 以前跟随时填过的密钥先留在原服务商名下，不让下面那把盖掉。
-                previous = get_connection_scoped_key(connection.id)
             if same:
                 continue
             former_provider = connection.provider
@@ -259,7 +272,7 @@ def merge_imported_connections(
                 if before.api_key:
                     result.connection_keys[connection.id] = before.api_key
             else:
-                _keep_own_key(connection, before, previous, former_provider, result.connection_keys)
+                _keep_own_key(connection, before, former_provider, result.connection_keys)
             if index == 0:
                 _apply_primary_to_legacy_fields(owner)
     return result
