@@ -169,13 +169,13 @@ def test_unreadable_files_get_one_sentence(tmp_path: Path) -> None:
 
 
 def test_paragraphs_with_unknown_content_are_left_alone(tmp_path: Path) -> None:
-    patched = tmp_path / "math.pptx"
-    math = b'<a14:m xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main"/>'
+    patched = tmp_path / "unknown.pptx"
+    unknown = b'<x:content xmlns:x="urn:example"/>'
     _rewrite_part(
         MIXED,
         patched,
         "ppt/slides/slide4.xml",
-        lambda data: data.replace("<a:t>关键路径</a:t></a:r>".encode(), "<a:t>关键路径</a:t></a:r>".encode() + math),
+        lambda data: data.replace("<a:t>关键路径</a:t></a:r>".encode(), "<a:t>关键路径</a:t></a:r>".encode() + unknown),
     )
     assert "关键路径" not in [unit.text for unit in extract_units(patched)]
 

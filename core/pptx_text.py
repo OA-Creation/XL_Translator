@@ -61,6 +61,7 @@ from core.drawingml_marks import (
     A_T,
     NS_A,
     ParagraphMarks,
+    formula_moved,
     has_marks,
     paragraph_marks,
     read_pieces,
@@ -154,6 +155,8 @@ TARGET_LANG_TAGS = {
 }
 _CJK_LANGS = frozenset({"zh", "ja", "ko"})
 
+#: XML 不收的字符（控制符、落单的代理码点）：模型偶尔带回一个，写进去整份文件就写不出来。
+_ILLEGAL_XML_RE = re.compile("[\x00-\x08\x0b\x0c\x0e-\x1f\ud800-\udfff\ufffe\uffff]")
 _URL_RE = re.compile(r"(?:https?|ftp)://[^\s<>\"'`　-〿一-鿿＀-￯]+")
 _EMAIL_RE = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+")
 _URL_TRAILING = ".,;:!?)]}'\""
@@ -456,7 +459,7 @@ def _text_paragraphs(body) -> list[tuple[object, list]]:
     """文字框里有字的段落和它们的片段（结构不认识的段落跳过，原样保留）。"""
     found = []
     for paragraph in body.findall(A_P):
-        pieces = read_pieces(paragraph)
+        pieces = read_pieces(paragraph, formulas=True)
         if pieces is None or not "".join(piece.text for piece in pieces).strip():
             continue
         found.append((paragraph, pieces))
@@ -533,7 +536,7 @@ class _Walker:
         slots: list[_Slot] = []
         if tree is None:
             return slots
-        counter = [0]
+        counter = [0, 0]
         self._walk(tree, None, scope, slots, counter)
         return slots
 
@@ -552,9 +555,11 @@ class _Walker:
             seen.add(graphic.part)
             yield _Scope(graphic.part, scope.label, "graphic", graphic=graphic), []
 
-    def _next_id(self, scope: _Scope, counter: list[int]) -> str:
-        counter[0] += 1
-        return f"{scope.part}#{counter[0]}"
+    def _next_id(self, scope: _Scope, counter: list[int], marks: ParagraphMarks) -> str:
+        """含公式的段落另外编号（``f1``、``f2``）：旧版不取它们，其余段落的编号要和旧任务记的一样。"""
+        kind = 1 if marks.has_formula else 0
+        counter[kind] += 1
+        return f"{scope.part}#{'f' if kind else ''}{counter[kind]}"
 
     def _walk(self, container, twin_container, scope: _Scope, slots: list[_Slot], counter: list[int]) -> None:
         shapes = list(_shape_children(container))
@@ -594,7 +599,7 @@ class _Walker:
         mirrors = self._mirror_paragraphs(twin.find(P_TX_BODY) if twin is not None else None, found)
         for number, (paragraph, pieces) in enumerate(found, start=1):
             marks = paragraph_marks(paragraph, pieces)
-            unit_id = self._next_id(scope, counter)
+            unit_id = self._next_id(scope, counter, marks)
             if not _has_letters(marks.plain):
                 continue
             context = owner_context if len(found) == 1 else f"{owner_context} · 第 {number} 段"
@@ -649,7 +654,7 @@ class _Walker:
                 mirrors = self._mirror_paragraphs(twin_cell.find(A_TX_BODY) if twin_cell is not None else None, found)
                 for number, (paragraph, pieces) in enumerate(found, start=1):
                     marks = paragraph_marks(paragraph, pieces)
-                    unit_id = self._next_id(scope, counter)
+                    unit_id = self._next_id(scope, counter, marks)
                     if not _has_letters(marks.plain):
                         continue
                     context = owner_context if len(found) == 1 else f"{owner_context} · 第 {number} 段"
@@ -672,7 +677,7 @@ class _Walker:
         slots: list[_Slot] = []
         if root is None:
             return slots
-        counter = [0]
+        counter = [0, 0]
         scope = _Scope(part, label, "notes")
         for shape in root.iter(P_SP):
             info = _ph(shape)
@@ -684,7 +689,7 @@ class _Walker:
             found = _text_paragraphs(body)
             for number, (paragraph, pieces) in enumerate(found, start=1):
                 marks = paragraph_marks(paragraph, pieces)
-                unit_id = self._next_id(scope, counter)
+                unit_id = self._next_id(scope, counter, marks)
                 if not _has_letters(marks.plain):
                     continue
                 context = label if len(found) == 1 else f"{label} · 第 {number} 段"
@@ -1042,10 +1047,14 @@ def _all_shapes(container) -> Iterator[object]:
 
 @dataclass(frozen=True)
 class Translation:
-    """一个单元写回什么：译文，和标记完整的带标记译文（没有为空）。"""
+    """一个单元写回什么：译文，和标记完整的带标记译文（没有为空）。XML 不收的字符去掉。"""
 
     text: str
     marked: str = ""
+
+    def __post_init__(self) -> None:
+        for name in ("text", "marked"):
+            object.__setattr__(self, name, _ILLEGAL_XML_RE.sub("", getattr(self, name)))
 
 
 @dataclass
@@ -1062,6 +1071,8 @@ class WriteResult:
 
 
 REASON_VERTICAL = "竖排文本框，译文可能需要改为横排"
+#: 和 Word 批注里的说法一样。
+REASON_FORMULA_MOVED = "公式位置待核对"
 
 
 def lang_tag(target_lang: str | None) -> str:
@@ -1169,7 +1180,7 @@ def _translation_copy(marks: ParagraphMarks) -> ParagraphMarks | None:
     copy = deepcopy(paragraph)
     copy.tail = None
     paragraph.addnext(copy)
-    pieces = read_pieces(copy)
+    pieces = read_pieces(copy, formulas=True)
     if pieces is None:
         return None
     return paragraph_marks(copy, pieces)
@@ -1181,7 +1192,8 @@ _TRANSLATION_FLAG = "_translation"
 
 def _freeze_numbering(body) -> None:
     """双语对照时写明自动编号的起始号：原段之间插了不带编号的译文段，编号仍是 1、2、3。"""
-    counters: dict[int, tuple[str, int]] = {}
+    #: 级别 → （编号样式，原来写的起始号，下一个号）；起始号不同是另起的一组，不接着前面数。
+    counters: dict[int, tuple[str, int, int]] = {}
     for paragraph in body.findall(A_P):
         if paragraph.get(_TRANSLATION_FLAG) == "1":
             continue
@@ -1190,7 +1202,7 @@ def _freeze_numbering(body) -> None:
         for deeper in [key for key in counters if key > level]:
             del counters[deeper]
         auto = ppr.find(_a("buAutoNum")) if ppr is not None else None
-        pieces = read_pieces(paragraph) or []
+        pieces = read_pieces(paragraph, formulas=True) or []
         if auto is None:
             if _joined(pieces).strip():
                 counters.pop(level, None)
@@ -1201,8 +1213,8 @@ def _freeze_numbering(body) -> None:
         except ValueError:
             start = 1
         previous = counters.get(level)
-        number = previous[1] if previous is not None and previous[0] == scheme else start
-        counters[level] = (scheme, number + 1)
+        number = previous[2] if previous is not None and previous[:2] == (scheme, start) else start
+        counters[level] = (scheme, start, number + 1)
         auto.set("startAt", str(number))
 
 
@@ -1354,6 +1366,8 @@ def _write_part(
             _as_translation_paragraph(copy.paragraph, bulleted=slot.bulleted)
         if context.bilingual and slot.shape_id:
             inserted.setdefault(slot.shape_id, set()).add(slot.paragraph)
+        if formula_moved(slot.marks, value.text, value.marked):
+            review.append(ReviewItem(slot.unit_id, slot.context, REASON_FORMULA_MOVED))
         touched[slot.owner] = None
         if slot.mirrors and slot.twin_owner is not None:
             twins[slot.owner] = slot.twin_owner
@@ -1592,6 +1606,7 @@ def _part_problem(name: str, old_root, new_root, check: _PartCheck) -> str:
 
 
 __all__ = [
+    "REASON_FORMULA_MOVED",
     "REASON_VERTICAL",
     "TARGET_LANG_TAGS",
     "FitIssue",

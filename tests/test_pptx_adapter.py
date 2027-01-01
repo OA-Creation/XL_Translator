@@ -8,6 +8,7 @@ model: the output is a .pptx next to the others, the notes switch reaches
 
 from __future__ import annotations
 
+import json
 import re
 import shutil
 import zipfile
@@ -29,6 +30,7 @@ from core import tm_manager
 from core.format_adapter import BUNDLED_ADAPTERS_DIR, AdapterError, InProcessAdapterHost, load_manifest
 from core.pptx_fit import LAYOUT_MODES
 from core.task_runner_messages import DoneMsg
+from core.word_inline_marks import PLACE_MARKS_PROMPT
 from settings import AppSettings, ExtensionSettings
 from tests.app_data_isolation import IsolatedAppDataTestCase
 from tests.test_adapter_runner import FakeEngine, _drain, _item
@@ -51,6 +53,8 @@ class FrenchEngine(FakeEngine):
 
 
 C = "http://schemas.openxmlformats.org/drawingml/2006/chart"
+A14 = "http://schemas.microsoft.com/office/drawing/2010/main"
+MATH = "http://schemas.openxmlformats.org/officeDocument/2006/math"
 
 
 def french(text: str) -> str:
@@ -243,6 +247,79 @@ class PptxTaskTests(IsolatedAppDataTestCase):
             ("第 7 页 · TextBox 1", "竖排文本框，译文可能需要改为横排")
         ]
         assert result["status"] == "needs_review" and result["review_count"] == 1, result
+
+    def _formula_deck(self, name: str) -> Path:
+        path = self.source / name
+        math = f'<a14:m xmlns:a14="{A14}"><m:oMath xmlns:m="{MATH}"><m:r><m:t>x</m:t></m:r></m:oMath></a14:m>'
+        with zipfile.ZipFile(FIXTURES / "mixed.pptx") as before, zipfile.ZipFile(path, "w") as after:
+            for part in before.namelist():
+                data = before.read(part)
+                if part == "ppt/slides/slide4.xml":
+                    text = data.decode("utf-8")
+                    assert "<a:t>关键路径</a:t></a:r>" in text
+                    data = text.replace(
+                        "<a:t>关键路径</a:t></a:r>", f"<a:t>其中 </a:t></a:r>{math}<a:r><a:t> 为梁的长度</a:t></a:r>"
+                    ).encode("utf-8")
+                after.writestr(part, data)
+        return path
+
+    def _formula_result(self, engine: FakeEngine, path: Path) -> tuple[str, int]:
+        """The formula's paragraph in the output, and how many formulas are listed for review."""
+        messages = self._run(engine, [path])
+        done = next(message for message in messages if isinstance(message, DoneMsg))
+        with zipfile.ZipFile(done.file_results[0]["output_path"]) as package:
+            root = etree.fromstring(package.read("ppt/slides/slide4.xml"))
+        formula = next(root.iter(f"{{{A14}}}m"))
+        shown = "".join("[x]" if child is formula else "".join(child.itertext()) for child in formula.getparent())
+        return shown, len([item for item in done.review["items"] if item["issue"] == "公式位置待核对"])
+
+    def test_a_sentence_with_a_formula_is_translated_around_it(self) -> None:
+        path = self._formula_deck("计算说明.pptx")
+        sent = "其中 <x1/> 为梁的长度"
+        for answer, expected in (
+            ("où <x1/> est la longueur de la poutre", ("où [x] est la longueur de la poutre", 0)),
+            # French puts a no-break space before the colon; next to a formula the two versions differ by spaces.
+            ("avec <x1/> : longueur de la poutre", ("avec [x] : longueur de la poutre", 0)),
+            # The model lost the formula and never says where it goes.
+            ("où est la longueur de la poutre", ("où est la longueur de la poutre[x]", 1)),
+        ):
+            tm_manager.discard_database()
+            tm_manager.init_db()
+            engine = MarkKeepingEngine()
+            with patch.dict(MARKED_FRENCH, {sent: answer}):
+                assert self._formula_result(engine, path) == expected, answer
+            assert sent in [text for batch in engine.calls for text in batch]
+
+    def test_the_model_places_a_formula_missing_from_the_translation(self) -> None:
+        sent = "其中 <x1/> 为梁的长度"
+
+        class Placing(MarkKeepingEngine):
+            asked = 0
+
+            def chat(self, system, user):
+                if system != PLACE_MARKS_PROMPT:
+                    return super().chat(system, user)
+                items = json.loads(user)
+                self.asked += sum(item["原文"] == sent for item in items)
+                return json.dumps([re.sub("^([Oo]ù) ", r"\1 <x1/> ", item["译文"]) for item in items], ensure_ascii=False)
+
+        expected = ("où [x] est la longueur de la poutre", 0)
+        engine = Placing()
+        with patch.dict(MARKED_FRENCH, {sent: "où est la longueur de la poutre"}):
+            assert self._formula_result(engine, self._formula_deck("一.pptx")) == expected
+        assert engine.asked == 1
+        # The same sentence in another deck comes from the memory library, which holds plain text only.
+        engine = Placing()
+        shown, moved = self._formula_result(engine, self._formula_deck("二.pptx"))
+        assert (shown.lower(), moved) == expected
+        assert engine.asked == 1 and sent not in [text for batch in engine.calls for text in batch]
+
+    def test_a_control_character_is_not_taken_for_a_missing_translation(self) -> None:
+        path = self._formula_deck("计算说明.pptx")
+        with patch.dict(MARKED_FRENCH, {"其中 <x1/> 为梁的长度": "où <x1/> est la long\x01ueur de la poutre"}):
+            messages = self._run(MarkKeepingEngine(), [path])
+        done = next(message for message in messages if isinstance(message, DoneMsg))
+        assert [item["issue"] for item in done.review["items"]] == ["竖排文本框，译文可能需要改为横排"]
 
     def test_bold_and_links_inside_a_paragraph_reach_the_translation(self) -> None:
         # Mac check of the first PPT build (run before the extension pages sent marks):

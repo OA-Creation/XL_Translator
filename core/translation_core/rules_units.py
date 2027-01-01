@@ -14,6 +14,7 @@ from loguru import logger
 from core.format_adapter import AdapterError
 from core.post_write_check import PROBLEM_UNIT, STATUS_TEXT, missing_translations, source_pieces
 from core.translation_core.job import FileJob
+from core.typography_step import same_but_spaces
 from core.translation_core.wording import PROTECT_HINT, REASON_PROTECTED
 from core.user_rules.session import TOKEN_FORMAT, TOKEN_RE as RULE_TOKEN_RE, current as current_rules
 from core.word_inline_marks import PLACE_MARKS_BATCH, InlineMarkEngine, place_marks, strip_marks
@@ -21,6 +22,9 @@ from engines.base_engine import engine_supports_chat
 from translator_adapter import READ_BACK_OPTION, STATUS_MEMORY, STATUS_TRANSLATED, TextUnit
 
 _TOKEN_RE = re.compile(r"⟦\s*(\d+)\s*⟧")
+#: 代表公式的占位符（``<x1/>``），去掉后不留文字。
+_SLOT_RE = re.compile(r"<\s*x\s*\d+\s*/\s*>", re.IGNORECASE)
+_CONTROL_RE = re.compile("[\x00-\x08\x0b\x0c\x0e-\x1f]")
 
 
 def has_text(value: str) -> bool:
@@ -173,6 +177,31 @@ def restore_protected(job: FileJob, unit: TextUnit, sent: str, value: str | None
     return value
 
 
+def marked_settled(marked: str, translation: str) -> bool:
+    """带标记的译文去掉标记后是不是定稿译文；带占位符的不计较空格（``same_but_spaces``）。"""
+    plain = strip_marks(marked).strip()
+    return plain == translation or (_SLOT_RE.search(marked) is not None and same_but_spaces(plain, translation))
+
+
+def _place_requests(missing: list[tuple[str, str, str]]) -> list[list[tuple[str, str, str]]]:
+    """补标记的请求：[(单元 id, 带标记原文, 译文)] → ``place_marks`` 的几批 [(键, 带标记原文, 译文)]。
+
+    带占位符的，``place_marks`` 要用去掉标记的原文当键，才认得出每个占位符代表什么；同一批里键不能重复，
+    原文一样的几处（译文可能不同）分到几批。没有占位符的照旧用单元 id。
+    """
+    rounds: list[list[tuple[str, str, str]]] = []
+    used: list[set[str]] = []
+    for unit_id, marked, translation in missing:
+        key = strip_marks(marked) if _SLOT_RE.search(marked) else unit_id
+        index = next((number for number, keys in enumerate(used) if key not in keys), len(rounds))
+        if index == len(rounds):
+            rounds.append([])
+            used.append(set())
+        rounds[index].append((key, marked, translation))
+        used[index].add(key)
+    return rounds
+
+
 def attach_marks(job: FileJob) -> None:
     """R2.2：给带段内格式的单元填 ``marked_translation``。
 
@@ -201,7 +230,7 @@ def attach_marks(job: FileJob) -> None:
         if entry is not None and entry[0] == marked_sent:
             masks = job.masks.get(unit.id)
             candidate = unmask_protected(entry[1], masks) if masks else entry[1]
-        if candidate is not None and strip_marks(candidate).strip() == unit.translation:
+        if candidate is not None and marked_settled(candidate, unit.translation):
             unit.marked_translation = candidate.strip()
         elif job.sent[unit.id] not in job.local_marks_only:
             masks = job.masks.get(unit.id, [])
@@ -231,18 +260,28 @@ def attach_marks(job: FileJob) -> None:
     if not missing or shell.stop_event.is_set():
         return
     engine = shell.service.engine()
-    if engine_supports_chat(engine):
-        shell.add_api_calls(-(-len(missing) // PLACE_MARKS_BATCH))
     label = shell.label or "扩展"
-    placed = place_marks(
-        engine,
-        missing,
-        should_stop=shell.stop_event.is_set,
-        log=lambda message: logger.info(f"[{label}] {message}"),
-    )
+    requests = {unit_id: (marked, translation) for unit_id, marked, translation in missing}
+    results: dict[tuple[str, str], str] = {}
+    for items in _place_requests(missing):
+        if shell.stop_event.is_set():
+            break
+        items = [item for item in items if item[1:] not in results]
+        if not items:
+            continue
+        if engine_supports_chat(engine):
+            shell.add_api_calls(-(-len(items) // PLACE_MARKS_BATCH))
+        answers = place_marks(
+            engine,
+            items,
+            should_stop=shell.stop_event.is_set,
+            log=lambda message: logger.info(f"[{label}] {message}"),
+        )
+        results.update({(marked, text): answers[key][1] for key, marked, text in items if key in answers})
+    placed = {unit_id: results[request] for unit_id, request in requests.items() if request in results}
     for unit in job.written:
         if unit.id in placed:
-            result = placed[unit.id][1]
+            result = placed[unit.id]
             if rules is not None and rule_masks.get(unit.id):
                 result = rules.unmask(result, rule_masks[unit.id])
                 if result is None:
@@ -281,7 +320,8 @@ def post_write_check(job: FileJob) -> None:
     """
     shell, output = job.shell, job.output
     candidates = [
-        (unit.id, unit.translation)
+        # 有的格式写不进控制字符，写出时去掉了。
+        (unit.id, _CONTROL_RE.sub("", unit.translation))
         for unit in job.written
         if unit.status in (STATUS_TRANSLATED, STATUS_MEMORY) and not same_text(unit.translation, unit.text)
     ]
@@ -298,7 +338,9 @@ def post_write_check(job: FileJob) -> None:
     by_id = {unit.id: unit for unit in job.units}
     # 用 marked 把一句话拆到几处写回的单元（字幕跨条），双语成品里整句译文被各处原文隔开，按处核对。
     pieces = {unit_id: source_pieces(by_id[unit_id].marked) for unit_id, _ in candidates if unit_id in by_id}
-    missing = set(missing_translations((unit.text for unit in output_units), candidates, pieces=pieces))
+    missing = set(
+        missing_translations((_CONTROL_RE.sub("", unit.text) for unit in output_units), candidates, pieces=pieces)
+    )
     if not missing:
         return
     for unit in job.written:

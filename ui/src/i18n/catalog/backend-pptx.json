@@ -5,6 +5,7 @@
   "{0} 个 SmartArt 图形中的文字未翻译": {"en": "Text in {0} SmartArt graphic(s) was not translated", "fr": "Le texte de {0} graphique(s) SmartArt n'a pas été traduit"},
   "{0} 条批注未翻译": {"en": "{0} comment(s) were not translated", "fr": "{0} commentaire(s) n'ont pas été traduits"},
   "竖排文本框，译文可能需要改为横排": {"en": "Vertical text box; the translation may need to be set horizontal", "fr": "Zone de texte verticale ; la traduction devra peut-être passer à l'horizontale"},
+  "公式位置待核对": {"en": "Check the position of the formula", "fr": "Position de la formule à vérifier"},
   "缩到下限仍放不下": {"en": "Still does not fit at the smallest size", "fr": "Ne tient toujours pas à la taille minimale"},
   "缩到 {0}% 仍放不下": {"en": "Still does not fit at {0}%", "fr": "Ne tient toujours pas à {0} %"},
   "字号不变，加高后盖住了其他内容": {"en": "Font size kept; the enlarged box covers other content", "fr": "Taille conservée ; la zone agrandie recouvre d’autres éléments"},

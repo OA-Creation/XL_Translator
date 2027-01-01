@@ -14,8 +14,12 @@
 - 判断「格式是否不同」时忽略语言、拼写检查、字距、字体名这些不影响外观的东西
   （中西文混排的段落常按文种拆成几个片段）。
 
-保底与 Word 一致：结构不简单（段里有公式等不认识的元素）的段落不翻；标记少了、多了、
-乱了，整段写进主体格式（字数最多的那种格式），不报错。片段数和原来一样时只换各片段的
+- 句中的公式（``a14:m``）和 Word 一样写成占位符 ``<xN/>``：不在纯文字里，模型只放位置，写回时
+  原样放回原来的公式。段首段尾的公式不发给模型，固定留在段首段尾。
+
+保底与 Word 一致：结构不简单（段里有不认识的元素）的段落不翻；标记少了、多了、
+乱了，整段写进主体格式（字数最多的那种格式），不报错；这时句中的公式放到段尾，
+``formula_moved`` 报出来请人核对。片段数和原来一样时只换各片段的
 文字，片段的格式原样不动（不重建）。
 """
 
@@ -28,7 +32,14 @@ import re
 
 from lxml import etree
 
-from core.word_inline_marks import MAX_GROUPS_PER_UNIT, parse_marked, strip_marks
+from core.word_inline_marks import (
+    MAX_GROUPS_PER_UNIT,
+    MAX_PLACEHOLDERS_PER_UNIT,
+    Slot,
+    parse_marked,
+    strip_marks,
+)
+from core.typography_step import same_but_spaces
 
 NS_A = "http://schemas.openxmlformats.org/drawingml/2006/main"
 
@@ -45,8 +56,11 @@ A_T = _a("t")
 A_RPR = _a("rPr")
 A_PPR = _a("pPr")
 A_END_PARA_RPR = _a("endParaRPr")
+#: 段落里的公式（Office 2010 起），和 ``a:r`` 平级，里面是 ``m:oMath`` 或 ``m:oMathPara``。
+A14_MATH = "{http://schemas.microsoft.com/office/drawing/2010/main}m"
 
 _TAG_ID_RE = re.compile(r"<\s*g\s*(\d+)\s*>", re.IGNORECASE)
+_SLOT_ID_RE = re.compile(r"<\s*x\s*(\d+)\s*/\s*>", re.IGNORECASE)
 _PARAGRAPH_TAGS = frozenset({A_PPR, A_R, A_BR, A_FLD, A_END_PARA_RPR})
 
 #: ``a:rPr`` 上不影响外观的属性：语言、拼写检查和智能标记的状态、字距、东亚排版细节。
@@ -69,7 +83,7 @@ _IGNORED_CHILDREN = frozenset({_a("latin"), _a("ea"), _a("cs"), _a("sym"), _a("e
 
 @dataclass
 class Piece:
-    """段落里的一个片段：文字片段、换行或自动字段。"""
+    """段落里的一个片段：文字片段、换行、自动字段或公式（没有文字）。"""
 
     element: object
     text: str
@@ -85,6 +99,10 @@ class Piece:
     @property
     def is_field(self) -> bool:
         return self.tag == A_FLD
+
+    @property
+    def is_formula(self) -> bool:
+        return self.tag == A14_MATH
 
     @property
     def rpr(self):
@@ -109,23 +127,38 @@ class ParagraphMarks:
     #: 带 ``<gN>`` 标记的版本；格式统一或不能加标记时为空。
     marked: str = ""
     groups: dict[int, Group] = field(default_factory=dict)
+    #: 占位符编号 → 它代表的公式（紧挨着的几个并成一个）。
+    slots: dict[int, list[Piece]] = field(default_factory=dict)
     #: 主体格式来自哪个片段（没有文字片段时为 None）。
     base: Piece | None = None
-    #: 被去掉的首尾空白，写回时原样补上。
-    lead: str = ""
-    trail: str = ""
+    #: 被去掉的首尾空白，以及段首段尾的公式，按原来的顺序；写回时原样补上。
+    lead: list[str | Piece] = field(default_factory=list)
+    trail: list[str | Piece] = field(default_factory=list)
+
+    @property
+    def has_formula(self) -> bool:
+        return any(piece.is_formula for piece in self.pieces)
+
+    @property
+    def middle_formulas(self) -> list[Piece]:
+        """夹在文字中间的公式（段首段尾的不算）。"""
+        edges = [item for item in (*self.lead, *self.trail) if isinstance(item, Piece)]
+        return [piece for piece in self.pieces if piece.is_formula and not any(piece is edge for edge in edges)]
 
 
 def _run_text(element) -> str:
     return "".join(node.text or "" for node in element.iter(A_T))
 
 
-def read_pieces(paragraph) -> list[Piece] | None:
-    """段落的片段；段里有不认识的元素（公式、内容控件）时返回 None，这一段不翻。"""
+def read_pieces(paragraph, *, formulas: bool = False) -> list[Piece] | None:
+    """段落的片段；段里有不认识的元素时返回 None，这一段不翻。``formulas``：认公式，否则公式也算不认识。"""
     pieces: list[Piece] = []
     for child in paragraph:
         tag = child.tag
         if not isinstance(tag, str):
+            continue
+        if tag == A14_MATH and formulas:
+            pieces.append(Piece(child, ""))
             continue
         if tag not in _PARAGRAPH_TAGS:
             return None
@@ -160,12 +193,33 @@ def look_key(rpr) -> tuple:
     return (tuple(sorted(attrs)), children)
 
 
+def _edges(pieces: list[Piece], start: int, end: int) -> tuple[list[str | Piece], list[str | Piece]]:
+    """文字（去掉首尾空白后在 ``start``–``end``）前面和后面的空白与公式，按原来的顺序。"""
+    lead: list[str | Piece] = []
+    trail: list[str | Piece] = []
+    offset = 0
+    for piece in pieces:
+        begin, offset = offset, offset + len(piece.text)
+        if piece.is_formula:
+            if begin <= start:
+                lead.append(piece)
+            elif begin >= end:
+                trail.append(piece)
+            continue
+        if begin < start:
+            lead.append(piece.text[: start - begin])
+        if offset > end:
+            trail.append(piece.text[max(0, end - begin):])
+    return lead, trail
+
+
 def paragraph_marks(paragraph, pieces: list[Piece]) -> ParagraphMarks:
     """算出一段的纯文字和标记版本（``groups`` 为空表示不需要标记）。"""
     full = "".join(piece.text for piece in pieces)
     plain = full.strip()
-    lead = full[: len(full) - len(full.lstrip())]
-    trail = full[len(full.rstrip()):] if plain else ""
+    text_start = len(full) - len(full.lstrip())
+    text_end = len(full.rstrip()) if plain else len(full)
+    lead, trail = _edges(pieces, text_start, text_end)
     runs = [piece for piece in pieces if piece.tag == A_R and piece.text]
     weights: dict[tuple, int] = {}
     for piece in runs:
@@ -199,15 +253,26 @@ def paragraph_marks(paragraph, pieces: list[Piece]) -> ParagraphMarks:
         same = before is not None and before == after and before != "break"
         keys[index] = before if same and before[0] == "look" else None  # type: ignore[index]
 
+    middle = {id(piece) for piece in result.middle_formulas}
     groups: dict[int, Group] = {}
+    slots: dict[int, list[Piece]] = {}
     parts: list[str] = []
     current: object = None
     offset = 0
-    end_limit = len(full) - len(trail)
     for index, piece in enumerate(pieces):
         start, end = offset, offset + len(piece.text)
         offset = end
-        lo, hi = max(start, len(lead)), min(end, end_limit)
+        if id(piece) in middle:
+            if parts and parts[-1] == f"<x{len(slots)}/>":
+                slots[len(slots)].append(piece)
+                continue
+            if current is not None and keys[index] != current:
+                parts.append(f"</g{len(groups)}>")
+                current = None
+            slots[len(slots) + 1] = [piece]
+            parts.append(f"<x{len(slots)}/>")
+            continue
+        lo, hi = max(start, text_start), min(end, text_end)
         if lo >= hi:
             continue
         text = full[lo:hi]
@@ -228,13 +293,14 @@ def paragraph_marks(paragraph, pieces: list[Piece]) -> ParagraphMarks:
         parts.append(text)
     if current is not None:
         parts.append(f"</g{len(groups)}>")
-    if not groups or len(groups) > MAX_GROUPS_PER_UNIT:
+    if not (groups or slots) or len(groups) > MAX_GROUPS_PER_UNIT or len(slots) > MAX_PLACEHOLDERS_PER_UNIT:
         return result
     marked = "".join(parts)
     if strip_marks(marked) != plain:
         return result
     result.marked = marked
     result.groups = groups
+    result.slots = slots
     return result
 
 
@@ -247,11 +313,28 @@ def _first_index(pieces: list[Piece], look: tuple) -> int:
 
 @dataclass
 class _Out:
-    """要写进段落的一截：文字和它沿用格式的那个原片段，或者一个原样放回的字段。"""
+    """要写进段落的一截：文字和它沿用格式的那个原片段，或者一个原样放回的字段、公式。"""
 
     text: str
     source: Piece | None
     field: Piece | None = None
+
+
+#: 词和词之间不空格的文字：汉字、假名、韩文字母之外，还有泰文、老挝文、缅文、高棉文。
+_UNSPACED_RE = re.compile("[\u0e00-\u0eff\u1000-\u109f\u1100-\u11ff\u1780-\u17ff\u2e80-\ud7ff\uf900-\ufaff]")
+
+
+def _ends_with_spaced_letter(text: str) -> bool:
+    return text[-1:].isalpha() and not _UNSPACED_RE.match(text[-1])
+
+
+def _space_before_formula(out: list[_Out], marks: ParagraphMarks, slot: int) -> None:
+    """公式紧贴在前一个词后面（「où[x] est」）时补一个空格：只补位置的那一步不能改译文的空格。
+    原文里就紧贴着字母的（「f[x]」）照原样。"""
+    before = marks.marked[: marks.marked.index(f"<x{slot}/>")]
+    if out and out[-1].field is None and _ends_with_spaced_letter(out[-1].text):
+        if not _ends_with_spaced_letter(strip_marks(before)):
+            out[-1].text += " "
 
 
 def _segments_from_marked(marks: ParagraphMarks, marked_translation: str) -> list[_Out] | None:
@@ -262,8 +345,9 @@ def _segments_from_marked(marks: ParagraphMarks, marked_translation: str) -> lis
     out: list[_Out] = []
     for line_number, (line, sent_line) in enumerate(zip(lines, sent_lines)):
         ids = [int(number) for number in _TAG_ID_RE.findall(sent_line)]
-        if ids:
-            pieces = parse_marked(line, ids)
+        slot_ids = [int(number) for number in _SLOT_ID_RE.findall(sent_line)]
+        if ids or slot_ids:
+            pieces = parse_marked(line, ids, slot_ids)
         else:
             pieces = [(line, None)] if strip_marks(line) == line else None
         if pieces is None:
@@ -271,6 +355,10 @@ def _segments_from_marked(marks: ParagraphMarks, marked_translation: str) -> lis
         if line_number:
             out.append(_Out("\n", marks.base))
         for text, group in pieces:
+            if isinstance(text, Slot):
+                _space_before_formula(out, marks, text.id)
+                out.extend(_Out("", None, field=formula) for formula in marks.slots[text.id])
+                continue
             if group is None:
                 if text:
                     out.append(_Out(text, marks.base))
@@ -284,14 +372,19 @@ def _segments_from_marked(marks: ParagraphMarks, marked_translation: str) -> lis
 
 
 def _segments_plain(marks: ParagraphMarks, translation: str) -> list[_Out]:
-    """没有可用的标记：整段写进主体格式；字段放回它的文字在译文里出现的位置。"""
+    """没有可用的标记：整段写进主体格式；字段放回它的文字在译文里出现的位置；句中的公式放段尾。"""
     base = marks.base
     leading: list[_Out] = []
     placed: list[_Out] = []
     trailing: list[_Out] = []
     rest = translation
     before = ""
+    middle = marks.middle_formulas
     for piece in marks.pieces:
+        if piece.is_formula:
+            if any(piece is item for item in middle):
+                trailing.append(_Out("", None, field=piece))
+            continue
         if not piece.is_field:
             before += piece.text
             continue
@@ -310,13 +403,28 @@ def _segments_plain(marks: ParagraphMarks, translation: str) -> list[_Out]:
     return leading + placed + trailing
 
 
+def _marked_segments(marks: ParagraphMarks, translation: str, marked_translation: str) -> list[_Out] | None:
+    if not marked_translation or not marks.marked:
+        return None
+    settled = strip_marks(marked_translation)
+    if settled != translation and not (marks.slots and same_but_spaces(settled, translation)):
+        return None
+    return _segments_from_marked(marks, marked_translation)
+
+
 def translation_segments(marks: ParagraphMarks, translation: str, marked_translation: str = "") -> list[_Out]:
     """译文要写成哪几截。带标记的译文能用就按标记，否则整段写法。"""
-    if marked_translation and marks.groups and strip_marks(marked_translation) == translation:
-        segments = _segments_from_marked(marks, marked_translation)
-        if segments is not None:
-            return segments
-    return _segments_plain(marks, translation)
+    segments = _marked_segments(marks, translation, marked_translation)
+    return segments if segments is not None else _segments_plain(marks, translation)
+
+
+def formula_moved(marks: ParagraphMarks, translation: str, marked_translation: str = "") -> bool:
+    """句中有公式、译文里却没有它的位置，写回时只能放到段尾：要请人核对。"""
+    return bool(marks.middle_formulas) and _marked_segments(marks, translation, marked_translation) is None
+
+
+def _edge_segments(items: list[str | Piece], base: Piece | None) -> list[_Out]:
+    return [_Out(item, base) if isinstance(item, str) else _Out("", None, field=item) for item in items]
 
 
 def _new_run(text: str, source: Piece | None):
@@ -370,11 +478,11 @@ def write_paragraph(marks: ParagraphMarks, translation: str, marked_translation:
     否则删掉原来的文字片段、换行和字段，按译文重新生成。
     """
     paragraph = marks.paragraph
-    segments = translation_segments(marks, translation, marked_translation)
-    if marks.lead:
-        segments.insert(0, _Out(marks.lead, marks.base))
-    if marks.trail:
-        segments.append(_Out(marks.trail, marks.base))
+    segments = [
+        *_edge_segments(marks.lead, marks.base),
+        *translation_segments(marks, translation, marked_translation),
+        *_edge_segments(marks.trail, marks.base),
+    ]
     nodes = _nodes(segments)
     old = list(marks.pieces)
     if len(nodes) == len(old) and all(
@@ -433,6 +541,7 @@ __all__ = [
     "Group",
     "ParagraphMarks",
     "Piece",
+    "formula_moved",
     "has_marks",
     "look_key",
     "paragraph_marks",
