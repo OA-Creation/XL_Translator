@@ -7,7 +7,7 @@ from dataclasses import asdict, fields
 from pathlib import Path
 from typing import Any
 
-from fastapi import FastAPI, Header, HTTPException
+from fastapi import FastAPI, Header, HTTPException, Query
 from fastapi.responses import FileResponse, StreamingResponse
 from loguru import logger
 
@@ -481,6 +481,19 @@ def register(app: FastAPI) -> None:
                 pass
         return StreamingResponse(
             app.state.task_manager.iter_sse(task_id, after_event_id=after),
+            media_type="text/event-stream",
+            headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+        )
+
+    @app.get("/api/task-events")
+    def shared_task_events(sub: list[str] = Query(default=[])) -> StreamingResponse:
+        # 界面用这一条：sub=任务编号:已收到的事件编号，可以重复，顺序就是流里的 sub 序号。
+        subscriptions = []
+        for item in sub:
+            task_id, _, cursor = item.rpartition(":")
+            subscriptions.append((task_id, int(cursor) if cursor.isdecimal() else 0))
+        return StreamingResponse(
+            app.state.task_manager.iter_shared_sse(subscriptions),
             media_type="text/event-stream",
             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
         )

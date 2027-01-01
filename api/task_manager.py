@@ -63,6 +63,7 @@ from core.task_runner_messages import (
 from core.task_runner_messages import ConnectionSwitchMsg, PausedMsg
 from api.pdf_reopen import rebuild_task
 from api.surfaces import RunnerRequest, get_surface
+from api.task_event_stream import SSE_FLUSH_PADDING, EventSignal, events_after, iter_shared_sse, sse_event
 from core.review_edit.ledger import register_outputs
 from core.review_edit.ledger import save as save_review_ledger
 from core.review_edit.record import Recorder as ReviewRecorder
@@ -113,10 +114,6 @@ _DIAGNOSTIC_PHASES = {
     "生成文件": "generate",
     "记忆库清洗": "tm_clean",
 }
-
-
-# 见 _iter_task_sse：把 WebKit 攒着不交出的小块事件推出去。2 KB 在本机回环上可以忽略。
-SSE_FLUSH_PADDING = ":" + " " * 2048 + "\n\n"
 
 
 @dataclass
@@ -266,6 +263,7 @@ class TranslationTaskManager:
         # Set once the process is on its way out; SSE loops check it so an
         # open stream cannot hold up a graceful shutdown.
         self._shutdown = threading.Event()
+        self._event_signal = EventSignal()
         # A complete sidecar restart cannot safely resume a frozen runner.  A
         # prior process may have recorded an active summary, so close that
         # state before this manager accepts fresh work.
@@ -1982,7 +1980,7 @@ class TranslationTaskManager:
             with task.condition:
                 task.rerun_active = False
                 task.rerun_kind = ""
-                task.condition.notify_all()
+                self._wake_streams(task)
 
     def _apply_page_action_patch(self, task: ApiTask, patch: dict[str, Any]) -> None:
         """单页重生成 / 换回上一版成功后，把新结果连同任务状态、逐文件状态一起换上（调用方持有 task.condition）。
@@ -2091,7 +2089,7 @@ class TranslationTaskManager:
                 with task.condition:
                     task.rerun_active = False
                     task.rerun_kind = ""
-                    task.condition.notify_all()
+                    self._wake_streams(task)
                 lease.release()
             self._retire_terminal_task(task)
 
@@ -2182,22 +2180,14 @@ class TranslationTaskManager:
         *,
         after_event_id: int,
     ) -> Generator[str, None, None]:
-        def pending_after(cursor: int) -> list[dict[str, Any]]:
-            # 持有 condition 时按连续编号定位。终态可能已删去前缀，落后的订阅从保留的首条接上。
-            events = task.events
-            if not events:
-                return []
-            start = max(0, cursor + 1 - events[0]["id"])
-            return events[start:]
-
         last_id = max(0, int(after_event_id or 0))
         while True:
             with task.condition:
-                pending = pending_after(last_id)
+                pending = events_after(task, last_id)
                 terminal = task.terminal
                 if not pending and not terminal:
                     task.condition.wait(timeout=15)
-                    pending = pending_after(last_id)
+                    pending = events_after(task, last_id)
                     terminal = task.terminal
             if not pending:
                 if terminal or self._shutdown.is_set():
@@ -2206,8 +2196,7 @@ class TranslationTaskManager:
                 continue
             for event in pending:
                 last_id = event["id"]
-                payload = json.dumps(event["data"], ensure_ascii=False, separators=(",", ":"))
-                yield f"id: {event['id']}\nevent: {event['type']}\ndata: {payload}\n\n"
+                yield sse_event(event)
             # 每批事件后补一段 SSE 注释。macOS 的 WebView（WebKit）会把流里零碎的小块
             # 攒着，等后面再来数据才交给页面：一批事件里最后那条（常常是文件进度）就一直
             # 慢一拍，界面上计数比运行日志少一批。注释行界面直接忽略，只用来把前面的
@@ -2215,6 +2204,17 @@ class TranslationTaskManager:
             yield SSE_FLUSH_PADDING
             if terminal:
                 return
+
+    def iter_shared_sse(self, subscriptions: list[tuple[str, int]]) -> Generator[str, None, None]:
+        """几个任务共用一条流（api/task_event_stream.py）；不在了的任务在流里说明，不影响别的。"""
+        with self._lock:
+            found = [(self._tasks.get(task_id), cursor) for task_id, cursor in subscriptions]
+        return iter_shared_sse(found, signal=self._event_signal, shutting_down=self._shutdown.is_set)
+
+    def _wake_streams(self, task: ApiTask) -> None:
+        """叫醒等这个任务的事件流；调用方持有 ``task.condition``。"""
+        task.condition.notify_all()
+        self._event_signal.notify()
 
     def begin_shutdown(self) -> None:
         """Ask every live runner to stop, without waiting for any of them.
@@ -2231,7 +2231,7 @@ class TranslationTaskManager:
                 terminal = task.terminal
                 if not terminal and task.state != "stopping":
                     task.state = "stopping"
-                task.condition.notify_all()
+                self._wake_streams(task)
             if terminal and not task.rerun_active:
                 continue
             try:
@@ -2593,7 +2593,7 @@ class TranslationTaskManager:
             if task.rerun_kind == "review_rewrite":
                 task.rerun_active = False
                 task.rerun_kind = ""
-                task.condition.notify_all()
+                self._wake_streams(task)
 
     @contextmanager
     def pdf_review_rewrite_lock(self, task_id: str) -> Generator[Any | None, None, None]:
@@ -2910,7 +2910,7 @@ class TranslationTaskManager:
                 pending_record = self._history_snapshot(task)
             else:
                 task.history_dirty = True
-            task.condition.notify_all()
+            self._wake_streams(task)
         if pending_record is not None:
             self._write_task_history(task, *pending_record)
         elif not task.terminal and history_cache_enabled():

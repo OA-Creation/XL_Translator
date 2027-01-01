@@ -589,6 +589,7 @@ async function workedStates(browser, info, root, locale, size, pseudo) {
     await scan(page, run, "21_面板_正在用的模型");
     await page.keyboard.press("Escape");
     await page.unroute("**/api/tasks**");
+    await page.unroute("**/api/task-events**");
   });
 
   // 上面第 22 步拦接口给假数据，查不出「界面没连上引擎」这类错，所以先走一遍真后端（每次运行查一遍就够）。
@@ -708,12 +709,15 @@ async function fakeRunningTasks(page) {
     const url = new URL(route.request().url());
     if (route.request().method() !== "GET") return route.continue();
     if (url.pathname === "/api/tasks") return route.fulfill({ json: { active: tasks, recent: [] } });
-    const match = /^\/api\/tasks\/([^/]+)(\/events)?$/.exec(url.pathname);
+    const match = /^\/api\/tasks\/([^/]+)$/.exec(url.pathname);
     const task = match && tasks.find((item) => item.task_id === match[1]);
     if (!task) return route.continue();
-    if (match[2]) return route.fulfill({ status: 200, headers: { "content-type": "text/event-stream" }, body: ": keep\n\n" });
     return route.fulfill({ json: task });
   });
+  await page.route("**/api/task-events**", (route) => route.fulfill({
+    status: 200, headers: { "content-type": "text/event-stream" },
+    body: new URL(route.request().url()).searchParams.getAll("sub").map((_, index) => `sub: ${index}\nevent: sub_open\ndata: {}\n\n`).join(""),
+  }));
 }
 
 function summarize() {

@@ -46,6 +46,7 @@
 | `cli/` | 命令行（`types`、`scan`、`translate`、`status`、`stop`）和 MCP 服务器（`mcp`），见下文「命令行与 MCP 入口」 |
 | `core/engine_client.py`、`core/engine_file.py` | 连上正在运行的引擎或自己拉起一个；引擎写的连接文件 `run/engine.json` |
 | `api/task_manager.py` | 任务生命周期：准备、互斥与资源占用、启动执行器、把执行器消息转成任务事件、历史落盘、暂停/继续/停止 |
+| `api/task_event_stream.py` | 几个任务共用的一条事件流：浏览器内核最多同时开 6 条连接，不能每个任务占一条 |
 | `api/task_contracts.py` | 执行器协议 `Runner`、`TaskOptions`、任务异常 |
 | `core/runner_base.py` | 所有执行器共用的「后台线程 + 消息队列」外壳 `BaseTaskRunner` |
 | `translator_adapter/` | 格式适配器要 import 的协议类型（只依赖标准库），见下文「格式适配器」 |
@@ -152,7 +153,7 @@
 4. **回传进度**：执行器只往队列里放消息（`core/task_runner_messages.py`）。任务管理器的
    泵线程（`_pump_runner`）循环 `get_message()`，在 `_handle_message()` 里转成任务事件，
    按 `surface.phase_weights` 折算总进度，追加进事件流并定期写历史。
-5. **界面显示**：界面订阅 `GET /api/tasks/{id}/events`（SSE），按事件更新进度卡片、
+5. **界面显示**：界面把全部任务的订阅合进一条 `GET /api/task-events`（SSE，`api/task_event_stream.py`），按事件更新进度卡片、
    逐文件状态和日志。
 6. **结束**：执行器最后发 `DoneMsg` / `StoppedMsg` / `ErrorMsg` 之一，任务管理器写最终历史、
    释放资源；除 PDF（要保留执行器做单页复核和重跑）外，执行器随即释放。
@@ -602,6 +603,7 @@ status | stop`（源码里 `./.venv/bin/python3 -m cli …`）。`scripts/launch
 | `ui/src/save-file.ts` | 导出落盘：原生保存对话框 + Rust 侧写盘命令 |
 | `ui/src/shell.ts` | 应用外壳（V10.3「流光」）—— 灰色画布上一条无边框的导航栏（.side）和一张白色圆角舞台 （.stage = .topbar + .content） |
 | `ui/src/surface-descriptors.ts` | 板块类型描述符（GET /api/surfaces）的内存缓存：启动时拉一次，之后同步读取 |
+| `ui/src/task-event-stream.ts` | 全部任务的事件共用一条连接：浏览器内核对本机后端最多同时开 6 条，每个订阅各占一条时，几类任务一起跑「停止」就发不出去 |
 | `ui/src/task-feedback.ts` | 「反馈此任务」弹窗：任务中心详情和翻译结果横幅上的快捷反馈，不用离开当前页面 |
 | `ui/src/task-panels.ts` | 任务面板共用件：进度条区、运行日志、文件行、统计格 |
 | `ui/src/task-state-labels.ts` | 任务状态词的唯一出处：各页显示「运行中」「已停止」等状态时都从这里取 |
