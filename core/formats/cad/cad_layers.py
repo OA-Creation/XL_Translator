@@ -498,8 +498,10 @@ def merge_layered(
     def unseen(item: _Item) -> bool:
         return hidden.unseen(source[item.start], item.container, _field(source[item.start + 1:item.end], 8, "0"))
 
+    # 没写图块名的标注不算：空名字就是模型空间，会把看得见的字也当成标注的一部分。
     hidden_dimensions = {
-        _field(source[item.start + 1:item.end], 2).upper() for item in items if item.kind == "DIMENSION" and unseen(item)
+        name for item in items if "DIMENSION" in item.kind and unseen(item)
+        if _DIMENSION_BLOCK.fullmatch(name := _field(source[item.start + 1:item.end], 2).upper())
     }
     for item in items:
         if not item.handle:

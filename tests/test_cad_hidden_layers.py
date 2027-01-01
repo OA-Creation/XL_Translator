@@ -236,6 +236,13 @@ def test_shown_and_closed_text_in_one_cell_are_kept_apart(tmp_path, mode):
         assert layers and all(layer.startswith("OFF") == hidden for layer in layers)
 
 
+def test_closed_dimension_without_a_block_leaves_shown_text_layered(tmp_path):
+    dimension = ((0, "DIMENSION"), (5, "46"), (100, "AcDbEntity"), (8, "OFF"), (100, "AcDbDimension"), (1, "关闭备注"))
+    _content, found = _convert(tmp_path, _frame((), (*dimension, *_text("71", "PLAN", 0, "平面文字"))), WORDS, "layered")
+    layers = {layer for kind, _block, layer, text, _body in found if kind in {"TEXT", "MTEXT"} and ("平面文字" in text or "Plan words" in text)}
+    assert len(layers) == 3 and not layers & {"PLAN", "OFF"}
+
+
 def test_closed_multileader_in_layered_output_drops_its_old_picture(tmp_path):
     leader = (
         (0, "MULTILEADER"), (5, "46"), (100, "AcDbEntity"), (8, "OFF"), (160, "4"), (310, "00010203"), (100, "AcDbMLeader"), (270, "2"),
