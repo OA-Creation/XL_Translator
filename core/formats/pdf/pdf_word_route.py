@@ -33,7 +33,7 @@ from core.formats.pdf.pdf_word_box_lines import join_box_lines, join_line_pieces
 from core.formats.pdf.pdf_word_char_order import restore_char_order_from_pdf
 from core.formats.pdf.pdf_word_cjk_room import make_room_above_tables
 from core.formats.pdf.pdf_word_columns import columns_to_tables
-from core.formats.pdf.pdf_word_guard import REASON_BROKEN_PAGE, BrokenPagesError, broken_docx_pages
+from core.formats.pdf.pdf_word_guard import REASON_BROKEN_PAGE, BrokenPagesError, broken_docx_pages, lost_text_pages
 from core.formats.pdf.pdf_word_figures import uncover_pictures
 from core.formats.pdf.pdf_word_formulas import picture_formulas, read_pictured_regions
 from core.formats.pdf.pdf_word_full_lines import justify_full_lines
@@ -1142,7 +1142,7 @@ def convert_pdf_to_docx(
             convert_with_command(managed_convert_command(where, pdf_path, docx_path), docx_path, timeout)
         else:
             convert_with_plugin(where, pdf_path, docx_path, timeout)
-        broken = broken_docx_pages(docx_path, _pdf_page_count(pdf_path))
+        broken = sorted({*broken_docx_pages(docx_path, _pdf_page_count(pdf_path)), *lost_text_pages(docx_path, pdf_path)})
         if broken:
             raise BrokenPagesError(broken)
         # 先对照原 PDF（这时转出的文字还和 PDF 一字不差）：彩色框的底色、标题条高度、丢了的上下标、

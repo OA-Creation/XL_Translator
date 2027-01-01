@@ -307,6 +307,8 @@ class PdfPageRecord:
     # 注意：这个 dict 是进程内快照，写清单时会在 _summary_to_manifest 里剔掉，
     # 不进用户输出目录的 pdf_translation_manifest.json。
     previous_page_state: dict[str, Any] = field(default_factory=dict)
+    # 横放的扫描页：扶正了几度再翻译，装配时按它转回去。接着翻时要带过去。旧记录没有，按没转过算。
+    scan_rotation: int = 0
     # 用户在复核窗口里看过这一版、点了「没问题」（core/formats/pdf/pdf_page_checks.py）。旧记录没有，按没点过算。
     checked: bool = False
     # 这一页的核对有没有做成（core/formats/pdf/pdf_page_check_notes.py）。只是说明，不算疑点；旧记录没有，按没说明算。

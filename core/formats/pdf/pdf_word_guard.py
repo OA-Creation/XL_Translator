@@ -12,11 +12,14 @@ maple 2026-10-31 的地勘报告：322 页整本转 Word，转回 2581 页，页
 """
 from __future__ import annotations
 
+import re
+import unicodedata
 import zipfile
 from collections import Counter
 from pathlib import Path
 
 from loguru import logger
+from lxml import etree
 
 _W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
 _A_BLIP = "{http://schemas.openxmlformats.org/drawingml/2006/main}blip"
@@ -59,8 +62,6 @@ def docx_page_stats(docx_path: Path) -> list[tuple[int, int]]:
     refs: Counter = Counter()
     anchors = 0
     with zipfile.ZipFile(docx_path) as archive, archive.open("word/document.xml") as stream:
-        from lxml import etree
-
         for _event, element in etree.iterparse(stream, events=("end",)):
             parent = element.getparent()
             if parent is None or parent.tag != f"{_W}body":
@@ -102,6 +103,47 @@ def broken_docx_pages(docx_path: Path, page_count: int) -> list[int]:
         return []
     return [index for index, (same_image, anchors) in enumerate(stats, start=1)
             if same_image > MAX_SAME_IMAGE_PER_PAGE or anchors > MAX_ANCHORS_PER_PAGE]
+
+
+def lost_text_pages(docx_path: Path, pdf_path: Path) -> list[int]:
+    """有字没转出来的页（从 1 数）。pdf2docx 只转平排和从下往上排的字，别的方向直接不要，也不说：整页横放的页一个字
+    不剩，在段首时连这一页也没有。有倒着、从上往下排的字的页、整页的行都不见了的页，都算；斜着的字（水印）不算。"""
+    from core.formats.pdf.pdf_component import require_fitz
+
+    def plain(text: str) -> str:
+        return re.sub(r"\s+", "", unicodedata.normalize("NFKC", text))
+
+    try:
+        parts = []
+        with zipfile.ZipFile(docx_path) as archive:
+            for name in archive.namelist():
+                if re.fullmatch(r"word/(?:document|header\d*|footer\d*)\.xml", name):
+                    parts += [node.text or "" for node in etree.fromstring(archive.read(name)).iter(f"{_W}t")]
+        converted = plain("".join(parts))
+        dropped: set[int] = set()
+        pages: list[set[str]] = []
+        fitz = require_fitz()
+        with fitz.open(str(pdf_path)) as doc:
+            for number, page in enumerate(doc, start=1):
+                turn = fitz.Matrix(*tuple(page.rotation_matrix)[:4], 0, 0)  # 读出的方向没算页面自己的旋转
+                pages.append(set())
+                for line in (line for block in page.get_text("dict")["blocks"] for line in block.get("lines", ())):
+                    text, (dx, dy) = plain("".join(span["text"] for span in line["spans"])), fitz.Point(line["dir"]) * turn
+                    letters = sum(ch.isalpha() for ch in text)
+                    if abs(dy) < 0.01 < dx or abs(dx) < 0.01 < -dy:
+                        if letters >= 4:
+                            pages[-1].add(text)
+                    elif letters >= 2 and min(abs(dx), abs(dy)) < 0.01:
+                        dropped.add(number)
+        seen = Counter(text for lines in pages for text in lines)
+        missing = {text for text in seen if text not in converted and text[::-1] not in converted}
+        if converted and len(missing) == len(seen):
+            return sorted(dropped)  # 转出了字、平排的行却一行都对不上：两边写法不同，比不了
+        own = [{text for text in lines if seen[text] == 1} for lines in pages]  # 别的页也有的行说明不了这一页还在
+        return sorted(dropped | {number for number, lines in enumerate(own, start=1) if lines and lines <= missing})
+    except Exception as exc:  # noqa: BLE001 - an unreadable file is the converter's failure, not ours
+        logger.warning(f"[PDF] 核对转出的 Word 少没少字失败：{exc!r}")
+        return []
 
 
 def segment_grew_too_much(source_pages: int, output_pages: int) -> bool:
