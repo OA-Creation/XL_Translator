@@ -109,6 +109,12 @@ def _boundary_ok(text: str, start: int, end: int, key: str) -> bool:
     return True
 
 
+def _is_short_abbreviation(source: str) -> bool:
+    """三个字母以内的全大写缩写（IT、US、OR）：小写的 it、us、or 是普通词，不是它。"""
+    word = whole_key(source)
+    return 2 <= len(word) <= 3 and word.isupper() and all(ch.isalpha() and not _is_cjk(ch) for ch in word)
+
+
 # ── 词条与命中 ────────────────────────────────────────────────────────────────
 
 
@@ -296,6 +302,7 @@ class TermIndex:
                 self._by_scan_key[scan_key(entry.source)].append(entry)
         self._document_keys: set[str] = set()
         self._by_first: dict[str, list[str]] = defaultdict(list)
+        self._abbreviations: set[str] = set()
         self._index_first_chars()
         # 按需读取（细则 3.7）：只按整段用的普通自动词条不在这里，查到哪段原文再去库里取。
         self._plain_source = plain_source
@@ -372,6 +379,11 @@ class TermIndex:
 
     def _index_first_chars(self) -> None:
         self._by_first = defaultdict(list)
+        self._abbreviations = {
+            key
+            for key, group in self._by_scan_key.items()
+            if len(key) <= 3 and all(_is_short_abbreviation(entry.source) for entry in group)
+        }
         for key in self._by_scan_key:
             self._by_first[key[0]].append(key)
         for keys in self._by_first.values():
@@ -439,7 +451,7 @@ class TermIndex:
         if not self.apply_in_sentences:
             return False
         haystack = scan_key(text)
-        return any(key not in self._document_keys for _start, _end, key in self._spans(haystack))
+        return any(key not in self._document_keys for _start, _end, key in self._spans(haystack, whole_key(text)))
 
     def add_document_terms(self, terms: Iterable[object]) -> list[TermEntry]:
         """加入本文档统一用词（``source`` / ``target`` / ``note``），返回实际加入的。
@@ -553,7 +565,7 @@ class TermIndex:
             return [TermHit(source=rows[0].source, usage=usage, candidates=_candidates(rows), whole=True)]
         if not self.apply_in_sentences or not self._by_first:
             return []
-        spans = self._spans(scan_key(text))
+        spans = self._spans(scan_key(text), whole_key(text))
         if self._document_keys:
             # 本文档统一用词只是参考：和记忆库词条有重叠（包括包含）的让给记忆库词条。
             stored = [span for span in spans if span[2] not in self._document_keys]
@@ -604,12 +616,17 @@ class TermIndex:
             )
         return hits
 
-    def _spans(self, haystack: str) -> list[tuple[int, int, str]]:
+    def _spans(self, haystack: str, written: str) -> list[tuple[int, int, str]]:
+        """``haystack`` 是转小写后的文字，``written`` 是原来的大小写（短缩写只认大写的）。"""
         spans: list[tuple[int, int, str]] = []
+        same_length = len(written) == len(haystack)
         for start, ch in enumerate(haystack):
             for key in self._by_first.get(ch, ()):
                 if haystack.startswith(key, start) and _boundary_ok(haystack, start, start + len(key), key):
-                    spans.append((start, start + len(key), key))
+                    end = start + len(key)
+                    if same_length and key in self._abbreviations and not written[start:end].isupper():
+                        continue
+                    spans.append((start, end, key))
         return spans
 
 

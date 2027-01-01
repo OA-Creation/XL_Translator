@@ -312,6 +312,24 @@ class ReviewEdit103W2ServiceTests(IsolatedAppDataTestCase):
         self.assertEqual(edits["r3"], "该护栏结构必须满足侧向荷载要求。")
         self.assertNotIn("r4", edits)
 
+    def test_short_source_is_not_paired_with_a_fragment_of_its_translation(self) -> None:
+        """「钢筋混凝土梁」译文只改了 beam → girder：不能让整句原文配上「girder」。"""
+        hint = term_diff.build_term_hint(
+            before="Reinforced concrete beam",
+            after="Reinforced concrete girder",
+            source="钢筋混凝土梁",
+            file_path="/projects/demo-site/spec.docx",
+            files=[],
+            edits={},
+            exclude_file="f1",
+            exclude_key="r1",
+            source_lang="zh",
+            target_lang="en",
+        )
+        assert hint is not None
+        self.assertEqual((hint["old_frag"], hint["new_frag"]), ("beam", "girder"))
+        self.assertEqual(hint["source_frag"], "")
+
     def test_b01_locate_source_term_finds_real_tm_entry_end_to_end(self) -> None:
         from core import tm_manager
 

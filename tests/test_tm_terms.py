@@ -149,6 +149,16 @@ class ScanTests(unittest.TestCase):
         self.assertEqual(len(index.scan("Fire Door type A")), 1)
         self.assertEqual(index.scan("doorway"), [])
 
+    def test_short_abbreviation_does_not_match_the_lowercase_word(self):
+        index = TermIndex([
+            entry(1, "IT", "informatique", usage="always", pair="en-fr"),
+            entry(2, "US", "États-Unis", usage="always", pair="en-fr"),
+            entry(3, "HVAC", "CVC", usage="always", pair="en-fr"),
+        ])
+        self.assertEqual(index.scan("Call us before it is installed."), [])
+        self.assertEqual([hit.source for hit in index.scan("The IT room follows US rules.")], ["IT", "US"])
+        self.assertEqual(len(index.scan("the hvac plant")), 1)
+
 
 class PromptBlockTests(unittest.TestCase):
     def test_block_lists_positions_and_candidates(self):

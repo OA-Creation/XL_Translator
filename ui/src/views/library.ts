@@ -11,6 +11,7 @@ import {
   createCard,
   createChip,
   createButton,
+  createField,
   createTextField,
   createDropdown,
   createSelectField,
@@ -1034,13 +1035,30 @@ function fieldHint(textContent: string): HTMLDivElement {
   return hint;
 }
 
+/** 原文、译文的编辑框。含换行的用多行框：单行框会去掉换行，只改备注一保存，原文和译文也跟着粘成一行。 */
+function createTmTextBox(value: string): HTMLInputElement | HTMLTextAreaElement {
+  let box: HTMLInputElement | HTMLTextAreaElement;
+  if (/[\r\n]/.test(value)) {
+    box = document.createElement("textarea");
+  } else {
+    box = document.createElement("input");
+    box.type = "text";
+  }
+  box.value = value;
+  return box;
+}
+
 /** 新增 / 编辑记忆条目。首屏直接开放生效范围（按项目/文件夹）与双向同步，不再藏在高级模式门锁后。 */
 function openAddEditModal(editing: TmEntry | null): void {
   if (!tmQueryReady()) return;
   const generation = mountGeneration;
   const revision = tmQueryRevision;
-  const sourceField = createTextField({ label: t("原文"), value: editing?.source_text ?? "", placeholder: t("例如：基坑支护") });
-  const targetField = createTextField({ label: t("译文"), value: editing?.target_text ?? "", placeholder: t("例如：foundation pit support") });
+  const sourceBox = createTmTextBox(editing?.source_text ?? "");
+  sourceBox.placeholder = t("例如：基坑支护");
+  const sourceField = { root: createField(t("原文"), sourceBox), input: sourceBox };
+  const targetBox = createTmTextBox(editing?.target_text ?? "");
+  targetBox.placeholder = t("例如：foundation pit support");
+  const targetField = { root: createField(t("译文"), targetBox), input: targetBox };
   const noteField = createTextField({ label: t("备注（适用场景，可留空）"), value: editing?.note ?? "", placeholder: t("例如：基坑验收") });
   const scopeField = createTextField({
     label: t("生效范围（可选）"),
@@ -1401,7 +1419,7 @@ const CLEAN_OUTCOME_UNKNOWN = localized(() => ({ tone: "mute" as ChipTone, label
 
 function openCleanReviewModal(): void {
   const checks: HTMLInputElement[] = [];
-  const targets: HTMLInputElement[] = [];
+  const targets: Array<HTMLInputElement | HTMLTextAreaElement> = [];
   const body: HTMLElement[] = [];
   if (cleanStaleCount > 0) {
     const staleNote = document.createElement("div");
@@ -1439,9 +1457,7 @@ function openCleanReviewModal(): void {
     const line = document.createElement("p");
     line.style.cssText = "margin:3px 0 0;font-size:12.5px;color:var(--ink-3)";
     line.textContent = t("原译文：{0}", text(suggestion.old_target));
-    const targetInput = document.createElement("input");
-    targetInput.type = "text";
-    targetInput.value = text(suggestion.new_target);
+    const targetInput = createTmTextBox(text(suggestion.new_target));
     targetInput.title = text(suggestion.new_target);
     targetInput.setAttribute("aria-label", t("建议译文"));
     targetInput.style.cssText = "width:100%;box-sizing:border-box;margin-top:6px";

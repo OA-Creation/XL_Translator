@@ -179,6 +179,9 @@ class ReviewFineButtonTests(unittest.TestCase):
     def test_a_term_is_remembered_for_this_project_only(self) -> None:
         _run_scenario("review_term_is_kept_for_this_project_only")
 
+    def test_one_changed_word_is_not_paired_with_the_whole_source(self) -> None:
+        _run_scenario("review_short_source_asks_for_the_word")
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

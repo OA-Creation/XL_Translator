@@ -1414,12 +1414,8 @@ export function openReviewEditor(options: ReviewEditOptions): ReviewEditHandle {
     }
     const matches = findOtherTaskTermMatches(items, diff.oldFrag, diff.newFrag, item.id);
     const langPair = inferLangPairForTerm(item.row.source, page?.target_lang ?? "");
-    const maxLen = page?.max_len ?? 25;
-    const sourceFrag = item.row.source.toLowerCase().includes(diff.oldFrag.toLowerCase())
-      ? diff.oldFrag
-      : item.row.source.trim().length <= maxLen
-        ? item.row.source.trim()
-        : "";
+    // 认不出对应哪个原文词就留空，由用户填：整句原文配半截译文会把以后的整句都译错。
+    const sourceFrag = item.row.source.toLowerCase().includes(diff.oldFrag.toLowerCase()) ? diff.oldFrag : "";
     if (!matches.length && !langPair) return;
     activeTermHint = {
       oldFrag: diff.oldFrag,
@@ -1806,12 +1802,7 @@ export function openReviewEditor(options: ReviewEditOptions): ReviewEditHandle {
         if (diff) {
           const matches = findOtherTaskTermMatches(items, diff.oldFrag, diff.newFrag, item.id);
           const langPair = inferLangPairForTerm(item.row.source, page?.target_lang ?? "");
-          const maxLen = page?.max_len ?? 25;
-          const sourceFrag = item.row.source.toLowerCase().includes(diff.oldFrag.toLowerCase())
-            ? diff.oldFrag
-            : item.row.source.trim().length <= maxLen
-              ? item.row.source.trim()
-              : "";
+          const sourceFrag = item.row.source.toLowerCase().includes(diff.oldFrag.toLowerCase()) ? diff.oldFrag : "";
           if (matches.length || langPair) {
             activeTermHint = {
               oldFrag: diff.oldFrag,

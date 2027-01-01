@@ -341,9 +341,7 @@ def locate_source_term(
             if scored:
                 scored.sort(key=lambda item: (item[0], item[1]), reverse=True)
                 return scored[0][2]
-    # 4. 短句整条直接对应
-    if len(src) <= max_len:
-        return src
+    # 认不出就留空，由用户填。改的只是译文里的几个字，不能拿整句原文去配：以后整句都会只译成这几个字。
     return ""
 
 
