@@ -83,3 +83,15 @@ def test_a_failed_read_is_tried_again(tmp_path: Path) -> None:
     with patch.object(sheet_regions, "read_workbook_grids", side_effect=OSError("忙")):
         _order(path, texts, store, keep=True)
     assert _order(path, texts, store).entries() == _order(path, texts).entries()
+
+
+def test_nothing_is_kept_after_the_second_pass(tmp_path: Path) -> None:
+    texts = _book(tmp_path / "a.xlsx")
+    _book(tmp_path / "b.xlsx")
+    files = [(tmp_path / name, texts, ()) for name in ("a.xlsx", "b.xlsx")]
+    store = KeptReads()
+    build_excel_order(files, batch_items=8, batch_chars=3200, kept=store, keep=True)
+    assert len(store._kept) == 2
+    os.utime(tmp_path / "a.xlsx", ns=(1, 1))  # 一份后来改过，另一份没有要翻的了
+    build_excel_order([files[0], (tmp_path / "b.xlsx", (), ())], batch_items=8, batch_chars=3200, kept=store)
+    assert store._kept == {}

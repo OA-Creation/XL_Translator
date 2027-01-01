@@ -35,7 +35,7 @@ class KeptReads:
     """一次任务里留着的文件：第一遍 ``keep`` 留下，第二遍 ``take`` 拿走。"""
 
     def __init__(self, max_cells: int = MAX_KEPT_CELLS) -> None:
-        self._left = max_cells
+        self._max = self._left = max_cells
         self._kept: dict[tuple, FileReads] = {}
 
     def take(self, path: str | Path) -> FileReads:
@@ -48,6 +48,10 @@ class KeptReads:
             return
         self._left -= reads.cells
         self._kept[reads.key] = reads
+
+    def clear(self) -> None:
+        self._kept.clear()
+        self._left = self._max
 
 
 def _file_key(path: str | Path) -> tuple | None:

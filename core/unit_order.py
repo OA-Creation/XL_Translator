@@ -531,7 +531,7 @@ def build_excel_order(
     """整个 Excel 任务的先后表。``files``：(读格子用的路径, 待译文字, 只看哪些工作表)。
 
     ``pack``（工作包 3a）：同一遍读结构时顺带登记位置和表头，最后按先后表建好前后文。
-    ``kept``：同一任务上一遍读好的表结构；``keep``：这一遍读的留给下一遍。
+    ``kept``：同一任务上一遍读好的表结构，用完清空；``keep``：这一遍读的留给下一遍。
     """
     from core.xlsx_embedded_text import collect_embedded_units
 
@@ -562,6 +562,8 @@ def build_excel_order(
         )
         if keep:
             kept.keep(reads)
+    if not keep:
+        kept.clear()  # 有的文件这一遍没有要翻的了，没人来拿
     if pack is not None:
         pack.attach_order(order)
     log_summary(order, "Excel", time.monotonic() - started)
