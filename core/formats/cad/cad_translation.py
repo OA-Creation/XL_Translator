@@ -173,6 +173,7 @@ from core.text_language import (
 from core.request_log import TICK_SECONDS, WAIT_LOG_SECONDS, BatchRequestLog
 from core.nothing_translated import NothingTranslatedError
 from core.request_progress import InFlightRequestTracker
+from core.formats.cad.cad_hidden_layers import invisible_attribute
 from core.formats.cad.cad_dimension_lines import dimension_plain, shown_lines, write_lines
 from core.formats.cad.cad_dimension_formula import is_dimension_formula
 from core.formats.cad.cad_control_codes import (
@@ -974,6 +975,8 @@ class _WriteOutcome:
     changed_leaders: set[int]
     # 改写成中文的老编码乱码：[{"handle", "garbled", "restored"}]。
     legacy_repaired: list[dict[str, str]] = field(default_factory=list)
+    # V3 双语的译文图层 → 原图层。
+    companion_sources: Mapping[str, str] = field(default_factory=dict)
 
 
 @dataclass
@@ -4587,6 +4590,7 @@ class CadTranslationPipeline:
             default_kind=default_kind,
             lock_others=options.layered_lock_others,
             can_mark=can_mark,
+            companion_sources=passes["bilingual"][1].companion_sources,
         )
         records[:] = merged
         self._write_tick(1.0)
@@ -4676,7 +4680,12 @@ class CadTranslationPipeline:
             apply_v3_bilingual_writeback(
                 records,
                 units=units,
-                candidates=[_without_measured_lines(unit, written) for unit in candidates],
+                # 不可见的属性不另写一段看得见的译文：走下面逐条写的循环，译文写在属性值自己里。
+                candidates=[
+                    _without_measured_lines(unit, written) for unit in candidates
+                    if unit.entity_type != "ATTRIB" or not invisible_attribute(
+                        records, head := _entity_start(records, unit.record_indices[0]), _entity_end(records, head))
+                ],
                 written=written,
                 unchanged=unchanged,
                 kept_texts=kept_texts,
@@ -5070,6 +5079,7 @@ class CadTranslationPipeline:
             source_scaled=source_scaled, bilingual_outside=bilingual_outside,
             bilingual_omitted=bilingual_omitted, v3_replaced_source_units=v3_replaced_source_units,
             changed_leaders=changed_leaders, legacy_repaired=legacy_repaired,
+            companion_sources=v3_stats.companion_sources if v3_stats is not None else {},
         )
 
 

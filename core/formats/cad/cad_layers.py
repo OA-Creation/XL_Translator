@@ -20,10 +20,11 @@ from __future__ import annotations
 import json
 import logging
 import re
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
+from core.formats.cad.cad_hidden_layers import HiddenLayers, invisible_attribute
 from core.formats.cad.cad_writeback import (
     MARK_ADDED,
     HandleAllocator,
@@ -420,12 +421,16 @@ def merge_layered(
     can_mark: bool,
     copy_layouts: bool = True,
     layout_suffix: str = "",
+    companion_sources: Mapping[str, str] | None = None,
 ) -> tuple[list[Any], LayeredReport]:
     """把原图（``source``）、仅译文写回的一份和双语写回的一份合成一张分图层的图纸。
 
     三份必须由同一份原图复制出来（实体句柄一一对应）。两份写回各自领的新句柄会撞号，所以两份里
     新加的、复制出的实体都在合成时重新领句柄（从三份里最大的句柄往后数）。返回合成后的记录和报告；
     合成后的 ``$HANDSEED`` 已更新。
+
+    原图上看不见或不打印的文字（图层关着、冻结、不打印，或跟着块参照藏着）不挪到三个图层上：
+    留在原图层，原地写所选那一版。``companion_sources``：双语那份里译文图层 → 原图层。
     """
     report = LayeredReport()
     items = _items(source)
@@ -439,6 +444,9 @@ def merge_layered(
     }
     selected = versions[default_kind]
     source_layers = _layers(source)
+    hidden = HiddenLayers(source)
+    added_hidden = HiddenLayers(selected.records)
+    own_layers = {name.upper(): layer for name, layer in (companion_sources or {}).items()}
     out = list(source)
     handles = HandleAllocator(out)
     handles._next = max(handles._next, HandleAllocator(translated)._next, HandleAllocator(bilingual)._next)
@@ -462,9 +470,9 @@ def merge_layered(
         report.dimensions_copied += 1
         return [*entity[:name_index], _copy(entity[name_index], value=new_name), *entity[name_index + 1:]]
 
-    def place_copy(item: _Item, version: _Version, kind: str, container: str) -> None:
+    def place_copy(item: _Item, version: _Version, kind: str, container: str, own_layer: str = "") -> None:
         entities = _split_entities(version.records, item)
-        layer = names.of(kind)
+        layer = own_layer or names.of(kind)
         payload_layer = ""
         moved: list[list[Any]] = []
         for position, entity in enumerate(entities):
@@ -508,9 +516,16 @@ def merge_layered(
         if item.kind == "POLYLINE":
             continue
         in_block = bool(container) and not _is_paper_block(container)
+        if item.kind != "INSERT" and hidden.unseen(source[item.start], container, _field(source[item.start + 1:item.end], 8, "0")):
+            replacement = chosen.slice(selected.records) if chosen is not None else []
+            if item.kind == "DIMENSION" and replacement:
+                replacement = copy_dimension(replacement, selected)
+            replacements.append((item.start, item.end, replacement))
+            continue
         if item.kind == "INSERT" and item.end > _entity_end(source, item.start):
             if not _split_attributes(
                 source, item, versions, names, handles, can_mark, source_layers, in_block, appended, replacements, report,
+                hidden, default_kind,
             ):
                 replacement = chosen.slice(selected.records) if chosen is not None else []
                 replacements.append((item.start, item.end, replacement))
@@ -533,6 +548,14 @@ def merge_layered(
                     if kind == default_kind:
                         entities = _rehandle(_split_entities(version.records, item), handles)
                         appended.setdefault(container, []).extend(_flatten(entities))
+                    continue
+                layer = _field(version.records[item.start + 1:item.end], 8, "0")
+                if kind == default_kind and added_hidden.unseen(version.records[item.start], container, layer):
+                    place_copy(item, version, kind, container, own_layers.get(layer.upper(), layer))
+                    continue
+                if kind != default_kind and hidden.unseen(
+                    version.records[item.start], container, own_layers.get(layer.upper(), layer),
+                ):
                     continue
                 place_copy(item, version, kind, container)
     for start, end, replacement in sorted(replacements, key=lambda entry: entry[0], reverse=True):
@@ -571,8 +594,13 @@ def _split_attributes(
     appended: dict[str, list[Any]],
     replacements: list[tuple[int, int, list[Any]]],
     report: LayeredReport,
+    hidden: HiddenLayers,
+    default_kind: str,
 ) -> bool:
-    """块参照的属性：变了的原属性挪到原文图层，两版译文各改成一行单行文字放到各自图层。多行属性返回 False。"""
+    """块参照的属性：变了的原属性挪到原文图层，两版译文各改成一行单行文字放到各自图层。多行属性返回 False。
+
+    图上看不见的属性不拆：留在原处，写所选那一版的值。
+    """
     entities = _split_entities(source, item)
     head_owner = _field(entities[0][1:], 330) or None
     rebuilt: list[list[Any]] = [entities[0]]
@@ -595,6 +623,11 @@ def _split_attributes(
         ):
             return False
         changed = True
+        if invisible_attribute(entity, 0, len(entity)) or hidden.unseen(
+            entity[0], item.container, _field(entity[1:], 8, "0"),
+        ):
+            rebuilt.append(found[default_kind] or entity)
+            continue
         moved, payload = _relayer(entity, names.source, source_layers, in_block=in_block)
         rebuilt.append(_mark(moved, MARK_LAYER_SOURCE, json.dumps(payload, ensure_ascii=True, separators=(",", ":")), can_mark))
         for kind, value in found.items():

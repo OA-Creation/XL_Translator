@@ -59,6 +59,7 @@ from core.text_language import (
     has_latin_words,
 )
 from core.formats.cad.cad_fill_shapes import contains_point, ellipse_chords, hatch_boundary
+from core.formats.cad.cad_hidden_layers import HiddenLayers, LayerState, freeze_in_viewports, kept_layer
 from core.formats.cad.cad_geometry import (
     DESCENDER,
     MTEXT_LINE_SPACING,
@@ -1971,8 +1972,16 @@ def ensure_companion_layer(
     true_color: int | None = DEFAULT_LAYER_TRUE_COLOR,
     lineweight: int = DEFAULT_LAYER_LINEWEIGHT,
     plottable: bool = True,
+    state: LayerState | None = None,
 ) -> bool:
-    """按需懒创建（或刷新）伴生双语图层，写入 TrueColor ``420`` 与细线宽 ``370=18``。"""
+    """按需懒创建（或刷新）伴生双语图层，写入 TrueColor ``420`` 与细线宽 ``370=18``。
+
+    ``state``：原图层的显示状态。关着（62 写负数）、冻结（70）、不打印（290）的，译文图层也一样。
+    """
+    if state is not None:
+        plottable = plottable and state.plottable
+    color_value = str(-aci_color if state is not None and state.off else aci_color)
+    flags = str((1 if state.frozen else 0) | (2 if state.frozen_in_new else 0)) if state is not None else "0"
     bounds = _table_bounds(records, "LAYER")
     if bounds is None:
         return False
@@ -1985,9 +1994,9 @@ def ensure_companion_layer(
             if code >= 1000:
                 continue
             if code == 70:
-                record = _copy(record, value="0")
+                record = _copy(record, value=flags)
             elif code == 62:
-                record = _copy(record, value=str(aci_color))
+                record = _copy(record, value=color_value)
             elif code == 420:
                 if true_color is None:
                     continue
@@ -2004,7 +2013,7 @@ def ensure_companion_layer(
         tmpl = out[anchor]
         inserts: list[Any] = []
         if 62 not in seen:
-            inserts.append(_make_record(tmpl, 62, str(aci_color)))
+            inserts.append(_make_record(tmpl, 62, color_value))
         if true_color is not None and 420 not in seen:
             inserts.append(_make_record(tmpl, 420, str(true_color)))
         if 6 not in seen:
@@ -2237,6 +2246,8 @@ class V3WritebackStats:
     #: 表格格内优先时原文同比缩小的格：格里原文（从上到下，`` / `` 隔开）、缩到的比例。
     cells_shrunk: list[dict[str, Any]] = field(default_factory=list)
     companion_layers_created: list[str] = field(default_factory=list)
+    #: 译文图层 → 它照着哪个原图层的显示状态建的。
+    companion_sources: dict[str, str] = field(default_factory=dict)
 
 
 def _read_dxf_version(records: Sequence[Any]) -> str:
@@ -3288,9 +3299,11 @@ def apply_v3_bilingual_writeback(
     """
     tracked = TrackedRecords(records)
     try:
-        return _apply_v3_bilingual_writeback(tracked, check_stop=check_stop, progress=progress, **kwargs)
+        stats = _apply_v3_bilingual_writeback(tracked, check_stop=check_stop, progress=progress, **kwargs)
     finally:
         records[:] = tracked
+    freeze_in_viewports(records, stats.companion_sources, _copy)
+    return stats
 
 
 @dataclass(frozen=True)
@@ -3810,6 +3823,7 @@ def _apply_layout_core(
     display_mode: str,
     mtext_columns_fn: Callable[[Sequence[Any]], Any],
     ensure_layer: Callable[[str], str],
+    unseen_heads: Collection[int],
     handles: HandleAllocator,
     can_mark: bool,
     encode_text: Callable[[str, bool], str],
@@ -3955,7 +3969,7 @@ def _apply_layout_core(
     side_tables: list[tuple[_SideTableJob, Any]] = []
     in_side_tables: set[int] = set()
     for job in _find_side_tables(
-        changed, stats=stats, skip=in_note_blocks | in_cell_stacks, group_tails=group_tails, head_ranges=head_ranges,
+        changed, stats=stats, skip=in_note_blocks | in_cell_stacks | set(unseen_heads), group_tails=group_tails, head_ranges=head_ranges,
         entity_info_by_head=entity_info_by_head, obbs_by_container=obbs_by_container, find_cell=find_cell,
         container_extents=container_extents, table_blocks=table_blocks, text_style=text_style,
         target_lang=target_lang, text_index=text_index, check_stop=check_stop,
@@ -4331,7 +4345,7 @@ def _apply_v3_bilingual_writeback(
     stats = V3WritebackStats()
     dxf_version = _read_dxf_version(records)
     existing_layers = _existing_layer_names(records)
-    ensured_layers: set[str] = set()
+    hidden_layers = HiddenLayers(records)
     style_fonts = read_style_fonts(records)
     table_blocks = table_block_names(records)
     dim_segments_map, dashed_segments_map = _collect_non_solid_and_dim_segments(records)
@@ -4339,17 +4353,22 @@ def _apply_v3_bilingual_writeback(
     curve_segments = note_ctx.curve_segments
 
     def ensure_layer_lazy(source_layer: str, *, mode: str = "mirror") -> str:
+        if kept := kept_layer(source_layer):
+            return kept
         target = sanitize_companion_layer_name(
             source_layer,
             existing_layers=existing_layers,
             dxf_version=dxf_version,
             mode=mode,
         )
-        key = target.upper()
-        if key not in ensured_layers:
-            if ensure_companion_layer(records, handles, target):
+        state = hidden_layers.state(source_layer)
+        if target not in stats.companion_sources:
+            if ensure_companion_layer(records, handles, target, state=state):
                 stats.companion_layers_created.append(target)
-            ensured_layers.add(key)
+            stats.companion_sources[target] = source_layer
+        elif not state.same_display(hidden_layers.state(stats.companion_sources[target])):
+            # 两个原图层共用一个译文图层名、显示状态又不一样：后来的留在自己的原图层上。
+            return source_layer
         return target
 
     # 建立实体头部 id → unit 映射，便于按对象认实体（对表格插入/删除行安全）。
@@ -4394,6 +4413,8 @@ def _apply_v3_bilingual_writeback(
     layout_core_on = is_enabled(CAD_LAYOUT_CORE)
     all_entities = collect_entities(records, plain_text_fn)
     entity_info_by_head: dict[int, tuple[Any, DxfTextGeometry]] = {}
+    # 图上看不见的文字不进并排译文表：整张表只用一个图层，会跟着露出来。
+    unseen_heads: set[int] = set()
     obbs_by_container: dict[tuple[str, str], list[tuple[int, DxfTextGeometry]]] = {}
     for ent in all_entities:
         hid = id(records[ent.start])
@@ -4402,6 +4423,12 @@ def _apply_v3_bilingual_writeback(
             style_fonts=style_fonts,
             use_column_extents=layout_core_on,
         )
+        block_name = ent.container[1] if ent.container[0] == "BLOCK" else ""
+        if hidden_layers.unseen(records[ent.start], block_name, geom.layer):
+            unseen_heads.add(hid)
+        source_layer = hidden_layers.companion_source(records[ent.start], block_name, geom.layer)
+        if source_layer != geom.layer:
+            geom = _dc_replace(geom, layer=source_layer)
         entity_info_by_head[hid] = (ent, geom)
         obbs_by_container.setdefault(ent.container, []).append((hid, geom))
 
@@ -4560,7 +4587,10 @@ def _apply_v3_bilingual_writeback(
                 if eid in note_ctx.entity_no_to_head_id
             ]
             stats.handled_head_ids.update(blk_head_ids)
-            trans_layer = ensure_layer_lazy(blk.layer)
+            first_info = next((entity_info_by_head[hid] for hid in blk_head_ids if hid in entity_info_by_head), None)
+            # 说明块跟着块参照一起藏着的，译文也要一起藏。
+            kept_block = first_info is not None and kept_layer(first_info[1].layer)
+            trans_layer = kept_block or ensure_layer_lazy(blk.layer)
             head_ranges = _entity_head_to_range(records)
             first_span = next((head_ranges[hid] for hid in blk_head_ids if hid in head_ranges), None)
             if first_span is None:
@@ -4786,6 +4816,7 @@ def _apply_v3_bilingual_writeback(
             display_mode=options.display_mode,
             mtext_columns_fn=mtext_columns_fn,
             ensure_layer=ensure_layer_lazy,
+            unseen_heads=unseen_heads,
             handles=handles,
             can_mark=can_mark,
             encode_text=encode_text,
@@ -5043,12 +5074,7 @@ def _apply_v3_bilingual_writeback(
             s_cur, e_cur = cur_span
             template_rec = records[s_cur]
             owner_handle, paperspace = _entity_owner_and_space(records[s_cur + 1:e_cur])
-            target_layer = placed.target_layer or ensure_layer_lazy(geom.layer)
-            key = target_layer.upper()
-            if key not in ensured_layers:
-                if ensure_companion_layer(records, handles, target_layer):
-                    stats.companion_layers_created.append(target_layer)
-                ensured_layers.add(key)
+            target_layer = ensure_layer_lazy(geom.layer)
 
             encoded = _encode_mtext_content(placed.translated_text, encode_text=encode_text, run_font=run_font)
             finals.setdefault(hid, []).append(encoded)
