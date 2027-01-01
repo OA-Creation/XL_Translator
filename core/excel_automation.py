@@ -58,7 +58,25 @@ def finalize_excel_thread(thread_state: Any | None) -> None:
 def create_excel_app(*, visible: bool = False, add_book: bool = False):
     import xlwings as xw
 
-    return xw.App(visible=visible, add_book=add_book)
+    app = xw.App(visible=visible, add_book=add_book)
+    _disable_macros(app)
+    return app
+
+
+def _disable_macros(app) -> None:
+    """用程序打开的文件一律禁用宏（msoAutomationSecurityForceDisable = 3），和 Word、PowerPoint 的转换一致。
+
+    Excel 被程序启动时默认是「启用所有宏」，而这里打开的是别人发来的 .xls / .xlsm。
+    """
+    try:
+        if local_excel_platform() == "Darwin":
+            from appscript import k  # pyright: ignore[reportMissingImports]
+
+            app.api.automation_security.set(k.msoAutomationSecurityForceDisable)
+        else:
+            app.api.AutomationSecurity = 3
+    except Exception as exc:
+        logger.warning(f"设置 Excel 宏安全级别失败：{exc!r}")
 
 
 def get_excel_process_pid(app) -> int | None:

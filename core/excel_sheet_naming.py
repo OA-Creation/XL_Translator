@@ -16,7 +16,7 @@ from lxml import etree
 from openpyxl.formula import Tokenizer
 
 from core.output_guard import wrote
-from core.xlsx_patcher import is_generated_original_sheet_title
+from core.xlsx_names import is_generated_original_sheet_title
 
 _MAIN = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
 _CHART = "http://schemas.openxmlformats.org/drawingml/2006/chart"
@@ -127,7 +127,7 @@ def _rewrite_range(value: str, plan: dict[str, str]) -> str:
     return compiled.sub(lambda match: replacements[match.group().casefold()], value)
 
 
-def _rewrite_formula(value: str, plan: dict[str, str]) -> str:
+def rewrite_formula(value: str, plan: dict[str, str]) -> str:
     if _DYNAMIC.search(value):
         raise UnsafeSheetRename("存在 INDIRECT 动态工作表引用")
     had_equals = value.startswith("=")
@@ -176,7 +176,7 @@ def _has_direct_reference(value: str, plan: dict[str, str]) -> bool:
     return False
 
 
-def _rewrite_part(filename: str, data: bytes, plan: dict[str, str]) -> bytes:
+def rewrite_part(filename: str, data: bytes, plan: dict[str, str]) -> bytes:
     if not filename.endswith((".xml", ".rels")):
         return data
     known_part = (filename == "xl/workbook.xml" or filename.startswith("xl/worksheets/")
@@ -201,7 +201,7 @@ def _rewrite_part(filename: str, data: bytes, plan: dict[str, str]) -> bytes:
                 dirty = True
         if known_part and (node.tag in _FORMULA_TAGS or node.tag == _CHART_EX_FORMULA) and node.text:
             handled_text = True
-            changed = _rewrite_formula(node.text, plan)
+            changed = rewrite_formula(node.text, plan)
             if changed != node.text:
                 node.text = changed
                 dirty = True
@@ -258,7 +258,7 @@ def rename_worksheets(source: str | Path, destination: str | Path, requested: di
                     with ZipFile(stage, "w") as output:
                         for info in package.infolist():
                             original = package.read(info.filename)
-                            changed = _rewrite_part(info.filename, original, plan)
+                            changed = rewrite_part(info.filename, original, plan)
                             if changed != original:
                                 changed_parts.append(info.filename)
                             output.writestr(info, changed)

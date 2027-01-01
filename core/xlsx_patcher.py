@@ -59,6 +59,8 @@ from core.opc_package import (
 )
 from core.translation_protocol import extract_replace_translation, is_replace_translation
 from core.xls_converter import read_xls_texts
+from core.excel_sheet_naming import UnsafeSheetRename, rewrite_formula, rewrite_part
+from core.xlsx_copy_formulas import CopyFormulas
 from core.xlsx_formula_swap import Area
 from core.xlsx_formula_text import FormulaSwaps, FormulaTextCheck, SheetTexts, replace_texts
 from core.xlsx_tables import MAX_COLUMN_NAME_LEN, TableSync
@@ -73,6 +75,9 @@ from core.xlsx_names import (  # noqa: F401  调用方和测试仍从这里取
     NS_XDR,
     NS_A,
     XML_SPACE,
+    ORIGINAL_SHEET_SUFFIX,
+    is_generated_original_sheet_title,
+    unique_sheet_title,
     REL_TYPE_OFFICE_DOCUMENT,
     REL_TYPE_WORKSHEET,
     REL_TYPE_DRAWING,
@@ -102,9 +107,6 @@ WIDE_CHAR_WEIGHT = 2.4          # 一个汉字 / 全角字符约占几个西文�
 SPILL_MIN_OVERFLOW = 1.5        # 原文比本列宽出这么多倍，才算「靠溢出显示」的标题
 SPILL_MAX_GROWTH = 5.0          # 不换行溢出的格，写入后的文字最多是原文的几倍宽（短中文标题双语可到 4 倍）
 SPILL_MAX_COLUMNS = 64          # 不换行的格最多往右借几列空格子显示（只是防失控的上限）
-MAX_SHEET_TITLE_LEN = 31        # Excel 分表名长度上限
-ORIGINAL_SHEET_SUFFIX = "_原文"  # keep_original_sheets 克隆分表的名字后缀
-_DEDUP_SUFFIX_RE = re.compile(r"(_\d+)$")  # 重名时补的 _2 / _3 …
 MAX_CELL_TEXT_LEN = 32767       # Excel 单元格文本硬上限，超一个字符整份文件就打不开
 CELL_TRUNCATION_MARK = "…"      # 截断处留一个可见记号，便于用户在表里定位
 
@@ -2731,11 +2733,17 @@ def _clone_original_sheets(
             continue
     next_sheet_id = (max(used_sheet_ids) + 1) if used_sheet_ids else 1
 
+    titles: dict[str, str] = {}
+    for snapshot in snapshots:
+        titles[snapshot.name] = unique_sheet_title(f"{snapshot.name}{ORIGINAL_SHEET_SUFFIX}", used_names)
+        used_names.add(titles[snapshot.name])
+    copy_formulas = CopyFormulas(workbook_root, titles)
+
     for snapshot in snapshots:
         new_part = _next_free_part(package, "xl/worksheets/sheet1.xml")
-        sheet_xml = snapshot.sheet_xml
+        sheet_xml = copy_formulas.rewrite(snapshot.sheet_xml, snapshot.name)
         has_tables = False
-        title = _unique_sheet_title(f"{snapshot.name}{ORIGINAL_SHEET_SUFFIX}", used_names)
+        title = titles[snapshot.name]
         # 这张原文表下面已经复制过的图表等部件（几个绘图共用同一个下级部件时只复制一次）。
         cloned_nested: dict[str, str] = {}
 
@@ -2795,10 +2803,12 @@ def _clone_original_sheets(
             _relative_part(workbook_part, new_part),
         )
 
-        used_names.add(title)
         sheet_el = etree.SubElement(sheets_el, _m("sheet"))
         sheet_el.set("name", title)
         sheet_el.set("sheetId", str(next_sheet_id))
+        # 隐藏的分表（hidden / veryHidden），副本也照样隐藏，不能把用户藏起来的内容露出来。
+        if state := next((el.get("state") for el in sheets_el if el.get("name") == snapshot.name), None):
+            sheet_el.set("state", state)
         sheet_el.set(_r("id"), rel_id)
         next_sheet_id += 1
 
@@ -2841,45 +2851,6 @@ def _freeze_snapshot_drawing(
     if not frozen:
         return drawing_data, 0
     return _serialize(drawing_root), frozen
-
-
-def _unique_sheet_title(title: str, used_names: set[str]) -> str:
-    """Excel 分表名上限 31 个字符，且必须唯一。"""
-    candidate = title[:MAX_SHEET_TITLE_LEN]
-    if candidate not in used_names:
-        return candidate
-    index = 2
-    while True:
-        suffix = f"_{index}"
-        candidate = title[: MAX_SHEET_TITLE_LEN - len(suffix)] + suffix
-        if candidate not in used_names:
-            return candidate
-        index += 1
-
-
-def is_generated_original_sheet_title(title: str, workbook_sheet_names) -> bool:
-    """``title`` 是否是本模块从 ``workbook_sheet_names`` 里某张分表克隆出来的原文分表。
-
-    必须和上面 ``_unique_sheet_title`` 的规则严格对应，所以放在一起：先拼
-    ``{原名}_原文``、截到 31 字符、重名再退一步加 ``_2``/``_3`` 后缀。
-
-    不能反过来用 ``title[:-3]`` 去掉「_原文」猜原名——原名一长，「_原文」这三个字
-    本身就被 31 字符上限截掉了（30 字符的原名只剩一个下划线），反推必然落空。
-    这里改成正推：对现存的每个分表名算出它可能生成的克隆名，再看 ``title`` 是否命中。
-    """
-    dedup = _DEDUP_SUFFIX_RE.search(title)
-    dedup_suffix = dedup.group(1) if dedup else ""
-    for other in workbook_sheet_names:
-        if other == title:
-            continue
-        base = f"{other}{ORIGINAL_SHEET_SUFFIX}"
-        if title == base[:MAX_SHEET_TITLE_LEN]:
-            return True
-        if dedup_suffix and title == (
-            base[: MAX_SHEET_TITLE_LEN - len(dedup_suffix)] + dedup_suffix
-        ):
-            return True
-    return False
 
 
 def _clone_owned_part(
@@ -3002,14 +2973,12 @@ class _ChartNames:
         key = (name, clone_title)
         if key in self._copies:
             return self._copies[key]
-        from core.excel_sheet_naming import UnsafeSheetRename, _rewrite_formula
-
         container, names = self._names()
         source = names.get(name)
         if container is None or source is None or not source.text:
             return ""
         try:
-            formula = _rewrite_formula(source.text, {sheet_name: clone_title})
+            formula = rewrite_formula(source.text, {sheet_name: clone_title})
         except UnsafeSheetRename:
             return ""
         if formula == source.text:
@@ -3029,10 +2998,8 @@ class _ChartNames:
 
 def _point_chart_at(part: str, data: bytes, sheet_name: str, clone_title: str) -> bytes:
     """原文分表里的图表引用原文分表自己的格子（否则改表名后它画的是译文表的数）。"""
-    from core.excel_sheet_naming import UnsafeSheetRename, _rewrite_part
-
     try:
-        return _rewrite_part(part, data, {sheet_name: clone_title})
+        return rewrite_part(part, data, {sheet_name: clone_title})
     except UnsafeSheetRename as exc:
         logger.info(f"原文分表的图表引用没改（{part}）：{exc}")
         return data

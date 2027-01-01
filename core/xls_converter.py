@@ -459,6 +459,8 @@ def convert_with_fallback(xls_path: Path) -> Path:
                 ws_in = wb_in.sheet_by_index(sheet_idx)
                 # 防止重名限制 (最大31字符等 openpyxl 自身会校验，这里直接传递)
                 ws_out = wb_out.create_sheet(title=ws_in.name)
+                # 隐藏的分表照样隐藏，不能把用户藏起来的内容露出来。
+                ws_out.sheet_state = {1: "hidden", 2: "veryHidden"}.get(ws_in.visibility, "visible")
 
                 for rowx in range(ws_in.nrows):
                     # openpyxl 行和列是从 1 开始的
@@ -470,6 +472,9 @@ def convert_with_fallback(xls_path: Path) -> Path:
                         if value is not None:
                             ws_out.cell(row=rowx + 1, column=colx + 1, value=value)
 
+            if all(ws.sheet_state != "visible" for ws in wb_out.worksheets):
+                # 看得见的只有图表页（xlrd 不读）：Excel 要求至少有一张看得见，加一张空的。
+                wb_out.create_sheet()
             wb_out.save(str(out_path))
         finally:
             wb_out.close()
