@@ -25,6 +25,7 @@ from loguru import logger
 
 from config import EXCEL_REVIEW_EXISTING_FILL_POLICY_DEFAULT
 from core.output_dir_names import output_dir_marker
+from core.output_guard import wrote
 from core.output_metadata import read_translation_metadata, write_translation_metadata
 from core.safe_filename import clean_filename_fragment
 from core.staged_output import staged_output
@@ -191,6 +192,7 @@ def patch_into_output(
         shutil.copy2(source_path, staging)
         _ensure_owner_writable(staging)
         patch(staging)
+        wrote(out_path, staging, over_own=source_path == out_path)
         os.replace(staging, out_path)
     return out_path
 
@@ -468,6 +470,7 @@ def _publish_autofit(staged_path: Path, output: Path) -> None:
         with ZipFile(pending) as workbook:
             workbook.read("xl/workbook.xml")
         carry_translation_metadata(output, pending)
+        wrote(output, pending, over_own=True)
         os.replace(pending, output)
     finally:
         pending.unlink(missing_ok=True)

@@ -4,7 +4,7 @@
 只看大小和时间不够：时间刻度粗的系统和磁盘上，两次写入可能完全一样。两样都对上时才去算摘要。
 所以无论用户什么时候改过（整批还没结束、重画途中、软件中途退出之后），内容都对不上，会先留一份。
 留过的备份按文件路径分别记：两份成品内容和时间都相同时，各自旁边都要有一份。
-没有记录的一律当成用户改过。任务有了复核目录后，记录存在那里（``review_edit.store.delivered_path``），重开软件后仍认得。
+没有记录的一律当成用户改过。Word、Excel、CAD、扩展格式翻译时先记在内存里（``wrote``），任务结束时存进记录（``register``）。任务有了复核目录后，记录存在那里（``review_edit.store.delivered_path``），重开软件后仍认得。
 """
 from __future__ import annotations
 
@@ -12,7 +12,8 @@ import hashlib
 import json
 import os
 import shutil
-from collections.abc import Callable
+from collections import OrderedDict
+from collections.abc import Callable, Iterable
 from datetime import datetime
 from pathlib import Path
 from threading import RLock
@@ -21,7 +22,7 @@ from typing import Any, NamedTuple
 from loguru import logger
 
 from core.busy_files import read_file, replace_file
-from core.output_metadata import write_translation_metadata
+from core.output_metadata import read_translation_metadata, write_translation_metadata
 from core.staged_output import staged_output
 
 _COPY_ATTEMPTS = 3
@@ -71,6 +72,43 @@ class Content(NamedTuple):
 
 def _place(path: Path) -> str:
     return os.path.normcase(os.path.abspath(path))
+
+
+# What this program last wrote under each name, until the task ends and ``register`` stores it. Losing an entry is safe:
+# the file then counts as changed by the user.
+_recent: OrderedDict[str, Content] = OrderedDict()
+_recent_lock = RLock()
+_RECENT_LIMIT = 20_000
+
+
+def wrote(target: Path, staged: Path | None = None, *, over_own: bool = False) -> None:
+    """Call just before the finished temporary file ``staged`` is moved to ``target``, or right after a writer that only
+    writes in place. ``over_own``: ``staged`` was made from ``target``; if that is no longer what was written here, the new
+    file may hold the user's edits, so it is not recorded. Never raises."""
+    try:
+        place = _place(target)
+        with _recent_lock:
+            known = _recent.get(place)
+        content = None
+        if not over_own or (known is not None and known.digest == content_digest(target)):
+            content = Content.of(staged or target)
+    except OSError as exc:
+        logger.debug(f"成品的内容没记上，以后按用户改过处理：{target.name}：{exc!r}")
+        return
+    with _recent_lock:
+        _recent.pop(place, None)
+        if content is not None and content.digest:
+            _recent[place] = content
+        while len(_recent) > _RECENT_LIMIT:
+            _recent.popitem(last=False)
+
+
+def register(record: Path, outputs: Iterable[str | Path]) -> None:
+    """At the end of a task: store what was written for these files, so that a later update knows them after a restart."""
+    with _recent_lock:
+        contents = [content for output in outputs if (content := _recent.pop(_place(Path(output)), None))]
+    if contents:
+        DeliveredOutputs(record).vouch(*contents)
 
 
 class DeliveredOutputs:
@@ -143,6 +181,20 @@ class DeliveredOutputs:
                 return ""
             return content.digest if content in self._written else ""
 
+    def recognise(self, path: Path) -> None:
+        """Same bytes as something written here, only the time differs: the file was copied or moved, or its attributes
+        were set after writing (on Windows that counts as a write). Nothing in it can be lost."""
+        with self._lock:
+            self._load()
+            try:
+                content = Content.of(path)
+            except OSError as exc:
+                logger.debug(f"读不出成品，按用户改过处理：{path.name}：{exc!r}")
+                return
+            if content.digest and content.digest in {known.digest for known in self._written}:
+                self._written.add(content)
+                self._save()
+
     def carry_over(self, staged: Content, base: Content, target: Path) -> None:
         """``staged`` was made from ``base``, read from the delivered file ``target``, and still holds what the user added
         there. It is only as safe as the copy of ``base``; without one it stays unknown."""
@@ -166,8 +218,9 @@ class DeliveredOutputs:
         # The file itself comes last: whatever is saved while the copies are read must still be noticed.
         return bool(safe) and Content.of(path) in safe
 
-    def keep(self, path: Path) -> Path | None:
-        """Copy ``path`` next to itself unless it is safe. Raises OSError when that fails: it must then stay."""
+    def keep(self, path: Path, *, marker: dict[str, Any] | None = None) -> Path | None:
+        """Copy ``path`` next to itself unless it is safe. Raises OSError when that fails: it must then stay.
+        ``marker`` is the file attribute for the copy when ``path`` lost its own (Office writes a new file on saving)."""
         with self._lock:
             self._load()
             moved = False
@@ -202,6 +255,9 @@ class DeliveredOutputs:
                     continue
                 self._kept[_place(path), held] = str(copy), held.digest
                 self._save()
+                # copy2 只在 Linux 上带文件标记；没有它，下次扫描会把这份备份当成原文。
+                if attributes := read_translation_metadata(path) or marker:
+                    write_translation_metadata(copy, attributes)
                 logger.info(f"[PDF] 输出文件可能在交付后改动过，已原样留了一份：{copy.name}")
                 if self._on_kept:
                     self._on_kept(copy)

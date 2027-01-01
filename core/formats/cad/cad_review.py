@@ -25,6 +25,8 @@ from pathlib import Path
 from typing import Any
 
 from core.busy_files import keep_broken
+from core.output_guard import Content, DeliveredOutputs
+from core.output_metadata import build_translation_metadata, read_translation_metadata, write_translation_metadata
 from core.formats.cad.cad_pair_check import RecordedPairs
 from core.formats.cad.cad_parse_cache import hash_cad_file, resolve_parse_cache
 from core.formats.cad.cad_note_edits import NoteEdits
@@ -401,6 +403,7 @@ def rewrite_files(
     progress: Callable[[str, int, int], None] | None = None,
     stop_requested: Callable[[], bool] | None = None,
     keep_previous: Callable[[str, Path], object] | None = None,
+    delivered: DeliveredOutputs | None = None,
 ) -> list[dict[str, Any]]:
     """按对照表（第一次的译文 + 用户的修改）重新生成这些图纸，覆盖上次译好的文件。
 
@@ -408,6 +411,7 @@ def rewrite_files(
     内容不一样）就不写，免得把旧的译文套到新图纸上。
 
     ``keep_previous(key, output)`` 在覆盖前留一份上一版。只在有句子这次变成没有译文时才留，那句的译文只剩那一份图纸里有。
+    ``delivered`` 认得软件写出过的图纸：用户后来在 CAD 里改过的，覆盖前在旁边原样留一份。
     """
     batch_path = Path(batch_manifest)
     batch = _read_json(batch_path)
@@ -433,6 +437,7 @@ def rewrite_files(
                 Path(key), source, output, edits.get(key, {}), options,
                 converter=converter, dxf_cache=dxf_cache, stop_requested=stop_requested,
                 keep_previous=functools.partial(keep_previous, key) if keep_previous else None,
+                delivered=delivered,
             )})
         except (CadReviewError, CadPipelineError) as exc:
             results.append({"key": key, "name": name, "ok": False, "message": str(exc)})
@@ -468,6 +473,7 @@ def _rewrite_one(
     dxf_cache: Any,
     stop_requested: Callable[[], bool] | None,
     keep_previous: Callable[[Path], object] | None = None,
+    delivered: DeliveredOutputs | None = None,
 ) -> dict[str, Any]:
     manifest = _read_json(manifest_path)
     if not source.is_file():
@@ -543,7 +549,25 @@ def _rewrite_one(
                 keep_previous(output)
             except OSError as exc:
                 raise CadReviewError(_NOT_KEPT) from exc
-        _atomic_replace(output, lambda publish: shutil.copy2(result.output, publish), suffix=".rewrite")
+
+        def publish(target: Path) -> None:
+            shutil.copy2(result.output, target)
+            # 没有「本软件输出」标记，下次扫描会把译好的图纸当成原图。图纸被移走，或在 CAD 里保存过，标记就没了。
+            marker = read_translation_metadata(output) or build_translation_metadata(
+                surface="cad", source_path=source, target_lang=options.target_lang, source_lang=options.source_lang,
+                parameters={"pipeline": pipeline_options_snapshot(options)},
+            )
+            write_translation_metadata(target, marker)
+            if delivered is None:
+                return
+            delivered.vouch(Content.of(target))
+            delivered.recognise(output)
+            try:
+                delivered.keep(output, marker=marker)
+            except OSError as exc:
+                raise CadReviewError(_NOT_KEPT) from exc
+
+        _atomic_replace(output, publish, suffix=".rewrite")
         try:
             _write_json(manifest_path, new_manifest)
         except OSError as exc:

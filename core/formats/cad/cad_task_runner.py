@@ -47,6 +47,7 @@ from core.task_runner import (
     user_facing_reason,
 )
 from core.process_artifacts import ProcessArtifacts, find_process_dirs
+from core.output_guard import wrote
 from core.output_metadata import build_translation_metadata, read_translation_metadata, write_translation_metadata
 from core.translation_core import resume_ledger
 from core.translation_core.drawing_flow import attach_resume_ledger
@@ -521,6 +522,7 @@ class CadTaskRunner(BaseTaskRunner):
         # pipeline removes its DXF copies and the then-empty folder).
         result.work_evidence_dir = evidence_dir if evidence_dir.is_dir() else None
         result.output = _publish_drawing(work_output, output, alternatives, previous_output=previous_output)
+        wrote(result.output, work_output)
         _update_output_links(result.output, [Path(result.manifest), Path(result.report)], getattr(result, "summary", None))
         return result
 

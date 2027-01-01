@@ -653,6 +653,7 @@ class ReviewEditService:
             lines.append(f"· {_clip(item['source'], 40)} → {after}")
         if len(changed) > 50:
             lines.append(f"· 另有 {len(changed) - 50} 条")
+        lines += [f"输出文件可能在交付后改动过，已原样留了一份：{name}" for name in outcome.kept]
         if outcome.skipped:
             lines.append(f"翻译时没有生成译文文件，这次跳过：{'、'.join(outcome.skipped)}")
         if remembered:

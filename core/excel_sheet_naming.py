@@ -15,6 +15,7 @@ from zipfile import BadZipFile, ZipFile
 from lxml import etree
 from openpyxl.formula import Tokenizer
 
+from core.output_guard import wrote
 from core.xlsx_patcher import is_generated_original_sheet_title
 
 _MAIN = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
@@ -267,6 +268,7 @@ def rename_worksheets(source: str | Path, destination: str | Path, requested: di
                 with ZipFile(stage) as check:
                     if check.testzip() is not None:
                         raise UnsafeSheetRename("输出压缩包校验未通过")
+                wrote(destination, stage, over_own=source == destination)
                 stage.replace(destination)
                 return RenameResult("renamed", plan, tuple(changed_parts))
             reason = "无可改名工作表"
@@ -278,6 +280,7 @@ def rename_worksheets(source: str | Path, destination: str | Path, requested: di
         with source.open("rb") as inp, stage.open("wb") as out:
             while chunk := inp.read(1024 * 1024):
                 out.write(chunk)
+        wrote(destination, stage, over_own=source == destination)
         stage.replace(destination)
         return RenameResult(status, {}, reason=reason)
     finally:

@@ -30,9 +30,10 @@ from core.formats.cad.cad_review import (
     save_edits,
 )
 from core.formats.cad.cad_translation import SubprocessCadConverter
+from core.output_guard import DeliveredOutputs
 from core.review_edit import memory as review_memory
 from core.review_edit.cleanup import DATA_LOCK
-from core.review_edit.store import RecordBusyError, keep_last_translated
+from core.review_edit.store import RecordBusyError, delivered_path, keep_last_translated
 
 # 语言对判断和长短句规则和「复核译文」共用一份（core.review_edit.memory）。
 memory_pair = review_memory.memory_pair
@@ -181,6 +182,7 @@ class CadReviewService:
             results = rewrite_files(
                 manifest, keys, converter=converter, dxf_cache=default_cad_cache(), progress=progress,
                 keep_previous=functools.partial(keep_last_translated, task_id),
+                delivered=DeliveredOutputs(delivered_path(task_id)),
             )
             try:
                 clear_applied_edits(manifest, results)

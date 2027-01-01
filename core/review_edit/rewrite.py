@@ -3,7 +3,8 @@
 做法和 CAD 对照表（``core.cad_review.rewrite_files``）同一个思路：建一个和原任务一模一样的执行器，
 挂上 :class:`core.review_edit.replay.Plan` 跑一遍。核心不翻译，译文从记录里取（改过的换成改后的），
 核心以外的模型请求按记录原样交回，所以写出来的文件和「直接用改后的译文翻译」一样。先写到一个临时
-文件夹，全部写好、核对过后再覆盖原输出文件；覆盖前每个文件留一份上一版。
+文件夹，全部写好、核对过后再覆盖原输出文件；覆盖前每个文件留一份上一版。用户在 Word、Excel 里改过的成品，
+另外在它旁边原样留一份（``core.output_guard``），以后再更新也不会动它。
 
 写回前拦住的情况：
 - 原文件在翻译之后改过（和记录里的 sha256 不一样）→ 不写，提示重新翻译；
@@ -13,7 +14,6 @@
 
 from __future__ import annotations
 
-import os
 import shutil
 import tempfile
 import time
@@ -25,10 +25,13 @@ from typing import Any
 
 from loguru import logger
 
+from core.output_guard import DeliveredOutputs, replace_output
 from core.output_guard import is_locked as _locked
+from core.output_metadata import read_translation_metadata
 from core.review_edit import core_state, skipped, store
 from core.review_edit.ledger import outputs_by_source
 from core.review_edit.replay import Plan
+from core.staged_output import staged_output
 
 _RUN_TIMEOUT_SECONDS = 1800
 
@@ -62,6 +65,8 @@ class RewriteOutcome:
     applied: dict[str, dict[str, str]] = field(default_factory=dict)
     #: 翻译时没有生成成品的文件：没有可更新的，跳过。
     skipped: list[str] = field(default_factory=list)
+    #: 交付后可能改动过的成品，替换前在旁边留的那几份的文件名。
+    kept: list[str] = field(default_factory=list)
 
 
 def check_files(ledger: Mapping[str, Any]) -> None:
@@ -256,6 +261,7 @@ def rewrite(
     missing = skipped.without_output(ledger, replay)
     plan = Plan(replay, planned, task_result)
     written: list[str] = []
+    kept: list[str] = []
     try:
         with _replayed(ledger, plan, build_runner=build_runner, stop_requested=stop_requested) as (result, outputs):
 
@@ -265,7 +271,7 @@ def rewrite(
                 return _replayed(ledger, old, build_runner=build_runner, stop_requested=stop_requested)
 
             _check_guesses(ledger, plan, outputs, before)
-            _publish(task_id, ledger, outputs, written)
+            _publish(task_id, ledger, outputs, written, kept)
     except Exception as exc:
         if not written:
             raise  # 一份都没换：输出文件确实没动
@@ -276,6 +282,7 @@ def rewrite(
         result=skipped.restore(result, task_result, replay, missing),
         applied=planned["by_file"],
         skipped=[path.name for path in missing],
+        kept=kept,
     )
 
 
@@ -365,17 +372,29 @@ def _check_guesses(
                 raise RewriteError(f"「{name}」的页眉页脚或编号和翻译时的记录对不上，没有写回，输出文件没有改动。请重新翻译。")
 
 
-def _publish(task_id: str, ledger: Mapping[str, Any], outputs: list[tuple[Path, Path]], written: list[str]) -> None:
-    """逐份换掉成品。每换好一份就记进 ``written``，出错时调用方据此说明。"""
+def _publish(
+    task_id: str, ledger: Mapping[str, Any], outputs: list[tuple[Path, Path]], written: list[str], kept: list[str]
+) -> None:
+    """逐份换掉成品。每换好一份就记进 ``written``，出错时调用方据此说明。用户可能改过的先在旁边留一份，
+    记进 ``kept``；有一份留不成就一份都不换。"""
     # 先全部检查一遍再动手：中途发现被占用时一个都不覆盖。
     for _staged, output in outputs:
         if _locked(output):
             raise RewriteError(f"「{output.name}」正在 Word / Excel 里打开着，请先关掉它再写回。")
+    delivered = DeliveredOutputs(store.delivered_path(task_id), on_kept=lambda copy: kept.append(copy.name))
+    # 「本软件输出」标记：copy2 只在 Linux 上带过去，没有它下次扫描会把成品和备份当成原文。
+    markers = {output: read_translation_metadata(staged) or read_translation_metadata(output) for staged, output in outputs}
+    try:
+        for _staged, output in outputs:
+            delivered.recognise(output)
+            delivered.keep(output, marker=markers[output])
+    except OSError as exc:
+        raise RewriteError("输出文件可能在交付后改动过，但没能先留一份。请检查磁盘空间和文件夹权限，输出文件未改动。") from exc
     for (staged, output), entry in zip(outputs, ledger.get("files") or [], strict=False):
         store.back_up_previous(task_id, str(entry.get("key")), output)
-        publish = output.with_name(f".{output.name}.review-rewrite")
-        shutil.copy2(staged, publish)
-        os.replace(publish, output)
+        with staged_output(output.parent, ".review-rewrite") as publish:
+            shutil.copy2(staged, publish)
+            replace_output(delivered, publish, output, markers[output])
         written.append(output.name)
 
 
