@@ -133,9 +133,14 @@ _HAND_TYPED_TOC_LEADER_RE = re.compile(
 # 表题注、图题注属于正文，早期版本「见到任何域就跳过」会让它们一个字不翻还不进报告。
 # TIME / DATE 是打开文件就刷新成当天日期的域：译成固定文字的那一段永远停在翻译那天，
 # 和原文段的日期对不上（法文合同封面的落款日期），整段同样跳过（maple 2026-12-01）。
+# 索引项（XE）和页码引用（PAGEREF）夹在作者写的句子里，不算（maple 2027-01-01）；目录里的一行另认。
 _GENERATED_BLOCK_FIELD_RE = re.compile(
-    r"\b(?:TOC|TOA|INDEX|XE|TC|BIBLIOGRAPHY|PAGE|PAGEREF|NUMPAGES|SECTIONPAGES|TIME|DATE)\b"
+    r"\b(?:TOC|TOA|INDEX|TC|BIBLIOGRAPHY|PAGE|NUMPAGES|SECTIONPAGES|TIME|DATE)\b"
 )
+_INDEX_ENTRY_RE = re.compile(r"\s*XE\b", re.IGNORECASE)
+_PAGE_REFERENCE_RE = re.compile(r"\s*PAGEREF\b", re.IGNORECASE)
+# 段落以页码引用结尾时，前面有这些字的是一句话（「见第 5」「voir page 5」），没有的是目录里的一行。
+_PAGE_WORD_END_RE = re.compile(r"(?:第|页|頁|\b(?:pages?|pp?|pág(?:inas?)?|seiten?|стр)\.?)\s*$", re.IGNORECASE)
 # 去掉域结果后，段落自带的文字要有这么多才算「有正文要翻译」——挡住「详见 {REF}」
 # 这种去掉域就只剩两个字的引用句。
 _FIELD_PARAGRAPH_MIN_CJK_CHARS = 4
@@ -3653,9 +3658,33 @@ def _is_toc_or_field_paragraph(paragraph: Paragraph) -> bool:
     instructions = _paragraph_field_instructions(paragraph)
     if not instructions:
         return False
-    if _GENERATED_BLOCK_FIELD_RE.search(instructions):
+    # 索引项里的词是作者写的（XE "Page layout"），不能当成域的名字。
+    others = [code for code in instructions if not _INDEX_ENTRY_RE.match(code)]
+    if _GENERATED_BLOCK_FIELD_RE.search(" ".join(others).upper()):
+        return True
+    if not others:
+        return False  # 索引项不显示，整段都是作者写的
+    if any(map(_PAGE_REFERENCE_RE.match, others)) and _ends_like_contents_line(paragraph):
         return True
     return not _has_translatable_literal_text(paragraph)
+
+
+def _ends_like_contents_line(paragraph: Paragraph) -> bool:
+    """「标题 …… 页码」：最后是页码引用，后面没有字，前面也没说「第」「page」。目录里的每一行都是这样。"""
+    before = code = ""
+    last = None
+    depth = 0
+    for node in paragraph._p.iter(qn("w:fldChar"), qn("w:instrText"), qn("w:fldSimple"), qn("w:t")):
+        if node.tag == qn("w:fldChar"):
+            depth = max(0, depth + {"begin": 1, "end": -1}.get(node.get(qn("w:fldCharType")), 0))
+            code = ""
+        elif node.tag in (qn("w:instrText"), qn("w:fldSimple")):
+            code = code + (node.text or "") if node.tag == qn("w:instrText") else node.get(qn("w:instr")) or ""
+            if _PAGE_REFERENCE_RE.match(code):
+                last = before
+        elif depth == 0 and next(node.iterancestors(qn("w:fldSimple")), None) is None:
+            before += node.text or ""
+    return last is not None and not before[len(last):].strip() and not _PAGE_WORD_END_RE.search(last)
 
 
 def _has_translatable_literal_text(paragraph: Paragraph) -> bool:
@@ -3702,15 +3731,24 @@ def _paragraph_literal_text(paragraph: Paragraph) -> str:
     return "".join(parts)
 
 
-def _paragraph_field_instructions(paragraph: Paragraph) -> str:
-    """收集段落里所有域指令码，拼成一个大写串（w:instrText 常被拆到多个 run）。"""
-    parts: list[str] = []
-    for node in paragraph._p.iter():
+def _paragraph_field_instructions(paragraph: Paragraph) -> list[str]:
+    """段落里每个域的指令码（w:instrText 常被拆到多个 run）。域套域时里面的另算一项。"""
+    found: list[str] = []
+    opened: list[int] = []
+    for node in paragraph._p.iter(qn("w:fldChar"), qn("w:fldSimple"), qn("w:instrText")):
         if node.tag == qn("w:fldSimple"):
-            parts.append(str(node.get(qn("w:instr")) or ""))
+            found.append(str(node.get(qn("w:instr")) or ""))
         elif node.tag == qn("w:instrText"):
-            parts.append(node.text or "")
-    return " ".join(parts).upper()
+            if not opened:  # 域是从前面的段落开始的
+                found.append("")
+                opened.append(len(found) - 1)
+            found[opened[-1]] += node.text or ""
+        elif node.get(qn("w:fldCharType")) == "begin":
+            found.append("")
+            opened.append(len(found) - 1)
+        elif node.get(qn("w:fldCharType")) == "end" and opened:
+            opened.pop()
+    return [code for code in found if code.strip()]
 
 
 def _paragraph_has_field(paragraph: Paragraph) -> bool:
@@ -4899,6 +4937,7 @@ def _paragraph_author_run_groups(
     groups: list[tuple[list, str]] = []
     author_runs: list = []
     field_parts: list[str] | None = None
+    code = ""
     depth = 0
 
     for node in _iter_paragraph_content_nodes(paragraph):
@@ -4928,14 +4967,16 @@ def _paragraph_author_run_groups(
             continue
 
         if field_parts is None:
-            field_parts = []
+            field_parts, code = [], ""
         field_parts.append(_element_visible_text(node))
         depth = depth + begins - ends
         if depth < 0:
             return None
+        code += "".join(part.text or "" for part in node.iter(qn("w:instrText")))
         if depth == 0:
-            groups.append((author_runs, "".join(field_parts)))
-            author_runs = []
+            if not _INDEX_ENTRY_RE.match(code):  # 索引项不显示，不把句子切开
+                groups.append((author_runs, "".join(field_parts)))
+                author_runs = []
             field_parts = None
 
     if depth != 0 or field_parts is not None:
