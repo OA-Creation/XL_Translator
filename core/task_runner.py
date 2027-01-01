@@ -42,6 +42,7 @@ from core.output_name_translation import (
     translate_names,
 )
 from core.api_concurrency_control import ApiCredentialRejectedError, ApiKeyTemporarilyUnavailableError
+from core.number_units import is_kept_measurement
 from core.nothing_translated import raise_if_nothing_translated
 from core.api_scheduler import API_REQUEST_CATEGORY_NORMAL, WeightedApiScheduler
 from core.api_config_check import check_translation_api_config
@@ -1939,14 +1940,18 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
                 for source, item in normal_api_language_results.items()
                 if _already_in_target_language(source, item, target_lang)
             }
-            # 「品名」「数量」中日写法相同，目标是中文时原样还回来就是对的（和 Word 同一条规则）。
+            # 「品名」「数量」中日写法相同，目标是中文时原样还回来就是对的；「62 MPa」这种只有数字和
+            # 单位的也是（都和 Word 同一条规则）。
             already_target.update(
                 source
                 for source, translation in normal_api_translations.items()
                 # 接口失败、质量校验回退交回的原文不算：那是真没翻成。
                 if source not in batch_stats.untranslated_sources
                 and source not in batch_stats.quality_reset_reasons
-                and is_same_han_spelling_in_chinese(source, translation, target_lang)
+                and (
+                    is_same_han_spelling_in_chinese(source, translation, target_lang)
+                    or is_kept_measurement(source, translation, target_lang)
+                )
             )
             for source in already_target:
                 api_translations.pop(source, None)

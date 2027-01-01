@@ -67,6 +67,7 @@ from core.call_ledger import REASON_RULE_FAILED, ledger_purpose, ledger_scope, n
 from core.prompt_cache import carry_meter
 from core.length_anomaly import length_anomaly
 from core.numbered_batch import PartialBatchError
+from core.number_units import is_kept_measurement
 from core.batch_tiers import FixedSizer, report_error, report_ok, text_feed
 from core.unit_order import UnitOrder, plan_batches
 from core.context_pack import ContextPack
@@ -2237,13 +2238,15 @@ class _ReviewContext:
     strong: StrongRetry | None = None
 
 
-def _harmless_echo(source: str, result, source_lang: str, target_lang: str) -> bool:
+def _harmless_echo(source: str, translation: str, result, source_lang: str, target_lang: str) -> bool:
     """只因「和原文一样」没过、而原文本来就不是要翻的源语言文字（中译法文档里的英文行
     「MIT License」）：原样回来是对的，规则直接放行，不花钱问模型。各页面自己的「原样
     退回」判断（Excel 的未译标记、扩展格式的 _echoes_source、PDF 的 retained_by_model）照旧。"""
     codes = {issue.code for issue in result.issues}
     if codes != {"same_as_source"}:
         return False
+    if is_kept_measurement(source, translation, target_lang):
+        return True
     from core.translation_coverage import looks_like_source_text
 
     return not looks_like_source_text(source, source_lang=source_lang, target_lang=target_lang)
@@ -2268,7 +2271,7 @@ def quality_rule_problem(
     )
     if (
         result.is_fail
-        and not _harmless_echo(source, result, source_lang, target_lang)
+        and not _harmless_echo(source, translation, result, source_lang, target_lang)
         and not (user_rules and user_rules.waive(source, {issue.code for issue in result.issues}))
     ):
         problems.append(describe_validation(result) or "译文没有通过自动检查")
