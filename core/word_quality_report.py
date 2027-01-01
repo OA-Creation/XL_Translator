@@ -342,6 +342,8 @@ def _without_reported_pairs(
         issue.get("snippet") for issue in issues
         if issue.get("file") == file_name and issue.get("problem") == RESIDUAL_PROBLEM
         and issue.get("severity") == "needs_review"
+        # 体检不看页眉页脚：那里报过的不顶正文、表格里的。
+        and issue.get("kind") in {"paragraph", "table_cell", "content_control"}
     ]
     # 写进文档的样子（单独一段译文，或一格里原文加译文）→ 原文
     written: dict[str, str] = {}

@@ -13,7 +13,8 @@ SOURCE = "二、入库"
 WRITTEN = "二、Entrée en stock"
 
 
-def _issues(tmp_path: Path, paragraphs: list[str], cells: list[str], reported: dict[str, str], marks: list[int] | None = None) -> list[str]:
+def _issues(tmp_path: Path, paragraphs: list[str], cells: list[str], reported: dict[str, str], marks: list[int] | None = None,
+            kind: str = "paragraph") -> list[str]:
     path = tmp_path / "a.docx"
     doc = Document()
     for text in paragraphs:
@@ -24,7 +25,7 @@ def _issues(tmp_path: Path, paragraphs: list[str], cells: list[str], reported: d
             table.cell(row, 0).text = text
     doc.save(str(path))
     earlier = [
-        {"file": "a", "location": "x", "problem": RESIDUAL_PROBLEM, "severity": "needs_review", "snippet": source}
+        {"file": "a", "kind": kind, "location": "x", "problem": RESIDUAL_PROBLEM, "severity": "needs_review", "snippet": source}
         for source in reported
     ]
     issues = list(earlier)
@@ -62,3 +63,4 @@ def test_same_leftover_elsewhere_keeps_one_issue_per_place(tmp_path: Path) -> No
     """写盘前只报了一处，表格里还有同样的一处：那一处仍报一条，不能没有标记。"""
     pair = f"{SOURCE}\n{WRITTEN}"
     assert len(_issues(tmp_path, [SOURCE, WRITTEN], [pair, pair], {SOURCE: WRITTEN})) == 2
+    assert _issues(tmp_path, [], [pair], {SOURCE: WRITTEN}, kind="header")  # 报在页眉的不顶表格里的
