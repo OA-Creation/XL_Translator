@@ -203,6 +203,20 @@ def _group_usage(rows: Sequence[TermEntry]) -> str:
     return USAGE_SCENE
 
 
+def _prefer_scoped(rows: Sequence[TermEntry], usages: Iterable[str] | None = None) -> list[TermEntry]:
+    """同一原文、同一语言对里，只用于本次文件的那条优先：对所有文件生效的那条本次不用。
+
+    ``usages`` 给出时，只有采用方式在其中的限定词条才有这个效果。带备注的两边都不参与。"""
+    scoped = {
+        (row.lang_pair, whole_key(row.source))
+        for row in rows
+        if row.scope and not row.note and (usages is None or row.usage in usages)
+    }
+    if not scoped:
+        return list(rows)
+    return [row for row in rows if row.scope or row.note or (row.lang_pair, whole_key(row.source)) not in scoped]
+
+
 @dataclass
 class WholeSegmentResolution:
     """整段查记忆库的结果。"""
@@ -222,6 +236,12 @@ def _path_parts(paths: Iterable[object]) -> list[str]:
             continue
         parts.extend(part.lower() for part in path.parts if part)
     return parts
+
+
+def scope_covers(scope: object, paths: Iterable[object]) -> bool:
+    """生效范围（文件名或文件夹名里要包含的文字）含不含这些文件。"""
+    wanted = str(scope or "").lower()
+    return not wanted or any(wanted in part for part in _path_parts(paths))
 
 
 class PlainSource(Protocol):
@@ -259,6 +279,7 @@ class TermIndex:
             entry = self._accept(row)
             if entry is not None:
                 entries.append(entry)
+        entries = _prefer_scoped(entries, (USAGE_ALWAYS,))
         self.entries = entries
         self.apply_in_sentences = apply_in_sentences
         # 整段旧译文已判定过期的文字（见 TaskTermSession）：送模型时不再把旧整句当候选，
@@ -267,6 +288,8 @@ class TermIndex:
         self._by_whole: dict[str, list[TermEntry]] = defaultdict(list)
         for entry in entries:
             self._by_whole[whole_key(entry.source)].append(entry)
+        for key, group in self._by_whole.items():
+            self._by_whole[key] = _prefer_scoped(group)
         self._by_scan_key: dict[str, list[TermEntry]] = defaultdict(list)
         for entry in entries:
             if self._eligible_in_sentence(entry):
@@ -320,7 +343,7 @@ class TermIndex:
                     added[whole_key(entry.source)].append(entry)
             for key, new_rows in added.items():
                 merged = sorted([*self._by_whole.get(key, ()), *new_rows], key=lambda item: item.id)
-                self._by_whole[key] = merged
+                self._by_whole[key] = _prefer_scoped(merged)
 
     @property
     def has_entries(self) -> bool:

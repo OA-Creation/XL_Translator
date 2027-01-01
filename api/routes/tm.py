@@ -92,7 +92,7 @@ def register(app: FastAPI) -> None:
             sync_reverse=payload.sync_reverse,
             note=payload.note,
             usage=payload.usage or None,
-            scope=payload.scope or None,
+            scope=payload.scope,  # 留空是「对所有文件生效」，不是没说
         )
         if result.status == "invalid":
             raise HTTPException(422, result.message)

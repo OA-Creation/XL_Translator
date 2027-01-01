@@ -943,6 +943,12 @@ def _execute(conn, finding_row, entry) -> tuple[str, dict[str, Any]]:
         conn, str(entry["source_text"]), str(entry["lang_pair"]), value
     ) is not None:
         return "conflict", {}
+    if action == ACTION_FIX_SCOPE:
+        same = tm_manager._fetch_entry_by_source(
+            conn, str(entry["source_text"]), str(entry["lang_pair"]), str(entry["note"] or ""), value
+        )
+        if same is not None and int(same["id"]) != entry_id:
+            return "conflict", {}
     conn.execute(
         f"UPDATE tm_entries SET {column} = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
         [value, entry_id],

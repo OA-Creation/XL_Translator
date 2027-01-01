@@ -176,6 +176,9 @@ class ReviewFineButtonTests(unittest.TestCase):
     def test_typed_text_survives_redraws_failed_saves_and_quitting(self) -> None:
         _run_scenario("review_typed_text_is_never_dropped")
 
+    def test_a_term_is_remembered_for_this_project_only(self) -> None:
+        _run_scenario("review_term_is_kept_for_this_project_only")
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

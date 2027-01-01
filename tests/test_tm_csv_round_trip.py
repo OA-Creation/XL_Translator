@@ -51,11 +51,14 @@ def test_notes_usage_and_scope_survive_csv(tmp_path, monkeypatch, extra_bom):
     tm_manager.init_db()
     tm_manager.insert_manual_entry_detailed("甲", "A", "zh-fr", note="配电回路编号")
     tm_manager.insert_manual_entry_detailed("甲", "coupe-feu 2 h", "zh-fr", note="防火门的耐火等级")
+    tm_manager.insert_manual_entry_detailed("甲方", "Maître d'ouvrage", "zh-fr")
     tm_manager.insert_manual_entry_detailed("甲方", "Client", "zh-fr", scope="ProjA")
+    tm_manager.insert_manual_entry_detailed("甲方", "Administration", "zh-fr", scope="ProjB")
+    tm_manager.insert_batch([("走廊", "Couloir")], "zh-fr", 25)
     tm_manager.insert_manual_entry_detailed("本页无正文", "(page blanche)", "zh-fr", usage="segment")
 
     def kept() -> list[tuple]:
-        fields = ("source_text", "target_text", "note", "usage", "scope")
+        fields = ("source_text", "target_text", "note", "usage", "scope", "word_type")
         return sorted(tuple(row[f] for f in fields) for row in tm_manager.get_all_entries_for_export("zh-fr"))
 
     before = kept()
@@ -64,6 +67,7 @@ def test_notes_usage_and_scope_survive_csv(tmp_path, monkeypatch, extra_bom):
     tm_manager.clear_entries()
     tm_manager.import_entries(entries, "zh-fr", "overwrite")
     assert kept() == before
+    assert len(before) == 7
 
 
 def test_scope_and_usage_columns_of_other_word_lists_are_left_alone():

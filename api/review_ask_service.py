@@ -342,7 +342,9 @@ class ReviewAskService:
             from core import tm_manager
 
             for term in changed_terms:
-                entry = tm_manager.find_entry(term, ctx["lang_pair"])
+                # 这个项目自己有一条就看那条，没有再看对所有文件生效的。
+                here = ask_terms.default_scope(ctx["path"]) if ctx["path"] else ""
+                entry = tm_manager.find_entry(term, ctx["lang_pair"], here) or tm_manager.find_entry(term, ctx["lang_pair"], "")
                 if entry and entry.get("target"):
                     existing[term] = str(entry["target"])
         suggestions = [
@@ -350,6 +352,16 @@ class ReviewAskService:
             for item_ in ask_terms.suggestions_for(request, source=source, translation=translation, existing=existing)
         ]
         scope = ask_terms.scope_choices(ctx["path"]) if ctx["path"] else {"default": {"kind": "all", "value": ""}, "folders": [], "file": ""}
+        for item_ in suggestions:
+            if item_["kind"] == "memory" and ctx["lang_pair"]:
+                # 存到哪个范围才会改掉哪条：换了范围，卡片上「会把原来的…」跟着变。
+                found = {
+                    value: self._replaced_entry(str(item_["source"]), str(item_["target"]), ctx["lang_pair"], value)
+                    for value in {"", str(scope["default"]["value"]), str(scope["file"]), *scope["folders"]}
+                }
+                item_["replaces_in"] = {
+                    value: entry["target"] for value, entry in found.items() if entry and entry["target"] != item_["target"]
+                }
         similar = self._similar(task_id, page, request, skip=ident)
         return {
             "state": READY,
@@ -439,6 +451,20 @@ class ReviewAskService:
         source_lang = self._source_lang(task_id, ledger, file_key=str(item["file"]), page_num=row.get("page"))
         return target_lang, surface, memory_pair(str(row["source"]), source_lang, target_lang)
 
+    @staticmethod
+    def _replaced_entry(source: str, target: str, lang_pair: str, scope: str) -> dict[str, Any] | None:
+        """按这个生效范围存下时会被改掉的词条；没有就另存一条。
+
+        这个范围已有的那条，或自动保存的另一种译法。用户定给别的文件用的不改。"""
+        from core import tm_manager
+
+        exact = tm_manager.find_entry(source, lang_pair, scope or "")
+        if exact is not None:
+            return exact
+        other = tm_manager.find_entry(source, lang_pair)
+        row = tm_manager.entry_snapshot(int(str(other["id"]))) if other else None
+        return other if row and tm_manager.replaceable_by_correction(row, target) else None
+
     def _save_picks(
         self, task_id: str, chosen: Sequence[tuple[Mapping[str, Any], str]], target_lang: str, surface: str, lang_pair: str | None
     ) -> dict[str, int]:
@@ -454,21 +480,24 @@ class ReviewAskService:
                 if not lang_pair:
                     continue
                 a, b = str(suggestion["source"]), str(suggestion["target"])
-                old = tm_manager.find_entry(a, lang_pair)
+                old = self._replaced_entry(a, b, lang_pair, scope)
                 if old is None:
                     result = tm_manager.insert_manual_entry_detailed(
-                        a, b, lang_pair, usage=tm_manager.USAGE_ALWAYS, scope=scope or None
+                        a, b, lang_pair, usage=tm_manager.USAGE_ALWAYS, scope=scope or ""
                     )
-                    created = tm_manager.find_entry(a, lang_pair) if result.changed else None
+                    created = tm_manager.find_entry(a, lang_pair, scope or "") if result.changed else None
                     if created:
                         undo.append({"type": "tm_new", "id": created["id"]})
                         memory += 1
+                    elif result.status == "unchanged":
+                        memory += 1
                 else:
+                    before = tm_manager.entry_snapshot(int(str(old["id"])))
                     result = tm_manager.update_entry_full_detailed(
                         int(str(old["id"])), a, b, usage=tm_manager.USAGE_ALWAYS, scope=scope, allow_pinned=True
                     )
                     if result.changed:
-                        undo.append({"type": "tm_update", **old, "source": a})
+                        undo.append({"type": "tm_update", "entry": before})
                         memory += 1
                     elif result.status == "unchanged":
                         memory += 1
@@ -550,10 +579,7 @@ class ReviewAskService:
                 if step["type"] == "tm_new":
                     tm_manager.delete_entry(int(step["id"]), allow_pinned=True)
                 elif step["type"] == "tm_update":
-                    tm_manager.update_entry_full_detailed(
-                        int(step["id"]), str(step["source"]), str(step["target"]),
-                        usage=str(step.get("usage") or "") or None, scope=str(step.get("scope") or ""), allow_pinned=True,
-                    )
+                    tm_manager.restore_entry(step["entry"])
                 elif step["type"] == "rules":
                     library = rules_store.load()
                     for pack in library.packs:

@@ -43,8 +43,8 @@ class _TmCase(unittest.TestCase):
         tm_manager.init_db()
         # 旧库会有同一原文重复的行（唯一索引建不起来时退成普通索引）：测试库也允许。
         conn = sqlite3.connect(str(tm_manager.DB_PATH))
-        conn.execute("DROP INDEX IF EXISTS idx_hash_lang_note")
-        conn.execute(tm_manager._PLAIN_HASH_NOTE_INDEX_SQL)
+        conn.execute("DROP INDEX IF EXISTS idx_hash_lang_note_scope")
+        conn.execute(tm_manager._PLAIN_ENTRY_INDEX_SQL)
         conn.commit()
         conn.close()
 

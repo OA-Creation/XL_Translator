@@ -740,7 +740,8 @@ class WordTaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
 
         def look_up(missing: list[str], pair: str) -> dict[str, str]:
             if plan is None:
-                return dict(tm_manager.lookup_batch(missing, pair) or {})
+                paths = self._term_file_paths or [item.path for item in self._files]
+                return dict(tm_manager.lookup_batch(missing, pair, file_paths=paths) or {})
             # 写回时记录里没有当时查到什么：不查现在的记忆库，它后来可能变了。以前的任务都没有这份
             # 记录，先当没查到，按当时的请求找模型的回答，找不到就拒绝写回；没有模型可问的直接拒绝。
             # 当时整行或片段也可能命中过记忆库、没问模型：成品的页眉要核对过才能写回。

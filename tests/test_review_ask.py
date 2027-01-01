@@ -396,6 +396,48 @@ class ReviewAskEndToEndTests(IsolatedAppDataTestCase):
         self.assertIn("The CIVISAFE guardrail is fixed to the wall.", texts)
         self.assertIn("The guardrail here is high.", texts)
 
+    def test_a_term_for_all_files_survives_a_pick_for_this_folder(self) -> None:
+        from core import tm_manager
+
+        task_id = self._task()
+        pair = f"zh-{self._page(task_id)['target_lang']}"
+        file_key, row = self._row(self._page(task_id), SOURCE)
+        tm_manager.insert_manual_entry_detailed("栏杆", "handrail", pair, scope="")
+        AskEngine.gate = threading.Event()
+        AskEngine.gate.set()
+        self.client.post(
+            f"/api/tasks/{task_id}/review-edit/ask",
+            json={"file": file_key, "key": row["key"], "request": "栏杆要译成 guardrail"},
+        )
+        ask = self._wait(task_id, SOURCE, lambda r: (r.get("ask") or {}).get("state") == "ready")["ask"]
+        pick = next(item for item in ask["suggestions"] if item["kind"] == "memory")
+        # 只有选「所有文件」才会改掉原来那条，卡片按选的范围说。
+        self.assertEqual(pick["replaces_in"], {"": "handrail"})
+        self.client.post(
+            f"/api/tasks/{task_id}/review-edit/ask/settle",
+            json={"file": file_key, "key": row["key"], "accept": True, "picks": [{"id": pick["id"], "scope": "晨星项目"}]},
+        )
+        self.assertEqual(tm_manager.find_entry("栏杆", pair, "")["target"], "handrail")
+        self.assertEqual(tm_manager.find_entry("栏杆", pair, "晨星项目")["target"], "guardrail")
+        self.client.post(f"/api/tasks/{task_id}/review-edit/ask/undo-saved")
+        self.assertEqual(tm_manager.find_entry("栏杆", pair, "")["target"], "handrail")
+        self.assertIsNone(tm_manager.find_entry("栏杆", pair, "晨星项目"))
+
+    def test_undo_puts_an_automatic_entry_back_as_it_was(self) -> None:
+        from api.review_ask_service import ReviewAskService
+        from core import tm_manager
+
+        tm_manager.init_db()
+        tm_manager.insert_batch([("栏杆", "handrail")], "zh-en", 25, "model")
+        entry_id = int(tm_manager.find_entry("栏杆", "zh-en")["id"])
+        before = tm_manager.entry_snapshot(entry_id)
+        service = ReviewAskService(None)
+        pick = {"kind": "memory", "source": "栏杆", "target": "guardrail"}
+        service._save_picks("t", [(pick, "晨星项目")], "en", "word", "zh-en")
+        self.assertEqual(tm_manager.entry_snapshot(entry_id)["target_text"], "guardrail")
+        service.undo_saved("t")
+        self.assertEqual(tm_manager.entry_snapshot(entry_id), before)
+
     def test_cancel_and_revert(self) -> None:
         task_id = self._task()
         file_key, row = self._row(self._page(task_id), SOURCE)

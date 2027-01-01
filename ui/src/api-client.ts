@@ -522,6 +522,8 @@ export type ReviewAskSuggestion = {
   checked: boolean;
   /** 记忆库里原来的不同译法（「会把原来的 X 改成 Y」）。 */
   replaces: string;
+  /** 各生效范围下会被改掉的原译法；没有的范围不改任何一条。 */
+  replaces_in?: Record<string, string>;
 };
 export type ReviewAskScope = {
   default: { kind: "folder" | "file" | "all"; value: string };
@@ -560,6 +562,8 @@ export type ReviewAsk = {
 
 export type ReviewEditFile = {
   key: string;
+  /** 改过的词记进记忆库时默认的生效范围（这份文件所在的文件夹）。 */
+  memory_scope?: string;
   name?: string;
   output_name?: string;
   page_count?: number;

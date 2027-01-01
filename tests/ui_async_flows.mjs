@@ -1101,6 +1101,42 @@ async function review_buttons_come_back_after_a_failed_summary() {
   assert.equal(timesAsked("pages"), 2);
 }
 
+// 打完字直接点「记入记忆库」：只用于这份文件所在的文件夹，不能记成对所有文件生效；没存下就不记。
+async function review_term_is_kept_for_this_project_only() {
+  const row = { key: "r1", source: "甲方 Client 负责", model: "The Client pays", current: "The Client pays", kept: false, pending: false, applied: false, review: true, flagged: true, confirmed: false, reason: "", page: null, before: [], after: [], order: 0, ask: null };
+  const page = () => ({ task_id: "t", kind: "cad", target_lang: "en", rewritable: true, reason: "", max_len: 25, asking: 0, rewrite: { active: false }, totals: { rows: 1, review: 1, pending: 0, applied: 0 }, files: [{ key: "a", memory_scope: "ProjB", name: "a.docx", output_name: "a.docx", rows: [{ ...row }] }] });
+  const remembered = [];
+  let fail = true;
+  const client = {
+    getReviewEdit: async () => page(),
+    saveReviewEdit: async () => {
+      if (fail) throw new Error("磁盘满了");
+      return { pending: 1 }; // 图纸存下修改后不回提示
+    },
+    request: async (path, init) => { if (path === "/api/tm/entries") remembered.push(JSON.parse(init.body).scope); return { status: "written" }; },
+  };
+  Object.assign(globalThis, { requestAnimationFrame: noop, ResizeObserver: undefined });
+  const { openReviewEditor } = await loadUi("views/tasks-review-edit.ts");
+  FakeNode.prototype.querySelector = function (selector) { return findAll(this, (node) => node !== this && `.${node.className}`.replaceAll(" ", " .").split(" ").includes(selector))[0] ?? null; };
+  openReviewEditor({ client: async () => client, taskId: "t", title: "t", describe: () => null, onChange: noop, onClose: noop });
+  await sleep(10);
+  const find = (name) => findAll(documentStub.body, (node) => String(node.className).split(" ").includes(name))[0];
+  const box = find("rve-input");
+  box.value = "The Employer pays";
+  for (const handler of box._handlers.input) handler();
+  await runTimers(5); // 提示条等停下打字才出现
+  const press = async () => {
+    const remember = buttonsIn(find("rve-term-bar")).find((node) => textOf(node) === "记入记忆库");
+    for (const handler of remember._handlers.click) handler({ detail: 1, preventDefault: noop, stopPropagation: noop });
+    await sleep(10);
+  };
+  await press();
+  assert.deepEqual(remembered, []);
+  fail = false;
+  await press();
+  assert.deepEqual(remembered, ["ProjB"]);
+}
+
 // 「复核译文」：「改成」里打了字没按「确定」就点「没问题」，走「确定」那条路存下，不记「没问题」。
 async function review_fine_button_saves_typed_text() {
   const sent = [];
@@ -2374,6 +2410,7 @@ const SCENARIOS = {
   pdf_review_redraws_with_corrections,
   pdf_page_grid_puts_problem_pages_first,
   review_typed_text_is_never_dropped,
+  review_term_is_kept_for_this_project_only,
   review_fine_button_saves_typed_text,
   review_buttons_come_back_after_a_failed_summary,
   translation_pages_wait_for_the_settings,
