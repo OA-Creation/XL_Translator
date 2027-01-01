@@ -288,8 +288,8 @@ class ReviewEdit103W2ServiceTests(IsolatedAppDataTestCase):
         assert hint is not None
         self.assertEqual(hint["old_frag"], "栏杆")
         self.assertEqual(hint["new_frag"], "护栏")
-        # 跨条目共现自动反推法文源词 garde-corps，且默认作用域落在项目文件夹
-        self.assertEqual(hint["source_frag"], "garde-corps")
+        # 记忆库里没有「栏杆」这条：不从别的条目猜原文词，留空由用户填；默认作用域落在项目文件夹
+        self.assertEqual(hint["source_frag"], "")
         self.assertEqual(hint["lang_pair"], "fr-zh")
         self.assertEqual(hint["scope"], "morocco-substation")
         # 其余可写条目共 2 处（r2、r3），自动排除不可写的 r4
@@ -312,6 +312,24 @@ class ReviewEdit103W2ServiceTests(IsolatedAppDataTestCase):
         self.assertEqual(edits["r3"], "该护栏结构必须满足侧向荷载要求。")
         self.assertNotIn("r4", edits)
 
+    def test_short_source_is_not_paired_with_a_fragment_of_its_translation(self) -> None:
+        """「钢筋混凝土梁」译文只改了 beam → girder：不能让整句原文配上「girder」。"""
+        hint = term_diff.build_term_hint(
+            before="Reinforced concrete beam",
+            after="Reinforced concrete girder",
+            source="钢筋混凝土梁",
+            file_path="/projects/demo-site/spec.docx",
+            files=[],
+            edits={},
+            exclude_file="f1",
+            exclude_key="r1",
+            source_lang="zh",
+            target_lang="en",
+        )
+        assert hint is not None
+        self.assertEqual((hint["old_frag"], hint["new_frag"]), ("beam", "girder"))
+        self.assertEqual(hint["source_frag"], "")
+
     def test_b01_locate_source_term_finds_real_tm_entry_end_to_end(self) -> None:
         from core import tm_manager
 
@@ -328,7 +346,6 @@ class ReviewEdit103W2ServiceTests(IsolatedAppDataTestCase):
         found = term_diff.locate_source_term(
             long_source,
             "总开关",
-            other_sources=[],
             max_len=25,
             lang_pair="fr-zh",
         )

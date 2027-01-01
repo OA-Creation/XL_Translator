@@ -1137,6 +1137,33 @@ async function review_term_is_kept_for_this_project_only() {
   assert.deepEqual(remembered, ["ProjB"]);
 }
 
+// 短句里只改了译文的一个词：不能把整句原文和这个词配成一对，先问对应哪个原文词。
+async function review_short_source_asks_for_the_word() {
+  const row = { key: "r1", source: "钢筋混凝土梁", model: "Reinforced concrete beam", current: "Reinforced concrete beam", kept: false, pending: false, applied: false, review: true, flagged: true, confirmed: false, reason: "", page: null, before: [], after: [], order: 0, ask: null };
+  const page = () => ({ task_id: "t", kind: "word", target_lang: "en", rewritable: true, reason: "", max_len: 25, asking: 0, rewrite: { active: false }, totals: { rows: 1, review: 1, pending: 0, applied: 0 }, files: [{ key: "a", name: "a.docx", output_name: "a.docx", rows: [{ ...row }] }] });
+  const remembered = [];
+  const client = {
+    getReviewEdit: async () => page(),
+    saveReviewEdit: async () => ({ pending: 1 }),
+    request: async (path, init) => { if (path === "/api/tm/entries") remembered.push(JSON.parse(init.body)); return { status: "written" }; },
+  };
+  Object.assign(globalThis, { requestAnimationFrame: noop, ResizeObserver: undefined });
+  const { openReviewEditor } = await loadUi("views/tasks-review-edit.ts");
+  FakeNode.prototype.querySelector = function (selector) { return findAll(this, (node) => node !== this && `.${node.className}`.replaceAll(" ", " .").split(" ").includes(selector))[0] ?? null; };
+  openReviewEditor({ client: async () => client, taskId: "t", title: "t", describe: () => null, onChange: noop, onClose: noop });
+  await sleep(10);
+  const find = (name) => findAll(documentStub.body, (node) => String(node.className).split(" ").includes(name))[0];
+  const box = find("rve-input");
+  box.value = "Reinforced concrete girder";
+  for (const handler of box._handlers.input) handler();
+  await runTimers(5); // 提示条等停下打字才出现
+  const remember = buttonsIn(find("rve-term-bar")).find((node) => textOf(node) === "记入记忆库");
+  for (const handler of remember._handlers.click) handler({ detail: 1, preventDefault: noop, stopPropagation: noop });
+  await sleep(10);
+  assert.deepEqual(remembered, [], "不能把「钢筋混凝土梁」记成「girder」");
+  assert.ok(find("rve-term-src-input"), "先问对应哪个原文词");
+}
+
 // 「复核译文」：「改成」里打了字没按「确定」就点「没问题」，走「确定」那条路存下，不记「没问题」。
 async function review_fine_button_saves_typed_text() {
   const sent = [];
@@ -2406,6 +2433,7 @@ const SCENARIOS = {
   pdf_review_marks_pages_and_moves_on,
   pdf_done_page_reviews_in_place,
   rescan_keeps_only_the_ticked_files,
+  review_short_source_asks_for_the_word,
   pdf_review_text_editor_closes_on_navigation,
   pdf_review_redraws_with_corrections,
   pdf_page_grid_puts_problem_pages_first,
