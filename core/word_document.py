@@ -2004,6 +2004,7 @@ def write_bilingual_docx(
     layout_only_cells: set[str] | None = None,
     revision_mode: str = "skip",
     revision_callback=None,
+    failed_sources: set[str] | frozenset[str] = frozenset(),
     keep_numbering: bool = False,
     numbering_templates: dict[str, str] | None = None,
     numbering_callback=None,
@@ -2377,6 +2378,7 @@ def write_bilingual_docx(
         output_translation_only=output_translation_only,
         front_matter=front_matter,
         layout=revisions,
+        failed_sources=failed_sources,
     )
     if revision_callback is not None:
         revision_callback(revision_stats)

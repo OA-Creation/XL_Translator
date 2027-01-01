@@ -21,6 +21,7 @@ python-docx 有两处看不见的正文：
 from __future__ import annotations
 
 import re
+from collections.abc import Collection
 from copy import deepcopy
 from dataclasses import dataclass
 from typing import Any
@@ -32,6 +33,8 @@ from lxml import etree  # pyright: ignore[reportAttributeAccessIssue] lxml 没�
 from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
 from docx.text.paragraph import Paragraph
+
+from core.markup_wrappers import drop_direction_marks, note_moves_read
 
 # 用户对未接受的修订的两种处理方式。缺省（旧客户端不传）按 skip。
 REVISION_MODE_SKIP = "skip"
@@ -177,7 +180,7 @@ def _is_toc_paragraph(paragraph, parent) -> bool:
 
 
 def iter_tracked_revisions(body, *, excluded=(), parent=None) -> list:
-    """正文里未接受的修订元素（最外层 ``w:ins`` / ``w:del``），只留有可见文字的。
+    """正文里未接受的修订元素（最外层 ``w:ins`` / ``w:del`` / ``w:moveTo`` / ``w:moveFrom``），只留有可见文字的。
 
     ``excluded`` 是不参与处理的容器（调用方传自动目录控件）。目录条目这类不翻译的域
     段落（:func:`_is_toc_paragraph`）里的修订也不算：Word 开着修订更新目录时，条目
@@ -202,6 +205,9 @@ def iter_tracked_revisions(body, *, excluded=(), parent=None) -> list:
     for tag, text_tags in (
         ("w:ins", ("w:t",)),
         ("w:del", ("w:delText", "w:t")),
+        # 拖动、剪切粘贴一段时 Word 记成「移动」：原处是 moveFrom，新位置是 moveTo
+        ("w:moveTo", ("w:t",)),
+        ("w:moveFrom", ("w:delText", "w:t")),
     ):
         for element in _iter_outermost_elements(body, tag):
             if not _visible_text(element, text_tags):
@@ -229,11 +235,11 @@ def paragraph_of(element):
     return parent
 
 
-_REVISION_TAGS = (qn("w:ins"), qn("w:del"))
+_REVISION_TAGS = (qn("w:ins"), qn("w:del"), qn("w:moveTo"), qn("w:moveFrom"))
 
 
 def _revision_kinds(run, paragraph) -> set[str]:
-    """run 外面套着哪几种修订（"ins" / "del"），不在修订里是空集。
+    """run 外面套着哪几种修订（"ins" / "del"，移动算在新位置增、在原处删），不在修订里是空集。
 
     要看全部外层，不能只看最近的一层：甲插入、乙又删掉的字是 ``w:ins > w:del``，
     拒绝全部（撤掉插入）时没有它，接受全部（删除生效）时也没有它。
@@ -241,9 +247,9 @@ def _revision_kinds(run, paragraph) -> set[str]:
     kinds: set[str] = set()
     parent = run.getparent()
     while parent is not None and parent is not paragraph:
-        if parent.tag == qn("w:ins"):
+        if parent.tag in (qn("w:ins"), qn("w:moveTo")):
             kinds.add("ins")
-        elif parent.tag == qn("w:del"):
+        elif parent.tag in (qn("w:del"), qn("w:moveFrom")):
             kinds.add("del")
         parent = parent.getparent()
     return kinds
@@ -472,6 +478,14 @@ def _unit_already_translated(unit: RevisionUnit, *, target_lang: str, source_lan
         target_lang=target_lang,
         source_lang=source_lang,
     )
+
+
+def _is_written_below(paragraph, before: str, after: str) -> bool:
+    """补译：下一段修改前后正好就是这两句译文，上次已经写过（「待定」改成日期，译文只剩日期，看不出是哪种语言）。"""
+    following = paragraph.getnext()
+    if following is None or following.tag != qn("w:p"):
+        return False
+    return [text.strip() for text in paragraph_versions(following)] == [before.strip(), after.strip()]
 
 
 def unit_sources(unit: RevisionUnit) -> list[str]:
@@ -748,7 +762,6 @@ def _translation_run_shape(paragraph: Paragraph, *, target_lang: str):
 def _clear_paragraph_text(paragraph) -> None:
     """只输出译文：段落里的文字连同修订一起清掉；图片、书签、段落格式（含段落标记上的
     修订）留着，译文接在后面。"""
-    from core.markup_wrappers import drop_direction_marks
     from core.word_document import _drop_emptied_hyperlinks
 
     drop_direction_marks(paragraph)
@@ -783,6 +796,7 @@ def apply_revision_translations(
     output_translation_only: bool = False,
     front_matter=None,
     layout: RevisionLayout | None = None,
+    failed_sources: Collection[str] = frozenset(),
 ) -> RevisionWriteStats:
     """按用户选择的模式处理未接受的修订（调用方负责 save）。
 
@@ -797,6 +811,10 @@ def apply_revision_translations(
 
     ``layout`` 传常规写回前取的那一份（常规写回会在段落后插译文段，事后再取一遍就会把
     插进去的段落也算进来）；不传就现取。
+
+    ``failed_sources``：任务标了需复核的原文。没翻成的都在里面（译文表里拿原文占位），有真译文但要
+    人看的也在，所以还要看译文是不是就是原文。模型原样还回来的标签不算没翻成，不在里面。修改后的那句没翻成就整段不写；只有修改前的那句没翻成
+    时照写，那一句保留原文。两种都已列进报告待复核。
     """
     from core.word_document import (
         _insert_translation_paragraph_after,
@@ -817,6 +835,7 @@ def apply_revision_translations(
         return stats
     if layout is None:
         layout = revision_layout(doc, front_matter=front_matter)
+    note_moves_read(doc)
 
     def translated(source: str) -> str | None:
         if not source:
@@ -840,9 +859,17 @@ def apply_revision_translations(
         ):
             continue
         paragraph = Paragraph(unit.paragraph, doc._body)
+        in_place = output_translation_only and not _paragraph_has_field(paragraph)
         if unit.has_revisions:
             before, after = translated(unit.before), translated(unit.after)
             if before is None or after is None or not (before or after):
+                continue
+            latest, written = (unit.after, after) if unit.after else (unit.before, before)
+            if latest.strip() in failed_sources and written == latest:
+                continue  # 没翻成：不把原文当译文写进去，续译时才认得出这一段没翻过
+            if not in_place and (before, after) == (unit.before, unit.after):
+                continue  # 「M20」、日期这类译文和原文一样的：再写一遍就成了两份，接着翻还会越写越多
+            if untranslated_only and _is_written_below(unit.paragraph, before, after):
                 continue
             pieces = revision_pieces(before, after, target_lang=target_lang)
         else:
@@ -850,7 +877,6 @@ def apply_revision_translations(
             if not text or text == unit.plain:
                 continue
             pieces = [("equal", text)]
-        in_place = output_translation_only and not _paragraph_has_field(paragraph)
         if not unit.has_revisions:
             if in_place:
                 _replace_paragraph_text(paragraph, pieces[0][1], target_lang=target_lang)
