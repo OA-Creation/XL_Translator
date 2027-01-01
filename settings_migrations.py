@@ -58,13 +58,20 @@ def _migrate_smart_domain_default(payload: dict, stored_version: int) -> dict:
     Same reasoning as the theme migration above: an old file cannot tell the
     default apart from a deliberate pick, and almost nobody changed it, so a
     page still on its pre-v33 default moves to 「自动识别场景」.  A page set to any
-    other domain (or a named prompt) keeps it.
+    other domain (or a named prompt) keeps it.  So does a page whose default scene
+    the user had rewritten, and a page of a file from before the page split, which
+    has no key of its own and reads the global choice.
     """
     if stored_version >= 33:
         return payload
     migrated = dict(payload)
     for key, old_default in _PRE_V33_DEFAULT_DOMAINS.items():
-        if str(migrated.get(key, old_default) or old_default).strip() == old_default:
+        chosen, overrides_key = payload.get(key), key.replace("_preset", "_prompt_overrides")
+        if key not in payload and "domain_preset" in payload:
+            chosen, old_default = payload["domain_preset"], _PRE_V33_DEFAULT_DOMAINS["domain_preset"]
+        overrides = payload.get(overrides_key, payload.get("domain_prompt_overrides"))
+        edited = isinstance(overrides, dict) and _prompt_text(overrides.get(old_default))
+        if str(chosen or old_default).strip() == old_default and not edited:
             migrated[key] = "自动识别场景"
     return migrated
 
@@ -95,6 +102,19 @@ def _prompt_text(value: object) -> str:
             "",
         )
     return ""
+
+
+def _prompt_texts_by_lang(value: object) -> dict[str, str]:
+    """改过的场景：v34 及以前按目标语言各存一份，``_base`` 是通用的那份。只有一份（或各份一样）时键是空字符串。"""
+    if isinstance(value, dict):
+        texts = {
+            "" if lang == "_base" else str(lang): text.strip()
+            for lang, text in value.items() if isinstance(text, str) and text.strip()
+        }
+        if len(set(texts.values())) > 1:
+            return dict(sorted(texts.items(), key=lambda item: item[0] != ""))  # 通用的排第一，没有本语言那份时选它
+    text = _prompt_text(value)
+    return {"": text} if text else {}
 
 
 def _unique_extra_name(name: str, taken: set[str]) -> str:
@@ -162,14 +182,16 @@ def migrate_prompt_layers(payload: dict, prefixes: Iterable[str] | None = None) 
         name_overrides = name_overrides if isinstance(name_overrides, dict) else {}
         overrides = migrated.get(overrides_key)
         converted: dict[str, str] = {}
+        page_lang = migrated.get(f"{prefix}target_lang") or migrated.get("target_lang")
         for scene in LEGACY_DOMAIN_PRESET_NAMES:
-            text = _prompt_text(overrides.get(scene)) if isinstance(overrides, dict) else ""
-            if not text:
-                continue
+            texts = _prompt_texts_by_lang(overrides.get(scene)) if isinstance(overrides, dict) else {}
             shown = str(name_overrides.get(scene) or "").strip() or scene
-            name = _unique_extra_name(shown, set(extras))
-            extras[name] = {"_base": text}
-            converted[scene] = name
+            for lang, text in texts.items():
+                # 几种语言各改过一份的，每份都留下；页面选中当前目标语言的那份，和升级前用的一样。
+                name = _unique_extra_name(f"{shown}（{lang}）" if lang else shown, set(extras))
+                extras[name] = {"_base": text}
+                if scene not in converted or lang == page_lang:
+                    converted[scene] = name
         legacy_text = str(migrated.get(custom_key) or "").strip()
         if legacy_text:
             legacy_name = _unique_extra_name(LEGACY_CUSTOM_PROMPT_NAME, set(extras))

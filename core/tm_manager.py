@@ -1487,7 +1487,10 @@ def _sync_reverse_upsert(
     word_type: str,
     source_engine: str = "",
     pinned: int = 0,
+    usage: str | None = None,
+    scope: str | None = None,
 ) -> bool:
+    """反向那条跟着正向的采用方式和生效范围走：只给一个项目用的词条，反过来也只给那个项目用。"""
     reverse_pair = _reverse_lang_pair(lang_pair)
     if reverse_pair is None:
         return False
@@ -1495,7 +1498,12 @@ def _sync_reverse_upsert(
     # A requested reverse sync is still subject to conflict protection.  A
     # different active translation must never be replaced by this operation,
     # regardless of its current trust level.
-    existing = _fetch_entry_by_source(conn, target_text, reverse_pair)
+    match_scope = None if _has_legacy_source_unique(conn) else scope
+    existing = _fetch_entry_by_source(conn, target_text, reverse_pair, scope=match_scope)
+    if existing is None and match_scope:
+        everywhere = _fetch_entry_by_source(conn, target_text, reverse_pair, scope="")
+        if everywhere is not None and everywhere["target_text"] == source_text:
+            return False  # 对所有文件生效的那条已经是这个译法
     if existing is not None:
         if existing["target_text"] != source_text:
             _record_conflict_candidate(
@@ -1518,15 +1526,22 @@ def _sync_reverse_upsert(
         pinned=pinned,
         protect_higher_priority=True,
         cleanup_changed_reverse=False,
+        usage=usage,
+        scope=scope,
+        match_scope=match_scope,
     )
 
 
 def _delete_matching_reverse(conn: sqlite3.Connection, row: sqlite3.Row | dict) -> int:
+    if row["note"]:
+        return 0  # 带备注的词条从不写反向，找到的那条属于不带备注的词条
     reverse_pair = _reverse_lang_pair(row["lang_pair"])
     if reverse_pair is None:
         return 0
 
-    reverse = _fetch_entry_by_source(conn, row["target_text"], reverse_pair)
+    # 只删生效范围相同的那条：改一个项目的词条，不动别的项目在用的。
+    scope = None if _has_legacy_source_unique(conn) else str(row["scope"] or "")
+    reverse = _fetch_entry_by_source(conn, row["target_text"], reverse_pair, scope=scope)
     if reverse is None or reverse["target_text"] != row["source_text"]:
         return 0
     if _entry_priority(reverse) > _entry_priority(row):
@@ -1967,6 +1982,8 @@ def insert_manual_entry_detailed(
                     word_type=MANUAL_WORD_TYPE,
                     source_engine="manual",
                     pinned=0,
+                    usage=usage or (str(existing["usage"] or "") if existing is not None else ""),
+                    scope=scope or (str(existing["scope"] or "") if existing is not None else ""),
                 )
     except Exception as exc:  # noqa: BLE001 - 汇报给界面，别静默吞掉
         logger.warning(f"TM 手动新增失败：{exc}")
@@ -2185,6 +2202,8 @@ def update_entry_full_detailed(
                     word_type="manual",
                     source_engine="manual",
                     pinned=0,
+                    usage=new_usage,
+                    scope=new_scope,
                 )
         logger.debug(
             f"TM 全量更新条目 id={entry_id}"
@@ -2409,7 +2428,7 @@ def bulk_update_detailed(
             )
             updated_row = dict(old_row)
             updated_row["target_text"] = target_text
-            if sync_reverse:
+            if sync_reverse and not updated_row["note"]:
                 _delete_matching_reverse(conn, old_row)
                 _sync_reverse_upsert(
                     conn,
@@ -2419,6 +2438,8 @@ def bulk_update_detailed(
                     word_type=word_type or updated_row["word_type"],
                     source_engine=updated_row["source_engine"],
                     pinned=1 if updated_row["pinned"] else 0,
+                    usage=str(updated_row["usage"] or ""),
+                    scope=str(updated_row["scope"] or ""),
                 )
             count += 1
             outcome["updated"].append(entry_id)
@@ -3564,6 +3585,8 @@ def import_entries(
                 usage=usage or None,
                 scope=scope or None,
                 match_scope=match_scope,
+                # 恢复备份只照备份写：顺手删反向会删掉这次刚恢复的词条。
+                cleanup_changed_reverse=not preserve_status,
             )
             if not changed:
                 skipped += 1
@@ -3614,6 +3637,9 @@ def import_entries(
                 word_type=effective_word_type,
                 source_engine=source_engine,
                 pinned=pinned,
+                # 没写采用方式、生效范围时，跟着正向那条现在的走。
+                usage=usage or (str(existing["usage"] or "") if existing is not None else ""),
+                scope=scope or (str(existing["scope"] or "") if existing is not None else ""),
             ):
                 inserted += 1
 
@@ -3657,6 +3683,8 @@ def import_conflict_candidates(
             if existing is not None and same_target_ignoring_initial_case(existing_target, candidate_target):
                 continue
             status = str(item.get("status") or "pending").strip().lower()
+            if status == "reject":  # 记忆库页点「拒绝」存的是这个写法
+                status = "rejected"
             if status not in {"pending", "accepted", "rejected", "keep_existing"}:
                 status = "pending"
             duplicate = conn.execute(
