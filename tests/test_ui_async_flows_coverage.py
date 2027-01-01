@@ -147,11 +147,25 @@ class UnreadableSettingsTests(unittest.TestCase):
         _run_scenario("busy_settings_keep_files_in_the_list")
 
 
+class RuleEditorRetryTests(unittest.TestCase):
+    """改规则第一次没存上，再点一次「保存」要真的存下。"""
+
+    def test_second_save_keeps_the_edit(self) -> None:
+        _run_scenario("rule_edit_survives_a_failed_save")
+
+
 class CleanupTicksTests(unittest.TestCase):
     """「清理记录」：只清确认过的几项，风险大的四项不默认勾，没清成的逐项说明。"""
 
     def test_only_confirmed_kinds_are_cleared(self) -> None:
         _run_scenario("cleanup_ticks_clear_only_what_was_confirmed")
+
+
+class DomainPresetTests(unittest.TestCase):
+    """补充要求在设置里改过后，Excel / Word / CAD 页写的就是引擎会用的那条。"""
+
+    def test_page_follows_the_settings(self) -> None:
+        _run_scenario("domain_preset_follows_settings")
 
 
 class ArchivedTasksTests(unittest.TestCase):

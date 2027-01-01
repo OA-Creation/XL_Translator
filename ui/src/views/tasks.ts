@@ -1856,10 +1856,23 @@ async function resumeTask(taskId: string): Promise<void> {
   }
 }
 
+// 不能用 window.confirm：桌面版里 plugin-dialog 把它换成了异步函数，返回的 Promise 恒为真，等于没问。
+function confirmEndPausedPdfTask(taskId: string): void {
+  openModal({
+    tone: "warn",
+    icon: "warn",
+    title: t("结束任务"),
+    body: [t("结束后将不再翻译剩余页面，已完成的页面和报告将保留。确定要结束此任务吗？")],
+    actions: [
+      { label: t("取消"), variant: "default" },
+      { label: t("结束任务"), variant: "danger-solid", onClick: () => endPausedPdfTask(taskId) },
+    ],
+  });
+}
+
 async function endPausedPdfTask(taskId: string): Promise<void> {
   const entry = tasks.get(taskId);
   if (!entry || entry.task.surface !== "pdf") return;
-  if (!window.confirm(t("结束后将不再翻译剩余页面，已完成的页面和报告将保留。确定要结束此任务吗？"))) return;
   try {
     const client = await getClient();
     entry.task = await client.request<TaskStatus>(`/api/tasks/${taskId}/end-paused`, { method: "POST" });
@@ -2769,7 +2782,7 @@ function renderDetail(): void {
       actions.append(createButton({ label: t("停止"), variant: "danger", size: "mini", onClick: () => confirmStopTask(task.task_id, task.surface) }));
     } else if (task.surface === "pdf" && task.state === "paused") {
       actions.append(createButton({ label: t("继续翻译"), variant: "primary", size: "mini", onClick: () => void resumeTask(task.task_id) }));
-      actions.append(createButton({ label: t("结束任务"), variant: "danger", size: "mini", onClick: () => void endPausedPdfTask(task.task_id) }));
+      actions.append(createButton({ label: t("结束任务"), variant: "danger", size: "mini", onClick: () => confirmEndPausedPdfTask(task.task_id) }));
     } else if (task.surface === "pdf") {
       actions.append(createButton({ label: t("暂停"), size: "mini", onClick: () => void pauseTask(task.task_id) }));
     } else if (isExtSurface(task.surface) && isPausableSurface(task.surface)) {

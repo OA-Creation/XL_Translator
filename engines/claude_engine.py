@@ -99,6 +99,15 @@ def rejected_max_tokens(response: httpx.Response, requested: int) -> int | None:
     return limit if limit < requested else None
 
 
+def _worth_resending(exc: BaseException) -> bool:
+    if isinstance(exc, httpx.ReadTimeout):
+        # 请求已经发出，服务端可能算完并计费。和兼容 OpenAI 的线路一样标上、只由分批层重发，
+        # 两层叠着会一路拆到单条。5xx（过载）不计费，照旧在这里慢慢重试，等得到服务恢复。
+        exc.kind = "read_timeout"  # type: ignore[attr-defined]
+        exc.no_replay = True  # type: ignore[attr-defined]
+    return is_retryable_engine_error(exc)
+
+
 class ClaudeEngine(BatchTranslateMixin, TranslationEngine):
 
     # parse_response 报错前缀；共用实现放在 BatchTranslateMixin。
@@ -120,12 +129,13 @@ class ClaudeEngine(BatchTranslateMixin, TranslationEngine):
     def _call_api(self, system: str, user_msg: str) -> str:
         # 正文提取放在重试之外：响应里没有 text 块是这一批内容本身的问题，
         # 原样重发只会再计费一次，不可能变好（审计 中-11）。
-        return _extract_claude_text(self._request_messages(system, user_msg))
+        payload = self._request_messages(system, user_msg)
+        return _extract_claude_text(payload)
 
     @retry(
         stop=stop_after_attempt(RETRY_MAX_ATTEMPTS),
         wait=wait_exponential(min=RETRY_WAIT_MIN, max=RETRY_WAIT_MAX),
-        retry=retry_if_exception(is_retryable_engine_error),
+        retry=retry_if_exception(_worth_resending),
         reraise=True,
     )
     def _request_messages(self, system: str, user_msg: str) -> object:

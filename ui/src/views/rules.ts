@@ -1014,13 +1014,11 @@ function openEditor(existing: UserRule | null, pack: RulePack | null, prefill?: 
   async function commit(): Promise<void> {
     const ok = await mutate(() => {
       draft.name = draft.name.trim();
-      if (existing && pack) {
-        const index = pack.rules.findIndex((rule) => rule.id === existing.id);
-        if (index >= 0) pack.rules[index] = draft;
-        else pack.rules.push(draft);
-      } else {
-        (pack ?? defaultPack()).rules.push(draft);
-      }
+      // 上一次没存上时 data.packs 整份换回了备份，打开编辑框时拿到的 pack 已经不在里面：按 id 现找。
+      const target = data!.packs.find((item) => item.id === pack?.id) ?? defaultPack();
+      const index = existing ? target.rules.findIndex((rule) => rule.id === existing.id) : -1;
+      if (index >= 0) target.rules[index] = draft;
+      else target.rules.push(draft);
     });
     if (ok) close();
     else save.disabled = false;
