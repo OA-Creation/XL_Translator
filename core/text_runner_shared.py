@@ -21,6 +21,7 @@ from loguru import logger
 
 from core import prompt_v2
 from core.call_ledger import with_purpose
+from core.concurrent_calls import CallsStopped
 from core.language_preflight import LanguagePreflightResult, stable_sample_order
 
 
@@ -108,6 +109,8 @@ class TextRunnerSharedMixin:
 
         @with_purpose("language")
         def _detect_file_language(samples, detected_target):
+            if runner._stop_event.is_set():
+                raise m.TaskStopped("任务已停止")  # 第一次没认出、要换大样本再问时停了：不再问
             with detector_lock:
                 detector_calls["count"] += 1
             return engine.chat(
@@ -148,16 +151,22 @@ class TextRunnerSharedMixin:
             )
             detect_paths = []
 
-        for detected_result in m.map_concurrently(
-            lambda file_path: m.preflight_files(
-                {file_path: file_payloads[file_path]},
-                _detect_file_language,
-                target_lang=target_lang,
-            ),
-            detect_paths,
-            max_workers=detect_workers,
-            on_done=_detected,
-        ):
+        try:
+            detected_results = m.map_concurrently(
+                lambda file_path: m.preflight_files(
+                    {file_path: file_payloads[file_path]},
+                    _detect_file_language,
+                    target_lang=target_lang,
+                ),
+                detect_paths,
+                max_workers=detect_workers,
+                on_done=_detected,
+                should_stop=runner._stop_event.is_set,
+            )
+        except CallsStopped:
+            # 没认全的语言不能往下用；这时还没开始翻译，和认完再停是同一个收尾。
+            raise m.TaskStopped("任务已停止") from None
+        for detected_result in detected_results:
             file_language_preflights.update(detected_result)
         m.review_replay.note_languages([file_language_preflights.get(str(item.path)) for item in runner._files])
         detected_sources: list[str] = []

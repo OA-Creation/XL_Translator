@@ -29,7 +29,7 @@ from core.concurrent_calls import map_concurrently, run_in_background, wait_resu
 from core.file_scanner import FileItem
 from core.formats.pdf.pdf_image_translation import PdfFileItem, PdfImageTranslationRunner
 from core.residual_repair import run_repair_ladder
-from core.task_runner import StatusMsg, TaskRunner
+from core.task_runner import StatusMsg, StoppedMsg, TaskRunner
 from core.word_document import WordFileItem
 from core.word_task_runner import WordTaskRunner
 from settings import AppSettings
@@ -89,6 +89,76 @@ class MapConcurrentlyTests(unittest.TestCase):
         seen: list[int] = []
         self.assertEqual(map_concurrently(lambda x: seen.append(x) or x, [3, 1, 2], max_workers=1), [3, 1, 2])
         self.assertEqual(seen, [3, 1, 2])
+
+    def test_with_a_stop_check_results_and_errors_are_the_same(self) -> None:
+        for workers in (1, 3):
+            done: list[tuple[int, int]] = []
+            results = map_concurrently(
+                lambda x: x * 10, [3, 1, 2], max_workers=workers,
+                on_done=lambda i, n: done.append((i, n)), should_stop=lambda: False,
+            )
+            self.assertEqual(results, [30, 10, 20])
+            self.assertEqual([n for _i, n in done], [1, 2, 3])
+            self.assertEqual(sorted(i for i, _n in done), [0, 1, 2])
+            with self.assertRaises(ZeroDivisionError):
+                map_concurrently(lambda x: 1 // x, [1, 0], max_workers=workers, should_stop=lambda: False)
+
+
+class StopWhileDetectingLanguageTests(IsolatedAppDataTestCase):
+    """停止时不等已经发出去的识别请求，没发的文件也不再发。"""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.answer = threading.Event()
+        self.addCleanup(self.answer.set)  # 已发出去的那次请求到测试结束才有答复
+        self.asked: list[str] = []
+
+    def _preflight(self, files, detector, *, target_lang):
+        self.asked.extend(files)
+        self.runner.stop()
+        self.answer.wait(30)
+        return word_helpers._auto_zh_preflight_stub(files, detector, target_lang=target_lang)
+
+    def _check(self) -> None:
+        thread = threading.Thread(target=self.runner._run, daemon=True)
+        thread.start()
+        thread.join(15)
+        self.assertFalse(thread.is_alive(), "停止后还在等语言识别的答复")
+        self.assertEqual(len(self.asked), 1)
+        messages = list(self.runner._queue.queue)
+        self.assertIsInstance(messages[-1], StoppedMsg)
+        self.answer.set()
+        time.sleep(0.1)
+        self.assertEqual(len(self.runner._queue.queue), len(messages))  # 晚到的答复不再动进度
+
+    def test_excel(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary, patch(
+            "core.task_runner.resolve_surface_rate", side_effect=pinned_surface_rate(concurrency=1)
+        ), excel_helpers._pipeline_patches(
+            translate_side_effect=excel_helpers._fake_translate([]),
+            translate_with_sources_side_effect=excel_helpers._fake_translate_with_sources([]),
+        ), patch("core.task_runner.preflight_files", side_effect=self._preflight):
+            root = Path(temporary)
+            files = [
+                FileItem(path=excel_helpers._make_xlsx(root / f"{name}.xlsx", {"A1": f"你好{name}"}), name=name, size_kb=1.0)
+                for name in "ab"
+            ]
+            self.runner = TaskRunner(files, excel_helpers._settings(source_lang="auto"), source_root=root)
+            self._check()
+
+    def test_word(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary, ExitStack() as stack:
+            root = Path(temporary)
+            items = []
+            for name in "ab":
+                path = root / f"{name}.docx"
+                word_helpers.WordResumeTests._make_docx(path, ["项目名称", f"第{name}段"])
+                items.append(WordFileItem(path=path, name=path.name, size_kb=1.0))
+            self.runner = WordTaskRunner(items, AppSettings(source_lang="auto", target_lang="en"), source_root=root)
+            word_helpers.WordResumeTests._runner_patches(self, stack, root=root)
+            stack.enter_context(patch("core.word_task_runner.resolve_surface_rate", side_effect=pinned_surface_rate(concurrency=1)))
+            stack.enter_context(patch("core.word_task_runner.preflight_files", side_effect=self._preflight))
+            self._check()
 
 
 class RepairLadderConcurrencyTests(unittest.TestCase):

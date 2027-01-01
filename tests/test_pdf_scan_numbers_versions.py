@@ -71,7 +71,11 @@ def test_verified_and_independent_review_survive_switching_versions(completed, m
     assert not entry()["needs_review"] and len(images.calls) == 3
 
 
-def test_429_waits_then_allows_one_successful_image(completed):
+@pytest.mark.parametrize("text", [
+    "HTTP 429: Too Many Requests",
+    "Rate limit reached: 3 per minute. Please try again in 20s. Add a payment method at a.example/billing",
+])
+def test_429_waits_then_allows_one_successful_image(completed, text):
     _, task, images, _ = completed
     send = images.generate_page
     successful = []
@@ -79,7 +83,9 @@ def test_429_waits_then_allows_one_successful_image(completed):
     def limited(**kwargs):
         if not limited.sent:
             limited.sent = True
-            raise RuntimeError("HTTP 429: Too Many Requests")
+            error = RuntimeError(text)
+            error.status_code = 429
+            raise error
         successful.append(kwargs)
         return send(**kwargs)
 

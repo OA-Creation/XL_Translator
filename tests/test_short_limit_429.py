@@ -8,6 +8,7 @@ import pytest
 
 from core import api_concurrency_control, engine_dispatcher
 from core.api_concurrency_control import is_api_concurrency_limit_error
+from core.image_generation import _image_edit_http_error, is_model_unavailable_error
 from core.text_transport import _sanitize_error
 from engines.base_engine import TranslationEngine
 
@@ -75,3 +76,23 @@ def test_the_batch_is_sent_again_and_translated(body, host, monkeypatch) -> None
 )
 def test_used_up_credit_is_still_not_a_short_limit(body, host) -> None:
     assert not is_api_concurrency_limit_error(_error(body, host))
+
+
+@pytest.mark.parametrize(
+    ("body", "host", "unavailable"),
+    [(PER_MINUTE, "a.example", False), (TRY_AGAIN, "a.example", False), (RATE_LIMIT, "a.example", False),
+     (NO_QUOTA, BAILIAN_HOST, False), (NO_QUOTA, "a.example", True)],
+)
+def test_pdf_image_pages_wait_too_instead_of_ending_the_task(body, host, unavailable) -> None:
+    sent = _error(body, host)
+    response = httpx.Response(
+        429, text=json.dumps(body), request=httpx.Request("POST", f"https://{host}/v1/images/edits")
+    )
+    with pytest.raises(httpx.HTTPStatusError) as caught:
+        response.raise_for_status()
+    raw = caught.value
+    with pytest.raises(RuntimeError) as wrapped:
+        raise _image_edit_http_error(raw) from raw  # 图像编辑接口的报错多包一层
+    for error in (sent, raw, wrapped.value):
+        assert is_model_unavailable_error(error) is unavailable
+        assert is_api_concurrency_limit_error(error) is not unavailable
