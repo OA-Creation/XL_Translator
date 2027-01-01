@@ -35,7 +35,7 @@ from docx.text.paragraph import Paragraph
 from lxml import etree
 
 from core.text_box_fit import MIN_SCALE, ParagraphMetrics, fitting_scale, paragraphs_height
-from core.translation_coverage import looks_like_source_text, looks_like_target_text
+from core.translation_coverage import looks_like_source_text, looks_like_translation_of
 from core.markup_wrappers import close_inline_controls, fill_direction_marks, open_root
 from core.markup_links import forget_marks
 
@@ -240,9 +240,10 @@ _INLINE_TRANSLATION_RE = re.compile(r"[（(]([^（）()]+)[）)]\s*$")
 def _already_translated(paragraphs: list[Paragraph], index: int, *, target_lang: str, source_lang: str) -> bool:
     """补译：这一段后面紧跟着一段目标语言的段落，或段尾括号里已经接了译文（放不下
     另起一段的小文本框），说明上次已经译过。"""
-    inline = _INLINE_TRANSLATION_RE.search((paragraphs[index].text or "").strip())
-    if inline is not None and looks_like_target_text(
-        inline.group(1), source_lang=source_lang, target_lang=target_lang
+    text = (paragraphs[index].text or "").strip()
+    inline = _INLINE_TRANSLATION_RE.search(text)
+    if inline is not None and looks_like_translation_of(
+        text[: inline.start()], inline.group(1), source_lang=source_lang, target_lang=target_lang
     ) and not looks_like_source_text(inline.group(1), source_lang=source_lang, target_lang=target_lang):
         return True
     if index + 1 >= len(paragraphs):
@@ -250,7 +251,7 @@ def _already_translated(paragraphs: list[Paragraph], index: int, *, target_lang:
     following = (paragraphs[index + 1].text or "").strip()
     return bool(
         following
-        and looks_like_target_text(following, source_lang=source_lang, target_lang=target_lang)
+        and looks_like_translation_of(text, following, source_lang=source_lang, target_lang=target_lang)
         and not looks_like_source_text(following, source_lang=source_lang, target_lang=target_lang)
     )
 

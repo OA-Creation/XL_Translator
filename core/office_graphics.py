@@ -24,7 +24,7 @@ from core.opc_package import OpcPackage, OpcParts
 from core.pptx_charts import C_CHART, ChartText, chart_text
 from core.pptx_smartart import DGM_REL_IDS, diagram_text
 from core.pptx_text import GraphicText, GraphicWrite, PptxUnit, ReviewItem, Translation, _Context, _is_cjk, lang_tag
-from core.translation_coverage import looks_like_target_text, split_existing_bilingual_text
+from core.translation_coverage import looks_like_translation_of, split_existing_bilingual_text
 
 NS_CX = "http://schemas.microsoft.com/office/drawing/2014/chartex"
 CX_CHART = f"{{{NS_CX}}}chart"
@@ -126,7 +126,8 @@ def looks_translated(graphic: GraphicText, *, source_lang: str, target_lang: str
             continue
         if split_existing_bilingual_text(text, source_lang=source_lang, target_lang=target_lang):
             return True
-        if looks_like_target_text(text, source_lang=source_lang, target_lang=target_lang):
+        # 数字（年份刻度、数值）看不出译没译过，不算。
+        if looks_like_translation_of("", text, source_lang=source_lang, target_lang=target_lang):
             return True
     return False
 
