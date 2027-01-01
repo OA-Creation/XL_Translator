@@ -113,6 +113,10 @@ class WatchTaskReconnectTests(unittest.TestCase):
     def test_aborted_stream_never_retries(self) -> None:
         _run_scenario("aborted_stream_never_retries")
 
+    def test_task_streams_share_one_connection(self) -> None:
+        """三类任务一起跑时，事件只占一条连接，「停止」才发得出去。"""
+        _run_scenario("task_streams_share_one_connection")
+
     def test_reopening_workspace_aborts_previous_stream(self) -> None:
         _run_scenario("reopening_workspace_aborts_previous_stream")
 

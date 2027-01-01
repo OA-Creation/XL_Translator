@@ -2,7 +2,10 @@
 import { invoke } from "@tauri-apps/api/core";
 import { saveBinaryFile } from "./save-file";
 import type { FileProgressSnapshot } from "./file-progress";
+import { TaskEventStream, type SseEvent } from "./task-event-stream";
 import { tx } from "./i18n";
+
+export type { SseEvent };
 
 export type SidecarInfo = {
   port: number;
@@ -289,12 +292,6 @@ export type ExtensionRegistry = {
   error: string;
   registry_home: string;
   template_home: string;
-};
-
-export type SseEvent = {
-  id: number;
-  type: string;
-  data: Record<string, unknown>;
 };
 
 export type TaskPreflight = {
@@ -701,6 +698,17 @@ export function apiErrorReason(error: unknown): string {
 export const SETTINGS_UNREADABLE = "settings_file_unreadable";
 const SETTINGS_RETRY_DELAYS_MS = [1000, 2000];
 
+/** 各页面各有一个 ApiClient，事件流要合在一起，所以按后端地址共用。 */
+const eventStreams = new Map<string, TaskEventStream>();
+
+function eventStreamFor(baseUrl: string, token: string): TaskEventStream {
+  const key = `${baseUrl} ${token}`;
+  const stream = eventStreams.get(key)
+    ?? new TaskEventStream((path, signal) => fetch(`${baseUrl}${path}`, { headers: { "X-Translator-Token": token }, signal }));
+  eventStreams.set(key, stream);
+  return stream;
+}
+
 export class ApiClient {
   #baseUrl = "";
   #token = "";
@@ -813,75 +821,22 @@ export class ApiClient {
     let lastEventId = options.lastEventId ?? 0;
     let attempt = 0;
     while (!options.signal?.aborted) {
-      const headers = new Headers({ "X-Translator-Token": this.#token });
-      if (lastEventId) {
-        headers.set("Last-Event-ID", String(lastEventId));
-      }
-      let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
       try {
-        const response = await fetch(`${this.#baseUrl}/api/tasks/${taskId}/events`, {
-          headers,
-          signal: options.signal,
-        });
-        if (!response.ok || !response.body) {
-          throw new Error("Could not open the task event stream.");
-        }
-
-        options.onConnectionState?.("connected");
-
-        reader = response.body.getReader();
-        const decoder = new TextDecoder();
-        let buffer = "";
-        let eventId = 0;
-        let eventType = "message";
-        let dataLines: string[] = [];
         let terminal = false;
-        const emit = () => {
-          if (!dataLines.length) {
-            return;
-          }
-          const event = {
-            id: eventId,
-            type: eventType,
-            data: JSON.parse(dataLines.join("\n")) as Record<string, unknown>,
-          };
-          lastEventId = Math.max(lastEventId, event.id);
-          onEvent(event);
-          terminal = ["done", "completed_with_issues", "error", "stopped", "interrupted"].includes(event.type);
-          eventId = 0;
-          eventType = "message";
-          dataLines = [];
-        };
-
-        while (!terminal) {
-          const chunk = await reader.read();
-          if (chunk.done) {
-            emit();
-            break;
-          }
-          // Only actual stream data counts as progress. Resetting on any 200
-          // would turn a stream that dies right after the headers (e.g. the
-          // task is gone server-side) into an infinite fast reconnect loop.
-          if (chunk.value?.length) {
+        await eventStreamFor(this.#baseUrl, this.#token).subscribe(taskId, lastEventId, {
+          signal: options.signal,
+          onOpen: () => options.onConnectionState?.("connected"),
+          // 只有真的事件（或连接一直通着）才算有进展：刚连上就断的不算，不然会一直快速重连。
+          onAlive: () => { attempt = 0; },
+          onEvent: (event) => {
             attempt = 0;
-          }
-          buffer += decoder.decode(chunk.value, { stream: true });
-          const lines = buffer.split("\n");
-          buffer = lines.pop() ?? "";
-          for (const rawLine of lines) {
-            const line = rawLine.endsWith("\r") ? rawLine.slice(0, -1) : rawLine;
-            if (!line) {
-              emit();
-            } else if (line.startsWith("id: ")) {
-              eventId = Number(line.slice(4));
-            } else if (line.startsWith("event: ")) {
-              eventType = line.slice(7);
-            } else if (line.startsWith("data: ")) {
-              dataLines.push(line.slice(6));
-            }
-          }
-        }
-        if (terminal) {
+            lastEventId = Math.max(lastEventId, event.id);
+            onEvent(event);
+            terminal = ["done", "completed_with_issues", "error", "stopped", "interrupted"].includes(event.type);
+            return terminal;
+          },
+        });
+        if (terminal || options.signal?.aborted) {
           return lastEventId;
         }
         // 干净的 200 但连一个终态事件都没见到（比如快照竞态把本地状态短暂打回非终态，
@@ -898,12 +853,6 @@ export class ApiClient {
         }
         if (attempt >= 7) {
           throw error;
-        }
-      } finally {
-        if (reader) {
-          // 终态事件可能先于 EOF 到达。中止请求后流也可能已报错，此时只需解锁。
-          void reader.cancel().catch(() => undefined);
-          reader.releaseLock();
         }
       }
       const { signal } = options;

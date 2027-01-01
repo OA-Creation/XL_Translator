@@ -536,7 +536,7 @@ async function watch_task_reconnects_across_rounds_without_a_cap() {
   globalThis.fetch = async (url) => {
     const path = String(url);
     if (path.endsWith("/api/tasks")) return okResponse({ active: [], recent: [] });
-    if (path.endsWith("/events")) {
+    if (path.includes("/api/task-events?")) {
       streamAttempts += 1;
       return failedResponse(503, "stream down");
     }
@@ -630,7 +630,7 @@ async function reopening_workspace_aborts_previous_stream() {
   const streams = [];
   globalThis.fetch = async (url, init) => {
     const path = String(url);
-    if (path.endsWith("/events")) {
+    if (path.includes("/api/task-events?")) {
       const signal = init.signal;
       const body = new ReadableStream({
         start(controller) {
@@ -676,6 +676,7 @@ async function aborted_stream_never_retries() {
       if (mode === "backoff") return failedResponse(503, "offline");
       return new Response(new ReadableStream({
         start(stream) {
+          stream.enqueue(new TextEncoder().encode("sub: 0\nevent: sub_open\ndata: {}\n\n"));
           signal.addEventListener("abort", () => stream.close());
         },
       }));
@@ -694,6 +695,85 @@ async function aborted_stream_never_retries() {
     assert.equal(await result, 42);
     assert.equal(calls, 1, mode);
   }
+}
+
+// 几个页面、几个任务的订阅合用一条连接：换连接时从各自收到的地方接上，一条任务没了不连累别的。
+async function task_streams_share_one_connection() {
+  const { ApiClient } = await import(pathToFileURL(resolvePath(UI, "api-client.ts")).href);
+  globalThis.fetch = async () => okResponse({});
+  const [page, list] = [new ApiClient(), new ApiClient()];
+  await page.connect();
+  await list.connect();
+
+  const opened = [];
+  const open = () => opened.filter(({ signal }) => !signal.aborted);
+  globalThis.fetch = async (url, { signal }) => {
+    const subs = new URL(url).searchParams.getAll("sub");
+    let stream;
+    const body = new ReadableStream({ start(controller) { stream = controller; } });
+    const send = (text) => stream.enqueue(new TextEncoder().encode(text));
+    signal.addEventListener("abort", () => stream.error(signal.reason), { once: true });
+    opened.push({
+      signal, subs, send,
+      event: (sub, id, type = "log") => send(`sub: ${sub}\nid: ${id}\nevent: ${type}\ndata: {"n":${id}}\n\n`),
+      close: () => stream.close(),
+    });
+    subs.forEach((_, index) => send(`sub: ${index}\nevent: sub_open\ndata: {}\n\n`));
+    return new Response(body);
+  };
+  const seen = {};
+  const states = {};
+  const watch = (client, name, task, options = {}) => client.streamTask(task, (event) => (seen[name] ??= []).push(event.id), {
+    ...options, onConnectionState: (state) => (states[name] ??= []).push(state),
+  });
+
+  // 三类任务，页面和任务中心各订一份。
+  const ends = ["a", "b", "c"].flatMap((task) => [watch(page, `page-${task}`, task), watch(list, `list-${task}`, task)]);
+  await sleep(0);
+  assert.equal(opened.length, 1, "同一刻的六个订阅只开一条连接");
+  assert.deepEqual(opened[0].subs, ["a:0", "a:0", "b:0", "b:0", "c:0", "c:0"]);
+  opened[0].event(0, 1);
+  opened[0].event(1, 1);
+  opened[0].send("sub: 0\nid: 2\nevent: log\nda"); // 换连接时只到了半条
+  await sleep(0);
+
+  // 再开一个任务：换一条连接，收过的不重发，半条的重新来。
+  const late = watch(page, "page-d", "d", { lastEventId: 7 });
+  await sleep(0);
+  assert.equal(open().length, 1, "任何时候只占一条连接");
+  assert.deepEqual(opened[1].subs, ["a:1", "a:1", "b:0", "b:0", "c:0", "c:0", "d:7"]);
+  opened[1].event(0, 2);
+  opened[1].event(1, 2);
+  await sleep(0);
+  assert.deepEqual(seen["page-a"], [1, 2]);
+  assert.deepEqual(seen["list-a"], [1, 2]);
+  assert.deepEqual(states["page-a"], ["connected", "connected"], "换连接不显示成「重新连接」");
+
+  // 一个任务结束、一个任务没了，别的照收。
+  opened[1].event(0, 3, "done");
+  opened[1].event(1, 3, "done");
+  opened[1].send("sub: 6\nevent: sub_missing\ndata: {}\n\n");
+  opened[1].event(2, 1);
+  await sleep(0);
+  assert.equal(await ends[0], 3);
+  assert.equal(await ends[1], 3);
+  assert.deepEqual(states["page-d"], ["connected", "reconnecting"]);
+  assert.deepEqual(seen["page-b"], [1]);
+  assert.equal(opened.length, 2);
+
+  // 连接断了：各自从收到的地方重连，还是合在一条里。
+  opened[1].close();
+  await sleep(0);
+  assert.equal(states["page-b"].at(-1), "reconnecting");
+  await runTimers(5);
+  await sleep(0);
+  const last = opened.at(-1);
+  assert.equal(open().filter((item) => item === last).length, 1);
+  assert.deepEqual([...last.subs].sort(), ["b:0", "b:1", "c:0", "c:0", "d:7"]);
+  last.subs.forEach((_, index) => last.event(index, 9, "stopped"));
+  await sleep(0);
+  assert.deepEqual(await Promise.all([...ends, late]), [3, 3, 9, 9, 9, 9, 9]);
+  assert.equal(last.signal.aborted, true, "没人订阅时关掉连接");
 }
 
 // 设置文件被占用时的后端桩和页面桩，下面几个场景共用。
@@ -2448,6 +2528,7 @@ const SCENARIOS = {
   archived_tasks_retry_and_clear,
   task_center_shows_archived_tasks,
   aborted_stream_never_retries,
+  task_streams_share_one_connection,
   reopening_workspace_aborts_previous_stream,
   running_models_summary,
   save_binary_download_prefers_server_filename,
