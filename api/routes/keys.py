@@ -68,11 +68,16 @@ def register(app: FastAPI) -> None:
     def put_key(provider: str, payload: ApiKeyPayload) -> dict[str, Any]:
         if not provider.strip():
             raise HTTPException(422, "请先选择服务商。")
-        changes = _change_keys(lambda: _save(provider, payload.api_key, payload.base_url))
+        # 「自定义配置」没填地址时，不知道密钥是哪家的：存成共用的，会被每一条自定义连接借去发给别家。
+        # 连接自己那份已经存了，这里不再另存。
+        homeless = bool(
+            provider.strip() == "custom_openai" and payload.api_key.strip() and not payload.base_url.strip()
+        )
+        changes = {} if homeless else _change_keys(lambda: _save(provider, payload.api_key, payload.base_url))
         return {
             "provider": provider,
             "base_url": payload.base_url,
-            "has_key": bool(payload.api_key.strip()),
+            "has_key": bool(payload.api_key.strip()) and not homeless,
             "key_undo": key_undo.offer(changes, extend=payload.undo_token),
         }
 
