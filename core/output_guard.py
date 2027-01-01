@@ -258,7 +258,7 @@ class DeliveredOutputs:
                 # copy2 只在 Linux 上带文件标记；没有它，下次扫描会把这份备份当成原文。
                 if attributes := read_translation_metadata(path) or marker:
                     write_translation_metadata(copy, attributes)
-                logger.info(f"[PDF] 输出文件可能在交付后改动过，已原样留了一份：{copy.name}")
+                logger.info(f"输出文件可能在交付后改动过，已原样留了一份：{copy.name}")
                 if self._on_kept:
                     self._on_kept(copy)
                 return copy

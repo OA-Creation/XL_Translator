@@ -99,7 +99,12 @@ def _output_path(source: str, out_path: str) -> str:
     own = Path(source).suffix.lower()
     if any(Path(source).with_suffix(suffix).exists() for suffix in (".pptx", ".ppt", ".pps") if suffix != own):
         target = target.with_name(f"{target.stem}_{own.lstrip('.')}{target.suffix}")
-    return str(target)
+    # 应用避开的是 .ppt 这个名字，真正写出的是 .pptx：已有同名文件（上次的译文、用户自己的）时另起一个名字，绝不覆盖。
+    free, index = target, 2
+    while free.exists():
+        free = target.with_name(f"{target.stem}_{index}{target.suffix}")
+        index += 1
+    return str(free)
 
 
 # 旧版文件要先转换（一份几秒到几十秒）：应用读取文件夹时不现数，留给逐个统计。
