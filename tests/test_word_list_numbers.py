@@ -167,3 +167,37 @@ def test_cell_with_a_lone_non_breaking_hyphen(tmp_path: Path):
     body = Document(str(out)).element.body
     assert len(list(body.iter(qn("w:noBreakHyphen")))) == 3
     assert "".join(node.text or "" for node in body.iter(qn("w:t"))) == "Strength passed-"
+
+
+def test_a_list_that_only_changes_the_look_keeps_counting(tmp_path: Path):
+    """w:lvlOverride 里只有 w:lvl、没有 w:startOverride：样子换了，号接着数（LibreOffice 也是这样）。"""
+    source = _document(tmp_path / "source.docx", _item(90, "甲") + _item(90, "乙") + _item(93, "丙") + _item(90, "丁"))
+    doc = Document(str(source))
+    look = '<w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="decimal"/><w:lvlText w:val="%1)"/></w:lvl>'
+    doc.part.numbering_part.element.append(parse_xml(
+        f'<w:num {NS} w:numId="93"><w:abstractNumId w:val="90"/><w:lvlOverride w:ilvl="0">{look}</w:lvlOverride></w:num>'
+    ))
+    doc.save(str(source))
+    result = normalize_docx_automatic_numbering(source, tmp_path / "out.docx")
+    assert [paragraph.text for paragraph in Document(str(result.path)).paragraphs] == ["1.\t甲", "2.\t乙", "3)\t丙", "4.\t丁"]
+
+
+def test_a_number_written_as_text_stays_with_a_translation_that_has_formats(tmp_path: Path):
+    """第 5 级的译文号写成文字：译文里有加粗时，号和加粗都要在。"""
+    source = _document(tmp_path / "source.docx", "".join(
+        _item(90, text, level) for level, text in enumerate(("甲", "乙", "丙", "丁", "戊项内容"))
+    ))
+    doc = Document(str(source))
+    doc.paragraphs[-1].add_run("加粗").bold = True
+    doc.save(str(source))
+    translations = {"甲": "A", "乙": "B", "丙": "C", "丁": "D", "戊项内容加粗": "E bold"}
+    out = write_bilingual_docx(
+        source_path=source, output_dir=tmp_path / "out", translations=translations, target_lang="en", keep_numbering=True,
+        marked_translations={"戊项内容加粗": ("戊项内容<g1>加粗</g1>", "E <g1>bold</g1>")},
+        formula_flags={"戊项内容加粗": [(0, 2, 6)]},
+    )
+    last = Document(str(out)).paragraphs[-1]
+    assert last.text == "1.1.1.1.1.\tE bold"
+    assert [(run.text, bool(run.bold), run.font.highlight_color is not None) for run in last.runs if run.text] == [
+        ("1.1.1.1.1.\t", False, False), ("E ", False, False), ("bold", True, True),
+    ]

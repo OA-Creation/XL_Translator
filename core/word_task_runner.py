@@ -56,6 +56,7 @@ from core.coverage_review import arbitrate_coverage_units
 from core.translation_coverage import format_ignored_coverage_report  # noqa: F401
 from core.word_coverage import (
     build_word_coverage_plan,
+    coverage_marked_sources,
     write_untranslated_docx,
 )
 from core.engine_dispatcher import (
@@ -2605,8 +2606,9 @@ class WordTaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
         mark_engine = self._inline_mark_engine
         known = mark_engine.marked_translations
 
-        def join(parts):
-            return _join_translated_parts(parts, target_lang=target_lang)
+        def join_for(source: str):
+            pieces = [piece for piece, _marked_piece in mark_engine.parts.get(source, ())]
+            return partial(_join_translated_parts, target_lang=target_lang, source=source, source_parts=pieces)
 
         items = []
         hints: dict[str, dict[int, str]] = {}
@@ -2623,12 +2625,12 @@ class WordTaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
                 continue
             if source not in known and source in mark_engine.parts:
                 # 超长段落切块翻的：各块带标记的译文拼回整段
-                joined = mark_engine.assemble_parts(source, join)
+                joined = mark_engine.assemble_parts(source, join_for(source))
                 if joined is not None and same_text(unmark(joined[1], joined[0], source), translation):
                     known[source] = joined
                     assembled += 1
                 else:
-                    missing = mark_engine.parts_to_place(source, translation, join)
+                    missing = mark_engine.parts_to_place(source, translation, join_for(source))
                     if missing:
                         split_pending[source] = (marked, translation)
                         items.extend(missing)
@@ -2691,7 +2693,7 @@ class WordTaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
         # 超长段落缺的块补上了（补上的块已记进 known），整段再拼一次
         late = 0
         for source, (marked, translation) in split_pending.items():
-            joined = mark_engine.assemble_parts(source, join, flags=flags)
+            joined = mark_engine.assemble_parts(source, join_for(source), flags=flags)
             if joined is not None and same_text(unmark(joined[1], joined[0], source), translation):
                 known[source] = joined
                 late += 1
@@ -3078,6 +3080,10 @@ class WordTaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
                     _file_result_identity(file_item, self._source_root),
                     coverage_plan.source_units,
                 )
+                for source, (marked, hints) in coverage_marked_sources(shared_doc or process_path, coverage_plan).items():
+                    self._marked_sources.setdefault(source, marked)
+                    if hints:
+                        self._slot_hints.setdefault(source, hints)
                 text_set = set(coverage_plan.source_texts)
                 # 覆盖率计划只看正文和表格，页眉页脚要单独取一次才能一起补译。
                 if self._translate_headers_footers:
@@ -3823,6 +3829,15 @@ class WordTaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
                     ),
                     revision_mode=self._revision_mode,
                     revision_callback=revision_stats_box.append,
+                    marked_translations=(
+                        self._inline_mark_engine.marked_translations if self._inline_mark_engine else None
+                    ),
+                    formula_flags=self._formula_flags or None,
+                    numbering_templates=(
+                        self._numbering_templates(engine, source_path, target_lang, file_source_lang, file_item)
+                        if settings.word_output.output_translation_only
+                        else None
+                    ),
                 )
             else:
                 numbering_box: list[NumberingWriteStats] = []

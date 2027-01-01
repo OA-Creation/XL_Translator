@@ -8,7 +8,7 @@ import time
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from dataclasses import dataclass, field as dataclass_field
 from math import ceil
-from typing import Callable
+from typing import Callable, Sequence
 
 from loguru import logger
 
@@ -823,15 +823,44 @@ def _merge_unit_results(
         if len(source_units) == 1:
             merged[source] = translated_parts[0] if translated_parts else source
         else:
-            merged[source] = _join_translated_parts(translated_parts, target_lang=target_lang)
+            merged[source] = _join_translated_parts(
+                translated_parts, target_lang=target_lang, source=source, source_parts=[unit.text for unit in source_units]
+            )
     return merged
 
 
-def _join_translated_parts(parts: list[str], *, target_lang: str) -> str:
-    non_empty = [part for part in parts if part]
-    if is_chinese_lang(target_lang) or any(_CJK_RE.search(part) for part in non_empty):
-        return "".join(non_empty)
-    return " ".join(non_empty)
+def _join_translated_parts(
+    parts: list[str], *, target_lang: str, source: str = "", source_parts: Sequence[str] = ()
+) -> str:
+    """各块译文拼回一段。给了原文和它的切块时，正好在换行处切开的（单元格里的两段之间）拼回换行，
+    不然译文比原文少一行，这一格就对不上了。"""
+    glue = "" if is_chinese_lang(target_lang) or any(_CJK_RE.search(part) for part in parts) else " "
+    breaks = _line_break_seams(source, source_parts) if len(source_parts) == len(parts) else set()
+    joined = ""
+    new_line = False
+    for index, part in enumerate(parts):
+        new_line = new_line or index in breaks
+        if not part:
+            continue
+        if joined:
+            joined += "\n" if new_line else glue
+        joined += part
+        new_line = False
+    return joined
+
+
+def _line_break_seams(source: str, source_parts: Sequence[str]) -> set[int]:
+    """切块里，哪几块和前一块之间原来隔着换行（返回后一块的序号）。"""
+    seams: set[int] = set()
+    end = 0
+    for index, part in enumerate(source_parts):
+        start = source.find(part, end)
+        if start < 0:
+            return set()
+        if index and "\n" in source[end:start]:
+            seams.add(index)
+        end = start + len(part)
+    return seams
 
 
 def _split_long_word_text(
