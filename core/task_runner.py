@@ -2049,7 +2049,7 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
                 unfinished = [
                     text
                     for text in dict.fromkeys([*misses, *mixed_texts])
-                    if text not in api_translations
+                    if text not in api_translations and text not in already_target
                 ]
                 for text in unfinished:
                     # 原样写回并标需复核：用户在文件里看得到哪些格子还没翻。

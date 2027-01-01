@@ -38,8 +38,9 @@ _TOKEN_RE = re.compile(
     r"|(?P<space>\s+)"
     r"|(?P<sign>[≥≤<>=≈~±+\-−–—×xX,;:()\[\]φΦØ⌀])"
 )
-# 「1.500 kg」「1,000 kVA」：千分位还是小数，各国读法相反，换了语言不能原样留着。
-_GROUPED_RE = re.compile(r"\d[.,]\d{3}(?!\d)")
+# 「1.500 kg」「1,000 kVA」：千分位还是小数，各国读法相反，换了语言不能原样留着。0 开头的
+# （「0.125 mm」）只能是小数。
+_GROUPED_RE = re.compile(r"(?<![\d.,])(?!0[.,])\d+[.,]\d{3}(?!\d)")
 # 这几种语言的小数不用逗号，「0,6 MPa」原样留着是没改写法。
 _DOT_DECIMAL_TARGETS = frozenset({"en", "zh", "ja", "ko"})
 

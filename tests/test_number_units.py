@@ -8,6 +8,7 @@ from types import SimpleNamespace
 import openpyxl
 import pytest
 
+from core.api_concurrency_control import ApiKeyTemporarilyUnavailableError
 from core.engine_dispatcher import quality_rule_problem
 from core.file_scanner import FileItem
 from core.number_units import is_kept_measurement, is_measurement
@@ -35,6 +36,7 @@ def test_words_and_codes_are_not(text: str) -> None:
 @pytest.mark.parametrize(("text", "target", "kept"), [
     ("0.6 MPa", "fr", True), ("0,6 MPa", "fr", True), ("62 MPa", "zh_hant", True), ("62 MPa", "ja", True),
     ("0,6 MPa", "en", False),  # 小数逗号要改成点
+    ("0.125 mm", "fr", True), ("10.005 mm", "fr", False),
     ("1.500 kg", "en", False), ("1,000 kVA", "fr", False),  # 千分位还是小数，各国读法相反
     ("62 MPa", "ru", False), ("62 MPa", "", False),  # 俄文写 МПа
 ])
@@ -78,3 +80,23 @@ def test_excel_marks_the_word_and_the_failed_request_only(tmp_path: Path, failed
         (result,) = _run_and_get_done(runner).file_results
     marked = {item["cell"] for item in result["review_items"] if item.get("severity") != "info"}
     assert marked == ({"A2", "A3"} if failed else {"A3"})
+
+
+def test_excel_rate_limited_counts_only_what_was_not_answered(tmp_path: Path) -> None:
+    book = openpyxl.Workbook()
+    for text in ("水泵", "62 MPa", "阀门"):
+        book.active.append([text])
+    path = tmp_path / "a.xlsx"
+    book.save(path)
+    runner = TaskRunner([FileItem(path=path, name="a", size_kb=1.0)], _settings(source_lang="zh"), source_root=tmp_path)
+
+    def translate(*_args, **_kwargs):
+        error = ApiKeyTemporarilyUnavailableError("接口持续限流")
+        error.partial_results = {"水泵": "Water pump", "62 MPa": "62 MPa"}
+        raise error
+
+    with _pipeline_patches(translate_side_effect=translate, preflight_result={}):
+        done = _run_and_get_done(runner)
+    assert [issue["count"] for issue in done.issues if issue.get("type") == "rate_limited_partial"] == [1]
+    marked = {item["cell"] for item in done.file_results[0]["review_items"] if item.get("severity") != "info"}
+    assert marked == {"A3"}
