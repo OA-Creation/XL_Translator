@@ -251,6 +251,7 @@ from core.network_wait import NetworkGate
 from core.formats.pdf.pdf_network_wait import KeptImage, PageRequests, PdfNetworkWaitMixin
 from core.formats.pdf.pdf_page_check_notes import reused_notes
 from core.formats.pdf.pdf_page_checks import check_entry
+from core.formats.pdf.pdf_page_files import PageFiles
 from core.formats.pdf.pdf_page_pictures import page_picture, picture_entry, run_dir
 from core.formats.pdf.pdf_page_corrections import saved_corrections
 from core.formats.pdf.pdf_reader_rest import ReaderRest
@@ -2082,6 +2083,7 @@ class PdfImageTranslationRunner(
         # action off the queue and dropping its page record is one step for readers.
         self._page_action_lock = threading.RLock()
         self._prepared_files: list[_PreparedPdfFile] = []
+        self._page_files = PageFiles()
         self._pending_page_actions: list[_PdfPageAction] = []
         # False once the output files are being written: nothing would apply an action any more.
         self._page_actions_open = True
@@ -5526,6 +5528,47 @@ class PdfImageTranslationRunner(
             page.output_height_px = page.source_height_px
             self._log("WARN", f"[{record.name}] 第 {page.page_number} 页已生成失败占位页 {failure_ordinal}")
 
+    def _page_picture_file(
+        self, record: PdfFileRecord, page: PdfPageRecord, temp_dir: Path, *, compressed: bool, keep: bool
+    ) -> Path:
+        """这一页的译后图存成的一页小 PDF（core/formats/pdf/pdf_page_files.py）。"""
+        number = int(page.page_number)
+        rotation = int(self._scan_page_rotations.get((str(record.source_path), number), 0) or 0)
+        size = (page.page_width_pt, page.page_height_pt)
+
+        def build(target: Path) -> bool:
+            image_path = Path(page.translated_image_path)
+            as_wanted = True
+            if rotation in {90, 180, 270}:
+                from core.formats.pdf.pdf_vector.classify import restore_scan_image
+
+                restored_path = temp_dir / f"page_{number:04d}_restored.png"
+                with Image.open(image_path) as translated_img:
+                    restore_scan_image(translated_img, rotation).save(restored_path, format="PNG")
+                image_path = restored_path
+            if compressed:
+                try:
+                    image_path = _write_compressed_page_jpeg(image_path, temp_dir / f"page_{number:04d}.jpg")
+                except Exception as exc:  # noqa: BLE001 - fall back per page.
+                    as_wanted = False
+                    self._log(
+                        "WARN",
+                        f"第 {number} 页压缩失败，这一页改用高清版："
+                        f"{user_facing_reason(exc, fallback='这一页压缩时出错。')}",
+                    )
+            pdfium = _load_pdfium()
+            document = pdfium.PdfDocument.new()
+            try:
+                _append_pdf_image_page(pdfium, document, image_path=image_path,
+                                       page_width_pt=size[0], page_height_pt=size[1])
+                document.save(target)
+            finally:
+                document.close()
+            return as_wanted
+
+        return self._page_files.page((str(record.source_path), compressed), number, Path(page.translated_image_path),
+                                     (rotation, *size), build, keep=keep, scratch=temp_dir)
+
     def _assemble_translated_pdf(
         self,
         record: PdfFileRecord,
@@ -5535,6 +5578,7 @@ class PdfImageTranslationRunner(
     ) -> None:
         pdfium = _load_pdfium()
         output_pdf.parent.mkdir(parents=True, exist_ok=True)
+        keep_pages = self._page_files.start((str(getattr(record, "source_path", "")), compressed))
         # 先写同目录的临时文件，整份写成功了再原子替换旧产物。装配中途失败（页图
         # 缺失、磁盘写满、模型不可用导致的重生成半途而废）时，上一次已经交付的
         # 高清/压缩 PDF 必须原样留在磁盘上：单页重新生成不该有机会把整份 PDF 弄丢，
@@ -5622,38 +5666,13 @@ class PdfImageTranslationRunner(
                             continue
                         if not page.translated_image_path:
                             raise RuntimeError(f"第 {page.page_number} 页缺少译后页图像")
-                        image_path = Path(page.translated_image_path)
-                        scan_rotation = int(
-                            self._scan_page_rotations.get((str(record.source_path), int(page.page_number)), 0)
-                            or 0
+                        page_doc = _open_pdf_document(
+                            self._page_picture_file(record, page, temp_dir, compressed=compressed, keep=keep_pages)
                         )
-                        if scan_rotation in {90, 180, 270}:
-                            from core.formats.pdf.pdf_vector.classify import restore_scan_image
-
-                            restored_path = temp_dir / f"page_{page.page_number:04d}_restored.png"
-                            with Image.open(image_path) as translated_img:
-                                restore_scan_image(translated_img, scan_rotation).save(restored_path, format="PNG")
-                            image_path = restored_path
-                        if compressed:
-                            try:
-                                image_path = _write_compressed_page_jpeg(
-                                    image_path,
-                                    temp_dir / f"page_{page.page_number:04d}.jpg",
-                                )
-                            except Exception as exc:  # noqa: BLE001 - fall back per page.
-                                self._log(
-                                    "WARN",
-                                    f"第 {page.page_number} 页压缩失败，这一页改用高清版："
-                                    f"{user_facing_reason(exc, fallback='这一页压缩时出错。')}",
-                                )
-                                image_path = Path(page.translated_image_path)
-                        _append_pdf_image_page(
-                            pdfium,
-                            out_doc,
-                            image_path=image_path,
-                            page_width_pt=page.page_width_pt,
-                            page_height_pt=page.page_height_pt,
-                        )
+                        try:
+                            out_doc.import_pages(page_doc)
+                        finally:
+                            page_doc.close()
                         page_output_indices[int(page.page_number)] = output_page_count
                         output_page_count += 1
                     out_doc.save(temp_pdf)
