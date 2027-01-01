@@ -373,6 +373,20 @@ def draws_nothing(plain: str) -> bool:
 _BASIC_LETTER_RE = re.compile(r"[A-Za-zÀ-ÿ\u3400-\u9fff]")
 
 
+def _has_other_script_letter(text: str) -> bool:
+    """有没有西里尔、阿拉伯、希伯来、泰文、谚文、假名这类文字的字母。
+
+    只认字母：阿拉伯文数字、片假名的间隔号和长音符不算；字母样的符号（欧姆号 Ω、ℓ）、
+    全角字母（３００ｘ２００）也不算。希腊字母单个的是变量，另按词认（``_GREEK_WORD_RE``）。
+    """
+    return any(
+        char >= "\u0400" and not "\u2000" <= char <= "\u2fff" and not "\uff00" <= char <= "\uff60"
+        and not "\U0001d400" <= char <= "\U0001d7ff" and char not in _BLANK_CHARS
+        and unicodedata.category(char) in {"Lo", "Lu", "Ll"}
+        for char in text
+    )
+
+
 def has_translatable_cad_content(text: str) -> bool:
     """CAD 单元是否包含待翻译文字（类别 6：纯配筋/尺寸/标高标注直通跳过）。
 
@@ -380,12 +394,13 @@ def has_translatable_cad_content(text: str) -> bool:
       纯控制码/配筋/尺寸/标高/公式（如 ``2%%13216@150``、``%%c8@100/200(2)``、
       ``%%P0.000``、``±0.000``、``i=2‰``、``%%Ua=35%%C``、``%%Ub=max(H0;15%%C)``、
       ``B:X&Y%%13310@150``、``%<\\AcVar Date>%``）直接跳过、原样保留。
-    - 不含任何 CAD 控制码与工程符号时：保持原有字母/汉字判定（向后兼容短标签如 ``AI``）。
+    - 不含任何 CAD 控制码与工程符号时：有拉丁字母、汉字（向后兼容短标签如 ``AI``）、
+      俄文、阿拉伯文、谚文、假名等文字的字母，或 2+ 连续希腊字母，就送译。
     """
     value = str(text or "")
     if has_cad_controls(value):
         return has_natural_language_text(strip_cad_controls(value))
-    return bool(_BASIC_LETTER_RE.search(value))
+    return bool(_BASIC_LETTER_RE.search(value) or _GREEK_WORD_RE.search(value)) or _has_other_script_letter(value)
 
 
 def freeze_cad_controls(text: str) -> FrozenCadText:

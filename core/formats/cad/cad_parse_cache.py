@@ -55,7 +55,7 @@ T = TypeVar("T")
 
 CAD_PARSE_FACTS_NAMESPACE = "cad.parse_facts"
 CAD_RECORDS_MEM_NAMESPACE = "cad.records_mem"
-CAD_PARSE_VER = "cad-parse-1"
+CAD_PARSE_VER = "cad-parse-2"
 CAD_FACTS_SCHEMA_VERSION = 1
 
 LEGACY_CAD_CACHE_DIRNAME = parse_cache.LEGACY_CACHE_DIRNAMES[0]
