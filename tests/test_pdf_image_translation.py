@@ -3464,6 +3464,9 @@ def _fake_pdfium_module(page_counts: dict[str, int] | None = None):
         def new_page(self, _width: float, _height: float) -> FakePage:
             return FakePage()
 
+        def import_pages(self, _document, pages=None) -> None:
+            return
+
         def save(self, path: Path) -> None:
             Path(path).write_bytes(b"%PDF-1.4\n% fake translated pdf\n")
 
