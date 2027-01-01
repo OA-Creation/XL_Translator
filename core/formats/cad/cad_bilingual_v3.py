@@ -47,7 +47,12 @@ from typing import Any, NamedTuple
 
 from core.formats.cad.cad_block_texts import BlockTextBoxes
 from core.formats.cad.cad_columns import is_placeable_column_mtext, mtext_columns
-from core.formats.cad.cad_control_codes import iter_cad_control_spans, should_decode_dxf_unicode
+from core.formats.cad.cad_control_codes import (
+    close_line_toggles,
+    iter_cad_control_spans,
+    line_toggles_for_mtext,
+    should_decode_dxf_unicode,
+)
 from core.formats.cad.cad_single_line import escape_single_line, is_literal, unescape_single_line
 from core.text_language import (
     FOREIGN,
@@ -3252,7 +3257,7 @@ def _encode_mtext_content(
     encode_text: Callable[[str, bool], str],
     run_font: str | None,
 ) -> str:
-    encoded = encode_text(text, True)
+    encoded = line_toggles_for_mtext(encode_text(text, True))
     if run_font:
         return f"{{{run_font}{encoded}}}"
     return encoded
@@ -4351,6 +4356,7 @@ def _apply_v3_bilingual_writeback(
             progress(step, done, total)
 
     stats = V3WritebackStats()
+    written = {source: close_line_toggles(text) for source, text in written.items()}
     dxf_version = _read_dxf_version(records)
     existing_layers = _existing_layer_names(records)
     hidden_layers = HiddenLayers(records)
@@ -4399,7 +4405,10 @@ def _apply_v3_bilingual_writeback(
     def check_finals(values: Mapping[Any, list[str]]) -> None:
         for owner, texts in values.items():
             if check is not None and owner in expected:
-                check.intact(texts, expected[owner], multiline=owner not in single_line)
+                parts = expected[owner]
+                if owner not in single_line:  # 下划线开关写进去时换了写法，按换过的比
+                    parts = [(source, line_toggles_for_mtext(close_line_toggles(text))) for source, text in parts]
+                check.intact(texts, parts, multiline=owner not in single_line)
         if check is not None:
             check.settle()
 

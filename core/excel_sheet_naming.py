@@ -177,7 +177,9 @@ def _has_direct_reference(value: str, plan: dict[str, str]) -> bool:
 
 
 def rewrite_part(filename: str, data: bytes, plan: dict[str, str]) -> bytes:
-    if not filename.endswith((".xml", ".rels")):
+    # docProps/app.xml 只是文件属性里的目录（Excel 给每个打印区域记一条「数据!Print_Area」），
+    # 不是引用，Excel 存盘时自己重写。
+    if not filename.endswith((".xml", ".rels")) or filename.startswith("docProps/"):
         return data
     known_part = (filename == "xl/workbook.xml" or filename.startswith("xl/worksheets/")
                   or filename.startswith("xl/charts/") or filename.endswith(".rels"))

@@ -66,6 +66,8 @@ _PRESERVED_UNICODE_SYMBOLS = frozenset({
 
 #: 只起样式开关作用、不含位置语义的 ``%%`` 控制码（用于安全兜底恢复首尾丢失的纯样式开关）。
 _STYLE_TOGGLE_CODES = frozenset({"%%u", "%%o", "%%k"})
+#: 同样的开关在多行文字里的写法：大写打开、小写关上。
+_LINE_TOGGLES = {"%%u": "L", "%%o": "O", "%%k": "K"}
 
 #: 占位符主/备用定界符（常规用 ⟦n⟧，原文已含 ⟦/⟧ 时退回 ⟪n⟫）。
 _PRIMARY_SENTINELS = ("⟦", "⟧")
@@ -279,6 +281,28 @@ def iter_cad_control_spans(text: str, *, plain: bool = False) -> list[CadControl
             continue
         pos += 1
     return spans
+
+
+def close_line_toggles(text: str) -> str:
+    """单行文字的上下划线、删除线（``%%u``/``%%o``/``%%k``）到这条文字结尾为止；几条要拼成一段时，
+    没关上的先补一个开关关上，不然后面几条也跟着画线。"""
+    counts = Counter(match.group().lower() for match in _PERCENT_CODE_RE.finditer(text))
+    return text + "".join(code for code in _LINE_TOGGLES if counts[code] % 2)
+
+
+def line_toggles_for_mtext(text: str) -> str:
+    """``%%u``/``%%o``/``%%k`` 只在单行文字里有用，多行文字会照字面显示「%%U」：换成 ``\\L…\\l`` 这类写法。"""
+    on: set[str] = set()
+
+    def swap(match: re.Match[str]) -> str:
+        code = match.group().lower()
+        if code not in _LINE_TOGGLES:
+            return match.group()
+        on.symmetric_difference_update({code})
+        letter = _LINE_TOGGLES[code]
+        return f"\\{letter}" if code in on else f"\\{letter.lower()}"
+
+    return _PERCENT_CODE_RE.sub(swap, text)
 
 
 def has_cad_controls(text: str) -> bool:
