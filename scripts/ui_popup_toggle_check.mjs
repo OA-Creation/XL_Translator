@@ -286,9 +286,10 @@ async function checkHints(page, where) {
   const { count, problems } = await page.evaluate(async () => {
     const tips = () => document.querySelector(".tip:not([data-leaving])");
     const closeTip = () => document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
-    /** 从头量一遍。量的途中有问号被重画换掉时返回 null：脱离文档的旧节点位置全是 0，量不出东西。 */
+    // 各遍共用：问号还在页面上时量出的毛病是真的，重量也不抹掉；重复的只留一条。
+    const problems = new Set();
+    /** 从头量一遍，返回量到几个。途中有问号被重画换掉时返回 null：脱离文档的旧节点位置全是 0，量不出东西。 */
     const measure = async () => {
-      const problems = [];
       let count = 0;
       const badges = Array.from(document.querySelectorAll("[data-hint-badge]"));
       for (const badge of badges) {
@@ -297,9 +298,10 @@ async function checkHints(page, where) {
         await new Promise((resolve) => setTimeout(resolve, 30));
         badge.click();
         await new Promise((resolve) => setTimeout(resolve, 80));
+        if (!badge.isConnected) return null;
         const tip = tips();
         const name = (badge.getAttribute("aria-label") || "").slice(0, 24);
-        if (!tip) { problems.push(`${name}：点了没有气泡`); continue; }
+        if (!tip) { problems.add(`${name}：点了没有气泡`); continue; }
         count += 1;
         const anchor = badge.getBoundingClientRect();
         const box = tip.getBoundingClientRect();
@@ -318,23 +320,24 @@ async function checkHints(page, where) {
         const movedTip = tips()?.getBoundingClientRect();
         const movedAnchor = badge.getBoundingClientRect();
         row.style.transform = "";
+        if (!badge.isConnected) return null;
         const above = movedTip ? movedAnchor.top - movedTip.bottom : NaN;
         const under = movedTip ? movedTip.top - movedAnchor.bottom : NaN;
-        if (!(Math.abs(above - 8) <= 1 || Math.abs(under - 8) <= 1)) problems.push(`${name}：问号移动后气泡留在原处（${before.map(Math.round).join("，")}）`);
-        if (Math.abs(off) > 0.3) problems.push(`${name}：箭头偏 ${off.toFixed(1)}px`);
-        if (Math.abs(gap - 8) > 1) problems.push(`${name}：离问号 ${gap.toFixed(1)}px，应为 8px`);
+        if (!(Math.abs(above - 8) <= 1 || Math.abs(under - 8) <= 1)) problems.add(`${name}：问号移动后气泡留在原处（${before.map(Math.round).join("，")}）`);
+        if (Math.abs(off) > 0.3) problems.add(`${name}：箭头偏 ${off.toFixed(1)}px`);
+        if (Math.abs(gap - 8) > 1) problems.add(`${name}：离问号 ${gap.toFixed(1)}px，应为 8px`);
         closeTip();
       }
-      return badges.every((badge) => badge.isConnected) ? { count, problems } : null;
+      return badges.every((badge) => badge.isConnected) ? count : null;
     };
     // 「更新与关于」等页第一次打开时，后台数据（如 Star 数）回来会整页重画一次：重画后把整页重量一遍，
     // 一个问号也不漏。一直在重画就报红，不放过。
     for (let round = 0; round < 5; round += 1) {
-      const result = await measure();
-      if (result) return result;
+      const count = await measure();
+      if (count !== null) return { count, problems: [...problems] };
       closeTip();
     }
-    return { count: 0, problems: ["量了 5 遍，每遍途中问号都被重画换掉"] };
+    return { count: 0, problems: [...problems, "量了 5 遍，每遍途中问号都被重画换掉"] };
   });
   if (count || problems.length) record(where, `问号气泡对准（${count} 个）`, problems.length ? problems.join("；") : null);
 }
