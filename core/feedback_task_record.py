@@ -28,9 +28,8 @@ _CODE_RE = re.compile(r"[A-Za-z0-9_.:#%+,|\[\]-]{1,80}")
 _STAGE_KEYS = frozenset({"phase_name", "phases"})  # 阶段名称，程序写的
 _FILE_NAME_KEYS = frozenset({"name", "file", "file_name", "source_name"})
 _MASKED_NAME_RE = re.compile(r"文件\d+(?:\.\w{1,5})?|\[文件名\]")
-# 程序写的说明，里面可能引用了文件里的字。
+# 说明和报错。里面常有文件里的字，有的还是模型写的整句意见，挑不干净：日志里已经有的整句才留。
 _MESSAGE_KEYS = frozenset({"error", "issue", "label", "message", "problem", "reason", "report_warning"})
-_QUOTED_RE = re.compile(r"「[^」]*」?|“[^”]*”?|《[^》]*》?|（[^）]*）?|\([^)]*\)?|[A-Za-z0-9][\x21-\x7e]*(?: +[\x21-\x7e]+)*")
 _FIELD_RE = re.compile(r"[a-z][a-z0-9_]*")
 _DROPPED_KEYS = frozenset({"logs", "source_label", "local_operations", "model_snapshot"})
 _PATH_LIKE_KEYS = ("path", "paths", "dir", "dirs")
@@ -45,8 +44,8 @@ def task_record_outline(record: dict[str, Any], *, mask_names: Callable[[str], s
         masked = mask_names(value)
         if key in _STAGE_KEYS or (key in _FILE_NAME_KEYS and _MASKED_NAME_RE.fullmatch(masked)):
             return masked
-        if key in _MESSAGE_KEYS:
-            return masked if masked in log_text else _QUOTED_RE.sub("…", masked)
+        if key in _MESSAGE_KEYS and masked in log_text:
+            return masked
         return f"[{len(value)} 字]"
 
     def clean(key: str, value: Any) -> Any:

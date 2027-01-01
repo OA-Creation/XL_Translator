@@ -68,6 +68,12 @@ def test_source_text_in_any_field_is_left_out() -> None:
             "issue": f"译文未通过自动检查，复查也未确认，已保留原文：译文缺少原文中的数字（{secret}）",
             "problem": "日期与原文不符：原文为 Falcon 1987-08-04", "location": "body.paragraph[3]",
         }]},
+        # 模型写的复查意见、没补译成的片段：不一定有引号，引号也不止一种。
+        issues=[{"reason": "review_draft", "count": 1, "sources": [
+            {"reason": "公司名写错；[漏译] 原文「Falcon」，建议：法尔肯公司底价五万元"},
+            {"reason": "译文缺少数字（复查：标题（封面）漏了法尔肯公司）"},
+            {"error": "译文中未翻译的原文：«法尔肯公司»"}, {"problem": "页眉里的'法尔肯公司'没有翻译"},
+        ]}],
         recovery={"Falcon": 1, "法尔肯": {"count": 2}},
     )
     summary = _task_summary(record)
@@ -77,8 +83,10 @@ def test_source_text_in_any_field_is_left_out() -> None:
     item = summary["result"]["review"]["items"][0]
     assert item["file"] == "文件1.docx"
     assert item["location"] == "body.paragraph[3]"
-    assert item["issue"] == "译文未通过自动检查，复查也未确认，已保留原文：译文缺少原文中的数字…"
     assert item["snippet"] == "[9 字]"
+    issue = summary["result"]["issues"][0]
+    assert (issue["reason"], issue["count"]) == ("review_draft", 1)
+    assert issue["sources"][2] == {"error": "[17 字]"}
     assert summary["result"]["recovery"]["[键 2]"] == {"count": 2}
 
 
@@ -87,4 +95,4 @@ def test_an_error_the_log_already_shows_is_kept_whole() -> None:
     assert "HTTP 429 Too Many Requests" in task_log_text(record)
     result = _task_summary(record)["result"]
     assert result["error"] == "读取失败：HTTP 429 Too Many Requests"
-    assert result["message"] == "读取失败：…"
+    assert result["message"] == "[20 字]"
