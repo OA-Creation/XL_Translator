@@ -312,6 +312,9 @@ async function checkHints(page, where) {
         const arrowX = box.left + tip.clientLeft + parseFloat(arrow.left) + parseFloat(arrow.marginLeft) + arrowWidth / 2;
         const off = arrowX - (anchor.left + anchor.width / 2);
         const gap = tip.classList.contains("below") ? box.top - anchor.bottom : anchor.top - box.bottom;
+        // 先记下再推问号：下面等的时候问号可能被重画换掉。
+        if (Math.abs(off) > 0.3) problems.add(`${name}：箭头偏 ${off.toFixed(1)}px`);
+        if (Math.abs(gap - 8) > 1) problems.add(`${name}：离问号 ${gap.toFixed(1)}px，应为 8px`);
         // 气泡开着时把问号推走（上方内容变高、窗格重排），气泡要跟过去。
         const row = badge.parentElement;
         const before = [box.left, box.top];
@@ -324,8 +327,6 @@ async function checkHints(page, where) {
         const above = movedTip ? movedAnchor.top - movedTip.bottom : NaN;
         const under = movedTip ? movedTip.top - movedAnchor.bottom : NaN;
         if (!(Math.abs(above - 8) <= 1 || Math.abs(under - 8) <= 1)) problems.add(`${name}：问号移动后气泡留在原处（${before.map(Math.round).join("，")}）`);
-        if (Math.abs(off) > 0.3) problems.add(`${name}：箭头偏 ${off.toFixed(1)}px`);
-        if (Math.abs(gap - 8) > 1) problems.add(`${name}：离问号 ${gap.toFixed(1)}px，应为 8px`);
         closeTip();
       }
       return badges.every((badge) => badge.isConnected) ? count : null;
