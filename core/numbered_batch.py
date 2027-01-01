@@ -11,6 +11,8 @@
   可能整批错位，整份不收、不猜对应关系。整批原样再问一次，还不对就一次只问一条；补问的编号不是从 1
   连着的，模型有时会自己从 1 重新编，直接改成一次只问一条。乱序照编号收；只是缺编号的照下一条补问。
   只问了一条、也只回了一条时没有别的可能，编号不对也收；
+- 没有截断却缺最后一个编号：可能只是漏了最后一条，也可能是前面并了两条、后面的编号跟着往前挪，
+  单看回答分不出来。整份不收、不猜，对半拆开重新问，直到每一份都答全；
 - 对得上编号的先收下；缺的（漏掉的、空的）连同它前后相邻的那条再问一次（同样的提示词）。
   模型把两条并成一条时，并进去的那条译文会明显比单独再问的长，换成单独再问的那一版；
 - 回答写到输出上限被截断：把已经完整的几条捞出来收下，剩下的再问；
@@ -97,6 +99,23 @@ def numbered_payload(texts: Sequence[str], ids: Sequence[str]) -> str:
 
 class _IdMismatch(NumberedParseError):
     """回答的编号对不上：出现没问过的编号，或同一个编号出现两次。整份不能用。"""
+
+
+class _Found(dict[str, Any]):
+    """收下的 {编号: 值}；``answered`` 记着回答里出现过的编号，值是空的也算。"""
+
+    answered: frozenset[str] = frozenset()
+
+
+def _may_be_shifted(got: dict[str, Any], wanted: Sequence[str]) -> bool:
+    """回答写完了却缺最后一条：可能前面并了条、后面的编号往前挪，收下的译文整体错了位。
+
+    只回了一个编号、又不是第一条的（只回了缺的那一条），是照着问的编号写的，不算。
+    """
+    if len(wanted) < 2 or wanted[-1] in got:
+        return False
+    answered = getattr(got, "answered", frozenset())
+    return not (len(answered) == 1 and wanted[0] not in answered)
 
 
 class _Pairs(dict[str, Any]):
@@ -214,8 +233,10 @@ def parse_numbered(raw: str, ids: Sequence[str], *, with_sources: bool = False) 
         only = parse_numbered(raw, numbers, with_sources=with_sources)
         return {ids[0]: value for value in only.values()}
     _check_ids(keys, wanted, repeated=repeated)
+    answered = frozenset(numbers)
     if isinstance(payload, dict):
-        found: dict[str, Any] = {}
+        found = _Found()
+        found.answered = answered
         for key, value in payload.items():
             key = str(key).strip()
             if key in wanted and key not in found:
@@ -230,9 +251,11 @@ def parse_numbered(raw: str, ids: Sequence[str], *, with_sources: bool = False) 
     if isinstance(payload, list):
         listed = _from_object_list(payload, wanted, with_sources)
         if listed is not None:
-            return listed
+            listed_found = _Found(listed)
+            listed_found.answered = answered
+            return listed_found
         if len(payload) == len(ids):
-            found = {}
+            found = _Found()
             for key, value in zip(ids, payload):
                 usable = _value_ok(value, with_sources)
                 if usable is not None:
@@ -263,7 +286,7 @@ def salvage_numbered(partial_text: str, ids: Sequence[str], *, with_sources: boo
     wanted = set(ids)
     pos = starts[0]
     opener = text[pos]
-    found: dict[str, Any] = {}
+    found = _Found()
     seen: list[str] = []
     pos += 1
     try:
@@ -299,7 +322,20 @@ def salvage_numbered(partial_text: str, ids: Sequence[str], *, with_sources: boo
     except ValueError:
         pass
     _check_ids(seen, wanted)
+    found.answered = frozenset(seen) & wanted
     return found
+
+
+def _is_closed(partial_text: str) -> bool:
+    """最外层的对象或数组有没有写到结束括号。"""
+    start = re.search(r"[\[{]", partial_text)
+    if start is None:
+        return False
+    try:
+        _DECODER.raw_decode(partial_text, start.start())
+    except ValueError:
+        return False
+    return True
 
 
 # ── 一批 ────────────────────────────────────────────────────────────────────
@@ -347,8 +383,8 @@ def translate_numbered(
     ids = [str(i + 1) for i in range(len(texts))]
     prefix = f"{label} " if label else ""
 
-    def request(indices: list[int], *, renumber: bool = False) -> tuple[dict[int, Any], BaseException | None]:
-        """返回 (收下的, 回答被截断或中途断了时的那个错误)。``renumber``：这次从 1 编号，不用原来的编号。"""
+    def request(indices: list[int], *, renumber: bool = False) -> tuple[dict[int, Any], BaseException | None, bool]:
+        """返回 (收下的, 回答被截断或中途断了时的那个错误, 是不是可能整体错位)。``renumber``：这次从 1 编号，不用原来的编号。"""
         wanted = [ids[n if renumber else i] for n, i in enumerate(indices)]
         index_of = dict(zip(wanted, indices))
         user = numbered_payload([texts[i] for i in indices], wanted)
@@ -361,9 +397,11 @@ def translate_numbered(
             got = salvage_numbered(partial_text, wanted, with_sources=with_sources)
             if not got:
                 raise
-            return {index_of[key]: value for key, value in got.items()}, exc
+            # 回答其实写完了（结束括号都在），断的是后面：缺最后一条就不是断出来的，照没断的查错位。
+            shifted = _is_closed(partial_text) and _may_be_shifted(got, wanted)
+            return {index_of[key]: value for key, value in got.items()}, None if shifted else exc, shifted
         got = parse_numbered(raw, wanted, with_sources=with_sources)
-        return {index_of[key]: value for key, value in got.items()}, None
+        return {index_of[key]: value for key, value in got.items()}, None, _may_be_shifted(got, wanted)
 
     def one_by_one(indices: list[int]) -> tuple[dict[int, Any], BaseException | None]:
         """一次只问一条，译文不可能写到别的句子上。认不出来的跳过；请求本身出错（断网、停止、没额度）就停下。"""
@@ -379,6 +417,32 @@ def translate_numbered(
                 failed = exc
             except Exception as exc:  # noqa: BLE001 - keep what we have; the caller retries the rest
                 return got, exc
+        return got, failed
+
+    def in_halves(indices: list[int]) -> tuple[dict[int, Any], BaseException | None]:
+        """对半拆开重新问；只收答全了的那一半，没答全的再拆，拆到一条为止。
+
+        答全了就没有并条后往前挪的余地。漏一条时比逐条问省得多。请求本身出错就停下，已有的留着。
+        """
+        got: dict[int, Any] = {}
+        failed: BaseException | None = None
+        should_stop = _STOP_BETWEEN.get()
+        middle = (len(indices) + 1) // 2
+        for part in (indices[:middle], indices[middle:]):
+            if not part or (should_stop is not None and should_stop()):
+                break
+            try:
+                answer, error, _ = request(part, renumber=True)
+            except NumberedParseError as exc:
+                answer, error = {}, exc
+            except Exception as exc:  # noqa: BLE001 - keep what we have; the caller retries the rest
+                return got, exc
+            if len(part) > 1 and len(answer) < len(part) and (error is None or isinstance(error, NumberedParseError)):
+                answer, error = in_halves(part)
+            got.update(answer)
+            failed = error or failed
+            if error is not None and not isinstance(error, NumberedParseError):
+                break
         return got, failed
 
     every = list(range(len(texts)))
@@ -398,13 +462,13 @@ def translate_numbered(
 
     try:
         try:
-            found, cut = request(every)
+            found, cut, shifted = request(every)
         except _IdMismatch as exc:
             report_error(exc)  # 批大小看的是第一次回答，后面再报的不算
             should_stop = _STOP_BETWEEN.get()
             if should_stop is not None and should_stop():
                 raise
-            found, cut = request(every)  # 多半是偶然编错，再问一次比逐条问省
+            found, cut, shifted = request(every)  # 多半是偶然编错，再问一次比逐条问省
     except _IdMismatch as exc:
         found, error = one_by_one(every) if len(every) > 1 else ({}, None)
         if not found:
@@ -430,6 +494,12 @@ def translate_numbered(
             f"{prefix}响应解析失败：{len(texts)} 条一条都没有对上编号", ledger_reason=REASON_COUNT_MISMATCH
         )
     note_gap(len(missing), len(texts), truncated=truncated)
+    if shifted:
+        with ledger_purpose(PURPOSE_GAP_FILL):
+            found, failed = in_halves(every)
+        if not found and failed is not None:
+            raise failed
+        return finish(found, failed)
     # 缺的连同前后相邻的再问一次：模型并条时，吞了别人的那条就在缺的旁边。截断时缺的是末尾
     # 一段，不是并条，只问缺的。
     neighbours: set[int] = set()
@@ -442,7 +512,9 @@ def translate_numbered(
     try:
         with ledger_purpose(PURPOSE_GAP_FILL):
             try:
-                again, _ = request(again_indices)
+                again, _, shifted = request(again_indices)
+                if shifted:
+                    again, error = in_halves(again_indices)
             except _IdMismatch:
                 again, error = one_by_one(again_indices)
     except Exception as exc:  # noqa: BLE001 - what we already have is kept; the caller retries the rest
