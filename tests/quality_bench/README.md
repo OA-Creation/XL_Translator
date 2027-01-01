@@ -77,7 +77,7 @@
 `switches` 里写 `model=模型名` 换翻译模型（同一把 RELAY_LUNA_API_KEY）。
 `switches` 里加 `small=1`：这次自己排队、不占尺子唯一的排队位，只用于 `docs` 填了几份样本的小实验（例如查某几题是不是退步）。
 
-结果推到分支 `quality-bench-results/<run_id>`（也上传 artifact）。把要留的文件挑出来另开 PR 提交进 main。每个合并进 main 的版本只评一次（设计 1.3 第 4 条）。
+结果推到分支 `quality-bench-results/<run_id>`（也上传 artifact）。把要留的文件挑出来另开 PR 提交进 main。**结果分支超过 7 天会在下一次运行后自动删掉**，要留的在 7 天内挑走。每个合并进 main 的版本只评一次（设计 1.3 第 4 条）。
 
 本机只用假模型检查流程能不能跑通（数字没有意义，不会存进 `results/`）：
 
