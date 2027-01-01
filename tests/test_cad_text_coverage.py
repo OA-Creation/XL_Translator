@@ -368,6 +368,30 @@ def test_bilingual_two_line_dimension_repeats_neither_value_nor_line_mark(tmp_pa
     assert text.count("1504") == 1
 
 
+def test_bilingual_dimension_with_format_inside_a_line_repeats_no_value(tmp_path, monkeypatch):
+    _on(monkeypatch, "cad_dimension_text")
+    text, _, _ = _translate(
+        tmp_path, _dimension_drawing("<>\\X{\\C1;净宽}W", "另一段"), {"⟦1⟧\n净宽W": "⟦1⟧\nClear width W"}, display_mode="source_first",
+    )
+    assert "1\n<>\\X{\\C1;净宽}W\\P{\\C1;Clear width W}\n" in text.replace("\\U+51C0\\U+5BBD", "净宽")
+
+
+@pytest.mark.parametrize("v3", [False, True])
+@pytest.mark.parametrize("shown", ["1504\\P 净宽", "净宽 \\P1504", "1504\\X净宽"])
+def test_drawn_two_line_dimension_gets_a_bilingual_line_in_the_usual_form(tmp_path, monkeypatch, shown, v3):
+    """图上显示的那份：行首尾有空格也有译文，字高和字体照别的双语多行文字，测量值只有一个。"""
+    _on(monkeypatch, "cad_dimension_text")
+    source = shown.replace("1504", "⟦1⟧").replace("\\P", "\n").replace("\\X", "\n")
+    text, _, _ = _translate(
+        tmp_path, _dimension_drawing(shown.replace("1504", "<>"), shown), {source: source.replace("净宽", "Clear width")},
+        display_mode="source_first", bilingual_v3=v3,
+    )
+    assert text.replace("\\P", " ").count("Clear width") == 2
+    assert text.count("1504") == 1
+    if not v3:
+        assert f"1\n\\A1;{shown}\\P{{\\H0.8x;Clear width}}\n" in text.replace("\\U+51C0\\U+5BBD", "净宽")
+
+
 @pytest.mark.parametrize("override,answer,expected", [
     ("\\P净宽", "Clear width", "\\PClear width"),
     ("\\X净宽", "Clear width", "\\XClear width"),

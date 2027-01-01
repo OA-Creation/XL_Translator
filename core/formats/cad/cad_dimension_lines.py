@@ -76,7 +76,9 @@ def write_lines(
     plain = [plain_text(line) for line in lines]
     pairs = _pairs(plain, translated)
     # 花括号可以跨行（「{\\C1;<>\\X净距}」）：双语时译文写在这一行头尾的格式代码里面，括号才配得上。
-    edges = [match.groups() if (match := _EDGES_RE.fullmatch(line)) else ("", line, "") for line in lines]
+    edges = [
+        match.groups() if not _balanced(line) and (match := _EDGES_RE.fullmatch(line)) else ("", line, "") for line in lines
+    ]
     if pairs is None or (below is not None and not all(_balanced(core) for _head, core, _tail in edges)):
         # 行数对不上：译文整段写，第一处分行照原文的写法，其余的换行。
         lead = next((i for i, text in enumerate(plain) if text.strip()), 0)
