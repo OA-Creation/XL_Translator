@@ -554,6 +554,8 @@ status | stop`（源码里 `./.venv/bin/python3 -m cli …`）。`scripts/launch
   插件（BabelDOC、PDF 处理组件、文字识别组件）在上游有没有新版本。BabelDOC 出新版就改 `scripts/babeldoc_component_manifest.py`
   里的版本号、重新生成清单、开升级 PR 并触发全套检查；升级 PR 创建失败时在私有反馈仓库报错，其他组件在同一仓库开 / 更新 issue「插件上游有新版本（每周检查）」。
   故意不跟的包写在脚本的 `HOLD` 里。用户端始终只装清单里测过、锁了 SHA-256 的版本。
+- 质量测试（`.github/workflows/quality-bench.yml`）每次跑完用 `scripts/clean_bench_branches.py` 删掉超过 7 天的
+  `quality-bench-results/<run_id>` 分支，别的分支不碰。
 - 打版本标签前另跑 `bash scripts/run_release_env_tests.sh`（见 `AGENTS.md` 第 8 条）。
 - 升级 tauri 或其插件时按 `TAURI_UPGRADE_CHECKLIST.md` 逐条复核。
 

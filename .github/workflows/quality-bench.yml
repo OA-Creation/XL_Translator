@@ -6,6 +6,7 @@ name: Quality bench
 #   RELAY_BASE_URL、RELAY_LUNA_API_KEY（翻译 gpt-6-luna）、RELAY_TERRA_API_KEY（裁判 / 基础清洗 gpt-6.1-terra；2026-12-07 maple 要求从 sol 换成 terra，省 sol 用量）。
 # 结果（tests/quality_bench/results/）推到分支 quality-bench-results/<run_id>（云端线程下载不了 artifact，
 # 只能拿分支），同时作为 artifact 上传；执行线程挑出要留的文件另开 PR 提交进 main。
+# 每次跑完顺手删掉超过 7 天的结果分支（clean-old-results），要留的结果请在 7 天内挑走。
 
 on:
   workflow_dispatch:
@@ -46,7 +47,7 @@ on:
         required: false
 
 permissions:
-  contents: write  # 只用来把结果推到 quality-bench-results/<run_id> 分支
+  contents: write  # 只用来推 quality-bench-results/<run_id> 分支和删掉其中过期的
 
 concurrency:
   # E4、Q4 定向实验不跑应用、只发几百次短请求，各自排队，不占尺子唯一的排队位。
@@ -281,3 +282,15 @@ jobs:
           git add -f tests/quality_bench/results
           git commit -q -m "README samples, run ${{ github.run_id }}" || exit 0
           git push -q origin "$BRANCH"
+
+  clean-old-results:
+    # 单独一个任务、排在推结果之后：清理失败不影响测试结果，也不会让这次运行变红。
+    name: Delete result branches older than 7 days
+    needs: [bench, readme]
+    if: ${{ !cancelled() }}
+    continue-on-error: true
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6.0.3
+      - run: python3 scripts/clean_bench_branches.py --current-run "$GITHUB_RUN_ID"
