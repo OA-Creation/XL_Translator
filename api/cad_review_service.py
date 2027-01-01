@@ -130,7 +130,7 @@ class CadReviewService:
             except CadReviewError as exc:
                 raise TaskInputError(str(exc)) from exc
             rows += len(saved)
-            remembered += self._remember(context, saved)
+            remembered += self._remember(context, saved, key)
         return {"files": len(changes), "rows": rows, "remembered": remembered}
 
     # ── 重新写回 ─────────────────────────────────────────

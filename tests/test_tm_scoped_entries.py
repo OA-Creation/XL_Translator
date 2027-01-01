@@ -79,6 +79,28 @@ def test_an_automatic_entry_is_still_replaced():
     assert rows() == [("Client", "ProjB")]
 
 
+def test_an_automatic_entry_with_the_same_translation_is_not_narrowed():
+    tm_manager.insert_batch([("甲方", "Client")], PAIR, 25, "model")
+    correct("Client", "/w/ProjB/b.docx")
+    correct("MOA", "/w/ProjC/c.docx")
+    assert rows() == [("Client", "ProjB"), ("MOA", "ProjC")]
+    assert used_in("/w/ProjB/b.docx") == "Client"
+
+
+def test_headers_follow_the_scope_of_their_file():
+    add(SHARED)
+    add("Client", "ProjB")
+    for path, target in (("/w/ProjB/b.docx", "Client"), ("/w/ProjA/a.docx", SHARED)):
+        assert tm_manager.lookup_batch(["甲方"], PAIR, file_paths=[path]) == {"甲方": target}
+
+
+def test_an_import_keeps_the_scope_while_the_old_layout_is_still_there(monkeypatch):
+    monkeypatch.setattr(tm_manager, "entries_layout_supports_notes", lambda: False)
+    entry = {"source_text": "甲方", "target_text": "Client", "scope": "ProjA"}
+    tm_manager.import_entries([entry], PAIR, "skip")
+    assert rows() == [("Client", "ProjA")]
+
+
 def test_a_long_sentence_still_updates_its_entry():
     add("old", "ProjB")
     memory.remember([("甲方", "new", "/w/ProjB/b.docx")], source_lang="zh", target_lang="fr", max_len=1)

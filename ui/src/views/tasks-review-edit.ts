@@ -1331,13 +1331,10 @@ export function openReviewEditor(options: ReviewEditOptions): ReviewEditHandle {
     return bar;
   }
 
-  async function rememberTermHint(shown: TermHintState, sourceText: string): Promise<void> {
-    if (!sourceText.trim() || !shown.langPair) return;
+  async function rememberTermHint(hint: TermHintState, sourceText: string): Promise<void> {
+    if (!sourceText.trim() || !hint.langPair) return;
     try {
       if (!(await flushDirty())) return;
-      // 打字时的提示不知道生效范围，存下这条修改后换成了带生效范围的那份：按那份记，不然会记成对所有文件生效。
-      const latest = activeTermHint;
-      const hint = latest && latest.originItemId === shown.originItemId && latest.newFrag === shown.newFrag ? latest : shown;
       const client = await options.client();
       const saved = await client.request<{ changed?: boolean; status?: string; message?: string }>("/api/tm/entries", {
         method: "POST",
@@ -1429,7 +1426,7 @@ export function openReviewEditor(options: ReviewEditOptions): ReviewEditHandle {
       newFrag: diff.newFrag,
       sourceFrag,
       langPair,
-      scope: "",
+      scope: item.file.memory_scope ?? "",
       otherMatches: matches,
       originItemId: item.id,
       remembered: false,
@@ -1796,7 +1793,7 @@ export function openReviewEditor(options: ReviewEditOptions): ReviewEditHandle {
           newFrag: backendHint.new_frag,
           sourceFrag: backendHint.source_frag ?? "",
           langPair: backendHint.lang_pair || inferLangPairForTerm(item.row.source, page?.target_lang ?? ""),
-          scope: backendHint.scope ?? "",
+          scope: backendHint.scope ?? item.file.memory_scope ?? "",
           otherMatches: matches,
           originItemId: item.id,
           remembered: false,
@@ -1821,7 +1818,7 @@ export function openReviewEditor(options: ReviewEditOptions): ReviewEditHandle {
               newFrag: diff.newFrag,
               sourceFrag,
               langPair,
-              scope: "",
+              scope: item.file.memory_scope ?? "",
               otherMatches: matches,
               originItemId: item.id,
               remembered: false,

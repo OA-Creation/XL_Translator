@@ -344,6 +344,8 @@ def test_api_edit_remember_export_import_and_rewrite(tmp_path, monkeypatch):
             "/api/tasks/t1/cad-review/import", json={"data": base64.b64encode(buffer.getvalue()).decode()},
         )
         assert imported.json() == {"files": 1, "rows": 1, "remembered": 1}, imported.text
+        # 导入表格改的短词也只用于这张图纸所在的文件夹。
+        assert tm_manager.find_entry("墙体拆除图", "zh-fr")["scope"] == tm_manager.find_entry("天花图", "zh-fr")["scope"] != ""
         assert client.post("/api/tasks/t1/cad-review/import", json={"data": "!!"}).status_code == 422
 
         started = client.post("/api/tasks/t1/cad-review/rewrite", json={"files": [key]})

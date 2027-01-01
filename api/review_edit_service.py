@@ -20,6 +20,7 @@ from api.task_contracts import TaskConflictError, TaskInputError
 from core.review_edit import history as review_history
 from core.review_edit import memory as review_memory
 from core.review_edit import store, term_diff, workbook_changes
+from core.review_edit.ask_terms import default_scope
 from core.review_edit.cleanup import DATA_LOCK, is_clearing
 from core.review_edit.rewrite import (
     RewriteError,
@@ -252,6 +253,7 @@ class ReviewEditService:
                 "key": entry.get("key"),
                 "name": entry.get("name"),
                 "output_name": entry.get("output_name"),
+                "memory_scope": default_scope(str(entry.get("path") or "")),
                 "rows": rows,
             }
             if is_pdf:
@@ -884,7 +886,10 @@ class ReviewEditService:
                 totals["review"] += int(rows[-1]["review"])
                 totals["pending"] += int(rows[-1]["pending"])
             totals["rows"] += len(rows)
-            files.append({"key": file["key"], "name": file.get("name"), "output_name": file.get("output_name"), "rows": rows})
+            files.append({
+                "key": file["key"], "name": file.get("name"), "output_name": file.get("output_name"),
+                "memory_scope": default_scope(str(file.get("source_path") or "")), "rows": rows,
+            })
         rewrite_state = review.get("rewrite") or {"active": False}
         rewrite_active = bool(rewrite_state.get("active"))
         if not rewrite_active and totals["rows"] <= 0:

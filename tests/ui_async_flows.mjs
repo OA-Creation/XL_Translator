@@ -1101,17 +1101,17 @@ async function review_buttons_come_back_after_a_failed_summary() {
   assert.equal(timesAsked("pages"), 2);
 }
 
-// 打完字直接点「记入记忆库」：要按存下后服务端给的生效范围记，不能记成对所有文件生效；没存下就不记。
+// 打完字直接点「记入记忆库」：只用于这份文件所在的文件夹，不能记成对所有文件生效；没存下就不记。
 async function review_term_is_kept_for_this_project_only() {
   const row = { key: "r1", source: "甲方 Client 负责", model: "The Client pays", current: "The Client pays", kept: false, pending: false, applied: false, review: true, flagged: true, confirmed: false, reason: "", page: null, before: [], after: [], order: 0, ask: null };
-  const page = () => ({ task_id: "t", kind: "word", target_lang: "en", rewritable: true, reason: "", max_len: 25, asking: 0, rewrite: { active: false }, totals: { rows: 1, review: 1, pending: 0, applied: 0 }, files: [{ key: "a", name: "a.docx", output_name: "a.docx", rows: [{ ...row }] }] });
+  const page = () => ({ task_id: "t", kind: "cad", target_lang: "en", rewritable: true, reason: "", max_len: 25, asking: 0, rewrite: { active: false }, totals: { rows: 1, review: 1, pending: 0, applied: 0 }, files: [{ key: "a", memory_scope: "ProjB", name: "a.docx", output_name: "a.docx", rows: [{ ...row }] }] });
   const remembered = [];
   let fail = true;
   const client = {
     getReviewEdit: async () => page(),
     saveReviewEdit: async () => {
       if (fail) throw new Error("磁盘满了");
-      return { pending: 1, term_hint: { old_frag: "Client", new_frag: "Employer", source_frag: "Client", lang_pair: "zh-en", scope: "ProjB", other_matches: [] } };
+      return { pending: 1 }; // 图纸存下修改后不回提示
     },
     request: async (path, init) => { if (path === "/api/tm/entries") remembered.push(JSON.parse(init.body).scope); return { status: "written" }; },
   };

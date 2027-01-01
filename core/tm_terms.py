@@ -238,6 +238,12 @@ def _path_parts(paths: Iterable[object]) -> list[str]:
     return parts
 
 
+def scope_covers(scope: object, paths: Iterable[object]) -> bool:
+    """生效范围（文件名或文件夹名里要包含的文字）含不含这些文件。"""
+    wanted = str(scope or "").lower()
+    return not wanted or any(wanted in part for part in _path_parts(paths))
+
+
 class PlainSource(Protocol):
     """按需取「只按整段用的普通自动词条」的来源（:class:`core.tm_manager.PlainWholeSource`）。"""
 

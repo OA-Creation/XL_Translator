@@ -356,7 +356,7 @@ class ReviewAskService:
             if item_["kind"] == "memory" and ctx["lang_pair"]:
                 # 存到哪个范围才会改掉哪条：换了范围，卡片上「会把原来的…」跟着变。
                 found = {
-                    value: self._replaced_entry(str(item_["source"]), ctx["lang_pair"], value)
+                    value: self._replaced_entry(str(item_["source"]), str(item_["target"]), ctx["lang_pair"], value)
                     for value in {"", str(scope["default"]["value"]), str(scope["file"]), *scope["folders"]}
                 }
                 item_["replaces_in"] = {
@@ -452,17 +452,18 @@ class ReviewAskService:
         return target_lang, surface, memory_pair(str(row["source"]), source_lang, target_lang)
 
     @staticmethod
-    def _replaced_entry(source: str, lang_pair: str, scope: str) -> dict[str, Any] | None:
+    def _replaced_entry(source: str, target: str, lang_pair: str, scope: str) -> dict[str, Any] | None:
         """按这个生效范围存下时会被改掉的词条；没有就另存一条。
 
-        这个范围已有的那条，或自动保存的那条。用户定给别的文件用的不改。"""
+        这个范围已有的那条，或自动保存的另一种译法。用户定给别的文件用的不改。"""
         from core import tm_manager
 
         exact = tm_manager.find_entry(source, lang_pair, scope or "")
         if exact is not None:
             return exact
         other = tm_manager.find_entry(source, lang_pair)
-        return other if other and other["origin"] == tm_manager.ORIGIN_AUTO else None
+        row = tm_manager.entry_snapshot(int(str(other["id"]))) if other else None
+        return other if row and tm_manager.replaceable_by_correction(row, target) else None
 
     def _save_picks(
         self, task_id: str, chosen: Sequence[tuple[Mapping[str, Any], str]], target_lang: str, surface: str, lang_pair: str | None
@@ -479,7 +480,7 @@ class ReviewAskService:
                 if not lang_pair:
                     continue
                 a, b = str(suggestion["source"]), str(suggestion["target"])
-                old = self._replaced_entry(a, lang_pair, scope)
+                old = self._replaced_entry(a, b, lang_pair, scope)
                 if old is None:
                     result = tm_manager.insert_manual_entry_detailed(
                         a, b, lang_pair, usage=tm_manager.USAGE_ALWAYS, scope=scope or ""
@@ -491,11 +492,12 @@ class ReviewAskService:
                     elif result.status == "unchanged":
                         memory += 1
                 else:
+                    before = tm_manager.entry_snapshot(int(str(old["id"])))
                     result = tm_manager.update_entry_full_detailed(
                         int(str(old["id"])), a, b, usage=tm_manager.USAGE_ALWAYS, scope=scope, allow_pinned=True
                     )
                     if result.changed:
-                        undo.append({"type": "tm_update", **old, "source": a})
+                        undo.append({"type": "tm_update", "entry": before})
                         memory += 1
                     elif result.status == "unchanged":
                         memory += 1
@@ -577,10 +579,7 @@ class ReviewAskService:
                 if step["type"] == "tm_new":
                     tm_manager.delete_entry(int(step["id"]), allow_pinned=True)
                 elif step["type"] == "tm_update":
-                    tm_manager.update_entry_full_detailed(
-                        int(step["id"]), str(step["source"]), str(step["target"]),
-                        usage=str(step.get("usage") or "") or None, scope=str(step.get("scope") or ""), allow_pinned=True,
-                    )
+                    tm_manager.restore_entry(step["entry"])
                 elif step["type"] == "rules":
                     library = rules_store.load()
                     for pack in library.packs:

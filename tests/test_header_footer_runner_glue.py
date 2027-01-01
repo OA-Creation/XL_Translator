@@ -56,7 +56,7 @@ class _TmManager:
         self.entries = entries or {}
         self.queries: list[list[str]] = []
 
-    def lookup_batch(self, texts, lang_pair):  # noqa: ANN001 - 只是个假件
+    def lookup_batch(self, texts, lang_pair, file_paths=None):  # noqa: ANN001 - 只是个假件
         self.queries.append(list(texts))
         return {text: self.entries.get(text) for text in texts}
 
@@ -74,6 +74,7 @@ def _reply(lines: list[str], added: str = ADDED_TITLE) -> str:
 class ChannelGlueTests(unittest.TestCase):
     def _runner(self, logs: list[tuple[str, str]]):
         runner = word_task_runner.WordTaskRunner.__new__(word_task_runner.WordTaskRunner)
+        runner._term_file_paths, runner._files = None, []
         runner._log = lambda level, message: logs.append((level, message))
         runner._stop_event = threading.Event()
         return runner

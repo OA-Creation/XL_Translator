@@ -562,6 +562,8 @@ export type ReviewAsk = {
 
 export type ReviewEditFile = {
   key: string;
+  /** 改过的词记进记忆库时默认的生效范围（这份文件所在的文件夹）。 */
+  memory_scope?: string;
   name?: string;
   output_name?: string;
   page_count?: number;

@@ -423,6 +423,21 @@ class ReviewAskEndToEndTests(IsolatedAppDataTestCase):
         self.assertEqual(tm_manager.find_entry("栏杆", pair, "")["target"], "handrail")
         self.assertIsNone(tm_manager.find_entry("栏杆", pair, "晨星项目"))
 
+    def test_undo_puts_an_automatic_entry_back_as_it_was(self) -> None:
+        from api.review_ask_service import ReviewAskService
+        from core import tm_manager
+
+        tm_manager.init_db()
+        tm_manager.insert_batch([("栏杆", "handrail")], "zh-en", 25, "model")
+        entry_id = int(tm_manager.find_entry("栏杆", "zh-en")["id"])
+        before = tm_manager.entry_snapshot(entry_id)
+        service = ReviewAskService(None)
+        pick = {"kind": "memory", "source": "栏杆", "target": "guardrail"}
+        service._save_picks("t", [(pick, "晨星项目")], "en", "word", "zh-en")
+        self.assertEqual(tm_manager.entry_snapshot(entry_id)["target_text"], "guardrail")
+        service.undo_saved("t")
+        self.assertEqual(tm_manager.entry_snapshot(entry_id), before)
+
     def test_cancel_and_revert(self) -> None:
         task_id = self._task()
         file_key, row = self._row(self._page(task_id), SOURCE)

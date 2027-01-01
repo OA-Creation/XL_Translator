@@ -1605,6 +1605,7 @@ def lookup_batch(
     _chunk_size: int = 900,
     *,
     locked_only: bool = False,
+    file_paths: Iterable[object] | None = None,
 ) -> dict[str, str | None]:
     """
     批量查询 TM。
@@ -1616,6 +1617,8 @@ def lookup_batch(
     ``locked_only`` 只认用户亲手定下的词条（置顶、手动录入、清洗时锁定），
     自动存下的不算命中。「自动识别场景」下「甲」「FM」这类离开上下文就会译错的
     短词用它：自动记下的旧译文可能来自别的场景，用户定的仍然算数。
+
+    ``file_paths`` 给出这次翻译的文件时按生效范围取：只用于这些文件的那条优先，别处的不用。
 
     内部按 _chunk_size 分片执行 SQL，防止触发 SQLite 绑定变量数量上限
     （SQLITE_MAX_VARIABLE_NUMBER 编译默认值通常为 999）。
@@ -1659,11 +1662,16 @@ def lookup_batch(
             params.extend((MANUAL_WORD_TYPE, CLEANING_LOCKED_WORD_TYPE))
         with _get_conn() as conn:
             rows = conn.execute(sql, params).fetchall()
-        general = {row["source_hash"] for row in rows if not row["scope"]}
+        if file_paths is not None:
+            from core.tm_terms import scope_covers
+
+            rows = [row for row in rows if not row["scope"] or scope_covers(row["scope"], file_paths)]
+        # 知道是哪些文件时，只用于它们的优先；不知道时，有对所有文件生效的就不拿只用于某个项目的。
+        preferred = {row["source_hash"] for row in rows if bool(row["scope"]) == (file_paths is not None)}
         for row in rows:
             source_hash = row["source_hash"]
-            if row["scope"] and source_hash in general:
-                continue  # 有对所有文件生效的，就不拿只用于某个项目的那条
+            if source_hash in preferred and bool(row["scope"]) != (file_paths is not None):
+                continue
             for original_text in raw_hash_to_texts.get(source_hash, []):
                 hits[original_text] = row["target_text"]
             for original_text in normalized_hash_to_texts.get(source_hash, []):
@@ -1921,15 +1929,16 @@ def insert_manual_entry_detailed(
             existing = _fetch_entry_by_source(conn, normalized_source, lang_pair, note, match_scope)
             other = _fetch_entry_by_source(conn, normalized_source, lang_pair, note) if existing is None else None
             if other is not None:
-                # 这个生效范围还没有词条，别的范围有。自动保存的照旧由这次改掉；用户定的留着，另存一条。
-                if entry_origin(other) == ORIGIN_AUTO:
-                    existing, match_scope = other, normalize_entry_scope(other["scope"])
+                # 这个生效范围还没有词条，别的范围有。自动保存的另一种译法照旧由这次改掉；用户定的留着，另存一条。
+                if replaceable_by_correction(other, normalized_target):
+                    existing, match_scope = other, ""
                 elif _has_legacy_source_unique(conn):
                     return TmWriteResult(
                         "layout_pending", False, _MANUAL_ENTRY_MESSAGES["layout_pending"]
                     )
                 elif (
                     not other["scope"]
+                    and entry_origin(other) == ORIGIN_MANUAL
                     and other["target_text"] == normalized_target
                     and (not usage or effective_usage(other) == usage)
                 ):
@@ -1983,6 +1992,36 @@ def insert_manual_entry_detailed(
     message = _MANUAL_ENTRY_MESSAGES.get(status) or "词条未写入记忆库。"
     logger.warning(f"TM 手动新增未写入（{status}）：{normalized_source[:20]}")
     return TmWriteResult(status, False, message)
+
+
+def replaceable_by_correction(row: sqlite3.Row | dict, target: str) -> bool:
+    """改过的译法要限定范围存下时，能不能直接改掉现有这条：只有自动保存、没限定范围、译法不同的才行。"""
+    return (
+        entry_origin(row) == ORIGIN_AUTO
+        and not _row_value(row, "scope")
+        and not _same_target_ignoring_newlines(_row_value(row, "target_text"), target)
+    )
+
+
+def entry_snapshot(entry_id: int) -> dict[str, object] | None:
+    """改一条词条之前的原样，撤销时交给 restore_entry。"""
+    with _get_conn() as conn:
+        row = _fetch_entry(conn, entry_id)
+    return dict(row) if row is not None else None
+
+
+def restore_entry(snapshot: Mapping[str, object]) -> bool:
+    """把一条词条放回 entry_snapshot 当时的样子（译文、来源、采用方式、范围等）；词条已删掉时不做。"""
+    columns = (
+        "source_text", "source_hash", "target_text", "word_type", "source_engine",
+        "pinned", "note", "usage", "scope", "updated_at",
+    )
+    with _get_conn() as conn:
+        done = conn.execute(
+            "UPDATE tm_entries SET " + ", ".join(f"{name} = ?" for name in columns) + " WHERE id = ?",
+            [*(snapshot[name] for name in columns), int(str(snapshot["id"]))],
+        )
+    return done.rowcount == 1
 
 
 def find_entry(source: str, lang_pair: str, scope: str | None = None) -> dict[str, object] | None:
@@ -3457,7 +3496,7 @@ def import_entries(
                 note,
                 normalize_entry_usage(entry.get("usage", "")),
                 # 文件里没有「生效范围」这一项（用户自己的词表）时为 None：不限定要和哪个范围的词条比。
-                normalize_entry_scope(entry["scope"]) if "scope" in entry and supports_notes else None,
+                normalize_entry_scope(entry["scope"]) if "scope" in entry else None,
             )
         )
 
@@ -3480,7 +3519,9 @@ def import_entries(
             usage,
             scope,
         ) in normalized_entries:
-            existing = _fetch_entry_by_source(conn, src, lang_pair, note, scope)
+            # 旧布局同一原文只能存一条：只在找现有词条时不看生效范围，写入时照样带上。
+            match_scope = scope if supports_notes else None
+            existing = _fetch_entry_by_source(conn, src, lang_pair, note, match_scope)
             write_source = src
             if existing is not None:
                 duplicates += 1
@@ -3522,7 +3563,7 @@ def import_entries(
                 note=note,
                 usage=usage or None,
                 scope=scope or None,
-                match_scope=scope,
+                match_scope=match_scope,
             )
             if not changed:
                 skipped += 1
@@ -3539,7 +3580,7 @@ def import_entries(
                 target_row = (
                     existing
                     if existing is not None
-                    else _fetch_entry_by_source(conn, write_source, lang_pair, note, scope)
+                    else _fetch_entry_by_source(conn, write_source, lang_pair, note, match_scope)
                 )
                 if target_row is not None:
                     # 哈希在语言对被 API 层映射过之后重算：沿用备份里的旧哈希
