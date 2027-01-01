@@ -334,9 +334,20 @@ def _replayed(
                 raise RewriteError(f"「{output.name}」没有重新生成出来，输出文件没有改动。")
             outputs.append((staged, output))
         result: dict[str, Any] = payload
+        result = _keep_list_path(result, plan.task_result)
         for staged, output in outputs:  # 成品名可能不一样，先逐份换，再换文件夹
             result = _replace_paths(result, str(staged), str(output))
         yield _replace_paths(result, str(staging), original_dir), outputs
+
+
+def _keep_list_path(result: dict[str, Any], original: Mapping[str, Any]) -> dict[str, Any]:
+    """需复核清单只在翻译时写一份（名字可能带 ``_2``），重放时写在临时文件夹里的不算：路径一直用原来那份的，
+    这次一处需复核都没有也一样。"""
+    review, old = result.get("review"), original.get("review")
+    if not isinstance(review, dict) or not isinstance(old, Mapping):
+        return result
+    kept = {key: value for key, value in review.items() if key != "report_path"}
+    return {**result, "review": {**kept, **({"report_path": path} if (path := old.get("report_path")) else {})}}
 
 
 def _check_guesses(

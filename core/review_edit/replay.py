@@ -148,6 +148,7 @@ class Plan:
         self.replay = replay
         #: 以前版本留下的记录：没有每一步的结果，只有请求的指纹。
         self.legacy = "answers" not in replay
+        self.task_result = task_result or {}
         self._languages = replay.get("languages") or _languages_in_result(task_result or {})
         self.edits = edits
         self.chat_capable = bool(replay.get("chat_capable"))

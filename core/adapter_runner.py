@@ -51,7 +51,7 @@ from loguru import logger
 from core.slide_review_positions import SlideTitles
 from core.source_layout import SourceLayout
 from core.bilingual_writer import bilingual_output_name
-from core.output_metadata import build_translation_metadata
+from core.output_metadata import build_translation_metadata, write_translation_metadata
 from core.document_terms import make_term_picker
 from core.file_progress import FileProgressReporter
 from core.format_adapter import TARGET_LANG_OPTION_KEY, AdapterHost
@@ -588,6 +588,25 @@ class AdapterTaskRunner(BaseTaskRunner):
             summary["report_path"] = str(path)
         return summary
 
+    def _save_review_list(self, text: str) -> Path:
+        """另起一个没用过的名字：输出常常直接放在源文件夹里，不能盖掉别的任务的清单或用户自己的文件。"""
+        name = Path(REVIEW_LIST_NAME)
+        path, index = self._output_dir / name, 2
+        while True:
+            try:
+                handle = path.open("x", encoding="utf-8-sig")
+            except FileExistsError:
+                path = path.with_name(f"{name.stem}_{index}{name.suffix}")
+                index += 1
+                continue
+            try:
+                with handle:
+                    handle.write(text)
+            except OSError:
+                path.unlink(missing_ok=True)  # 写了一半的不留：没有标记，下次扫描会当成原文
+                raise
+            return path
+
     def _write_review_list(self) -> Path | None:
         def cell(value: str) -> str:
             return " ".join(str(value).split())
@@ -603,14 +622,15 @@ class AdapterTaskRunner(BaseTaskRunner):
             "\t".join((cell(entry.file), cell(entry.unit), cell(entry.source), cell(entry.reason)))
             for entry in self._review
         )
-        path = self._output_dir / REVIEW_LIST_NAME
         try:
             self._output_dir.mkdir(parents=True, exist_ok=True)
-            path.write_text("\n".join(lines) + "\n", encoding="utf-8-sig")
+            path = self._save_review_list("\n".join(lines) + "\n")
         except OSError as exc:
             self._log("WARN", f"无法写出需复核清单：{exc}")
             return None
-        self._queue.put(LogMsg(level="INFO", message=f"需复核的 {len(self._review)} 处已列入「{REVIEW_LIST_NAME}」"))
+        # 带上「本软件输出」标记：清单也是 .txt，不带的话下次扫描「文本」会把它当成原文。
+        write_translation_metadata(path, self._translation_metadata(path))
+        self._queue.put(LogMsg(level="INFO", message=f"需复核的 {len(self._review)} 处已列入「{path.name}」"))
         return path
 
 
