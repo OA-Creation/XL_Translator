@@ -14,7 +14,10 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
+import openpyxl
+
 from core import excel_automation, xls_converter
+from core.bilingual_writer import autofit_files_batch
 
 
 class ExcelAutomationTests(unittest.TestCase):
@@ -138,6 +141,45 @@ class ExcelAppLifecycleTests(unittest.TestCase):
                 unittest.mock.call(visible=True, add_book=True),
             ],
         )
+
+
+class MacrosDisabledTests(unittest.TestCase):
+    """本机 Excel 打开用户的表格前禁用宏，和 Word、PowerPoint 的转换一致。"""
+
+    def _xlwings(self, system: str, api, k=None):
+        app = MagicMock(api=api)
+        app.__enter__.return_value = app
+        modules = {"xlwings": SimpleNamespace(App=lambda **_options: app), "appscript": SimpleNamespace(k=k)}
+        return app, (patch.dict("sys.modules", modules), patch.object(excel_automation.platform, "system", return_value=system))
+
+    def test_windows_converts_and_autofits_with_macros_off(self) -> None:
+        for run in (self._convert, self._autofit):
+            api = SimpleNamespace(AutomationSecurity=1)  # Excel 被程序启动时的默认值：启用所有宏
+            seen: list[int] = []
+            app, patches = self._xlwings("Windows", api)
+            app.books.open.side_effect = lambda _path, api=api, seen=seen: seen.append(api.AutomationSecurity) or MagicMock()
+            with self.subTest(run=run.__name__), patches[0], patches[1], tempfile.TemporaryDirectory() as tmp:
+                run(Path(tmp))
+                self.assertEqual(seen, [3])
+
+    def _convert(self, folder: Path) -> None:
+        xls_converter.convert_with_excel(excel_automation.create_excel_app(), folder / "old.xls")
+
+    def _autofit(self, folder: Path) -> None:
+        openpyxl.Workbook().save(folder / "a.xlsx")
+        autofit_files_batch([folder / "a.xlsx"], app=excel_automation.create_excel_app())
+
+    def test_mac_uses_the_dictionary_term(self) -> None:
+        api = MagicMock()
+        _, patches = self._xlwings("Darwin", api, SimpleNamespace(msoAutomationSecurityForceDisable="off"))
+        with patches[0], patches[1]:
+            excel_automation.create_excel_app()
+        api.automation_security.set.assert_called_once_with("off")
+
+    def test_an_excel_that_refuses_the_setting_is_still_used(self) -> None:
+        app, patches = self._xlwings("Darwin", None)
+        with patches[0], patches[1]:
+            self.assertIs(excel_automation.create_excel_app(), app)
 
 
 class _FakeExcelApp:

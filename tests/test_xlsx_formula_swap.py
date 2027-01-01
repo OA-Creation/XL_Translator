@@ -157,11 +157,11 @@ def test_workbook_recalculates_on_open_only_when_a_formula_changed(tmp_path: Pat
             assert (b'<calcPr fullCalcOnLoad="1"/>' in package.read("xl/workbook.xml")) == expected
 
 
-def test_kept_original_sheet_follows_only_the_sheets_that_were_translated(tmp_path: Path) -> None:
+def test_kept_original_sheet_counts_the_kept_original_sheets(tmp_path: Path) -> None:
     path = _book(tmp_path / "a.xlsx", {"D1": '=COUNTIF(A:A,"合格")', "D2": '=COUNTIF(别的!A:A,"合格")'}, other=["合格"])
     _write(path, keep_original_sheets=True)
     sheet = openpyxl.load_workbook(path)["数据_原文"]
-    assert (sheet["D1"].value, sheet["D2"].value) == ('=COUNTIF(A:A,"合格")', '=COUNTIF(别的!A:A,"Pass")')
+    assert (sheet["D1"].value, sheet["D2"].value) == ('=COUNTIF(A:A,"合格")', '=COUNTIF(\'别的_原文\'!A:A,"合格")')
 
 
 def _two_sheets(path: Path, second: str = "数据_原文") -> Path:
@@ -197,7 +197,7 @@ def test_unfinished_output_only_lists_and_can_be_resumed(tmp_path: Path) -> None
     done, items = _write(output, allowed_positions={"数据": {"A1", "A3"}}, original_path=source, output_translation_only=False)
     assert done == {"D1": '=COUNTIF(A:A,"合格\nPass")', "D2": '=COUNTIF(别的!A:A,"合格\nPass")'}
     copy = openpyxl.load_workbook(output)["数据_原文"]
-    assert (copy["D1"].value, copy["D2"].value) == ('=COUNTIF(A:A,"合格")', '=COUNTIF(别的!A:A,"合格\nPass")')
+    assert (copy["D1"].value, copy["D2"].value) == ('=COUNTIF(A:A,"合格")', '=COUNTIF(\'别的_原文\'!A:A,"合格")')
     assert {item["severity"] for item in items} == {"info"}
     assert not _resumable(source, output)  # 换过的不能再接着续译，会整份重翻
 
