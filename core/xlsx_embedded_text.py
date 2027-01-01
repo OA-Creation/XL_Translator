@@ -27,7 +27,7 @@ from pathlib import Path
 
 from core.translation_coverage import (
     looks_like_source_text,
-    looks_like_target_text,
+    looks_like_translation_of,
     split_existing_bilingual_text,
 )
 from core.text_box_fit import ParagraphMetrics, fitting_scale, paragraphs_height
@@ -313,8 +313,8 @@ def _is_pending(
         return False
     if not looks_like_source_text(text, source_lang=source_lang, target_lang=target_lang):
         return False
-    if next_text and looks_like_target_text(
-        next_text, source_lang=source_lang, target_lang=target_lang
+    if next_text and looks_like_translation_of(
+        text, next_text, source_lang=source_lang, target_lang=target_lang
     ):
         return False
     return True

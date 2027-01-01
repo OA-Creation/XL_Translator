@@ -24,11 +24,14 @@ from core.translation_coverage import (
     TRANSLATION_LABELS,
     CoverageUnit,
     clean_coverage_text,
+    is_same_number,
+    is_unrelated_number,
     coverage_summary,
     has_incidental_cjk,
     join_lines,
     looks_like_source_text,
     looks_like_target_text,
+    looks_like_translation_of,
     non_empty_lines,
     residual_cjk_fragments,
     split_existing_bilingual_text,
@@ -255,8 +258,8 @@ def _classify_content_control_paragraphs(
                 if following is not None and following[1] == control_index
                 else ""
             )
-            if next_text and looks_like_target_text(
-                next_text, source_lang=source_lang, target_lang=target_lang
+            if next_text and looks_like_translation_of(
+                text, next_text, source_lang=source_lang, target_lang=target_lang
             ):
                 _mark_residual_cjk(
                     data,
@@ -766,7 +769,8 @@ def _classify_body_paragraphs(
                 if next_index < len(paragraphs)
                 else ""
             )
-            if next_text and looks_like_target_text(
+            if next_text and looks_like_translation_of(
+                text,
                 next_text,
                 source_lang=source_lang,
                 target_lang=target_lang,
@@ -949,9 +953,18 @@ def _split_interleaved_cell_lines(
     """
     sources: list[str] = []
     targets: list[str] = []
+    block: list[str] = []  # 最近一组连着的原文
     previous_is_source = False
     for line in lines:
-        if _is_translation_line(line, source_lang=source_lang, target_lang=target_lang):
+        if previous_is_source and is_unrelated_number(sources[-1], line):
+            sources.append(line)  # 原文自己的数字行，译文还在后面
+            block.append(line)
+        elif targets and not previous_is_source and is_unrelated_number("", line):
+            # 译文下面的数字：上一组原文里有这一行，它是那一行的译文；没有，是原文自己的一行，不用翻，两边都算
+            if not any(is_same_number(line, item) for item in block):
+                sources.append(line)
+            targets.append(line)
+        elif _is_translation_line(line, source_lang=source_lang, target_lang=target_lang):
             if not previous_is_source:
                 return None
             targets.append(line)
@@ -959,6 +972,7 @@ def _split_interleaved_cell_lines(
         elif looks_like_source_text(line, source_lang=source_lang, target_lang=target_lang):
             if previous_is_source and not allow_missing:
                 return None
+            block = [*block, line] if previous_is_source else [line]
             sources.append(line)
             previous_is_source = True
         else:

@@ -447,11 +447,13 @@ def revision_layout(doc, *, front_matter=None) -> RevisionLayout:
     return RevisionLayout(units=units, paragraphs=paragraphs, cells=cells)
 
 
-def _looks_translated(text: str, *, target_lang: str, source_lang: str) -> bool:
-    from core.translation_coverage import looks_like_source_text, looks_like_target_text
+def _looks_translated(text: str, *, target_lang: str, source_lang: str, above: str | None = None) -> bool:
+    """``above``：上面那段原文。给了就还要求 ``text`` 不只是原文自己的下一行数字。"""
+    from core.translation_coverage import is_unrelated_number, looks_like_source_text, looks_like_target_text
 
     return bool(
         text
+        and (above is None or not is_unrelated_number(above, text))
         and looks_like_target_text(text, source_lang=source_lang, target_lang=target_lang)
         and not looks_like_source_text(text, source_lang=source_lang, target_lang=target_lang)
     )
@@ -466,6 +468,7 @@ def _unit_already_translated(unit: RevisionUnit, *, target_lang: str, source_lan
         return False
     return _looks_translated(
         paragraph_coverage_text(Paragraph(following, None)),
+        above=unit.after,
         target_lang=target_lang,
         source_lang=source_lang,
     )
@@ -991,6 +994,7 @@ def _already_translated(paragraphs: list[Paragraph], index: int, *, target_lang:
         return False
     return _looks_translated(
         paragraph_coverage_text(paragraphs[index + 1]),
+        above=paragraph_coverage_text(paragraphs[index]),
         target_lang=target_lang,
         source_lang=source_lang,
     )

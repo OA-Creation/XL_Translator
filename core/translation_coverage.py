@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
+from decimal import Decimal
 
 from core.language_registry import AUTO_SOURCE_LANG, is_auto_source_lang
+from core.residual_classifier import missing_number_tokens
 from core.translation_filter import should_translate
 from core.user_rules.active import kept_by_user_rules
 
@@ -637,6 +639,70 @@ def looks_like_target_text(
     return contains_meaningful_non_cjk_word(cleaned)
 
 
+_BARE_NUMBER_RE = re.compile(
+    r"[0-9]+(?:[.,][0-9]+)*\s*(?:%|°C|°|m²|m³|km²|km|kg|g|mm|cm)?", re.IGNORECASE
+)
+# 整段就是一个汉字写的数，而且不是 missing_number_tokens 认得的写法（大写金额、小数、「半」）。
+_CN_NUMBER_ONLY_RE = re.compile(
+    r"(?=.*[壹贰叁肆伍陆柒捌玖拾佰仟点半])(?:百分之)?"
+    r"[零〇一二两三四五六七八九十百千万亿壹贰叁肆伍陆柒捌玖拾佰仟点半]+(?:元|圆|个)?[整正]?"
+)
+
+_GROUPED_NUMBER_RE = re.compile(r"[0-9]{1,3}(?:[.,][0-9]{3})+")
+_SCALED_NUMBER_RE = re.compile(r"([0-9]+(?:\.[0-9]+)?)\s*([十百千]?[万亿]|[百千])")
+_CN_SCALES = {"十": 10, "百": 100, "千": 1000, "万": 10_000, "亿": 100_000_000}
+
+
+def _number_is_in(number: str, source: str) -> bool:
+    """``source`` 里有没有这个数：「一千二百 → 1,200」「5万 → 50,000」写法不同也算有。"""
+    if not missing_number_tokens(number, source):
+        return True
+    digits = re.sub(r"[^0-9.,]", "", number)
+    if _GROUPED_NUMBER_RE.fullmatch(digits):
+        digits = re.sub(r"[.,]", "", digits)
+        if not missing_number_tokens(digits, source):
+            return True
+    if not digits.isdigit():
+        return False
+    for amount, scales in _SCALED_NUMBER_RE.findall(source.replace(",", "")):
+        value = Decimal(amount)
+        for scale in scales:
+            value *= _CN_SCALES[scale]
+        if value == int(digits):
+            return True
+    return False
+
+
+def is_unrelated_number(source: str, candidate: str) -> bool:
+    """``candidate`` 只是一个数（可带单位），而 ``source`` 里没有这个数：它是原文自己的下一行，不是译文。
+
+    数字本身看不出语种，「付款比例」下面一行「15%」不能当成「付款比例」的译文，否则这一句再也不会翻。
+    「一百二十 → 120」「第3条 → 3」这种原文里就有这个数的，仍然认作译文。``source`` 有几行时只看最后一行
+    （同一格里两个标签可以跟着同一个数）；那一行自己就是数字的，下一行数字也不会是它的译文。
+    """
+    number = clean_coverage_text(candidate)
+    if not _BARE_NUMBER_RE.fullmatch(number):
+        return False
+    above = (non_empty_lines(source) or [""])[-1]
+    if _BARE_NUMBER_RE.fullmatch(above):
+        return True
+    return not _CN_NUMBER_ONLY_RE.fullmatch(above) and not _number_is_in(number, above)
+
+
+def is_same_number(line: str, other: str) -> bool:
+    """两行都只是一个数，而且是同一个数：「3.2」和「3,2」、「15%」和「15 %」算同一个。"""
+    return bool(
+        _BARE_NUMBER_RE.fullmatch(line) and _BARE_NUMBER_RE.fullmatch(other) and _number_is_in(line, other)
+    )
+
+
+def looks_like_translation_of(source: str, candidate: str, *, source_lang: str, target_lang: str) -> bool:
+    """紧跟在 ``source`` 后面的 ``candidate`` 像不像它的译文。判断两段是不是一对时用这个，不只看语种。"""
+    return looks_like_target_text(
+        candidate, source_lang=source_lang, target_lang=target_lang
+    ) and not is_unrelated_number(source, candidate)
+
+
 def _looks_translated_despite_cjk(
     cleaned: str,
     *,
@@ -740,6 +806,9 @@ def split_existing_bilingual_text(
         target_lang=target_lang,
     ):
         boundary -= 1
+    # 译文侧开头的数字原文里没有：那是原文自己的一行（「数量⏎120⏎Quantity⏎120」），还给原文侧。
+    while boundary < len(lines) and is_unrelated_number(lines[boundary - 1], lines[boundary]):
+        boundary += 1
     candidates = [boundary] if boundary < len(lines) else []
     # 后缀扫描没收敛时（例如逐行看都不像目标语言、合起来才像），退回旧的逐位试探，
     # 保证行为不比原来差。
@@ -750,6 +819,8 @@ def split_existing_bilingual_text(
         source_candidate = join_lines(lines[:split_index])
         target_candidate = join_lines(lines[split_index:])
         if not source_candidate or not target_candidate:
+            continue
+        if is_unrelated_number(source_candidate, target_candidate):
             continue
         if not looks_like_target_text(
             target_candidate,
