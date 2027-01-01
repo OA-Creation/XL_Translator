@@ -573,6 +573,7 @@ class CadTaskRunner(BaseTaskRunner):
         translated_count = 0
         kept_count = 0
         memory_hits = 0
+        batch_finals: dict[tuple[str, str], tuple[str, str]] = {}  # 本批前几张图纸已定稿的长句
         api_calls = 0
         failed_files = False
         used_outputs: set[Path] = set()
@@ -753,7 +754,7 @@ class CadTaskRunner(BaseTaskRunner):
                     dxf_cache=self._dxf_cache,
                     quality_steps=self._quality_steps,
                 )
-                attach_resume_ledger(pipeline, writer=resume_writer, replay=resume_replay)
+                attach_resume_ledger(pipeline, writer=resume_writer, replay=resume_replay, batch_finals=batch_finals)
                 try:
                     work_output = self._run_dir / relative.parent / output.name
                     result = pipeline.translate_file(

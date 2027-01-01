@@ -31,16 +31,26 @@ from core.translation_core.rules_text import _rule_masked
 from core.user_rules.active import ACTIVE_RULES
 
 
+#: 一批图纸里写法完全一样的长句至少多少字才沿用前一张的译文。短词离不开各张图纸的上下文，不沿用。
+REUSE_MIN_CHARS = 30
+
+
 def attach_resume_ledger(
     pipeline: Any,
     *,
     writer: resume_ledger.LedgerWriter | None,
     replay: resume_ledger.Replay | None,
     prompt: str = "",
+    batch_finals: dict[tuple[str, str], tuple[str, str]] | None = None,
 ) -> None:
-    """将续译账本句柄挂到图纸管线实例上，供 :class:`DrawingCoreFlow` 在翻译每张图纸时读写。"""
+    """将续译账本句柄挂到图纸管线实例上，供 :class:`DrawingCoreFlow` 在翻译每张图纸时读写。
+
+    ``batch_finals``：这一批图纸共用的一份（设置指纹, 原文）→（定稿译文, 固定译法签名）。几张图纸上
+    一模一样的长说明只送一次；记忆库只存短句，帮不上这里。
+    """
     setattr(pipeline, "_resume_writer", writer)
     setattr(pipeline, "_resume_replay", replay)
+    setattr(pipeline, "_batch_finals", batch_finals)
     if prompt:
         setattr(pipeline, "_resume_prompt", prompt)
 
@@ -167,8 +177,9 @@ class DrawingCoreFlow:
         writer: resume_ledger.LedgerWriter | None,
         replay: resume_ledger.Replay | None,
     ) -> None:
-        """记忆库与术语表之后、送模型之前：复用上次已定稿句段并记下本张图纸的待译总数。"""
-        if writer is None and replay is None:
+        """记忆库与术语表之后、送模型之前：复用上次和本批前几张已定稿的句段，并记下本张图纸的待译总数。"""
+        batch = getattr(job.shell, "_batch_finals", None)
+        if writer is None and replay is None and batch is None:
             return
         fp = self._fingerprint(job)
         job.resume_fp = fp
@@ -177,14 +188,18 @@ class DrawingCoreFlow:
         if writer is not None and replay is not None:
             # 上次带过复查标记的句子接着记下：这次又中断时，下一次照样知道要重新问。
             writer.hold(fp, sorted(text for key, text in replay.held if key == fp))
-        if replay is None or not job.remaining:
+        if not job.remaining or (replay is None and not batch):
             return
         terms = self._fixed_terms(job)
         reused: dict[str, str] = {}
         for text in job.remaining:
-            final = replay.final(fp, text)
-            if final is None or final[2] != resume_ledger.term_signature(terms, text):
-                continue
+            signature = resume_ledger.term_signature(terms, text)
+            final = replay.final(fp, text) if replay is not None else None
+            if final is None or final[2] != signature:
+                shared = batch.get((fp, text)) if batch else None
+                if shared is None or shared[1] != signature:
+                    continue
+                final = shared
             # 旧版本记下的定稿可能是写不进图里的（{}、看不见的字符）：不复用，重新译。
             if job.shell._check_translation(text, final[0], check_rules=False)[0]:
                 reused[text] = final[0]
@@ -192,7 +207,7 @@ class DrawingCoreFlow:
             job.resumed.update(reused)
             job.translations.update(reused)
             job.remaining = [text for text in job.remaining if text not in reused]
-            logger.info(f"[CAD] {job.source.name}：{len(reused)} 条文字上次已定稿，直接复用（零模型调用）")
+            logger.info(f"[CAD] {job.source.name}：{len(reused)} 条文字上次或本批前几张图纸已定稿，直接复用（零模型调用）")
 
     def _hold_reviewed(self, job: DrawingJob, *, writer: resume_ledger.LedgerWriter | None) -> None:
         """带复查标记的（写最后一版、复查后采用），和停止时长度异常、可能还没复查的：续译时重新问。
@@ -361,8 +376,9 @@ class DrawingCoreFlow:
         *,
         writer: resume_ledger.LedgerWriter | None,
     ) -> None:
-        """将走完全部检查且无需复核的译文写入定稿账本，供续译时直接零模型复用。"""
-        if writer is None:
+        """将走完全部检查且无需复核的译文写入定稿账本，供续译时直接零模型复用；长句也留给本批后面的图纸。"""
+        batch = getattr(job.shell, "_batch_finals", None)
+        if writer is None and batch is None:
             return
         fp = job.resume_fp or self._fingerprint(job)
         flagged = (
@@ -382,9 +398,13 @@ class DrawingCoreFlow:
         if not pairs:
             return
         terms = self._fixed_terms(job)
-        writer.finals(
-            fp,
-            pairs,
-            terms={text: resume_ledger.term_signature(terms, text) for text in pairs},
-            file=str(job.source),
-        )
+        signatures = {text: resume_ledger.term_signature(terms, text) for text in pairs}
+        if batch is not None:
+            # 复查后才采用的、数字对不上照写的：每张图纸各自重新问、各自标记，不沿用。
+            doubtful = set(job.review_accepted) | job.number_review
+            batch.update({
+                (fp, text): (value, signatures[text]) for text, value in pairs.items()
+                if len(text) >= REUSE_MIN_CHARS and text not in doubtful
+            })
+        if writer is not None:
+            writer.finals(fp, pairs, terms=signatures, file=str(job.source))
