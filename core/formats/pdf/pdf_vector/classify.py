@@ -540,8 +540,10 @@ def harmonize(rows: list[dict], lang: str = "fr") -> int:
 
 
 def _sig(t: str) -> tuple:
-    """What two reads must share to be the same label: digits and signs."""
-    return (re.sub(r"\D", "", t), "".join(sorted(re.findall(r"[<>≤≥=±%/×x*+-]", t))))
+    """What two reads must share to be the same label: digits (raised ones too), signs and currency."""
+    t = unicodedata.normalize("NFKC", t)
+    signs = [c for c in t if c in "<>≤≥=±%‰/×x*+-" or unicodedata.category(c) == "Sc"]
+    return (re.sub(r"\D", "", t), "".join(sorted(signs)))
 
 
 def _unit_words(t: str) -> list[str]:
