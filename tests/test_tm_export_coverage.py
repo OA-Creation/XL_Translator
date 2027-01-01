@@ -11,9 +11,7 @@ CODE_AUDIT_2026-08-31 的 M1「没来得及验」第 1 项：TM 导出（xlsx/cs
 * 译文里的双引号原样回来，不多不少；
 * 文件开头的 BOM 被剥掉，Excel 打开不乱码、导入也不带进第一条原文。
 
-这里断言的是 ``toTmCsv()`` 这一层的输出。真正写盘的是 ``exportTm()``，它在外面
-又拼了一个 ``\ufeff``，所以导出的文件带两个 BOM——那是本轮撞见的既有缺陷（本轮
-只加测试、不改产品代码，也不把错误行为写成断言），详见 REPORT.md。
+``exportTm()`` 把 ``toTmCsv()`` 的输出原样写盘，文件里只有这一个 BOM。
 """
 
 from __future__ import annotations

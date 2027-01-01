@@ -37,7 +37,15 @@ def ui(payload: dict) -> object:
     return json.loads(done.stdout)
 
 
-def test_notes_usage_and_scope_survive_csv(tmp_path, monkeypatch):
+def test_export_writes_the_csv_text_with_one_bom():
+    # 多一个 BOM，第一列就认不出是本软件导出的，采用方式和生效范围会丢。
+    source = LIBRARY.read_text(encoding="utf-8")
+    assert ".csv`, toTmCsv(list))" in source
+    assert str(ui({"entries": []})).count("\ufeff") == 1
+
+
+@pytest.mark.parametrize("extra_bom", ["", "\ufeff"])  # 旧版导出的文件开头有两个 BOM
+def test_notes_usage_and_scope_survive_csv(tmp_path, monkeypatch, extra_bom):
     monkeypatch.setattr(tm_manager, "DB_PATH", tmp_path / "tm.db")
     monkeypatch.setattr(tm_manager, "BACKUPS_DIR", tmp_path / "backups")
     tm_manager.init_db()
@@ -51,7 +59,7 @@ def test_notes_usage_and_scope_survive_csv(tmp_path, monkeypatch):
         return sorted(tuple(row[f] for f in fields) for row in tm_manager.get_all_entries_for_export("zh-fr"))
 
     before = kept()
-    csv = str(ui({"entries": tm_manager.get_all_entries_for_export("zh-fr")}))
+    csv = extra_bom + str(ui({"entries": tm_manager.get_all_entries_for_export("zh-fr")}))
     entries = ui({"table": parse_import_file("tm.csv", csv.encode("utf-8"), "zh-fr")})
     tm_manager.clear_entries()
     tm_manager.import_entries(entries, "zh-fr", "overwrite")

@@ -128,7 +128,7 @@ def _decode_text(data: bytes) -> tuple[str, str]:
         except UnicodeDecodeError:
             continue
         label = {"utf-8-sig": "UTF-8", "gb18030": "GBK", "big5": "Big5", "shift_jis": "Shift-JIS"}.get(enc, enc.upper())
-        return text, label
+        return text.lstrip("\ufeff"), label  # 旧版导出的文件开头有两个 BOM
     return data.decode("utf-8", errors="replace"), "UTF-8"
 
 
@@ -254,9 +254,9 @@ def _header_role(header: str, source_lang: str, target_lang: str) -> str | None:
         if not lang:
             continue
         # 语言代码（fr、en）只有两个字母，「Frein」「Kitchen」也会碰上：在开头或结尾、大写单独写着（「Texte FR」）
-        # 或用下划线隔开（name_fr）才算。
+        # 或和别的字隔开（name_fr、「译文 (fr)」）才算。
         upper, lower = re.escape(lang.upper()), re.escape(lang.lower())
-        code = rf"^{upper}(?![^\W_])|(?<![A-Za-z]){upper}$|^{lower}_|_{lower}$|^{lower}-[A-Za-z]{{2,4}}$|^{lower}\s*\("
+        code = rf"^{upper}(?![^\W_])|(?<![A-Za-z]){upper}$|^{lower}_|(?<=[\s_.\-(（]){lower}$|^{lower}-[A-Za-z]{{2,4}}$|^{lower}\s*\("
         if re.search(code, re.sub(r"^\W+|\W+$", "", header)):
             return role
         for alias in _lang_aliases(lang) - {_norm_header(lang)}:

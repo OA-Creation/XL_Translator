@@ -30,7 +30,7 @@ def test_ordinary_words_with_en_do_not_end_the_header_search():
     assert (walls["has_header"], walls["mapping"]) == (False, {"source": 0, "target": 1})
 
 
-@pytest.mark.parametrize("header", ["中文名称,法文译名", "zh,fr", "Texte ZH,Texte FR", "原文,译文", "Chinois,Français", "name_zh,name_fr", "原文ZH,译文 (FR)"])
+@pytest.mark.parametrize("header", ["中文名称,法文译名", "zh,fr", "Texte ZH,Texte FR", "原文,译文", "Chinois,Français", "name_zh,name_fr", "原文ZH,译文 (FR)", "原文 (zh),译文 (fr)", "原文（zh）,译文（fr）", "Texte zh,Texte fr", "label.zh,label.fr", "name-zh,name-fr"])
 def test_real_headers_are_still_recognised(header):
     result = parse(f"{header}\n混凝土,béton\n", "zh-fr")
     assert (result["has_header"], result["mapping"]) == (True, {"source": 0, "target": 1})

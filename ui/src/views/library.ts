@@ -1607,11 +1607,11 @@ async function exportTm(format: "xltpair" | "json" | "csv"): Promise<void> {
     const list = Array.isArray(payload.entries) ? (payload.entries as JsonObject[]) : [];
     // 成功 toast 只能等写盘结束后再弹；saved 为 null 说明用户在保存框里按了取消，
     // 这时候什么都不该说（旧代码是无条件弹的，于是界面报告了一件没发生的事）。
-    // CSV 前面加 UTF-8 BOM：不带 BOM 的 UTF-8 CSV 被 Excel 当成本地编码（简中 Windows
+    // toTmCsv 会在最前面写一个 UTF-8 BOM（这里不再加）：不带 BOM 的 UTF-8 CSV 被 Excel 当成本地编码（简中 Windows
     // 上是 GBK）打开，整份译文变乱码——而记忆库导出的第一去处就是 Excel。JSON 不能加，
     // 那会让它不再是合法 JSON。导入侧（core/tm_import_parse.py）会把 BOM 剥掉，往返仍然成立。
     const saved = format === "csv"
-      ? await saveTextFile(`translator-tm-${tmLangPair()}.csv`, `﻿${toTmCsv(list)}`)
+      ? await saveTextFile(`translator-tm-${tmLangPair()}.csv`, toTmCsv(list))
       : await saveJsonFile(`translator-tm-${tmLangPair()}.${format}`, payload);
     if (!saved) return;
     const label = format === "xltpair" ? "Translator" : format.toUpperCase();
