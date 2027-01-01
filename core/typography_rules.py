@@ -485,6 +485,7 @@ def _fix_cjk_halfwidth_punct(s: str, ctx: _Context, lang: str) -> tuple[str, int
             or not (_cjk_left(left) or left in T.CJK_HALF_TO_FULL.values())
             or (ch == ":" and nxt != "" and nxt in "/\\:")
             or (ch in "?!" and nxt != "" and nxt in "=&")
+            or (ch == "!" and nxt == "[")  # Markdown 图片「![说明](地址)」的开头，改成全角图片就没了
             or (ch == "," and nxt.isdigit() and nxt2.isdigit() and left.isdigit())
         ):
             out.append(ch)
