@@ -14,6 +14,7 @@ from docx.oxml import parse_xml
 from docx.oxml.ns import qn
 from lxml import etree
 
+from core.word_inline_marks import strip_marks
 from core.markup_wrappers import output_may_miss_text, save_document, unwrap_wrapper_tags
 from core.parse_cache import clear_all_parse_caches
 from core.review_edit import store
@@ -259,7 +260,7 @@ class OlderTaskTests(ReviewEditHarness):
         path, first = self._older("mixed", _run("详细要求请访问") + _simple(_run("公司网站说明")))
         logs, _status = self._continue(path, first)
         self.assertIn("本次将完整翻译", logs)
-        self.assertIn(MIXED, "".join(CALLS))
+        self.assertIn(MIXED, strip_marks("".join(CALLS)))  # 链接字带着标记送翻，和从头翻时一样
 
     def test_updating_an_older_task(self) -> None:
         """「更新译文」：句子里的链接字以前就送翻了，照常更新；整段是链接的以前没翻，记录对不上，拒绝且成品不动。"""

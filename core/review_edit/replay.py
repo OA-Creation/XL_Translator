@@ -59,6 +59,12 @@ def recall(step: str, about: list[Any], compute: Callable[[], Any]) -> Any:
     return result
 
 
+def can_recall(step: str, about: list[Any]) -> bool:
+    """翻译时总是 True；写回时，这一步当时问过、有记录才是 True。"""
+    plan = current()
+    return plan is None or call_key(step, tuple(about), {}) in (plan.replay.get("answers") or {})
+
+
 def note_languages(results: list[Any]) -> None:
     """翻译时记下每个文件认出的语言（和任务的文件一一对应），写回时直接用。"""
     recorder = review_record.current()

@@ -996,7 +996,7 @@ class InlineMarkEngine:
     def assemble_parts(self, source: str, join, flags=None) -> tuple[str, str] | None:
         """超长段落各块带标记的译文按 join（和 word_batching 拼译文的方式相同）拼回整段：
         (带标记原文, 带标记译文)；有一块缺了返回 None。给了 flags（place_marks 记下的
-        要标出来核对的范围，块原文 → [(0, 开始, 结束)]）时，各块的范围换算成整段的，
+        要标出来核对的范围，块原文 → [(第几行, 开始, 结束)]）时，各块的范围换算成整段的，
         记到整段原文名下。"""
         pieces = self.parts.get(source)
         marked = self._marked_sources.get(source)
@@ -1013,16 +1013,22 @@ class InlineMarkEngine:
                 return None
             translated.append(text.strip())
         # 切开时跨块的那对标记各块各包一截，拼回时接缝处合成一对
-        joined = _SEAM_RE.sub(r"\2", join(translated))
+        raw = join(translated)
+        joined = _SEAM_RE.sub(r"\2", raw)
         present = {int(group) for closing, group in _TAG_RE.findall(joined) if not closing}
         if parse_marked(joined, present, _line_slots(marked)) is None or not present <= set(_line_ids(marked)):
             return None
         if flags is not None:
-            gap = 0 if len(join(translated)) == sum(map(len, translated)) else 1
-            offset, spans = 0, []
+            position, spans = 0, []
             for (piece, _marked_piece), text in zip(pieces, translated):
-                spans += [(0, offset + begin, offset + end) for _line, begin, end in flags.get(piece, ())]
-                offset += len(_zero_width(text)) + gap
+                position = raw.index(text, position)
+                before = raw[:position].split("\n")
+                # 这一块接在第几行、那一行已有几个字；块里第二行起从行首算
+                offset = len(_zero_width(before[-1]))
+                for line, begin, end in flags.get(piece, ()):
+                    shift = 0 if line else offset
+                    spans.append((len(before) - 1 + line, shift + begin, shift + end))
+                position += len(text)
             if spans:
                 flags[source] = spans
         return marked, joined

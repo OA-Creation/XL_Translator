@@ -44,6 +44,7 @@ from core.word_revisions import (
 )
 from core.word_document import (
     EXISTING_HIGHLIGHT_POLICY_SKIP,
+    MarkedWriter,
     WordFrontMatterBoundary,
     _append_translation_to_cell,
     _apply_content_control_translations,
@@ -72,7 +73,9 @@ from core.word_document import (
     _replace_paragraph_text,
     _replace_paragraph_text_around_fields,
     apply_header_footer_translations,
+    marked_source,
     report_unbound_controls,
+    translate_numbering_formats,
     log_story_summary,
     _review_mark_highlight_values,
     _sanitize_filename_fragment,
@@ -317,6 +320,28 @@ def _classify_content_control_paragraphs(
     return units
 
 
+def coverage_marked_sources(source, plan: WordCoveragePlan) -> dict[str, tuple[str, dict[int, str]]]:
+    """待补位置里带段内局部格式（上标、加粗、链接、公式）的：原文 → (带标记原文, 占位符说明)。
+
+    补译、续译和整份翻译用同一套标记；不带的话「10⁵」写回就成了「105」。``source`` 是路径或已打开的文档。"""
+    doc = unwrap_wrapper_tags(Document(str(source))) if isinstance(source, (str, os.PathLike)) else source
+    paragraphs = list(doc.paragraphs)
+    cells = [cell for table in doc.tables for cell in _iter_unique_table_cells(table)]
+    found: dict[str, tuple[str, dict[int, str]]] = {}
+    for unit in plan.source_units:
+        text = unit.source_text.strip()
+        if text in found:
+            continue
+        entry = None
+        if unit.kind == "paragraph":
+            entry = marked_source(paragraphs[unit.data["paragraph_index"]], text)
+        elif unit.kind == "table_cell":
+            entry = marked_source(cells[unit.data["cell_index"]], text)
+        if entry is not None:
+            found[text] = entry
+    return found
+
+
 @_atomic_docx_writer
 def write_untranslated_docx(
     *,
@@ -336,6 +361,9 @@ def write_untranslated_docx(
     issue_callback=None,
     revision_mode: str = "skip",
     revision_callback=None,
+    marked_translations: dict[str, tuple[str, str]] | None = None,
+    formula_flags: dict[str, list[tuple[int, int, int]]] | None = None,
+    numbering_templates: dict[str, str] | None = None,
 ) -> Path:
     """Copy a Word document and insert translations only at source-only positions.
 
@@ -345,6 +373,9 @@ def write_untranslated_docx(
 
     内容控件和未接受的修订同样不在覆盖率计划里，和页眉页脚一样单独写一趟；
     ``revision_mode`` 见 core/word_revisions.py。
+
+    ``marked_translations`` / ``formula_flags`` / ``numbering_templates`` 同 ``write_bilingual_docx``：
+    段内格式按标记还原；只输出译文时编号格式里的字（「第%1条」）换成译好的。
     """
     source_path = Path(source_path)
     output_dir = Path(output_dir)
@@ -377,6 +408,9 @@ def write_untranslated_docx(
     front_matter = _front_matter_or_none(plan.front_matter)
     # 「修订一起翻译」时含修订的段落由修订那一趟接手，下面的常规补译跳过它们。
     revisions = _revision_layout(doc, revision_mode, front_matter)
+    if output_translation_only and numbering_templates:
+        translate_numbering_formats(doc, plan.front_matter, numbering_templates, target_lang=target_lang)
+    marked_writer = MarkedWriter(doc, marked_translations, formula_flags, target_lang=target_lang, issue_callback=issue_callback)
 
     paragraph_insertions = 0
     table_insertions = 0
@@ -400,9 +434,12 @@ def write_untranslated_docx(
                 continue
             translation_paragraph = None
             already_written = bool(unit.data.get(ALREADY_WRITTEN))
+            marked = marked_writer.prepare(paragraph, source_text, translation, unit.location)
             if already_written:
                 # 续译底稿里紧挨着的下一段就是这条译文，不再插；复核标记照样涂在它上面。
                 translation_paragraph = body_paragraphs[index + 1]
+            elif output_translation_only and marked and not _paragraph_has_field(paragraph):
+                marked.replace_source()
             elif output_translation_only and not _paragraph_has_field(paragraph):
                 _replace_paragraph_text(paragraph, translation, target_lang=target_lang)
             elif output_translation_only and _replace_paragraph_text_around_fields(
@@ -413,7 +450,8 @@ def write_untranslated_docx(
                 translation_paragraph = _insert_translation_paragraph_after(
                     paragraph, translation, target_lang=target_lang
                 )
-                _copy_math_to_translation([paragraph], translation_paragraph)
+                if not (marked and marked.write_translation(translation_paragraph)):
+                    _copy_math_to_translation([paragraph], translation_paragraph)
             paragraph_insertions += not already_written
             if review_mark:
                 # 原文段和刚插进去的译文段都涂上：用户在文档里翻到哪一边都看得见。
@@ -450,12 +488,16 @@ def write_untranslated_docx(
             ) not in {source_text, expected}:
                 continue
             already_written = bool(unit.data.get(ALREADY_WRITTEN))
-            if output_translation_only:
+            marked = marked_writer.prepare(cell, source_text, translation, unit.location)
+            if output_translation_only and marked:
+                marked.replace_source()
+            elif output_translation_only:
                 _replace_cell_text(cell, translation, target_lang=target_lang)
             elif not already_written:
                 sources = _cell_text_paragraphs(cell)
                 translation_paragraph = _append_translation_to_cell(cell, translation, target_lang=target_lang)
-                _copy_math_to_translation(sources, translation_paragraph)
+                if not (marked and marked.write_translation(translation_paragraph)):
+                    _copy_math_to_translation(sources, translation_paragraph)
             loosen_row_height(cell)
             table_insertions += not already_written
             if review_mark:
