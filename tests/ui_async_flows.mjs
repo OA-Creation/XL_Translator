@@ -895,6 +895,50 @@ async function translation_pages_wait_for_the_settings() {
   assert.deepEqual(page.sent, []);
 }
 
+// 补充要求在「设置 · 翻译参数」里换过后，回到翻译页写的就是引擎会用的那条；任务进行中不动。
+async function domain_preset_follows_settings() {
+  Object.assign(window, { cancelAnimationFrame: noop });
+  const answers = { "/api/languages": {}, "/api/tasks": { active: [] } };
+  const page = blockedSettings(answers);
+  page.busy = false;
+  const save = (name) => {
+    answers["/api/settings"] = Object.fromEntries(["excel", "word", "cad"].flatMap((surface) => [
+      [`${surface}_domain_preset`, name], [`${surface}_domain_custom_prompts`, { 电气图纸: {}, [name]: {} }],
+    ]));
+  };
+  save("电气图纸");
+  const workspace = await loadUi("views/workspace.ts");
+  const visit = async (surface) => {
+    const host = new FakeNode("div");
+    workspace.mountWorkspace(host, {}, surface);
+    await page.settle();
+    workspace.unmountWorkspace(surface);
+    assert.ok(textOf(host).includes("补充要求"), surface);
+    return workspace.stateOf(surface).domainPreset;
+  };
+  for (const surface of ["excel", "word", "cad"]) {
+    save("电气图纸");
+    assert.equal(await visit(surface), "电气图纸", surface);
+    save("合同");
+    assert.equal(await visit(surface), "合同", surface);
+  }
+  workspace.stateOf("excel").task = { task: { task_id: "t", surface: "excel", state: "running", terminal: false }, logs: [], fileProgress: new Map() };
+  save("医疗");
+  await visit("excel").catch(() => undefined);
+  assert.equal(workspace.stateOf("excel").domainPreset, "合同");
+  // 任务结束后再翻译用的是设置里的那条，右栏跟着换。
+  const ended = { task_id: "t", surface: "excel", state: "done", terminal: true, result: {} };
+  workspace.adoptStartedTask("excel", ended);
+  await page.settle();
+  assert.equal(workspace.stateOf("excel").domainPreset, "医疗");
+  // 两页挨着打开、读取重叠：后一页也要换。
+  save("机械");
+  workspace.mountWorkspace(new FakeNode("div"), {}, "word");
+  workspace.mountWorkspace(new FakeNode("div"), {}, "cad");
+  await page.settle();
+  assert.deepEqual(["word", "cad"].map((surface) => workspace.stateOf(surface).domainPreset), ["机械", "机械"]);
+}
+
 // 「我的规则」：语言和补充要求没读到时不开编辑窗口，免得只剩「全部」可选。
 async function rule_editor_waits_for_its_choices() {
   const page = blockedSettings({
@@ -914,6 +958,45 @@ async function rule_editor_waits_for_its_choices() {
   add();
   await page.settle();
   assert.match(textOf(editors()[0]), /德语/);
+}
+
+// 改规则第一次没存上（文件被占用），再点一次「保存」：存下的要是改过的那条，不能关了窗口却没存。
+async function rule_edit_survives_a_failed_save() {
+  Object.assign(window, { cancelAnimationFrame: noop });
+  const saved = { packs: [{ id: "p1", name: "我的包", enabled: true, imported: false, imported_at: "", rules: [{
+    id: "r1", name: "", enabled: true, kind: "keep", match: { mode: "contains", value: "ACME", ignore_case: false }, requirement: "", hint: "",
+    when: { surfaces: [], target_langs: [], presets: [] }, expect: { mode: "regex", value: "", ignore_case: false }, expect_kind: "present", exempt: [],
+  }] }], enabled_count: 1 };
+  const page = blockedSettings({
+    "/api/user-rules": saved,
+    "/api/tm/language-pairs": { target_options: [{ code: "de", display_name: "德语" }] },
+    "/api/user-rules/test": { ok: true, count: 1, lines: [{ text: "ACME", spans: [[0, 4]] }] },
+    "/api/user-rules/range-check": { too_wide: false, matched: 1, total: 10, examples: [] },
+  });
+  page.busy = false;
+  const answer = globalThis.fetch;
+  const puts = [];
+  globalThis.fetch = async (url, init) => {
+    if (init?.method !== "PUT") return answer(url, init);
+    puts.push(JSON.parse(init.body).packs[0].rules.map((rule) => rule.match.value));
+    return puts.length === 1 ? failedResponse(409, "规则文件正被其他程序占用") : okResponse({ ...JSON.parse(init.body), enabled_count: 1 });
+  };
+  const rules = await loadUi("views/rules.ts");
+  rules.mount(page.host, {});
+  await page.settle();
+  findAll(page.host, (node) => node._handlers?.dblclick)[0].dispatchEvent(new Event("dblclick"));
+  await page.settle();
+  const editor = findAll(document.body, (node) => node.className === "modal mr-dlg")[0];
+  const value = findAll(editor, (node) => node.tagName === "INPUT" && node.value === "ACME")[0];
+  value.value = "ACME-2";
+  value.dispatchEvent(new Event("input"));
+  await page.settle();
+  const save = buttonsIn(editor).find((button) => textOf(button).startsWith("保存"));
+  for (let round = 0; round < 2; round += 1) {
+    save.dispatchEvent(new Event("click"));
+    await page.settle();
+  }
+  assert.deepEqual(puts, [["ACME-2"], ["ACME-2"]]);
 }
 
 // 逐个统计文件时设置被占用：文件还在清单里、还勾选着，放开后点「继续统计」能数完；真坏的文件照旧移走。
@@ -2508,6 +2591,7 @@ async function memory_switches_save_in_order() {
 const SCENARIOS = {
   cleanup_ticks_clear_only_what_was_confirmed,
   memory_switches_save_in_order,
+  domain_preset_follows_settings,
   pdf_page_grid_refreshes_page_images,
   finished_pdf_panel_survives_a_missing_last_snapshot,
   pdf_review_marks_pages_and_moves_on,
@@ -2523,6 +2607,7 @@ const SCENARIOS = {
   review_buttons_come_back_after_a_failed_summary,
   translation_pages_wait_for_the_settings,
   rule_editor_waits_for_its_choices,
+  rule_edit_survives_a_failed_save,
   unreadable_settings_are_never_saved_back,
   busy_settings_keep_files_in_the_list,
   archived_tasks_retry_and_clear,

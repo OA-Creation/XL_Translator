@@ -1006,6 +1006,27 @@ async function reloadExtSettings(surface: ExtSurface, st: SurfaceState): Promise
   applyExtSettings(surface, st);
 }
 
+/** Excel / Word / CAD 的补充要求也能在「设置 · 翻译参数」里改（选中即生效、改名、新增、删除），
+ *  开始翻译时后端读的是磁盘上那一份：每次进页面都重新取，右栏写的才是真正会用的那条。 */
+async function reloadDomainPreset(surface: "excel" | "word" | "cad", st: SurfaceState): Promise<void> {
+  const before = settings;
+  try {
+    const c = await getClient();
+    const latest = await c.request<JsonObject>("/api/settings");
+    if (settings === before) settings = latest; // 不一样：读的途中这边存过或别的页读过，那份更新
+  } catch {
+    return;
+  }
+  syncDomainPreset(surface, st);
+}
+
+/** 右栏的补充要求跟着 settings 走；任务进行中不动（写的是这次任务用的），结束时由 finishTask 再对一次。 */
+function syncDomainPreset(surface: Surface, st: SurfaceState): void {
+  const key = `${surface}_domain_preset`;
+  if (surface === "pdf" || isExtSurface(surface) || !(key in settings) || (st.task && !st.task.task.terminal)) return;
+  st.domainPreset = text(settings[key], NO_EXTRA_PROMPT);
+}
+
 /** 记住上次用的来源目录（内置四页各有一个 last_<页面>_source_folder）。运行时注册的类型没有这一项。 */
 async function persistLastSourceFolder(surface: Surface, path: string): Promise<void> {
   if (isExtSurface(surface)) return;
@@ -1104,8 +1125,8 @@ export function mountWorkspace(container: HTMLElement, params: ViewParams, surfa
       return taskId ? openWorkspaceTask(surface, taskId, isCurrent) : adoptExistingTask(surface, isCurrent);
     })
     .then(() => {
-      if (!isCurrent() || !isExtSurface(surface)) return;
-      return reloadExtSettings(surface, st);
+      if (!isCurrent() || surface === "pdf") return;
+      return isExtSurface(surface) ? reloadExtSettings(surface, st) : reloadDomainPreset(surface, st);
     })
     .then(() => {
       if (!isCurrent()) return;
@@ -5313,6 +5334,7 @@ function finishTask(surface: Surface, task: TaskStatus): void {
   const st = stateOf(surface);
   st.hasEverCompleted = true;
   closeStopModal(surface);
+  syncDomainPreset(surface, st);
   // 任务一到终态就把续译状态整体清零：resume_output_dir 指向的是这次任务开始前的产物
   // 目录，这次任务自己刚写出的新产物根本不在那个目录里。不清空的话续译横幅还挂着
   // 「接着上次继续」，用户点「开始翻译」会把 buildPayload() 里的旧 resume_output_dir
@@ -5953,21 +5975,29 @@ async function resumeTask(surface: Surface, st: SurfaceState): Promise<void> {
   }
 }
 
-/** 与 main.ts / tasks.ts 一致：结束暂停用原生 window.confirm，而不是 openModal——两处既有实现
- *  都这么做，这里保持同一先例，不额外造一种新的确认样式。 */
+/** 不能用 window.confirm：桌面版里 plugin-dialog 把它换成了异步函数，返回的 Promise 恒为真，等于没问。 */
 function confirmEndPaused(st: SurfaceState): void {
   const taskId = st.task?.task.task_id;
   if (!taskId) return;
-  const ok = window.confirm(t("结束后将不再翻译剩余页面，已完成的页面和报告将保留。确定要结束此任务吗？"));
-  if (!ok) return;
-  void (async () => {
-    try {
-      const c = await getClient();
-      await c.request(`/api/tasks/${taskId}/end-paused`, { method: "POST" });
-    } catch (error) {
-      showToast({ message: redactedText((error as Error)?.message, t("无法结束任务，请重试。")), error: true });
-    }
-  })();
+  openModal({
+    tone: "warn",
+    icon: "warn",
+    title: t("结束任务"),
+    body: [t("结束后将不再翻译剩余页面，已完成的页面和报告将保留。确定要结束此任务吗？")],
+    actions: [
+      { label: t("取消"), variant: "default" },
+      { label: t("结束任务"), variant: "danger-solid", onClick: () => endPausedTask(taskId) },
+    ],
+  });
+}
+
+async function endPausedTask(taskId: string): Promise<void> {
+  try {
+    const c = await getClient();
+    await c.request(`/api/tasks/${taskId}/end-paused`, { method: "POST" });
+  } catch (error) {
+    showToast({ message: redactedText((error as Error)?.message, t("无法结束任务，请重试。")), error: true });
+  }
 }
 
 async function openTaskLocalFile(path: string | undefined, reveal: boolean): Promise<void> {

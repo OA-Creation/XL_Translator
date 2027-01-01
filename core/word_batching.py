@@ -31,6 +31,7 @@ from core.api_scheduler import (
     WeightedApiScheduler,
 )
 from core.engine_dispatcher import (
+    _SLOW_ANSWER_KINDS,
     _should_retry_transient,
     _wait_before_transient_retry,
     is_local_engine_name,
@@ -130,6 +131,10 @@ class WordBatchRunStats:
 
 class WordBatchIntegrityError(RuntimeError):
     """Raised when a Word batch response cannot be mapped back to every input."""
+
+
+# transient_retries 的特别值：这一半来自等不到回答的批，不重发也不再拆。
+_HALF_OF_SLOW_BATCH = -1
 
 
 def translate_word_texts(texts: list[str], engine: TranslationEngine, *args, **kwargs) -> dict[str, str]:
@@ -687,7 +692,9 @@ def _translate_units_with_fallback(
                 limit_since=limit_since,
             )
 
-        if len(units) > 1:
+        # 一直等不到回答的：只对半拆一次，拆后不再重发（同 core.engine_dispatcher），不然一路拆到单段，每层都可能计费。
+        slow = getattr(exc, "kind", "") in _SLOW_ANSWER_KINDS
+        if len(units) > 1 and not (slow and transient_retries == _HALF_OF_SLOW_BATCH):
             stats.retry_count += 1
             midpoint = max(1, len(units) // 2)
             logger.debug(
@@ -713,7 +720,7 @@ def _translate_units_with_fallback(
                 error_callback=error_callback,
                 stats=stats,
                 local_resource_retry_round=local_resource_retry_round,
-                transient_retries=transient_retries,
+                transient_retries=_HALF_OF_SLOW_BATCH if slow else transient_retries,
             )
             right = _translate_units_with_fallback(
                 units[midpoint:],
@@ -730,7 +737,7 @@ def _translate_units_with_fallback(
                 error_callback=error_callback,
                 stats=stats,
                 local_resource_retry_round=local_resource_retry_round,
-                transient_retries=transient_retries,
+                transient_retries=_HALF_OF_SLOW_BATCH if slow else transient_retries,
             )
             return {**left, **right}
 
@@ -739,11 +746,11 @@ def _translate_units_with_fallback(
         with stats._resource_lock:
             stats.failed_unit_keys.update((item.source, item.part_index) for item in units)
             stats.last_failure_reason = reason
-        unit = units[0]
-        logger.debug(f"Word 单段翻译仍失败，已暂时保留原文：{unit.text[:40]}... | {exc!r}")
-        if error_callback:
-            error_callback(f"有一个段落仍未翻译成功，暂时保留原文（如「{unit.text[:40]}…」）：" + reason)
-        return {(unit.source, unit.part_index): unit.text}
+        for unit in units:
+            logger.debug(f"Word 单段翻译仍失败，已暂时保留原文：{unit.text[:40]}... | {exc!r}")
+            if error_callback:
+                error_callback(f"有一个段落仍未翻译成功，暂时保留原文（如「{unit.text[:40]}…」）：" + reason)
+        return {(unit.source, unit.part_index): unit.text for unit in units}
 
 
 def _unique_unit_texts(units: list[WordTranslationUnit]) -> list[str]:
