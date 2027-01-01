@@ -164,6 +164,8 @@
   "连接列表": {"en": "Connections", "fr": "Connexions"},
   "连接名称": {"en": "Connection name", "fr": "Nom de la connexion"},
   "连接已保存。密钥仅写入本机密钥存储。": {"en": "Connection saved. Keys are stored only on this computer.", "fr": "Connexion enregistrée. Les clés sont stockées uniquement sur cet ordinateur."},
+  "连接已删除。": {"en": "Connection deleted.", "fr": "Connexion supprimée."},
+  "连接已删除。这把密钥在本机还留有一份，供相同服务商和地址的连接使用。": {"en": "Connection deleted. A copy of this key stays on this computer for connections with the same provider and address.", "fr": "Connexion supprimée. Une copie de cette clé reste sur cet ordinateur pour les connexions ayant le même fournisseur et la même adresse."},
   "连接已删除，其密钥也已从本机移除。": {"en": "Connection deleted. Its key was also removed from this computer.", "fr": "Connexion supprimée. Sa clé a aussi été retirée de cet ordinateur."},
   "连接已变更，请重新获取模型列表。": {"en": "Connections changed. Fetch the model list again.", "fr": "Les connexions ont changé. Récupérez à nouveau la liste des modèles."},
   "连接方式尚未保存。请先点击「保存配置」，再调整此连接的速率。": {"en": "The connection type has not been saved. Click “Save settings” before adjusting this connection's speed.", "fr": "Type de connexion non enregistré. Cliquez sur « Enregistrer » avant de régler le débit de cette connexion."},

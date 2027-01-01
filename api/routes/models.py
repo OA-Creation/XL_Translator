@@ -59,11 +59,14 @@ from config import (
     with_connection_failure_hint,
 )
 from settings import (
+    API_KEY_SCOPE_SEPARATOR,
     AppSettings,
     KeyChanges,
     ModelConnection,
     connection_key_scope,
     get_key,
+    is_connection_key_scope,
+    load_keys,
     load_settings,
     refuse_unread_settings,
     save_settings,
@@ -88,6 +91,24 @@ from api.routes._model_helpers import (
     _model_config_or_422,
     _effective_role_signatures,
 )
+
+
+def _removed_key_outcome(connection_id: str) -> str:
+    """删连接之前算好，界面据此说明密钥的去向。
+
+    ``removed`` 本机不再有这把密钥；``copy_left`` 按服务商和地址另存的那份还在；
+    空：没有自己的密钥、密钥文件读不了，或别的连接也填了同一把，都不说「已移除」。
+    """
+    keys = {scope: str(value or "").strip() for scope, value in load_keys().items()}
+    own = connection_key_scope(connection_id)
+    mine = {scope for scope in keys if scope == own or scope.startswith(f"{own}{API_KEY_SCOPE_SEPARATOR}")}
+    values = {keys[scope] for scope in mine} - {""}
+    if not values:
+        return ""
+    left = [scope for scope, value in keys.items() if value in values and scope not in mine]
+    if any(not is_connection_key_scope(scope) for scope in left):
+        return "copy_left"
+    return "" if left else "removed"
 
 
 def register(app: FastAPI) -> None:
@@ -343,8 +364,9 @@ def register(app: FastAPI) -> None:
         # A follower of this role's primary now resolves to the next entry's
         # endpoint; keep its tuning instead of dropping it to the recommendation.
         carry_over_throughput_profiles(settings, before_throughput_keys)
+        key_outcome = _removed_key_outcome(connection_id)
         save_settings(settings, key_updates={connection_key_scope(connection_id): ""})
-        return _model_role_payload(settings_as_saved(settings), role)
+        return {**_model_role_payload(settings_as_saved(settings), role), "removed_key": key_outcome}
 
     @app.post("/api/models/roles/{role}/connections/reorder")
     def sort_role_connections(

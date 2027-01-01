@@ -1997,19 +1997,27 @@ async function promoteConnection(role: string, connectionId: string): Promise<vo
   }, { preserveDraft: false }); // 主用连接换人，表单跟着切到新连接，旧连接的草稿（含刚粘的密钥）绝不能糊过去
 }
 
+/** 删连接后密钥的去向照实说；说不准（读不了密钥文件等）时只说连接已删除。 */
+function deletedConnectionMessage(removedKey: unknown): string {
+  if (removedKey === "removed") return t("连接已删除，其密钥也已从本机移除。");
+  if (removedKey === "copy_left") return t("连接已删除。这把密钥在本机还留有一份，供相同服务商和地址的连接使用。");
+  return t("连接已删除。");
+}
+
 async function deleteConnection(role: string, connectionId: string): Promise<void> {
   await reRenderAfter(async () => {
-    modelRoles[role] = await client.request<JsonObject>(
+    const { removed_key: removedKey, ...savedRole } = await client.request<JsonObject>(
       `/api/models/roles/${encodeURIComponent(role)}/connections/${encodeURIComponent(connectionId)}`,
       { method: "DELETE" },
     );
+    modelRoles[role] = savedRole;
     selectConnection(role, null);
     // 删掉的可能是主用连接，跟随它的角色、顶栏模型药丸和翻译角色的旧字段都跟着变。
     await refreshSettings();
     clearModelCatalog(role, t("连接已变更，请重新获取模型列表。"));
     // 删除连接会经由 save_connection_key 写 keys.json，同样可能触发惰性自愈。
     void refreshDataHealth(mountToken);
-    showToast({ message: t("连接已删除，其密钥也已从本机移除。") });
+    showToast({ message: deletedConnectionMessage(removedKey) });
   }, { preserveDraft: false }); // 表单会切回默认连接，不该把被删连接的草稿糊上去
 }
 
