@@ -3124,6 +3124,7 @@ def _recreate_settings_file(
             # backup is not a reason to leave the app unable to save anything.
             logger.warning(f"settings.json 备份失败，按显式重置继续重建：{exc}")
     fresh = AppSettings() if force else _defaults_without_review()
+    _move_keys_aside(_lost_settings_key_moves())
     _write_text_atomic(SETTINGS_PATH, fresh.model_dump_json(indent=2))
     logger.warning(
         "settings.json 无法使用（stored_version={}），已备份到 {} 并重建默认配置。",
@@ -3603,6 +3604,8 @@ def save_settings(
         stored = AppSettings()
         if state in {"unusable", "unreadable"}:
             stored = _recreate_settings_file(stored_version, force=replace_incompatible)
+        elif state == "missing":
+            _move_keys_aside(_lost_settings_key_moves())
         elif state == "adopted" and stored_version < SETTINGS_SCHEMA_VERSION:
             # Model upgrades are destructive to the on-disk representation.
             # Keep the exact pre-upgrade file before the first write; subsequent
@@ -3669,7 +3672,7 @@ def update_settings_atomically(update: Callable[[AppSettings], bool]) -> bool:
         if state in {"unusable", "unreadable"}:
             return False
         current = AppSettings.model_validate(payload) if payload is not None else AppSettings()
-        leftover = _leftover_light_key_moves(current)
+        leftover = _leftover_light_key_moves(current) if payload is not None else _lost_settings_key_moves()
         if not update(current):
             return False
         if state == "adopted" and payload is not None and (
@@ -3979,6 +3982,17 @@ def _leftover_light_key_moves(stored: AppSettings) -> dict[str, str]:
     }
 
 
+def _lost_settings_key_moves() -> dict[str, str]:
+    """设置文件没了或重建了：默认连接的 id 每次都一样，会接上原来那条连接的密钥。
+    已不知道那把是哪家的，不能接到后来选的服务商上；挪到一边，不删。"""
+    moves: dict[str, str] = {}
+    for connection_id in _own_endpoints(AppSettings()):
+        moves[connection_key_scope(connection_id)] = _kept_key_scope(connection_id, "unknown")
+        # 「自定义配置」可以是任何一家：换过服务商时留在它名下的那把，同样不知道是谁的。
+        moves[_kept_key_scope(connection_id, "custom_openai")] = _kept_key_scope(connection_id, "unknown_custom")
+    return moves
+
+
 def _move_keys_aside(moves: dict[str, str]) -> None:
     """把密钥从一个名下挪到另一个名下，导入来的标记跟着走。"""
     if not moves:
@@ -4236,6 +4250,9 @@ def save_connection_key(
     with _exclusive_file_lock(_keys_lock_path()):
         keys = _load_keys_unlocked(strict=True)
         origins = _load_imported_key_scopes_unlocked(strict_read=True)
+        if api_key and origin == KEY_ORIGIN_IMPORTED:
+            # 标记先写：中断时最多是多标了一把，不会把别人的密钥当成自己的导出去。
+            _record_key_origin_unlocked(origins, scope, origin, has_key=True)
         _set_key_unlocked(keys, scope, api_key)
         write_private_text_file(
             KEYS_PATH,
@@ -4384,6 +4401,16 @@ def delete_all_keys() -> int:
         # 它的那一刻放弃了旧文件——不该因为读取或备份失败就拒绝执行删除。
         keys = _load_keys_unlocked(strict=True, force=True)
         removed = len(keys)
+        # 密钥文件坏过的话，当时的备份里还有明文密钥，一起删。先删备份：
+        # 删不掉就报错，密钥和来源标记都没动，再点一次接着删。
+        with _report_busy_file(KEYS_PATH):
+            for backup in (BACKUPS_DIR / "keys").glob("keys_unusable_*.json"):
+                unlink_file(backup)
+        try:
+            # 提示条不能再指向刚删掉的备份。
+            clear_recovery_record([KEYS_RECOVERY_SCOPE])
+        except OSError as exc:
+            logger.warning(f"密钥文件损坏的提示没能清掉：{type(exc).__name__}")
         with _report_busy_file(KEYS_PATH):
             unlink_file(KEYS_PATH)
         # 来源标记跟着密钥一起消失，别留下指向不存在密钥的孤儿标记：

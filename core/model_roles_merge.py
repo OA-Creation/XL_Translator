@@ -88,7 +88,15 @@ def _carry_connection_key(
 
     导入配置文件时（给了 ``imported_keys``）不碰密钥库，只改这张「连接 id → 文件里的密钥」表。
     """
-    from settings import get_connection_scoped_key, get_key, save_connection_key
+    from settings import (
+        KEY_ORIGIN_IMPORTED,
+        KEY_ORIGIN_LOCAL,
+        get_connection_scoped_key,
+        get_key,
+        load_imported_key_scopes,
+        load_keys,
+        save_connection_key,
+    )
 
     api_key = str(source.api_key or "").strip()
     if imported_keys is not None:
@@ -105,7 +113,11 @@ def _carry_connection_key(
     if get_key(source.provider, source.base_url) == api_key:
         return
     try:
-        save_connection_key(target_id, api_key)
+        # 从别人的配置导入的密钥，抄过去还是别人的：标记跟着走，「导出含密钥」才不会带上它。
+        imported = load_imported_key_scopes()
+        own_keys = {str(value).strip() for scope, value in load_keys().items() if scope not in imported}
+        origin = KEY_ORIGIN_LOCAL if api_key in own_keys else KEY_ORIGIN_IMPORTED
+        save_connection_key(target_id, api_key, origin=origin)
     except Exception as exc:  # noqa: BLE001 - 抄不过去时面板会显示「未配置密钥」，用户重填即可
         logger.warning(f"[模型用途合并] 连接 {target_id} 的密钥未能带过去：{exc}")
 
