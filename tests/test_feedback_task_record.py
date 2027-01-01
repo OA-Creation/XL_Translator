@@ -90,6 +90,13 @@ def test_source_text_in_any_field_is_left_out() -> None:
     assert summary["result"]["recovery"]["[键 2]"] == {"count": 2}
 
 
+def test_a_single_latin_word_is_not_taken_for_a_code() -> None:
+    """一个英文词的原文、译文、形状名、工作表名和代号长得一样。"""
+    fields = ("action", "cell", "kind", "location", "reason", "status", "type", "unresolved")
+    summary = _task_summary(_record(issues=[{field: "Falcon" for field in fields}]))
+    assert summary["result"]["issues"] == [{field: "[6 字]" for field in fields}]
+
+
 def test_an_error_the_log_already_shows_is_kept_whole() -> None:
     record = _record(error="读取失败：HTTP 429 Too Many Requests", message="读取失败：HTTP 500 Falcon")
     assert "HTTP 429 Too Many Requests" in task_log_text(record)
