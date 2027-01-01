@@ -369,6 +369,9 @@ def parse_response(originals: list[str], raw: str, engine_label: str = "") -> di
                         f"{label}响应解析失败：第 {index + 1} 项译文缺失或不是字符串"
                         f"（{type(tgt).__name__}），违反协议约定"
                     )
+                if str(src).strip() and not str(tgt).strip():
+                    # 空译文以前当成译好了：文件里留着原文，报告里却一条也没有。
+                    raise ResponseParseError(f"{label}响应解析失败：第 {index + 1} 项译文是空的")
                 result[src] = str(tgt)
             return result
     except json.JSONDecodeError:
@@ -406,7 +409,7 @@ def parse_response_with_sources(
             f"{label}响应解析失败：数组长度必须为 {len(originals)}",
             ledger_reason=REASON_COUNT_MISMATCH if isinstance(payload, list) else REASON_BAD_FORMAT,
         )
-    return [
+    results = [
         normalize_translation_language_result(
             source,
             item,
@@ -414,6 +417,12 @@ def parse_response_with_sources(
         )
         for source, item in zip(originals, payload)
     ]
+    for index, (source, item) in enumerate(zip(originals, results)):
+        if str(source).strip() and not item.translation.strip():
+            # 同 parse_response：空译文要重问、记进报告，不能当成译好了。
+            label = f"{engine_label} " if engine_label else ""
+            raise ResponseParseError(f"{label}响应解析失败：第 {index + 1} 项译文是空的")
+    return results
 
 
 # ── 抽象基类 ──────────────────────────────────────────────
