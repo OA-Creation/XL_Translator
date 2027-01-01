@@ -96,15 +96,20 @@ _PLAIN_HASH_INDEX_SQL = (
     "CREATE INDEX IF NOT EXISTS idx_hash_lang "
     "ON tm_entries(source_hash, lang_pair)"
 )
-# 词条布局 2：同一原文按备注区分多条。唯一性在 (哈希, 语言对, 备注) 上；
-# idx_hash_lang 降为普通索引（只做查询加速）。
+# 词条布局 2：同一原文按备注和生效范围区分多条。唯一性在 (哈希, 语言对, 备注, 生效范围)
+# 上；idx_hash_lang 和 idx_hash_lang_note 降为普通索引（只做查询加速）。
 #
 # 旧版程序（V10.0.0 及以前）打开布局 2 的库时会执行
 # ``CREATE UNIQUE INDEX IF NOT EXISTS idx_hash_lang``：同名索引已存在，语句不做
 # 任何事，所以旧版照常读写（只是不认备注）——不会把库当成坏库备份重建。
-_UNIQUE_HASH_NOTE_INDEX_SQL = (
-    "CREATE UNIQUE INDEX IF NOT EXISTS idx_hash_lang_note "
-    "ON tm_entries(source_hash, lang_pair, note)"
+# idx_hash_lang_note 同理：以前它是唯一索引，降级时保留名字，旧版打开也不做任何事。
+_UNIQUE_ENTRY_INDEX_SQL = (
+    "CREATE UNIQUE INDEX IF NOT EXISTS idx_hash_lang_note_scope "
+    "ON tm_entries(source_hash, lang_pair, note, scope)"
+)
+_PLAIN_ENTRY_INDEX_SQL = (
+    "CREATE INDEX IF NOT EXISTS idx_hash_lang_note_scope "
+    "ON tm_entries(source_hash, lang_pair, note, scope)"
 )
 _PLAIN_HASH_NOTE_INDEX_SQL = (
     "CREATE INDEX IF NOT EXISTS idx_hash_lang_note "
@@ -872,6 +877,19 @@ def _migrate_entries_layout() -> None:
     logger.info(f"记忆库结构已升级（同一原文可按备注保存多条），升级前的库已备份到 {backup_path}")
 
 
+def _relax_hash_note_index() -> None:
+    """把以前的唯一索引 idx_hash_lang_note 换成同名的普通索引；只动索引，不动词条。"""
+    with _get_conn() as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        unique = any(
+            str(row["name"]) == "idx_hash_lang_note" and int(row["unique"])
+            for row in conn.execute("PRAGMA index_list(tm_entries)").fetchall()
+        )
+        if unique:
+            conn.execute("DROP INDEX idx_hash_lang_note")
+        conn.execute(_PLAIN_HASH_NOTE_INDEX_SQL)
+
+
 def _ensure_hash_index() -> None:
     """Build the hash indexes, repairing stale hashes if the unique one will not take.
 
@@ -879,9 +897,9 @@ def _ensure_hash_index() -> None:
     carries ``source_hash`` at its column default, and a unique index over a
     column that is '' everywhere fails on the second row.
 
-    Layout 2 keeps uniqueness on (hash, lang pair, note): one source may have
-    several entries as long as their notes differ.  ``idx_hash_lang`` stays as
-    a plain lookup index.  A layout-1 database whose upgrade was skipped (its
+    Layout 2 keeps uniqueness on (hash, lang pair, note, scope): one source may
+    have several entries as long as their notes or scopes differ.
+    ``idx_hash_lang`` and ``idx_hash_lang_note`` stay as plain lookup indexes.  A layout-1 database whose upgrade was skipped (its
     backup failed) keeps its old unique ``idx_hash_lang`` untouched.
 
     A database can still hold hashes that disagree with their text — an older
@@ -894,11 +912,12 @@ def _ensure_hash_index() -> None:
     """
     with _get_conn() as conn:
         legacy = _has_legacy_source_unique(conn)
-    unique_sql = _UNIQUE_HASH_INDEX_SQL if legacy else _UNIQUE_HASH_NOTE_INDEX_SQL
-    plain_sql = _PLAIN_HASH_INDEX_SQL if legacy else _PLAIN_HASH_NOTE_INDEX_SQL
+    unique_sql = _UNIQUE_HASH_INDEX_SQL if legacy else _UNIQUE_ENTRY_INDEX_SQL
+    plain_sql = _PLAIN_HASH_INDEX_SQL if legacy else _PLAIN_ENTRY_INDEX_SQL
     if not legacy:
         with _get_conn() as conn:
             conn.execute(_PLAIN_HASH_INDEX_SQL)
+        _relax_hash_note_index()
     try:
         with _get_conn() as conn:
             conn.execute(unique_sql)
@@ -1039,6 +1058,7 @@ def _fetch_entry_by_source(
     source_text: str,
     lang_pair: str,
     note: str = "",
+    scope: str | None = None,
 ) -> sqlite3.Row | None:
     """先按原文逐字匹配，再退到匹配哈希。
 
@@ -1046,30 +1066,30 @@ def _fetch_entry_by_source(
     要是只认逐字相等，「多行写法」和「旧库里的单行写法」就会被当成两条
     不同的词条——轻则重复行，重则撞上 source_hash 唯一索引整批写入失败。
 
-    同一原文可以有多条（备注不同）。不带 ``note`` 时找的是没有备注的那一条
-    （通用条目）——自动写入、导入、冲突裁决这些老路径都只认它。
+    同一原文可以有多条（备注或生效范围不同）。不带 ``note`` 时找的是没有备注的那一条
+    （通用条目）——自动写入、冲突裁决这些老路径都只认它。给了 ``scope`` 就只认生效范围
+    相同的那条（空串 = 对所有文件生效）；不给时先认对所有文件生效的，没有再认限定了范围的。
     """
     note = normalize_entry_note(note)
-    row = conn.execute(
-        f"""
-        SELECT {_ENTRY_COLUMNS}
-        FROM tm_entries
-        WHERE source_text = ? AND lang_pair = ? AND note = ?
-        ORDER BY id
-        """,
-        [source_text, lang_pair, note],
-    ).fetchone()
-    if row is not None:
-        return row
-    return conn.execute(
-        f"""
-        SELECT {_ENTRY_COLUMNS}
-        FROM tm_entries
-        WHERE lang_pair = ? AND source_hash = ? AND note = ?
-        ORDER BY id
-        """,
-        [lang_pair, _match_hash(source_text, lang_pair), note],
-    ).fetchone()
+    wanted = normalize_entry_scope(scope).lower() if scope is not None else None
+    for condition, value in (
+        ("source_text = ?", source_text),
+        ("source_hash = ?", _match_hash(source_text, lang_pair)),
+    ):
+        rows = conn.execute(
+            f"""
+            SELECT {_ENTRY_COLUMNS}
+            FROM tm_entries
+            WHERE {condition} AND lang_pair = ? AND note = ?
+            ORDER BY scope <> '', id
+            """,
+            [value, lang_pair, note],
+        ).fetchall()
+        for row in rows:
+            # 生效范围本来就不分大小写（core/tm_terms.py）。
+            if wanted is None or str(row["scope"] or "").lower() == wanted:
+                return row
+    return None
 
 
 def normalize_entry_note(note: object) -> str:
@@ -1274,13 +1294,15 @@ def _upsert_entry(
     note: str = "",
     usage: str | None = None,
     scope: str | None = None,
+    match_scope: str | None = None,
     _allow_insert_retry: bool = True,
 ) -> bool:
     """Write one entry, or reroute it through the conflict rules.
 
     ``note`` picks which of a source's entries this is (empty = the general
     one).  ``usage`` / ``scope`` are only written when given, so the automatic
-    paths never reset what the user chose for an entry.
+    paths never reset what the user chose for an entry.  ``match_scope`` narrows
+    the lookup to the entry with that scope (None = see _fetch_entry_by_source).
 
     ``force_overwrite`` is the explicit "the user asked for this value to win"
     path (import/restore with mode='overwrite').  It bypasses the trust
@@ -1293,7 +1315,7 @@ def _upsert_entry(
     note = normalize_entry_note(note)
     usage = normalize_entry_usage(usage) if usage is not None else None
     scope = normalize_entry_scope(scope) if scope is not None else None
-    existing = _fetch_entry_by_source(conn, source_text, lang_pair, note)
+    existing = _fetch_entry_by_source(conn, source_text, lang_pair, note, match_scope)
     incoming_priority = _incoming_priority(word_type, pinned)
     source_hash = _match_hash(source_text, lang_pair)
 
@@ -1425,6 +1447,7 @@ def _upsert_entry(
             note=note,
             usage=usage,
             scope=scope,
+            match_scope=match_scope,
             _allow_insert_retry=False,
         )
     return True
@@ -1627,7 +1650,7 @@ def lookup_batch(
         chunk = hash_list[i : i + _chunk_size]
         placeholders = ",".join("?" * len(chunk))
         sql = f"""
-            SELECT source_hash, target_text FROM tm_entries
+            SELECT source_hash, target_text, scope FROM tm_entries
             WHERE lang_pair = ? AND note = '' AND source_hash IN ({placeholders})
         """
         params: list[object] = [lang_pair, *chunk]
@@ -1636,8 +1659,11 @@ def lookup_batch(
             params.extend((MANUAL_WORD_TYPE, CLEANING_LOCKED_WORD_TYPE))
         with _get_conn() as conn:
             rows = conn.execute(sql, params).fetchall()
+        general = {row["source_hash"] for row in rows if not row["scope"]}
         for row in rows:
             source_hash = row["source_hash"]
+            if row["scope"] and source_hash in general:
+                continue  # 有对所有文件生效的，就不拿只用于某个项目的那条
             for original_text in raw_hash_to_texts.get(source_hash, []):
                 hits[original_text] = row["target_text"]
             for original_text in normalized_hash_to_texts.get(source_hash, []):
@@ -1891,7 +1917,24 @@ def insert_manual_entry_detailed(
                 return TmWriteResult(
                     "layout_pending", False, _MANUAL_ENTRY_MESSAGES["layout_pending"]
                 )
-            existing = _fetch_entry_by_source(conn, normalized_source, lang_pair, note)
+            match_scope = normalize_entry_scope(scope) if scope is not None else None
+            existing = _fetch_entry_by_source(conn, normalized_source, lang_pair, note, match_scope)
+            other = _fetch_entry_by_source(conn, normalized_source, lang_pair, note) if existing is None else None
+            if other is not None:
+                # 这个生效范围还没有词条，别的范围有。自动保存的照旧由这次改掉；用户定的留着，另存一条。
+                if entry_origin(other) == ORIGIN_AUTO:
+                    existing, match_scope = other, normalize_entry_scope(other["scope"])
+                elif _has_legacy_source_unique(conn):
+                    return TmWriteResult(
+                        "layout_pending", False, _MANUAL_ENTRY_MESSAGES["layout_pending"]
+                    )
+                elif (
+                    not other["scope"]
+                    and other["target_text"] == normalized_target
+                    and (not usage or effective_usage(other) == usage)
+                ):
+                    # 对所有文件生效的那条已经是这个译法。
+                    return TmWriteResult("unchanged", False, _MANUAL_ENTRY_MESSAGES["unchanged"])
             changed = _upsert_entry(
                 conn,
                 normalized_source,
@@ -1903,6 +1946,7 @@ def insert_manual_entry_detailed(
                 note=note,
                 usage=usage,
                 scope=scope,
+                match_scope=match_scope,
             )
             # 带备注的词条只在备注所述场景中采用，反向那条没有同样的场景可言，不同步。
             if changed and sync_reverse and not note:
@@ -1941,14 +1985,16 @@ def insert_manual_entry_detailed(
     return TmWriteResult(status, False, message)
 
 
-def find_entry(source: str, lang_pair: str) -> dict[str, object] | None:
-    """这条原文在这个语言对里现有的（不带备注的）词条：id、译文、来源、用法、生效范围；没有返回 None。"""
+def find_entry(source: str, lang_pair: str, scope: str | None = None) -> dict[str, object] | None:
+    """这条原文在这个语言对里现有的（不带备注的）词条：id、译文、来源、用法、生效范围；没有返回 None。
+
+    给了 ``scope`` 就只找生效范围相同的那条（空串 = 对所有文件生效）。"""
     normalized = normalize_tm_text_for_storage(source)
     if not normalized:
         return None
     try:
         with _get_conn() as conn:
-            row = _fetch_entry_by_source(conn, normalized, lang_pair)
+            row = _fetch_entry_by_source(conn, normalized, lang_pair, scope=scope)
     except sqlite3.Error as exc:
         logger.debug(f"TM 查词条失败：{exc!r}")
         return None
@@ -2052,7 +2098,10 @@ def update_entry_full_detailed(
             new_scope = (
                 normalize_entry_scope(scope) if scope is not None else str(old_row["scope"] or "")
             )
-            conflict = _fetch_entry_by_source(conn, new_source, old_row["lang_pair"], new_note)
+            conflict = _fetch_entry_by_source(
+                conn, new_source, old_row["lang_pair"], new_note,
+                None if _has_legacy_source_unique(conn) else new_scope,
+            )
             if conflict is not None and int(conflict["id"]) != int(entry_id):
                 logger.warning(f"TM 全量更新失败：词条 id={entry_id} 的新原文与现有词条冲突")
                 return _rejected("conflict")
@@ -3386,7 +3435,7 @@ def import_entries(
     'overwrite' 模式下备份里的每一条都会真正落库，用户不会看到「全是重复」却
     什么也没恢复。
     """
-    normalized_entries: list[tuple[str, str, str, bool, int, str, str, str, str, str, str]] = []
+    normalized_entries: list[tuple[str, str, str, bool, int, str, str, str, str, str, str | None]] = []
     supports_notes = entries_layout_supports_notes()
     for entry in entries:
         src = normalize_tm_text_for_storage(entry.get("source_text", ""))
@@ -3407,7 +3456,8 @@ def import_entries(
                 str(entry.get("updated_at") or "").strip(),
                 note,
                 normalize_entry_usage(entry.get("usage", "")),
-                normalize_entry_scope(entry.get("scope", "")),
+                # 文件里没有「生效范围」这一项（用户自己的词表）时为 None：不限定要和哪个范围的词条比。
+                normalize_entry_scope(entry["scope"]) if "scope" in entry and supports_notes else None,
             )
         )
 
@@ -3430,7 +3480,7 @@ def import_entries(
             usage,
             scope,
         ) in normalized_entries:
-            existing = _fetch_entry_by_source(conn, src, lang_pair, note)
+            existing = _fetch_entry_by_source(conn, src, lang_pair, note, scope)
             write_source = src
             if existing is not None:
                 duplicates += 1
@@ -3472,6 +3522,7 @@ def import_entries(
                 note=note,
                 usage=usage or None,
                 scope=scope or None,
+                match_scope=scope,
             )
             if not changed:
                 skipped += 1
@@ -3488,7 +3539,7 @@ def import_entries(
                 target_row = (
                     existing
                     if existing is not None
-                    else _fetch_entry_by_source(conn, write_source, lang_pair, note)
+                    else _fetch_entry_by_source(conn, write_source, lang_pair, note, scope)
                 )
                 if target_row is not None:
                     # 哈希在语言对被 API 层映射过之后重算：沿用备份里的旧哈希

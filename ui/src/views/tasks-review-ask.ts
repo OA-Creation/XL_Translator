@@ -427,7 +427,12 @@ export function renderKeepCard(ask: ReviewAsk, picks: Map<string, PickState>): H
     const change = el("button", { className: "rva-link", text: t("改范围") });
     change.type = "button";
     const wide = el("div", { className: "rva-replace warn", text: t("选了所有文件：以后翻译的每一份文件都会这样译。") });
+    const replaced = el("div", { className: "rva-replace" });
     const paint = () => {
+      // 只说这个范围里真会被改掉的那条；别的文件在用的译法不动。
+      const old = item.replaces_in ? item.replaces_in[state.scope] : item.replaces;
+      replaced.textContent = old ? t("会把原来的「{0}」改成「{1}」", old, item.target) : "";
+      replaced.hidden = !old;
       const base = scopeLabel(state.scope, info);
       // 没勾的规则也写出范围：勾上以后同样只用于这个文件夹（maple 12-06：规则绝不直接全局生效）。
       scopeText.textContent = `· ${base}`;
@@ -455,7 +460,7 @@ export function renderKeepCard(ask: ReviewAsk, picks: Map<string, PickState>): H
     });
     scope.append(scopeText, change);
     row.append(scope);
-    if (item.replaces) row.append(el("div", { className: "rva-replace", text: t("会把原来的「{0}」改成「{1}」", item.replaces, item.target) }));
+    row.append(replaced);
     row.append(wide);
     paint();
     card.append(row);
