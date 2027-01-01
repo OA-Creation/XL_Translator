@@ -11,9 +11,7 @@ CODE_AUDIT_2026-08-31 的 M1「没来得及验」第 1 项：TM 导出（xlsx/cs
 * 译文里的双引号原样回来，不多不少；
 * 文件开头的 BOM 被剥掉，Excel 打开不乱码、导入也不带进第一条原文。
 
-这里断言的是 ``toTmCsv()`` 这一层的输出。真正写盘的是 ``exportTm()``，它在外面
-又拼了一个 ``\ufeff``，所以导出的文件带两个 BOM——那是本轮撞见的既有缺陷（本轮
-只加测试、不改产品代码，也不把错误行为写成断言），详见 REPORT.md。
+``exportTm()`` 把 ``toTmCsv()`` 的输出原样写盘，文件里只有这一个 BOM。
 """
 
 from __future__ import annotations
@@ -130,9 +128,10 @@ class TmCsvExportTests(unittest.TestCase):
 
         result = parse_import_file("translator-tm-zh-en.csv", data, "zh-en")
         self.assertEqual(result["encoding"], "UTF-8")
-        # 导出文件带 word_type / pinned 两列，导入端认得出它们（不是当作多余列丢掉）。
+        # 导出文件带 word_type / pinned / 备注等列，导入端认得出它们（不是当作多余列丢掉）。
         self.assertEqual(
-            result["mapping"], {"source": 0, "target": 1, "word_type": 2, "pinned": 3}
+            result["mapping"],
+            {"source": 0, "target": 1, "word_type": 2, "pinned": 3, "note": 5, "usage": 6, "scope": 7},
         )
         self.assertEqual(result["has_header"], True)
         rows = result["rows"]
@@ -214,7 +213,7 @@ class TmExportPayloadTests(unittest.TestCase):
 
     def test_csv_columns_are_all_present_on_every_exported_row(self) -> None:
         # 界面的 toTmCsv 按固定表头取字段，少一个就整列变成空串。
-        headers = ["source_text", "target_text", "word_type", "pinned", "updated_at"]
+        headers = ["source_text", "target_text", "word_type", "pinned", "updated_at", "note", "usage", "scope"]
         tm_manager.insert_manual_entry("带引号\"的\"原文", "He said \"ok\"", "zh-en", sync_reverse=False)
         tm_manager.insert_batch([("多行", MULTILINE)], "zh-en", 500, "test")
         rows = tm_manager.get_all_entries_for_export("zh-en")

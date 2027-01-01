@@ -31,6 +31,8 @@ ROLE_TARGET = "target"
 ROLE_NOTE = "note"
 ROLE_WORD_TYPE = "word_type"
 ROLE_PINNED = "pinned"
+ROLE_USAGE = "usage"
+ROLE_SCOPE = "scope"
 
 # 列名同义词（统一小写、去空白和标点后比较）。
 _ROLE_ALIASES: dict[str, tuple[str, ...]] = {
@@ -51,6 +53,9 @@ _ROLE_ALIASES: dict[str, tuple[str, ...]] = {
     ),
     ROLE_WORD_TYPE: ("word_type", "type", "来源"),
     ROLE_PINNED: ("pinned", "固定", "置顶"),
+    # 只在本软件导出的文件里认（见 _match_header_row）。
+    ROLE_USAGE: ("usage",),
+    ROLE_SCOPE: ("scope",),
 }
 
 # 常见语言的本族语叫法，补在 SUPPORTED_LANGS（中文名）和英文名之外。
@@ -123,7 +128,7 @@ def _decode_text(data: bytes) -> tuple[str, str]:
         except UnicodeDecodeError:
             continue
         label = {"utf-8-sig": "UTF-8", "gb18030": "GBK", "big5": "Big5", "shift_jis": "Shift-JIS"}.get(enc, enc.upper())
-        return text, label
+        return text.lstrip("\ufeff"), label  # 旧版导出的文件开头有两个 BOM
     return data.decode("utf-8", errors="replace"), "UTF-8"
 
 
@@ -237,7 +242,7 @@ def _header_role(header: str, source_lang: str, target_lang: str) -> str | None:
     norm = _norm_header(header)
     if not norm:
         return None
-    for role in (ROLE_SOURCE, ROLE_TARGET, ROLE_NOTE, ROLE_WORD_TYPE, ROLE_PINNED):
+    for role in (ROLE_SOURCE, ROLE_TARGET, ROLE_NOTE, ROLE_WORD_TYPE, ROLE_PINNED, ROLE_USAGE, ROLE_SCOPE):
         if norm in _ROLE_NORMALIZED[role]:
             return role
     if source_lang and norm in _lang_aliases(source_lang):
@@ -248,7 +253,13 @@ def _header_role(header: str, source_lang: str, target_lang: str) -> str | None:
     for lang, role in ((source_lang, ROLE_SOURCE), (target_lang, ROLE_TARGET)):
         if not lang:
             continue
-        for alias in _lang_aliases(lang):
+        # 语言代码（fr、en）只有两个字母，「Frein」「Kitchen」也会碰上：在开头或结尾、大写单独写着（「Texte FR」）
+        # 或和别的字隔开（name_fr、「译文 (fr)」）才算。
+        upper, lower = re.escape(lang.upper()), re.escape(lang.lower())
+        code = rf"^{upper}(?![^\W_])|(?<![A-Za-z]){upper}$|^{lower}_|(?<=[\s_.\-(（]){lower}$|^{lower}-[A-Za-z]{{2,4}}$|^{lower}\s*\("
+        if re.search(code, re.sub(r"^\W+|\W+$", "", header)):
+            return role
+        for alias in _lang_aliases(lang) - {_norm_header(lang)}:
             if len(alias) >= 2 and (norm.startswith(alias) or norm.endswith(alias)):
                 return role
     return None
@@ -260,6 +271,10 @@ def _match_header_row(row: list[str], source_lang: str, target_lang: str) -> dic
         role = _header_role(header, source_lang, target_lang)
         if role and role not in mapping:
             mapping[role] = index
+    if not any(header.strip() == "source_text" for header in row):
+        # 别人词表里的「Scope」「Usage」多半写的是专业、用法说明，当成生效范围会让词条用不上。
+        mapping.pop(ROLE_USAGE, None)
+        mapping.pop(ROLE_SCOPE, None)
     return mapping
 
 
@@ -293,6 +308,7 @@ def detect_layout(rows: list[list[str]], lang_pair: str) -> tuple[int, dict[str,
     best_row = -1
     best_mapping: dict[str, int] = {}
     seen = 0
+    data_above = False
     for index, row in enumerate(rows):
         if not any(cell.strip() for cell in row):
             continue
@@ -301,6 +317,11 @@ def detect_layout(rows: list[list[str]], lang_pair: str) -> tuple[int, dict[str,
             break
         mapping = _match_header_row(row, source_lang, target_lang)
         has_core = ROLE_SOURCE in mapping or ROLE_TARGET in mapping
+        if data_above and not (ROLE_SOURCE in mapping and ROLE_TARGET in mapping):
+            # 上面已经有两列都填了的行，而这一行只认出一边（「术语 | term」「中文 | Chinese」是一对译法）：
+            # 它是词条，不是表头，不能把上面几行丢掉。
+            has_core = False
+        data_above = data_above or sum(1 for cell in row if cell.strip() and not _SERIAL_RE.match(cell)) >= 2
         if has_core and len(mapping) > len(best_mapping):
             best_row, best_mapping = index, mapping
     data_rows = rows[best_row + 1 :] if best_row >= 0 else rows
