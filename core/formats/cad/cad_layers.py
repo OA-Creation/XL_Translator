@@ -490,14 +490,23 @@ def merge_layered(
                     entity = [entity[0], *(record for record in entity[1:] if record.code != 340)]
             moved.append(entity)
         moved = _rehandle(moved, handles)
-        moved[0] = _mark(moved[0], MARK_ADDED, payload_layer, can_mark)
+        # 留在原图层的照用写回时自己的标记：它可能带着被换掉的原文，再翻时要靠它还原。
+        marker = read_marker(entities[0]) if own_layer else None
+        moved[0] = _mark(moved[0], *(marker or (MARK_ADDED, payload_layer)), can_mark)
         appended.setdefault(container, []).extend(_flatten(moved))
 
+    def unseen(item: _Item) -> bool:
+        return hidden.unseen(source[item.start], item.container, _field(source[item.start + 1:item.end], 8, "0"))
+
+    hidden_dimensions = {
+        _field(source[item.start + 1:item.end], 2).upper() for item in items if item.kind == "DIMENSION" and unseen(item)
+    }
     for item in items:
         if not item.handle:
             continue
         container = item.container
-        if _DIMENSION_BLOCK.fullmatch(container):
+        hidden_drawn = container in hidden_dimensions  # 看不见的标注：图上显示的那份直接改
+        if _DIMENSION_BLOCK.fullmatch(container) and not hidden_drawn:
             continue  # 标注图块：跟着标注走（复制标注时一起复制）
         versions_of = {kind: version.by_handle.get(item.handle) for kind, version in versions.items()}
         original_key = _body_key(source[item.start:item.end])
@@ -516,10 +525,8 @@ def merge_layered(
         if item.kind == "POLYLINE":
             continue
         in_block = bool(container) and not _is_paper_block(container)
-        if item.kind != "INSERT" and hidden.unseen(source[item.start], container, _field(source[item.start + 1:item.end], 8, "0")):
+        if hidden_drawn or item.kind != "INSERT" and unseen(item):
             replacement = chosen.slice(selected.records) if chosen is not None else []
-            if item.kind == "DIMENSION" and replacement:
-                replacement = copy_dimension(replacement, selected)
             replacements.append((item.start, item.end, replacement))
             continue
         if item.kind == "INSERT" and item.end > _entity_end(source, item.start):
@@ -541,7 +548,7 @@ def merge_layered(
     # 两份写回各自新加的实体（双语的译文行、折行、图框外译文…）：放进各自图层。
     for kind, version in versions.items():
         for container, added in version.added.items():
-            if _DIMENSION_BLOCK.fullmatch(container):
+            if _DIMENSION_BLOCK.fullmatch(container) and container not in hidden_dimensions:
                 continue
             for item in added:
                 if _TABLE_BLOCK.fullmatch(container):
@@ -550,7 +557,11 @@ def merge_layered(
                         appended.setdefault(container, []).extend(_flatten(entities))
                     continue
                 layer = _field(version.records[item.start + 1:item.end], 8, "0")
-                if kind == default_kind and added_hidden.unseen(version.records[item.start], container, layer):
+                if container in hidden_dimensions and kind != default_kind:
+                    continue
+                if kind == default_kind and (
+                    container in hidden_dimensions or added_hidden.unseen(version.records[item.start], container, layer)
+                ):
                     place_copy(item, version, kind, container, own_layers.get(layer.upper(), layer))
                     continue
                 if kind != default_kind and hidden.unseen(

@@ -13,6 +13,7 @@ from core.formats.cad.cad_geometry import entity_ranges, parse_int
 
 # 译文直接留在原图层上的记号（图层名里不会有 \x00）。
 _KEEP = "\x00"
+_SPACES = ("*MODEL_SPACE", "*PAPER_SPACE")
 # 显示的内容在块里、块里 0 层的文字跟着它自己图层走的实体。
 _BLOCK_USERS = frozenset({
     "INSERT", "MINSERT", "ACAD_TABLE", "DIMENSION", "ARC_DIMENSION", "LARGE_RADIAL_DIMENSION",
@@ -34,9 +35,10 @@ class LayerState:
     def unseen(self) -> bool:
         return self.off or self.frozen
 
-    def same_display(self, other: LayerState) -> bool:
-        return (self.off, self.frozen, self.plottable, self.viewports) == (
-            other.off, other.frozen, other.plottable, other.viewports)
+    @property
+    def display(self) -> tuple[Any, ...]:
+        """图上怎么显示：一样的文字，译文可以合在一个图层上。"""
+        return self.off, self.frozen, self.plottable, self.viewports
 
 
 _SHOWN = LayerState()
@@ -100,7 +102,7 @@ class HiddenLayers:
             pending = False
             for name, places in users.items():
                 if name not in self._follows and any(
-                    (outer in self._follows) if outer and layer == "0" and not outer.startswith("*")
+                    (outer in self._follows) if layer == "0" and outer and not outer.startswith(_SPACES)
                     else self.state(layer).off or not self.state(layer).plottable
                     for outer, layer in places
                 ):
@@ -125,6 +127,11 @@ class HiddenLayers:
         if layer.strip() == "0" and block.upper() in self._follows:
             return _KEEP + layer
         return self._carrier(head, layer) or layer
+
+    def display(self, head: Any, block: str, layer: str) -> tuple[Any, ...]:
+        """这段文字怎么显示；不一样的不能合成一段译文，不然看得见的会跟着藏起来，藏着的会露出来。"""
+        source = self.companion_source(head, block, layer)
+        return (_KEEP,) if kept_layer(source) else self.state(source).display
 
     def unseen(self, head: Any, block: str, layer: str) -> bool:
         """图上看不见或不打印：分图层时不能挪到统一的图层上。只在某个视口里冻结的不算。"""

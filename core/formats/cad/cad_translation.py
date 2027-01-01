@@ -4623,6 +4623,8 @@ class CadTranslationPipeline:
             if records[start].value.strip().upper() in _MLEADER_TYPES
             and next((r.value.strip() for r in records[start + 1:end] if r.code == 8), "").upper() in translated_layers
         }
+        # 图上看不见的引线原地改字，用的就是所选那一遍的记录。
+        leaders |= passes[default_kind][1].changed_leaders
         return replace(passes[default_kind][1], changed_leaders=leaders), layered_report
 
     def _write_translations(
