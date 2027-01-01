@@ -31,9 +31,9 @@ from PIL import Image
 from core.formats.pdf.ocr_engine import png_bytes, tesseract_options
 from core.formats.pdf.pdf_text_operators import keep_text_when_redacting
 from core.formats.pdf.pdf_unseen_text import SeenText
-from core.formats.pdf.wrapped_lines import first_word, full, hanging, wrapped_text
+from core.formats.pdf.wrapped_lines import MAX_HANG, first_word, full, hanging, starts_item, wrapped_text
 
-from .common import fitz, geo, is_blank, join_words, norm_text, sha256, write_json
+from .common import SUPERSCRIPTS, fitz, geo, is_blank, join_words, norm_text, sha256, write_json
 from .form_fields import only_form_fields, without_form_fields
 
 Image.MAX_IMAGE_PIXELS = None
@@ -142,6 +142,36 @@ def _body_size(inked) -> float:
     """The size most of the line's characters are set in (a large 「*」 in the line does not count)."""
     sizes = Counter(round(s["size"], 1) for _c, _b, s in inked)
     return sizes.most_common(1)[0][0]
+
+
+#: 排在数字右上角、整段都是这样的小字才算上标：脚注号「12」「1)」「1,2」「3–5」、次方「5」「-3」；公差「+0.2」不算。
+_RAISED = re.compile(r"[-\u2212]?\d+(?:[,–-]\d+)*[),]?")
+
+
+def _raise_digits(ln) -> None:
+    """紧跟在数后面、排成上标的小号数字换成上标字符（「48」右上角的「1」、「10」的「5」次方）：这一行接成
+    文字以后字号和高低都没了，和前面的数会连成另一个数「481」「105」。"""
+    chars = [(c, s) for s in ln["spans"] for c in s["chars"]]
+    dx, dy = ln["dir"]
+
+    def above(c, base, size) -> bool:
+        (x, y), (bx, by) = c["origin"], base["origin"]
+        return (x - bx) * dy - (y - by) * dx > 0.15 * size
+
+    n = 1
+    while n < len(chars):
+        base, span = chars[n - 1]
+        # 「48.¹」「2023,¹」：数后面先有一个标点
+        digit = base["c"].isdigit() or (base["c"] in ".," and n > 1 and chars[n - 2][0]["c"].isdigit())
+        end = n
+        while end < len(chars) and not is_blank(chars[end][0]["c"]) and (
+                chars[end][1]["size"] <= 0.85 * span["size"] and above(chars[end][0], base, span["size"])):
+            end += 1
+        if digit and end > n and _RAISED.fullmatch("".join(c["c"] for c, _s in chars[n:end])):
+            for k, (c, _s) in enumerate(chars[n:end]):
+                if c["c"].isdigit() or k == 0:
+                    c["c"] = c["c"].translate(SUPERSCRIPTS)
+        n = max(end, n + 1)
 
 
 def _union(boxes):
@@ -308,6 +338,7 @@ def native_rows(page: fitz.Page, dpi: float) -> list[dict]:
                 ln = dict(ln, spans=kept)
             if all(is_blank(c["c"]) for s in ln["spans"] for c in s["chars"]):
                 continue
+            _raise_digits(ln)
             if drawings is None:
                 paths = page.get_drawings()
                 drawings = [fitz.Rect(dr["rect"]) for dr in paths]
@@ -989,6 +1020,51 @@ def _wraps(rows, i, j, idx, rot, hang: bool = False) -> bool:
     return full(si + li, lj * len(first_word(nxt)) / len(nxt), end, ti)
 
 
+#: 单独排成一截的项目符号（Word、幻灯片的符号字体常是私用区字符「\uf0b7」）
+_LONE_BULLET = re.compile(r"[•·▪■□●○◦◆◇❖►▶➢➤✓✔*–—\-\ue000-\uf8ffo]")
+#: 正文的一行至少这么多个字：表格里的短句长短差不多时，不能当成排满了折下来的正文
+_PROSE_LINE_CHARS = 40
+
+
+def _is_value(text: str) -> bool:
+    """数值、单位这样的短字：不成词，或者带数字、最多一个词（「120.00 EUR」「15 days」）。"""
+    return not is_prose(text) or (any(c.isdigit() for c in text) and sum(is_prose(word) for word in text.split()) <= 1)
+
+
+def _separate_items(rows, i, j, idx, peers, rot) -> bool:
+    """两行各是表格的一行、清单的一条，不是一段话折成的两行（并起来译文会挤到前几行，后面的数值旁边就空了）：
+    下一行左边紧挨着自己的项目符号、编号；或者从同一处开始的三行，每行右边都有一个数值、单位（不成词的短字），
+    上下对齐成一列。只有两行这样的不算：图纸上两行的标签「Salle de」「repos」右边碰巧也有两行尺寸。"""
+    def beside(k):
+        sk, ck, tk, lk = geo(rows[k]["display_box"], rot)
+        for m in peers:
+            sm, cm, tm, lm = geo(rows[m]["display_box"], rot)
+            if m != k and abs((cm + tm / 2) - (ck + tk / 2)) <= 0.15 * tk and _is_value(rows[m]["source_text"]):
+                yield sm, lm, rows[m]["source_text"].strip()
+
+    sj, _cj, tj, lj = geo(rows[j]["display_box"], rot)
+    if any(s + length <= sj <= s + MAX_HANG * tj and (_LONE_BULLET.fullmatch(text) or starts_item(text + " "))
+           for s, length, text in beside(j)):
+        return True
+    si, ci, ti, _li = geo(rows[i]["display_box"], rot)
+    if (len(rows[i]["source_text"]) >= _PROSE_LINE_CHARS and rows[j]["source_text"].lstrip()[:1].islower()
+            and geo(rows[j]["display_box"], rot)[1] - ci <= 1.1 * ti and _wraps(rows, i, j, idx, rot)):
+        return False  # 行距紧、排满了折下来的正文，右边的数值是旁边另一张表的
+    same = lambda a, b: abs(a[0] - b[0]) <= 0.6 * ti or abs(a[1] - b[1]) <= 0.6 * ti  # noqa: E731 - 左边或右边对齐
+
+    def values(k):
+        sk, _ck, _tk, lk = geo(rows[k]["display_box"], rot)
+        return [(s, s + length, s - sk - lk) for s, length, _text in beside(k) if s >= sk + lk]
+
+    # 两端对齐的一行被拆成几截时，右边那截离得近：至少有一行隔开两个行高才算另一列
+    column = [(a, max(a[2], b[2])) for a in values(i) for b in values(j) if same(a, b)]
+    return bool(column) and any(
+        same(a, c) and max(gap, c[2]) >= 2 * ti
+        for k in idx if k not in (i, j)
+        for sk, ck, _tk, _lk in [geo(rows[k]["display_box"], rot)] if abs(sk - si) <= 0.6 * ti and abs(ck - ci) <= 8 * ti
+        for c in values(k) for a, gap in column)
+
+
 #: 一格里并成一条的几行短字：每行最多这么多个词，并起来最多这么多个字
 CELL_STACK_WORDS = 3
 CELL_STACK_CHARS = 60
@@ -1005,6 +1081,21 @@ def _cell_of(box, V, Hs):
     if not (lefts and rights and tops and bottoms):
         return None
     return round(max(lefts)), round(max(tops)), round(min(rights)), round(min(bottoms))
+
+
+def _own_cells(rows, i, j, peers, V, Hs) -> bool:
+    """上下两行各在表格同一列的一格里（格子最多比里面的字高出两行）：小写开头也不是上一格的下文。"""
+    ci, cj = (_cell_of(rows[k]["display_box"], V, Hs) for k in (i, j))
+    if ci is None or cj is None or ci == cj or (ci[0], ci[2]) != (cj[0], cj[2]):
+        return False
+
+    def snug(cell, k):
+        height = rows[k]["display_box"][3] - rows[k]["display_box"][1]
+        lines = sum(cell[0] < (b[0] + b[2]) / 2 < cell[2] and cell[1] < (b[1] + b[3]) / 2 < cell[3]
+                    for b in (rows[m]["display_box"] for m in peers))
+        return cell[3] - cell[1] <= (lines + 2) * height
+
+    return snug(ci, i) and snug(cj, j)
 
 
 def _cell_stacks(rows, V, Hs, find) -> list[list[int]]:
@@ -1134,6 +1225,8 @@ def group_paragraphs(rows, V, Hs):
                 if not ((_wraps(rows, i, j, idx, rot, hang=True) or dangling) if hang
                         else continues(rows[i]["source_text"], rows[j]["source_text"])
                         or _wraps(rows, i, j, idx, rot)):
+                    continue
+                if _separate_items(rows, i, j, idx, by_rot[rot], rot) or (rot == 0 and _own_cells(rows, i, j, idx, V, Hs)):
                     continue
                 if not aligned and not hang:
                     run_in = (j, head)  # taken only if nothing lines up below the row itself

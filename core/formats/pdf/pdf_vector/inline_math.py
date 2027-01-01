@@ -21,6 +21,7 @@ from core.formats.pdf.pdf_layers import copy_page
 from core.formats.pdf.pdf_text_operators import keep_text_when_redacting
 
 from .common import fitz
+from .fonts import text_runs
 
 # 写译文时每个公式块占一个私用区字符（宽度另算，画的时候换成原文那一块）
 SLOT_BASE = 0xE000
@@ -327,7 +328,8 @@ def draw_line(page, font_name: str, font: SlotFont, line: str, fs: float, point,
                                overlay=True)
             x += w
             continue
-        morph = (fitz.Point(x, point.y), fitz.Matrix(squeeze, 1)) if squeeze < 0.999 else None
-        page.insert_text(fitz.Point(x, point.y), part, fontname=font_name, fontsize=fs, color=color,
-                         overlay=True, morph=morph)
-        x += font.font.text_length(part, fontsize=fs) * squeeze
+        for run, size, rise in text_runs(font, part):
+            at = fitz.Point(x, point.y - rise * fs)
+            morph = (at, fitz.Matrix(squeeze, 1)) if squeeze < 0.999 else None
+            page.insert_text(at, run, fontname=font_name, fontsize=fs * size, color=color, overlay=True, morph=morph)
+            x += font.font.text_length(run, fontsize=fs * size) * squeeze

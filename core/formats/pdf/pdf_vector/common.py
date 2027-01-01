@@ -58,8 +58,21 @@ def clean_text(s: str) -> str:
     return re.sub(r"\s+", " ", s).strip()
 
 
+# 挨着数字的上标和分数不拆成普通数字：「48¹」会成「481」，「10⁵」成「105」，「1½」成「11⁄2」。
+# 别处的照旧拆开（「m²」成「m2」）。
+_MARKS = "[\u00b2\u00b3\u00b9\u2070\u2074-\u207b\u00bc-\u00be\u2150-\u215e]+"
+_NUMBER_MARKS = re.compile(rf"(?<=\d)[.,]?{_MARKS}(?:[,–-]{_MARKS})*|{_MARKS}(?=\d)")
+SUPERSCRIPTS = str.maketrans("0123456789-\u2212", "⁰¹²³⁴⁵⁶⁷⁸⁹⁻⁻")
+PLAIN_DIGITS = str.maketrans("⁰¹²³⁴⁵⁶⁷⁸⁹⁻", "0123456789-")
+
+
 def norm_text(s: str) -> str:
-    s = unicodedata.normalize("NFKC", str(s or "")).replace("’", "'")
+    parts, last = [], 0
+    s = str(s or "")
+    for m in _NUMBER_MARKS.finditer(s):
+        parts += [unicodedata.normalize("NFKC", s[last:m.start()]), m.group()]
+        last = m.end()
+    s = "".join([*parts, unicodedata.normalize("NFKC", s[last:])]).replace("’", "'")
     s = _CONTROL.sub(" ", s)
     return re.sub(r"\s+", " ", s).strip()
 
@@ -296,7 +309,9 @@ def numbers(s: str, *, dates: bool = False) -> list[str]:
 
     ``dates``: dates count as day, month and year whatever way they are written,
     so 「2026年3月24日」, 「24 mars 2026」 and 「24/03/2026」 hold the same numbers."""
-    text = unicodedata.normalize("NFKC", str(s or "")).translate(_ARABIC_DIGITS)
+    # 上标、分数单独算一个数，不和前面的数接在一起
+    text = re.sub(_MARKS, lambda m: f" {m.group()} ", str(s or ""))
+    text = unicodedata.normalize("NFKC", text).translate(_ARABIC_DIGITS)
     if not dates:
         return [n.replace(",", ".") for n in NUMBER_RE.findall(text)]
     text = normalize_dates(text)

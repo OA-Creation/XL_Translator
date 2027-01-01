@@ -19,13 +19,13 @@ from __future__ import annotations
 
 import os
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 from core.zh_hant import is_traditional_chinese
 from core.text_language import base_lang
 
-from .common import fitz
+from .common import PLAIN_DIGITS, fitz
 
 SANS = "sans"
 ORIGINAL = "original"
@@ -186,6 +186,34 @@ def _candidates(script: str, serif: bool, bold: bool) -> list[Path]:
     return list(dict.fromkeys(out))
 
 
+_RAISED_RUN = re.compile(r"[⁰¹²³⁴⁵⁶⁷⁸⁹⁻]+")
+#: 字体里没有的上标字符用普通数字缩小、抬高写：字号和抬高的距离占这一行字号的几成
+RAISED_SIZE, RAISED_RISE = 0.6, 0.35
+
+
+class RaisedFont:
+    """缺上标字符（黑体多半没有「⁵」）的字体：量宽度时上标按缩小的普通数字算。"""
+
+    def __init__(self, font) -> None:
+        self.font = font
+
+    def __getattr__(self, name):
+        return getattr(self.font, name)
+
+    def text_length(self, text: str, fontsize: float = 11) -> float:
+        return sum(self.font.text_length(part, fontsize=fontsize * size) for part, size, _rise in text_runs(self, text))
+
+
+def text_runs(font, text: str) -> list[tuple[str, float, float]]:
+    """``text`` 怎样一截一截写：(字, 字号占几成, 抬高占字号几成)。字体里有上标字符的整行一截。"""
+    while not isinstance(font, RaisedFont):
+        if "font" not in getattr(font, "__dict__", {}):
+            return [(text, 1.0, 0.0)]
+        font = font.font  # inline_math.SlotFont
+    return [(part.translate(PLAIN_DIGITS), RAISED_SIZE, RAISED_RISE) if _RAISED_RUN.fullmatch(part) else (part, 1.0, 0.0)
+            for part in re.split(f"({_RAISED_RUN.pattern})", text) if part]
+
+
 @dataclass(frozen=True)
 class FontChoice:
     path: Path
@@ -226,6 +254,9 @@ class FontSet:
             font = self._font(path)
             if font is not None and all(font.has_glyph(ord(ch)) for ch in chars):
                 return self._choice(path)
+            plain = {ch.translate(PLAIN_DIGITS) for ch in chars}
+            if font is not None and plain != chars and all(font.has_glyph(ord(ch)) for ch in plain):  # pyright: ignore[reportAttributeAccessIssue]
+                return replace(self._choice(path), font=RaisedFont(font))
         return None
 
     def used(self) -> list[FontChoice]:

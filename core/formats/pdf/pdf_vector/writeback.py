@@ -41,7 +41,7 @@ from .common import (
     adv_up, display_point_to_page, display_pt_to_page, insert_rotate,
     px_to_display_pt, read_json, sha256, write_json,
 )
-from .fonts import FontSet, has_cjk, looks_bold, looks_serif, needs_shaping
+from .fonts import FontSet, has_cjk, looks_bold, looks_serif, needs_shaping, text_runs
 
 Image.MAX_IMAGE_PIXELS = None
 FONT_NAME = "CNF"
@@ -463,13 +463,17 @@ def place_line(page, font, text, fs, rot, start_along_px, center_cross_px, dpi, 
     """Insert one line; return its display px rectangle.  ``squeeze`` < 1 narrows
     the glyphs along the reading direction (CAD's width factor), height unchanged."""
     _, _, bx, by = _baseline(text, fs, rot, start_along_px, center_cross_px, dpi)
-    point = display_point_to_page(fitz.Point(bx, by), page)
+    (ax, ay), (ux, uy) = adv_up(rot)
     rotate = insert_rotate(rot, page.rotation)
-    morph = None
-    if squeeze < 0.999:
-        morph = (point, fitz.Matrix(squeeze, 1) if rotate % 180 == 0 else fitz.Matrix(1, squeeze))
-    page.insert_text(point, text, fontname=fontname, fontsize=fs, rotate=rotate, color=color, overlay=True,
-                     morph=morph)
+    for part, size, rise in text_runs(font, text):
+        point = display_point_to_page(fitz.Point(bx + ux * rise * fs, by + uy * rise * fs), page)
+        morph = None
+        if squeeze < 0.999:
+            morph = (point, fitz.Matrix(squeeze, 1) if rotate % 180 == 0 else fitz.Matrix(1, squeeze))
+        page.insert_text(point, part, fontname=fontname, fontsize=fs * size, rotate=rotate, color=color, overlay=True,
+                         morph=morph)
+        width = font.text_length(part, fontsize=fs * size) * squeeze
+        bx, by = bx + ax * width, by + ay * width
     return line_rect(font, text, fs, rot, start_along_px, center_cross_px, dpi, squeeze)
 
 
@@ -1560,11 +1564,11 @@ def run(source: Path, manifest: Path, output: Path, preview: Path, report: Path,
     for r in placed:
         if r.get("_slots"):
             written.setdefault(r["_font"].name, (r["_font"].font, set()))[1].update(
-                "".join(_unslot(r, ln[0], keep_slots=False) for ln in r["_plan"]["lines"]))
+                _drawn(r, "".join(_unslot(r, ln[0], keep_slots=False) for ln in r["_plan"]["lines"])))
             r["_plan"]["lines"] = [(_unslot(r, ln[0]), *ln[1:]) for ln in r["_plan"]["lines"]]
             continue
         written.setdefault(r["_font"].name, (r["_font"].font, set()))[1].update(
-            "".join(ln[0] for ln in r["_plan"]["lines"]))
+            _drawn(r, "".join(ln[0] for ln in r["_plan"]["lines"])))
     set_to_unicode(doc, page, written)
     doc.subset_fonts()
     output.parent.mkdir(parents=True, exist_ok=True)
@@ -1687,6 +1691,11 @@ def _place_slotted_line(page, r, choice, line, plan, rot, start, centre, dpi, fo
     point = display_point_to_page(fitz.Point(bx, by), page)
     draw_line(page, choice.name, font, line, fs, point, r["_color"], squeeze, formulas)
     return line_rect(font, line, fs, rot, start, centre, dpi, squeeze)
+
+
+def _drawn(r, text: str) -> str:
+    """真正写进页面的字：字体里没有的上标是用普通数字写的（fonts.text_runs）。"""
+    return "".join(part for part, _size, _rise in text_runs(r["_font"].font, text))
 
 
 def _unslot(r, line: str, keep_slots: bool = True) -> str:
