@@ -696,6 +696,17 @@ def is_same_number(line: str, other: str) -> bool:
     )
 
 
+def is_code_of_its_own(source: str, candidate: str) -> bool:
+    """带数字的牌号、型号，原文里又没有：可能是原文自己的下一行（「钢筋型号」「HRB400」），也可能是译文
+    （「二氧化碳」「CO2」），字面上分不开。没有数字的（ONEE、PV）多半是简称，照旧算译文。"""
+    code = clean_coverage_text(candidate)
+    return (
+        looks_like_foreign_acronym(code)
+        and any(char.isdigit() for char in code)
+        and code.casefold() not in "".join(source.split()).casefold()
+    )
+
+
 def looks_like_translation_of(source: str, candidate: str, *, source_lang: str, target_lang: str) -> bool:
     """紧跟在 ``source`` 后面的 ``candidate`` 像不像它的译文。判断两段是不是一对时用这个，不只看语种。"""
     return looks_like_target_text(

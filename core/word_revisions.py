@@ -454,12 +454,17 @@ def revision_layout(doc, *, front_matter=None) -> RevisionLayout:
 
 
 def _looks_translated(text: str, *, target_lang: str, source_lang: str, above: str | None = None) -> bool:
-    """``above``：上面那段原文。给了就还要求 ``text`` 不只是原文自己的下一行数字。"""
-    from core.translation_coverage import is_unrelated_number, looks_like_source_text, looks_like_target_text
+    """``above``：上面那段原文。给了就还要求 ``text`` 不像原文自己的下一行数字、牌号。"""
+    from core.translation_coverage import (
+        is_code_of_its_own,
+        is_unrelated_number,
+        looks_like_source_text,
+        looks_like_target_text,
+    )
 
     return bool(
         text
-        and (above is None or not is_unrelated_number(above, text))
+        and (above is None or not (is_unrelated_number(above, text) or is_code_of_its_own(above, text)))
         and looks_like_target_text(text, source_lang=source_lang, target_lang=target_lang)
         and not looks_like_source_text(text, source_lang=source_lang, target_lang=target_lang)
     )
@@ -876,6 +881,8 @@ def apply_revision_translations(
             text = translated(unit.plain)
             if not text or text == unit.plain:
                 continue
+            if untranslated_only and _is_written_below(unit.paragraph, text, text):
+                continue  # 「二氧化碳」下面已经是「CO2」：看不出是译文，译出来一样就不再写
             pieces = [("equal", text)]
         if not unit.has_revisions:
             if in_place:
@@ -1151,6 +1158,9 @@ def apply_content_control_translations(
         resolved = _resolve_translation(source, translations)
         if resolved is None:
             continue
+        following = control_paragraphs[control_index][paragraph_index + 1 : paragraph_index + 2]
+        if untranslated_only and following and paragraph_coverage_text(following[0]) == resolved.text.strip():
+            continue  # 「二氧化碳」下面已经是「CO2」：看不出是译文，译出来一样就不再写
         if (resolved.replace_only or output_translation_only) and not _paragraph_has_field(paragraph):
             _replace_paragraph_text(paragraph, resolved.text, target_lang=target_lang)
         elif (resolved.replace_only or output_translation_only) and _replace_paragraph_text_around_fields(
