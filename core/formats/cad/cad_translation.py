@@ -4171,6 +4171,7 @@ class CadTranslationPipeline:
                 for text in check.unsure:
                     text = shown_as.get(text, templates.get(text, text))
                     quality_review.setdefault(folded_from.get(text, text), ("format_code", _QUALITY_PROBLEMS["format_code"]))
+            flow.share_finals(job)
             written, unchanged = outcome.written, outcome.unchanged
             layout_unresolved, source_scaled = outcome.layout_unresolved, outcome.source_scaled
             for item in (*layout_unresolved, *source_scaled):

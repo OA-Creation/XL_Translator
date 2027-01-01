@@ -12,13 +12,13 @@ NOTE = "所有钢筋的搭接长度、锚固长度和保护层厚度均应符合
 ANSWER = "All laps, anchorage lengths and covers shall follow the current national standards and the details on this drawing."
 
 
-def _run(tmp_path, monkeypatch, *, reviewed=False):
+def _run(tmp_path, monkeypatch, *, reviewed=(), answer=ANSWER, kind="TEXT"):
     monkeypatch.setattr(process_artifacts, "APP_DATA_DIR", tmp_path / "app-data")
     files = []
     for name in ("first", "second", "third"):
         path = tmp_path / f"{name}.dxf"
         path.write_text(
-            f"0\nSECTION\n2\nENTITIES\n0\nTEXT\n5\n41\n8\n0\n1\n{NOTE}\n0\nTEXT\n5\n42\n8\n0\n20\n90\n1\n平面图\n0\nENDSEC\n0\nEOF\n",
+            f"0\nSECTION\n2\nENTITIES\n0\n{kind}\n5\n41\n8\n0\n1\n{NOTE}\n0\nTEXT\n5\n42\n8\n0\n20\n90\n1\n平面图\n0\nENDSEC\n0\nEOF\n",
             encoding="utf-8",
         )
         files.append(SimpleNamespace(path=path, name=path.name, format="dxf"))
@@ -27,8 +27,8 @@ def _run(tmp_path, monkeypatch, *, reviewed=False):
     def translate(texts, glossary):
         sent.extend(texts)
         return TranslationResults(
-            {text: ANSWER if text == NOTE else "Plan" for text in texts},
-            review_accepted={NOTE: "意思一致"} if reviewed and NOTE in texts else {},
+            {text: answer if text == NOTE else "Plan" for text in texts},
+            review_accepted={NOTE: "意思一致"} if sent.count(NOTE) in reviewed and NOTE in texts else {},
         )
 
     runner = CadTaskRunner(
@@ -54,6 +54,12 @@ def test_same_long_note_on_three_drawings_is_sent_once(tmp_path, monkeypatch):
             assert ANSWER in handle.read()
 
 
-def test_note_accepted_only_after_review_is_asked_again(tmp_path, monkeypatch):
-    sent, _results = _run(tmp_path, monkeypatch, reviewed=True)
+def test_note_once_accepted_only_after_review_is_asked_on_every_drawing(tmp_path, monkeypatch):
+    # 只有第 1 张带标记，第 2 张译得干净：第 3 张照样重新问，和中断后续译一样。
+    sent, _results = _run(tmp_path, monkeypatch, reviewed=(1,))
+    assert sent.count(NOTE) == 3
+
+
+def test_note_that_loses_words_when_written_is_asked_again(tmp_path, monkeypatch):
+    sent, _results = _run(tmp_path, monkeypatch, answer=ANSWER + " See \\Hall", kind="MTEXT")
     assert sent.count(NOTE) == 3

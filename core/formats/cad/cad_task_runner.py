@@ -573,7 +573,7 @@ class CadTaskRunner(BaseTaskRunner):
         translated_count = 0
         kept_count = 0
         memory_hits = 0
-        batch_finals: dict[tuple[str, str], tuple[str, str]] = {}  # 本批前几张图纸已定稿的长句
+        batch_finals: dict[tuple[str, str], tuple[str, str] | None] = {}  # 本批前几张图纸已定稿的长句
         api_calls = 0
         failed_files = False
         used_outputs: set[Path] = set()

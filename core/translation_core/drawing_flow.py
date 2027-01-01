@@ -41,12 +41,13 @@ def attach_resume_ledger(
     writer: resume_ledger.LedgerWriter | None,
     replay: resume_ledger.Replay | None,
     prompt: str = "",
-    batch_finals: dict[tuple[str, str], tuple[str, str]] | None = None,
+    batch_finals: dict[tuple[str, str], tuple[str, str] | None] | None = None,
 ) -> None:
     """将续译账本句柄挂到图纸管线实例上，供 :class:`DrawingCoreFlow` 在翻译每张图纸时读写。
 
     ``batch_finals``：这一批图纸共用的一份（设置指纹, 原文）→（定稿译文, 固定译法签名）。几张图纸上
-    一模一样的长说明只送一次；记忆库只存短句，帮不上这里。
+    一模一样的长说明只送一次；记忆库只存短句，帮不上这里。值为 None：这句在本批里带过复核标记，后面都
+    重新问（和续译账本的 ``hold`` 一样，续译和一次跑完才一致）。
     """
     setattr(pipeline, "_resume_writer", writer)
     setattr(pipeline, "_resume_replay", replay)
@@ -214,7 +215,7 @@ class DrawingCoreFlow:
 
         同一句可能在别的图纸检查通过、记过定稿，标记和原因又没有记下来，所以不能沿用；回答不记是哪张图纸的，
         做完的图纸续译时整张跳过，后一张会取到前一张的，所以回答也不能沿用。"""
-        if writer is None or job.raw_results is None:
+        if job.raw_results is None:
             return
         results = job.raw_results
         held = {*(getattr(results, "drafts", None) or {}), *(getattr(results, "review_accepted", None) or {})}
@@ -225,7 +226,8 @@ class DrawingCoreFlow:
 
     @staticmethod
     def _hold(job: DrawingJob, held: set[str], *, writer: resume_ledger.LedgerWriter | None) -> None:
-        if writer is None or not held:
+        batch = getattr(job.shell, "_batch_finals", None)
+        if (writer is None and batch is None) or not held:
             return
         # 定稿按图纸里的原文记；回答按真正发出去的写法记：控制码冻结过，「我的规则」的保护片段也遮过。都记。
         rules = ACTIVE_RULES.get()
@@ -234,7 +236,23 @@ class DrawingCoreFlow:
             if masked in held or not held.isdisjoint(originals):
                 both.update((masked, *originals))
         sent = {_rule_masked(rules, text)[0] for text in both} if rules else set()
-        writer.hold(job.resume_fp, sorted(both | sent))
+        if batch is not None:
+            batch.update({(job.resume_fp, text): None for text in both})
+        if writer is not None:
+            writer.hold(job.resume_fp, sorted(both | sent))
+
+    def share_finals(self, job: DrawingJob) -> None:
+        """这张图纸写好之后：没有标记的长句留给本批后面的图纸；写图时才查出问题的（会丢字、格式代码
+        说不准），后面的图纸和续译都重新问。"""
+        shell = job.shell
+        flagged = {text for text in job.finals if text in job.invalid_reasons or text in job.quality_review}
+        self._hold(job, flagged, writer=self.resume_writer or getattr(shell, "_resume_writer", None))
+        batch = getattr(shell, "_batch_finals", None)
+        if batch is None:
+            return
+        for text, final in job.finals.items():
+            if text not in flagged and len(text) >= REUSE_MIN_CHARS:
+                batch.setdefault((job.resume_fp, text), final)
 
     @contextmanager
     def _wrap_translators(
@@ -376,7 +394,7 @@ class DrawingCoreFlow:
         *,
         writer: resume_ledger.LedgerWriter | None,
     ) -> None:
-        """将走完全部检查且无需复核的译文写入定稿账本，供续译时直接零模型复用；长句也留给本批后面的图纸。"""
+        """将走完全部检查且无需复核的译文写入定稿账本，供续译时直接零模型复用；写好图再由 ``share_finals`` 留给本批后面的图纸。"""
         batch = getattr(job.shell, "_batch_finals", None)
         if writer is None and batch is None:
             return
@@ -399,12 +417,6 @@ class DrawingCoreFlow:
             return
         terms = self._fixed_terms(job)
         signatures = {text: resume_ledger.term_signature(terms, text) for text in pairs}
-        if batch is not None:
-            # 复查后才采用的、数字对不上照写的：每张图纸各自重新问、各自标记，不沿用。
-            doubtful = set(job.review_accepted) | job.number_review
-            batch.update({
-                (fp, text): (value, signatures[text]) for text, value in pairs.items()
-                if len(text) >= REUSE_MIN_CHARS and text not in doubtful
-            })
+        job.finals = {text: (value, signatures[text]) for text, value in pairs.items()}
         if writer is not None:
             writer.finals(fp, pairs, terms=signatures, file=str(job.source))
