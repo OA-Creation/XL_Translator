@@ -22,6 +22,12 @@ from core.typography_rules import normalize_typography, pack_for
 _NARROW_SPACES = {" ": " ", " ": " "}
 
 
+def same_but_spaces(left: str, right: str) -> bool:
+    """除了空格（含不换行空格）一字不差。句中的公式写成占位符时，两边的空格在纯文字里连在一起，
+    归一和收整空格后会和带占位符的那一版不同，其余文字相同就还是同一句译文。"""
+    return "".join(left.split()) == "".join(right.split())
+
+
 def enabled(target_lang: str | None) -> bool:
     """本次任务要不要做排印归一：目标语言有规则包。"""
     return pack_for(target_lang) is not None

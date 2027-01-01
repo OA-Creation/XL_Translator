@@ -52,6 +52,7 @@ from core.translation_core.rules_qa import (
 from core.translation_core.rules_units import (
     InlineMarkEngine,
     has_text,
+    marked_settled,
     mask_protected,
     same_text,
     strip_marks,
@@ -859,4 +860,4 @@ def _marked(marks: Any, sent: str, masks: list[str], restored: str, rules: RuleS
     entry = marks.marked_translations.get(ruled) if marks is not None else None
     value = RuleSession.unmask(entry[1], fragments) if entry is not None else None
     value = unmask_protected(value, masks) if value is not None else None
-    return value.strip() if value is not None and strip_marks(value).strip() == restored else ""
+    return value.strip() if value is not None and marked_settled(value, restored) else ""
