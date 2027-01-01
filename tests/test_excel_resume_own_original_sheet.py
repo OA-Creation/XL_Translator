@@ -16,6 +16,7 @@ from core.language_preflight import LanguagePreflightResult
 from core.post_write_check import excel_cells_still_source
 from core.resume_detection import baseline_missing_source_texts, count_untranslated_in_output
 from core.task_runner import TaskRunner
+from core.xlsx_patcher import write_bilingual_workbook
 from tests.test_excel_resume import (
     _fake_translate,
     _fake_translate_with_sources,
@@ -179,6 +180,14 @@ def test_first_run_skips_copies_in_an_old_output_that_lost_its_marker(tmp_path, 
 def test_sheets_that_do_not_match_cell_by_cell_are_the_users_own(tmp_path, parent, own):
     source = _book(tmp_path / "a.xlsx", {"数据": parent, "数据_原文": own})
     assert own_sheet_titles(source, **LANGS) == ["数据", "数据_原文"]
+
+
+@pytest.mark.parametrize("backfill", [True, False])
+def test_copy_is_recognised_although_its_formulas_read_other_copies(tmp_path, backfill):
+    path = _book(tmp_path / "a.xlsx", {"数据": ["合格"], "汇总": ["合格", "=COUNTA(数据!A:A)"]})
+    write_bilingual_workbook(path, translations=DONE, target_lang="en", keep_original_sheets=True)
+    assert load_workbook(path)["汇总_原文"]["A2"].value == "=COUNTA('数据_原文'!A:A)"
+    assert own_sheet_titles(path, **LANGS, formula_display_value_backfill=backfill) == ["数据", "汇总"]
 
 
 def test_check_after_writing_looks_at_own_sheets_but_not_at_copies(tmp_path):

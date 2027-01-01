@@ -450,6 +450,8 @@ def own_sheet_titles(
             found = {}
             for row in sheets[title].iter_rows():
                 for cell in row:
+                    if shown is None and getattr(cell, "data_type", None) == "f":
+                        continue  # 不翻公式时公式不算文字；副本的公式指着别的副本，本来就和母表不同
                     text = _resolve_cell_text(cell, shown, formula_display_value_backfill)
                     if text := clean_coverage_text(text or ""):
                         found[cell.coordinate] = text

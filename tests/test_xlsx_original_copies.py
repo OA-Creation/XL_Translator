@@ -89,3 +89,18 @@ def test_names_pointing_at_a_translated_sheet_are_replaced_by_the_range(tmp_path
     assert _copy_formulas(tmp_path / "a.xlsx", formulas, names, {"同名": "汇总!$A$1"}) == [
         "VLOOKUP(A1,'数据_原文'!$A$1:$B$2,2,FALSE)*税率", "相对", 'A1&"价格表"', "'汇总_原文'!$A$1",
     ]  # fmt: skip
+
+
+def test_names_written_with_their_sheet_are_not_pointed_at_a_copy_that_lacks_them(tmp_path: Path) -> None:
+    book = openpyxl.Workbook()
+    book.active.title = "数据"
+    book.active["A1"] = "钢筋"
+    for name, text in {"单价": "数据!$B$1", "税率": "0.2"}.items():
+        book.active.defined_names[name] = DefinedName(name, attr_text=text)
+    book.defined_names["币种"] = DefinedName("币种", attr_text="0.9")
+    for row, formula in enumerate(["数据!单价*数据!B1", "'数据'!税率*数据!B1", "数据!币种"], 1):
+        book.active.cell(row, 3).value = f"={formula}"
+    book.save(tmp_path / "a.xlsx")
+    write_bilingual_workbook(tmp_path / "a.xlsx", translations={"钢筋": "Rebar"}, target_lang="en", keep_original_sheets=True)
+    copy = openpyxl.load_workbook(tmp_path / "a.xlsx")["数据_原文"]
+    assert [cell.value for cell in copy["C"]] == ["='数据_原文'!$B$1*'数据_原文'!B1", "='数据'!税率*'数据_原文'!B1", "=数据!币种"]
