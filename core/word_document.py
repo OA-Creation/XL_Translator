@@ -2577,6 +2577,22 @@ def _apply_content_control_translations(
         return 0
 
 
+def translated_revision_units(
+    doc, layout: RevisionLayout, *, mode: str, include_headers_footers: bool, target_lang: str, source_lang: str
+) -> frozenset[int] | None:
+    """补译：写任何译文之前，哪几段修订上次已经译过（序号和 apply_revision_translations 处理的顺序一致）。"""
+    if normalize_revision_mode(mode) != REVISION_MODE_TRANSLATE:
+        return None
+    try:
+        outside = OutsideRevisions.load(doc, include_headers_footers=include_headers_footers)
+        return word_revisions.already_translated_units(
+            [*layout.units, *outside.units], target_lang=target_lang, source_lang=source_lang
+        )
+    except Exception as exc:  # noqa: BLE001 - 修订读取异常不该拖垮正文翻译
+        logger.warning(f"读取 Word 修订失败：{exc!r}")
+        return None
+
+
 def _apply_revision_translations(
     doc: Document, translations: dict[str, str], *, include_headers_footers: bool = False, measured_boxes: list | None = None,
     **kwargs,
