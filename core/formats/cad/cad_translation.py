@@ -2554,12 +2554,26 @@ def _loose_attdef_as_text(records: list[DxfRecord], unit: CadTextUnit, start: in
 
 
 def _bilingual_dimension(
-    unit: CadTextUnit, translation: str | None, *, below: bool,
+    unit: CadTextUnit, translations: Mapping[str, str], *, below: bool,
 ) -> tuple[str, list[tuple[bool, str]]] | None:
-    """写成几行的尺寸标注替代文字的双语值（见 cad_dimension_lines）；别的都是 None。"""
-    if unit.entity_type not in _DIMENSION_TYPES or not translation:
+    """写成几行的尺寸标注（替代文字、图上显示的那份）的双语值（见 cad_dimension_lines）；别的都是 None。"""
+    if unit.entity_type in _DIMENSION_TYPES:
+        translation = translations.get(unit.plain_text, "")
+    elif unit.derived_from and unit.entity_type == "MTEXT":
+        translation = "\n".join(
+            translations.get(line, line) for line in dimension_plain(unit.original, _plain_text).split("\n")
+        )
+    else:
+        return None
+    if not translation:
         return None
     return write_lines(unit.original, translation, _safe_translation, _plain_text, below=below)
+
+
+def _without_measured_lines(unit: CadTextUnit, translations: Mapping[str, str]) -> CadTextUnit:
+    """图上显示的多行尺寸标注：另写一段译文时，只有测量值的那几行不再写第二遍。"""
+    runs = tuple(run for run in unit.runs if run.text in translations)
+    return replace(unit, runs=runs) if unit.derived_from and len(unit.runs) > 1 and runs else unit
 
 
 def _write_bilingual(
@@ -2598,7 +2612,10 @@ def _write_bilingual(
         records[end:end] = line
         return line[0]
     original = "".join(records[index].value for index in unit.record_indices)
-    if entity_type in {"MTEXT", "MLEADER", "MULTILEADER"}:
+    by_line = _bilingual_dimension(unit, translations, below=below)
+    if by_line is not None and entity_type == "MTEXT":
+        _write_mtext_value(records, unit, by_line[0], escape=escape)
+    elif entity_type in {"MTEXT", "MLEADER", "MULTILEADER"}:
         translated = _assemble_runs(records, unit, translations, escape=escape, run_font=run_font)
         part = "{\\H%sx;%s}" % (_BILINGUAL_SCALE, translated)
         _write_mtext_value(records, unit, f"{original}\\P{part}" if below else f"{part}\\P{original}", escape=escape)
@@ -2619,10 +2636,8 @@ def _write_bilingual(
         encoded = _encode_dxf_text(_safe_translation(unit.original, translation), multiline=False, escape=escape)
         joiner = _ATTRIB_SEPARATOR if entity_type in {"ATTRIB", "ATTDEF", _MLEADER_ATTR} else "\\P"
         value = f"{original}{joiner}{encoded}" if below else f"{encoded}{joiner}{original}"
-        if entity_type in _DIMENSION_TYPES:
-            by_line = _bilingual_dimension(unit, translation, below=below)
-            if by_line is not None:
-                value = _encode_dxf_text(by_line[0], multiline=False, escape=escape)
+        if by_line is not None:
+            value = _encode_dxf_text(by_line[0], multiline=False, escape=escape)
         index = unit.record_indices[0]
         records[index] = _record_copy(records[index], value=value)
         for extra in unit.record_indices[1:]:
@@ -4662,7 +4677,7 @@ class CadTranslationPipeline:
             apply_v3_bilingual_writeback(
                 records,
                 units=units,
-                candidates=candidates,
+                candidates=[_without_measured_lines(unit, written) for unit in candidates],
                 written=written,
                 unchanged=unchanged,
                 kept_texts=kept_texts,
@@ -4798,7 +4813,7 @@ class CadTranslationPipeline:
                 else:
                     own: list[Part] = [(None, unit.original)]
                     both = own + parts if below else parts + own
-                    by_line = _bilingual_dimension(unit, written.get(unit.plain_text), below=below)
+                    by_line = _bilingual_dimension(unit, written, below=below)
                     if by_line is not None:
                         both = [(unit.plain_text if translated else None, text) for translated, text in by_line[1]]
                     check.intact([_written_value(records, unit)], both, multiline=multiline)

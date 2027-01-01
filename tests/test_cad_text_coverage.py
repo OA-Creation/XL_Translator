@@ -364,3 +364,29 @@ def test_bilingual_two_line_dimension_repeats_neither_value_nor_line_mark(tmp_pa
     )
     assert f"1\n{expected}\n" in text.replace("\\U+51C0\\U+5BBD", "净宽")
     assert text.count("Clear width") == 2
+    # 图上显示的那份也只有一个测量值。
+    assert text.count("1504") == 1
+
+
+@pytest.mark.parametrize("override,answer,expected", [
+    ("\\P净宽", "Clear width", "\\PClear width"),
+    ("\\X净宽", "Clear width", "\\XClear width"),
+    ("净宽\\P", "Clear width", "Clear width\\P"),
+    ("\\P<>\\P净宽", "⟦1⟧\nClear width", "\\P<>\\PClear width"),
+])
+def test_empty_lines_of_a_dimension_are_kept(tmp_path, monkeypatch, override, answer, expected):
+    _on(monkeypatch, "cad_dimension_text")
+    source = "⟦1⟧\n净宽" if "<>" in override else "净宽"
+    text, _, _ = _translate(tmp_path, _dimension_drawing(override, "另一段"), {source: answer})
+    assert f"1\n{expected}\n" in text
+
+
+@pytest.mark.parametrize("mode,expected", [
+    ("source_first", "{\\C1;<>\\X净宽\\PClear width}"), ("translation_first", "{\\C1;<>\\XClear width\\P净宽}"),
+])
+def test_bilingual_dimension_keeps_braces_over_two_lines_paired(tmp_path, monkeypatch, mode, expected):
+    _on(monkeypatch, "cad_dimension_text")
+    text, _, _ = _translate(
+        tmp_path, _dimension_drawing("{\\C1;<>\\X净宽}", "1504\\P净宽"), {"⟦1⟧\n净宽": "⟦1⟧\nClear width"}, display_mode=mode,
+    )
+    assert f"1\n{expected}\n" in text.replace("\\U+51C0\\U+5BBD", "净宽")
