@@ -145,6 +145,12 @@ class ChineseTests(unittest.TestCase):
         self.assertEqual(fix("北京 (总部) 办公", "zh"), "北京（总部）办公")
         self.assertEqual(fix("比如:A、B", "zh"), "比如：A、B")
 
+    def test_markdown_image_stays_an_image(self) -> None:
+        for text in ("点击图标 ![图标]⟦1⟧ 开始。", "点击![图标](img/icon.png)开始。", "先断电。![图标][1]"):
+            for target in ("zh", "zh_hant"):
+                self.assertEqual(fix(text, target), text, text)
+        self.assertEqual(fix("注意! 先断电", "zh"), "注意！先断电")
+
     def test_traditional_quotes(self) -> None:
         self.assertEqual(fix('他說"你好"然後走了.', "zh_hant"), "他說「你好」然後走了。")
 
