@@ -178,6 +178,40 @@ def _canonicalize_prompt_map(value: object) -> dict[str, dict[str, str]]:
     return result
 
 
+def _merge_custom_prompts(own: object, incoming: object) -> tuple[dict[str, dict[str, str]], dict[str, str]]:
+    """「补充要求」取并集：本机写过的名称和内容都不动，同名而内容不同的，文件里那条叫「名称 (2)」。
+
+    本机那条不改名，选中的补充要求、「我的规则」里按名称选的适用范围就都还指着它。
+    第二个返回值是改了名的：文件里的名称 → 导入后的名称，文件选中的那条要跟着换。
+    """
+    result = _canonicalize_prompt_map(own)
+    from_file = _canonicalize_prompt_map(incoming)
+    renamed: dict[str, str] = {}
+    for name, prompt in from_file.items():
+        target, number = name, 2
+        # 已有同样内容的「名称 (n)」就是上次导入的那条，不再多存一份。
+        while target in result and result[target] != prompt or target != name and target in from_file:
+            target = f"{name} ({number})"
+            number += 1
+        result[target] = prompt
+        if target != name:
+            renamed[name] = target
+    return result, renamed
+
+
+def _merge_page_prompts(own: dict[str, Any], incoming: dict[str, Any], prefix: str = "") -> dict[str, Any]:
+    """一个页面的补充要求并进本机后的导入内容；文件没带补充要求就原样返回。"""
+    prompts_key, preset_key = f"{prefix}domain_custom_prompts", f"{prefix}domain_preset"
+    if prompts_key not in incoming:
+        return incoming
+    merged, renamed = _merge_custom_prompts(own.get(prompts_key), incoming[prompts_key])
+    result = {**incoming, prompts_key: merged}
+    if preset_key in incoming:
+        preset = str(incoming[preset_key] or "").strip()
+        result[preset_key] = renamed.get(preset, incoming[preset_key])
+    return result
+
+
 def build_document_config_export_payload(settings: AppSettings) -> dict[str, Any]:
     """Build the full document-translation bundle for the current settings."""
     payload = settings.model_dump(mode="json")
@@ -283,6 +317,8 @@ def apply_document_config_import(
     keeps the importing machine's own value.  The caller owns persistence.
     """
     payload = settings.model_dump(mode="json")
+    for prefix in ("", "excel_", "word_", "cad_"):
+        imported = _merge_page_prompts(payload, imported, prefix)
     for key, value in fill_pdf_review_level(payload, imported).items():
         if key in ("rate", "extensions") and isinstance(value, dict):
             # 按文件类型逐项合并：包里没带的文件类型、没带的项，保持本机原样。
@@ -291,8 +327,10 @@ def apply_document_config_import(
                 if isinstance(values, dict):
                     if key == "extensions":
                         values = {name: item for name, item in values.items() if name not in _EXTENSION_LAYOUT_FIELDS}
-                        if "domain_custom_prompts" in values:
-                            values = {**values, "domain_custom_prompts": _canonicalize_prompt_map(values["domain_custom_prompts"])}
+                        values = _merge_page_prompts(dict(current.get(surface) or {}), values)
+                        if not values.get("prompt"):
+                            # 空表示对方用的是默认规则，不是要清掉本机改过的那份。
+                            values.pop("prompt", None)
                     current[surface] = {**dict(current.get(surface) or {}), **values}
             payload[key] = current
             continue
