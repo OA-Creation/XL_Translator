@@ -288,8 +288,8 @@ class ReviewEdit103W2ServiceTests(IsolatedAppDataTestCase):
         assert hint is not None
         self.assertEqual(hint["old_frag"], "栏杆")
         self.assertEqual(hint["new_frag"], "护栏")
-        # 跨条目共现自动反推法文源词 garde-corps，且默认作用域落在项目文件夹
-        self.assertEqual(hint["source_frag"], "garde-corps")
+        # 记忆库里没有「栏杆」这条：不从别的条目猜原文词，留空由用户填；默认作用域落在项目文件夹
+        self.assertEqual(hint["source_frag"], "")
         self.assertEqual(hint["lang_pair"], "fr-zh")
         self.assertEqual(hint["scope"], "morocco-substation")
         # 其余可写条目共 2 处（r2、r3），自动排除不可写的 r4
@@ -346,7 +346,6 @@ class ReviewEdit103W2ServiceTests(IsolatedAppDataTestCase):
         found = term_diff.locate_source_term(
             long_source,
             "总开关",
-            other_sources=[],
             max_len=25,
             lang_pair="fr-zh",
         )

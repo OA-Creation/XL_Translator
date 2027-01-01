@@ -20,7 +20,6 @@ from core.review_edit.store import CONFIRMED, KEEP_SOURCE
 
 _CJK_RE = re.compile(r"[\u3400-\u4dbf\u4e00-\u9fff]")
 _WORD_CHAR_RE = re.compile(r"[A-Za-z0-9À-ÖØ-öø-ÿ_-]")
-_LATIN_TERM_RE = re.compile(r"[A-Za-zÀ-ÖØ-öø-ÿ][A-Za-z0-9À-ÖØ-öø-ÿ'_-]{2,39}")
 _PUNCT_ONLY_RE = re.compile(r"^[\W_0-9]+$", re.UNICODE)
 _CLAUSE_PUNCT_RE = re.compile(r"[。！？.!?\n；;，,]")
 
@@ -251,37 +250,6 @@ def find_task_matches(
     return matches
 
 
-def _extract_source_candidates(text: str, max_len: int) -> list[str]:
-    cleaned = str(text or "").strip()
-    if not cleaned:
-        return []
-    candidates: list[str] = []
-    if _has_cjk(cleaned):
-        for seg in re.findall(r"[\u3400-\u4dbf\u4e00-\u9fff]{2,12}", cleaned):
-            seg_len = len(seg)
-            upper = min(seg_len, max_len, 8)
-            for size in range(upper, 1, -1):
-                for start in range(seg_len - size + 1):
-                    gram = seg[start : start + size]
-                    if gram[0] in _CJK_PARTICLES or gram[-1] in _CJK_PARTICLES:
-                        continue
-                    candidates.append(gram)
-    else:
-        for match in _LATIN_TERM_RE.finditer(cleaned):
-            word = match.group(0).strip("-_'")
-            if len(word) >= 3 and len(word) <= max_len and word.casefold() not in _LATIN_STOPWORDS:
-                candidates.append(word)
-    # 保持顺序去重
-    seen: set[str] = set()
-    unique: list[str] = []
-    for cand in candidates:
-        k = cand.casefold()
-        if k not in seen:
-            seen.add(k)
-            unique.append(cand)
-    return unique
-
-
 def _lookup_tm_source(source: str, old_frag: str, lang_pair: str) -> str:
     if not source or not old_frag or not lang_pair:
         return ""
@@ -308,7 +276,6 @@ def _lookup_tm_source(source: str, old_frag: str, lang_pair: str) -> str:
 def locate_source_term(
     source: str,
     old_frag: str,
-    other_sources: Sequence[str],
     *,
     max_len: int = 25,
     lang_pair: str = "",
@@ -326,22 +293,8 @@ def locate_source_term(
     tm_hit = _lookup_tm_source(src, old, lang_pair)
     if tm_hit and len(tm_hit) <= max_len:
         return tm_hit
-    # 3. 跨条目共现交集：本句原文与本任务其余含 old_frag 的条目原文共享的最长实词/词组
-    if other_sources:
-        candidates = _extract_source_candidates(src, max_len)
-        folded_others = [str(s or "").casefold() for s in other_sources if str(s or "").strip()]
-        if candidates and folded_others:
-            min_hits = max(1, (len(folded_others) + 1) // 2)
-            scored: list[tuple[int, int, str]] = []
-            for cand in candidates:
-                c_low = cand.casefold()
-                hits = sum(1 for other in folded_others if c_low in other)
-                if hits >= min_hits:
-                    scored.append((hits, len(cand), cand))
-            if scored:
-                scored.sort(key=lambda item: (item[0], item[1]), reverse=True)
-                return scored[0][2]
-    # 认不出就留空，由用户填。改的只是译文里的几个字，不能拿整句原文去配：以后整句都会只译成这几个字。
+    # 认不出就留空，由用户填：不拿别的条目里共有的字去猜（单复数、词组宽窄都分不清，界面一点就按这一对存了）。
+    # 改的只是译文里的几个字，不能拿整句原文去配：以后整句都会只译成这几个字。
     return ""
 
 
@@ -378,7 +331,6 @@ def build_term_hint(
     source_frag = locate_source_term(
         source,
         diff.old_frag,
-        [m["source"] for m in matches],
         max_len=max_len,
         lang_pair=pair,
     )
