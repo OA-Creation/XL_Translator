@@ -189,6 +189,8 @@ class DrawingCoreFlow:
         if writer is not None and replay is not None:
             # 上次带过复查标记的句子接着记下：这次又中断时，下一次照样知道要重新问。
             writer.hold(fp, sorted(text for key, text in replay.held if key == fp))
+        if batch is not None and replay is not None:  # 上次带过标记的，这次后面的图纸也不沿用
+            batch.update({key: None for key in replay.held if key[0] == fp})
         if not job.remaining or (replay is None and not batch):
             return
         terms = self._fixed_terms(job)
@@ -245,7 +247,10 @@ class DrawingCoreFlow:
         """这张图纸写好之后：没有标记的长句留给本批后面的图纸；写图时才查出问题的（会丢字、格式代码
         说不准），后面的图纸和续译都重新问。"""
         shell = job.shell
-        flagged = {text for text in job.finals if text in job.invalid_reasons or text in job.quality_review}
+        flagged = {
+            text for text in job.finals
+            if text in job.invalid_reasons or text in job.quality_review or text in job.review_accepted
+        }
         self._hold(job, flagged, writer=self.resume_writer or getattr(shell, "_resume_writer", None))
         batch = getattr(shell, "_batch_finals", None)
         if batch is None:
