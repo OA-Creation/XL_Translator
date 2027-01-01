@@ -10,7 +10,6 @@ from docx import Document
 from docx.oxml import parse_xml
 from docx.oxml.ns import nsdecls, qn
 
-from core.review_edit.replay import Plan, activated
 from core.task_runner import DoneMsg
 from core.word_document import WordFileItem, write_bilingual_docx
 from core.word_task_runner import WordTaskRunner
@@ -117,15 +116,3 @@ class ResumeKeepsFormatsTests(IsolatedAppDataTestCase):
                 self.assertIn("Article %1", labels)
                 if translation_only:
                     self.assertNotIn("第%1条", labels)
-
-    def test_updating_an_older_continued_task_does_not_ask_about_numbering(self) -> None:
-        """以前续译的任务没问过编号格式：更新译文时不当成「记录里没有」而拒绝写回，编号格式照旧。"""
-        with tempfile.TemporaryDirectory() as temporary:
-            source = Path(temporary) / "report.docx"
-            _build(source)
-            item = WordFileItem(path=source, name=source.name, size_kb=1.0, relative_path=source.name)
-            runner = WordTaskRunner([item], AppSettings(source_lang="zh", target_lang="en"), untranslated_only=True)
-            plan = Plan({"answers": {}, "calls": {}}, {})
-            with activated(plan):
-                found = runner._numbering_templates(plan.engine(), source, "en", "zh", item, may_be_unrecorded=True)
-            self.assertEqual((found, plan.misses), ({}, []))

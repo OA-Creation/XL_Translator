@@ -3642,12 +3642,8 @@ class WordTaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
             if written:
                 self._log("INFO", f"已存入记忆库 {written} 条")
 
-    def _numbering_templates(
-        self, engine, source_path, target_lang: str, source_lang: str | None, file_item, *,
-        may_be_unrecorded: bool = False,
-    ) -> dict[str, str]:
-        """这份文件编号格式里的字（「Article %1」）请模型翻一次；翻不出来的沿用原格式。
-        ``may_be_unrecorded``：以前的续译任务没问过这一步，更新译文时照当时的成品不换格式。"""
+    def _numbering_templates(self, engine, source_path, target_lang: str, source_lang: str | None, file_item) -> dict[str, str]:
+        """这份文件编号格式里的字（「Article %1」）请模型翻一次；翻不出来的沿用原格式。"""
         file_name = file_item.name
         session = getattr(self, "_word_facts_session", None) or office_parse_cache.WordFactsSession(
             protect_front_matter=getattr(self, "_protect_front_matter", False),
@@ -3669,13 +3665,10 @@ class WordTaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
         )
         if not templates:
             return {}
-        # 带上文件：几份文件的编号格式常常一样，每份各问一次，回答可能不同。
-        about = [str(file_item.path), templates, target_lang, source_lang or "auto"]
-        if may_be_unrecorded and not review_replay.can_recall("numbering", about):
-            return {}
         translated = review_replay.recall(
             "numbering",
-            about,
+            # 带上文件：几份文件的编号格式常常一样，每份各问一次，回答可能不同。
+            [str(file_item.path), templates, target_lang, source_lang or "auto"],
             lambda: translate_numbering_templates(engine, templates, target_lang, source_lang or "auto"),
         )
         plan = review_replay.current()
@@ -3841,9 +3834,7 @@ class WordTaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
                     ),
                     formula_flags=self._formula_flags or None,
                     numbering_templates=(
-                        self._numbering_templates(
-                            engine, source_path, target_lang, file_source_lang, file_item, may_be_unrecorded=True
-                        )
+                        self._numbering_templates(engine, source_path, target_lang, file_source_lang, file_item)
                         if settings.word_output.output_translation_only
                         else None
                     ),

@@ -10,6 +10,7 @@ import tempfile
 import threading
 import uuid
 import zipfile
+from contextlib import contextmanager
 from copy import deepcopy
 
 from lxml import etree
@@ -2237,8 +2238,10 @@ def write_bilingual_docx(
                 target_lang=target_lang,
             )
             if pieces:
-                _rewrite_translation_paragraph(translation_paragraph, pieces, marks, target_lang=target_lang)
-                flag_formulas(translation_paragraph, marks, source, location=f"body.paragraph[{paragraph_index}]")
+                with _rewriting_translation_paragraph(
+                    translation_paragraph, pieces, marks, written=translated_text, target_lang=target_lang
+                ):
+                    flag_formulas(translation_paragraph, marks, source, location=f"body.paragraph[{paragraph_index}]")
             else:
                 _copy_math_to_translation([paragraph], translation_paragraph)
             if review_mark:
@@ -2288,10 +2291,10 @@ def write_bilingual_docx(
         elif cell_marked and len(cell_mark.paragraphs) == 1:
             translation_paragraph = _append_translation_to_cell(cell, resolved.text, target_lang=target_lang)
             only = cell_mark.paragraphs[0]
-            _rewrite_translation_paragraph(
-                translation_paragraph, only.pieces_for(cell_marked), only, target_lang=target_lang
-            )
-            flag_formulas(translation_paragraph, only, source, location=cell_locations.get(id(cell), ""))
+            with _rewriting_translation_paragraph(
+                translation_paragraph, only.pieces_for(cell_marked), only, written=resolved.text, target_lang=target_lang
+            ):
+                flag_formulas(translation_paragraph, only, source, location=cell_locations.get(id(cell), ""))
             marked_write_count += 1
         elif (resolved.replace_only or output_translation_only) and source in (layout_only_cells or ()):
             if not _replace_cell_text(cell, resolved.text, target_lang=target_lang, keep_source=False):
@@ -3058,17 +3061,29 @@ def _write_marked_runs(
         _set_latin_run_font(Run(run, paragraph), target_lang=target_lang)
 
 
-def _rewrite_translation_paragraph(paragraph: Paragraph, pieces, marks, *, target_lang: str) -> None:
+@contextmanager
+def _rewriting_translation_paragraph(paragraph: Paragraph, pieces, marks, *, written: str, target_lang: str):
     """双语版式新插的译文段：主体用原文主体那截的格式（原文主体没有直接格式时沿用刚生成的
     那个 run 的格式），标记那几截用原文格式。刚生成的 run 只继承全段一致的格式，「第一行↵
     第二行重点（红）」这种主体是红字的段，译文主体就不红了。图片、脚注编号留在原文段里，
-    译文段只复制制表符、换行。"""
+    译文段只复制制表符、换行。
+
+    ``written`` 是刚写进这一段的译文；段里比它多出来的开头是写成文字的编号（第 5 级及以下），
+    换完内容再接回段首。标黄要在接回之前做（位置从译文第一个字算起），放在 with 里面。"""
     if not pieces:
+        yield
         return
+    label = paragraph.text.removesuffix(written) if paragraph.text.endswith(written) else ""
+    label_run = deepcopy(paragraph.runs[0]._r) if label else None
     base = marks.base_rpr
     if base is None and paragraph.runs:
         base = paragraph.runs[0]._r.find(qn("w:rPr"))
     _write_marked_runs(paragraph, pieces, marks.groups, base, target_lang=target_lang, keep_objects=False)
+    yield
+    if label_run is not None:
+        Run(label_run, paragraph).text = label
+        p_pr = paragraph._p.pPr
+        paragraph._p.insert(0 if p_pr is None else paragraph._p.index(p_pr) + 1, label_run)
 
 
 def _replace_cell_text_marked(cell: _Cell, translation: str, marks, *, target_lang: str) -> None:
@@ -3115,9 +3130,9 @@ class MarkedWriter:
         entry = self.marked_translations.get(source)
         marks = _place_marks(place) if entry else None
         marked = _usable_marked_pieces(marks, entry, translation)
-        if not marked or (isinstance(place, Paragraph) and not marks.pieces_for(marked)):
+        if marks is None or not marked:
             return None
-        return _MarkedWrite(self, place, marks, marked, source, location)
+        return _MarkedWrite(self, place, marks, marked, translation, source, location)
 
 
 @dataclass
@@ -3126,6 +3141,7 @@ class _MarkedWrite:
     place: Paragraph | _Cell
     marks: Any
     marked: str
+    translation: str
     source: str
     location: str
 
@@ -3135,17 +3151,20 @@ class _MarkedWrite:
         if spans and _flag_formula_sentences(writer.doc, paragraph, spans, _lead_length(marks)) and writer.issue_callback:
             writer.issue_callback({"kind": "formula_position", "location": self.location, "source": self.source})
 
-    def replace_source(self) -> None:
-        """只输出译文：原地换掉原文。"""
+    def replace_source(self) -> bool:
+        """只输出译文：原地换掉原文。标记拆不开时什么都不动，返回 False。"""
         lang = self.writer.target_lang
         if isinstance(self.place, Paragraph):
             pieces = self.marks.pieces_for(self.marked)
+            if not pieces:
+                return False
             _write_marked_runs(self.place, pieces, self.marks.groups, self.marks.base_rpr, target_lang=lang)
             self._flag(self.place, self.marks)
-            return
+            return True
         _replace_cell_text_marked(self.place, self.marked, self.marks, target_lang=lang)
         for line, (paragraph, marks) in enumerate(zip(_place_paragraphs(self.place), self.marks.paragraphs)):
             self._flag(paragraph, marks, line)
+        return True
 
     def write_translation(self, paragraph: Paragraph) -> bool:
         """双语：把刚插入的译文段换成带格式的。一格里有几段的照整段写法，返回 False。"""
@@ -3157,8 +3176,10 @@ class _MarkedWrite:
         pieces = own.pieces_for(self.marked)
         if not pieces:
             return False
-        _rewrite_translation_paragraph(paragraph, pieces, own, target_lang=self.writer.target_lang)
-        self._flag(paragraph, own)
+        with _rewriting_translation_paragraph(
+            paragraph, pieces, own, written=self.translation, target_lang=self.writer.target_lang
+        ):
+            self._flag(paragraph, own)
         return True
 
 

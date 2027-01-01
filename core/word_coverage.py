@@ -438,8 +438,8 @@ def write_untranslated_docx(
             if already_written:
                 # 续译底稿里紧挨着的下一段就是这条译文，不再插；复核标记照样涂在它上面。
                 translation_paragraph = body_paragraphs[index + 1]
-            elif output_translation_only and marked and not _paragraph_has_field(paragraph):
-                marked.replace_source()
+            elif output_translation_only and marked and not _paragraph_has_field(paragraph) and marked.replace_source():
+                pass
             elif output_translation_only and not _paragraph_has_field(paragraph):
                 _replace_paragraph_text(paragraph, translation, target_lang=target_lang)
             elif output_translation_only and _replace_paragraph_text_around_fields(
@@ -489,8 +489,8 @@ def write_untranslated_docx(
                 continue
             already_written = bool(unit.data.get(ALREADY_WRITTEN))
             marked = marked_writer.prepare(cell, source_text, translation, unit.location)
-            if output_translation_only and marked:
-                marked.replace_source()
+            if output_translation_only and marked and marked.replace_source():
+                pass
             elif output_translation_only:
                 _replace_cell_text(cell, translation, target_lang=target_lang)
             elif not already_written:
