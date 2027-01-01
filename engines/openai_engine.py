@@ -7,7 +7,9 @@ from core.text_transport import (
     JSON_OUTPUT_KEY,
     TEMPERATURE_KEY,
     THINKING_KEY,
+    partial_without_thinking,
     request_text,
+    usable_answer,
 )
 from core.thinking_capabilities import (
     THINKING_REQUEST_PARAM_NAMES,
@@ -76,14 +78,16 @@ class OpenAIEngine(BatchTranslateMixin, TranslationEngine):
         temperature = translation_temperature() if self._model_role == "translation" else None
         if temperature is not None:
             extra = {**extra, TEMPERATURE_KEY: temperature}
-        text, self.last_route = request_text(
-            base_url=self._base_url, api_key=self._api_key, model=self._model,
-            system=system, user=user_msg, api_mode=self._api_mode or "auto",
-            connection_id=self._connection_id,
-            model_role=self._model_role,
-            chat_extra=extra,
-        )
-        return text
+        request = f"{system}\n{user_msg}"
+        with partial_without_thinking(request):
+            text, self.last_route = request_text(
+                base_url=self._base_url, api_key=self._api_key, model=self._model,
+                system=system, user=user_msg, api_mode=self._api_mode or "auto",
+                connection_id=self._connection_id,
+                model_role=self._model_role,
+                chat_extra=extra,
+            )
+        return usable_answer(text, request)
 
     def _call_responses_api(self, system: str, user_msg: str) -> str:
         extra = None

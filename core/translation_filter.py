@@ -483,6 +483,41 @@ def _is_structured_literal(text: str) -> bool:
     return bool(_ADDRESS_OR_FILENAME_RE.search(text) or _PATH_RE.match(text))
 
 
+# 编号和标题之间没打空格：「1.Introduction」「3.2.Matériaux」「(3)Scope」。编号后面只有文字，
+# 不含数字和网址、路径用的符号；小数「1.5kg」、「1.example.com/page」不算。
+_NUMBER_THEN_WORDS_RE = re.compile(
+    r"(?:\d{1,3}(?:\.\d{1,3})*[.)、）．]|[(（]\d{1,3}[)）])([^\W\d_][^\d_./\\@?=#%\s]*)"
+)
+_CAPITALIZED_WORD_RE = re.compile(r"[^\W\d_a-zà-öø-ÿ][a-zà-öø-ÿ]{2,}")
+_FOUR_LETTERS_RE = re.compile(r"[^\W\d_]{4,}")
+# 词后面跟编号：「Article1」「Article3:Garanties」。词要大写开头加小写，型号代码不是这样写的。
+_WORD_THEN_NUMBER_RE = re.compile(r"[A-ZÀ-ÖØ-Þ][a-zà-öø-ÿ]{3,}\d{1,3}(?:[:：(（][^\W\d_]+[)）]?)?")
+# 假名、谚文，以及词间不空格的泰、老、缅、高棉文：型号代码里不会有，和数字连写也是要翻的字
+# （「제1조(목적)」「ステップ3」）。只许文字、数字、括号和顿号一类，网址、文件名不算。
+_NEVER_CODE_RE = re.compile(_KANA_OR_HANGUL_RE.pattern[:-1] + r"\u0e00-\u0eff\u1000-\u109f\u1780-\u17ff]")
+_PLAIN_TEXT_MARKS_RE = re.compile(r"[^._/\\@?=#&%\s]+")
+
+
+def _words_after_number(line: str) -> str:
+    """「1.Introduction」→「Introduction」；不是这种写法（含「1.dwg」这样的文件名）返回空串。"""
+    match = _NUMBER_THEN_WORDS_RE.fullmatch(line)
+    if not match:
+        return ""
+    words = match.group(1)
+    if _CAPITALIZED_WORD_RE.match(words) or _NEVER_CODE_RE.search(words):
+        return words
+    if re.fullmatch(r"[\d.]+\.[a-z]+", line) or _is_structured_literal(line):
+        return ""  # 「12.sldprt」「1.dwg」是文件名
+    return words if _FOUR_LETTERS_RE.search(words) else ""
+
+
+def _is_word_with_number(line: str) -> bool:
+    """「Article1」「제1조(목적)」：词和编号连着写，不是型号代码。"""
+    if _NEVER_CODE_RE.search(line):
+        return bool(_PLAIN_TEXT_MARKS_RE.fullmatch(line))
+    return bool(_WORD_THEN_NUMBER_RE.fullmatch(line))
+
+
 def should_translate(
     text: str,
     target_lang: str = "",
@@ -529,6 +564,20 @@ def should_translate(
     if not has_real_word(text) or _list_label(text):
         return False
 
+    # 规则 1d：编号和标题连着写的，不然会被当成型号代码或文件名跳过，也不进报告。一格里换行写了几个时
+    # 逐行看；夹着网址、文件名的，和译成中文时格里已有中文的，整格照旧规则办。
+    worded = False
+    has_translation = (
+        is_chinese_lang(target_lang) and _contains_chinese(text) and not _is_source_script_text(text, source_lang)
+    )
+    if " " not in text and re.search(r"\d", text) and not has_translation:
+        lines = text.split()
+        headings = [_words_after_number(line) for line in lines]
+        if all(heading or not _is_structured_literal(line) for line, heading in zip(lines, headings)):
+            if any(heading and should_translate(heading, target_lang, source_lang) for heading in headings):
+                return True
+            worded = any(_is_word_with_number(line) for line in lines)
+
     # 繁体目标、原文是中文：没有简体字的（本来就是繁体，或两岸写法一样）不用再送。
     if (
         is_traditional_chinese(target_lang)
@@ -546,7 +595,7 @@ def should_translate(
         # 保留旧分支对纯数字/符号/空白与型号代码的保护。
         if re.match(r'^[\d\s\W_]+$', text):
             return False
-        if ' ' not in text and _contains_non_chinese_letters(text) and re.search(r'\d', text):
+        if not worded and ' ' not in text and _contains_non_chinese_letters(text) and re.search(r'\d', text):
             return False
 
         # 网址、邮箱、文件路径/文件名原样保留。少了这一条，不含数字的
@@ -591,7 +640,7 @@ def should_translate(
         return True
 
     # 规则 4：无空格且字母数字混合（型号代码）
-    if ' ' not in text and _contains_non_chinese_letters(text) and re.search(r'\d', text):
+    if not worded and ' ' not in text and _contains_non_chinese_letters(text) and re.search(r'\d', text):
         return False
 
     # 规则 5：含空格（词组/短句）

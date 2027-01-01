@@ -13,6 +13,7 @@ import json
 import random
 import threading
 import time
+from collections.abc import Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field
@@ -24,6 +25,7 @@ import httpx
 from loguru import logger
 
 from core import http_pool
+from core.batch_errors import ResponseParseError
 from core.call_ledger import folded_length
 from core.local_endpoint import is_this_computer_url
 from core.request_stop import _SHOULD_STOP, cancellable_text_operation  # noqa: F401 - 引擎从这里引用
@@ -347,6 +349,38 @@ def _response_text(payload: object) -> str:
     if not text.strip():
         raise TextTransportError("Responses 返回成功但未包含可解析正文")
     return text
+
+
+def answer_without_thinking(text: str, request: str) -> str:
+    """去掉写进正文的思考过程：里面的草稿会被当成译文收下。只留最后一个 ``</think>`` 后面的。
+
+    ``<think>`` 后面没有结束标记的，答案还没写出来，返回空。请求里本来就有这种标记的（要翻的就是它），
+    分不清是思考还是译文，原样返回。
+    """
+    if "think>" in request:
+        return text
+    answer = text.rpartition("</think>")[2]
+    if "<think>" in answer:
+        return ""
+    return answer.lstrip() if answer != text else text
+
+
+@contextmanager
+def partial_without_thinking(request: str) -> Iterator[None]:
+    """回答被截断或中途断开时，带出来的那部分正文也去掉思考过程。"""
+    try:
+        yield
+    except TextTransportError as exc:
+        exc.partial_text = answer_without_thinking(exc.partial_text, request)
+        raise
+
+
+def usable_answer(text: str, request: str) -> str:
+    """去掉思考过程后的答案；只有思考、没有答案的，照「回答认不出来」报错：重试，再拆小了问。"""
+    answer = answer_without_thinking(text, request)
+    if text.strip() and not answer.strip():
+        raise ResponseParseError("响应解析失败：返回的正文只有思考过程，没有答案")
+    return answer
 
 
 def extract_chat_text(payload: object) -> str:

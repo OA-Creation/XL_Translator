@@ -20,6 +20,7 @@ from typing import Any
 
 from loguru import logger
 
+from core.batch_errors import ResponseParseError
 from core.prompt_cache import append_context_block, compose_system
 
 #: 一起改时每次请求最多几段。
@@ -164,14 +165,23 @@ def user_message(item: AskInput) -> str:
     return "\n\n".join(part for part in parts if part)
 
 
+def _chat(engine: Any, system: str, user: str) -> str:
+    """问一次。回答里没有能用的内容（比如只有思考草稿）算空回答，由调用处再问；别的错误照旧抛出。"""
+    try:
+        return str(engine.chat(system, user) or "")
+    except ResponseParseError:
+        logger.info("[按要求重译] 这次回答里没有能用的内容")
+        return ""
+
+
 def ask_one(engine: Any, system: str, item: AskInput) -> AskAnswer:
     """请模型重译一条。拿不到译文再要一次；两次都不行抛 :class:`AskError`。请求出错原样抛给调用方分类。"""
     user = user_message(item)
-    raw = str(engine.chat(system, user) or "")
+    raw = _chat(engine, system, user)
     parsed = parse_one(raw)
     if parsed is None:
         logger.info("[按要求重译] 第一次没读出译文，再要一次")
-        raw = str(engine.chat(system, user + _RETRY_HINT) or "")
+        raw = _chat(engine, system, user + _RETRY_HINT)
         parsed = parse_one(raw)
     if parsed is None:
         raise AskError("模型没有交回能用的译文，这条没有改。可以再试一次，或换个说法。")
@@ -202,18 +212,18 @@ def ask_many(
             + json.dumps(payload, ensure_ascii=False)
             + f"\n\n用户的要求：\n{request}"
         )
-        found = parse_many(str(engine.chat(system, user) or ""), ids)
+        found = parse_many(_chat(engine, system, user), ids)
         missing = [ident for ident in ids if ident not in found]
         if missing and len(missing) < len(ids):
             # 漏了几条：只把漏的再问一次。
             again = [item for item in payload if item["id"] in missing]
             found.update(parse_many(
-                str(engine.chat(system, "下面每条是原文和现在的译文。\n" + json.dumps(again, ensure_ascii=False)
-                                + f"\n\n用户的要求：\n{request}") or ""),
+                _chat(engine, system, "下面每条是原文和现在的译文。\n" + json.dumps(again, ensure_ascii=False)
+                      + f"\n\n用户的要求：\n{request}"),
                 missing,
             ))
         elif missing:
-            found.update(parse_many(str(engine.chat(system, user + _RETRY_HINT.replace('"note": "说明"', '"2": "……"')) or ""), ids))
+            found.update(parse_many(_chat(engine, system, user + _RETRY_HINT.replace('"note": "说明"', '"2": "……"')), ids))
         for ident, row in zip(ids, chunk, strict=True):
             if ident in found:
                 out[str(row["key"])] = found[ident]
