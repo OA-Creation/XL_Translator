@@ -311,7 +311,7 @@ def _retry_sentence(job: TaskJob, source: str, guard: LanguageRetryGuard) -> str
         if _INLINE_MARK.search(value):
             return False
         # 按定稿核对实际会看到的原文和译文再验一次，避免触发另一轮未遮盖的数字修复。
-        if deterministic_qa_issues(source, value, target_lang=target):
+        if deterministic_qa_issues(source, value, target_lang=target, source_lang=shell.source_lang):
             return False
         if rules and (rules.verify_protected({source: value}) or rules.check(source, value)):
             return False
