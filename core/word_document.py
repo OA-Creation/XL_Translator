@@ -44,6 +44,7 @@ from core.tm_terms import is_cjk_target
 from core.word_code import code_only_texts
 from core.translation_protocol import extract_replace_translation, is_replace_translation
 from core.word_converter import SUPPORTED_WORD_SUFFIXES, is_legacy_word_doc  # noqa: F401  调用方仍从这里取
+from core.table_grid import table_row_cells
 from core.word_style_cache import install_word_style_cache
 from core.docx_fast_text import install_docx_fast_text
 from core.word_inline_marks import (
@@ -2788,8 +2789,8 @@ def _is_generated_output(path: Path) -> bool:
 def _iter_unique_table_cells(table: Table, seen: set | None = None):
     if seen is None:
         seen = set()
-    for row in table.rows:
-        for cell in row.cells:
+    for cells in table_row_cells(table):
+        for cell in cells:
             if cell._tc in seen:
                 continue
             seen.add(cell._tc)
@@ -3683,12 +3684,43 @@ def _format_section_path(section_stack: dict[int, str]) -> str:
     return " / ".join(section_stack[level] for level in sorted(section_stack))
 
 
+class NumberingCounters:
+    """按 Word 的规矩数号：几个 w:num 指向同一份列表定义时接着往下数，带 w:lvlOverride 的那个
+    第一次用到时，被它改写的级别才重新起头。"""
+
+    def __init__(self) -> None:
+        self._counts: dict[str, dict[int, int]] = {}
+        self._seen: set[str] = set()
+
+    def advance(self, num, num_id: str, ilvl: int, start: int, *, list_id: str = "") -> dict[tuple[str, int], int]:
+        """数到这一段，返回这时各级的号 {(num_id, 级别): 号}。``num`` 是它的 w:num 元素。"""
+        counts = self._counts.setdefault(list_id or _child_val(num, "w:abstractNumId") or f"num:{num_id}", {})
+        if num_id not in self._seen:
+            self._seen.add(num_id)
+            for override in num.findall(qn("w:lvlOverride")) if num is not None else ():
+                counts.pop(_to_int(override.get(qn("w:ilvl")), fallback=0), None)
+        for level in [level for level in counts if level > ilvl]:
+            del counts[level]
+        counts[ilvl] = counts.get(ilvl, start - 1) + 1
+        return {(num_id, level): value for level, value in counts.items()}
+
+
+def _numbering_nums(doc: Document) -> dict[str, Any]:
+    try:
+        root = doc.part.numbering_part.element
+    except Exception as exc:  # noqa: BLE001 - 没有编号部件
+        logger.debug(f"[Word] 文档没有编号定义：{exc!r}")
+        return {}
+    return {num.get(qn("w:numId")): num for num in root.findall(qn("w:num"))}
+
+
 def _collect_numbering_labels(
     doc: Document,
     paragraphs: list[Paragraph],
 ) -> dict[int, _NumberingLabel]:
     level_definitions = _load_numbering_level_definitions(doc)
-    counters: dict[tuple[str, int], int] = {}
+    nums = _numbering_nums(doc)
+    counters = NumberingCounters()
     labels: dict[int, _NumberingLabel] = {}
 
     for paragraph in paragraphs:
@@ -3703,19 +3735,10 @@ def _collect_numbering_labels(
         if level_definition is None:
             continue
 
-        for key in list(counters):
-            if key[0] == num_id and key[1] > ilvl:
-                counters.pop(key, None)
-
-        counter_key = (num_id, ilvl)
-        if counter_key not in counters:
-            counters[counter_key] = level_definition.start - 1
-        counters[counter_key] += 1
-
         label = _format_numbering_label(
             num_id=num_id,
             ilvl=ilvl,
-            counters=counters,
+            counters=counters.advance(nums.get(num_id), num_id, ilvl, level_definition.start),
             level_definitions=level_definitions,
         )
         if label:
@@ -3812,18 +3835,25 @@ def _to_int(value, *, fallback: int) -> int:
 
 
 def _get_paragraph_numbering_info(paragraph: Paragraph) -> tuple[str, int] | None:
-    direct_p_pr = getattr(paragraph._p, "pPr", None)
-    direct = _read_numbering_info_from_ppr(direct_p_pr)
-    if direct is not None:
-        return direct
-    if _ppr_suppresses_numbering(direct_p_pr):
-        return None
+    """这一段的 (numId, 级别)。numPr 可以写在段落上、段落样式上，或样式所基于的上层样式上；只写了
+    级别的，编号从更上一层继承（「条款 2」基于「条款 1」、只改级别）。"""
+    ilvl = ""
+    for p_pr in _numbering_sources(paragraph):
+        num_pr = p_pr.find(qn("w:numPr")) if p_pr is not None else None
+        if num_pr is None:
+            continue
+        ilvl = ilvl or _child_val(num_pr, "w:ilvl")
+        num_id = _child_val(num_pr, "w:numId")
+        if num_id:
+            return None if num_id == "0" else (num_id, _to_int(ilvl, fallback=0))
+    return None
 
-    try:
-        style_element = paragraph.style._element
-    except Exception:
-        return None
-    return _read_numbering_info_from_ppr(getattr(style_element, "pPr", None))
+
+def _numbering_sources(paragraph: Paragraph):
+    """段落自己的 pPr，再从近到远是各层样式的；段落上写全了的不必去查样式。"""
+    yield getattr(paragraph._p, "pPr", None)
+    for style in reversed(_paragraph_style_chain(paragraph)):
+        yield getattr(style.element, "pPr", None)
 
 
 def _paragraph_has_possible_automatic_numbering_reference(
@@ -3863,28 +3893,6 @@ def _num_pr_may_reference_numbering(num_pr) -> bool:
     """Treat incomplete numPr as possible numbering; only explicit numId 0 opts out."""
     num_id = _child_val(num_pr, "w:numId")
     return num_id != "0"
-
-
-def _ppr_suppresses_numbering(p_pr) -> bool:
-    if p_pr is None:
-        return False
-    num_pr = p_pr.find(qn("w:numPr"))
-    if num_pr is None:
-        return False
-    return _child_val(num_pr, "w:numId") == "0"
-
-
-def _read_numbering_info_from_ppr(p_pr) -> tuple[str, int] | None:
-    if p_pr is None:
-        return None
-    num_pr = p_pr.find(qn("w:numPr"))
-    if num_pr is None:
-        return None
-
-    num_id = _child_val(num_pr, "w:numId")
-    if not num_id or num_id == "0":
-        return None
-    return num_id, _to_int(_child_val(num_pr, "w:ilvl"), fallback=0)
 
 
 def _format_numbering_label(
@@ -4890,6 +4898,7 @@ def _is_removable_empty_paragraph_element(paragraph_element) -> bool:
     """
     for tag in (
         "t",
+        "noBreakHyphen",
         "tab",
         "br",
         "drawing",

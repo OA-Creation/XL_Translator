@@ -27,6 +27,7 @@ from loguru import logger
 from core import prompt_v2
 from core.file_reads import FileReads, KeptReads
 from core.markup_wrappers import unwrap_wrapper_tags
+from core.table_grid import table_row_cells
 from translator_adapter import labels
 
 if TYPE_CHECKING:
@@ -732,8 +733,12 @@ def _word_context_facts(doc: Any, paragraphs: list, layout: WordBodyLayout) -> N
 def _word_table_facts(table_index: int, table: Any, layout: WordBodyLayout, qn, folded_length, cell_text) -> None:
     rows = list(table.rows)
     grid: list[list[tuple[Any, str]]] = []
-    for row in rows:
-        grid.append([(cell, cell_text(cell)) for cell in row.cells])
+    texts: dict[Any, str] = {}  # 竖向合并的格子每行都出现，文字只读一次
+    for cells in table_row_cells(table):
+        for cell in cells:
+            if cell._tc not in texts:
+                texts[cell._tc] = cell_text(cell)
+        grid.append([(cell, texts[cell._tc]) for cell in cells])
 
     def repeat_header(row) -> bool:
         tr_pr = row._tr.trPr
@@ -746,11 +751,11 @@ def _word_table_facts(table_index: int, table: Any, layout: WordBodyLayout, qn, 
             break
         header_rows.append(r)
     confidence = "high" if header_rows else ""
-    if not header_rows and len(rows) >= WORD_HEADER_MIN_ROWS and grid and len({id(c._tc) for c, _t in grid[0]}) >= 2:
+    if not header_rows and len(rows) >= WORD_HEADER_MIN_ROWS and grid and len({c._tc for c, _t in grid[0]}) >= 2:
         first = [text for _cell, text in grid[0]]
         if all(text and folded_length(text) <= WORD_HEADER_TEXT_MAX for text in first):
             header_rows = [0]
-            confidence = "high" if _row_emphasised(rows[0], qn) else "medium"
+            confidence = "high" if _row_emphasised([cell for cell, _text in grid[0]], qn) else "medium"
 
     def column_header(col: int) -> str:
         parts: list[str] = []
@@ -789,8 +794,8 @@ def _word_table_facts(table_index: int, table: Any, layout: WordBodyLayout, qn, 
 
 def _skip_nested(table: Any, seen: set, counter: int, layout: WordBodyLayout, cell_text, table_index: int) -> int:
     """嵌套表格只计数（和 word_document._iter_unique_table_cells 编号一致），不认表头。"""
-    for row in table.rows:
-        for cell in row.cells:
+    for cells in table_row_cells(table):
+        for cell in cells:
             if cell._tc in seen:
                 continue
             seen.add(cell._tc)
@@ -803,9 +808,8 @@ def _skip_nested(table: Any, seen: set, counter: int, layout: WordBodyLayout, ce
     return counter
 
 
-def _row_emphasised(row: Any, qn) -> bool:
+def _row_emphasised(cells: list[Any], qn) -> bool:
     """第一行整行加粗，或每格都有底色。"""
-    cells = [cell for cell in row.cells]
     if not cells:
         return False
     shaded = all(

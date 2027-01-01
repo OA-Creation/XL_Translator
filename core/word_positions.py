@@ -25,6 +25,7 @@ from docx.text.paragraph import Paragraph
 from loguru import logger
 
 from core.markup_wrappers import unwrap_wrapper_tags
+from core.table_grid import table_row_cells
 
 # 标题开头的章节号：「3.2 Revêtements」「1.1 概述」「3．2」。号后面必须不是数字
 # （「2026 年」不算），也不能紧跟单位符号之类——只取纯数字和点。
@@ -197,10 +198,10 @@ def _table_cell_positions(table_element) -> list[tuple[int, int]]:
     table = Table(table_element, None)
     seen: set = set()
     positions: list[tuple[int, int]] = []
-    for row_index, row in enumerate(table.rows):
+    for row_index, cells in enumerate(table_row_cells(table)):
         row_seen: set = set()
-        # row.cells 每个网格列一项（横向合并的格子重复出现），所以下标就是用户看到的第几列。
-        for grid_index, cell in enumerate(row.cells):
+        # 每个网格列一项（横向合并的格子重复出现），所以下标就是用户看到的第几列。
+        for grid_index, cell in enumerate(cells):
             if cell._tc in row_seen:
                 continue
             row_seen.add(cell._tc)

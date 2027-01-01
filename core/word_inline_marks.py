@@ -330,6 +330,8 @@ def paragraph_marks(paragraph, *, start_id: int = 1, start_slot: int = 1, fold: 
         or _SLOT_RE.search(plain)
     ):
         return None
+    if all(item.is_slot for item in items):  # 只有不断行连字符这类占位（格子里单独一个「‑」），没有文字可加标记
+        return ParagraphMarks(plain, plain, groups={}, base_rpr=None, placeholders={}, lead=[], trail=[])
     base_look = _base_look(items)
     if not fold:
         try:

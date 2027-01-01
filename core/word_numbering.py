@@ -38,6 +38,7 @@ from core.line_labels import with_line_labels
 from core.word_document import (
     _CHINESE_NUMBER_FORMATS,
     _LABEL_SEPARATORS,
+    NumberingCounters,
     NumberingLevelDefinition,
     _format_numbering_label,
     _get_paragraph_numbering_info,
@@ -88,6 +89,8 @@ class TranslationNumbering:
     level: NumberingLevelDefinition | None = None
     # 续译底稿：自动编号的译文级别写成文字是什么号。只用来认单元格里已有的译文，写入时不用。
     existing_label: str = ""
+    # 续译底稿：旧版按每个 numId 各数各的写出的号，只用来认已有的译文。
+    separate_label: str = ""
 
     def text_label(self, label: str) -> str:
         """编号连同后面的分隔符；没有编号就是空串。"""
@@ -536,6 +539,7 @@ def prepare_bilingual_numbering(
         kept_groups,
         source_defs,
         translated_defs,
+        numbering.nums,
     )
 
     # 2. 每个列表建影子定义，每个 numId 建对应的新 numId。
@@ -596,10 +600,10 @@ def _translated_definition(
     )
 
 
-def _walk_labels(members, groups, source_defs, translated_defs) -> tuple[dict[int, str], dict[int, str]]:
+def _walk_labels(members, groups, source_defs, translated_defs, nums) -> tuple[dict[int, str], dict[int, str]]:
     """按文档顺序数号（和 word_document._collect_numbering_labels 同一套计数）。
     第 6 级及以下没字的空段会被去掉编号，Word 不再数它，这里也不数。"""
-    source_counters: dict[tuple[str, int], int] = {}
+    counters = NumberingCounters()
     source_labels: dict[int, str] = {}
     translated_labels: dict[int, str] = {}
     for member in members:
@@ -611,13 +615,9 @@ def _walk_labels(members, groups, source_defs, translated_defs) -> tuple[dict[in
         definition = definitions.get(member.ilvl)
         if definition is None:
             continue
-        for key in list(source_counters):
-            if key[0] == member.num_id and key[1] > member.ilvl:
-                source_counters.pop(key, None)
-        counter_key = (member.num_id, member.ilvl)
-        if counter_key not in source_counters:
-            source_counters[counter_key] = definition.start - 1
-        source_counters[counter_key] += 1
+        source_counters = counters.advance(
+            nums.get(member.num_id), member.num_id, member.ilvl, definition.start, list_id=member.group
+        )
         defs_for_format = {(member.num_id, ilvl): value for ilvl, value in definitions.items()}
         translated_for_format = {
             (member.num_id, ilvl): value for ilvl, value in translated_defs.get(member.num_id, {}).items()
@@ -847,7 +847,8 @@ def _context_from_existing_shadow(part) -> dict:
     numbering = _Numbering(doc)
     if numbering.root is None or not any(numbering.is_shadow(key) for key in numbering.abstracts):
         return context
-    counters: dict[tuple[str, int], int] = {}
+    counter = NumberingCounters()
+    separate = NumberingCounters()
     for paragraph in document_paragraphs(doc):
         info = _get_paragraph_numbering_info(paragraph)
         if info is None:
@@ -859,24 +860,23 @@ def _context_from_existing_shadow(part) -> dict:
         definition = definitions.get(ilvl)
         if definition is None:
             continue
-        for key in list(counters):
-            if key[0] == num_id and key[1] > ilvl:
-                counters.pop(key, None)
-        counters.setdefault((num_id, ilvl), definition.start - 1)
-        counters[(num_id, ilvl)] += 1
+        counters = counter.advance(numbering.nums.get(num_id), num_id, ilvl, definition.start)
+        separate_counters = separate.advance(None, num_id, ilvl, definition.start)
         if ilvl % 2 == 1:
             continue
         automatic = ilvl < SOURCE_ILVL_FOR_TEXT_RANK  # 译文用下一级自己的格式，号按原文级别数
         written = definitions.get(ilvl + 1, definition) if automatic else definition
 
-        def render(shown: NumberingLevelDefinition) -> str:
+        def render(shown: NumberingLevelDefinition, counters=counters) -> str:
             levels = {(num_id, key): value for key, value in {**definitions, ilvl: shown}.items()}  # noqa: B023
             return _format_numbering_label(num_id=num_id, ilvl=ilvl, counters=counters, level_definitions=levels)  # noqa: B023
 
         if automatic:
-            context[paragraph._p] = TranslationNumbering(num_id, ilvl + 1, "", written, existing_label=render(written))
+            context[paragraph._p] = TranslationNumbering(num_id, ilvl + 1, "", written, existing_label=render(written),
+                                                          separate_label=render(written, separate_counters))
             continue
-        context[paragraph._p] = TranslationNumbering(None, 0, render(definition), definition)
+        context[paragraph._p] = TranslationNumbering(None, 0, render(definition), definition,
+                                                      separate_label=render(definition, separate_counters))
     return context
 
 
@@ -908,7 +908,12 @@ def existing_translation_labels(paragraphs: list[Paragraph]) -> list[list[str]]:
     单元格里几段带编号时，第一次翻译每行都写号，续译时补写的只有第 5 级写号，两种都要认。
     第 5 级的格式里带字（「第%5条」）时译好的格式没存进成品，认不出第一次写的译文，会再写一条；不猜，猜错会漏写新译文。"""
     specs = [translation_numbering_for(paragraph) for paragraph in paragraphs]
-    ways = [[spec.text_label(spec.label) if spec else "" for spec in specs]]
+    ways = [
+        [spec.text_label(spec.label) if spec else "" for spec in specs],
+        [spec.text_label(spec.separate_label) if spec and spec.label else "" for spec in specs],
+    ]
     if len(specs) != 1:  # 只有一段时，自动编号的译文段不写号
         ways.append([spec.text_label(spec.label or spec.existing_label) if spec else "" for spec in specs])
+        ways.append([spec.text_label(spec.separate_label) if spec else "" for spec in specs])
+    ways = [labels for index, labels in enumerate(ways) if labels not in ways[:index]]
     return [labels for labels in ways if any(labels)]
