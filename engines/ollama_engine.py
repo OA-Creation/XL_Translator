@@ -155,7 +155,9 @@ class OllamaEngine(TranslationEngine):
         }
         if not self._disable_thinking and not is_thinking_unsupported(self._base_url, self._model):
             payload.update(ollama_thinking_params(self._thinking))
-        async with system_proxy.async_client(timeout=OLLAMA_TIMEOUT) as client:
+        async with system_proxy.async_client(
+            timeout=OLLAMA_TIMEOUT, trust_env=system_proxy.uses_proxy_settings(url)
+        ) as client:
             async def _post(body: dict[str, object]):
                 if should_stop is None:
                     return await client.post(url, json=body)

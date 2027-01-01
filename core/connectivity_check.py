@@ -129,8 +129,11 @@ def _check_ollama_model(
         )
 
     try:
-        with system_proxy.http_client(timeout=timeout_seconds) as client:
-            response = client.get(_append_url_path(base_url or OLLAMA_BASE_URL, "/api/tags"))
+        url = _append_url_path(base_url or OLLAMA_BASE_URL, "/api/tags")
+        with system_proxy.http_client(
+            timeout=timeout_seconds, trust_env=system_proxy.uses_proxy_settings(url)
+        ) as client:
+            response = client.get(url)
             _raise_for_status(response)
             payload = response.json()
     except Exception as exc:  # noqa: BLE001 - converted to UI-safe status.
@@ -277,7 +280,9 @@ def _check_claude(
     }
 
     try:
-        with system_proxy.http_client(timeout=timeout_seconds) as client:
+        with system_proxy.http_client(
+            timeout=timeout_seconds, trust_env=system_proxy.uses_proxy_settings(url)
+        ) as client:
             response = client.post(url, headers=headers, json=payload)
             _raise_for_status(response)
     except Exception as exc:  # noqa: BLE001 - converted to UI-safe status.
@@ -338,7 +343,9 @@ def _check_zhipu(
     }
 
     try:
-        with system_proxy.http_client(timeout=timeout_seconds) as client:
+        with system_proxy.http_client(
+            timeout=timeout_seconds, trust_env=system_proxy.uses_proxy_settings(url)
+        ) as client:
             response = client.post(url, headers=headers, json=payload)
             _raise_for_status(response)
     except Exception as exc:  # noqa: BLE001 - converted to UI-safe status.
@@ -404,7 +411,9 @@ def _check_dashscope(
     thinking_params = dashscope_thinking_params(thinking)
 
     try:
-        with system_proxy.http_client(timeout=timeout_seconds) as client:
+        with system_proxy.http_client(
+            timeout=timeout_seconds, trust_env=system_proxy.uses_proxy_settings(url)
+        ) as client:
             response = client.post(url, headers=headers, json={**payload, **thinking_params})
             if (
                 thinking_params

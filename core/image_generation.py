@@ -264,7 +264,9 @@ class OpenAICompatibleImageGenerationClient:
         }
 
         try:
-            with system_proxy.http_client(timeout=request_timeout(self.timeout_seconds)) as client:
+            with system_proxy.http_client(
+                timeout=request_timeout(self.timeout_seconds), trust_env=system_proxy.uses_proxy_settings(base_url)
+            ) as client:
                 response = client.post(f"{base_url}/responses", headers=headers, json=payload)
                 response.raise_for_status()
                 response_payload = response.json()
@@ -318,7 +320,9 @@ def _generate_page_with_images_edit(
     last_http_error: httpx.HTTPStatusError | None = None
     succeeded_index = 0
     try:
-        with system_proxy.http_client(timeout=request_timeout(timeout_seconds)) as client:
+        with system_proxy.http_client(
+            timeout=request_timeout(timeout_seconds), trust_env=system_proxy.uses_proxy_settings(base_url)
+        ) as client:
             for index, data in enumerate(request_variants, start=1):
                 try:
                     response_payload = _post_images_edit(
@@ -391,7 +395,9 @@ def _generate_page_with_siliconflow(
         "Content-Type": "application/json",
     }
     try:
-        with system_proxy.http_client(timeout=request_timeout(timeout_seconds)) as client:
+        with system_proxy.http_client(
+            timeout=request_timeout(timeout_seconds), trust_env=system_proxy.uses_proxy_settings(base_url)
+        ) as client:
             response = client.post(f"{base_url}/images/generations", headers=headers, json=payload)
             try:
                 response.raise_for_status()
@@ -420,7 +426,9 @@ def _download(image_url: str) -> bytes:
     started = time.monotonic()
     for delay in (*DOWNLOAD_RETRY_DELAYS, None):
         try:
-            with system_proxy.http_client(timeout=DOWNLOAD_TIMEOUT_SECONDS) as client:
+            with system_proxy.http_client(
+                timeout=DOWNLOAD_TIMEOUT_SECONDS, trust_env=system_proxy.uses_proxy_settings(image_url)
+            ) as client:
                 response = client.get(image_url)
                 response.raise_for_status()
                 return response.content
