@@ -72,6 +72,8 @@ class CopyFormulas:
     def _area_of_name(self, reference: str, sheet_name: str) -> str | None:
         """``价格表``、``数据!价格表`` 在原文副本里的范围；名称指着别处的是 ""，不是名称的是 ``None``。"""
         sheet, _, name = reference.rpartition("!")
+        if "[" in sheet:
+            return None  # 别的工作簿里的名称
         scope = (sheet[1:-1].replace("''", "'") if sheet.startswith("'") else sheet) or sheet_name
         for names in (self._names.get(scope.casefold(), {}), self._names.get("", {})):
             if (area := names.get(name.casefold())) is not None:

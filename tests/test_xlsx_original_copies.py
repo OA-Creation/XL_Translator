@@ -79,8 +79,8 @@ def test_formulas_on_the_copy_read_the_copies(tmp_path: Path) -> None:
 
 
 def test_references_that_are_not_certain_stay(tmp_path: Path) -> None:
-    formulas = ['INDIRECT("数据!B1")', "SUM(数据:汇总!B1)", "[1]数据!B1"]
-    assert _copy_formulas(tmp_path / "a.xlsx", formulas) == formulas
+    formulas = ['INDIRECT("数据!B1")', "SUM(数据:汇总!B1)", "[1]数据!B1", "VLOOKUP(A1,[1]!价格表,2,FALSE)", "'[1]别的 表'!价格表"]
+    assert _copy_formulas(tmp_path / "a.xlsx", formulas, {"价格表": "数据!$A$1:$B$2"}) == formulas
 
 
 def test_names_pointing_at_a_translated_sheet_are_replaced_by_the_range(tmp_path: Path) -> None:
