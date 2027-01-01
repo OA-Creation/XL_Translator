@@ -1449,7 +1449,7 @@ class ResumePageSource:
 _RESUME_PAGE_STATE: dict[str, type] = {
     "checked": bool, "ocr_patch_review_items": list, "route_note": str, "route_review": bool, "page_text_pairs": int,
     "inplace_written": int, "inplace_kept": int, "inplace_review": int, "inplace_overflow": int,
-    "inplace_untranslated": int, "inplace_answered": int, "inplace_term_review": int,
+    "inplace_untranslated": int, "inplace_answered": int, "inplace_term_review": int, "scan_rotation": int,
 }
 #: 点过「没问题」或改正过的页才可能还带着的：别的页有这些就重画。
 _RESUME_CHECKED_PAGE_STATE: dict[str, type] = {
@@ -2716,7 +2716,9 @@ class PdfImageTranslationRunner(
             return stashed
         page_count = max(1, int(prepared.record.page_count or 1))
         stem = page_image_name(page.page_number, page_count).removesuffix(".png")
-        for candidate in sorted(base_dir.glob(f"{stem}*")):
+        # 截图原位替换的译图不按页码起名（screenshot_inplace.png），按记录找
+        recorded = {Path(page.translated_image_path)} if page.translated_image_path else set()
+        for candidate in sorted({*base_dir.glob(f"{stem}*"), *recorded}):
             if not _path_is_within(candidate, base_dir) or not candidate.is_file():
                 continue
             if candidate.name.startswith(PDF_PAGE_IMAGE_STASH_PREFIX):
@@ -3777,6 +3779,8 @@ class PdfImageTranslationRunner(
                 )
             )
             page, key = record.pages[-1], (str(record.source_path), source.page_number)
+            if page.scan_rotation:  # 沿用的译图是扶正过的，装配时照样要转回去
+                self._scan_page_rotations[key] = page.scan_rotation
             if page.corrections:
                 record.corrections_waiting.pop(str(source.page_number), None)
                 # 自动修补只认得原来读到的数字，会把改正过的改回去
@@ -5131,6 +5135,7 @@ class PdfImageTranslationRunner(
             page_height_pt=float(page_height_pt),
             render_dpi=float(render_dpi),
             route_note=route_note,
+            scan_rotation=self._scan_page_rotations.get((source_path_key, page_index + 1), 0),
         )
 
     def _decide_page_route(

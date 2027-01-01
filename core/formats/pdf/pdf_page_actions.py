@@ -575,9 +575,10 @@ class PdfPageActionsMixin:
         return next((item for item in tuple(self._requeued_pages.values()) if item.running is page_record), None)
 
     def _retry_worse(self: PdfImageTranslationRunner, page_record: PdfPageRecord) -> bool:
-        """重新生成的几版都没画全，而原来有能用的译图：放回原来的，不拿「没有译文」换掉它。"""
+        """重新生成没做出能用的译图（没画全、服务出错），而原来有：放回原来的，不拿「没有译文」换掉它。"""
         before = self._retry_of(page_record)
-        return page_record.incomplete and before is not None and usable(before.page)
+        failed = page_record.placeholder or page_record.status == _pit.PDF_OUTPUT_STATE_FAILED
+        return failed and before is not None and usable(before.page)
 
     def _old_page_is_incomplete(
         self: PdfImageTranslationRunner, page_record: PdfPageRecord, failed_image: Path, review_issues: list[dict[str, Any]],
@@ -1046,8 +1047,11 @@ class PdfPageActionsMixin:
             if self._fatal_model_error:
                 self._log("WARN", f"[{record.name}] 第 {page_number} 页："
                           f"{_pit._with_sentence_end(self._fatal_model_error)}已采用这之前画好的一版。")
-            if drawn is not None and drawn.incomplete and usable(page_backup):
-                raise _pit.PdfPageActionError(RETRY_KEPT_ERROR)
+            if drawn is not None and drawn.placeholder and usable(page_backup) and not (corrections or self._number_redraw):
+                # 「已改为失败占位页」说的是没保留上一版时的结果，这里不成立
+                said = bool(drawn.error) and not drawn.incomplete and "占位页" not in drawn.error
+                reason = _pit._with_sentence_end(drawn.error) if said else ""
+                raise _pit.PdfPageActionError(f"{reason}{RETRY_KEPT_ERROR}")
             if corrections:
                 self._settle_corrections(record, page_number, corrections)
             if self._number_redraw:

@@ -260,7 +260,7 @@ class PdfWordSegmentsMixin:
                         self._mark_unsuitable_word_pages(key, broken, REASON_BROKEN_PAGE)
                         self._log("WARN", f"[{record.name}] {label}转成 Word 后，"
                                   f"第 {'、'.join(str(number) for number in broken)} 页版面出错"
-                                  f"（同一张图片重复几十次，或拆成大量碎块）。{self._word_fallback_phrase()}"
+                                  f"（同一张图片重复几十次、拆成大量碎块，或有的字没转出来）。{self._word_fallback_phrase()}"
                                   "其余页重新转换。")
                         pending[:0] = _runs_without(seg, set(broken))
                         continue

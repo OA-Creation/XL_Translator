@@ -552,7 +552,7 @@ def test_a_corrected_page_that_runs_again_during_the_task_still_gets_its_correct
     assert ["Pont B" in text for text in asked] == [False, False, True, False]
     page = next(item for item in record.pages if item.page_number == 1)
     assert page.corrections == [fix]
-    assert page.placeholder is fails
+    assert not page.placeholder  # a failed try gives the old page back
     if not fails:  # the new picture does not show it: said so, and the automatic repair leaves it alone
         assert [item["source_value"] for item in page.ocr_patch_review_items] == ["Pont B"]
         assert (record.source_path, 1, page.translated_image_path) in runner._ocr_repaired_images
