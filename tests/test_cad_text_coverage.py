@@ -319,3 +319,48 @@ def test_fallback_reason_names_letters_missing_from_the_codepage():
     assert reason.endswith("在原图的代码页（ANSI_936）里没有")
     assert fallback_reason([{"source": "Wall demol"}], "ANSI_936", has_columns=True) == "分栏的多行文字"
     assert fallback_reason([{"source": "Wall demol"}], "ANSI_1252", has_columns=False) == ""
+
+
+@pytest.mark.parametrize("mark", ["\\P", "\\X"])
+@pytest.mark.parametrize("answer", ["⟦1⟧\nClear width", "⟦1⟧ Clear width"])
+def test_two_line_dimension_keeps_its_lines_and_the_drawn_text_follows(tmp_path, monkeypatch, mark, answer):
+    """「<>\\X净宽」：「净宽」在尺寸线下面，译文也在下面；模型把两行并成一行时照样拆开。"""
+    _on(monkeypatch, "cad_dimension_text")
+    text, seen, result = _translate(
+        tmp_path, _dimension_drawing(f"<>{mark}净宽", "1504\\P净宽"), {"⟦1⟧\n净宽": answer},
+    )
+    assert seen == ["⟦1⟧\n净宽"]
+    assert f"1\n<>{mark}Clear width\n" in text
+    assert "1\n\\A1;1504\\PClear width\n" in text
+    assert result.stats.changed == 1
+
+
+def test_words_on_both_lines_of_a_dimension_each_stay_on_their_line(tmp_path, monkeypatch):
+    _on(monkeypatch, "cad_dimension_text")
+    text, _, _ = _translate(
+        tmp_path, _dimension_drawing("{\\C1;通长 <>}\\X净宽", "通长 1504\\P净宽"),
+        {"通长 ⟦1⟧\n净宽": "Total ⟦1⟧\nClear width"},
+    )
+    assert "1\n{\\C1;Total <>}\\XClear width\n" in text
+    assert "1\n\\A1;Total 1504\\PClear width\n" in text
+
+
+def test_dimension_answer_with_other_line_count_is_written_whole(tmp_path, monkeypatch):
+    _on(monkeypatch, "cad_dimension_text")
+    text, _, _ = _translate(
+        tmp_path, _dimension_drawing("通长 <>\\X净宽", "通长 1504\\P净宽"), {"通长 ⟦1⟧\n净宽": "Total ⟦1⟧\nclear\nwidth"},
+    )
+    assert "1\nTotal <>\\Xclear\\Pwidth\n" in text
+    assert "通长 1504\\P净宽" in text
+
+
+@pytest.mark.parametrize("mode,expected", [
+    ("source_first", "<>\\X净宽\\PClear width"), ("translation_first", "<>\\XClear width\\P净宽"),
+])
+def test_bilingual_two_line_dimension_repeats_neither_value_nor_line_mark(tmp_path, monkeypatch, mode, expected):
+    _on(monkeypatch, "cad_dimension_text")
+    text, _, _ = _translate(
+        tmp_path, _dimension_drawing("<>\\X净宽", "1504\\P净宽"), {"⟦1⟧\n净宽": "⟦1⟧\nClear width"}, display_mode=mode,
+    )
+    assert f"1\n{expected}\n" in text.replace("\\U+51C0\\U+5BBD", "净宽")
+    assert text.count("Clear width") == 2

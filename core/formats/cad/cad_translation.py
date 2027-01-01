@@ -173,6 +173,7 @@ from core.text_language import (
 from core.request_log import TICK_SECONDS, WAIT_LOG_SECONDS, BatchRequestLog
 from core.nothing_translated import NothingTranslatedError
 from core.request_progress import InFlightRequestTracker
+from core.formats.cad.cad_dimension_lines import dimension_plain, shown_lines, write_lines
 from core.formats.cad.cad_dimension_formula import is_dimension_formula
 from core.formats.cad.cad_control_codes import (
     CAD_PROTECT_HINT,
@@ -1697,7 +1698,10 @@ def extract_cad_raw_entities(records: Sequence[DxfRecord]) -> CadParseFacts:
         dimension_template = ""
         if fields:
             assembled = "".join(records[index].value for index in fields)
-            plain = literal(_plain_text(escape_single_line(assembled))) if entity_type == "TEXT" else _plain_text(assembled)
+            if entity_type == "TEXT":
+                plain = literal(_plain_text(escape_single_line(assembled)))
+            else:
+                plain = dimension_plain(assembled, _plain_text) if is_dimension else _plain_text(assembled)
             metadata = _looks_like_metadata(entity_type, plain, [records[index].code for index in fields])
             visible = bool(plain) and not metadata
             if visible or assembled.strip():
@@ -2289,6 +2293,10 @@ def _single_value(unit: CadTextUnit, translated: str) -> str:
     """译文写进一个不分段的实体时的值；单行文字没有格式代码要保留，只还原转义。"""
     if is_literal(unit.entity_type):
         return unescape_single_line(translated.strip(), unit.original)
+    if unit.entity_type in _DIMENSION_TYPES:
+        by_line = write_lines(unit.original, translated, _safe_translation, _plain_text)
+        if by_line is not None:
+            return by_line[0]
     return _safe_translation(unit.original, translated)
 
 
@@ -2545,6 +2553,15 @@ def _loose_attdef_as_text(records: list[DxfRecord], unit: CadTextUnit, start: in
     return True
 
 
+def _bilingual_dimension(
+    unit: CadTextUnit, translation: str | None, *, below: bool,
+) -> tuple[str, list[tuple[bool, str]]] | None:
+    """写成几行的尺寸标注替代文字的双语值（见 cad_dimension_lines）；别的都是 None。"""
+    if unit.entity_type not in _DIMENSION_TYPES or not translation:
+        return None
+    return write_lines(unit.original, translation, _safe_translation, _plain_text, below=below)
+
+
 def _write_bilingual(
     records: list[DxfRecord],
     unit: CadTextUnit,
@@ -2602,6 +2619,10 @@ def _write_bilingual(
         encoded = _encode_dxf_text(_safe_translation(unit.original, translation), multiline=False, escape=escape)
         joiner = _ATTRIB_SEPARATOR if entity_type in {"ATTRIB", "ATTDEF", _MLEADER_ATTR} else "\\P"
         value = f"{original}{joiner}{encoded}" if below else f"{encoded}{joiner}{original}"
+        if entity_type in _DIMENSION_TYPES:
+            by_line = _bilingual_dimension(unit, translation, below=below)
+            if by_line is not None:
+                value = _encode_dxf_text(by_line[0], multiline=False, escape=escape)
         index = unit.record_indices[0]
         records[index] = _record_copy(records[index], value=value)
         for extra in unit.record_indices[1:]:
@@ -2999,12 +3020,20 @@ def derive_dimension_translations(
         if not template:
             continue
         runs = [run for run in unit.runs if _has_translatable_content(run.text)]
+        translated = translations.get(template)
+        if not translated or not runs:
+            continue
+        by_line = shown_lines(template, translated, [run.text for run in runs])
+        if by_line is not None:
+            # 写成几行的：图上每一行各用自己那行的译文；别处已经有译文的词用已有的那句。
+            if any(translations.get(key, value) != value and key not in template.split("\n") for key, value in by_line.items()):
+                continue
+            extra.update({key: translations.get(key, value) for key, value in by_line.items()})
+            derived.append(unit)
+            continue
         if len(runs) != 1:
             continue
         shown = runs[0].text
-        translated = translations.get(template)
-        if not translated:
-            continue
         if "<>" not in template:
             if " ".join(shown.split()) != " ".join(template.split()):
                 continue
@@ -4768,7 +4797,11 @@ class CadTranslationPipeline:
                         check.intact([records[text_at].value], parts)
                 else:
                     own: list[Part] = [(None, unit.original)]
-                    check.intact([_written_value(records, unit)], own + parts if below else parts + own, multiline=multiline)
+                    both = own + parts if below else parts + own
+                    by_line = _bilingual_dimension(unit, written.get(unit.plain_text), below=below)
+                    if by_line is not None:
+                        both = [(unit.plain_text if translated else None, text) for translated, text in by_line[1]]
+                    check.intact([_written_value(records, unit)], both, multiline=multiline)
                 if added is not None:
                     stats.bilingual_added += 1
                     fit_sources[id(added)] = unit.plain_text
