@@ -189,7 +189,7 @@ from core.word_inline_marks import (
     unmark,
 )
 from core.word_layout_fixes import join_wrapped_line_breaks_in_file
-from core.word_revisions import RevisionWriteStats, normalize_revision_mode
+from core.word_revisions import REVISION_MODE_TRANSLATE, RevisionWriteStats, normalize_revision_mode
 from core.nothing_translated import NothingTranslatedError, nothing_translated_message
 from core.unit_order import build_word_order as build_word_unit_order
 from core import typography_step
@@ -2840,8 +2840,10 @@ class WordTaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
                         ),
                     )
                     resumed_path = None
-            if resumed_path is not None and output_may_miss_text(resumed_path):
-                # 外壳里的字以前没翻到，从成品上又看不出来，不能拿来当底稿。
+            if resumed_path is not None and output_may_miss_text(
+                resumed_path, translate_revisions=self._revision_mode == REVISION_MODE_TRANSLATE
+            ):
+                # 外壳、移动修订里的字以前没翻到，从成品上又看不出来，不能拿来当底稿。
                 self._log(
                     "WARNING",
                     f"继续上次翻译：{file_item.name} 上次的结果是旧版本翻译的，原文里有智能标记、内容控件、超链接等标签，"
@@ -3829,6 +3831,7 @@ class WordTaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
                     ),
                     revision_mode=self._revision_mode,
                     revision_callback=revision_stats_box.append,
+                    failed_sources=set(review_marks),
                     marked_translations=(
                         self._inline_mark_engine.marked_translations if self._inline_mark_engine else None
                     ),
@@ -3874,6 +3877,7 @@ class WordTaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
                     layout_only_cells=self._layout_only_cells or None,
                     revision_mode=self._revision_mode,
                     revision_callback=revision_stats_box.append,
+                    failed_sources=set(review_marks),
                     keep_numbering=True,
                     numbering_templates=self._numbering_templates(
                         engine, source_path, target_lang, file_source_lang, file_item

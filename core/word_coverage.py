@@ -364,6 +364,7 @@ def write_untranslated_docx(
     issue_callback=None,
     revision_mode: str = "skip",
     revision_callback=None,
+    failed_sources: set[str] | frozenset[str] = frozenset(),
     marked_translations: dict[str, tuple[str, str]] | None = None,
     formula_flags: dict[str, list[tuple[int, int, int]]] | None = None,
     numbering_templates: dict[str, str] | None = None,
@@ -562,6 +563,7 @@ def write_untranslated_docx(
         output_translation_only=output_translation_only,
         front_matter=front_matter,
         layout=revisions,
+        failed_sources=failed_sources,
     )
     if revision_callback is not None:
         revision_callback(revision_stats)

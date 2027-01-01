@@ -205,27 +205,37 @@ def _loses_text(shell) -> bool:
 
 #: 控件在新成品里也会套回去，看有没有控件分不出新旧：写出时在文档设置里记一个文档变量，界面上看不见
 _CONTROLS_READ = "TranslatorInlineControlsRead"
+#: 成品里这个文档变量表示：未接受的「移动」修订里的字已经读过、按「修订一起翻译」处理过。
+_MOVES_READ = "TranslatorTrackedMovesRead"
+_MOVES = (f"{_W}moveFrom", f"{_W}moveTo")
 #: 文档设置里按标准必须排在文档变量后面的节点
 _AFTER_VARIABLES = ("rsids", "attachedSchema", "themeFontLang", "clrSchemeMapping", "doNotIncludeSubdocsInStats",
                     "doNotAutoCompressPictures", "forceUpgrade", "captions", "readModeInkLockDown", "smartTagType",
                     "shapeDefaults", "doNotEmbedSmartTags", "decimalSymbol", "listSeparator")
 
 
-def _note_controls_read(settings) -> None:
+def _note_variable(settings, name: str) -> None:
     variables = settings.find(f"{_W}docVars")
     if variables is None:
         variables = etree.SubElement(settings, f"{_W}docVars")
         later = [node for node in settings if not str(node.tag).startswith(_W) or node.tag[len(_W):] in _AFTER_VARIABLES]
         if later:
             later[0].addprevious(variables)
-    if not any(item.get(f"{_W}name") == _CONTROLS_READ for item in variables):
-        etree.SubElement(variables, f"{_W}docVar", {f"{_W}name": _CONTROLS_READ, f"{_W}val": "1"})
+    if not any(item.get(f"{_W}name") == name for item in variables):
+        etree.SubElement(variables, f"{_W}docVar", {f"{_W}name": name, f"{_W}val": "1"})
 
 
-def output_may_miss_text(path) -> bool:
+def note_moves_read(doc) -> None:
+    """「修订一起翻译」写出的成品：有移动修订的记一笔，续译时才认得出不是旧版本写的。"""
+    if next(doc.element.body.iter(*_MOVES), None) is not None:
+        _note_variable(doc.settings.element, _MOVES_READ)
+
+
+def output_may_miss_text(path, *, translate_revisions: bool = False) -> bool:
     """这份成品是不是旧版本写的、译文可能缺字：会翻译的部件里还有套着字的外壳（拆过再写出的没有），
-    或者有带字的行内控件、又没记过读过控件，或者还有该换没换的超链接域。"""
-    unread_control = controls_read = False
+    或者有带字的行内控件、又没记过读过控件，或者还有该换没换的超链接域。``translate_revisions``：这次要把修订一起翻译，
+    成品里有移动修订、又没记过翻过的也算（当时没翻，旁边别的译文会被当成它的译文）。"""
+    unread_control = controls_read = unread_move = moves_read = False
     with zipfile.ZipFile(path) as package:
         for name in package.namelist():
             if name == "word/settings.xml" or _TRANSLATED_PART_RE.fullmatch(name):
@@ -239,8 +249,12 @@ def output_may_miss_text(path) -> bool:
                     return True
                 if any(item.get(f"{_W}name") == _CONTROLS_READ for item in root.iter(f"{_W}docVar")):
                     controls_read = True
+                if any(item.get(f"{_W}name") == _MOVES_READ for item in root.iter(f"{_W}docVar")):
+                    moves_read = True
+                if translate_revisions and name == "word/document.xml":
+                    unread_move = any(next(item.iter(f"{_W}t", f"{_W}delText"), None) is not None for item in root.iter(*_MOVES))
                 unread_control = unread_control or any(_is_readable_control(item) for item in root.iter(f"{_W}sdt"))
-    return unread_control and not controls_read
+    return (unread_control and not controls_read) or (unread_move and not moves_read)
 
 
 def _parts(doc):
@@ -287,7 +301,7 @@ def save_document(doc, path, *, source_edited: bool = False, working_copy: bool 
     for part in parts:
         close_inline_controls(part.opened_controls, source_edited=source_edited)
     if parts:
-        _note_controls_read(doc.settings.element)
+        _note_variable(doc.settings.element, _CONTROLS_READ)
     for _part, root in _parts(doc):
         fill_direction_marks(root)
         if not working_copy:
