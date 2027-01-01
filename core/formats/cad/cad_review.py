@@ -30,6 +30,7 @@ from core.output_metadata import build_translation_metadata, read_translation_me
 from core.formats.cad.cad_pair_check import RecordedPairs
 from core.formats.cad.cad_parse_cache import hash_cad_file, resolve_parse_cache
 from core.formats.cad.cad_note_edits import NoteEdits
+from core.review_edit import workbook_changes
 from core.review_edit.store import EDITS_BROKEN
 from core.formats.cad.cad_single_line import single_line_literal
 from core.formats.cad.cad_translation import (
@@ -213,7 +214,7 @@ def load_review(batch_manifest: str | Path) -> dict[str, Any]:
         if not path.is_file():
             files.append({
                 "key": key, "name": source.name or output.name, "rows": [], "available": False,
-                "rewritable": False, "reason": "这张图纸的译文记录已被清理。",
+                "source_path": str(entry.get("source_path") or ""), "rewritable": False, "reason": "这张图纸的译文记录已被清理。",
             })
             continue
         manifest = _read_json(path)
@@ -301,10 +302,11 @@ def export_workbook(review: Mapping[str, Any]) -> bytes:
         for cell in sheet[1]:
             cell.font = Font(bold=True)
     review_fill = PatternFill("solid", fgColor="FFF2CC")
+    labels = _file_labels(review)
     for file in review.get("files") or []:
         for row in file.get("rows") or []:
             status = "edited" if row.get("edited") else str(row.get("status") or "")
-            values = [file.get("name", ""), row["source"], row["translation"], _STATUS_LABELS.get(status, status), row["count"]]
+            values = [labels[str(file.get("key"))], row["source"], row["translation"], _STATUS_LABELS.get(status, status), row["count"]]
             flagged = str(row.get("status") or "") in {"unresolved", "review"} or bool(row.get("crowded"))
             if flagged:
                 review_sheet.append(values)
@@ -315,6 +317,7 @@ def export_workbook(review: Mapping[str, Any]) -> bytes:
     for sheet in (review_sheet, all_sheet):
         for column, width in zip("ABCDE", (28, 48, 48, 12, 10)):
             sheet.column_dimensions[column].width = width
+        workbook_changes.keep_as_text(sheet, "译文")
         for row in sheet.iter_rows(min_row=2):
             for cell in row[1:3]:
                 cell.alignment = Alignment(wrap_text=True, vertical="top")
@@ -322,6 +325,13 @@ def export_workbook(review: Mapping[str, Any]) -> bytes:
     buffer = io.BytesIO()
     workbook.save(buffer)
     return buffer.getvalue()
+
+
+def _file_labels(review: Mapping[str, Any]) -> dict[str, str]:
+    return workbook_changes.file_labels(
+        (str(file.get("key")), str(file.get("name") or ""), str(file.get("source_path") or ""))
+        for file in review.get("files") or []
+    )
 
 
 def parse_workbook(review: Mapping[str, Any], payload: bytes) -> dict[str, dict[str, str]]:
@@ -336,8 +346,10 @@ def parse_workbook(review: Mapping[str, Any], payload: bytes) -> dict[str, dict[
     except Exception as exc:
         raise CadReviewError("读不出这个文件，请选择从这里导出、改好后保存的 Excel 文件（.xlsx）。") from exc
     by_name: dict[str, list[Mapping[str, Any]]] = {}
+    labels = _file_labels(review)
     for file in review.get("files") or []:
-        by_name.setdefault(str(file.get("name") or ""), []).append(file)
+        by_name.setdefault(labels[str(file.get("key"))], []).append(file)
+    twins = {str(file.get("name") or "").strip() for file in review.get("files") or []} - set(by_name)
     changes: dict[str, dict[str, str]] = {}
     matched = False
     # 先读「需复核」再读「全部译文」（老表只有一张也能读）；同一句以先读到的修改为准。
@@ -359,6 +371,9 @@ def parse_workbook(review: Mapping[str, Any], payload: bytes) -> dict[str, dict[
             target = ("" if cells[target_col] is None else str(cells[target_col])).strip()
             if not source or not target:
                 continue
+            if name.strip() in twins:  # 以前导出的表：分不清是哪一张，猜错会写进另一张图，一条都不导入
+                workbook.close()
+                raise CadReviewError("读不出这个文件，请选择从这里导出、改好后保存的 Excel 文件（.xlsx）。")
             for file in by_name.get(name.strip(), []):
                 current = next((row for row in file.get("rows") or [] if row["source"] == source), None)
                 # 表里还是第一次的译文，说明拿到表的人没改这一行：不能拿它盖掉导出之后在这里
