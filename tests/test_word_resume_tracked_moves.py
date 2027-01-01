@@ -226,3 +226,27 @@ class ResumeTrackedMovesTests(IsolatedAppDataTestCase):
                     texts = [paragraph_versions(item) for item in Document(str(out)).element.body.iter(qn("w:p"))]
                     before = [old for old, _new in texts if "Second one moves." in old]
                     self.assertEqual(len(before), 1, texts)
+
+    def test_continuing_a_translation_only_output_keeps_the_change_translated(self) -> None:
+        """只输出译文的成品当不了底稿，接着翻会整份重翻：后面那段刚换成译文，不能当成这段修订的译文。"""
+        change = f'<w:p>{_run("第一句话留下。")}{_moved("ins", 82, "第二句话挪走。")}</w:p>'
+        plain = f"<w:p>{_run('开头普通段落')}</w:p>"
+        control = f"<w:sdt><w:sdtContent>{change}{plain}</w:sdtContent></w:sdt>"
+        box = (
+            '<w:p><w:r><w:pict><v:shape xmlns:v="urn:schemas-microsoft-com:vml" style="width:300pt;height:200pt">'
+            f"<v:textbox><w:txbxContent>{change}{plain}</w:txbxContent></v:textbox></v:shape></w:pict></w:r></w:p>"
+        )
+        for name, content in (("body", change + plain), ("content control", control), ("text box", plain + box)):
+            for first_only in (True, False):  # 上次是双语的，底稿里已有的译文也不能再写一遍
+                with self.subTest(name, first_only=first_only), tempfile.TemporaryDirectory() as temporary:
+                    root = Path(temporary)
+                    source = root / "report.docx"
+                    _write(source, content)
+                    out, _log = self._continue(root, source, None, only=first_only)
+                    first = _accepted(out)
+                    for _again in range(2):
+                        out, _log = self._continue(root, source, out.parent, only=True)
+                        texts = _accepted(out)
+                        self.assertEqual(sum("Second one moves." in text for text in texts), 1, texts)
+                        if first_only:
+                            self.assertEqual(texts, first)

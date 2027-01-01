@@ -10,6 +10,7 @@ from docx.oxml.ns import nsdecls, qn
 
 from core.word_coverage import build_word_coverage_plan, write_untranslated_docx
 from core.word_document import (
+    OutsideRevisions,
     build_word_parse_facts,
     extract_word_header_footer_segments,
     extract_word_segments,
@@ -236,3 +237,50 @@ def test_moved_text_is_written_once(tmp_path: Path, place: str) -> None:
     )
     text = "".join(node.text or "" for root in _roots(Path(again), place) for node in root.iter(qn("w:t")))
     assert text.count(TRANSLATIONS[NEW]) == 1
+
+
+@pytest.mark.parametrize("only", [True, False])
+def test_regular_writing_does_not_shift_the_revised_paragraphs(tmp_path: Path, monkeypatch, only: bool) -> None:
+    """补译按序号记着「哪几段修订译过了」：普通译文写进去以后，含修订的段落还是那几段、顺序不变。"""
+    from lxml import etree
+
+    def surround(root) -> None:
+        for revised in [p for p in root.iter(qn("w:p")) if p.find(qn("w:del")) is not None]:
+            for add in (revised.addprevious, revised.addnext):
+                add(parse_xml(f'<w:p {nsdecls("w")}><w:r><w:t>正文原文</w:t></w:r></w:p>'))
+
+    path = _source(tmp_path, "footnote")
+    doc = Document(str(path))
+    _revised(doc.sections[0].header.paragraphs[0]._p)
+    doc.paragraphs[0]._p.addnext(parse_xml(_textbox_paragraph(["占位"], cx=2880000, cy=2880000)))
+    for box in doc.element.body.iter(qn("w:txbxContent")):
+        _revised(box.find(qn("w:p")))
+    surround(doc.element.body)
+    surround(doc.sections[0].header._element)
+    part = next(part for part in doc.part.package.iter_parts() if str(part.partname) == "/word/footnotes.xml")
+    root = parse_xml(part.blob)
+    surround(root)
+    part._blob = etree.tostring(root, xml_declaration=True, encoding="UTF-8", standalone=True)
+    doc.save(str(path))
+
+    loads = []
+    load = OutsideRevisions.load.__func__
+
+    def spy(cls, *args, **kwargs):
+        result = load(cls, *args, **kwargs)
+        loads.append([(unit.before, unit.after, unit.label) for unit in result.units])
+        return result
+
+    plan = build_word_coverage_plan(path, revision_mode="translate", **LANGS)
+    monkeypatch.setattr(OutsideRevisions, "load", classmethod(spy))
+    out = Path(write_untranslated_docx(
+        source_path=str(path), output_dir=str(tmp_path), output_name="again.docx", translations=TRANSLATIONS, plan=plan,
+        translate_headers_footers=True, output_translation_only=only, revision_mode="translate", **LANGS,
+    ))
+    assert len(loads) == 2 and len(loads[0]) == 3
+    assert loads[0] == loads[1]
+    for place in PLACES:
+        rejected, accepted = _texts(out, place)
+        assert accepted.count(TRANSLATIONS[AFTER]) == rejected.count(TRANSLATIONS[BEFORE]) == 1, accepted
+        assert accepted.count("Texte du corps") == 2, accepted
+        assert (AFTER in accepted) is not only, accepted

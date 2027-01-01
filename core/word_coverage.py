@@ -55,6 +55,7 @@ from core.word_document import (
     _apply_content_control_translations,
     _apply_revision_translations,
     _revision_layout,
+    translated_revision_units,
     _atomic_docx_writer,
     _replace_cell_text,
     _apply_cell_review_mark,
@@ -414,6 +415,14 @@ def write_untranslated_docx(
     front_matter = _front_matter_or_none(plan.front_matter)
     # 「修订一起翻译」时含修订的段落由修订那一趟接手，下面的常规补译跳过它们。
     revisions = _revision_layout(doc, revision_mode, front_matter)
+    translated_revisions = translated_revision_units(
+        doc,
+        revisions,
+        mode=revision_mode,
+        include_headers_footers=translate_headers_footers,
+        target_lang=target_lang,
+        source_lang=source_lang,
+    )
     if output_translation_only and numbering_templates:
         translate_numbering_formats(doc, plan.front_matter, numbering_templates, target_lang=target_lang)
     marked_writer = MarkedWriter(doc, marked_translations, formula_flags, target_lang=target_lang, issue_callback=issue_callback)
@@ -567,6 +576,7 @@ def write_untranslated_docx(
         output_translation_only=output_translation_only,
         front_matter=front_matter,
         layout=revisions,
+        already_translated=translated_revisions,
         failed_sources=failed_sources,
         include_headers_footers=translate_headers_footers,
         measured_boxes=story_stats.deferred,

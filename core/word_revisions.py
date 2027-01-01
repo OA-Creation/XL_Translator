@@ -493,6 +493,16 @@ def _unit_already_translated(unit: RevisionUnit, *, target_lang: str, source_lan
     )
 
 
+def already_translated_units(units, *, target_lang: str, source_lang: str) -> frozenset[int]:
+    """补译：哪几段（按序号）上次已经译过。要在写任何译文之前看：只输出译文时，常规写回把后面那段普通
+    原文原地换成了译文，事后再看就会把它当成这一段修订的译文，这一段便留着原文不翻。"""
+    return frozenset(
+        index
+        for index, unit in enumerate(units)
+        if _unit_already_translated(unit, target_lang=target_lang, source_lang=source_lang)
+    )
+
+
 def _is_written_below(paragraph, before: str, after: str) -> bool:
     """补译：下一段修改前后正好就是这两句译文，上次已经写过（「待定」改成日期，译文只剩日期，看不出是哪种语言）。"""
     following = paragraph.getnext()
@@ -814,6 +824,7 @@ def apply_revision_translations(
     layout: RevisionLayout | None = None,
     failed_sources: Collection[str] = frozenset(),
     outside: Any = None,
+    already_translated: Collection[int] | None = None,
     tracked_change_count: int | None = None,
     issue_callback=None,
 ) -> RevisionWriteStats:
@@ -833,6 +844,7 @@ def apply_revision_translations(
 
     ``outside``：页眉页脚、文本框、脚注里含修订的段落（core.word_document.OutsideRevisions）；
     ``tracked_change_count``：整份文件的处数，不传只数正文。
+    ``already_translated``：补译时常规写回之前记下的 :func:`already_translated_units`。
 
     ``failed_sources``：任务标了需复核的原文。没翻成的都在里面（译文表里拿原文占位），有真译文但要
     人看的也在，所以还要看译文是不是就是原文。模型原样还回来的标签不算没翻成，不在里面。修改后的那句没翻成就整段不写；只有修改前的那句没翻成
@@ -872,12 +884,16 @@ def apply_revision_translations(
 
     ids = _RevisionIds(doc)
     count = 0
-    for unit in [*layout.units, *(outside.units if outside is not None else ())]:
-        if unit.protected:
-            continue
-        if untranslated_only and _unit_already_translated(
-            unit, target_lang=target_lang, source_lang=source_lang
-        ):
+    units = [*layout.units, *(outside.units if outside is not None else ())]
+    done: Collection[int] = ()
+    if untranslated_only:
+        done = (
+            already_translated_units(units, target_lang=target_lang, source_lang=source_lang)
+            if already_translated is None
+            else already_translated
+        )
+    for index, unit in enumerate(units):
+        if unit.protected or index in done:
             continue
         paragraph = Paragraph(unit.paragraph, doc._body)
         in_place = output_translation_only and not _paragraph_has_field(paragraph)
