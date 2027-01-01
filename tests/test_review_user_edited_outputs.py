@@ -44,9 +44,10 @@ class UserEditedOutputTests(ReviewEditHarness):
         self._edit(task_id, file_key, row["key"], value=value)
         return self._rewrite(task_id)
 
-    def _update(self, task_id: str, value: str) -> None:
+    def _update(self, task_id: str, value: str) -> dict:
         state = self._state(task_id, value)
         self.assertTrue(state.get("ok") or all(item["ok"] for item in state.get("results") or [{"ok": False}]), state)
+        return state
 
     def _others(self, source: Path, output: Path) -> list[Path]:
         return sorted(path for path in source.parent.glob(f"*{output.suffix}") if path not in (source, output))
@@ -63,10 +64,12 @@ class UserEditedOutputTests(ReviewEditHarness):
             with self.subTest(surface=surface):
                 task_id, source, output = self._start(surface, surface.replace(":", "-"))
                 first = self._hand_edit(output)
-                self._update(task_id, "Railing one")
-                self._update(task_id, "Railing two")
+                updates = [self._update(task_id, "Railing one"), self._update(task_id, "Railing two")]
                 [copy] = self._others(source, output)
                 self.assertEqual(copy.read_bytes(), first)
+                self.assertIn("_更新前_", copy.name)
+                if surface == "cad":
+                    self.assertEqual([update["results"][0]["kept_copy"] for update in updates], [True, False])
                 second = self._hand_edit(output, b"2")
                 self._update(task_id, "Railing three")
                 self.assertEqual({path.read_bytes() for path in self._others(source, output)}, {first, second})
@@ -75,6 +78,19 @@ class UserEditedOutputTests(ReviewEditHarness):
                     self.assertTrue(any(copy.name in line["message"] for line in logs))
                 self.assertTrue(is_translation_output(copy), "备份不能在下次扫描时被当成原文")
                 self.assertTrue(is_translation_output(output))
+
+    def test_a_copy_kept_by_an_older_version_is_still_known(self) -> None:
+        for surface in ("word", "cad"):
+            with self.subTest(surface=surface):
+                task_id, source, output = self._start(surface, surface)
+                changed = self._hand_edit(output)
+                record = DeliveredOutputs(store.delivered_path(task_id))
+                old_name = output.with_name(f"{output.stem}_重画前_20270101_100000{output.suffix}")
+                with patch.object(output_guard, "_free_name", lambda _path: old_name):
+                    record.keep(output)
+                self._update(task_id, "Railing one")
+                self.assertEqual(self._others(source, output), [old_name])
+                self.assertEqual(old_name.read_bytes(), changed)
 
     def test_an_untouched_file_leaves_no_copy_and_keeps_its_marker(self) -> None:
         for surface in SUFFIXES:

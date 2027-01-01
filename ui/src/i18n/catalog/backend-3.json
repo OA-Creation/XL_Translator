@@ -1676,6 +1676,7 @@
   "原图纸在翻译之后改过，对照表已经对不上，请重新翻译这张图纸。": {"en": "The source drawing changed after translation, so the table no longer matches. Translate this drawing again.", "fr": "Le plan d'origine a changé après la traduction ; la table ne correspond plus. Traduisez ce plan à nouveau."},
   "重新写回 DWG 图纸前，请先在「插件」中连接图纸转换工具。": {"en": "Connect the drawing converter in Plugins before rewriting DWG drawings.", "fr": "Connectez le convertisseur de plans dans Plugins avant de réécrire des plans DWG."},
   "这次任务的译文记录已被清理或损坏，无法查看。请重新翻译这批图纸。": {"en": "This task's translation record was cleaned up or is damaged and cannot be shown. Translate these drawings again.", "fr": "Le relevé de traduction de cette tâche a été supprimé ou est endommagé. Traduisez ces plans à nouveau."},
+  "这张表里有几份同名文件，分不清「{0}」改的是哪一份，没有导入。请重新导出一份表格，在新表里改。": {"en": "This table lists several files with the same name, so it is unclear which “{0}” was edited. Nothing was imported. Export a new table and make your edits there.", "fr": "Ce tableau contient plusieurs fichiers du même nom : impossible de savoir quel « {0} » a été modifié. Rien n'a été importé. Exportez un nouveau tableau et faites-y vos modifications."},
   "读不出这个文件，请选择从这里导出、改好后保存的 Excel 文件（.xlsx）。": {"en": "This file cannot be read. Choose the Excel file (.xlsx) exported from here and saved after editing.", "fr": "Impossible de lire ce fichier. Choisissez le fichier Excel (.xlsx) exporté depuis cette fenêtre puis enregistré après modification."},
   "文本框 {0}": {
     "en": "Text box {0}",

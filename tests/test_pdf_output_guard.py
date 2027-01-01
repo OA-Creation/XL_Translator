@@ -21,7 +21,7 @@ from tests.test_pdf_image_translation import _page_review_settings, _png_bytes
 
 
 def copies(path: Path) -> list[bytes]:
-    return [p.read_bytes() for p in path.parent.glob(f"{path.stem}_重画前_*{path.suffix}")]
+    return [p.read_bytes() for p in path.parent.glob(f"{path.stem}_{'更新前' if path.suffix == '.docx' else '重画前'}_*{path.suffix}")]
 
 
 def write(outputs, target: Path, content: bytes) -> None:

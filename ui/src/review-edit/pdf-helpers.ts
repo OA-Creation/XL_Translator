@@ -88,8 +88,13 @@ export function formatPdfScopeNotice(scope: ReviewEditPdfScope | null | undefine
   return t("本任务共 {0} 页：可在此修改 {1} 页文字页；另 {2} 页为图像翻译页（请在 PDF 工作区逐页重新生成），{3} 页不支持文字修改，写回时其余页面原样保留。", total, editable, imagePages, otherPages);
 }
 
-/** CAD 图纸写回完成后的提示文案；还有句子没有译文时说明有几句。 */
-export function formatCadRewriteToast(results: Pick<CadReviewRewriteResult, "untranslated">[]): string {
+/** CAD 图纸写回完成后的提示文案；还有句子没有译文时说明有几句，旁边留了旧图纸时也说明。 */
+export function formatCadRewriteToast(results: Pick<CadReviewRewriteResult, "untranslated" | "kept_copy">[]): string {
+  const base = cadRewriteCounts(results);
+  return results.some((result) => result.kept_copy) ? t("{0}图纸在交付后改动过，已在旁边留了一份。", base) : base;
+}
+
+function cadRewriteCounts(results: Pick<CadReviewRewriteResult, "untranslated">[]): string {
   const missing = results.reduce((sum, result) => sum + (result.untranslated ?? 0), 0);
   if (missing > 0) return t("已更新 {0} 个译文文件，有 {1} 句没有译文，已标为需复核。", results.length, missing);
   return t("已更新 {0} 个译文文件。", results.length);

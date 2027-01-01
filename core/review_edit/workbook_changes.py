@@ -47,6 +47,10 @@ def file_labels(files: Iterable[tuple[str, str, str]]) -> dict[str, str]:
     return labels
 
 
+def same_name_refusal(name: str) -> str:
+    return f"这张表里有几份同名文件，分不清「{name}」改的是哪一份，没有导入。请重新导出一份表格，在新表里改。"
+
+
 def keep_as_text(sheet: Any, column: str = "") -> None:
     """表里「=」开头的文字照文字存：openpyxl 默认当公式写，Excel 会去算它，导回来也读不到。
     ``column`` 这一列（用户要填的）设成「文本」格式：键入 5%、2.50、1/5/2026 时原样留着，不会变成 0.05、2.5 和日期。"""

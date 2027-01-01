@@ -442,6 +442,8 @@ export type CadReviewRewriteResult = {
   changed?: number;
   untranslated?: number;
   layout_unresolved?: number;
+  /** 图纸在交付后改动过，更新前已在旁边留了一份。 */
+  kept_copy?: boolean;
 };
 
 /** 任务详情「复核译文」（api/review_edit_service.py）。Word、Excel、扩展格式、CAD、PDF 共用一套。 */

@@ -9,7 +9,7 @@ import pytest
 
 fitz = pytest.importorskip("fitz")
 
-from core.formats.pdf.pdf_word_guard import BrokenPagesError  # noqa: E402
+from core.formats.pdf.pdf_word_guard import BrokenPagesError, watermarked_pages  # noqa: E402
 
 NAMES = ("First", "Second", "Third")
 
@@ -87,3 +87,19 @@ def test_a_turned_page_that_reads_upright_still_goes_through_word(tmp_path):
     doc.save(tmp_path / "source.pdf")
     _convert(tmp_path / "source.pdf", tmp_path / "out.docx")
     assert (tmp_path / "out.docx").is_file()
+
+
+def test_only_real_watermarks_are_found(tmp_path):
+    source = _source(tmp_path / "source.pdf", watermark=(1,), label=2)
+    with fitz.open(source) as doc:
+        def slanted(number: int, text: str, x: float, y: float) -> None:
+            doc[number].insert_text((x, y), text, fontsize=9, morph=(fitz.Point(x, y), fitz.Matrix(-30)))
+
+        slanted(0, "Spring", 100, 600)  # labels of a chart, they stay in its picture
+        slanted(0, "Summer", 200, 600)
+        for x in (100, 250, 400):
+            slanted(2, "Internal", x, 600)
+        doc.save(tmp_path / "marked.pdf")
+    assert watermarked_pages(tmp_path / "marked.pdf", [1, 2, 3]) == [2, 3]
+    assert watermarked_pages(tmp_path / "marked.pdf", [1, 3]) == [3]
+    assert watermarked_pages(tmp_path / "missing.pdf", [1]) == []

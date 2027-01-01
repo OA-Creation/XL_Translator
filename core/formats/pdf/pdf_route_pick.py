@@ -52,7 +52,7 @@ from core.formats.pdf.pdf_babeldoc_check import (
 )
 from core.formats.pdf.pdf_models import PdfFileRecord
 from core.formats.pdf.pdf_text_operators import keep_text_when_redacting
-from core.formats.pdf.pdf_word_guard import REASON_PAGE_SPLIT
+from core.formats.pdf.pdf_word_guard import REASON_PAGE_SPLIT, note_lost_watermarks
 
 #: 每条毛病的分量：3 译文本身错了 / 读不了，2 看不清、公式意思会变，1 版式走样但意思还在
 REASON_COST = {
@@ -243,6 +243,7 @@ class PdfRoutePickMixin:
         page.word_requested = True
         page.word_status = "done"
         page.word_segment = index
+        note_lost_watermarks(self._log, record.name, Path(record.source_copy_path), [page.page_number])
 
 
 def _check_single_pages(source: Path, outputs: dict[int, Path], target_lang: str,

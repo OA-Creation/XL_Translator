@@ -194,6 +194,7 @@
   "经 Word 重新排版出错：": {"en": "Relayout via Word ran into an error: ", "fr": "La remise en page via Word a rencontré une erreur : "},
   "[{0}] {1}已重新排版（经 Word），装配时按原页序拼入。": {"en": "[{0}] {1} relaid out (via Word); it goes back in the original page order when the PDF is assembled.", "fr": "[{0}] {1} remis en page (via Word) ; reprend sa place d'origine à l'assemblage du PDF."},
   "转回后一页变成了几页": {"en": "one page turned into several pages when converted back", "fr": "une page en est devenue plusieurs lors de la reconversion"},
+  "[{0}] 第 {1} 页的斜向水印经 Word 重新排版后没有保留。": {"en": "[{0}] Page {1}: the diagonal watermark was not kept after relayout via Word.", "fr": "[{0}] Page {1} : le filigrane en diagonale n'a pas été conservé après la remise en page via Word."},
   "经 Word 重新排版没通过检查": {"en": "relayout via Word failed the check", "fr": "la remise en page via Word a échoué à la vérification"},
   "经 Word 重新排版没通过检查（{0}）": {"en": "relayout via Word failed the check ({0})", "fr": "la remise en page via Word a échoué à la vérification ({0})"},
   "将原位替换，在整份文件翻译完后处理。": {"en": "will be replaced in place after the whole file is translated.", "fr": "sera remplacée sur place une fois tout le fichier traduit."},

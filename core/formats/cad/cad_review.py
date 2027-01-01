@@ -373,7 +373,7 @@ def parse_workbook(review: Mapping[str, Any], payload: bytes) -> dict[str, dict[
                 continue
             if name.strip() in twins:  # 以前导出的表：分不清是哪一张，猜错会写进另一张图，一条都不导入
                 workbook.close()
-                raise CadReviewError("读不出这个文件，请选择从这里导出、改好后保存的 Excel 文件（.xlsx）。")
+                raise CadReviewError(workbook_changes.same_name_refusal(name.strip()))
             for file in by_name.get(name.strip(), []):
                 current = next((row for row in file.get("rows") or [] if row["source"] == source), None)
                 # 表里还是第一次的译文，说明拿到表的人没改这一行：不能拿它盖掉导出之后在这里
@@ -565,6 +565,8 @@ def _rewrite_one(
             except OSError as exc:
                 raise CadReviewError(_NOT_KEPT) from exc
 
+        copies: list[Path | None] = []
+
         def publish(target: Path) -> None:
             shutil.copy2(result.output, target)
             # 没有「本软件输出」标记，下次扫描会把译好的图纸当成原图。图纸被移走，或在 CAD 里保存过，标记就没了。
@@ -578,7 +580,7 @@ def _rewrite_one(
             delivered.vouch(Content.of(target))
             delivered.recognise(output)
             try:
-                delivered.keep(output, marker=marker)
+                copies.append(delivered.keep(output, marker=marker))
             except OSError as exc:
                 raise CadReviewError(_NOT_KEPT) from exc
 
@@ -600,6 +602,7 @@ def _rewrite_one(
             "changed": stats.changed,
             "untranslated": stats.untranslated + missing,
             "layout_unresolved": stats.layout_unresolved,
+            "kept_copy": any(copies),
             "message": "",
         }
 

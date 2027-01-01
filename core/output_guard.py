@@ -27,6 +27,7 @@ from core.staged_output import staged_output
 
 _COPY_ATTEMPTS = 3
 _NAME_BYTES = 255  # the usual limit for one file name
+_REDRAWN = {".pdf", ".png", ".jpg", ".jpeg", ".webp", ".bmp", ".tif", ".tiff"}  # pages are drawn again, not updated
 
 
 def content_digest(path: Path) -> str:
@@ -292,7 +293,9 @@ def replace_output(
 
 
 def _free_name(path: Path) -> Path:
-    stem, mark, number = path.stem, f"_重画前_{datetime.now():%Y%m%d_%H%M%S}", 1
+    # Older versions wrote 「_重画前_」 for every format. Nothing looks for copies by name, so those stay known.
+    word = "重画前" if path.suffix.lower() in _REDRAWN else "更新前"
+    stem, mark, number = path.stem, f"_{word}_{datetime.now():%Y%m%d_%H%M%S}", 1
     while len(f"{stem}{mark}_99{path.suffix}".encode()) > _NAME_BYTES:
         stem = stem[:-1]
     copy = path.with_name(f"{stem}{mark}{path.suffix}")
