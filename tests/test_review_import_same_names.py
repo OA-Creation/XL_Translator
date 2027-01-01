@@ -72,6 +72,7 @@ class SameNameImportTests(ReviewEditHarness):
                             row[2 if surface == "cad" else 3].value = "By hand"
                 answer = self._import(task_id, workbook)
                 self.assertEqual(answer.status_code, 422, answer.text)
+                self.assertIn(f"分不清「a{SUFFIXES[surface]}」改的是哪一份，没有导入。请重新导出一份表格", answer.text)
                 self.assertEqual(self._shown(task_id), before)
 
     def test_a_drawing_whose_record_is_gone_does_not_hide_its_twin(self) -> None:

@@ -35,6 +35,7 @@ from core.formats.pdf.pdf_word_guard import (
     REASON_PAGE_GROWTH,
     REASON_PAGE_SPLIT,
     WORD_CHECK_FAILED,
+    note_lost_watermarks,
     page_spans,
     segment_grew_too_much,
 )
@@ -355,6 +356,7 @@ class PdfWordSegmentsMixin:
                 finished_pages += len(seg)
                 segment_progress(1, 1)
                 self._log("OK", f"[{record.name}] {label}已重新排版（经 Word），装配时按原页序拼入。")
+                note_lost_watermarks(self._log, record.name, Path(record.source_copy_path), seg)
 
     def _word_segment_failed(self, record: PdfFileRecord, key: str, pages: list[int], index: int,
                              label: str, message: str) -> None:
@@ -379,6 +381,7 @@ class PdfWordSegmentsMixin:
         for number in pages:
             self._word_pages[(key, number)] = {"segment": index, "status": "done", "message": "", "note": note}
         self._log("OK", f"[{record.name}] {label}已重新排版（经 Word），装配时按原页序拼入。")
+        note_lost_watermarks(self._log, record.name, Path(record.source_copy_path), pages)
 
     def _keep_word_candidate(self, key: str, number: int, translated_pdf: Path, output_page: int,
                              reasons: list[str], *, docx_path: str, engine: str, issue_count: int = 0) -> None:

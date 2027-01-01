@@ -24,7 +24,7 @@ restart = reopen.restart
 
 
 def copies(path):
-    return [copy.read_bytes() for copy in path.parent.glob(f"{path.stem}_重画前_*{path.suffix}")]
+    return [copy.read_bytes() for copy in path.parent.glob(f"{path.stem}_更新前_*{path.suffix}")]
 
 
 def fail_after_delivery():

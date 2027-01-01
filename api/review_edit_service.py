@@ -809,7 +809,7 @@ class ReviewEditService:
                 file = by_name.get(name)
                 if edited and name in twins:  # 以前导出的表：分不清是哪一份，猜错会写进另一份，一条都不导入
                     workbook.close()
-                    raise TaskInputError("读不出这个文件，请选择从这里导出、改好后保存的 Excel 文件（.xlsx）。")
+                    raise TaskInputError(workbook_changes.same_name_refusal(name))
                 if not file or not edited:
                     continue
                 row: dict[str, Any] | None = None

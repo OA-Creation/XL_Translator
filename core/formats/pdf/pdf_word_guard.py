@@ -16,10 +16,13 @@ import re
 import unicodedata
 import zipfile
 from collections import Counter
+from collections.abc import Callable
 from pathlib import Path
 
 from loguru import logger
 from lxml import etree
+
+from core.formats.pdf.pdf_component import require_fitz
 
 _W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
 _A_BLIP = "{http://schemas.openxmlformats.org/drawingml/2006/main}blip"
@@ -108,8 +111,6 @@ def broken_docx_pages(docx_path: Path, page_count: int) -> list[int]:
 def lost_text_pages(docx_path: Path, pdf_path: Path) -> list[int]:
     """有字没转出来的页（从 1 数）。pdf2docx 只转平排和从下往上排的字，别的方向直接不要，也不说：整页横放的页一个字
     不剩，在段首时连这一页也没有。有倒着、从上往下排的字的页、整页的行都不见了的页，都算；斜着的字（水印）不算。"""
-    from core.formats.pdf.pdf_component import require_fitz
-
     def plain(text: str) -> str:
         return re.sub(r"\s+", "", unicodedata.normalize("NFKC", text))
 
@@ -144,6 +145,34 @@ def lost_text_pages(docx_path: Path, pdf_path: Path) -> list[int]:
     except Exception as exc:  # noqa: BLE001 - an unreadable file is the converter's failure, not ours
         logger.warning(f"[PDF] 核对转出的 Word 少没少字失败：{exc!r}")
         return []
+
+
+def watermarked_pages(pdf_path: Path, pages: list[int]) -> list[int]:
+    """``pages``（从 1 数）里有斜向水印的。pdf2docx 不转斜着的字。只认字排得长的（页面短边的五分之一以上）和同一句
+    重复三次以上的：图里斜着的小标签随图截成了图片，没有丢。"""
+    found: list[int] = []
+    try:
+        with require_fitz().open(str(pdf_path)) as doc:
+            for number in pages:
+                page = doc[number - 1]
+                long_enough = min(page.rect.width, page.rect.height) / 5
+                slanted: Counter[str] = Counter()
+                for line in (line for block in page.get_text("dict")["blocks"] for line in block.get("lines", ())):
+                    text, (dx, dy) = "".join(span["text"] for span in line["spans"]).strip(), line["dir"]
+                    if min(abs(dx), abs(dy)) < 0.05 or sum(ch.isalpha() for ch in text) < 2:
+                        continue
+                    x0, y0, x1, y1 = line["bbox"]
+                    slanted[text] += 3 if max(x1 - x0, y1 - y0) >= long_enough else 1
+                if any(count >= 3 for count in slanted.values()):
+                    found.append(number)
+    except Exception as exc:  # noqa: BLE001 - only a log line depends on it
+        logger.warning(f"[PDF] 没能查看原文有没有斜向水印：{exc!r}")
+    return found
+
+
+def note_lost_watermarks(log: Callable[[str, str], None], name: str, pdf_path: Path, pages: list[int]) -> None:
+    if lost := watermarked_pages(pdf_path, pages):
+        log("WARN", f"[{name}] 第 {'、'.join(str(number) for number in lost)} 页的斜向水印经 Word 重新排版后没有保留。")
 
 
 def segment_grew_too_much(source_pages: int, output_pages: int) -> bool:

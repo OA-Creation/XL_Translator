@@ -363,6 +363,25 @@ class InplaceTaskTests(unittest.TestCase):
         with fitz.open(record.translated_pdf_path) as out:
             self.assertIn("SEGMENT-TRANSLATED", out[0].get_text())
 
+    def test_the_log_names_the_pages_whose_watermark_is_gone(self):
+        write = _write_pdf
+
+        def mark(path, sizes, **kwargs):
+            write(path, sizes, **kwargs)
+            with fitz.open(path) as doc:
+                point = fitz.Point(150, 500)
+                doc[1].insert_text(point, "DRAFT", fontsize=60, morph=(point, fitz.Matrix(-45)))
+                doc.saveIncr()
+
+        fake_word, fake_pdf = self._fake_word_and_pdf(pages_out=2)
+        with patch("core.formats.pdf.pdf_word_route.translate_pdf_via_word", fake_word), \
+                patch("core.formats.pdf.pdf_word_route.docx_to_pdf", fake_pdf), \
+                patch.dict(globals(), _write_pdf=mark):
+            runner, _record, _client = self._run(sizes=(A4, A4), office=("word", "test"))
+        logs = [str(getattr(item, "message", "")) for item in list(runner._queue.queue)]
+        self.assertEqual([line for line in logs if "水印" in line],
+                         ["[source.pdf] 第 2 页的斜向水印经 Word 重新排版后没有保留。"])
+
     def test_also_save_word_for_a_whole_text_document(self):
         fake_word, fake_pdf = self._fake_word_and_pdf()
         with patch("core.formats.pdf.pdf_word_route.translate_pdf_via_word", fake_word), \
