@@ -55,6 +55,8 @@ class DrawingJob:
     resumed: dict[str, str] = field(default_factory=dict)
     #: 续译账本用的设置指纹（不含模型名，换模型续译照常命中）。
     resume_fp: str = ""
+    #: 走完翻译这一段的检查、不用复核的：原文 →（译文, 固定译法签名）。
+    finals: dict[str, tuple[str, str]] = field(default_factory=dict)
     #: 图纸里的原文 → 送去翻的那句（汉字间空格去掉了的，开关 cad_cjk_spaces）；没变的不在里面。
     text_keys: dict[str, str] = field(default_factory=dict)
 

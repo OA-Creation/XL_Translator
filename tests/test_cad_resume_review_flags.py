@@ -197,6 +197,7 @@ TASKS = {
 }
 
 
+@pytest.mark.parametrize("shared", [False, True])  # 本批图纸里一样的长句沿不沿用前一张的定稿
 @pytest.mark.parametrize("task", TASKS)
 @pytest.mark.parametrize("short", [(1,), (0,)])
 @pytest.mark.parametrize("change_model", [False, True])
@@ -206,9 +207,11 @@ TASKS = {
     ("after_translation", "before_review"), ("before_review", "after_translation"),
     ("after_translation", "before_send", "before_send"),
 ])
-def test_whole_task_resumed(request, tmp_path, monkeypatch, run_task, task, short, change_model, cuts):
+def test_whole_task_resumed(request, tmp_path, monkeypatch, run_task, shared, task, short, change_model, cuts):
     """整个任务每次都停在第 2 张。没换模型时第 1 张整张跳过，换了就重做；第 2 张的标记都要和一次跑完一样，
     不能拿到第 1 张那句的回答或定稿。"""
+    if not shared:  # 每张图纸各自问，第 2 张才会有自己的标记
+        monkeypatch.setattr("core.translation_core.drawing_flow.REUSE_MIN_CHARS", 10_000)
     protect = Rule(kind=KIND_PROTECT, match=Match(MODE_REGEX, "C[34]0"))
     rules = RuleSession.build([Pack(name="包", rules=[protect])], target_lang="en", surface="cad", preset="")
     token = activate(rules if task.startswith("protected") else None)
@@ -255,7 +258,9 @@ def test_whole_task_resumed(request, tmp_path, monkeypatch, run_task, task, shor
     engine = TaskEngine(short)
     _, whole = run("whole", "m0")
     assert task.startswith("protected") == any("⟦R1⟧" in text for _, text in engine.asked)
-    assert len(whole) == 2 and (whole[1] == TASKS[task][1] if short == (1,) else not whole[1])
+    reused = shared and short == (1,) and TASKS[task][0][0] == TASKS[task][1][0]  # 第 1 张译得好：第 2 张沿用
+    assert sum(SLAB in text for _, text in engine.asked) == (1 if reused or task.endswith("once") else 2)
+    assert len(whole) == 2 and not (reused and whole[1]) and (reused or whole[1] == TASKS[task][1] if short == (1,) else not whole[1])
     output = None
     for number, cut in enumerate(cuts):
         engine = TaskEngine(short, stop=1 if cut == "before_review" else None, halt=cut)
