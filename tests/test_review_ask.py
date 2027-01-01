@@ -16,10 +16,12 @@ from contextlib import ExitStack
 from pathlib import Path
 from unittest.mock import patch
 
+import pytest
 from docx import Document
 from fastapi.testclient import TestClient
 
 from core.api_config_check import ApiConfigCheckResult
+from core.batch_errors import ResponseParseError
 from core.review_edit import ask as ask_core
 from core.review_edit import ask_terms, store
 from core.user_rules.model import KIND_PROTECT, MODE_CONTAINS, Match, Pack, Rule, When
@@ -123,6 +125,50 @@ def test_ask_one_retries_once_then_gives_up() -> None:
         pass
     else:  # pragma: no cover
         raise AssertionError("should fail")
+
+
+class _ThinkingChat(_Chat):
+    """空字符串代表「回答里只有思考」：真引擎这时抛 ResponseParseError。"""
+
+    def chat(self, system: str, user: str) -> str:
+        answer = super().chat(system, user)
+        if not answer:
+            raise ResponseParseError("no answer")
+        return answer
+
+
+def test_ask_one_asks_again_when_the_answer_held_only_thinking() -> None:
+    item = ask_core.AskInput(source="a", current="b", request="改", target_lang="zh")
+    engine = _ThinkingChat(["", '{"1": "新"}'])
+    assert ask_core.ask_one(engine, "sys", item).translation == "新"
+    assert len(engine.calls) == 2
+    with pytest.raises(ask_core.AskError):
+        ask_core.ask_one(_ThinkingChat(["", ""]), "sys", item)
+
+
+@pytest.mark.parametrize(
+    ("count", "answers", "expected"),
+    [
+        (2, ["", '{"1": "甲", "2": "乙"}'], {"k0": "甲", "k1": "乙"}),
+        (2, ['{"1": "甲"}', ""], {"k0": "甲"}),
+        (31, [json.dumps({str(i + 1): "甲" for i in range(30)}), "", ""], {f"k{i}": "甲" for i in range(30)}),
+    ],
+)
+def test_ask_many_keeps_what_it_has_when_an_answer_held_only_thinking(
+    count: int, answers: list[str], expected: dict[str, str]
+) -> None:
+    rows = [{"key": f"k{i}", "source": "a", "current": "b"} for i in range(count)]
+    assert ask_core.ask_many(_ThinkingChat(answers), "sys", request="改", rows=rows) == expected
+
+
+def test_ask_still_passes_other_errors_on() -> None:
+    class Offline:
+        def chat(self, system: str, user: str) -> str:
+            raise ConnectionError("offline")
+
+    item = ask_core.AskInput(source="a", current="b", request="改", target_lang="zh")
+    with pytest.raises(ConnectionError):
+        ask_core.ask_one(Offline(), "sys", item)
 
 
 def test_system_prompt_keeps_cache_order() -> None:

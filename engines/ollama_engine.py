@@ -139,7 +139,7 @@ class OllamaEngine(TranslationEngine):
         raise last_error if last_error is not None else RuntimeError("Ollama 重试耗尽")
 
     async def _call_ollama(self, system: str, user_msg: str) -> str:
-        from core.text_transport import TextTransportError, _SHOULD_STOP
+        from core.text_transport import TextTransportError, _SHOULD_STOP, usable_answer
 
         should_stop = _SHOULD_STOP.get()
         if should_stop is not None and should_stop():
@@ -184,7 +184,7 @@ class OllamaEngine(TranslationEngine):
                 resp = await _post(payload)
             resp.raise_for_status()
             data = resp.json()
-            return data["message"]["content"]
+            return usable_answer(data["message"]["content"], f"{system}\n{user_msg}")
 
     def chat(self, system: str, user: str) -> str:
         """Direct chat call used by structured review/translation helpers."""
