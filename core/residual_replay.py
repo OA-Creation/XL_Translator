@@ -30,6 +30,7 @@ from core.residual_classifier import (
     deterministic_numbering_fix,
     is_section_heading_source,
 )
+from core.table_grid import table_row_cells
 from core.unit_ledger import (
     STATE_CLEAN,
     STATE_NEEDS_REVIEW,
@@ -131,12 +132,12 @@ def _pair_docx(path: Path, *, source_lang: str, target_lang: str) -> list[_Pair]
 
     cell_index = 0
     for table_index, table in enumerate(doc.tables):
-        seen_cells: set[int] = set()
-        for row in table.rows:
-            for cell in row.cells:
-                if id(cell._tc) in seen_cells:  # 合并单元格去重
+        seen_cells: set = set()
+        for cells in table_row_cells(table):
+            for cell in cells:
+                if cell._tc in seen_cells:  # 合并单元格去重
                     continue
-                seen_cells.add(id(cell._tc))
+                seen_cells.add(cell._tc)
                 anchor = f"table[{table_index}].cell[{cell_index}]"
                 cell_index += 1
                 text = cell.text.strip()

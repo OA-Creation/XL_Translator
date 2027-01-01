@@ -170,6 +170,7 @@ WORD_PARSE_CODE = (
     "core/markup_links.py",
     "core/word_code.py",
     "core/docx_fast_text.py",
+    "core/table_grid.py",
     "core/file_scanner.py",
     "core/office_graphics.py",
     "core/opc_package.py",
