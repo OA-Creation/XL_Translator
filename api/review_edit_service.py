@@ -698,7 +698,9 @@ class ReviewEditService:
             for cell in sheet[1]:
                 cell.font = Font(bold=True)
         exported: list[tuple[str, str, str, str]] = []
+        labels = self._file_labels(task_id)
         for file in page["files"]:
+            label = labels[str(file["key"])]
             for row in sorted(file["rows"], key=lambda item: (not item["review"], item["order"])):
                 if is_pdf:
                     writable = row.get("writable", True) is not False
@@ -711,7 +713,7 @@ class ReviewEditService:
                             reason = f"不可原位改写：{reason}"
                     location_label = format_location(row) if format_location is not None else ""
                     values = [
-                        file["name"],
+                        label,
                         location_label,
                         row["source"],
                         row["model"],
@@ -721,7 +723,7 @@ class ReviewEditService:
                     ]
                 else:
                     edited = row["current"] if row["edited_here"] else ""
-                    values = [file["name"], row["source"], row["model"], edited, row["reason"], row["count"] or ""]
+                    values = [label, row["source"], row["model"], edited, row["reason"], row["count"] or ""]
                 if row["review"] or row.get("flagged"):
                     review_sheet.append(values)
                 all_sheet.append(values)
@@ -736,6 +738,7 @@ class ReviewEditService:
         for sheet in (review_sheet, all_sheet):
             for column, width in zip(columns, widths, strict=True):
                 sheet.column_dimensions[column].width = width
+            workbook_changes.keep_as_text(sheet, "改成")
             for row in sheet.iter_rows(min_row=2):
                 for cell in row[wrap_slice]:
                     cell.alignment = Alignment(wrap_text=True, vertical="top")
@@ -744,6 +747,12 @@ class ReviewEditService:
         buffer = io.BytesIO()
         workbook.save(buffer)
         return buffer.getvalue()
+
+    def _file_labels(self, task_id: str) -> dict[str, str]:
+        files = self._ledger(task_id).get("files") or []
+        return workbook_changes.file_labels(
+            (str(entry.get("key")), str(entry.get("name") or ""), str(entry.get("path") or "")) for entry in files
+        )
 
     def import_workbook(self, task_id: str, payload: bytes) -> dict[str, Any]:
         status = self._status(task_id)
@@ -758,7 +767,9 @@ class ReviewEditService:
             raise TaskInputError("读不出这个文件，请选择从这里导出、改好后保存的 Excel 文件（.xlsx）。") from exc
         page = self.page(task_id)
         is_pdf = page["kind"] == "pdf"
-        by_name = {str(file["name"]): file for file in page["files"]}
+        labels = self._file_labels(task_id)
+        by_name = {labels[str(file["key"])]: file for file in page["files"]}
+        twins = {str(file["name"]).strip() for file in page["files"]} - set(by_name)
         loc_indices: dict[str, dict[str, dict[str, Any]]] = {}
         normalize_loc = None
         if is_pdf:
@@ -794,6 +805,9 @@ class ReviewEditService:
                 name, source = str(cells[name_col] or "").strip(), str(cells[source_col] or "")
                 edited = str(cells[edit_col] or "").strip()
                 file = by_name.get(name)
+                if edited and name in twins:  # 以前导出的表：分不清是哪一份，猜错会写进另一份，一条都不导入
+                    workbook.close()
+                    raise TaskInputError("读不出这个文件，请选择从这里导出、改好后保存的 Excel 文件（.xlsx）。")
                 if not file or not edited:
                     continue
                 row: dict[str, Any] | None = None
