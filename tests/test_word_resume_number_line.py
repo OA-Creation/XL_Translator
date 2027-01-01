@@ -1,5 +1,6 @@
-"""短句下面单独一行数字：翻完再接着翻两次，写出的文件里那一句都有译文，而且只写一遍。"""
+"""短句下面单独一行数字或牌号：翻完再接着翻两次，写出的文件里那一句都有译文，而且只写一遍。"""
 
+import json
 import tempfile
 from contextlib import ExitStack
 from pathlib import Path
@@ -17,12 +18,13 @@ from tests import test_word_resume as word_helpers
 from tests.app_data_isolation import IsolatedAppDataTestCase
 from tests.output_mode_pins import pin_task_folder
 
-WORDS = {"付款比例": "Payment ratio", "结尾段落": "Last paragraph"}
+WORDS = {"付款比例": "Payment ratio", "结尾段落": "Last paragraph", "二氧化碳": "CO2"}
 LINES = "<w:p><w:r><w:t>付款比例</w:t></w:r></w:p><w:p><w:r><w:t>15%</w:t></w:r></w:p>"
 CELL = f"<w:tbl><w:tblPr/><w:tblGrid><w:gridCol/></w:tblGrid><w:tr><w:tc>{LINES}</w:tc></w:tr></w:tbl>"
 CONTROL = f"<w:sdt><w:sdtContent>{LINES}</w:sdtContent></w:sdt>"
 REVISED = LINES.replace("付款比例</w:t></w:r>", '付款</w:t></w:r><w:ins w:id="7" w:author="甲"><w:r><w:t>比例</w:t></w:r></w:ins>')
 CASES = {"body": LINES, "cell": CELL, "control": CONTROL, "revised": REVISED}
+CASES |= {f"{name} code": content.replace("15%", "HRB400") for name, content in CASES.items()}
 
 
 class _Engine:
@@ -35,7 +37,14 @@ class _Engine:
         return answers
 
     def chat(self, system_prompt, user_payload):  # noqa: ARG002
-        raise NotImplementedError
+        """只答夹杂多种语言的那种请求；别的复查当没问出结果。"""
+        items = json.loads(user_payload)
+        if not isinstance(items, list) or not all("text" in item for item in items):
+            raise NotImplementedError
+        answers = self.translate_batch([item["text"] for item in items], "en", "")
+        return json.dumps([
+            {"id": item["id"], "action": "translate", "translation": answers[item["text"]], "note": ""} for item in items
+        ])
 
 
 def _texts(path: Path) -> list[str]:
@@ -82,3 +91,24 @@ class ResumeNumberLineTests(IsolatedAppDataTestCase):
                     self.assertEqual(_texts(third), written)
                     # 没有上次的结果、只补未译
                     self.assertEqual(_texts(self._run(root, source, None, only=only, continuing=True)), written)
+
+    def test_a_translation_that_is_a_code_is_not_written_again(self) -> None:
+        """「二氧化碳」译成「CO2」，格子里另有修订、内容控件里也一样：接着翻不越写越多。"""
+        plain = "<w:p><w:r><w:t>二氧化碳</w:t></w:r></w:p>"
+        added = '<w:p><w:ins w:id="9" w:author="甲"><w:r><w:t>CO2</w:t></w:r></w:ins></w:p>'
+        cell = f"<w:tbl><w:tblPr/><w:tblGrid><w:gridCol/></w:tblGrid><w:tr><w:tc>{plain}{added}</w:tc></w:tr></w:tbl>"
+        for name, content in {"body": plain, "control": CONTROL.replace(LINES, plain), "cell": cell}.items():
+            with self.subTest(name), tempfile.TemporaryDirectory() as temporary:
+                root = Path(temporary)
+                source = root / "report.docx"
+                doc = Document()
+                end = doc.element.body.find(qn("w:sectPr"))
+                for node in list(parse_xml(f'<w:body {nsdecls("w")}>{content}<w:p/></w:body>')):
+                    end.addprevious(node)
+                doc.save(str(source))
+                output = self._run(root, source, None, only=False, continuing=False)
+                written = _texts(output)
+                self.assertIn("CO2", written)
+                for _again in range(2):
+                    output = self._run(root, source, output.parent, only=False, continuing=True)
+                    self.assertEqual(_texts(output), written)

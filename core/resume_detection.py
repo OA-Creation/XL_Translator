@@ -12,6 +12,7 @@ from __future__ import annotations
 import os
 import re
 import unicodedata
+from collections import deque
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -34,7 +35,7 @@ from core.formats.pdf.pdf_image_translation import (
     pdf_resume_manifests,
     reusable_pdf_pages,
 )
-from core.translation_coverage import COVERAGE_IGNORED, COVERAGE_SOURCE_ONLY
+from core.translation_coverage import COVERAGE_COVERED, COVERAGE_IGNORED, COVERAGE_SOURCE_ONLY
 from core.word_coverage import build_word_coverage_plan
 from core.word_document import _normalize_word_output_name
 
@@ -743,17 +744,24 @@ def _excel_positions_match(source_plan: Any, baseline_plan: Any, sheet_alias: di
         if previous is None:
             return False
         current = unit.data["cell_text"]
-        if current not in (previous.source_text, previous.data["cell_text"]):
+        if current not in (previous.source_text, previous.data["cell_text"]) and not _written_below(unit, previous):
             return False
     return not any(unit.status == COVERAGE_IGNORED for unit in cells.values())
+
+
+def _written_below(unit: Any, previous: Any) -> bool:
+    """「钢筋型号⏎HRB400」在源文件里被当成原文加译文，底稿里整段都还在、下面另写了译文：那一行是原文自己的。"""
+    current = unit.data.get("cell_text") or f"{unit.source_text}\n{unit.target_text}"
+    shown = previous.data.get("cell_text") or f"{previous.source_text}\n{previous.target_text}"
+    return unit.status == COVERAGE_COVERED and shown.startswith(f"{current}\n")
 
 
 def _word_order_matches(source_plan: Any, baseline_plan: Any) -> bool:
     # 覆盖计划已经把紧邻的译文并入原文段；不能直接比较 docx 段落下标。
     # 保留既有编号前缀容差。表格单元格和内容控件分组也要对应。
-    previous = iter(baseline_plan.units)
+    previous = deque(baseline_plan.units)
     for unit in source_plan.units:
-        old = next(previous, None)
+        old = previous.popleft() if previous else None
         if old is None or unit.kind != old.kind:
             return False
         if unit.kind == "table_cell" and unit.location != old.location:
@@ -766,7 +774,17 @@ def _word_order_matches(source_plan: Any, baseline_plan: Any) -> bool:
             unit.status == COVERAGE_SOURCE_ONLY and _WORD_NUMBERING.sub("", original) == text
         ):
             return False
-        if unit.target_text and unit.target_text != old.target_text:
+        if unit.status == COVERAGE_COVERED and unit.target_text != old.target_text:
+            if unit.kind == "table_cell":
+                if not _written_below(unit, old):
+                    return False
+                continue
+            # 「钢筋型号」下一段「HRB400」在源文件里被当成译文；底稿里上一句另有译文、这一段还跟在后面，
+            # 说明它是原文自己的一段。
+            own = previous.popleft() if old.status == COVERAGE_COVERED and previous else None
+            if own is None or own.kind != unit.kind or (own.source_text or own.target_text).strip() != unit.target_text:
+                return False
+        elif unit.target_text and unit.target_text != old.target_text:
             return False
     # 原文段增删已由前面的次数核查处理，另核对不参加翻译的数值等。
     return not any(unit.status == COVERAGE_IGNORED for unit in previous)

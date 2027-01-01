@@ -39,6 +39,7 @@ from core.translation_coverage import (
     TRANSLATION_LABELS,
     CoverageUnit,
     clean_coverage_text,
+    is_code_of_its_own,
     looks_like_short_target_token,
 )
 
@@ -189,10 +190,12 @@ def review_coverage_pairs(
     if arbitrate is None:
         # 没有模型可用时保持原判：启发式说已覆盖就已覆盖，不能因为"没法确认"就
         # 把整份已翻好的文档重翻一遍。
-        reviews.extend(
-            PairReview(unit=unit, trusted=True, reason=TRUST_NO_MODEL)
-            for unit in needs_model
-        )
+        # 只有牌号那种例外：认错了会悄悄漏翻，多写一条看得见。
+        for unit in needs_model:
+            if is_code_of_its_own(clean_coverage_text(unit.source_text), clean_coverage_text(unit.target_text)):
+                reviews.append(PairReview(unit=unit, trusted=False, reason=RETRANSLATE_UNCERTAIN))
+            else:
+                reviews.append(PairReview(unit=unit, trusted=True, reason=TRUST_NO_MODEL))
         return ArbitrationOutcome(reviews=reviews)
 
     if len(needs_model) > max_model_checks:
@@ -262,7 +265,11 @@ def apply_arbitration(outcome: ArbitrationOutcome) -> list[CoverageUnit]:
     """Flip untrusted pairs back to source-only so they enter the translation pool."""
     flipped: list[CoverageUnit] = []
     for review in outcome.retranslated:
-        review.unit.status = COVERAGE_SOURCE_ONLY
+        unit = review.unit
+        if (whole := unit.data.get("cell_text")) and is_code_of_its_own(unit.source_text, unit.target_text):
+            # 同一格里的「钢筋型号⏎HRB400」整格都是原文：只译上半句的话，只输出译文时会把牌号也换掉。
+            unit.source_text, unit.target_text = whole.strip(), ""
+        unit.status = COVERAGE_SOURCE_ONLY
         review.unit.reason = (
             "原判为已有译文，经复核下一段并非本段译文，已改为补译。"
         )
@@ -323,7 +330,11 @@ def _cheap_verdict(unit: CoverageUnit, known: dict[str, str]) -> str | None:
     source = clean_coverage_text(unit.source_text)
     candidate = clean_coverage_text(unit.target_text)
 
-    if looks_like_short_target_token(candidate) and len(source) < _SHORT_PAIR_MAX_CHARS:
+    if (
+        looks_like_short_target_token(candidate)
+        and len(source) < _SHORT_PAIR_MAX_CHARS
+        and not is_code_of_its_own(source, candidate)
+    ):
         return TRUST_SHORT_TOKEN
 
     expected = known.get(source)
