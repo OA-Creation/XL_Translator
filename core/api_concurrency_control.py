@@ -334,6 +334,10 @@ def _is_short_limit_429(text: str) -> bool:
     )
 
 
+def is_short_limit_429_error(exc: BaseException) -> bool:
+    return http_status_of(exc) == 429 and _is_short_limit_429("\n".join(collect_exception_texts(exc)))
+
+
 def is_api_concurrency_limit_error(exc: BaseException) -> bool:
     """Return True for upstream feedback that lowering concurrency may fix."""
     texts = list(collect_exception_texts(exc))
@@ -341,7 +345,7 @@ def is_api_concurrency_limit_error(exc: BaseException) -> bool:
         return False
 
     combined = "\n".join(texts)
-    if http_status_of(exc) == 429 and _is_short_limit_429(combined):
+    if is_short_limit_429_error(exc):
         return True
     if _has_concurrency_pattern(combined) or http_status_of(exc) == 429:
         # HTTP 429 本身就是「请求太多」：中转站的正文常常只有一句中文（「当前分组上游负载

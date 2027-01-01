@@ -24,6 +24,7 @@ from config import (
     normalize_cloud_base_url,
 )
 from core import call_ledger, system_proxy
+from core.api_concurrency_control import is_short_limit_429_error
 from core.network_wait import ImageDownloadError, network_fault, request_timeout
 from core.prompt_cache import record_usage
 from core.image_requests import (
@@ -767,7 +768,7 @@ _CREDENTIAL_MARKERS = (
 
 def is_model_unavailable_error(exc: BaseException) -> bool:
     text = _exception_text(exc).lower()
-    if not text:
+    if not text or is_short_limit_429_error(exc):  # 每分钟限流顺带提到 billing 之类的词：等一会儿就好
         return False
     narrow_markers = (
         "invalid api key",
