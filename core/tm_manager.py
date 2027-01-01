@@ -203,6 +203,8 @@ REVIEWED_AUTO_WORD_TYPE = "reviewed_auto"
 CLEANING_LOCKED_WORD_TYPE = "cleaning_locked"
 MANUAL_WORD_TYPE = "manual"
 IMPORT_WORD_TYPE = "import"
+# 本软件导出时写下的、不是手动维护的来源。
+_OWN_AUTO_WORD_TYPES = frozenset({AUTO_WORD_TYPE, REVIEWED_AUTO_WORD_TYPE, CLEANING_LOCKED_WORD_TYPE})
 
 # Injectable so tests never write into the developer's own data directory.
 # A backup is taken only when a database has to be set aside and rebuilt.
@@ -3384,7 +3386,7 @@ def import_entries(
     'overwrite' 模式下备份里的每一条都会真正落库，用户不会看到「全是重复」却
     什么也没恢复。
     """
-    normalized_entries: list[tuple[str, str, str, int, str, str, str, str, str, str]] = []
+    normalized_entries: list[tuple[str, str, str, bool, int, str, str, str, str, str, str]] = []
     supports_notes = entries_layout_supports_notes()
     for entry in entries:
         src = normalize_tm_text_for_storage(entry.get("source_text", ""))
@@ -3398,6 +3400,7 @@ def import_entries(
                 src,
                 tgt,
                 _normalize_word_type(entry.get("word_type", AUTO_WORD_TYPE)),
+                str(entry.get("word_type") or "").strip() in _OWN_AUTO_WORD_TYPES,
                 pinned,
                 str(entry.get("source_engine") or "import"),
                 str(entry.get("created_at") or "").strip(),
@@ -3418,6 +3421,7 @@ def import_entries(
             src,
             tgt,
             word_type,
+            own_status,
             pinned,
             source_engine,
             created_at,
@@ -3445,7 +3449,12 @@ def import_entries(
                     skipped += 1
                     continue
 
-            effective_word_type = word_type if preserve_status else MANUAL_WORD_TYPE
+            # 用户自己的词表算手动维护；本软件导出的文件写明了来源的照它写的来，
+            # 不然自动保存的整句导回来就变成「始终采用」，会塞进别的句子里。
+            # 库里已是手动维护的同一译法，不因此降成自动保存。
+            if own_status and existing is not None and existing["target_text"] == tgt:
+                own_status = entry_origin(existing) != ORIGIN_MANUAL
+            effective_word_type = word_type if preserve_status or own_status else MANUAL_WORD_TYPE
             # 'overwrite' is an explicit user instruction: the imported value
             # wins over whatever is in the library, whatever its word_type.
             # Routing it through the trust ranking instead is how restoring a

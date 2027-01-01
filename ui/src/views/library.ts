@@ -135,6 +135,8 @@ interface TmImportEntry {
   word_type?: string;
   pinned?: number | boolean | string;
   note?: string;
+  usage?: string;
+  scope?: string;
 }
 
 /** /api/tm/import/parse 读出的用户词表：整张表 + 猜出的列。 */
@@ -146,7 +148,7 @@ interface TmImportTable {
   has_header: boolean;
   headers: string[];
   rows: string[][];
-  mapping: Partial<Record<"source" | "target" | "note" | "word_type" | "pinned", number>>;
+  mapping: Partial<Record<"source" | "target" | "note" | "word_type" | "pinned" | "usage" | "scope", number>>;
   skipped_blank: number;
   skipped_above_header: number;
 }
@@ -179,7 +181,7 @@ function csvCell(value: unknown): string {
   return /[",\r\n]/.test(raw) ? `"${raw.replaceAll('"', '""')}"` : raw;
 }
 function toTmCsv(entries: JsonObject[]): string {
-  const headers = ["source_text", "target_text", "word_type", "pinned", "updated_at"];
+  const headers = ["source_text", "target_text", "word_type", "pinned", "updated_at", "note", "usage", "scope"];
   const lines = [headers.join(",")];
   for (const entry of entries) lines.push(headers.map((header) => csvCell(entry[header])).join(","));
   return `﻿${lines.join("\r\n")}\r\n`;
@@ -1761,6 +1763,8 @@ function tableEntries(table: TmImportTable, mapping: TmImportTable["mapping"]): 
     if (note) entry.note = note;
     if (mapping.word_type !== undefined) entry.word_type = at(row, mapping.word_type);
     if (mapping.pinned !== undefined) entry.pinned = at(row, mapping.pinned);
+    if (mapping.usage !== undefined) entry.usage = at(row, mapping.usage);
+    if (mapping.scope !== undefined) entry.scope = at(row, mapping.scope);
     entries.push(entry);
   }
   return entries;

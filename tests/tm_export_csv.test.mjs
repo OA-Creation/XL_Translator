@@ -88,8 +88,8 @@ const body = csv.replace(/^\uFEFF/, "");
 const rows = body.split("\r\n");
 assert.equal(rows.at(-1), "", "整份文件以 CRLF 结尾");
 assert.equal(rows.length - 1, entries.length + 1, "表头 + 每条词条一行，没被译文里的换行拆碎");
-assert.equal(rows[0], "source_text,target_text,word_type,pinned,updated_at");
-assert.equal(rows[1], '多行单元格,"第一行\n第二行\n第三行",auto,0,2026-10-02 10:00:00');
+assert.equal(rows[0], "source_text,target_text,word_type,pinned,updated_at,note,usage,scope");
+assert.equal(rows[1], '多行单元格,"第一行\n第二行\n第三行",auto,0,2026-10-02 10:00:00,,,');
 
 // 输出给 tests/test_tm_export_coverage.py 做读回往返校验。
 process.stdout.write(`${JSON.stringify({ csv, entries })}\n`);
