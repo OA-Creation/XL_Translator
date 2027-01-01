@@ -25,6 +25,7 @@ DeepSeek 于是改回 zstd，等回答时每段保活空行单独压成一帧，
 
 from __future__ import annotations
 
+import ipaddress
 import urllib.request
 from typing import Any
 
@@ -157,6 +158,25 @@ def _build(client_cls: type, transport_cls: type, kwargs: dict[str, Any]) -> Any
     transport_kwargs = {key: kwargs[key] for key in _TRANSPORT_KEYS if key in kwargs}
     return client_cls(**kwargs, transport=transport_cls(**transport_kwargs),
                       mounts=_proxy_mounts(kwargs, transport_cls))
+
+
+def uses_proxy_settings(url: str) -> bool:
+    """连 ``url`` 的客户端该不该用系统代理（传给 ``trust_env``）；模型跑在本机时不用。
+
+    Windows 和 macOS 系统代理里「本机地址不走代理」那一项 httpx 读不到，发给本机模型的原文会先送到代理。
+    只认 ``localhost`` 和回环 IP，用 httpx 发请求时的同一套解析：其他名字（``x.localhost``、hosts 里的别名）
+    要查 DNS，不保证是本机，照旧按代理设置走。
+    """
+    try:
+        host = httpx.URL(url).host
+    except (httpx.InvalidURL, TypeError):
+        return True
+    if host == "localhost":
+        return False
+    try:
+        return not ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return True
 
 
 def http_client(**kwargs: Any) -> httpx.Client:

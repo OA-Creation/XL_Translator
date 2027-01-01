@@ -85,14 +85,16 @@ def pool_key(url: str) -> tuple:
     return (httpx.AsyncClient, parts.scheme.lower(), parts.netloc.lower(), _proxy_fingerprint())
 
 
-def _new_client() -> httpx.AsyncClient:
+def _new_client(origin: str) -> httpx.AsyncClient:
     limits = httpx.Limits(
         max_connections=None,
         max_keepalive_connections=MAX_KEEPALIVE,
         keepalive_expiry=KEEPALIVE_SECONDS,
     )
-    # trust_env 和以前一样按系统/环境代理走；不跟随重定向，免得把密钥带到别处。
-    return system_proxy.async_client(follow_redirects=False, trust_env=True, limits=limits)
+    # 按系统/环境代理走，本机的模型服务直连；不跟随重定向，免得把密钥带到别处。
+    return system_proxy.async_client(
+        follow_redirects=False, trust_env=system_proxy.uses_proxy_settings(origin), limits=limits
+    )
 
 
 def _acquire(key: tuple) -> httpx.AsyncClient:
@@ -104,7 +106,7 @@ def _acquire(key: tuple) -> httpx.AsyncClient:
                 # 同一个地址、代理设置变了：旧池不再接新请求，手上的请求跑完再关。
                 del _pools[old_key]
                 _retire(old)
-        client = _new_client()
+        client = _new_client(f"{key[1]}://{key[2]}")
         _pools[key] = client
     _active[client] = _active.get(client, 0) + 1
     return client

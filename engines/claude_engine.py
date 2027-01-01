@@ -150,7 +150,9 @@ class ClaudeEngine(BatchTranslateMixin, TranslationEngine):
             thinking_extra = claude_thinking_params(self._thinking, self._max_output_tokens)
             if thinking_extra:
                 payload.update(thinking_extra)
-        with system_proxy.http_client(timeout=CLOUD_REQUEST_TIMEOUT) as client:
+        with system_proxy.http_client(
+            timeout=CLOUD_REQUEST_TIMEOUT, trust_env=system_proxy.uses_proxy_settings(self._base_url)
+        ) as client:
             response = client.post(
                 f"{self._base_url}/messages",
                 headers=headers,

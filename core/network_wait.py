@@ -110,7 +110,9 @@ def request_timeout(seconds: float) -> httpx.Timeout:
 def probe(url: str) -> str:
     """Try to reach the server, without a key and without cost. Any answer counts, also an error page."""
     try:
-        with system_proxy.http_client(timeout=PROBE_TIMEOUT_SECONDS) as client:
+        with system_proxy.http_client(
+            timeout=PROBE_TIMEOUT_SECONDS, trust_env=system_proxy.uses_proxy_settings(url)
+        ) as client:
             client.head(url)
     except httpx.TimeoutException as exc:
         return FAULT_UNSENT if isinstance(exc, httpx.ConnectTimeout) else ""

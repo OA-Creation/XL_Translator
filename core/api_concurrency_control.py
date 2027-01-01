@@ -295,6 +295,45 @@ _NON_TEMPORARY_LIMIT_PATTERNS = tuple(
 )
 
 
+# 服务商明说是短时限流：每分钟次数、过几秒再来、限流类错误码（Gemini、OpenAI）。正文顺带提到 billing、
+# payment、quota 只是劝人升级套餐。不认「Too Many Requests」：每个 429 的异常文字里都有它。
+_SHORT_LIMIT_RE = re.compile(
+    r"quota\s+exceeded\s+for\s+(?:quota\s+)?metric|per[_\s-]?min(?:ute)?\b|(?:retry|try\s+again)\s+in\s+\d"
+    r"|rate[_\s-]limit",
+    re.IGNORECASE,
+)
+# 只是提到钱的说法，短时限流时不算数；其余「不是暂时的」说法（没余额、密钥、模型）照旧算数。
+_MONEY_MENTIONS = frozenset({
+    r"\bquota\s+exceeded\b", r"\bbilling\b", r"\bpayment\b", r"\bbalance\b",
+})
+_OUT_OF_CREDIT_RE = re.compile(
+    r"insufficient\s+(?:account\s+)?balance|balance\s+(?:is\s+)?(?:not\s+enough|insufficient|too\s+low)"
+    r"|exceeded_current_quota|billing[_\s]+hard[_\s]+limit|quota\s+(?:is\s+)?(?:not\s+enough|exhausted)"
+    r"|payment\s+required|额度已用[尽完]"
+    # 套餐的小时、日、周、月额度用完：等几十秒不会好。
+    r"|(?:hour|day|daily|week|month)(?:ly)?\s+(?:\w+\s+)?quota|per[_\s-]?day",
+    re.IGNORECASE,
+)
+# 阿里百炼的每分钟 token 限流也写 insufficient_quota，文字和 OpenAI 没钱时一样；欠费是另一个状态码，
+# 「free allocated quota」才是免费额度真用完了。
+_BAILIAN_RE = re.compile(r"aliyun(?:cs)?\.com|alibabacloud", re.IGNORECASE)
+_BAILIAN_USED_UP_RE = re.compile(r"free\s+allocated\s+quota", re.IGNORECASE)
+
+
+def _is_short_limit_429(text: str) -> bool:
+    """429 的文字说的是等一会儿就好的限流，尽管里面提到了 billing、quota 一类的词。"""
+    if _OUT_OF_CREDIT_RE.search(text) or _BAILIAN_USED_UP_RE.search(text):
+        return False
+    ignored = _MONEY_MENTIONS
+    if _BAILIAN_RE.search(text):
+        ignored = ignored | {r"insufficient[_\s-]*quota"}
+    elif not _SHORT_LIMIT_RE.search(text):
+        return False
+    return not any(
+        pattern.search(text) for pattern in _NON_TEMPORARY_LIMIT_PATTERNS if pattern.pattern not in ignored
+    )
+
+
 def is_api_concurrency_limit_error(exc: BaseException) -> bool:
     """Return True for upstream feedback that lowering concurrency may fix."""
     texts = list(collect_exception_texts(exc))
@@ -302,6 +341,8 @@ def is_api_concurrency_limit_error(exc: BaseException) -> bool:
         return False
 
     combined = "\n".join(texts)
+    if http_status_of(exc) == 429 and _is_short_limit_429(combined):
+        return True
     if _has_concurrency_pattern(combined) or http_status_of(exc) == 429:
         # HTTP 429 本身就是「请求太多」：中转站的正文常常只有一句中文（「当前分组上游负载
         # 已饱和，请稍后再试」）或者空着，以前只认正文里的英文关键词，这种 429 被当成

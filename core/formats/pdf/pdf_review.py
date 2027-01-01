@@ -295,7 +295,9 @@ class OpenAICompatiblePdfReviewClient:
                 return parser.finish()
 
         try:
-            with system_proxy.http_client(timeout=request_timeout(self.timeout_seconds)) as client:
+            with system_proxy.http_client(
+                timeout=request_timeout(self.timeout_seconds), trust_env=system_proxy.uses_proxy_settings(base_url)
+            ) as client:
                 if provider_image_format(model_config.provider) == ANTHROPIC_FORMAT:
                     url = f"{base_url}/{ANTHROPIC_VISION_PATH}"
                     anthropic_headers = anthropic_vision_headers(model_config.api_key)
