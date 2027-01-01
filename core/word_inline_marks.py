@@ -118,6 +118,7 @@ class Placeholder:
 
     nodes: tuple  # ((节点, rPr 或 None), ...)
     text: str  # 在纯文本里对应的字符
+    links: tuple = ()  # 和 nodes 一一对应：图片这类内容放在哪个 w:hyperlink 里（没有就是 None）
 
     @property
     def copyable(self) -> bool:
@@ -254,6 +255,7 @@ class _Item:
     rpr: object | None
     hyperlink: object | None
     node_pairs: list = field(default_factory=list)
+    links: list = field(default_factory=list)
 
     @property
     def is_slot(self) -> bool:
@@ -291,8 +293,9 @@ def _content_items(runs) -> list[_Item]:
             # 整个公式是一个占位：不在纯文本里，写回时不套 w:r，直接放回段落
             if items and items[-1].is_slot:
                 items[-1].node_pairs.append((run, None))
+                items[-1].links.append(None)
             else:
-                items.append(_Item("", None, hyperlink, [(run, None)]))
+                items.append(_Item("", None, hyperlink, [(run, None)], [None]))
             continue
         rpr = run.find(qn("w:rPr"))
         for node in run:
@@ -301,11 +304,13 @@ def _content_items(runs) -> list[_Item]:
                     items.append(_Item(node.text, rpr, hyperlink))
             elif node.tag in _SLOT_TAGS:
                 text = str(node) if node.tag in _TEXT_EQUIVALENT_TAGS else ""
+                link = None if node.tag in _LAYOUT_SLOT_TAGS else hyperlink
                 if items and items[-1].is_slot:
                     items[-1].text += text
                     items[-1].node_pairs.append((node, rpr))
+                    items[-1].links.append(link)
                 else:
-                    items.append(_Item(text, rpr, hyperlink, [(node, rpr)]))
+                    items.append(_Item(text, rpr, hyperlink, [(node, rpr)], [link]))
     return items
 
 
@@ -552,7 +557,7 @@ def _build_marks(items: list[_Item], base_look: tuple, plain_full: str, plain: s
                 next_id += 1
             current_key = key
         if item.is_slot:
-            placeholders[next_slot] = Placeholder(nodes=tuple(item.node_pairs), text=item.text)
+            placeholders[next_slot] = Placeholder(nodes=tuple(item.node_pairs), text=item.text, links=tuple(item.links))
             parts.append(f"<x{next_slot}/>")
             next_slot += 1
         else:
@@ -578,7 +583,7 @@ def _build_marks(items: list[_Item], base_look: tuple, plain_full: str, plain: s
 
 def _fixed_piece(item: _Item):
     if item.is_slot:
-        return (Placeholder(nodes=tuple(item.node_pairs), text=item.text), None)
+        return (Placeholder(nodes=tuple(item.node_pairs), text=item.text, links=tuple(item.links)), None)
     return (item.text, None)
 
 
@@ -888,26 +893,28 @@ def build_run_nodes(pieces, groups: dict[int, MarkGroup], base_rpr, *, keep_obje
     if not keep_objects:
         pieces = _without_objects(pieces)
     for text, group in pieces:
+        group_link = groups[group].hyperlink if group is not None else None
         if isinstance(text, Placeholder):
             if not keep_objects and not text.copyable:
                 continue
             runs = _placeholder_runs(text, move=keep_objects)
+            own_links = text.links if group_link is None and len(text.links) == len(runs) else ()
         elif text:
             runs = [_new_run(text, base_rpr if group is None else groups[group].rpr)]
+            own_links = ()
         else:
             continue
-        source_link = groups[group].hyperlink if group is not None else None
-        if source_link is None:
-            nodes.extend(runs)
-            last_link = None
-            continue
-        if last_link is None or last_link[0] is not source_link or nodes[-1] is not last_link[1]:
-            link = OxmlElement("w:hyperlink")
-            for key, value in source_link.attrib.items():
-                link.set(key, value)
-            nodes.append(link)
-            last_link = (source_link, link)
-        for run in runs:
+        for run, source_link in zip(runs, own_links or [group_link] * len(runs)):
+            if source_link is None:
+                nodes.append(run)
+                last_link = None
+                continue
+            if last_link is None or last_link[0] is not source_link or nodes[-1] is not last_link[1]:
+                link = OxmlElement("w:hyperlink")
+                for key, value in source_link.attrib.items():
+                    link.set(key, value)
+                nodes.append(link)
+                last_link = (source_link, link)
             last_link[1].append(run)
     return nodes
 
