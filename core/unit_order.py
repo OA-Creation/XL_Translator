@@ -25,6 +25,7 @@ from typing import TYPE_CHECKING, Any, Generic, TypeVar
 from loguru import logger
 
 from core import prompt_v2
+from core.file_reads import FileReads, KeptReads
 from core.markup_wrappers import unwrap_wrapper_tags
 from translator_adapter import labels
 
@@ -343,7 +344,7 @@ def register_excel_file(
     order: UnitOrder,
     *,
     file_index: int,
-    path: str | Path,
+    reads: FileReads,
     texts: Iterable[str],
     batch_items: int,
     batch_chars: int,
@@ -366,7 +367,8 @@ def register_excel_file(
     item_limit = max(1, int(batch_items or 1))
     char_limit = max(1, int(batch_chars or 1))
     try:
-        grids = read_workbook_grids(path)
+        grids = reads.get("grids", lambda: read_workbook_grids(reads.path))
+        reads.cells = sum(len(grid.cells) for _, grid in grids)
     except Exception as exc:  # noqa: BLE001 - 读不出来就按收集的先后，不影响翻译
         logger.info(f"[有序组批] 读不了工作表结构，第 {file_index + 1} 个文件按收集的先后：{exc!r}")
         grids = []
@@ -378,7 +380,7 @@ def register_excel_file(
             break
         sheet_key = (file_index, "sheet", sheet_number)
         try:
-            layout = detect_regions(grid)
+            layout = reads.get(("regions", sheet_number), functools.partial(detect_regions, grid))
         except Exception as exc:  # noqa: BLE001 - 切不开就整个工作表按从上到下、从左到右
             logger.info(f"[有序组批] 第 {sheet_number + 1} 个工作表切表失败，按行排：{exc!r}")
             layout = None
@@ -523,31 +525,34 @@ def build_excel_order(
     batch_items: int,
     batch_chars: int,
     pack: ContextPack | None = None,
+    kept: KeptReads | None = None,
+    keep: bool = False,
 ) -> UnitOrder:
     """整个 Excel 任务的先后表。``files``：(读格子用的路径, 待译文字, 只看哪些工作表)。
 
     ``pack``（工作包 3a）：同一遍读结构时顺带登记位置和表头，最后按先后表建好前后文。
+    ``kept``：同一任务上一遍读好的表结构；``keep``：这一遍读的留给下一遍。
     """
     from core.xlsx_embedded_text import collect_embedded_units
 
+    kept = kept or KeptReads()
     started = time.monotonic()
     order = UnitOrder()
     for index, (path, texts, sheet_names) in enumerate(files):
         texts = list(texts)
         if not texts:
             continue
+        reads = kept.take(path)
         try:
-            embedded = [
-                (unit.kind, unit.sheet, unit.text.strip())
-                for unit in collect_embedded_units(path, shapes=True, comments=True)
-            ]
+            units = reads.get("embedded", functools.partial(collect_embedded_units, path, shapes=True, comments=True))
+            embedded = [(unit.kind, unit.sheet, unit.text.strip()) for unit in units]
         except Exception as exc:  # noqa: BLE001 - 文本框读不出来就排在文件最后
             logger.debug(f"[有序组批] 读文本框和批注失败：{exc!r}")
             embedded = []
         register_excel_file(
             order,
             file_index=index,
-            path=path,
+            reads=reads,
             texts=texts,
             batch_items=batch_items,
             batch_chars=batch_chars,
@@ -555,6 +560,8 @@ def build_excel_order(
             embedded=embedded,
             pack=pack,
         )
+        if keep:
+            kept.keep(reads)
     if pack is not None:
         pack.attach_order(order)
     log_summary(order, "Excel", time.monotonic() - started)

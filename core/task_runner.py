@@ -92,6 +92,7 @@ from core.translation_filter import (
 )
 from core.unit_order import build_excel_order as build_excel_unit_order
 from core import typography_step
+from core.file_reads import KeptReads
 from core.context_pack import ContextPack, has_anaphora
 from core import full_review_step
 from core.engine_dispatcher import (
@@ -416,6 +417,8 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
         # report — not only in a WARN line that scrolls away.
         self._connection_switches: list[dict[str, str]] = []
         self._switch_lock = threading.Lock()
+        # 写文档说明时读过的表结构，排翻译先后时接着用。
+        self._kept_reads = KeptReads()
         # _run 按实际阶段数重建；这里先放一个，直接调用单个阶段方法的测试也能用。
         self._translate_progress = self._new_translate_progress(phase_total=3)
 
@@ -4471,7 +4474,8 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
 
         def read() -> list[str]:
             order = self._build_unit_order(
-                process_paths=paths, file_texts=texts, coverage_plans=plans, batch_items=self._rate.batch_items
+                process_paths=paths, file_texts=texts, coverage_plans=plans, batch_items=self._rate.batch_items,
+                keep_structure=True,
             )
             return [text for text, _place in order.entries()]
 
@@ -4485,6 +4489,7 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
         coverage_plans: list,
         batch_items: int,
         context_pack=None,
+        keep_structure: bool = False,
     ):
         """有序组批（工作包 2a）：整个任务的先后表。读不出结构的文件按文字排，不影响翻译。
 
@@ -4501,6 +4506,8 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
             batch_items=batch_items,
             batch_chars=self._rate.batch_chars,
             pack=context_pack,
+            kept=self._kept_reads,
+            keep=keep_structure,
         )
 
     def _collect_embedded_texts(
