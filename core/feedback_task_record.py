@@ -29,21 +29,25 @@ _CODE_RE = re.compile(r"[A-Za-z0-9_.:#%+,|\[\]-]{1,80}")
 # 一个英文词的原文也像代号。所以只留下面列出的代号，位置只留「A1」「body.paragraph[3]」这种写法。
 _MIXED_KEYS = frozenset({"action", "kind", "reason", "status", "type"})
 _KNOWN_CODES = frozenset({
-    "active", "api_unavailable", "bilingual_omitted", "bilingual_outside_frame", "cell_text_truncated", "content_control",
-    "content_lost", "deferred", "document", "done", "end_paused", "failed", "form_field", "formula_position",
-    "heading_style_normalized", "heading_style_outliers", "hidden_content", "key_info", "kept", "layout_overflow",
-    "listed_only", "marked_fill", "model_not_found", "model_review_accepted", "model_review_draft", "needs_review", "none",
-    "output_version_fallback", "overflow", "paragraph", "pending", "post_write_untranslated", "rate_limited_partial",
-    "replacement_characters", "residual_foreign_text", "residual_numbering_autofixed", "residual_quantity_unit",
-    "residual_repaired", "residual_source_language", "review_draft", "sheet_rename_preserved", "sidecar_restarted",
-    "stopped", "succeeded", "success", "table_cell", "term_not_applied", "textbox", "textbox_overflow", "tm_write_failed",
-    "toc_field", "tracked_change", "translated", "unbound_control", "unresolved", "unstarted", "unsupported_entities",
-    "untranslated",
+    "active", "api_unavailable", "bilingual_omitted", "bilingual_outside_frame", "cell", "cell_text_truncated",
+    "completed", "completed_with_issues", "content_control", "content_lost", "deferred", "document", "done", "edited",
+    "emergency_normalized", "end_paused", "endnote", "failed", "footer", "footnote", "form_field", "formula_position",
+    "header", "heading_style_normalized", "heading_style_outliers", "hidden_content", "kept", "kept_original",
+    "key_info", "layout_overflow", "listed_only", "marked_fill", "model_not_found", "model_review_accepted",
+    "model_review_draft", "needs_review", "none", "output_version_fallback", "overflow", "page", "paragraph",
+    "pending", "placeholder_pending", "post_write_untranslated", "rate_limited_partial", "replacement_characters",
+    "residual_foreign_text", "residual_numbering_autofixed", "residual_quantity_unit", "residual_repaired",
+    "residual_source_language", "review_draft", "revision", "sheet_rename_preserved", "sidecar_restarted", "slide",
+    "stopped", "succeeded", "success", "table_cell", "term_not_applied", "textbox", "textbox_overflow",
+    "tm_write_failed", "toc_field", "tracked_change", "translated", "unbound_control", "unresolved", "unstarted",
+    "unsupported_entities", "untranslated",
 })
 _POSITION_RES = {
     "cell": re.compile(r"[A-Z]{1,3}[0-9]{1,7}"),
     "location": re.compile(r"[a-z_]+\[[0-9]+\](?:\.[a-z_]+\[[0-9]+\])*|body(?:\.[a-z_]+\[[0-9]+\])+|document"),
 }
+# 自己加的目标语言，代号里编着用户起的名字，能还原（core/language_registry.py）。
+_CUSTOM_LANG_RE = re.compile(r"(x-custom)-[A-Za-z0-9_=-]+")
 _STAGE_KEYS = frozenset({"phase_name", "phases"})  # 阶段名称，程序写的
 _FILE_NAME_KEYS = frozenset({"name", "file", "file_name", "source_name"})
 _MASKED_NAME_RE = re.compile(r"文件\d+(?:\.\w{1,5})?|\[文件名\]")
@@ -59,7 +63,7 @@ def task_record_outline(record: dict[str, Any], *, mask_names: Callable[[str], s
 
     def clean_text(key: str, value: str) -> str:
         if not value or (key in _CODE_KEYS and _CODE_RE.fullmatch(value)):
-            return value
+            return _CUSTOM_LANG_RE.sub(r"\1", value)
         if key in _MIXED_KEYS and value in _KNOWN_CODES:
             return value
         if key in _POSITION_RES and _POSITION_RES[key].fullmatch(value):

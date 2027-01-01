@@ -10,6 +10,7 @@ from typing import Any
 from openpyxl import Workbook
 
 from core.feedback import _task_summary, task_log_text
+from core.language_registry import build_custom_target_lang_code
 from settings import load_settings, save_settings
 from tests.test_review_edit import OVERRIDE, ReviewEditHarness
 
@@ -95,6 +96,15 @@ def test_a_single_latin_word_is_not_taken_for_a_code() -> None:
     fields = ("action", "cell", "kind", "location", "reason", "status", "type", "unresolved")
     summary = _task_summary(_record(issues=[{field: "Falcon" for field in fields}]))
     assert summary["result"]["issues"] == [{field: "[6 字]" for field in fields}]
+
+
+def test_program_states_are_kept_but_a_custom_language_name_is_not() -> None:
+    code = build_custom_target_lang_code("Falcon 内部用语")
+    record = _record(file_results=[{"status": "completed", "position": {"kind": "slide"}}])
+    record["task_snapshot"] = {"target_lang": code, "lang_pair": f"zh-{code}", "source_lang": "zh"}
+    summary = _task_summary(record)
+    assert summary["result"]["file_results"] == [{"status": "completed", "position": {"kind": "slide"}}]
+    assert summary["task_snapshot"] == {"target_lang": "x-custom", "lang_pair": "zh-x-custom", "source_lang": "zh"}
 
 
 def test_an_error_the_log_already_shows_is_kept_whole() -> None:
