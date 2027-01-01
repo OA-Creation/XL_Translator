@@ -335,6 +335,12 @@ class RevisionUnit:
     plain: str
     revision_count: int = 0
     protected: bool = False
+    # 正文以外的段落（core.word_document.OutsideRevisions）才填：位置、给人看的位置、在不在页眉页脚部件里、
+    # 译文是不是接在同一行（页眉页脚的高度固定）。
+    location: str = ""
+    label: str = ""
+    header: bool = False
+    inline: bool = False
 
 
 @dataclass
@@ -471,7 +477,9 @@ def _looks_translated(text: str, *, target_lang: str, source_lang: str, above: s
 
 
 def _unit_already_translated(unit: RevisionUnit, *, target_lang: str, source_lang: str) -> bool:
-    """补译：这一段自己已是译文（只输出译文的旧产物），或后面紧跟着一段译文。"""
+    """补译：这一段自己已是译文（只输出译文的旧产物），或后面紧跟着一段译文（页眉页脚接在同一行）。"""
+    if getattr(unit, "inline", False):
+        return _looks_translated((unit.after or unit.before).rpartition(" / ")[2], target_lang=target_lang, source_lang=source_lang)
     if _looks_translated(unit.after, target_lang=target_lang, source_lang=source_lang):
         return True
     following = unit.paragraph.getnext()
@@ -507,12 +515,15 @@ def extract_revision_segments(
     source_lang: str,
     untranslated_only: bool = False,
     front_matter=None,
+    outside: Any = None,
 ) -> list:
-    """「修订一起翻译」时含修订段落的待译原文：修改前、修改后各一句整句。"""
+    """「修订一起翻译」时含修订段落的待译原文：修改前、修改后各一句整句。
+    ``outside``：正文以外的（core.word_document.OutsideRevisions）。"""
     from core.word_document import WordSegment, _is_translatable_source
 
     segments = []
-    for index, unit in enumerate(revision_layout(doc, front_matter=front_matter).units):
+    units = revision_layout(doc, front_matter=front_matter).units
+    for index, unit in enumerate([*units, *(outside.units if outside is not None else ())]):
         if unit.protected:
             continue
         if untranslated_only and _unit_already_translated(
@@ -526,8 +537,8 @@ def extract_revision_segments(
                 WordSegment(
                     source=source,
                     kind="tracked_change",
-                    location=f"revision[{index}]",
-                    section_path="修订",
+                    location=unit.location or f"revision[{index}]",
+                    section_path=unit.label or "修订",
                 )
             )
     return segments
@@ -802,6 +813,9 @@ def apply_revision_translations(
     front_matter=None,
     layout: RevisionLayout | None = None,
     failed_sources: Collection[str] = frozenset(),
+    outside: Any = None,
+    tracked_change_count: int | None = None,
+    issue_callback=None,
 ) -> RevisionWriteStats:
     """按用户选择的模式处理未接受的修订（调用方负责 save）。
 
@@ -816,6 +830,9 @@ def apply_revision_translations(
 
     ``layout`` 传常规写回前取的那一份（常规写回会在段落后插译文段，事后再取一遍就会把
     插进去的段落也算进来）；不传就现取。
+
+    ``outside``：页眉页脚、文本框、脚注里含修订的段落（core.word_document.OutsideRevisions）；
+    ``tracked_change_count``：整份文件的处数，不传只数正文。
 
     ``failed_sources``：任务标了需复核的原文。没翻成的都在里面（译文表里拿原文占位），有真译文但要
     人看的也在，所以还要看译文是不是就是原文。模型原样还回来的标签不算没翻成，不在里面。修改后的那句没翻成就整段不写；只有修改前的那句没翻成
@@ -832,10 +849,9 @@ def apply_revision_translations(
     from core.word_layout_fixes import loosen_row_height
 
     body = doc.element.body
-    elements = iter_tracked_revisions(body, excluded=toc_controls(body), parent=doc._body)
-    stats = RevisionWriteStats(
-        mode=normalize_revision_mode(mode), tracked_change_count=len(elements)
-    )
+    if tracked_change_count is None:
+        tracked_change_count = count_tracked_changes(body, excluded=toc_controls(body), parent=doc._body)
+    stats = RevisionWriteStats(mode=normalize_revision_mode(mode), tracked_change_count=tracked_change_count)
     if stats.mode != REVISION_MODE_TRANSLATE:
         return stats
     if layout is None:
@@ -856,7 +872,7 @@ def apply_revision_translations(
 
     ids = _RevisionIds(doc)
     count = 0
-    for unit in layout.units:
+    for unit in [*layout.units, *(outside.units if outside is not None else ())]:
         if unit.protected:
             continue
         if untranslated_only and _unit_already_translated(
@@ -865,6 +881,7 @@ def apply_revision_translations(
             continue
         paragraph = Paragraph(unit.paragraph, doc._body)
         in_place = output_translation_only and not _paragraph_has_field(paragraph)
+        before = after = ""
         if unit.has_revisions:
             before, after = translated(unit.before), translated(unit.after)
             if before is None or after is None or not (before or after):
@@ -897,6 +914,11 @@ def apply_revision_translations(
             if in_place:
                 _clear_paragraph_text(unit.paragraph)
                 target = unit.paragraph
+            elif unit.inline and not outside.needs_own_line(paragraph, after or before):
+                # 和普通页眉页脚一样接在同一行；整段都是插入（或删除）的，分隔号也跟着插入（或删除）。
+                target = unit.paragraph
+                whole = "equal" if before and after else "insert" if after else "delete"
+                pieces = [(whole, " / "), *pieces]
             else:
                 target = _insert_translation_paragraph_after(paragraph, "", target_lang=target_lang)._p
                 ids.renumber_copied_marks(target)
@@ -908,6 +930,8 @@ def apply_revision_translations(
         cell = unit.paragraph.getparent()
         if cell is not None and cell.tag == qn("w:tc"):
             loosen_row_height(_CellShim(cell))
+    if outside is not None:
+        outside.finish(issue_callback)
     return RevisionWriteStats(
         mode=stats.mode,
         tracked_change_count=stats.tracked_change_count,

@@ -41,6 +41,8 @@ from core.word_code import code_only_texts
 from core.word_layout_fixes import apply_east_asian_language, loosen_row_height
 from core.word_revisions import (
     REVISION_MODE_SKIP,
+    REVISION_MODE_TRANSLATE,
+    normalize_revision_mode,
     paragraph_coverage_text,
     paragraph_has_revisions,
     renumber_duplicate_revision_ids,
@@ -522,6 +524,7 @@ def write_untranslated_docx(
             target_lang=target_lang,
             source_lang=source_lang,
             output_translation_only=output_translation_only,
+            skip_revisions=normalize_revision_mode(revision_mode) == REVISION_MODE_TRANSLATE,
         )
         if translate_headers_footers
         else 0
@@ -535,6 +538,7 @@ def write_untranslated_docx(
         output_translation_only=output_translation_only,
         untranslated_only=True,
         include_headers_footers=translate_headers_footers,
+        skip_revisions=normalize_revision_mode(revision_mode) == REVISION_MODE_TRANSLATE,
         review_mark_map=review_mark_map,
         highlight_policy=highlight_policy,
         review_color_map=review_color_map,
@@ -564,6 +568,9 @@ def write_untranslated_docx(
         front_matter=front_matter,
         layout=revisions,
         failed_sources=failed_sources,
+        include_headers_footers=translate_headers_footers,
+        measured_boxes=story_stats.deferred,
+        issue_callback=issue_callback,
     )
     if revision_callback is not None:
         revision_callback(revision_stats)

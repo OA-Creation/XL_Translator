@@ -25,8 +25,10 @@ from __future__ import annotations
 
 import math
 import re
+from collections.abc import Callable
 from copy import deepcopy
 from dataclasses import dataclass, field, replace
+from itertools import takewhile
 
 from docx.opc.part import XmlPart
 from docx.oxml import parse_xml
@@ -85,6 +87,8 @@ class StoryWriteStats:
     inline_textboxes: int = 0
     highlight_count: int = 0
     highlight_skip_count: int = 0
+    # 还有修订没写的文本框和写之前的版面：等修订那一趟写完一起缩字，分两趟会缩两次。
+    deferred: list = field(default_factory=list)
 
     @property
     def total(self) -> int:
@@ -96,6 +100,8 @@ class _NotePart:
     part: object
     root: object
     live: bool
+    # 这一份解析结果里拆开的行内控件：同一个部件会解析几次，各归各的。
+    opened: list = field(default_factory=list)
 
 
 @dataclass
@@ -124,7 +130,9 @@ class WordStories:
                     note_part = _NotePart(part, parse_xml(part.blob), live=False)
                 except etree.XMLSyntaxError:
                     continue
+                part.opened_controls = note_part.opened  # pyright: ignore[reportAttributeAccessIssue]
                 open_root(note_part.root, part)
+                note_part.opened = part.opened_controls  # pyright: ignore[reportAttributeAccessIssue]
             result._note_parts.append(note_part)
             result.stories.extend(_note_stories(doc, note_part.root, *spec))
         return result
@@ -133,7 +141,7 @@ class WordStories:
         _sync_fallback_copies(changed_textboxes)
         for note_part in self._note_parts:
             if not note_part.live:
-                close_inline_controls(getattr(note_part.part, "opened_controls", []))
+                close_inline_controls(note_part.opened)
                 fill_direction_marks(note_part.root)
                 forget_marks(note_part.root)
                 note_part.part._blob = etree.tostring(
@@ -262,6 +270,7 @@ def iter_story_sources(
     target_lang: str,
     source_lang: str,
     untranslated_only: bool = False,
+    skip: Callable[[object], bool] | None = None,
 ):
     """(story, 段序号, 段落, 原文)：需要翻译的段落，按文档顺序。"""
     from core.word_document import (
@@ -272,6 +281,8 @@ def iter_story_sources(
 
     for story in stories.stories:
         for index, paragraph in enumerate(story.paragraphs):
+            if skip is not None and skip(paragraph._p):
+                continue  # 「修订一起翻译」：由修订那一趟接手
             source = _paragraph_source_text(paragraph)
             if not _is_translatable_source(source, target_lang=target_lang, source_lang=source_lang):
                 continue
@@ -294,6 +305,7 @@ def apply_story_translations(
     output_translation_only: bool = False,
     untranslated_only: bool = False,
     include_headers_footers: bool = False,
+    skip: Callable[[object], bool] | None = None,
     review_mark_map: dict[str, str] | None = None,
     highlight_policy: str = "",
     review_color_map: dict[str, str] | None = None,
@@ -320,6 +332,7 @@ def apply_story_translations(
             target_lang=target_lang,
             source_lang=source_lang,
             untranslated_only=untranslated_only,
+            skip=skip,
         )
     )
     changed: dict[int, tuple[_Story, _BoxLayout | None]] = {}
@@ -370,6 +383,9 @@ def apply_story_translations(
         if id(story) not in written:
             continue
         changed_boxes.append(story.container)
+        if skip is not None and any(skip(paragraph._p) for paragraph in story.paragraphs):
+            stats.deferred.append((story, before))
+            continue
         if before is None:
             continue
         after = _box_layout(story)
@@ -391,27 +407,32 @@ def apply_story_translations(
             stats.inline_textboxes += 1
             after = _box_layout(story)
             scale, fits = _fitting_scale(before, after)
-        if scale < 1:
-            _shrink_story_text(story, scale)
-            stats.shrunk_textboxes += 1
-        if fits:
-            continue
-        # 缩到下限还放不下：框往下加高到放得下（maple 2026-10-12 为 Excel 选的做法，
-        # Word 同样处理）。加不了的（竖排、旋转、组合、相对高度）才报进质量报告。
-        if _grow_textbox(story, after, scale):
-            stats.grown_textboxes += 1
-            continue
-        if issue_callback is not None:
-            issue_callback(
-                {
-                    "kind": "textbox_overflow",
-                    "location": f"{story.location}.paragraph[0]",
-                    "label": story.label,
-                    "source": " ".join((p.text or "").strip() for p in story.paragraphs[:2]),
-                }
-            )
+        _fit_textbox(story, after, scale, fits, stats, issue_callback)
     stories.flush(changed_boxes)
     return stats
+
+
+def _fit_textbox(story: _Story, after: "_BoxLayout | None", scale: float, fits: bool, stats: StoryWriteStats, issue_callback) -> None:
+    """放不下就缩字，缩到下限还不行就加高，再不行报进质量报告。"""
+    if scale < 1:
+        _shrink_story_text(story, scale)
+        stats.shrunk_textboxes += 1
+    if fits:
+        return
+    # 缩到下限还放不下：框往下加高到放得下（maple 2026-10-12 为 Excel 选的做法，
+    # Word 同样处理）。加不了的（竖排、旋转、组合、相对高度）才报进质量报告。
+    if _grow_textbox(story, after, scale):
+        stats.grown_textboxes += 1
+        return
+    if issue_callback is not None:
+        issue_callback(
+            {
+                "kind": "textbox_overflow",
+                "location": f"{story.location}.paragraph[0]",
+                "label": story.label,
+                "source": " ".join((p.text or "").strip() for p in story.paragraphs[:2]),
+            }
+        )
 
 
 def extract_story_segments(
@@ -421,6 +442,7 @@ def extract_story_segments(
     source_lang: str,
     untranslated_only: bool = False,
     include_headers_footers: bool = False,
+    skip: Callable[[object], bool] | None = None,
 ):
     """文本框和脚注/尾注里要翻译的段落，作为 WordSegment 列表（不去重）。"""
     from core.word_document import WordSegment
@@ -438,6 +460,7 @@ def extract_story_segments(
             target_lang=target_lang,
             source_lang=source_lang,
             untranslated_only=untranslated_only,
+            skip=skip,
         )
     ]
 
@@ -596,6 +619,24 @@ def _doc_default_format(paragraph: Paragraph, attr: str):
 _WORD_LATIN_LINE_EM = 1.3
 
 
+_REVISION_TAGS = tuple(qn(f"w:{tag}") for tag in ("ins", "del", "moveFrom", "moveTo"))
+_RUN_TEXT = {qn("w:tab"): "\t", qn("w:ptab"): "\t", qn("w:br"): "\n", qn("w:cr"): "\n"}
+
+
+def _shown_text(paragraph: Paragraph) -> str:
+    """显示出来的全部文字：``paragraph.text`` 读不到未接受修订里的字，量放不放得下时要算。"""
+    runs = [run for run in paragraph._p.iter(qn("w:r")) if _nearest_ancestor(run, qn("w:p")) is paragraph._p]
+    if not any(
+        parent.tag in _REVISION_TAGS
+        for run in runs for parent in takewhile(lambda node: node is not paragraph._p, run.iterancestors())
+    ):
+        return paragraph.text or ""  # 段落标记上的修订（w:pPr 里）没有字，不算
+    return "".join(
+        (node.text or "") if node.tag in (qn("w:t"), qn("w:delText")) else _RUN_TEXT.get(node.tag, "")
+        for run in runs for node in run
+    )
+
+
 def _paragraph_metrics(paragraph: Paragraph) -> ParagraphMetrics:
     from docx.shared import Length
 
@@ -611,7 +652,7 @@ def _paragraph_metrics(paragraph: Paragraph) -> ParagraphMetrics:
     elif isinstance(line, (int, float)) and line > 0:
         factor = float(line)
     return ParagraphMetrics(
-        text=paragraph.text or "",
+        text=_shown_text(paragraph),
         size_pt=_paragraph_effective_half_points(paragraph) / 2,
         line_factor=factor,
         exact_line_pt=exact,

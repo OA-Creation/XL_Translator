@@ -115,6 +115,30 @@ def test_unpaired_styles_are_left_as_text_and_protected():
     assert unit.protected == ["<style id='1'>"]
 
 
+
+def test_a_raised_note_number_does_not_join_the_number_before_it() -> None:
+    source = "Le lot 48<style id='2'>1</style> comprend 10<style id='3'>5</style> éléments."
+    unit = paragraph_unit(0, source)
+    assert unit.text == "Le lot 48¹ comprend 10⁵ éléments."
+    assert unit.marked == "Le lot 48<g2>¹</g2> comprend 10<g3>⁵</g3> éléments."
+    written = TranslatedUnit(unit.id, unit.text, "第48¹批含10⁵个构件。", marked_translation="第48<g2>¹</g2>批含10<g3>⁵</g3>个构件。")
+    # 交还 BabelDOC 时仍是普通数字，缩小抬高由样式画。
+    assert babeldoc_answer(unit, written, source) == "第48<style id='2'>1</style>批含10<style id='3'>5</style>个构件。"
+    # 标记没回来时也不写成 481。
+    assert babeldoc_answer(unit, TranslatedUnit(unit.id, unit.text, "第48¹批"), source) == "第48¹批"
+
+
+def test_superscripts_the_page_already_has_stay() -> None:
+    source = "Le lot 48<style id='2'>¹</style>"
+    unit = paragraph_unit(0, source)
+    written = TranslatedUnit(unit.id, unit.text, "第48¹批", marked_translation="第48<g2>¹</g2>批")
+    assert babeldoc_answer(unit, written, source) == "第48<style id='2'>¹</style>批"
+
+
+def test_other_styled_numbers_are_left_as_they_are() -> None:
+    for source in ("Article <style id='1'>12</style>", "1<style id='1'>234</style>", "m<style id='1'>2</style>"):
+        assert paragraph_unit(0, source).text == re.sub("<[^>]+>", "", source)
+
 def test_pages_are_found_around_formulas(tmp_path):
     import fitz
 
