@@ -190,6 +190,7 @@ from core.word_inline_marks import (
 )
 from core.word_layout_fixes import join_wrapped_line_breaks_in_file
 from core.word_revisions import REVISION_MODE_TRANSLATE, RevisionWriteStats, normalize_revision_mode
+from core.number_units import is_kept_measurement
 from core.nothing_translated import NothingTranslatedError, nothing_translated_message
 from core.unit_order import build_word_order as build_word_unit_order
 from core import typography_step
@@ -1743,8 +1744,11 @@ class WordTaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
             # 东西（本机实测里一段英文被译成了中文插进英文文档），那份译文一律不用。
             with model_source_results_lock:
                 model_answered = source in model_answered_sources
-            if model_answered and is_same_han_spelling_in_chinese(source, candidate, target_lang):
-                # 「品名」「数量」中日写法相同，模型原样还回来就是对的，不重翻、不标复核。
+            if model_answered and (
+                is_same_han_spelling_in_chinese(source, candidate, target_lang)
+                or is_kept_measurement(source, candidate, target_lang)
+            ):
+                # 「品名」「数量」中日写法相同，「62 MPa」只有数字和单位：模型原样还回来就是对的，不重翻、不标复核。
                 # 只认模型真给了回答的：请求失败交回的原文不算。
                 return True
             if not auto_source_lang:

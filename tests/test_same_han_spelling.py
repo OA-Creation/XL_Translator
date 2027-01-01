@@ -45,7 +45,7 @@ class RuleTests(unittest.TestCase):
 
 
 class WordRunnerTests(IsolatedAppDataTestCase):
-    def _run(self, *, echo: str, model_answered: bool = True):
+    def _run(self, *, echo: str, model_answered: bool = True, text: str = HAN):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             source = root / "ja.docx"
@@ -70,17 +70,17 @@ class WordRunnerTests(IsolatedAppDataTestCase):
                     return '{"source_langs":["ja"]}'
 
             def translate(batch, _engine, target_lang, *_args, **kwargs):
-                for text in batch:
+                for item in batch:
                     if not model_answered:
                         continue
                     kwargs["source_result_callback"](
-                        text,
+                        item,
                         TranslationLanguageResult(
-                            source_text=text, translation=echo, source_lang="ja", target_lang=target_lang,
+                            source_text=item, translation=echo, source_lang="ja", target_lang=target_lang,
                         ),
                     )
-                    kwargs["candidate_callback"](text, echo)
-                return {text: echo for text in batch}
+                    kwargs["candidate_callback"](item, echo)
+                return {item: echo for item in batch}
 
             with ExitStack() as stack:
                 writer = _contracts.WordTaskResultContractTests._runner_patches(
@@ -93,7 +93,7 @@ class WordRunnerTests(IsolatedAppDataTestCase):
                 stack.enter_context(patch("core.word_task_runner.build_engine", return_value=_PreflightEngine()))
                 stack.enter_context(patch(
                     "core.word_task_runner.extract_word_segments",
-                    return_value=[WordSegment(source=HAN, kind="table_cell", location="表格第 1 格")],
+                    return_value=[WordSegment(source=text, kind="table_cell", location="表格第 1 格")],
                 ))
                 stack.enter_context(patch("core.word_task_runner.tm_manager.lookup_batch", return_value={}))
                 stack.enter_context(patch("core.word_task_runner.translate_word_texts", side_effect=translate))
@@ -112,6 +112,16 @@ class WordRunnerTests(IsolatedAppDataTestCase):
         _writer, retries, coverage = self._run(echo=HAN, model_answered=False)
         retries.assert_called_once()
         self.assertNotIn(HAN, coverage.call_args.kwargs["already_target_sources"])
+
+    def test_number_with_unit_handed_back_is_not_retried_but_a_word_is(self) -> None:
+        _writer, retries, coverage = self._run(echo="62 MPa", text="62 MPa")
+        retries.assert_not_called()
+        self.assertEqual(coverage.call_args.kwargs["already_target_sources"], {"62 MPa"})
+        for text, answered in (("62 MPa", False), ("3 Stück", True), ("Pump", True)):
+            with self.subTest(text=text, answered=answered):
+                _writer, retries, _coverage = self._run(echo=text, text=text, model_answered=answered)
+                retries.assert_called()
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

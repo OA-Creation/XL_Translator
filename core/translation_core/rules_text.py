@@ -37,6 +37,7 @@ from core.mixed_language import (
     split_mixed_language_sources,
     translate_mixed_language_texts,
 )
+from core.number_units import is_kept_measurement
 from core.review_context import contexts_by_block, sent_blocks
 from core.target_language_check import (
     has_quantity,
@@ -421,7 +422,7 @@ def reject_echoes(job: FileJob) -> None:
     shell = job.shell
     langs: list[str] | None = None
     for text, value in list(job.received.items()):
-        if text in job.accepted or not same_text(text, value):
+        if text in job.accepted or not same_text(text, value) or is_kept_measurement(text, value, shell.target_lang):
             continue
         if langs is None:
             langs = _echo_source_langs(job)
@@ -821,8 +822,10 @@ def translate_unit(
     if not value:
         why = results.rejected.get(sent, "")
         return None, f"{REASON_CHECK_FAILED}：{why}" if why else REASON_UNTRANSLATED
-    if same_text(value, sent) and looks_like_source_text(
-        sent, source_lang=service.source_lang, target_lang=service.target_lang
+    if (
+        same_text(value, sent)
+        and not is_kept_measurement(sent, value, service.target_lang)
+        and looks_like_source_text(sent, source_lang=service.source_lang, target_lang=service.target_lang)
     ):
         return None, REASON_UNTRANSLATED
     restored = unmask_protected(value, masks)
