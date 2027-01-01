@@ -390,6 +390,8 @@ def collapse_echoed_repeat(translation: str, source: str) -> str:
 
     def _merge(match: re.Match) -> str:
         phrase = match.group("phrase")
+        if not any(char.isalpha() for char in phrase):
+            return match.group(0)  # 「1 1/2 inch」「2 2-core cables」：挨着的两个数不是重复
         folded = _WHITESPACE_RE.sub(" ", phrase).casefold()
         if folded not in folded_source or f"{folded} {folded}" in folded_source:
             return match.group(0)

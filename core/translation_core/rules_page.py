@@ -366,7 +366,7 @@ def _retry_sentence(
         for original in {fmt.norm_text(row["source_text"]) for row in rows} | {source}:
             if (fmt.page_rule_problem(original, dst)
                     or _literals(original) != _literals(dst)
-                    or deterministic_qa_issues(original, dst, target_lang=target)):
+                    or deterministic_qa_issues(original, dst, target_lang=target, source_lang=job.source_lang)):
                 return False
         return True
 

@@ -523,7 +523,7 @@ def _retry_sentence(job: FileJob, source: str, guard: LanguageRetryGuard) -> str
         # separate unmasked repair. Check both forms before committing marks.
         formatted = typography_step.normalize_one(value, target, source_text=source)
         for candidate in dict.fromkeys((value, formatted)):
-            if deterministic_qa_issues(source, candidate, target_lang=target):
+            if deterministic_qa_issues(source, candidate, target_lang=target, source_lang=shell.source_lang):
                 return False
         # 新答案只能在能确认术语原样出现时替换旧答案，词形变化不确定时留给人工复核。
         for hit in hits:

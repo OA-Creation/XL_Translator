@@ -44,6 +44,12 @@ from core.translation_core.qa_checks import (
 
 CODE_NUMERIC_DECIMAL = "numeric_decimal_mismatch"
 
+# 小数用逗号、千分位用点的原文语言：「1.500 kg」是 1500。只收写法没有歧义的，英法西等和没认出来的不算。
+_DOT_GROUPING_LANGS = frozenset({"de", "it", "pt", "nl", "da", "tr", "id"})
+_DOT_GROUPED_RE = re.compile(r"[1-9]\d{0,2}\.\d{3}")
+# 窄不换行空格（法文 1 234,50）、细空格、数字空格、撇号（瑞士 1'234.50）也是千分位：先换成不换行空格再比。
+_OTHER_GROUP_SEP_RE = re.compile("(?<=\\d)[\u2007\u2009\u202f'\u2019](?=\\d{3}(?!\\d))")
+
 # ── 1. 数字与小数点守恒 ────────────────────────────────────────────────────────
 
 # 匹配带小数点的数值（支持 12.50、0.05、1,500.25、12,50 等），排除多点条款号/日期（1.2.3 / 2026.05.12）。
@@ -79,12 +85,14 @@ def _parse_decimal_candidates(raw: str) -> set[Decimal]:
     elif "." in compact:
         if compact.count(".") == 1:
             _add_decimal(candidates, compact)
+        elif re.fullmatch(r"\d{1,3}(?:\.\d{3})+", compact):
+            _add_decimal(candidates, compact.replace(".", ""))  # 1.234.567
     elif "," in compact:
         parts = compact.split(",")
         if len(parts) == 2:
             # 1,500 可能是 1500（千分位）也可能是 1.5（小数逗号）
             _add_decimal(candidates, parts[0] + "." + parts[1])
-            if len(parts[1]) == 3:
+            if len(parts[1]) == 3 and len(parts[0]) <= 3:
                 _add_decimal(candidates, parts[0] + parts[1])
         else:
             _add_decimal(candidates, compact.replace(",", ""))
@@ -94,7 +102,10 @@ def _parse_decimal_candidates(raw: str) -> set[Decimal]:
 
 
 def _extract_explicit_decimals(text: str) -> list[tuple[str, Decimal]]:
-    """提取原文中明确带小数部分的数值（如 12.50、0.05、3,14），忽略千分位整数如 1,500。"""
+    """提取原文中明确带小数部分的数值（如 12.50、0.05、3,14），忽略千分位整数如 1,500。
+
+    1,234,567 按整数 1234567 给出：译文写成 1,234.567 才查得出来。
+    """
     found: list[tuple[str, Decimal]] = []
     for match in _DECIMAL_TOKEN_RE.finditer(text):
         whole_part, sep, frac_part = match.group(1), match.group(2), match.group(3)
@@ -103,8 +114,9 @@ def _extract_explicit_decimals(text: str) -> list[tuple[str, Decimal]]:
         if sep == "," and len(frac_part) == 3 and whole_part.isdigit() and int(whole_part) >= 1:
             continue
         digits_whole = re.sub(r"[ ,\u00a0]", "", whole_part)
+        point = "" if sep == "," and len(frac_part) == 3 and "," in whole_part else "."
         try:
-            value = Decimal(f"{digits_whole}.{frac_part}")
+            value = Decimal(f"{digits_whole}{point}{frac_part}")
         except InvalidOperation:
             continue
         # 仅关注确实带小数位的数（或明确写了小数零的工程精度如 12.50 / 0.05）
@@ -119,7 +131,7 @@ def _all_number_values(text: str) -> set[Decimal]:
     return values
 
 
-def _check_numbers_and_decimals(src: str, dst: str) -> list[QaIssue]:
+def _check_numbers_and_decimals(src: str, dst: str, source_lang: str = "") -> list[QaIssue]:
     issues: list[QaIssue] = []
     missing_tokens = missing_number_tokens(src, dst)
     if missing_tokens:
@@ -134,11 +146,15 @@ def _check_numbers_and_decimals(src: str, dst: str) -> list[QaIssue]:
             )
             return issues
 
+    src, dst = (_OTHER_GROUP_SEP_RE.sub("\u00a0", text) for text in (src, dst))
     decimals = _extract_explicit_decimals(src)
     if decimals:
         dst_values = _all_number_values(dst)
         bad_decimals: list[str] = []
+        dot_groups = re.split(r"[-_]", str(source_lang or "").lower())[0] in _DOT_GROUPING_LANGS
         for raw, dec_val in decimals:
+            if dot_groups and _DOT_GROUPED_RE.fullmatch(raw) and dec_val * 1000 in dst_values:
+                continue
             if dec_val not in dst_values and raw not in bad_decimals:
                 bad_decimals.append(raw)
         if bad_decimals:
@@ -176,9 +192,10 @@ def deterministic_qa_issues(
     translation: str,
     *,
     target_lang: str = "",
+    source_lang: str = "",
 ) -> list[QaIssue]:
     """对单条译文运行四项确定性 QA，通过返回空列表，否则返回具体问题清单。"""
-    return check_text(source, translation, check_numbers=_check_numbers_and_decimals)
+    return check_text(source, translation, check_numbers=lambda src, dst: _check_numbers_and_decimals(src, dst, source_lang))
 
 
 def build_qa_correction_prompt(base_prompt: str, previous: str, issues: Iterable[QaIssue]) -> str:
@@ -218,7 +235,7 @@ def self_heal_deterministic_qa(
     for source, translation in pairs.items():
         if source in skipped:
             continue
-        issues = deterministic_qa_issues(source, translation, target_lang=target_lang)
+        issues = deterministic_qa_issues(source, translation, target_lang=target_lang, source_lang=source_lang)
         if issues:
             failing.append((source, translation, issues))
     if not failing:
@@ -281,7 +298,7 @@ def self_heal_deterministic_qa(
                     if tried_strong:
                         break
                     continue
-                new_issues = deterministic_qa_issues(source, reply, target_lang=target_lang)
+                new_issues = deterministic_qa_issues(source, reply, target_lang=target_lang, source_lang=source_lang)
                 if not new_issues:
                     result.fixed[source] = reply
                     healed = True
