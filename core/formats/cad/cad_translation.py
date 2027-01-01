@@ -365,7 +365,7 @@ _DXF_CODEPAGES = {
     "ANSI_932": "cp932",
     "ANSI_936": "gbk",
     "ANSI_949": "cp949",
-    "ANSI_950": "big5",
+    "ANSI_950": "cp950",  # 不是 big5：Python 的 big5 缺「墻、裏、恒、銹」这几个字，整张图会读不进来
     "ANSI_1250": "cp1250",
     "ANSI_1251": "cp1251",
     "ANSI_1252": "cp1252",
@@ -4849,6 +4849,8 @@ class CadTranslationPipeline:
             )
             if not is_literal(unit.entity_type):  # 照字面显示的不会少字
                 check.intact([_written_value(records, unit)], parts, multiline=multiline)
+            # 换样式可能多插一条记录（样式名），文字的下标就错开了：先改成一行普通文字。
+            loose = _loose_attdef_as_text(records, unit, start)
             if restyle:
                 end = _entity_end(records, start)
                 records[start + 1:end] = set_style(list(records[start + 1:end]), TRANSLATION_STYLE)
@@ -4857,7 +4859,7 @@ class CadTranslationPipeline:
                 stats.restyled += 1
             if multiline_attribute:
                 continue
-            if unit.entity_type in {"TEXT", "ATTRIB"} or _loose_attdef_as_text(records, unit, start):
+            if unit.entity_type in {"TEXT", "ATTRIB"} or loose:
                 fit_sources[id(records[start])] = unit.plain_text
         self._write_tick(0.92)
         tables_synced = apply_table_cells(records, table_plans, can_mark=can_mark)

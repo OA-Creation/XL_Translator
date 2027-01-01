@@ -25,7 +25,7 @@ from io import BytesIO
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from PIL import Image
+from PIL import Image, ImageOps
 
 from core.formats.pdf.deep_gray import is_deep_gray, to_8bit_gray
 
@@ -103,12 +103,19 @@ def wrap_image_as_pdf(image_path: Path | str, pdf_path: Path) -> tuple[int, int]
     from core.formats.pdf.pdf_vector.common import fitz
 
     picture: dict = {"filename": str(image_path)}
-    with Image.open(image_path) as image:
+    with Image.open(image_path) as opened:
+        # 写回时传进来的是用户的原图：和翻译时一样先按 EXIF 方向转正，不然整张图是横的、译文写错地方
+        turned = opened.getexif().get(0x0112, 1) != 1
+        image = ImageOps.exif_transpose(opened)
         width, height = image.size
         if is_deep_gray(image):
             # 写回时传进来的是用户的原图；PDF 库只取高 8 位，只用到低位的图会发黑
             buffer = BytesIO()
             to_8bit_gray(image).convert("L").save(buffer, format="PNG")
+            picture = {"stream": buffer.getvalue()}
+        elif turned:
+            buffer = BytesIO()
+            image.convert("RGBA").save(buffer, format="PNG")
             picture = {"stream": buffer.getvalue()}
     k = 72.0 / WRAP_DPI
     doc = fitz.open()

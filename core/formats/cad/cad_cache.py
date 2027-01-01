@@ -338,7 +338,22 @@ class _SharedDxfCacheBackend:
         )
         if cache_key is None:
             return None
-        return self._pc.get_blob_path(cache_key)
+        blob = self._pc.get_blob_path(cache_key)
+        meta_key = self._pc.make_key(
+            f"{CAD_DXF_CONVERT_NAMESPACE}.meta", cache_key, self._parser_version(converter), self._opts(dxf_version)
+        )
+        if blob is None:
+            return None
+        meta = self._pc.get_json(meta_key)
+        try:
+            if isinstance(meta, dict) and meta.get("dxf_sha256") not in (None, self._pc.hash_file(blob)):
+                # 大小没变、内容坏了（写缓存时断电）：不丢掉重转的话，每次都会说用户的图纸损坏。
+                self._pc.disk.invalidate_corrupt(cache_key, f"{CAD_DXF_CONVERT_NAMESPACE}: sha256 mismatch")
+                return None
+        except OSError as exc:
+            logger.debug(f"[CAD] 核对缓存图纸失败，按未命中处理：{exc!r}")
+            return None
+        return blob
 
     def hash_after_copy(self, destination: Path) -> str:
         return self._pc.hash_file(destination)
@@ -397,6 +412,7 @@ class _SharedDxfCacheBackend:
         parser_ver = self._parser_version(converter)
         opts = self._opts(dxf_version)
         path_or_sha: str | Path = source_sha256 if source_sha256 else source
+        self.lookup(source, dxf_version=dxf_version, converter=converter, source_sha256=source_sha256)  # 坏了的先丢掉
 
         def _build(dest: Path) -> dict[str, str]:
             convert_fn(source, dest)

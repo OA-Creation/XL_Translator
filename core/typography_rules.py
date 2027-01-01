@@ -26,6 +26,7 @@ from __future__ import annotations
 import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from html.entities import html5
 
 from core import typography_tables as T
 
@@ -37,10 +38,15 @@ _PUA_RE = re.compile("[-]")
 
 #: 行内格式标记。
 _MARK_RE = re.compile(r"</?\s*g\s*\d+\s*>", re.IGNORECASE)
-#: 整段不碰的片段。顺序：标记、反引号代码、网址、邮箱、Windows 路径。
+#: 代表空格的字符代码。标点前、书名号里已经写了它就不再补空格：连同挨着的标点一起不碰。
+_SPACE_CODE = r"&(?:nbsp|thinsp|ensp|emsp|#0*(?:160|8239|8201)|#x0*(?:a0|202f|2009));"
+#: 整段不碰的片段。顺序：标记、反引号代码、HTML 字符代码（&nbsp;、&lt;）、表情短名（:tada:）、网址、邮箱、Windows 路径。
 _OPAQUE_RE = re.compile(
     r"⟦\s*\d+\s*⟧"
     r"|`[^`\n]+`"
+    rf"|«?{_SPACE_CODE}[»;:!?]*"
+    r"|&(?:[a-z][a-z0-9]+|#[0-9]+|#x[0-9a-f]+);"
+    r"|(?<![\w:]):[a-z][a-z0-9_+-]*:(?![\w:])"
     r"|(?:https?|ftp|file)://[^\s<>\"«»]*[^\s<>\"«».,;:!?'’)\]]"
     r"|www\.[^\s<>\"«»]*[^\s<>\"«».,;:!?'’)\]]"
     r"|[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}"
@@ -133,10 +139,15 @@ class _Masked:
         return self.pieces[index]
 
 
+def _only_looks_like_a_code(piece: str) -> bool:
+    """「P&ID;」是缩写加分号，不是字符代码：名字要真有这个代码才算（分大小写）。"""
+    return piece.startswith("&") and piece[1:2] != "#" and piece[1:piece.index(";") + 1] not in html5
+
+
 def _mask(text: str) -> _Masked | None:
     masked = _Masked(text)
     marks: list[tuple[int, int, bool]] = [(m.start(), m.end(), True) for m in _MARK_RE.finditer(text)]
-    opaque = [(m.start(), m.end(), False) for m in _OPAQUE_RE.finditer(text)]
+    opaque = [(m.start(), m.end(), False) for m in _OPAQUE_RE.finditer(text) if not _only_looks_like_a_code(m.group())]
     spans = sorted(marks + opaque)
     if not spans:
         return masked

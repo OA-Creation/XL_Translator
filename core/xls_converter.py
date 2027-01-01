@@ -442,6 +442,7 @@ def convert_with_fallback(xls_path: Path) -> Path:
     :param xls_path: 原 .xls 文件路径
     :return: 转换后的临时 .xlsx 文件路径
     """
+    import xlrd
     from openpyxl import Workbook
 
     out_path = _get_temp_xlsx_path(xls_path)
@@ -470,7 +471,10 @@ def convert_with_fallback(xls_path: Path) -> Path:
                             ws_in.cell(rowx, colx), wb_in.datemode
                         )
                         if value is not None:
-                            ws_out.cell(row=rowx + 1, column=colx + 1, value=value)
+                            cell_out = ws_out.cell(row=rowx + 1, column=colx + 1, value=value)
+                            if ws_in.cell(rowx, colx).ctype == xlrd.XL_CELL_TEXT:
+                                # openpyxl 把「=」开头的字当公式、「#N/A」当错误值；原文件里就是文字。
+                                cell_out.data_type = "s"
 
             if all(ws.sheet_state != "visible" for ws in wb_out.worksheets):
                 # 看得见的只有图表页（xlrd 不读）：Excel 要求至少有一张看得见，加一张空的。
