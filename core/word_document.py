@@ -86,6 +86,11 @@ EXISTING_HIGHLIGHT_POLICY_OVERWRITE = "overwrite"
 EXISTING_HIGHLIGHT_POLICY_RED_UNDERLINE = "red_underline"
 
 _HEADING_STYLE_RE = re.compile(r"heading\s*(\d+)|标题\s*(\d+)", re.IGNORECASE)
+# 目录样式的名字：「TOC 1」「toc1」「MyTOC1」「TOCHeading」「TOC标题1」「目录 2」。toc 夹在一个词里的
+# （「Protocole」「STOCK」）不是目录。
+_TOC_STYLE_RE = re.compile(
+    r"(?<![A-ZÀ-Þ])TOC(?![A-ZÀ-Þ]{2})|(?<![A-Za-zÀ-ÿ])(?i:toc(?:heading|title|entry)?)(?![A-Za-zÀ-ÿ])|目录"
+)
 _CHINESE_CHAPTER_RE = re.compile(r"^(?:第[一二三四五六七八九十百千万]+[章节篇]|[一二三四五六七八九十]+[、.．])")
 _CHINESE_SECTION_RE = re.compile(r"^（[一二三四五六七八九十]+）")
 _NUMBERED_SECTION_RE = re.compile(r"^\d+(?:\.\d+)+\s+")
@@ -2944,6 +2949,8 @@ def _drop_emptied_hyperlinks(paragraph: Paragraph) -> None:
     for hyperlink in list(paragraph._p.iterchildren(qn("w:hyperlink"))):
         if _element_has_visible_text(hyperlink):
             continue
+        if next(hyperlink.iter(*_EMBEDDED_RUN_CONTENT_TAGS), None) is not None:
+            continue  # 带链接的图片、脚注编号：没有字，但内容还在里面
         paragraph._p.remove(hyperlink)
 
 
@@ -3525,8 +3532,7 @@ def _is_toc_or_field_paragraph(paragraph: Paragraph) -> bool:
     翻译它们没有意义，域一刷新就被覆盖。表题注、图题注用的是 SEQ 域，正文里也确实
     需要翻译，早期版本「见到任何域就跳过」会让这些题注一个字不翻、还不进报告。
     """
-    style_name = _paragraph_style_name(paragraph).casefold()
-    if "toc" in style_name or "目录" in style_name:
+    if _TOC_STYLE_RE.search(_paragraph_style_name(paragraph)):
         return True
 
     instructions = _paragraph_field_instructions(paragraph)
@@ -4504,6 +4510,7 @@ _EMBEDDED_RUN_CONTENT_TAGS = frozenset(
         qn("w:pict"),
         qn("w:object"),
         qn("w:ptab"),
+        qn("w:sym"),  # 「插入 → 符号」写的 ☑、≥、Ω：原文文字里没有它，模型还不回来
         qn("w:footnoteReference"),
         qn("w:endnoteReference"),
         qn("w:footnoteRef"),
@@ -4953,7 +4960,7 @@ def _replace_cell_text(cell: _Cell, text: str, *, target_lang: str, keep_source:
     )
     if groups is not None:
         for paragraph, group in zip(paragraphs, groups):
-            _replace_paragraph_text(paragraph, group, target_lang=target_lang)
+            _replace_cell_paragraph_text(paragraph, group, target_lang=target_lang)
         return True
 
     # 行数对不上（模型合并、拆分或干脆丢了行）时不再猜哪一行对应哪一段，也不能清空
@@ -4968,6 +4975,15 @@ def _replace_cell_text(cell: _Cell, text: str, *, target_lang: str, keep_source:
     return False
 
 
+def _replace_cell_paragraph_text(paragraph: Paragraph, text: str, *, target_lang: str) -> None:
+    """单元格里的一段换成译文。带域的（=SUM 公式、复选框、交叉引用）和正文同一写法：只换域外面的
+    字，域留在原位；边界读不准时译文另起一段。"""
+    if not _paragraph_has_field(paragraph):
+        _replace_paragraph_text(paragraph, text, target_lang=target_lang)
+    elif not _replace_paragraph_text_around_fields(paragraph, text, target_lang=target_lang) and text:
+        _insert_translation_paragraph_after(paragraph, text, target_lang=target_lang)
+
+
 def _replace_cell_text_whole(paragraphs: list[Paragraph], lines: list[str], *, target_lang: str) -> None:
     """行数对不上、但意思一致的译文整格写回：前面几段一段一行，多出来的行都放进最后一段
     （段内换行）；行比段少时，多出来的段只清掉文字，清空后什么都不剩的段删掉。"""
@@ -4976,9 +4992,9 @@ def _replace_cell_text_whole(paragraphs: list[Paragraph], lines: list[str], *, t
     count = min(len(paragraphs), len(lines))
     for index, paragraph in enumerate(paragraphs[:count]):
         line = "\n".join(lines[index:]) if index == count - 1 else lines[index]
-        _replace_paragraph_text(paragraph, line, target_lang=target_lang)
+        _replace_cell_paragraph_text(paragraph, line, target_lang=target_lang)
     for paragraph in paragraphs[count:]:
-        _replace_paragraph_text(paragraph, "", target_lang=target_lang)
+        _replace_cell_paragraph_text(paragraph, "", target_lang=target_lang)
         element = paragraph._p
         if _is_removable_empty_paragraph_element(element) and element.getparent() is not None:
             element.getparent().remove(element)
@@ -5011,6 +5027,7 @@ def _is_removable_empty_paragraph_element(paragraph_element) -> bool:
     for tag in (
         "t",
         "noBreakHyphen",
+        "sym",
         "tab",
         "br",
         "drawing",
