@@ -563,13 +563,10 @@ def _build_word_parse_facts_from_doc(
     from core import word_numbering
 
     norm_revision_mode = normalize_revision_mode(revision_mode)
-    body = doc.element.body
     body_paragraphs = list(doc.paragraphs)
     tables = list(doc.tables)
     try:
-        tracked_changes = word_revisions.count_tracked_changes(
-            body, excluded=word_revisions.toc_controls(body), parent=doc._body
-        )
+        tracked_changes = count_document_revisions(doc)
     except Exception as exc:  # noqa: BLE001
         logger.debug(f"统计 Word 修订数失败：{exc!r}")
         tracked_changes = 0
@@ -644,7 +641,10 @@ def _build_word_parse_facts_from_doc(
 
     raw_header_footer: list[dict[str, object]] = []
     hf_seen: set[str] = set()
+    skip_revisions = norm_revision_mode == REVISION_MODE_TRANSLATE
     for kind, location, label, paragraph in _iter_header_footer_paragraphs(doc):
+        if skip_revisions and word_revisions.paragraph_has_revisions(paragraph._p):
+            continue  # 「修订一起翻译」：见 OutsideRevisions
         source = _paragraph_source_text(paragraph)
         if not source or _is_toc_or_field_paragraph(paragraph) or source in hf_seen:
             continue
@@ -683,20 +683,22 @@ def _build_word_parse_facts_from_doc(
     raw_revisions: list[dict[str, object]] = []
     if norm_revision_mode == REVISION_MODE_TRANSLATE:
         try:
-            rev_seen: set[str] = set()
-            for index, unit in enumerate(revisions.units):
+            rev_seen: set[tuple[str, bool]] = set()
+            outside = OutsideRevisions.load(doc, include_headers_footers=True).units
+            for index, unit in enumerate([*revisions.units, *outside]):
                 if unit.protected:
                     continue
                 for source in word_revisions.unit_sources(unit):
-                    if not source or source in rev_seen:
+                    if not source or (source, unit.header) in rev_seen:
                         continue
-                    rev_seen.add(source)
+                    rev_seen.add((source, unit.header))
                     raw_revisions.append(
                         {
                             "source": source,
                             "kind": "tracked_change",
-                            "location": f"revision[{index}]",
-                            "section_path": "修订",
+                            "location": unit.location or f"revision[{index}]",
+                            "section_path": unit.label or "修订",
+                            "is_hf": unit.header,
                         }
                     )
         except Exception as exc:  # noqa: BLE001 - 修订读取异常不该拖垮正文翻译
@@ -708,6 +710,8 @@ def _build_word_parse_facts_from_doc(
         for story in stories.stories:
             is_hf = story.location.startswith(("header[", "footer["))
             for p_idx, paragraph in enumerate(story.paragraphs):
+                if skip_revisions and word_revisions.paragraph_has_revisions(paragraph._p):
+                    continue
                 source = _paragraph_source_text(paragraph)
                 if (
                     not source
@@ -975,7 +979,7 @@ def word_segments_from_facts(
         _extend_simple(facts.get("raw_header_footer_segments"))
     _extend_simple(facts.get("raw_content_control_segments"))
     if normalize_revision_mode(revision_mode) == REVISION_MODE_TRANSLATE:
-        _extend_simple(facts.get("raw_revision_segments"))
+        _extend_simple(facts.get("raw_revision_segments"), skip_hf=not include_headers_footers)
     _extend_simple(facts.get("raw_story_segments"), skip_hf=not include_headers_footers)
     new_charts = int(facts.get("new_charts", 0) or 0)
     if new_charts and log_new_charts_name:
@@ -1127,11 +1131,13 @@ def _extract_word_segments_uncached(
                 )
             )
 
+    skip_revisions = normalize_revision_mode(revision_mode) == REVISION_MODE_TRANSLATE
     if include_headers_footers:
         for segment in _collect_header_footer_segments(
             doc,
             target_lang=target_lang,
             source_lang=source_lang,
+            skip_revisions=skip_revisions,
         ):
             if segment.source in seen:
                 continue
@@ -1156,6 +1162,7 @@ def _extract_word_segments_uncached(
             target_lang=target_lang,
             source_lang=source_lang,
             front_matter=front_matter,
+            include_headers_footers=include_headers_footers,
         ):
             if segment.source in seen:
                 continue
@@ -1167,6 +1174,7 @@ def _extract_word_segments_uncached(
         target_lang=target_lang,
         source_lang=source_lang,
         include_headers_footers=include_headers_footers,
+        skip_revisions=skip_revisions,
     ):
         if segment.source in seen:
             continue
@@ -1229,6 +1237,82 @@ def _collect_content_control_segments(
         return []
 
 
+@dataclass
+class OutsideRevisions:
+    """「修订一起翻译」时，正文以外含未接受修订的段落：页眉页脚、文本框、脚注和尾注。
+
+    ``paragraph.text`` 读不到修订里的字，照常规那样送翻会缺字，插入的整段还会整段漏掉。和正文一样改由
+    core/word_revisions.py 那一趟接手：修改前、修改后各当一句整句送翻，写回时标成删除 / 新增；常规的
+    读取和写回跳过它们。写完必须调 ``finish()``，改动才进文件。
+    """
+
+    stories: word_embedded_text.WordStories
+    units: list[word_revisions.RevisionUnit] = field(default_factory=list)
+    _boxes: list[tuple] = field(default_factory=list)
+
+    @classmethod
+    def load(cls, doc, *, include_headers_footers: bool, measured: list | None = None) -> "OutsideRevisions":
+        """``measured``：普通段落的译文已经写进去、还没缩字的文本框和写之前的版面。"""
+        result = cls(word_embedded_text.WordStories.load(doc, include_headers_footers=include_headers_footers))
+        result._boxes.extend(measured or ())
+
+        def add(paragraph, location: str, label: str, header: bool) -> bool:
+            element = paragraph._p
+            if not word_revisions.paragraph_has_revisions(element) or _is_toc_or_field_paragraph(paragraph):
+                return False
+            if word_embedded_text.in_hint_control(paragraph):
+                return False
+            before, after = word_revisions.paragraph_versions(element)
+            result.units.append(word_revisions.RevisionUnit(
+                paragraph=element, has_revisions=True, before=before, after=after, plain="",
+                revision_count=len(word_revisions.iter_tracked_revisions(element)),
+                location=location, label=label, header=header, inline=header and ".textbox[" not in location,
+            ))
+            return True
+
+        for _kind, location, label, paragraph in _iter_header_footer_paragraphs(doc) if include_headers_footers else ():
+            add(paragraph, location, label, True)
+        for story in result.stories.stories:
+            header = story.location.startswith(("header[", "footer["))
+            added = [
+                add(paragraph, f"{story.location}.paragraph[{index}]", story.label, header)
+                for index, paragraph in enumerate(story.paragraphs)
+            ]
+            if story.kind == word_embedded_text.KIND_TEXTBOX and any(added) and not any(
+                story.container is box.container for box, _before in result._boxes
+            ):
+                result._boxes.append((story, word_embedded_text._box_layout(story)))
+        return result
+
+    @staticmethod
+    def needs_own_line(paragraph: Paragraph, text: str) -> bool:
+        return _header_translation_needs_own_line(paragraph, text)
+
+    def finish(self, issue_callback=None) -> None:
+        for story, before in self._boxes:
+            if before is None:
+                continue
+            after = word_embedded_text._box_layout(story)
+            if after == before:
+                continue
+            scale, fits = word_embedded_text._fitting_scale(before, after)
+            word_embedded_text._fit_textbox(
+                story, after, scale, fits, word_embedded_text.StoryWriteStats(), issue_callback
+            )
+        self.stories.flush([story.container for story, _before in self._boxes])
+
+
+def count_document_revisions(doc) -> int:
+    """会问用户怎么处理的修订处数：正文（含文本框）、脚注和尾注。页眉页脚有自己的开关，不数。"""
+    body = doc.element.body
+    return word_revisions.count_tracked_changes(body, excluded=word_revisions.toc_controls(body), parent=doc._body) + sum(
+        len(word_revisions.iter_tracked_revisions(paragraph._p))
+        for story in word_embedded_text.WordStories.load(doc).stories
+        if story.kind != word_embedded_text.KIND_TEXTBOX
+        for paragraph in story.paragraphs
+    )
+
+
 def _collect_revision_segments(
     doc: Document,
     *,
@@ -1236,6 +1320,7 @@ def _collect_revision_segments(
     source_lang: str,
     untranslated_only: bool = False,
     front_matter: "WordFrontMatterBoundary | None" = None,
+    include_headers_footers: bool = False,
 ) -> list[WordSegment]:
     """含修订的段落：只在用户选了「修订一起翻译」时才进待译清单（修改前、修改后各一句）。"""
     from core.word_revisions import extract_revision_segments
@@ -1247,6 +1332,7 @@ def _collect_revision_segments(
             source_lang=source_lang,
             untranslated_only=untranslated_only,
             front_matter=front_matter,
+            outside=OutsideRevisions.load(doc, include_headers_footers=include_headers_footers),
         )
     except Exception as exc:  # noqa: BLE001 - 修订读取异常不该拖垮正文翻译
         logger.warning(f"读取 Word 修订失败：{exc!r}")
@@ -1301,6 +1387,7 @@ def extract_word_story_segments(
             source_lang=source_lang,
             untranslated_only=True,
             include_headers_footers=include_headers_footers,
+            skip_revisions=normalize_revision_mode(revision_mode) == REVISION_MODE_TRANSLATE,
         )
     )
     candidates.extend(
@@ -1313,6 +1400,7 @@ def extract_word_story_segments(
                 target_lang=target_lang,
                 source_lang=source_lang,
                 untranslated_only=True,
+                include_headers_footers=include_headers_footers,
                 front_matter=(
                     find_word_front_matter_boundary(doc) if protect_front_matter else None
                 ),
@@ -1332,6 +1420,7 @@ def _collect_story_segments(
     source_lang: str,
     untranslated_only: bool = False,
     include_headers_footers: bool = False,
+    skip_revisions: bool = False,
 ) -> list[WordSegment]:
     from core.word_embedded_text import extract_story_segments
 
@@ -1342,6 +1431,7 @@ def _collect_story_segments(
             source_lang=source_lang,
             untranslated_only=untranslated_only,
             include_headers_footers=include_headers_footers,
+            skip=word_revisions.paragraph_has_revisions if skip_revisions else None,
         )
     except Exception as exc:  # noqa: BLE001 - 文本框和脚注异常不该拖垮正文翻译
         logger.warning(f"读取 Word 文本框和脚注/尾注失败：{exc!r}")
@@ -1353,6 +1443,7 @@ def extract_word_header_footer_segments(
     *,
     target_lang: str,
     source_lang: str = "zh",
+    revision_mode: str = "skip",
     _doc: Any = None,
 ) -> list[WordSegment]:
     """Extract only the header/footer texts that need translation.
@@ -1367,6 +1458,7 @@ def extract_word_header_footer_segments(
             doc,
             target_lang=target_lang,
             source_lang=source_lang,
+            skip_revisions=normalize_revision_mode(revision_mode) == REVISION_MODE_TRANSLATE,
         ):
             if segment.source in seen:
                 continue
@@ -1379,9 +1471,9 @@ def extract_word_header_footer_segments(
     return office_parse_cache.with_word_parse_facts(
         path,
         protect_front_matter=False,
-        revision_mode="skip",
+        revision_mode=revision_mode,
         build_facts=lambda: build_word_parse_facts(
-            path, protect_front_matter=False, revision_mode="skip"
+            path, protect_front_matter=False, revision_mode=revision_mode
         ),
         from_facts=lambda facts: word_header_footer_segments_from_facts(
             facts, target_lang=target_lang, source_lang=source_lang
@@ -1395,9 +1487,12 @@ def _collect_header_footer_segments(
     *,
     target_lang: str,
     source_lang: str,
+    skip_revisions: bool = False,
 ) -> list[WordSegment]:
     segments: list[WordSegment] = []
     for kind, location, label, paragraph in _iter_header_footer_paragraphs(doc):
+        if skip_revisions and word_revisions.paragraph_has_revisions(paragraph._p):
+            continue
         source = _paragraph_source_text(paragraph)
         if not _is_translatable_source(
             source,
@@ -1507,6 +1602,7 @@ def apply_header_footer_translations(
     target_lang: str,
     source_lang: str,
     output_translation_only: bool = False,
+    skip_revisions: bool = False,
 ) -> int:
     """Write header/footer translations into an already-opened document.
 
@@ -1519,6 +1615,8 @@ def apply_header_footer_translations(
     """
     insertions = 0
     for _kind, _location, _label, paragraph in _iter_header_footer_paragraphs(doc):
+        if skip_revisions and word_revisions.paragraph_has_revisions(paragraph._p):
+            continue  # 「修订一起翻译」：由修订那一趟写
         source = _paragraph_source_text(paragraph)
         if not _is_translatable_source(
             source,
@@ -2344,6 +2442,7 @@ def write_bilingual_docx(
             target_lang=target_lang,
             source_lang=source_lang,
             output_translation_only=output_translation_only,
+            skip_revisions=normalize_revision_mode(revision_mode) == REVISION_MODE_TRANSLATE,
         )
         if translate_headers_footers
         else 0
@@ -2355,6 +2454,7 @@ def write_bilingual_docx(
         source_lang=source_lang,
         output_translation_only=output_translation_only,
         include_headers_footers=translate_headers_footers,
+        skip_revisions=normalize_revision_mode(revision_mode) == REVISION_MODE_TRANSLATE,
         review_mark_map=review_mark_map,
         highlight_policy=highlight_policy,
         review_color_map=review_color_map,
@@ -2379,6 +2479,9 @@ def write_bilingual_docx(
         front_matter=front_matter,
         layout=revisions,
         failed_sources=failed_sources,
+        include_headers_footers=translate_headers_footers,
+        measured_boxes=story_stats.deferred,
+        issue_callback=issue_callback,
     )
     if revision_callback is not None:
         revision_callback(revision_stats)
@@ -2469,23 +2572,36 @@ def _apply_content_control_translations(
         return 0
 
 
-def _apply_revision_translations(doc: Document, translations: dict[str, str], **kwargs):
+def _apply_revision_translations(
+    doc: Document, translations: dict[str, str], *, include_headers_footers: bool = False, measured_boxes: list | None = None,
+    **kwargs,
+):
     """未接受修订这一趟：skip 只数不改，translate 写带修订标记的译文（见 core/word_revisions.py）。"""
     from core.word_revisions import RevisionWriteStats, apply_revision_translations
 
     try:
-        return apply_revision_translations(doc, translations, **kwargs)
+        return apply_revision_translations(
+            doc,
+            translations,
+            outside=OutsideRevisions.load(
+                doc, include_headers_footers=include_headers_footers, measured=measured_boxes
+            ),
+            tracked_change_count=count_document_revisions(doc),
+            **kwargs,
+        )
     except Exception as exc:  # noqa: BLE001
         logger.warning(f"写入 Word 修订失败：{exc!r}")
         return RevisionWriteStats(mode=str(kwargs.get("mode") or "skip"))
 
 
-def _apply_story_translations(doc: Document, translations: dict[str, str], **kwargs):
+def _apply_story_translations(doc: Document, translations: dict[str, str], *, skip_revisions: bool = False, **kwargs):
     """文本框和脚注/尾注这一趟。全译和补译共用；出错只告警，不拖垮正文的输出。"""
     from core.word_embedded_text import StoryWriteStats, apply_story_translations
 
     try:
-        return apply_story_translations(doc, translations, **kwargs)
+        return apply_story_translations(
+            doc, translations, skip=word_revisions.paragraph_has_revisions if skip_revisions else None, **kwargs
+        )
     except Exception as exc:  # noqa: BLE001
         logger.warning(f"写入 Word 文本框和脚注/尾注失败：{exc!r}")
         return StoryWriteStats()
@@ -2708,10 +2824,7 @@ def _word_file_counts_uncached(path: Path) -> tuple[int, int, int, int]:
         return cached
     doc = unwrap_wrapper_tags(Document(str(path)))
     segments = extract_word_segments(path, target_lang="en", source_lang="zh")
-    body = doc.element.body
-    tracked_changes = word_revisions.count_tracked_changes(
-        body, excluded=word_revisions.toc_controls(body), parent=doc._body
-    )
+    tracked_changes = count_document_revisions(doc)
     counts = (len(doc.paragraphs), len(doc.tables), len(segments), tracked_changes)
     with _WORD_COUNT_CACHE_LOCK:
         _WORD_COUNT_CACHE[key] = counts

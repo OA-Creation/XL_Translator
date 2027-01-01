@@ -47,6 +47,11 @@ _STYLE_FRAGMENT_RE = re.compile(r"<\s*/?\s*style\b[^>]*>?", re.IGNORECASE)
 _STYLE_PAIR_RE = re.compile(r"<\s*style\s+id\s*=\s*'\s*(\d+)\s*'\s*>(.*?)<\s*/\s*style\s*>", re.DOTALL)
 _MARK_OPEN_RE = re.compile(r"<g(\d+)>")
 _MARK_CLOSE_RE = re.compile(r"</g(\d+)>")
+# 数字后面紧跟着另一种样式的一两位数字：注号、次方。去掉样式就和前面的数连成一个（48¹ → 481）。
+_RAISED_RE = re.compile(r"(?<=\d)(<g(\d+)>)(\d{1,2})(</g\2>)(?!\d)")
+_RAISED_BACK_RE = re.compile(r"(<g(\d+)>)([⁰¹²³⁴⁵⁶⁷⁸⁹]+)(</g\2>)")
+_RAISE = str.maketrans("0123456789", "⁰¹²³⁴⁵⁶⁷⁸⁹")
+_LOWER = str.maketrans("⁰¹²³⁴⁵⁶⁷⁸⁹", "0123456789")
 
 
 # ── 段落 ↔ 翻译单元 ───────────────────────────────────────────────────────────
@@ -335,7 +340,8 @@ def load_collected_paragraphs(path: Path | str | None) -> list[CollectedParagrap
 def paragraph_unit(index: int, paragraph: str, page: int = 0) -> TextUnit:
     """BabelDOC 的一段 → 翻译单元：公式占位符受保护，样式占位符换成段内格式标记。"""
     marked = _styles_to_marks(paragraph) if _STYLE_OPEN_RE.search(paragraph) else ""
-    text = _strip_styles(paragraph) if marked else paragraph
+    marked = _RAISED_RE.sub(lambda m: m.group(1) + m.group(3).translate(_RAISE) + m.group(4), marked)
+    text = _MARK_CLOSE_RE.sub("", _MARK_OPEN_RE.sub("", marked)) if marked else paragraph
     # 配不成对的样式占位符换不成标记：原样当受保护片段，模型动不了它们。
     styles = [] if marked else [match.group(0) for match in _STYLE_ANY_RE.finditer(text)]
     where = f"第 {page} 页第 {index + 1} 段" if page else f"第 {index + 1} 段"
@@ -350,10 +356,16 @@ def paragraph_unit(index: int, paragraph: str, page: int = 0) -> TextUnit:
     )
 
 
-def babeldoc_answer(unit: TextUnit, written: Any) -> str:
-    """定稿 → 交给 BabelDOC 的写法：段内格式标记换回它的样式占位符；标记没完整回来时不带样式。"""
+def babeldoc_answer(unit: TextUnit, written: Any, source: str = "") -> str:
+    """定稿 → 交给 BabelDOC 的写法：段内格式标记换回它的样式占位符；标记没完整回来时不带样式。
+    ``source``：BabelDOC 给的原文，哪几处数字是 ``paragraph_unit`` 改成上标写法的由它认。"""
     marked = str(getattr(written, "marked_translation", "") or "")
     if unit.marked and marked:
+        # 样式里原来是缩小抬高的普通数字，照原样写回去；原文自己就写着 ¹ 的不动。
+        raised = {match.group(2) for match in _RAISED_RE.finditer(_styles_to_marks(source))}
+        marked = _RAISED_BACK_RE.sub(
+            lambda m: m.group(1) + m.group(3).translate(_LOWER) + m.group(4) if m.group(2) in raised else m.group(0), marked
+        )
         return _marks_to_styles(marked)
     return str(written.translation)
 
@@ -582,7 +594,7 @@ def translate_paragraphs(
             # 核心没拿到译文（请求失败、复查没过、停止）：不交原文，排版时这段照旧直接问模型。
             outcome.untranslated_sources.add(paragraph)
             continue
-        outcome.answers.setdefault(paragraph, babeldoc_answer(unit, written))
+        outcome.answers.setdefault(paragraph, babeldoc_answer(unit, written, paragraph))
     return outcome
 
 
@@ -673,7 +685,7 @@ class RuledFallback:
                 self.notes[text] = reason
             if written is None:
                 self._kept.add(text)
-        return text if written is None else babeldoc_answer(unit, written)
+        return text if written is None else babeldoc_answer(unit, written, text)
 
     def list_reviews(self, name: str, key: str, source: Path, pages: list[int]) -> None:
         """排完一遍后：仍需复核的段写进日志、计入那一页、记进复核台账；取段时列过的不重复列。"""

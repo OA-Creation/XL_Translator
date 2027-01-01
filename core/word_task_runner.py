@@ -3098,6 +3098,7 @@ class WordTaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
                             process_path,
                             target_lang=target_lang,
                             source_lang=source_lang,
+                            revision_mode=self._revision_mode,
                             _doc=shared_doc,
                         )
                     else:
@@ -3105,6 +3106,7 @@ class WordTaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
                             process_path,
                             target_lang=target_lang,
                             source_lang=source_lang,
+                            revision_mode=self._revision_mode,
                         )
                     _remember_segment_locations(
                         segment_locations,
