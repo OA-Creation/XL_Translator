@@ -603,6 +603,7 @@ status | stop`（源码里 `./.venv/bin/python3 -m cli …`）。`scripts/launch
 | `ui/src/save-file.ts` | 导出落盘：原生保存对话框 + Rust 侧写盘命令 |
 | `ui/src/shell.ts` | 应用外壳（V10.3「流光」）—— 灰色画布上一条无边框的导航栏（.side）和一张白色圆角舞台 （.stage = .topbar + .content） |
 | `ui/src/surface-descriptors.ts` | 板块类型描述符（GET /api/surfaces）的内存缓存：启动时拉一次，之后同步读取 |
+| `ui/src/task-event-stream.ts` | 全部任务的事件共用一条连接：浏览器内核对本机后端最多同时开 6 条，每个订阅各占一条时，几类任务一起跑「停止」就发不出去 |
 | `ui/src/task-feedback.ts` | 「反馈此任务」弹窗：任务中心详情和翻译结果横幅上的快捷反馈，不用离开当前页面 |
 | `ui/src/task-panels.ts` | 任务面板共用件：进度条区、运行日志、文件行、统计格 |
 | `ui/src/task-state-labels.ts` | 任务状态词的唯一出处：各页显示「运行中」「已停止」等状态时都从这里取 |
