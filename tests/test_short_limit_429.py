@@ -67,6 +67,9 @@ def test_the_batch_is_sent_again_and_translated(body, host, monkeypatch) -> None
         ({"error": {"type": "rate_limit_error", "message": "余额不足，请充值"}}, "a.example"),
         ({"error": {"type": "rate_limit_error", "message": "Invalid API key"}}, "a.example"),
         ({"error": {"message": "Please check your billing details"}}, "a.example"),
+        ({"error": {"type": "rate_limit_error", "message": "Monthly quota exceeded"}}, "a.example"),
+        ({"error": {"message": "Quota exceeded for metric: requests_per_day. Please retry in 9h"}}, "a.example"),
+        ({"error": {"message": "month allocated quota exceeded"}}, BAILIAN_HOST),
         ({"error": {"code": "insufficient_quota", "message": "Free allocated quota exceeded."}}, BAILIAN_HOST),
     ],
 )

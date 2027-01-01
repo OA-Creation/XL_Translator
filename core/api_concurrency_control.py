@@ -309,7 +309,9 @@ _MONEY_MENTIONS = frozenset({
 _OUT_OF_CREDIT_RE = re.compile(
     r"insufficient\s+(?:account\s+)?balance|balance\s+(?:is\s+)?(?:not\s+enough|insufficient|too\s+low)"
     r"|exceeded_current_quota|billing[_\s]+hard[_\s]+limit|quota\s+(?:is\s+)?(?:not\s+enough|exhausted)"
-    r"|payment\s+required|额度已用[尽完]",
+    r"|payment\s+required|额度已用[尽完]"
+    # 套餐的小时、日、周、月额度用完：等几十秒不会好。
+    r"|(?:hour|day|daily|week|month)(?:ly)?\s+(?:\w+\s+)?quota|per[_\s-]?day",
     re.IGNORECASE,
 )
 # 阿里百炼的每分钟 token 限流也写 insufficient_quota，文字和 OpenAI 没钱时一样；欠费是另一个状态码，
