@@ -11,9 +11,10 @@ from typing import Any
 
 from loguru import logger
 
+from core import output_guard
 from core.review_edit import core_state
 from core.review_edit.record import Recorder
-from core.review_edit.store import save_ledger, sha256_of
+from core.review_edit.store import delivered_path, save_ledger, sha256_of
 
 #: 复核标记的类型 → 给人看的原因（Excel 的复核记在标记上，问题清单里没有原文）。
 MARK_REASONS = {
@@ -74,6 +75,16 @@ def outputs_by_source(result: Mapping[str, Any], source_root: Path) -> dict[str,
         if name:
             out.setdefault(f"name:{name}", output)
     return out
+
+
+def register_outputs(task_id: str, result: Mapping[str, Any]) -> None:
+    """任务结束时存下这次写出的成品的摘要：更新译文前凭它认出用户后来改过的文件。存不下只是以后多留一份。"""
+    try:
+        entries = [*(result.get("file_results") or ()), *(result.get("files") or ())]
+        outputs = {str(entry.get("output_path") or entry.get("output") or "") for entry in entries if isinstance(entry, Mapping)}
+        output_guard.register(delivered_path(task_id), sorted(outputs - {""}))
+    except Exception as exc:  # noqa: BLE001 - 记录是附带的，不能让任务收不了尾
+        logger.warning(f"[复核译文] 成品的写入记录没存下：{exc!r}")
 
 
 def _result_issues(result: Mapping[str, Any]) -> list[Any]:

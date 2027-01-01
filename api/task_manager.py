@@ -63,6 +63,7 @@ from core.task_runner_messages import (
 from core.task_runner_messages import ConnectionSwitchMsg, PausedMsg
 from api.pdf_reopen import rebuild_task
 from api.surfaces import RunnerRequest, get_surface
+from core.review_edit.ledger import register_outputs
 from core.review_edit.ledger import save as save_review_ledger
 from core.review_edit.record import Recorder as ReviewRecorder
 from core.review_edit.surfaces import uses_generic_review_recorder
@@ -2499,6 +2500,8 @@ class TranslationTaskManager:
     def _save_review_ledger(self, task: ApiTask, state: str, result: dict[str, Any]) -> None:
         recorders = getattr(self, "_review_recorders", None)
         entry = recorders.pop(task.task_id, None) if recorders is not None else None
+        if entry is not None or task.surface == "cad":
+            register_outputs(task.task_id, result)
         if entry is None:
             if task.surface == "pdf":
                 # 延迟导入：避免启动 create_app() 时提前加载 PIL / PDF 依赖（test_startup_lazy_imports）。

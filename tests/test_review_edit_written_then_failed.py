@@ -12,7 +12,6 @@ import os
 from pathlib import Path
 from unittest.mock import patch
 
-from core.review_edit import rewrite as rewrite_module
 from core.review_edit import store
 from tests import test_review_edit as base
 
@@ -112,5 +111,5 @@ class WrittenThenFailedTests(base.ReviewEditHarness):
                 _disk_full()
             real(source, destination)
 
-        with patch.object(rewrite_module.os, "replace", replace):
+        with patch.object(os, "replace", replace):
             return self._rewrite(task_id)

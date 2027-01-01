@@ -33,6 +33,7 @@ from core.format_adapter import AdapterError
 from core.language_preflight import AUTO_SOURCE_LANG, preflight_file_source_languages
 from core.language_registry import get_source_lang_display
 from core.nothing_translated import NothingTranslatedError
+from core.output_guard import wrote
 from core.output_metadata import write_translation_metadata
 from core.request_log import BatchRequestLog
 from core.review_edit import record as review_record
@@ -191,6 +192,7 @@ class CoreFlow:
         try:
             out_path.parent.mkdir(parents=True, exist_ok=True)
             job.output = shell.host.write(path, job.written, shell.mode, out_path, shell.options)
+            wrote(Path(job.output.path))  # 格式插件直接写成品，写好马上记
             if not write_translation_metadata(job.output.path, shell.translation_metadata(path)):
                 logger.debug("扩展输出不支持写入 XL_Translator 文件属性：%s", job.output.path)
         except (AdapterError, OSError) as exc:

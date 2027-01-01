@@ -44,6 +44,7 @@ from core.api_scheduler import (
     WeightedApiScheduler,
 )
 from core import bilingual_writer
+from core.output_guard import wrote
 from core.output_metadata import (
     build_translation_metadata,
     metadata_parameters,
@@ -3934,6 +3935,7 @@ class WordTaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
                     == _file_result_identity(file_item, source_root)
                 ],
             }
+            wrote(final_path, out_path)
             _publish_word_file(out_path, final_path)
             committed_out_path = final_path
             self._position_outputs[_file_result_identity(file_item, source_root)] = Path(final_path)
