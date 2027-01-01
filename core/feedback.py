@@ -11,7 +11,9 @@ what they ticked:
 * optionally the activity log of chosen tasks. Those logs are already stripped
   of credentials, absolute paths and quoted content when they are written;
   here every file name is additionally replaced with 文件1, 文件2 … because
-  names often carry a project or client name;
+  names often carry a project or client name. The task record next to the log
+  (see ``feedback_task_record``) keeps only structure, counts and status codes,
+  because the preview does not list it;
 * optionally the source files and/or generated files of the chosen tasks
   (see ``task_files``), and files they picked themselves. None by default.
 
@@ -44,6 +46,7 @@ from loguru import logger
 
 from app_meta import APP_UPDATE_USER_AGENT, APP_VERSION, FEEDBACK_ENDPOINT
 from core import diagnostics, install_failures, system_proxy
+from core.feedback_task_record import task_record_outline
 from core.task_logger import app_event_logger, redact_absolute_paths
 import settings as settings_module
 
@@ -81,8 +84,6 @@ _FILE_NAME_RE = re.compile(
     r"\.(?:xlsx|xlsm|xls|docx|docm|doc|pdf|dwg|dxf|png|jpe?g|tiff?|bmp|webp|zip|csv|txt)\b",
     re.IGNORECASE,
 )
-_PATH_LIKE_KEYS = ("path", "paths", "dir", "dirs")
-_DROPPED_TASK_KEYS = {"logs", "source_label", "local_operations", "model_snapshot"}
 
 
 class FeedbackError(ValueError):
@@ -310,23 +311,6 @@ def _task_file_names(record: dict[str, Any]) -> list[str]:
     return names
 
 
-def _scrub(value: Any, masker: _NameMasker, *, key: str = "") -> Any:
-    if isinstance(value, dict):
-        result: dict[str, Any] = {}
-        for child_key, child in value.items():
-            name = str(child_key)
-            lowered = name.lower()
-            if lowered in _DROPPED_TASK_KEYS or lowered.endswith(_PATH_LIKE_KEYS):
-                continue
-            result[name] = _scrub(child, masker, key=lowered)
-        return result
-    if isinstance(value, (list, tuple)):
-        return [_scrub(item, masker, key=key) for item in value]
-    if isinstance(value, str):
-        return masker(value)
-    return value
-
-
 def task_log_text(record: dict[str, Any]) -> str:
     """The activity log exactly as it goes into the package."""
     masker = _NameMasker(_task_file_names(record))
@@ -341,7 +325,7 @@ def task_log_text(record: dict[str, Any]) -> str:
 
 def _task_summary(record: dict[str, Any]) -> dict[str, Any]:
     masker = _NameMasker(_task_file_names(record))
-    return diagnostics._redact(_scrub(record, masker))
+    return diagnostics._redact(task_record_outline(record, mask_names=masker, log_text=task_log_text(record)))
 
 
 def _hardware_summary() -> dict[str, Any]:
