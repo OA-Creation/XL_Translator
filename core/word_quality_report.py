@@ -9,6 +9,7 @@ word_task_runner 会把这里的名字原样再导出，旧的导入路径继续
 from __future__ import annotations
 
 import re
+from collections.abc import Mapping
 from dataclasses import replace
 from pathlib import Path
 
@@ -22,9 +23,9 @@ from core.mixed_language import (
     MIXED_MARK_UNRESOLVED,
     MixedLanguageResult,
 )
-from core.translation_coverage import COVERAGE_SOURCE_ONLY
+from core.translation_coverage import COVERAGE_SOURCE_ONLY, CoverageUnit
 from core.translation_filter import TranslationValidationResult
-from core.word_coverage import apply_coverage_review_marks, build_word_coverage_plan
+from core.word_coverage import WordCoveragePlan, apply_coverage_review_marks, build_word_coverage_plan
 from core.word_document import count_text_bearing_header_footer_parts
 
 
@@ -44,6 +45,8 @@ _WORD_REVIEW_MARK_PRIORITY = {
     MIXED_MARK_FOREIGN_NOISE: 2,
 }
 _POST_WRITE_COVERAGE_ISSUE_LIMIT = 50
+#: 写盘前残留巡检报的那一条（word_task_runner 的 _report_residuals），体检按它去重。
+RESIDUAL_PROBLEM = "译文中残留未翻译的原文片段"
 
 
 def _set_review_mark(review_marks: dict[str, str], source: str, mark: str) -> None:
@@ -200,6 +203,7 @@ def _append_post_write_coverage_issues(
     already_target_sources: set[str] | None = None,
     report_untranslated: bool = True,
     pre_reported_source_texts: set[str] | frozenset[str] | None = None,
+    pre_reported_translations: Mapping[str, str] | None = None,
 ) -> int:
     """成品文档体检：先按体检结果往文档上涂复核标记，再把同一批位置写进报告。
 
@@ -211,6 +215,9 @@ def _append_post_write_coverage_issues(
     都没有——用户勾了「标记需复核内容」，拿到的却是一张要自己去几百页里对照的清单。
     体检本来就只能在成品文档上做（要看的正是写完之后的结果），所以标记也放在这一趟。
     传 existing_highlight_policy=None 表示用户没开标记，只写报告。
+
+    ``pre_reported_translations``：写盘前已按「译文中残留原文」报过的段落和它写进文档的译文，见
+    :func:`_without_reported_pairs`。
     """
     plan = build_word_coverage_plan(
         output_path,
@@ -246,7 +253,7 @@ def _append_post_write_coverage_issues(
         )
         if marked and mark_log_callback:
             mark_log_callback(marked)
-    source_units = plan.source_units
+    source_units = _without_reported_pairs(plan, pre_reported_translations or {}, issues, file_name)
     residual_units = plan.residual_units
     if not source_units and not residual_units:
         return 0
@@ -316,6 +323,51 @@ def _append_post_write_coverage_issues(
     )
 
     return len(source_units)
+
+
+def _without_reported_pairs(
+    plan: WordCoveragePlan, translations: Mapping[str, str], issues: list[dict], file_name: str
+) -> list[CoverageUnit]:
+    """未译源文里去掉「译文已写入、残留也已报过」的段落：同一处只留一条。
+
+    「二、入库」译成「二、Entrée en stock」：残留的「二」写盘前已经报过，可体检认不出后一段是译文，会把原文段、
+    译文段、表格里原文加译文的那一格各报一条「未译源文」。只认写进去的那几个字一字不差；原文单独成段的，
+    还要下一段就是它的译文，否则可能真没写进去，照报。写盘前报过几处就去掉几处：同样的字在别处还有、
+    没报到的，每处仍报一条。
+    """
+    def squeeze(text: str) -> str:
+        return " ".join(str(text or "").split())
+
+    reported = [
+        issue.get("snippet") for issue in issues
+        if issue.get("file") == file_name and issue.get("problem") == RESIDUAL_PROBLEM
+        and issue.get("severity") == "needs_review"
+    ]
+    # 写进文档的样子（单独一段译文，或一格里原文加译文）→ 原文
+    written: dict[str, str] = {}
+    pairs: dict[str, str] = {}
+    budget: dict[str, int] = {}
+    for raw_source, raw_value in translations.items():
+        source, value = squeeze(raw_source), squeeze(raw_value)
+        if source and value and source != value:
+            pairs[source] = value
+            budget[source] = reported.count(_build_source_excerpt(raw_source))
+            written.update({value: source, f"{source} {value}": source, f"{value} {source}": source})
+
+    dropped: set[int] = set()
+    texts = [squeeze(unit.source_text or unit.target_text) for unit in plan.units]
+    index = 0
+    while index < len(texts):
+        text = texts[index]
+        source, size = written.get(text, ""), 1
+        if text in pairs and texts[index + 1:index + 2] == [pairs[text]]:
+            source, size = text, 2
+            dropped.add(id(plan.units[index + 1]))  # 译文段和原文段是同一处
+        if source and budget[source] > 0:
+            budget[source] -= 1
+            dropped.add(id(plan.units[index]))
+        index += size
+    return [unit for unit in plan.source_units if id(unit) not in dropped]
 
 
 def _append_residual_cjk_issues(

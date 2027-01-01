@@ -236,6 +236,7 @@ from core.word_quality_report import (  # noqa: F401
     _add_quality_issues,
     _word_cell_line_mismatch_issue,
     _word_write_issue,
+    RESIDUAL_PROBLEM,
     _append_post_write_coverage_issues,
     _append_residual_cjk_issues,
     _apply_mixed_language_word_results,
@@ -3336,7 +3337,7 @@ class WordTaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
                 quality_issues,
                 segment_locations,
                 outcome.accepted_sources,
-                problem="译文中残留未翻译的原文片段",
+                problem=RESIDUAL_PROBLEM,
                 status="已自动补译，通过了自动检查。",
                 severity="resolved",
             )
@@ -3355,7 +3356,7 @@ class WordTaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
                     quality_issues,
                     segment_locations,
                     [unit.source_text],
-                    problem="译文中残留未翻译的原文片段",
+                    problem=RESIDUAL_PROBLEM,
                     status=f"未翻译的部分：{spans_desc}{reject_desc}，需人工复核。",
                     severity="needs_review",
                 )
@@ -3908,6 +3909,9 @@ class WordTaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
                 # 成品体检不再重复报，防止同一处残留数成两条待办
                 pre_reported_residual_sources={
                     unit.source_text.strip() for unit in still_needs_review
+                },
+                pre_reported_translations={
+                    unit.source_text: global_translations.get(unit.source_text, "") for unit in still_needs_review
                 },
                 already_target_sources=already_target_sources,
                 # 重译、复查后仍未通过的段落已经逐位置报过「需复核」（带原因），成品体检不再
