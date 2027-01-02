@@ -101,6 +101,11 @@ def test_any_field_missing_from_the_stored_options_is_filled(record) -> None:
         assert record(AppSettings(), options)["options"].__dict__ == TaskOptions().__dict__
 
 
+def _chinese(text: str) -> str:
+    CALLS.append(text)
+    return f"译文{zlib.crc32(text.encode()) % 1000}号"
+
+
 class OldTaskRewriteTests(ReviewEditHarness):
     def _translate(self, surface: str, path: Path, source_lang: str, target_lang: str) -> str:
         post = self.client.post
@@ -161,7 +166,7 @@ class OldTaskRewriteTests(ReviewEditHarness):
             for old in (True, False):
                 for target_lang, written in (("en", "zh"), ("zh", "en")):
                     for surface, name in (("word", f"{written}.docx"), ("excel", f"{written}.xlsx"), ("ext:pptx", f"{written}.pptx")):
-                        answer = (lambda text: f"译文{zlib.crc32(text.encode()) % 1000}号") if target_lang == "zh" else fake
+                        answer = _chinese if target_lang == "zh" else fake
                         with (
                             self.subTest(surface=surface, target_lang=target_lang, old=old),
                             patch("tests.test_review_edit.fake", answer),

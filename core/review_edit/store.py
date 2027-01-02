@@ -182,7 +182,7 @@ def fill_new_fields(value: Any) -> None:
             elif info.is_required():
                 raise TypeError(f"{type(value).__name__}.{name}")
             else:
-                value.__dict__[name] = info.get_default(call_default_factory=True)
+                vars(value)[name] = info.get_default(call_default_factory=True)
         for name, private in type(value).__private_attributes__.items():
             if not hasattr(value, name):
                 setattr(value, name, private.get_default())
