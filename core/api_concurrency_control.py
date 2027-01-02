@@ -72,10 +72,12 @@ def credential_rejection(exc: BaseException) -> ApiCredentialRejectedError | Non
     lowered = message.casefold()
     if status not in _CREDENTIAL_STATUS:
         status = next((code for code in _CREDENTIAL_STATUS if f"'{code} " in message or f" {code} " in message), 0)
-    if not status and not any(marker in lowered for marker in _CREDENTIAL_MARKERS):
+    used_up = is_used_up_429_error(exc)
+    if not status and not used_up and not any(marker in lowered for marker in _CREDENTIAL_MARKERS):
         return None
     if (
         status == 402
+        or used_up
         or "quota" in lowered
         or "billing" in lowered
         or "余额" in message
@@ -298,7 +300,7 @@ _NON_TEMPORARY_LIMIT_PATTERNS = tuple(
 # 服务商明说是短时限流：每分钟次数、过几秒再来、限流类错误码（Gemini、OpenAI）。正文顺带提到 billing、
 # payment、quota 只是劝人升级套餐。不认「Too Many Requests」：每个 429 的异常文字里都有它。
 _SHORT_LIMIT_RE = re.compile(
-    r"quota\s+exceeded\s+for\s+(?:quota\s+)?metric|per[_\s-]?min(?:ute)?\b|(?:retry|try\s+again)\s+in\s+\d"
+    r"quota\s+exceeded\s+for\s+(?:quota\s+)?metric|per[_\s-]?min(?:ute)?(?:\b|per)|(?:retry|try\s+again)\s+in\s+\d"
     r"|rate[_\s-]limit",
     re.IGNORECASE,
 )
@@ -314,6 +316,7 @@ _OUT_OF_CREDIT_RE = re.compile(
     r"|(?:hour|day|daily|week|month)(?:ly)?\s+(?:\w+\s+)?quota|per[_\s-]?day",
     re.IGNORECASE,
 )
+_NO_CREDIT_RE = re.compile(r"insufficient[_\s-]*quota|余额不足|额度不足|欠费", re.IGNORECASE)
 # 阿里百炼的每分钟 token 限流也写 insufficient_quota，文字和 OpenAI 没钱时一样；欠费是另一个状态码，
 # 「free allocated quota」才是免费额度真用完了。
 _BAILIAN_RE = re.compile(r"aliyun(?:cs)?\.com|alibabacloud", re.IGNORECASE)
@@ -336,6 +339,16 @@ def _is_short_limit_429(text: str) -> bool:
 
 def is_short_limit_429_error(exc: BaseException) -> bool:
     return http_status_of(exc) == 429 and _is_short_limit_429("\n".join(collect_exception_texts(exc)))
+
+
+def is_used_up_429_error(exc: BaseException) -> bool:
+    """429 说的是余额、额度用完了（OpenAI 的 insufficient_quota、Kimi 的 exceeded_current_quota_error）。"""
+    if http_status_of(exc) != 429:
+        return False
+    text = "\n".join(collect_exception_texts(exc))
+    if _is_short_limit_429(text) or not has_non_temporary_limit_pattern_without_concurrency(text):
+        return False
+    return bool(_OUT_OF_CREDIT_RE.search(text) or _BAILIAN_USED_UP_RE.search(text) or _NO_CREDIT_RE.search(text))
 
 
 def is_api_concurrency_limit_error(exc: BaseException) -> bool:
