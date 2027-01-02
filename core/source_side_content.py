@@ -13,6 +13,7 @@ from __future__ import annotations
 import hashlib
 import html
 import json
+import os
 import re
 from collections.abc import Iterator
 from pathlib import Path
@@ -20,9 +21,9 @@ from typing import Any
 from zipfile import BadZipFile, ZipFile
 
 from loguru import logger
-from lxml import etree
+from lxml import etree  # pyright: ignore[reportAttributeAccessIssue]
 
-from core import process_artifacts
+import config
 
 #: 过程文件夹里的文件名：{"译文路径": "源文件那些内容的摘要"}。
 RECORD_NAME = "source_side_content.json"
@@ -122,7 +123,7 @@ def record_output(
     path = Path(work_dir) / RECORD_NAME
     try:
         path.write_text(
-            json.dumps({**_read(path), process_artifacts.file_key(output): digest}, ensure_ascii=False),
+            json.dumps({**_read(path), _key(output): digest}, ensure_ascii=False),
             encoding="utf-8",
         )
     except OSError as exc:
@@ -139,11 +140,19 @@ def side_content_changed(kind: str, source: str | Path, baseline: str | Path) ->
 
 
 def _recorded_digest(kind: str, output: str | Path) -> str:
-    key = process_artifacts.file_key(output)
-    for directory, _metadata in process_artifacts.runs(kind):
-        if digest := _read(directory / RECORD_NAME).get(key):
+    """最近写出 ``output`` 的那个任务记下的摘要。过程文件夹名以建立时间开头（``core.process_artifacts``）。
+
+    这里直接按文件夹名找，不引用 ``core.process_artifacts``：它依赖设置，会把任务执行器绕进循环引用。"""
+    key = _key(output)
+    records = (Path(config.APP_DATA_DIR) / "logs" / "process").glob(f"*-{kind}-*/{RECORD_NAME}")
+    for path in sorted(records, reverse=True):
+        if digest := _read(path).get(key):
             return str(digest)
     return ""
+
+
+def _key(path: str | Path) -> str:
+    return os.path.normcase(str(Path(path).expanduser().resolve()))
 
 
 def _read(path: Path) -> dict[str, Any]:

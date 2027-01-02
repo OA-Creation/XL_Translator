@@ -64,6 +64,7 @@ def _excel(path: Path, *, picture: str = "red", header: str = "第一版", note:
 class _Cases:
     def setUp(self) -> None:
         super().setUp()
+        self.enterContext(patch("config.APP_DATA_DIR", self.app_data_dir))
         self.file = self.source / f"a{self.suffix}"
         self.make(self.file)
 
