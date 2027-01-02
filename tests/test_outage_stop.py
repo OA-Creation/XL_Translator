@@ -224,6 +224,8 @@ def test_an_unreachable_stronger_model_falls_back_at_once() -> None:
     Link.left, Link.back = 0, None
     with pytest.raises(httpx.ConnectError):
         stronger.translate_batch([TEXTS[0]], "en", "P")
+    # 翻译模型的请求不在门口等，任务也不停。
+    assert engine.translate_batch([TEXTS[0]], "en", "P")
     Link.left = None
     assert (world.now, world.stopped, world.lines) == (1000.0, False, [])
 
