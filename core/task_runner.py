@@ -4256,8 +4256,9 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
             for mark in review_marks.values():
                 review_counts[mark] = review_counts.get(mark, 0) + 1
             # 任务中心和命令行有清单时按行数：不在清单里的标记另给个数，让它们加上。
-            # 有 issue 时它们本来就按 issue 数，再加会重复。
-            if review_items and not issues:
+            # 有待办的 issue 时它们本来就按 issue 数，再加会重复；只有说明行时不能让说明盖住它们。
+            noted = all(item.get("severity") in ("info", "resolved") for item in issues or ())
+            if (review_items or issues) and noted:
                 unlocated_count = len(review_marks)
         succeeded = sum(1 for item in files if item.get("status") == "succeeded")
         failed = sum(1 for item in files if item.get("status") == "failed")

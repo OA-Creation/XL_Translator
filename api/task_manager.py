@@ -11,7 +11,7 @@ import re
 import threading
 import time
 import uuid
-from collections.abc import Callable, Generator, Hashable, Mapping
+from collections.abc import Callable, Generator, Hashable
 from dataclasses import asdict, dataclass, field, is_dataclass, replace
 from itertools import count
 from pathlib import Path
@@ -1987,14 +1987,14 @@ class TranslationTaskManager:
 
         以前只把 patch 合进 task.result：任务状态停在结束时的 completed_with_issues，
         逐文件进度也还是旧结果，占位页重新生成成功后横幅和任务中心仍写着「需复核」。
-        状态口径跟 DoneMsg 收尾一致：见 ``_finished_state``。
+        状态口径跟 DoneMsg 收尾一致：有 issues 就是 completed_with_issues，否则 done。
         停止、出错的任务状态是另一回事，不改。
         """
         if not patch or not isinstance(task.result, dict):
             return
         task.result.update(_sanitize_task_data(patch))
         if task.state in {"done", "completed_with_issues"}:
-            task.state = _finished_state(task.result)
+            task.state = "completed_with_issues" if task.result.get("issues") else "done"
         task.result = self._complete_file_progress(task, task.result, task.state)
 
     def check_pdf_page(
@@ -2421,11 +2421,12 @@ class TranslationTaskManager:
                 self._append_event(task, "file_progress", payload)
             return
         if isinstance(message, DoneMsg):
-            state = _finished_state(payload)
+            issues = payload.get("issues") if isinstance(payload, dict) else None
+            has_issues = bool(issues)
             self._finish_if_needed(
                 task,
-                state,
-                state if state == "completed_with_issues" else event_type,
+                "completed_with_issues" if has_issues else "done",
+                "completed_with_issues" if has_issues else event_type,
                 payload,
             )
             return
@@ -2665,7 +2666,7 @@ class TranslationTaskManager:
             with task.condition:
                 task.result = merged(dict(task.result or {}))
                 if "issues" in patch and task.state in {"done", "completed_with_issues"}:
-                    task.state = _finished_state(task.result)
+                    task.state = "completed_with_issues" if task.result.get("issues") else "done"
                 if "file_results" in patch and task.surface == "pdf":
                     task.result = self._complete_file_progress(task, task.result, task.state)
             for line in log_lines:
@@ -2677,7 +2678,7 @@ class TranslationTaskManager:
             return
         record["result"] = merged(dict(record.get("result") or {}))
         if "issues" in patch and record.get("state") in {"done", "completed_with_issues"}:
-            record["state"] = _finished_state(record["result"])
+            record["state"] = "completed_with_issues" if record["result"].get("issues") else "done"
         logs = list(record.get("logs") or [])
         next_id = max((int(item.get("event_id") or 0) for item in logs), default=0) + 1
         for offset, line in enumerate(log_lines):
@@ -3133,20 +3134,6 @@ def _without_logs(record: dict[str, Any]) -> dict[str, Any]:
     if "logs" not in record:
         return record
     return {key: value for key, value in record.items() if key != "logs"}
-
-
-def _finished_state(result: Any) -> str:
-    """问题清单里只有说明（info）和已自动处理（resolved）的条目，复核清单里也没有待办时就是完成，条目照样列在
-    详情里；没写 severity 的算有问题。"""
-    def pending(items: Any) -> bool:
-        return any(not isinstance(item, Mapping) or item.get("severity") not in {"info", "resolved"} for item in items)
-
-    result = result if isinstance(result, Mapping) else {}
-    issues, review = result.get("issues") or (), result.get("review") or {}
-    marks = review.get("items") or ()
-    if not issues or not (pending(issues) or pending(marks) or int(review.get("total_count") or 0) > len(marks)):
-        return "done"
-    return "completed_with_issues"
 
 
 def _event_type_for_message(message: Any) -> str:

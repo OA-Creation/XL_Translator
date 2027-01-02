@@ -168,6 +168,9 @@ def test_formula_items_do_not_hide_marks_counted_without_positions() -> None:
     # 有 issue 时本来就按 issue 数，不能再加一遍标记。
     issues = [{"file": "a.xlsx", "severity": "needs_review", "message": "x"}]
     assert review_count({"issues": issues, "review": _review(formula_items, issues=issues)}) == 2
+    # 只有说明行时，说明不能盖住没有位置的标记。
+    issues = [{"file": "a.xlsx", "severity": "info", "message": "x"}]
+    assert review_count({"issues": issues, "review": _review([], issues=issues)}) == 2
 
 
 def test_rewritten_result_does_not_keep_the_old_unlocated_count() -> None:
