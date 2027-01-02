@@ -46,6 +46,7 @@ LOCATIONS = {
     "core/process_artifacts.py": {"'logs'"},
     "core/review_edit/store.py": {"'review-edits'"},
     "core/review_quiz.py": {"FILE_NAME"},
+    "core/source_side_content.py": {"'logs'"},  # 只在任务过程文件夹里，随它一起清
     "core/subscription_auth_store.py": {"SUBSCRIPTION_AUTH_DIRNAME"},
     "core/subscription_component.py": {"'plugins'"},
     "core/task_history.py": {"'task_history.json'"},
