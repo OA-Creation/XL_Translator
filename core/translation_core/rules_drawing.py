@@ -23,8 +23,9 @@ from core.key_info_check import find_key_info_issues, review_detail
 from core.review_context import neighbour_contexts
 from core.translation_core.amounts import amount_hint, amount_problem, amounts_in, without_amounts
 from core.translation_core.drawing_job import DrawingJob
+from core.translation_core.kept_units import unit_reported, with_unit_verdict
 from core.translation_core.pair_check import PairCheckResult, check_pairs
-from core.translation_core.qa_checks import check_text, qa_problem_summary
+from core.translation_core.qa_checks import QaIssue, check_text, qa_problem_summary
 from core.translation_core.rules_memory import final_for_session
 from core.translation_core.wording import REASON_NUMBER, REASON_RESIDUAL, REASON_WRONG_LANGUAGE
 
@@ -349,19 +350,22 @@ _LIST_BOUNDARY = re.compile(r"%%[UuOoKk]|\\(?:[PLlOoKkNX]|[fFhHwWcCaAtTqQp][^;]*
 
 
 def deterministic_qa(job: DrawingJob) -> None:
-    """R5.17：沿用图纸原有的数字判断，只补单位、括号和条款号，不重译。"""
+    """R5.17：沿用图纸原有的数字判断，只补单位、括号和条款号，不重译。
+
+    程序说丢了单位的先请模型看一眼（``kept_units``），单位还在的不标；没问成的照旧标。"""
     if job.shell.trust_translations:
         return
     strip = job.shell._strip_controls
+    found: dict[str, tuple[str, str, list[QaIssue]]] = {}
     for text in job.checked_texts:
         if text in job.quality_review or text in job.review_drafts or text in job.invalid_reasons:
             continue
         value = job.translations.get(text)
         if not value:
             continue
-        plain = strip(text, replacement=" ")
+        plain, written = strip(text, replacement=" "), strip(value, replacement=" ")
         issues = check_text(
-            without_amounts(plain) if text in job.amounts_right else plain, strip(value, replacement=" "),
+            without_amounts(plain) if text in job.amounts_right else plain, written,
             bracket_count_mode=True,
             bracket_texts=(
                 strip(_LIST_BOUNDARY.sub("\n", text), replacement="|"),
@@ -369,7 +373,16 @@ def deterministic_qa(job: DrawingJob) -> None:
             ),
         )
         if issues:
-            job.quality_review[text] = ("deterministic_qa", qa_problem_summary(issues))
+            found[text] = (plain.strip(), written.strip(), issues)
+    doubtful = [(text, plain, written) for text, (plain, written, issues) in found.items() if unit_reported(issues)]
+    make = getattr(getattr(job.shell, "quality_steps", None), "amount_review", None) if doubtful else None
+    review: Any = make(
+        source_lang=job.options.source_lang, target_lang=job.options.target_lang, should_stop=job.shell.stop_requested,
+    ) if callable(make) else None
+    verdicts: dict[str, ReviewVerdict] = review.for_units().check(doubtful) if review is not None else {}
+    for text, (plain, _written, issues) in found.items():
+        if left := with_unit_verdict(plain, issues, verdicts.get(text)):
+            job.quality_review[text] = ("deterministic_qa", qa_problem_summary(left))
 
 
 # ── ⑨ 进不进记忆库 ──
