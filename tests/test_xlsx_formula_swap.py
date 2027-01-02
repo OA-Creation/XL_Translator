@@ -248,6 +248,10 @@ def test_sheet_named_like_a_kept_original_is_an_ordinary_sheet_when_the_file_has
         ('IF(A2="合格",F2,0)', "LEN(A2)"),
         ('IF(A2="合格",E2,0)', 'LEN(INDIRECT("A2"))'),
         ('COUNTIFS(A:A,"合格",名称,"")', "B2"),
+        ('COUNTIF(A:A,"合格")+MATCH(2,E1:E5,0)', "LEN(A2)"),
+        ('COUNTIF(A:A,"合格")+LOOKUP(B2,E1:E5,B1:B5)', "LEN(A2)"),
+        ('COUNTIF(A:A,"合格")+_xlfn.XLOOKUP(2,E1:E5,B1:B5)', "LEN(A2)"),
+        ('COUNTIF(A:A,"合格")/E2', 'COUNTIF(A:A,"合格")'),  # 换过字的也不当准：最后不一定真换
     ],
 )  # fmt: skip
 @pytest.mark.parametrize("computed", [True, False])

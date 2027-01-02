@@ -241,7 +241,7 @@ class SwapPlanner:
         for formula in self._kept:
             tokens = tokens_of(formula.text)
             proven = self._proven(formula.sheet, formula.row, formula.col, tokens, formula.filled) if tokens else None
-            if proven is None:
+            if proven is None or proven[0]:  # 要换字的最后不一定真换（数组公式、和表格定义不一样的列）
                 changes(formula)
             elif proven[1]:
                 waiting.append((formula, proven[1]))

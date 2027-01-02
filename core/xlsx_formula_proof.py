@@ -359,6 +359,7 @@ class _Prover:
             self._literal(text, token, edge, criterion=True)
         elif self._is_number(key):  # 找数字时不看文字格
             self._not_length(key)
+            self._area(token, edge)
         else:
             area = self._area(token, edge)
             if self._planner.translated_in(area) or self.value(key):
