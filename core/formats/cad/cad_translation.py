@@ -159,7 +159,7 @@ from core.internal_switches import (
 from core.grid_context import grid_context_block
 from core.formats.cad.cad_layer_context import layer_context_block
 from core.translation_core.drawing_job import DrawingJob
-from core.translation_core.wording import REASON_RESIDUAL, REASON_WRONG_LANGUAGE
+from core.translation_core.wording import REASON_NUMBER, REASON_RESIDUAL, REASON_WRONG_LANGUAGE
 from core.key_info_check import REVIEW_PROBLEM as KEY_INFO_PROBLEM
 from core.text_language import (
     NON_LATIN_SCRIPT_RE as _NON_LATIN_SCRIPT_RE,
@@ -198,7 +198,6 @@ from core.language_registry import get_target_lang_display
 # 摘要表格给人看；manifest / report 里仍存内部状态码。
 _UNIT_STATUS_LABELS = {"translated": "已翻译", "unresolved": "未译出", "kept": "已是目标语言", "review": "需复核"}
 _RESIDUAL_PROBLEM = REASON_RESIDUAL  # 与另外几种格式同一句（core.translation_core.wording）
-REASON_NUMBER = "译文中的数字与原文不一致"
 #: 补齐的质量工序标需复核时，报告「问题」一栏写什么。
 _QUALITY_PROBLEMS = {
     "pair_unknown": "记录里看不出这一处上次翻没翻",

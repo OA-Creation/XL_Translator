@@ -11,7 +11,7 @@
 from __future__ import annotations
 
 import re
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from core.document_profile import is_context_sensitive
 from core import typography_step
@@ -21,11 +21,15 @@ from core.key_info_check import REVIEW_PROBLEM as KEY_INFO_PROBLEM
 from core.language_registry import get_target_lang_display
 from core.key_info_check import find_key_info_issues, review_detail
 from core.review_context import neighbour_contexts
+from core.translation_core.amounts import amount_hint, amount_problem, amounts_in, without_amounts
 from core.translation_core.drawing_job import DrawingJob
 from core.translation_core.pair_check import PairCheckResult, check_pairs
 from core.translation_core.qa_checks import check_text, qa_problem_summary
 from core.translation_core.rules_memory import final_for_session
-from core.translation_core.wording import REASON_RESIDUAL, REASON_WRONG_LANGUAGE
+from core.translation_core.wording import REASON_NUMBER, REASON_RESIDUAL, REASON_WRONG_LANGUAGE
+
+if TYPE_CHECKING:
+    from core.translation_review import ReviewVerdict
 
 #: 重译后仍不是目标语言的需复核那一类（``quality_review`` 的 kind）。
 WRONG_LANGUAGE = "wrong_language"
@@ -185,6 +189,52 @@ def check_target_language(job: DrawingJob) -> None:
             job.quality_review[text] = (WRONG_LANGUAGE, REASON_WRONG_LANGUAGE)
 
 
+def check_amounts(job: DrawingJob) -> None:
+    """R6.14：带「万」「亿」的数请模型核对大小（``amounts``）。不对的带着正确数值重译一次、再核对一次，
+    仍然不对才标需复核；没问成的照旧按图纸自己的数字检查。"""
+    shell, translations = job.shell, job.translations
+    make = getattr(shell.quality_steps, "amount_review", None)
+    texts = [
+        text for text in job.model_texts
+        if text in translations and text not in job.quality_review and text not in job.review_accepted
+        and amounts_in(text)
+    ]
+    if not texts or not callable(make):
+        return
+    shell._check_stop()
+    options, strip = job.options, shell._strip_controls
+    review: Any = make(
+        source_lang=options.source_lang, target_lang=options.target_lang, should_stop=shell.stop_requested)
+    if review is None:
+        return
+
+    def ask(values: dict[str, str]) -> dict[str, ReviewVerdict]:
+        return review.check(
+            (text, strip(text, replacement=" ").strip(), strip(value, replacement=" ").strip()) for text, value in values.items())
+
+    verdicts = ask({text: translations[text] for text in texts})
+    wrong = {text: verdict.objection for text, verdict in verdicts.items() if not verdict.equivalent}
+    job.amounts_right.update(text for text in verdicts if text not in wrong)
+    if wrong:
+        shell._check_stop()
+        fixed = shell._drawing_retranslate(
+            job, list(wrong), extra_context="\n".join(amount_hint(text, reason) for text, reason in wrong.items()))
+        again = ask(fixed) if fixed else {}
+        for text, reason in wrong.items():
+            verdict = again.get(text)
+            if verdict is not None and verdict.equivalent:
+                translations[text] = fixed[text]
+                job.amounts_right.add(text)
+            else:
+                job.quality_review[text] = ("number", f"{REASON_NUMBER}：{amount_problem(text, reason)}")
+    shell._emit(
+        "translate", 1, 1,
+        f"{job.source.name}：「万」「亿」数值核对：{len(texts)} 处请模型核对（{review.requests} 次请求），"
+        f"{len(wrong)} 处不对，其中 {sum(text in job.amounts_right for text in wrong)} 处已自动改正",
+        fraction=1.0,
+    )
+
+
 def typography(job: DrawingJob) -> None:
     """Q7 排印规则：残留修复之后、关键信息核对之前，只动这次模型译的。
 
@@ -295,8 +345,9 @@ def deterministic_qa(job: DrawingJob) -> None:
         value = job.translations.get(text)
         if not value:
             continue
+        plain = strip(text, replacement=" ")
         issues = check_text(
-            strip(text, replacement=" "), strip(value, replacement=" "),
+            without_amounts(plain) if text in job.amounts_right else plain, strip(value, replacement=" "),
             bracket_count_mode=True,
             bracket_texts=(
                 strip(_LIST_BOUNDARY.sub("\n", text), replacement="|"),

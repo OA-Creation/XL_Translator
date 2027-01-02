@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING, Any, Protocol
 
 if TYPE_CHECKING:
     from core.key_info_check import KeyInfoIssue
+    from core.translation_review import AmountReview
 
 
 class TaskScopeShell(Protocol):
@@ -82,6 +83,10 @@ class TaskScopeShell(Protocol):
     @property
     def scheduler(self) -> Any:
         """全局请求调度（补译和别的任务共用并发额度）。"""
+
+    def amount_review(self) -> AmountReview:
+        """核对带「万」「亿」的数用的模型（``core.translation_core.amounts``）。"""
+        ...
 
     def report_residuals(self, job: TaskJob, outcome: Any) -> None:
         """R6.2 跑完的结果（``rules_task.ResidualRepairOutcome``）怎么写进需复核清单。"""

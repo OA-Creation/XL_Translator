@@ -495,6 +495,7 @@ def deterministic_qa(job: TaskJob) -> None:
     if not pairs:
         return
     strong = strong_retry_for(getattr(shell, "settings", None), log=shell.log)
+    make_review: Callable[..., Any] | None = getattr(shell, "amount_review", None)
     outcome = self_heal_deterministic_qa(
         pairs,
         target_lang=shell.target_lang,
@@ -505,6 +506,7 @@ def deterministic_qa(job: TaskJob) -> None:
         should_stop=shell.stop_event.is_set,
         log=shell.log,
         max_attempts=max_attempts,
+        review_amounts=make_review() if callable(make_review) and not job.rate_limited else None,
     )
     if outcome.fixed:
         job.translations.update(outcome.fixed)

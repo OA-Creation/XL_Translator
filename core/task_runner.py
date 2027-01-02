@@ -97,6 +97,7 @@ from core.file_reads import KeptReads
 from core.context_pack import ContextPack, has_anaphora
 from core import full_review_step
 from core.engine_dispatcher import (
+    AmountReview,
     TranslationBatchRunStats,
     build_engine,
     build_role_engine,
@@ -4960,6 +4961,17 @@ class _ExcelCoreShell:
     @property
     def scheduler(self):
         return self.shared_scheduler
+
+    def amount_review(self) -> AmountReview:
+        return AmountReview(
+            self.engine,
+            source_lang=self.source_lang,
+            target_lang=self.target_lang,
+            api_scheduler=self.scheduler,
+            should_stop=self.stop_event.is_set,
+            concurrency=self.repair_concurrency(),
+            reason_lang=str(getattr(self.settings, "ui_language", "zh") or "zh"),
+        )
 
     def report_residuals(self, job: TaskJob, outcome: ResidualRepairOutcome) -> None:
         self.runner._report_residuals(outcome, quality_issues=job.issues, excel_review_marks=job.marks)
