@@ -27,7 +27,7 @@ from typing import Any
 from loguru import logger
 
 from core.formats.pdf import pdf_component
-from core.formats.pdf.pdf_annot_overlay import AnnotationGaps, AnnotationOverlays, visible_annotations
+from core.formats.pdf.pdf_annot_overlay import AnnotationGaps, AnnotationOverlays, load_pdfium, visible_annotations
 from core.formats.pdf.pdf_shared_objects import merge_identical_objects
 
 # 文件名里的变体后缀，和「压缩」同一个位置：原文名_语言_双语.pdf
@@ -212,10 +212,9 @@ def build_side_by_side_pdf(
 
     先写同目录的临时文件，整份写成了再用 ``replace`` 原子替换：拼到一半出错时，上一份双语版原样留着。
     """
-    import pypdfium2 as pdfium
-
     from core.formats.pdf.pdf_navigation import Placement, carry  # 它要用 pdfium，启动时不能加载
 
+    pdfium = load_pdfium()
     if not pairs:
         raise ValueError("没有可拼接的页面。")
     output_pdf.parent.mkdir(parents=True, exist_ok=True)

@@ -145,7 +145,7 @@ from core.formats.pdf.pdf_output_publish import publish_pdf_set
 from core.output_guard import DeliveredOutputs, replace_output
 from core.formats.pdf import pdf_component
 from core.formats.pdf.pdf_incomplete_page import write_untranslated_page
-from core.formats.pdf.pdf_annot_overlay import NAVIGATION_FAILED_NOTE, AnnotationGaps, drawn_pages
+from core.formats.pdf.pdf_annot_overlay import NAVIGATION_FAILED_NOTE, AnnotationGaps, drawn_pages, pages_with_comments
 from core.formats.pdf.pdf_bilingual import BILINGUAL_VARIANT_LABEL, bilingual_page_pairs, build_side_by_side_pdf
 from core.formats.pdf.pdf_navigation import Placement, carry, segment_placements
 from core.formats.pdf.pdf_bookmark_titles import PdfBookmarkTitlesMixin
@@ -264,6 +264,7 @@ from core.formats.pdf.pdf_page_actions import (
     PdfPageActionsMixin,
 )
 from core.formats.pdf.pdf_task_report import (  # noqa: F401
+    comments_lost_line,
     record_review_reasons,
     visible_review_items,
     _record_is_fully_skipped_oversize,
@@ -4377,6 +4378,11 @@ class PdfImageTranslationRunner(
                 compressed_built, compression_pointless = self._build_pdf_set(prepared, keep_compressed_output)
             else:
                 compressed_built, compression_pointless, bilingual_pages = self._deliver_new_pdf_set(prepared)
+            record.comments_lost_pages = pages_with_comments(
+                Path(record.source_copy_path or record.source_path),
+                sorted(page.page_number for page in record.pages if page.word_status == "done"))
+            if comments_line := comments_lost_line(record):
+                self._log("INFO", f"[{record.name}] {comments_line}")
             if _record_is_fully_skipped_oversize(record):
                 # 产物只是源文件的原样副本，一个字都没翻。这种情况下报
                 # 「翻译完成」是在骗用户，必须直说。
@@ -6347,6 +6353,7 @@ _FILE_ARTIFACT_FIELDS = (
     "compressed_pdf_path",
     "bilingual_pdf_path",
     "bilingual_notes",
+    "comments_lost_pages",
     "bookmark_titles",
     "translated_image_path",
     "translated_image_format",

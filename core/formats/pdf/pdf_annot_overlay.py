@@ -34,6 +34,13 @@ _TEXT = re.compile(r"\bT[jJ]\b|\bDo\b|[)]\s*['\"]")
 _PAINTS = re.compile(_TEXT.pattern + r"|(?<![^\s\])>])(?:[fFBbSs]\*?|sh|BI)(?![^\s/\[(<%])")
 
 
+def load_pdfium() -> Any:
+    """用到时才加载：软件启动时会加载这个文件。"""
+    import pypdfium2
+
+    return pypdfium2
+
+
 @dataclass
 class AnnotationGaps:
     """双语版里没放上去的表单内容和批注，按原文页号（1 起）。"""
@@ -123,6 +130,26 @@ def _value_not_drawn(raw: Any, page: Any, annot: Any, drawing: str) -> bool:
     # 值可能写在上级字段里，要靠表单环境查；返回的长度含结尾的两个字节。
     return (kind in (raw.FPDF_FORMFIELD_TEXTFIELD, raw.FPDF_FORMFIELD_COMBOBOX, raw.FPDF_FORMFIELD_LISTBOX)
             and raw.FPDFAnnot_GetFormFieldValue(page.formenv, annot, None, 0) > 2 and not _TEXT.search(drawing))
+
+
+def pages_with_comments(source_pdf: Path, page_numbers: list[int]) -> list[int]:
+    """``page_numbers``（1 起）里有批注（便笺、高亮、图章等）的页。链接、弹出框、表单框和隐藏的不算；读不了的当没有。"""
+    if not page_numbers:
+        return []
+    pdfium = load_pdfium()
+    raw = pdfium.raw
+    other = (raw.FPDF_ANNOT_UNKNOWN, raw.FPDF_ANNOT_LINK, raw.FPDF_ANNOT_POPUP, raw.FPDF_ANNOT_WIDGET)
+    found = []
+    try:
+        with closing(pdfium.PdfDocument(str(source_pdf))) as doc:
+            for number in page_numbers:
+                with closing(doc[number - 1]) as page:
+                    if any([raw.FPDFAnnot_GetSubtype(annot) not in other
+                            and not raw.FPDFAnnot_GetFlags(annot) & _UNSEEN_FLAGS for _index, annot in _annots(raw, page)]):
+                        found.append(number)
+    except Exception as exc:  # noqa: BLE001 - 只少一行说明，译文照常交付。
+        logger.warning(f"[PDF] 查不了原文页上的批注：{exc!r}")
+    return found
 
 
 def drawn_pages(record: Any) -> list[int] | None:

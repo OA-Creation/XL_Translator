@@ -330,6 +330,8 @@ class PdfFileRecord:
     bilingual_pdf_path: str = ""
     # 双语对照版里没放上去的表单内容和批注（pdf_annot_overlay.AnnotationGaps），写进报告。旧记录为空。
     bilingual_notes: list[str] = field(default_factory=list)
+    # 转 Word 重新排过版、原文上的批注没带过来的页（1 起）。旧记录为空。
+    comments_lost_pages: list[int] = field(default_factory=list)
     # 原文副本是装着「PDF 处理组件」处理的：双语版只有这样才放表单和批注。旧记录为 False。
     annotations_readable: bool = False
     translated_image_path: str = ""
