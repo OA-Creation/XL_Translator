@@ -215,7 +215,7 @@ class SwapPlanner:
         """改成数的数组公式占的别的格，原来各是什么数：没翻完的成品可能被 Excel 重新算过。文字照写好的留着。"""
         spills = [area for cell in fixed if (area := self._spills.get((sheet, *cell))) and area[1:3] != area[3:]]
         return {
-            (row, col): saved for (row, col), saved in values.items() if saved.kind != "str"
+            (row, col): saved for (row, col), saved in values.items() if (saved.kind != "str" or not saved.text)
             and any(area.first_row <= row <= area.last_row and area.first_col <= col <= area.last_col for area in spills)
         }  # fmt: skip
 

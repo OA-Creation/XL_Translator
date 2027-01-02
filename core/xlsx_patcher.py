@@ -3258,7 +3258,7 @@ def _collect_rules(check: FormulaTextCheck, sheet: str, root) -> None:
 
 
 def _original_values(original_path: Path) -> dict[str, dict[tuple[int, int], SavedValue]]:
-    """原文件里公式格存着的结果，和各格的数（数组公式占的格里只有数）。续译时上次的成品可能已被 Excel 重新算过（调整行高），不能用它的。"""
+    """原文件里公式格存着的结果，和各格的数、空文字（数组公式占的格里只有结果）。续译时上次的成品可能已被 Excel 重新算过（调整行高），不能用它的。"""
     if original_path.suffix.lower() == ".xls":
         return {name: {cell: SavedValue(*saved) for cell, saved in cells.items()} for name, cells in read_xls_values(original_path).items()}
     package = _Package(original_path)
@@ -3271,7 +3271,7 @@ def _original_values(original_path: Path) -> dict[str, dict[tuple[int, int], Sav
             (row_num, col): saved
             for row_num, row in _iter_rows(root)
             for _, col, cell in _iter_cells(row, row_num)
-            if (_cell_formula(cell) is not None or cell.get("t", "n") in ("n", "b", "e")) and (saved := _saved_value(cell, shared_strings)) is not None
+            if (saved := _saved_value(cell, shared_strings)) is not None and (saved.kind != "str" or not saved.text or _cell_formula(cell) is not None)
         }
         for name, root in _iter_sheet_roots(original_path)
     }

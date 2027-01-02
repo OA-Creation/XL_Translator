@@ -299,12 +299,18 @@ def test_resume_restores_numbers_that_excel_recalculated_in_the_unfinished_outpu
     for name, states, numbers in (("a.xlsx", ["合格", "不合格"], (2, 3)), ("b.xlsx", ["Pass", "不合格"], (4, 7))):
         path = _book(tmp_path / name, {"D2": "=D1*3"}, states)
         book = openpyxl.load_workbook(path)
-        book.active["D1"], book.active["E1"], book.active["E2"] = "=LEN(A1)", ArrayFormula("E1:E2", "=LEN(A1:A2)"), numbers[1]
+        book.active["D1"], book.active["E1"], book.active["E2"] = "=LEN(A1)", ArrayFormula("E1:E3", "=LEN(A1:A3)"), numbers[1]
+        book.active["E3"] = "空" if name == "a.xlsx" else 4
         book.calculation.fullCalcOnLoad = False
         book.save(path)
         paths.append(_save_results(path, D1=str(numbers[0]), D2=str(numbers[0] * 3), E1=str(numbers[0])))
+    with zipfile.ZipFile(paths[0]) as package:
+        parts = {name: package.read(name) for name in package.namelist()}
+    with zipfile.ZipFile(paths[0], "w") as package:  # 原来显示空文字
+        for name, data in parts.items():
+            package.writestr(name, re.sub(rb'<c r="E3"[^>]*>.*?</c>', b'<c r="E3" t="str"><v></v></c>', data))
     formulas, _ = _write(paths[1], allowed_positions={"数据": {"A2"}}, original_path=paths[0])
-    assert formulas == {"D1": 2, "D2": "=D1*3", "E1": 2, "E2": 3}
+    assert formulas == {"D1": 2, "D2": "=D1*3", "E1": 2, "E2": 3, "E3": ""}
     assert openpyxl.load_workbook(paths[1]).calculation.fullCalcOnLoad  # D2 存着的还是 12
 
 
