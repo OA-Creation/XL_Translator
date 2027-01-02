@@ -99,8 +99,8 @@ def _parse(tokens: list) -> list[Any]:
     """记号 → 一层一层的参数：运算符、数、引用是记号，函数和括号是 ``_Call``。"""
     stack: list[_Call] = [_Call("", [[]])]
     for token in tokens:
-        if token.type == "WHITE-SPACE":
-            continue
+        if token.type == "WHITE-SPACE" or (token.type == "OPERATOR-PREFIX" and token.value == "+"):
+            continue  # ``+A2`` 就是 ``A2``，是文字也照样是文字
         if token.subtype == "OPEN":
             name = str({"PAREN": "", "ARRAY": "{", "ARRAYROW": "{"}.get(token.type, token.value[:-1].upper()))
             stack.append(_Call(name.replace("_XLFN.", "").replace("_XLWS.", ""), [[]]))

@@ -59,6 +59,7 @@ def _write(path: Path, *, swap: bool = True, **kwargs) -> tuple[dict[str, str], 
         ('VLOOKUP("合格",A1:B5,2,FALSE())', 'VLOOKUP("@",A1:B5,2,FALSE())'),
         ('IF( A2 = "合格" ,1,0)', 'IF( A2 = "@" ,1,0)'),
         ('SUMPRODUCT(("合格"=A1:A5)*B1:B5)', 'SUMPRODUCT(("@"=A1:A5)*B1:B5)'),
+        ('IF(+A2="合格",1,0)', 'IF(+A2="@",1,0)'),
         ('IF(A3="合格",1,0)', 'IF(A3="@",1,0)'),  # 这一行是「不合格」，同一列有「合格」
     ],
 )
@@ -75,7 +76,7 @@ def test_text_compared_with_translated_cells_becomes_the_whole_cell_text(tmp_pat
     "formula",
     [
         'COUNTIF(A:A,"*合格*")', 'COUNTIF(A:A,"合格"&"")', 'IF(A2&""="合格",1,0)', 'IF(LEFT(A2,2)="合格",1,0)',
-        'COUNTIF(INDIRECT("A:A"),"合格")', 'COUNTIF(状态列,"合格")', 'IF(数据:别的!A2="合格",1,0)',
+        'COUNTIF(INDIRECT("A:A"),"合格")', 'IF(LEN( +A2)*2=4,"合格",1)', 'IF((+A2)="合格",1,0)', 'IF("合格"=++LEFT(A2,2),1,0)', 'COUNTIF(状态列,"合格")', 'IF(数据:别的!A2="合格",1,0)',
         'COUNTIF(没有!A:A,"合格")', 'MATCH("合格",A1:A5,1)', 'MATCH("合格",A1:A5)', 'VLOOKUP("合格",A1:B5,2)',
         'MATCH(A2,{"合格","不合格"},0)', 'IF(A2>"合格",1,0)', 'IF(A2="合格"&"",1,0)', 'IF(A1:A5 A2="合格",1,0)',
         'COUNTIF(A:A,"合格")+COUNTIF(A:A,"*合格")', '((IF(A2="合格"', 'COUNTIFS(A:A,"合格",A:A,"<龙")', 'COUNTIFS(A:A,"合格",A:A,"*s")', 'COUNTIF(A:A,"合格")+COUNTIF(A:A,"Fail")',
