@@ -17,6 +17,7 @@ from loguru import logger
 
 from core.text_transport import cancellable_text_operation
 
+from core.connection_outage import never_connected
 from core.connection_pool import (
     FAILURE_ENDPOINT,
     NON_RECOVERABLE_FAILURES,
@@ -115,6 +116,7 @@ class FailoverTranslationEngine(TranslationEngine):
     def _call_with_failover(self, invoke: Callable[[TranslationEngine], _T]) -> _T:
         """Run ``invoke`` on the live engine, moving down the chain on failure."""
         tried: set[str] = set()
+        unsent: dict[str, Exception] = {}  # 这一次里没连上的连接 → 它自己的错误
         while True:
             with self._lock:
                 engine = self._engine
@@ -125,6 +127,8 @@ class FailoverTranslationEngine(TranslationEngine):
             except Exception as exc:  # noqa: BLE001 - the failure is classified below
                 record_connection_result(connection, exc)
                 failure_kind = classify_connection_failure(exc, connection=connection)
+                if never_connected(exc):
+                    unsent[connection.id] = exc
                 if not should_switch_connection(failure_kind):
                     # Rate limits and blips stay with the caller's own retry
                     # and backoff; burning a connection would not help.
@@ -134,7 +138,12 @@ class FailoverTranslationEngine(TranslationEngine):
                     # 以前这里会被引擎调度当成普通 5xx 二分重发，一批最多拨 15 次已知
                     # 失效的连接（审计 高-5）。保留原异常本身，用户看到的报错不变；
                     # 下一批仍会在当前连接上试一次，网关恢复后自然接上。
-                    _mark_no_replay(exc)
+                    # 已经回到一条只是没连上的连接（备用的密钥失效、没余额）：报它自己的错误，照常重试；
+                    # 报备用的「密钥被拒」会让主连接断一下网就停掉整个任务。
+                    own = unsent.get(self.current_connection.id, exc)
+                    _mark_no_replay(own)
+                    if own is not exc:
+                        raise own from None
                     raise
             else:
                 record_connection_result(connection)

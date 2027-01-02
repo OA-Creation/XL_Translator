@@ -11,9 +11,14 @@
 from __future__ import annotations
 
 import ipaddress
+from collections.abc import Callable, Sequence
+from typing import TypeVar
 from urllib.parse import urlsplit
 
+from config import OLLAMA_BASE_URL
 from core.mode_policy import is_non_local_mode
+
+_Connection = TypeVar("_Connection")
 
 _LOCAL_HOST_NAMES = {"localhost", "localhost.localdomain", "ip6-localhost", "ip6-loopback"}
 
@@ -61,6 +66,25 @@ def config_runs_locally(config: object) -> bool:
     if mode == "local":
         return True
     return is_this_computer_url(getattr(config, "base_url", ""))
+
+
+def switchable_connections(
+    connections: Sequence[_Connection], config_of: Callable[[_Connection], object]
+) -> list[_Connection]:
+    """从第一条（任务开始时用的）能换到哪几条：第一条是本地模型时，只留地址确实在这台电脑上的。
+
+    ``config_of`` 给出一条连接实际要用的配置：本地连接自己没填地址时，用的是这个用途的地址，
+    可能是局域网里另一台电脑。
+    """
+    if len(connections) < 2 or not config_runs_locally(config_of(connections[0])):
+        return list(connections)
+
+    def here(connection: _Connection) -> bool:
+        config = config_of(connection)
+        address = getattr(config, "base_url", "") or OLLAMA_BASE_URL
+        return config_runs_locally(config) and is_this_computer_url(address)
+
+    return [connections[0], *(item for item in connections[1:] if here(item))]
 
 
 def settings_runs_locally(settings: object) -> bool:
