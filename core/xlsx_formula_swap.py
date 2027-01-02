@@ -20,7 +20,7 @@ from typing import Any, NamedTuple
 from openpyxl.formula import Tokenizer
 from openpyxl.utils.cell import column_index_from_string, get_column_letter, range_boundaries
 
-from core.xlsx_formula_proof import Proof, Unproven, prove
+from core.xlsx_formula_proof import MAX_LITERAL_LEN, Proof, Unproven, prove
 
 MAX_ROW, MAX_COL = 1_048_576, 16_384
 #: 查的那一格里有 ``*``、``?`` 时，逐格核对译过的文字，最多核对这么多格。
@@ -177,6 +177,8 @@ class SwapPlanner:
         self._texts: dict[str, dict[tuple[int, int], tuple[str, str]]] = defaultdict(dict)
         self._text_rows: dict[str, _Rows] = defaultdict(_Rows)
         self._matches: dict[tuple[Area, Area, bool, bool], bool] = {}
+        #: 另外算出来显示文字的公式格：不像存着文字的那样会换成译文，显示的字会跟着引用的格变
+        self._untouched_text: set[tuple[str, int, int]] = set()
         #: 数组公式写在哪一格 → 结果占哪些格
         self._spills: dict[tuple[str, int, int], Area] = {}
         #: ``settle`` 的结果：（分表名, 公式写在哪一格）→ 要换的文字；分表名 →（行, 列）→ 改成的数，``None`` 是没有存
@@ -240,6 +242,7 @@ class SwapPlanner:
                 if new is not None and new.kind != "e":
                     cells[row, col] = saved = new
                     if new.kind == "str":
+                        self._untouched_text.add((sheet, row, col))
                         self.text_cell(sheet, row, col, new.text, new.text)
                 if saved is None:
                     self._live[sheet].add(row, col)
@@ -265,10 +268,10 @@ class SwapPlanner:
         def fails(sheet: str, cells: list[tuple[int, int]]) -> None:
             for cell in cells:
                 saved = self._saved[sheet].get(cell)
-                text = saved is not None and saved.kind == "str"
-                if not (text and text_may_change):  # 显示文字的照留着
+                text = saved is not None and saved.kind == "str" and (text_may_change or (sheet, *cell) in self._untouched_text)
+                if not text:  # 显示文字的照留着
                     self.failed[sheet][cell] = saved
-                if saved is None or (text and text_may_change):
+                if saved is None or text:
                     spill = self._spills.get((sheet, *cell)) or Area(sheet, *cell, *cell)
                     for row in range(spill.first_row, spill.last_row + 1):
                         for col in range(spill.first_col, spill.last_col + 1):
@@ -319,7 +322,7 @@ class SwapPlanner:
         if proof.shows_text:
             # 存着数（或错误值）：没显示译过的那些格。存着文字：同样的字没译，它取的那一格也没译。
             kinds = {saved and saved.kind for saved in (self._saved[formula.sheet].get(cell) for cell in cells)}
-            if None in kinds or (text_may_change and "str" in kinds):
+            if None in kinds or (text_may_change and "str" in kinds) or any((formula.sheet, *cell) in self._untouched_text for cell in cells):
                 return None
         return proof
 
@@ -359,6 +362,8 @@ class SwapPlanner:
                 if count >= _MAX_WILDCARD_CELLS or bool(pattern.fullmatch(_exact(old))) != bool(pattern.fullmatch(_exact(new))):
                     return False
             return True
+        if wildcards and before != after and max(len(text.encode("utf-16-le")) // 2 for text in (before, after)) > MAX_LITERAL_LEN:
+            return False  # 条件和查找值超过 255 字，Excel 给 #VALUE!
         if criterion and before != after and (_looks_like_value(before) or _looks_like_value(after)):
             return False
         return self._wrong_of(area.sheet, before, after).first_in(area) is None

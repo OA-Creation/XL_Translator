@@ -148,6 +148,22 @@ def test_missing_results_are_computed_from_the_source_file(tmp_path: Path, monke
     assert [item["cell"] for item in items if item["category"] == "formula_value_fixed"] == ([] if fails else ["D1"])
 
 
+def test_computed_text_follows_the_translation_so_its_readers_become_numbers(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    formulas = {"D1": "=A2", "D2": '=IF(D1="合格",1,0)', "D3": '=IF(B2>1,"甲","乙")', "D4": '=IF(D3="甲",1,0)'}
+    computed = _save_results(_book(tmp_path / "算好.xlsx", formulas), D1="合格", D2="1", D3="甲", D4="1")
+    monkeypatch.setattr("core.xlsx_patcher.libreoffice_xls_conversion_available", lambda: True)
+    monkeypatch.setattr("core.xlsx_patcher.convert_with_libreoffice", lambda source: computed)
+    written, _ = _write(_book(tmp_path / "a.xlsx", formulas), formula_display_value_backfill=True)
+    assert written == {**formulas, "D2": 1}
+
+
+@pytest.mark.parametrize(("length", "alive"), [(255, True), (256, False)])
+def test_lookup_key_longer_than_excel_accepts_is_not_proven(tmp_path: Path, length: int, alive: bool) -> None:
+    for number, formula in enumerate(("=VLOOKUP(A2,A:B,2,0)", "=SUMIF(A:A,A2,B:B)", '=COUNTIF(A:A,"="&A2)')):
+        path = _save_results(_book(tmp_path / f"{number}.xlsx", {"D1": formula}))
+        assert _write(path, translations={"合格": "P" * length})[0] == {"D1": formula if alive else 7}
+
+
 @pytest.mark.parametrize("extra", ["通过", "Pass", "pass", "合格 ", "ＰＡＳＳ", '=IF(B1=1,"合格","")'])
 def test_range_where_the_new_text_would_count_something_else_is_left_alone(tmp_path: Path, extra: str) -> None:
     """两个原文译成同一个词、本来就有这个词、只差空格或全角、还会重算出文字的公式：换了会多数或少数。"""

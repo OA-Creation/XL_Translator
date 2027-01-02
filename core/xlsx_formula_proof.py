@@ -429,4 +429,4 @@ def _cells(area: Area) -> int:
     return (area.last_row - area.first_row + 1) * (area.last_col - area.first_col + 1)
 
 
-__all__ = ["MAX_FORMULA_LEN", "Proof", "Unproven", "prove"]
+__all__ = ["MAX_FORMULA_LEN", "MAX_LITERAL_LEN", "Proof", "Unproven", "prove"]
