@@ -30,6 +30,7 @@
 
 from __future__ import annotations
 
+import copy
 import json
 import math
 import re
@@ -54,6 +55,8 @@ from core.api_scheduler import (
     ApiSchedulerAcquireCancelled,
 )
 from core.translation_core.amounts import amount_prompt, amounts_in
+from core.translation_core.kept_units import unit_prompt
+from core.translation_core.qa_checks import quantities_in
 from engines.base_engine import engine_supports_chat, strip_markdown_json
 
 VERDICT_EQUIVALENT = "equivalent"
@@ -630,6 +633,17 @@ class AmountReview:
             "reason_lang": reason_lang,
         }
         self._prompt = amount_prompt(reason_lang)
+        self._find: Callable[[str], list[str]] = amounts_in
+        self._label = "「万」「亿」数值核对"
+
+    def for_units(self) -> AmountReview:
+        """同一个模型、同样的并发，改问带单位的数（``core.translation_core.kept_units``）；请求数另外计。"""
+        twin = copy.copy(self)
+        twin._engine = _CountingEngine(self._engine.inner)
+        twin._prompt = unit_prompt(self._options["reason_lang"])
+        twin._find = quantities_in
+        twin._label = "工程单位核对"
+        return twin
 
     @property
     def requests(self) -> int:
@@ -643,7 +657,7 @@ class AmountReview:
         keys: dict[str, str] = {}
         items: list[ReviewItem] = []
         for name, source, translation in rows:
-            amounts = amounts_in(source)
+            amounts = self._find(source)
             if amounts and translation:
                 key = str(len(items) + 1)
                 keys[key] = name
@@ -652,11 +666,11 @@ class AmountReview:
             return {}
         try:
             verdicts = review_translations(
-                self._engine, items, system_prompt=self._prompt, context_label="「万」「亿」数值核对", **self._options
+                self._engine, items, system_prompt=self._prompt, context_label=self._label, **self._options
             )
         except ApiKeyTemporarilyUnavailableError as exc:
             # 译文已经拿到，只是没核对成：不为这一步停掉任务。
-            logger.info(f"「万」「亿」数值没有核对成，按原来的检查处理：{exc!r}")
+            logger.info(f"{self._label}没有做成，按原来的检查处理：{exc!r}")
             return {}
         return {
             keys[key]: verdict for key, verdict in verdicts.items()

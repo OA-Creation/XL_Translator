@@ -21,6 +21,8 @@ class QaIssue:
     code: str
     message: str
     hint: str
+    #: 程序在译文里没找到单位（可能只是写法不认得，``kept_units`` 会请模型再看）。
+    missing_unit: bool = False
 
 
 # 仅将全角阿拉伯数字与全角小数点/逗号转为半角；严禁使用 NFKC，避免把上标 `²`/`³` 拆成假数字 `2`/`3`。
@@ -100,6 +102,22 @@ def _metric_unit_present(unit_key: str, text_lower: str) -> bool:
     return False
 
 
+def quantities_in(text: str) -> list[str]:
+    """文字里每个带公制单位的数，照原样写，按出现顺序、去重。"""
+    return list(dict.fromkeys(match.group(0) for match in _METRIC_NUM_UNIT_RE.finditer(_clean_text(text))))
+
+
+def missing_unit_issue(labels: list[str], opinion: str = "") -> QaIssue:
+    joined = "、".join(labels[:4])
+    return QaIssue(
+        code=CODE_UNIT_CONVERSION,
+        message=f"译文缺失工程物理单位：{joined}",
+        hint=f"必须原样保留原文中的工程物理单位与数值（{joined}），禁止省略或换算单位。"
+        + (f"核对意见：{opinion}" if opinion else ""),
+        missing_unit=True,
+    )
+
+
 def _check_physical_units(src: str, dst: str) -> list[QaIssue]:
     metric_hits = list(_METRIC_NUM_UNIT_RE.finditer(src))
     if not metric_hits:
@@ -132,14 +150,7 @@ def _check_physical_units(src: str, dst: str) -> list[QaIssue]:
         ]
 
     if missing_strict:
-        joined = "、".join(missing_strict[:4])
-        return [
-            QaIssue(
-                code=CODE_UNIT_CONVERSION,
-                message=f"译文缺失工程物理单位：{joined}",
-                hint=f"必须原样保留原文中的工程物理单位与数值（{joined}），禁止省略或换算单位。",
-            )
-        ]
+        return [missing_unit_issue(missing_strict)]
     return []
 
 

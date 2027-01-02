@@ -17,6 +17,7 @@
 （优先在最后一轮切换已配置的强模型）；自愈通过则直接采用修正后的译文，仍不通过才标为「需复核」。
 
 原文带「万」「亿」的数由模型核对大小（``amounts``），上面的数字检查只看其余的数；没问成的照旧全由程序检查。
+第 2 项说单位丢了的，先请模型看是不是真丢（``kept_units``），单位还在的不重译、不标。
 """
 
 from __future__ import annotations
@@ -33,6 +34,7 @@ from core import prompt_v2
 from core.strong_retry import is_final_round
 from core.translation_filter import missing_number_tokens
 from core.translation_core.amounts import amount_hint, amount_problem, amounts_in, without_amounts
+from core.translation_core.kept_units import unit_reported, with_unit_verdict
 from core.translation_core.qa_checks import (
     CODE_CLAUSE_NUMBER as CODE_CLAUSE_NUMBER,
     CODE_UNBALANCED_BRACKETS as CODE_UNBALANCED_BRACKETS,
@@ -191,7 +193,7 @@ class QaSelfHealResult:
     strong_retry_used: int = 0
     #: 总重试调用次数
     retry_calls: int = 0
-    #: 核对「万」「亿」数值发了几次请求。
+    #: 核对「万」「亿」数值和工程单位发了几次请求。
     amount_requests: int = 0
 
 
@@ -251,7 +253,7 @@ def self_heal_deterministic_qa(
     """对一批译文执行确定性 QA：首次不通过自动触发带纠错提示的自愈（含最后一轮换强模型），
     仍不通过才记入 ``flagged`` 标「需复核」。
 
-    ``review_amounts``：带「万」「亿」的数请模型核对；不给时照旧全由程序检查。"""
+    ``review_amounts``：带「万」「亿」的数、程序说丢了的单位请模型核对；不给时照旧全由程序检查。"""
     result = QaSelfHealResult()
     skipped = set(skip)
     with_amounts = {
@@ -267,6 +269,13 @@ def self_heal_deterministic_qa(
             source, translation, verdicts.get(source), target_lang=target_lang, source_lang=source_lang)
         if issues:
             failing.append((source, translation, issues))
+    review_units = review_amounts.for_units() if review_amounts is not None and failing else None
+    unit_verdicts: dict[str, ReviewVerdict] = {}
+    if review_units is not None:
+        unit_verdicts = review_units({source: text for source, text, issues in failing if unit_reported(issues)})
+        judged = ((source, text, with_unit_verdict(source, issues, unit_verdicts.get(source)))
+                  for source, text, issues in failing)
+        failing = [item for item in judged if item[2]]
     can_retry = (
         max_attempts > 0
         and (callable(getattr(engine, "translate_batch", None)) or translate_fn is not None)
@@ -330,6 +339,12 @@ def self_heal_deterministic_qa(
                     verdict = review_amounts({source: reply}).get(source, None if verdict.equivalent else verdict)
                 new_issues = _issues_with_verdict(
                     source, reply, verdict, target_lang=target_lang, source_lang=source_lang)
+                if review_units is not None and (source in unit_verdicts or unit_reported(new_issues)):
+                    # 和上面一样：最近一次说单位不对的，重译后没问成也不能当作改好了。
+                    earlier = unit_verdicts.get(source)
+                    unit_verdicts.update(answer := review_units({source: reply}))
+                    new_issues = with_unit_verdict(source, new_issues, answer.get(
+                        source, earlier if earlier is not None and not earlier.equivalent else None))
                 if not new_issues:
                     result.fixed[source] = reply
                     healed = True
@@ -343,6 +358,8 @@ def self_heal_deterministic_qa(
 
     _log_amounts(log, review_amounts, with_amounts, verdicts, wrong_amounts)
     result.amount_requests = review_amounts.requests if review_amounts is not None else 0
+    if review_units is not None:
+        result.amount_requests += review_units.requests
     if log is not None:
         if result.fixed:
             log("INFO", f"确定性质量校验：自动修正 {len(result.fixed)} 处数字、单位、括号或条款编号异常")
