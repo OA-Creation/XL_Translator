@@ -344,6 +344,7 @@ class CoreFlow:
                     progress=report_from(len(remaining)),
                     on_error=on_error,
                     retranslate=lambda batch: model_translate(batch, len(remaining)),
+                    engine=engine if self._resume_on() else None,
                 )
         if stop.is_set():
             job.unfinished = {

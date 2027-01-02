@@ -55,6 +55,8 @@ class PdfWordSegmentsMixin:
     _word_copy_error: str = ""
     _log: Any
     _send_translation_progress: Any
+    _resume_writer: Any
+    _resume_replay: Any
 
     def _word_copy_paths(self, record: PdfFileRecord, prepared: _PreparedPdfFile) -> tuple[str, Path] | None:
         """「同时输出 Word」从哪份 Word 放到哪里；这份文件不出 Word 时为 None。
@@ -252,6 +254,7 @@ class PdfWordSegmentsMixin:
                         document_profile=self._shared_document_profile(record.source_path, seg),
                         source_pdf=Path(record.source_copy_path),
                         pages=seg,
+                        resume_records=(self._resume_writer, self._resume_replay),
                     )
                     if result.broken_pages:
                         # pdf2docx 把其中几页转坏了（大图塞满表格、拆成上千个浮动块）：这几页

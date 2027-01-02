@@ -294,9 +294,46 @@ def _translate_mixed_language_texts_plain(
         if drained_callback:
             drained_callback()
 
+    # 续译记账（core.translation_core.resume_ledger.MixedMemo）：上次记过的不再问，这次问到的记下。不续译时没有。
+    memo = getattr(engine, "mixed_memo", None)
+
+    def _recall(batch: list[str]) -> tuple[dict[str, MixedLanguageResult], dict[str, MixedLanguageResult]]:
+        """这一批里上次记过的：（已经定了的, 还要照常重试、复查的）。"""
+        settled: dict[str, MixedLanguageResult] = {}
+        answered: dict[str, MixedLanguageResult] = {}
+        if memo is None:
+            return settled, answered
+        for source in batch:
+            entry = memo.get(source, translation_only=translation_only)
+            if entry is None or entry[0] not in MIXED_LANGUAGE_ACTIONS:
+                continue
+            action, translation, note, accepted_by, done = entry
+            result = _check_mixed_result(
+                MixedLanguageResult(
+                    source=source, action=action, translation=translation, note=note, accepted_by=accepted_by
+                ),
+                target_lang=target_lang,
+                source_lang=source_lang,
+                translation_only=translation_only,
+            )
+            (settled if done else answered)[source] = result
+        return settled, answered
+
+    def _remember(batch_results: dict[str, MixedLanguageResult], *, settled: bool) -> None:
+        if memo is None:
+            return
+        for source, result in batch_results.items():
+            if result.has_translation or result.action == MIXED_ACTION_EXISTING_BILINGUAL:
+                memo.put(
+                    source,
+                    (result.action, result.translation, result.note, result.accepted_by, settled),
+                    translation_only=translation_only,
+                )
+
     def _translate_one_batch(batch: list[str]) -> dict[str, MixedLanguageResult]:
+        settled, answered = _recall(batch)
         partial = _translate_mixed_batch_with_fallback(
-            batch,
+            [text for text in batch if text not in settled and text not in answered],
             engine=engine,
             target_lang=target_lang,
             system_prompt=system_prompt,
@@ -309,6 +346,8 @@ def _translate_mixed_language_texts_plain(
             stats=run_stats,
             translation_only=translation_only,
         )
+        _remember(partial, settled=False)
+        partial = {**answered, **partial}
         recovered = _recover_failed_mixed_results(
             partial,
             engine=engine,
@@ -322,8 +361,11 @@ def _translate_mixed_language_texts_plain(
             stats=run_stats,
             translation_only=translation_only,
         )
+        if not (should_stop and should_stop()):
+            # 停止可能打断重试和复查：没定，续译时接着做。
+            _remember(recovered, settled=True)
         _record_progress(len(batch))
-        return recovered
+        return {**settled, **recovered}
 
     max_workers = max(1, int(concurrency or 1))
     max_workers = min(max_workers, len(batches))

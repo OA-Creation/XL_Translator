@@ -8,6 +8,7 @@
 - ``review``：PDF 原位替换某一页、CAD 某一张图纸上这句带了复查标记（写最后一版、复查后采用），或停止时还没来得及
   复查。同一句可能在别的页（图纸）检查通过、已经记过回答或定稿，标记和原因又没有记下来，所以续译时这句记过的
   都不用，每页（每张）重新问。旧文件没有这种行；
+- ``mixed``：夹杂多种语言的一句：模型定的处理方式和译文。这一路按整批问答发，不进 ``answer``；旧版软件不认，会跳过；
 - ``void``：PDF 原位替换某一页上这句没通过检查、保留了原文：到这一行为止记过的回答不用，续译时重新问，
   别的页检查通过的定稿照用。旧版软件不认这种行，会跳过。
 
@@ -42,6 +43,9 @@ from core.batch_errors import PartialBatchError
 #: 记下的一次回答：(译文, 带标记版本或 None, 模型报的原文语言, 能不能存记忆库)。
 Answer = tuple[str, Any, str, bool]
 
+#: 夹杂多种语言的一句记下的：(处理方式, 译文, 说明, 谁放行的, 定了没有)。没定的续译时照常再过重试和复查。
+MixedAnswer = tuple[str, str, str, str, bool]
+
 #: 过程文件夹里的文件名（带 checkpoint：core.process_artifacts._has_resume_data 认它）。
 LEDGER_NAME = "translation_checkpoint.jsonl"
 _VERSION = 1
@@ -75,6 +79,7 @@ class LedgerWriter:
         self._failed = False
         self._held: set[tuple[str, str]] = set()
         self._final_keys: set[tuple[str, str]] = set()
+        self._mixed: dict[tuple[str, str], MixedAnswer] = {}
         self._files: set[str] = set()
 
     @staticmethod
@@ -122,6 +127,15 @@ class LedgerWriter:
     def answers(self, entries: Iterable[tuple[str, str, Answer]]) -> None:
         """一次写下很多条（指纹, 原文, 回答）：只开一次文件。"""
         self._write(*(self._answer(*entry) for entry in entries))
+
+    def mixed(self, fp: str, source: str, entry: MixedAnswer) -> None:
+        """夹杂多种语言的一句；同一句后写的为准，没变就不再写。"""
+        if self._mixed.get((fp, source)) == entry:
+            return
+        self._mixed[fp, source] = entry
+        action, translation, note, accepted_by, settled = entry
+        self._write({"k": "mixed", "p": fp, "s": source, "t": translation, "a": action, "n": note,
+                     "by": accepted_by, "ok": settled})
 
     def hold(self, fp: str, sources: Iterable[str]) -> None:
         """这几句带复查标记或还没复查：续译时它们记过的回答和定稿都不用（写在前面、后面的都算）。"""
@@ -182,6 +196,8 @@ class Replay:
     answers: dict[str, dict[str, deque[Answer]]] = field(default_factory=dict)
     #: 指纹 → 原文 → (译文, 带标记版本或 None, 定稿时适用的固定术语签名)
     finals: dict[str, dict[str, tuple[str, Any, str]]] = field(default_factory=dict)
+    #: 指纹 → 原文 → 夹杂多种语言的一句最后记下的
+    mixed: dict[str, dict[str, MixedAnswer]] = field(default_factory=dict)
     #: 带过复查标记或没来得及复查的 (指纹, 原文)：上面两样里都没有它们。
     held: set[tuple[str, str]] = field(default_factory=set)
     #: 每个文件要翻的句子数；(文件, 指纹) → 在这个文件里定稿过的原文。抄进新记录，扫描时照样数得出翻了几段。
@@ -245,6 +261,10 @@ class Replay:
                 writer.file(name, total)
         for fp in sorted({fp for fp, _ in self.held}):
             writer.hold(fp, sorted(source for key, source in self.held if key == fp))
+        for fp, group in self.mixed.items():
+            for source, mixed in group.items():
+                if (fp, source) not in writer._mixed:
+                    writer.mixed(fp, source, mixed)
         writer.answers((fp, source, entry) for (fp, source), entries in left.items() for entry in entries)
         done = set(writer._final_keys)
         for (name, fp), sources in self.final_files.items():
@@ -259,9 +279,14 @@ class Replay:
 
     def counts(self, fp: str | None = None) -> tuple[int, int]:
         """(定稿句数, 只有回答的句数)；``fp`` 为空时数全部。"""
-        groups = [fp] if fp is not None else list({*self.finals, *self.answers})
+        groups = [fp] if fp is not None else list({*self.finals, *self.answers, *self.mixed})
         finals = {source for key in groups for source in self.finals.get(key, {})}
-        answered = {source for key in groups for source in self.answers.get(key, {}) if source not in finals}
+        answered = {
+            source
+            for key in groups
+            for source in (*self.answers.get(key, {}), *self.mixed.get(key, {}))
+            if source not in finals
+        }
         return len(finals), len(answered)
 
 
@@ -292,7 +317,7 @@ def _records(path: Path) -> Iterator[tuple[int, dict[str, Any]]]:
                 if not isinstance(record, dict) or "k" not in record:
                     logger.debug(f"[续译记录] 跳过第 {number} 行：缺少记录类型")
                     continue
-                if record["k"] in ("answer", "final") and not all(isinstance(record.get(key), str) for key in "pst"):
+                if record["k"] in ("answer", "final", "mixed") and not all(isinstance(record.get(key), str) for key in "pst"):
                     logger.debug(f"[续译记录] 跳过第 {number} 行：缺指纹、原文或译文，或者不是文字")
                     continue
                 yield number, record
@@ -329,6 +354,12 @@ def load(paths: Iterable[Path]) -> Replay:
                 replay.answers.get(str(record.get("p")), {}).pop(str(record.get("s")), None)
                 continue
             kind = record["k"]
+            if kind == "mixed":
+                replay.mixed.setdefault(record["p"], {})[record["s"]] = (
+                    str(record.get("a") or ""), record["t"], str(record.get("n") or ""),
+                    str(record.get("by") or ""), bool(record.get("ok")),
+                )
+                continue
             if kind not in ("answer", "final"):
                 continue
             fp, source, translation = record["p"], record["s"], record["t"]
@@ -372,7 +403,7 @@ def file_progress(path: Path) -> dict[str, tuple[int, int]]:
             totals[str(record.get("f"))] = _total(record.get("n"))
         elif kind == "final" and record.get("f"):
             done.setdefault(str(record["f"]), set()).add(str(record.get("s")))
-        elif kind == "answer":
+        elif kind in ("answer", "mixed"):
             answered.add(str(record.get("s")))
         elif kind == "review":
             held.add(str(record.get("s")))
@@ -471,6 +502,29 @@ def previous_finals(
     return [(source, final[0]) for group in groups for source, final in group.items()]
 
 
+class MixedMemo:
+    """夹杂多种语言那一路（``core.mixed_language``）的记账：记过的交回，新的记下。"""
+
+    def __init__(self, fp: str, replay: Replay | None, writer: LedgerWriter | None) -> None:
+        self._fp = fp
+        self._replay = replay
+        self._writer = writer
+
+    def _key(self, translation_only: bool) -> str:
+        # 只留译文时问法不同，两种输出方式的回答不能混用。
+        return f"{self._fp}:{'only' if translation_only else 'both'}"
+
+    def get(self, source: str, *, translation_only: bool) -> MixedAnswer | None:
+        entry = self._replay.mixed.get(self._key(translation_only), {}).get(source) if self._replay else None
+        if entry is not None:
+            self.put(source, entry, translation_only=translation_only)
+        return entry
+
+    def put(self, source: str, entry: MixedAnswer, *, translation_only: bool) -> None:
+        if self._writer is not None:
+            self._writer.mixed(self._key(translation_only), source, entry)
+
+
 class ReplayEngine:
     """包住这个文件送模型用的引擎：记过回答的句子交回同一个回答（不发请求），其余照常发、交回后记下来。
 
@@ -489,6 +543,8 @@ class ReplayEngine:
         self._fp = fp
         self._replay = replay
         self._writer = writer
+        #: ``core.mixed_language`` 从它读（外面再包几层也转得到）。
+        self.mixed_memo = MixedMemo(fp, replay, writer)
         #: 这次从记录里交回的条数（日志用）。
         self.replayed = 0
 
@@ -610,6 +666,7 @@ __all__ = [
     "LEDGER_NAME",
     "LedgerWriter",
     "Replay",
+    "MixedMemo",
     "ReplayEngine",
     "file_progress",
     "fingerprint",
