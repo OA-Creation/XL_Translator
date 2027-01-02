@@ -515,6 +515,13 @@ def _kept_by_setting_line(record: PdfFileRecord) -> str:
     return f"第 {_page_ranges(pages)} 页按设置原样保留（已开启「跳过 A3 及更大的页面」）"
 
 
+def comments_lost_line(record: PdfFileRecord) -> str:
+    if not record.comments_lost_pages:
+        return ""
+    return (f"译文 PDF 第 {_page_ranges(record.comments_lost_pages)} 页重新排过版，"
+            "原文上的批注（便笺、高亮、图章等）没有带过来，请查看原文件。")
+
+
 def record_info_lines(record: PdfFileRecord) -> list[str]:
     """写进报告和任务详情的说明：译文能直接用，不算需复核（maple 2027-01-02）。都写明是哪几页。"""
     lines: list[str] = []
@@ -528,6 +535,8 @@ def record_info_lines(record: PdfFileRecord) -> list[str]:
             lines.append(f"第 {page.page_number} 页 {form} 处表单里填的内容没有翻译")
     if kept_line := _kept_by_setting_line(record):
         lines.append(kept_line)
+    if comments_line := comments_lost_line(record):
+        lines.append(comments_line)
     return lines
 
 
@@ -1252,12 +1261,12 @@ def _summary_issues(file_records: list[PdfFileRecord]) -> list[dict[str, Any]]:
                         "translated_image_path": "",
                     }
                 )
-        if kept_line := _kept_by_setting_line(file_record):
+        for line in filter(None, (_kept_by_setting_line(file_record), comments_lost_line(file_record))):
             issues.append({
                 "file": file_record.name,
                 "location_label": "整份文件",
                 "severity": "info",
-                "problem": kept_line,
+                "problem": line,
                 "status": "只是说明，译文可以直接用",
                 "source_image_path": file_record.source_path,
                 "translated_image_path": "",
