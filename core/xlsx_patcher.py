@@ -32,6 +32,7 @@ import unicodedata
 from dataclasses import dataclass, field
 from functools import lru_cache
 from pathlib import Path
+from collections.abc import Callable
 from typing import Any
 
 from lxml import etree
@@ -58,7 +59,7 @@ from core.opc_package import (
     resolve_part,
 )
 from core.translation_protocol import extract_replace_translation, is_replace_translation
-from core.xls_converter import read_xls_texts, read_xls_values
+from core.xls_converter import LibreOfficeConversionError, convert_with_libreoffice, libreoffice_xls_conversion_available, read_xls_texts, read_xls_values
 from core.excel_sheet_naming import UnsafeSheetRename, rewrite_formula, rewrite_part
 from core.xlsx_copy_formulas import CopyFormulas
 from core.xlsx_formula_swap import Area, SavedValue
@@ -3257,6 +3258,27 @@ def _collect_rules(check: FormulaTextCheck, sheet: str, root) -> None:
                     check.rule(sheet, re.split(r"[ :]", sqref.strip())[0], el.text, where)
 
 
+def _computed_values(source: Path, names: list[str], log: Callable[[str], None] | None) -> dict[str, dict[tuple[int, int], SavedValue]]:
+    """用本机的 LibreOffice 把原文件算一遍，读出各公式格的结果；没装、算不了都是空的，不连累写入。"""
+    if source.suffix.lower() == ".xls" or not libreoffice_xls_conversion_available():
+        return {}
+    if log:
+        log("[INFO] 原文件里有公式没有保存计算结果，正在用本机的 LibreOffice 计算")
+    try:
+        computed = convert_with_libreoffice(source)
+    except (LibreOfficeConversionError, OSError) as exc:
+        logger.warning(f"LibreOffice 没能计算原文件里的公式：{exc!r}")
+        return {}
+    try:
+        values = _original_values(computed)
+    except Exception as exc:  # noqa: BLE001 - 读不了就当没算，不能连累写入
+        logger.warning(f"读不了 LibreOffice 算好的文件：{exc!r}")
+        return {}
+    finally:
+        computed.unlink(missing_ok=True)
+    return {**dict(zip(names, values.values(), strict=False)), **values}
+
+
 def _original_values(original_path: Path) -> dict[str, dict[tuple[int, int], SavedValue]]:
     """原文件里公式格存着的结果，和各格的数、空文字（数组公式占的格里只有结果）。续译时上次的成品可能已被 Excel 重新算过（调整行高），不能用它的。"""
     if original_path.suffix.lower() == ".xls":
@@ -3576,6 +3598,9 @@ def write_bilingual_workbook(
             if review_positions is not None
             else (None, set())
         )
+        if formula_text is not None:  # 这份成品到最后才存盘，现在盘上的还是写入前的
+            source, names = original_path or file_path, [entry.name for entry in entries]
+            formula_text.compute = lambda: _computed_values(Path(source), names, log_callback)
         removed_formula = False
         workbook_dirty = styles_data is _MINIMAL_STYLES_XML
         total_mutated_cells = 0

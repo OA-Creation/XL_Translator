@@ -14,7 +14,7 @@ import re
 import unicodedata
 from bisect import bisect_left, insort
 from collections import Counter, defaultdict
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Iterator
 from typing import Any, NamedTuple
 
 from openpyxl.formula import Tokenizer
@@ -23,6 +23,8 @@ from openpyxl.utils.cell import column_index_from_string, get_column_letter, ran
 from core.xlsx_formula_proof import Proof, Unproven, prove
 
 MAX_ROW, MAX_COL = 1_048_576, 16_384
+#: 查的那一格里有 ``*``、``?`` 时，逐格核对译过的文字，最多核对这么多格。
+_MAX_WILDCARD_CELLS = 200
 #: 公式一条引一条，最多顺着找这么多遍，再长的都当会变。
 _MAX_ROUNDS = 50
 
@@ -121,6 +123,16 @@ class _Rows:
                     return rows[index][1]
         return None
 
+    def cells_in(self, area: Area) -> Iterator[tuple[int, int]]:
+        if not self._sorted:
+            self.sort()
+        for col, rows in self._columns.items():
+            if area.first_col <= col <= area.last_col:
+                for index in range(bisect_left(rows, (area.first_row, "")), len(rows)):
+                    if rows[index][0] > area.last_row:
+                        break
+                    yield rows[index][0], col
+
     def __bool__(self) -> bool:
         return bool(self._columns)
 
@@ -161,7 +173,10 @@ class SwapPlanner:
         self._translated: dict[str, _Rows] = defaultdict(_Rows)
         self._hits: dict[tuple[str, str], _Rows] = {}
         self._wrong: dict[tuple[str, str, str], _Rows] = {}
+        #: 分表名 →（行, 列）→ 写入前后的文字；没译的文字、公式显示的文字也在里面
+        self._texts: dict[str, dict[tuple[int, int], tuple[str, str]]] = defaultdict(dict)
         self._text_rows: dict[str, _Rows] = defaultdict(_Rows)
+        self._matches: dict[tuple[Area, Area, bool, bool], bool] = {}
         #: 数组公式写在哪一格 → 结果占哪些格
         self._spills: dict[tuple[str, int, int], Area] = {}
         #: ``settle`` 的结果：（分表名, 公式写在哪一格）→ 要换的文字；分表名 →（行, 列）→ 改成的数，``None`` 是没有存
@@ -181,6 +196,7 @@ class SwapPlanner:
         cell = (row, col, before, after)
         self._before[sheet, _loose(before)].append(cell)
         self._after[sheet, _loose(after)].append(cell)
+        self._texts[sheet][row, col] = (before, after)
         self._text_rows[sheet].add(row, col)
         if before != after:
             self._translated[sheet].add(row, col)
@@ -211,6 +227,25 @@ class SwapPlanner:
         """这一格自己写着的公式；和别的格共用的没有，返回空的。"""
         return next((kept.text for kept in self._kept if kept.sheet == sheet and f"{get_column_letter(kept.col)}{kept.row}" == cell), "")
 
+    def computed(self, values: dict[str, dict[tuple[int, int], SavedValue]]) -> None:
+        """原文件里没存结果的公式，用另外算出来的；之后再 ``settle`` 一遍。算出错误值的不用：可能只是那个软件不认得这个函数。
+
+        占好几格的数组公式也不用：别的格在文件里可能根本没有写。
+        """
+        for sheet, cells in self._saved.items():
+            self._live[sheet] = _Rows()
+            for (row, col), saved in cells.items():
+                spill = self._spills.get((sheet, row, col))
+                new = values.get(sheet, {}).get((row, col)) if saved is None and (spill is None or spill[1:3] == spill[3:]) else None
+                if new is not None and new.kind != "e":
+                    cells[row, col] = saved = new
+                    if new.kind == "str":
+                        self.text_cell(sheet, row, col, new.text, new.text)
+                if saved is None:
+                    self._live[sheet].add(row, col)
+        for known in (self._hits, self._wrong, self._matches, self.edits, self.failed):
+            known.clear()
+
     def spilled(self, sheet: str, fixed: Iterable[tuple[int, int]], values: dict[tuple[int, int], SavedValue]) -> dict[tuple[int, int], SavedValue]:
         """改成数的数组公式占的别的格，原来各是什么数：没翻完的成品可能被 Excel 重新算过。文字照写好的留着。"""
         spills = [area for cell in fixed if (area := self._spills.get((sheet, *cell))) and area[1:3] != area[3:]]
@@ -224,6 +259,7 @@ class SwapPlanner:
         for key, cells in self._shared.items():
             if key not in self._masters:  # 找不到共用的那条公式
                 self._kept.append(_Kept(key[0], *cells[0], "", None, cells, True))
+                self._masters.add(key)
         loose: dict[str, _Rows] = defaultdict(_Rows)
 
         def fails(sheet: str, cells: list[tuple[int, int]]) -> None:
@@ -258,7 +294,7 @@ class SwapPlanner:
             rest = []
             for entry in proven:
                 formula, cells, proof = entry
-                if any(loose[area.sheet].first_in(area) is not None for area in proof.reads):
+                if proof.anywhere or any(loose[area.sheet].first_in(area) is not None for area in proof.reads):
                     fails(formula.sheet, cells)
                 else:
                     rest.append(entry)
@@ -301,6 +337,31 @@ class SwapPlanner:
     def is_special(self, text: str) -> bool:
         """当条件用时会不会不按原样比：通配符、比较符号，或者会被当成数字。"""
         return bool(_SPECIAL_RE.search(text)) or _looks_like_value(text)
+
+    def same_matches(self, area: Area, key: Area, criterion: bool, wildcards: bool) -> bool:
+        """按 ``key`` 各格的内容去 ``area`` 里找，译前译后找到的是不是同样那些格。``criterion``：条件统计，文字会当成数字比。"""
+        if key.sheet in self.untouched or self._live[area.sheet].first_in(area) is not None or self._live[key.sheet].first_in(key) is not None:
+            return False
+        if criterion and self.valuelike_in(area):
+            return False
+        if (known := self._matches.get((area, key, criterion, wildcards))) is None:
+            pairs = {self._texts[key.sheet][cell] for cell in self._text_rows[key.sheet].cells_in(key)}
+            known = self._matches[area, key, criterion, wildcards] = all(self._same_match(area, *pair, criterion, wildcards) for pair in pairs)
+        return known
+
+    def _same_match(self, area: Area, before: str, after: str, criterion: bool, wildcards: bool) -> bool:
+        if wildcards and (_SPECIAL_RE.search(before) or _SPECIAL_RE.search(after)):
+            if before != after or not re.search(r"[*?~]", before) or (criterion and before.lstrip()[:1] in "<>="):
+                return False
+            pattern = re.compile("".join({"*": ".*", "?": "."}.get(part) or re.escape(part[-1:]) for part in re.findall(r"~[*?~]|.", _exact(before), re.S)), re.S)
+            for count, cell in enumerate(self._translated[area.sheet].cells_in(area)):
+                old, new = self._texts[area.sheet][cell]
+                if count >= _MAX_WILDCARD_CELLS or bool(pattern.fullmatch(_exact(old))) != bool(pattern.fullmatch(_exact(new))):
+                    return False
+            return True
+        if criterion and before != after and (_looks_like_value(before) or _looks_like_value(after)):
+            return False
+        return self._wrong_of(area.sheet, before, after).first_in(area) is None
 
     def unaffected(self, area: Area, word: str, *, criterion: bool) -> bool:
         """不换这段文字：范围里的格译了以后，符合它的还是原来那些。"""
