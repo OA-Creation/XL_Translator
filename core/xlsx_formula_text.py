@@ -69,6 +69,7 @@ class FormulaSwaps(NamedTuple):
     summary: list[tuple[str, int, str]]  # 改成数的：（分表名, 几条, 哪些格）
     unfixed: list[tuple[str, int, str]]  # 会变、又没有存结果的
     stale: list[tuple[str, str]]  # 没能跟着换的表格定义里的公式：（分表名, 管哪些格）
+    resumed: bool  # 在上次没翻完的成品上接着写的
 
 
 def replace_texts(formula: str, edit: dict[int, tuple[str, str]]) -> str | None:
@@ -121,6 +122,7 @@ class FormulaTextCheck:
     def __init__(self, originals: SheetTexts | None, *, values: dict[str, dict[tuple[int, int], SavedValue]] | None = None, text_may_change: bool = False) -> None:
         #: 续译时原文件里各公式格存着的结果；不是续译时是 ``None``，用正在写的这份里的。
         self._values = values
+        self.resumed = values is not None
         #: 显示文字的公式留着不译（没开「翻译公式单元格」）：显示的字本来就会跟着变。
         self._text_may_change = text_may_change
         #: 续译时原文件里各格的文字：写入源是上次的成品，已经译过的格子只有和原文件比才看得出来。
@@ -171,7 +173,7 @@ class FormulaTextCheck:
             self._changed.add(_key(old))
 
     def formula(self, sheet: str, row: int, col: int, element: Any, *, saved: SavedValue | None = None) -> None:
-        if self._values is not None:
+        if self._values is not None and sheet in self._values:  # 「_原文」分表在原文件里没有
             saved = self._values.get(sheet, {}).get((row, col))
         filled = _filled(sheet, element)
         self._planner.kept_formula(sheet, row, col, element, filled, saved)
@@ -250,7 +252,8 @@ class FormulaTextCheck:
         for sheet, cells in self._planner.failed.items():
             fixed = {cell: saved for cell, saved in cells.items() if saved is not None}
             if fixed:
-                self.fixed[sheet] = {f"{get_column_letter(col)}{row}": saved for (row, col), saved in fixed.items()}
+                spilled = {} if self._values is None else self._planner.spilled(sheet, fixed, self._values.get(sheet, {}))
+                self.fixed[sheet] = {f"{get_column_letter(col)}{row}": saved for (row, col), saved in {**spilled, **fixed}.items()}
             for target, places in ((self.summary, [*fixed]), (self.unfixed, [cell for cell in cells if cell not in fixed])):
                 if places:
                     target.append((sheet, len(places), _places(places)))
@@ -261,7 +264,7 @@ class FormulaTextCheck:
                 edits = [edit for formula in same if (edit := self._planner.edits.get((sheet, formula.row, formula.col)))]
                 if edits and all(edit == edits[0] for edit in edits):
                     self.table_edits[key] = edits[0]
-                elif column:  # 这一列没有带文字的格时列入需复核（_rule_findings）
+                elif column and (not same or edits or any((f.row, f.col) in self._planner.failed.get(sheet, {}) for f in same)):  # 这一列没有带文字的格时列入需复核（_rule_findings）
                     self.stale.append((sheet, _places([(row, area.first_col) for row in range(area.first_row, area.last_row + 1)])))
 
     def _rule_findings(self, sheet: str) -> list[tuple[str, str, str]]:

@@ -292,6 +292,22 @@ def test_resume_leaves_a_formula_alone_when_the_new_translation_clashes(tmp_path
     assert formulas == {"D1": 7} and [item["category"] for item in items] == ["formula_value_fixed"]
 
 
+def test_resume_restores_numbers_that_excel_recalculated_in_the_unfinished_output(tmp_path: Path) -> None:
+    from openpyxl.worksheet.formula import ArrayFormula
+
+    paths = []
+    for name, states, numbers in (("a.xlsx", ["合格", "不合格"], (2, 3)), ("b.xlsx", ["Pass", "不合格"], (4, 7))):
+        path = _book(tmp_path / name, {"D2": "=D1*3"}, states)
+        book = openpyxl.load_workbook(path)
+        book.active["D1"], book.active["E1"], book.active["E2"] = "=LEN(A1)", ArrayFormula("E1:E2", "=LEN(A1:A2)"), numbers[1]
+        book.calculation.fullCalcOnLoad = False
+        book.save(path)
+        paths.append(_save_results(path, D1=str(numbers[0]), D2=str(numbers[0] * 3), E1=str(numbers[0])))
+    formulas, _ = _write(paths[1], allowed_positions={"数据": {"A2"}}, original_path=paths[0])
+    assert formulas == {"D1": 2, "D2": "=D1*3", "E1": 2, "E2": 3}
+    assert openpyxl.load_workbook(paths[1]).calculation.fullCalcOnLoad  # D2 存着的还是 12
+
+
 @pytest.mark.parametrize("resumed", [False, True])
 def test_sheet_named_like_a_kept_original_is_an_ordinary_sheet_when_the_file_has_it(tmp_path: Path, resumed: bool) -> None:
     source, output = (_two_sheets(tmp_path / name) for name in ("a.xlsx", "b.xlsx"))

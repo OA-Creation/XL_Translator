@@ -4377,7 +4377,7 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
                 if not need_autofit:  # 写完时已经报过一次结果，换成新的清单
                     result = {key: value for key, value in entry.items() if key not in {"source_path", "source_relative_path"}}
                     self._file_progress.emit(source, "generated", "generate", result=result)
-            elif waiting := sum(count for _, count, _ in swaps.summary):
+            elif not finished and (waiting := sum(count for _, count, _ in swaps.summary)):
                 self._log("WARN", f"{entry['name']}：{waiting} 条公式重新计算后结果可能会变，全部翻完后才能改为固定数值")
             if doubtful := sum(item.get("category") == REVIEW_CATEGORY_FORMULA_TEXT for item in entry["review_items"]):
                 self._log("WARN", f"公式里的文字没有翻译，结果可能会变，已列入需复核 {doubtful} 项")

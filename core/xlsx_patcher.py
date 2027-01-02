@@ -3093,7 +3093,7 @@ def _formula_text_check(
             values = {**dict(zip(names, values.values(), strict=False)), **values}
         except Exception as exc:  # noqa: BLE001 - 读不了就当没存结果，不能连累写入
             logger.warning(f"续译时读不了原文件里的计算结果，公式改不成固定数值：{exc!r}")
-            values = {}
+            values = {name: {} for name in names}
     check = FormulaTextCheck(originals, values=values, text_may_change=text_may_change)
     for name in names:
         check.sheet(name, untouched=name in copies)
@@ -3157,7 +3157,7 @@ def _formula_findings(
     fixed = {at: check.fixed[entry.name] for at, entry in enumerate(entries) if entry.name in check.fixed}
     if not (edits or fixed or check.unfixed or check.stale) and items == listed:
         return listed, None
-    return listed, FormulaSwaps(edits, fixed, items, check.swapped, check.table_edits, check.summary, check.unfixed, check.stale)
+    return listed, FormulaSwaps(edits, fixed, items, check.swapped, check.table_edits, check.summary, check.unfixed, check.stale, check.resumed)
 
 
 def apply_formula_swaps(file_path: Path, swaps: FormulaSwaps) -> None:
@@ -3209,8 +3209,8 @@ def apply_formula_swaps(file_path: Path, swaps: FormulaSwaps) -> None:
             if _drop_calc_chain(package, content_types, workbook_part, rels_root):
                 package.write(_rels_path(workbook_part), _serialize(rels_root))
                 package.write("[Content_Types].xml", content_types.serialize())
-        if swaps.edits or swaps.tables:
-            # 存着的结果是换之前算的；让 Excel 打开时全部重算一遍，不靠它。
+        if swaps.edits or swaps.tables or swaps.resumed:
+            # 存着的结果是换之前算的，或者是没翻完的成品里重新算过的；让 Excel 打开时全部重算一遍，不靠它。
             _recalculate_on_open(workbook_root)
             package.write(workbook_part, _serialize(workbook_root))
         package.save()
@@ -3219,9 +3219,9 @@ def apply_formula_swaps(file_path: Path, swaps: FormulaSwaps) -> None:
 
 
 def _fix_value(shared: _SharedFormulaIndex, cell, saved: SavedValue) -> None:
-    """公式改成固定的值。数组公式占的别的格本来就只存着值，不用动。"""
+    """公式改成固定的值。没有公式的是数组公式占的别的格。"""
     formula_el = _cell_formula(cell)
-    if formula_el is None or not _promote_shared_formula(shared, formula_el):
+    if formula_el is not None and not _promote_shared_formula(shared, formula_el):
         raise ValueError("公式改不成数")
     for name in ("cm", "vm"):  # 动态数组、富数据的标记，只和公式一起用
         cell.attrib.pop(name, None)
@@ -3258,7 +3258,7 @@ def _collect_rules(check: FormulaTextCheck, sheet: str, root) -> None:
 
 
 def _original_values(original_path: Path) -> dict[str, dict[tuple[int, int], SavedValue]]:
-    """原文件里公式格存着的结果。续译时上次的成品可能已被 Excel 重新算过（调整行高），不能用它的。"""
+    """原文件里公式格存着的结果，和各格的数（数组公式占的格里只有数）。续译时上次的成品可能已被 Excel 重新算过（调整行高），不能用它的。"""
     if original_path.suffix.lower() == ".xls":
         return {name: {cell: SavedValue(*saved) for cell, saved in cells.items()} for name, cells in read_xls_values(original_path).items()}
     package = _Package(original_path)
@@ -3271,7 +3271,7 @@ def _original_values(original_path: Path) -> dict[str, dict[tuple[int, int], Sav
             (row_num, col): saved
             for row_num, row in _iter_rows(root)
             for _, col, cell in _iter_cells(row, row_num)
-            if _cell_formula(cell) is not None and (saved := _saved_value(cell, shared_strings)) is not None
+            if (_cell_formula(cell) is not None or cell.get("t", "n") in ("n", "b", "e")) and (saved := _saved_value(cell, shared_strings)) is not None
         }
         for name, root in _iter_sheet_roots(original_path)
     }

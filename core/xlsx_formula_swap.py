@@ -14,7 +14,7 @@ import re
 import unicodedata
 from bisect import bisect_left, insort
 from collections import Counter, defaultdict
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from typing import Any, NamedTuple
 
 from openpyxl.formula import Tokenizer
@@ -210,6 +210,14 @@ class SwapPlanner:
     def formula_at(self, sheet: str, cell: str) -> str:
         """这一格自己写着的公式；和别的格共用的没有，返回空的。"""
         return next((kept.text for kept in self._kept if kept.sheet == sheet and f"{get_column_letter(kept.col)}{kept.row}" == cell), "")
+
+    def spilled(self, sheet: str, fixed: Iterable[tuple[int, int]], values: dict[tuple[int, int], SavedValue]) -> dict[tuple[int, int], SavedValue]:
+        """改成数的数组公式占的别的格，原来各是什么数：没翻完的成品可能被 Excel 重新算过。文字照写好的留着。"""
+        spills = [area for cell in fixed if (area := self._spills.get((sheet, *cell))) and area[1:3] != area[3:]]
+        return {
+            (row, col): saved for (row, col), saved in values.items() if saved.kind != "str"
+            and any(area.first_row <= row <= area.last_row and area.first_col <= col <= area.last_col for area in spills)
+        }  # fmt: skip
 
     def settle(self, *, text_may_change: bool) -> None:
         """每条公式怎么处理，记进 ``edits``、``failed``。``text_may_change``：显示文字的公式留着不译，显示的字本来就会变。"""
