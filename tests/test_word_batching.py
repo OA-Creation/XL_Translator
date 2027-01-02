@@ -230,6 +230,31 @@ class WordBatchingTests(unittest.TestCase):
         self.assertEqual(engine.calls, [])
         self.assertEqual(result_box, [{"待翻译": "待翻译"}])
 
+    def test_a_long_paragraph_cut_by_a_stop_counts_as_untranslated(self) -> None:
+        """超长段落切成几块翻，停在半路：整段还是原文，一个字不差。
+
+        以前拼成「译文 + 没翻的原文」，和原文不一样，被当成定稿记下，接着翻时那几句一直留着原文。
+        """
+        stopped = threading.Event()
+
+        class StopsAfterFirst(FakeWordEngine):
+            def translate_batch(self, texts, target_lang, system_prompt, source_lang="zh"):
+                stopped.set()
+                return super().translate_batch(texts, target_lang, system_prompt, source_lang)
+
+        long_text = " ".join(f"Clause {index} covers the repainting of the east fence." for index in range(60))
+        engine = StopsAfterFirst()
+        arguments = ([long_text], engine, "zh", "system", WordBatchSettings())
+        result = translate_word_texts(*arguments, concurrency=1, source_lang="en", should_stop=stopped.is_set)
+        self.assertEqual(len(engine.calls), 1)
+        self.assertEqual(result, {long_text: long_text})
+
+        # 一块都没发出去：也是原文
+        self.assertEqual(
+            translate_word_texts(*arguments, concurrency=1, source_lang="en", should_stop=stopped.is_set),
+            {long_text: long_text},
+        )
+
 
 class RateLimitPartialResultTests(unittest.TestCase):
     def test_finished_paragraphs_ride_on_the_rate_limit_error(self) -> None:

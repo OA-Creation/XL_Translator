@@ -26,6 +26,7 @@ SUFFIXES = {
 class UserEditedOutputTests(ReviewEditHarness):
     def setUp(self) -> None:
         super().setUp()
+        self.root = self.root.resolve()  # 临时目录可能是短路径或链接；软件记录的是解析过的路径
         # macOS 和 Windows（Python 3.11）的 copy2 不带文件标记，这里照样模拟。
         copies = patch("shutil._copyxattr", lambda *_args, **_kwargs: None)
         copies.start()

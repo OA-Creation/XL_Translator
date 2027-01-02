@@ -143,6 +143,28 @@ def _convert_in(holder, relate: Callable[[str], str]) -> list:
     return [link for link in links if link is not None]
 
 
+def _bring_ends_back(root) -> None:
+    """链接的结束标记落在下一段开头（在链接末尾按回车就会这样）：挪回链接那一段，不然两段都当成域、都不翻。"""
+    for paragraph in root.iter(f"{_W}p"):
+        following = paragraph.getnext()
+        if following is None or following.tag != f"{_W}p":
+            continue
+        first = next((node for node in following if node.tag in _CODE and len(node)), None)
+        if first is None or _field_mark(first) != "end":
+            continue
+        fields: list[str] = []  # 这一段里还没结束的域，各自的域代码
+        for node in paragraph.iter(f"{_W}fldChar", f"{_W}instrText"):
+            kind = node.get(f"{_W}fldCharType")
+            if kind == "begin":
+                fields.append("")
+            elif kind == "end":
+                fields = fields[:-1]
+            elif kind is None and fields:
+                fields[-1] += node.text or ""
+        if len(fields) == 1 and _LINK_RE.fullmatch(fields[0]) and "_Toc" not in fields[0]:
+            paragraph.append(first)
+
+
 def convert_link_fields(root, relate: Callable[[str], str]) -> list:
     """root 里用域写的超链接换成 w:hyperlink，返回换出来的。``relate``：登记外部地址，返回关系编号。"""
     if not any(
@@ -150,6 +172,7 @@ def convert_link_fields(root, relate: Callable[[str], str]) -> list:
         for paragraph in _codes_by_paragraph(root)
     ):
         return []
+    _bring_ends_back(root)
     holders = []
     depth = 0
     for node in root.iter(f"{_W}fldChar", *_HOLDERS):

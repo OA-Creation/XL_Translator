@@ -199,6 +199,42 @@ class RevisionCellResumeTests(IsolatedAppDataTestCase):
             self.assertIn("在上次翻译结果的基础上补译", self._logs(runner))
             self.assertEqual(_cell_versions(Path(done.file_results[0]["output"])), TRANSLATED_CELLS)
 
+    def test_resuming_leaves_translated_deleted_paragraphs_alone(self) -> None:
+        """整段删除的、整段新增的都译过了：接着翻不再写一遍。日期没有译文，不在下面照抄。"""
+        dated = "2031-04-05"
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            source = root / "contract.docx"
+            doc = Document()
+            doc.add_paragraph("以上条款自签字之日起生效。")
+            for index, (text, tag) in enumerate(((PERIOD_BEFORE, "del"), (dated, "del"), (WARRANTY_AFTER, "ins"))):
+                shown = f"<w:delText>{text}</w:delText>" if tag == "del" else f"<w:t>{text}</w:t>"
+                change = f'<w:{tag} w:id="{301 + index}" {STAMP}><w:r>{shown}</w:r></w:{tag}>'
+                doc.element.body.insert(index, parse_xml(f"<w:p {W}>{change}</w:p>"))
+            doc.save(source)
+            baseline = write_bilingual_docx(
+                source_path=source,
+                output_dir=root / "previous",
+                translations={**TRANSLATIONS, "以上条款自签字之日起生效。": "Effective upon signature"},
+                target_lang="en",
+                revision_mode=REVISION_MODE_TRANSLATE,
+            )
+            expected = [
+                (PERIOD_BEFORE, ""),
+                (TRANSLATIONS[PERIOD_BEFORE], ""),
+                (dated, ""),
+                ("", WARRANTY_AFTER),
+                ("", TRANSLATIONS[WARRANTY_AFTER]),
+            ]
+            versions = [paragraph_versions(p._p) for p in Document(str(baseline)).paragraphs]
+            self.assertEqual(versions[:5], expected)
+
+            _runner, engine, done = self._resume(root, source)
+
+            self.assertEqual(engine.sent, [])
+            output = Document(done.file_results[0]["output"])
+            self.assertEqual([paragraph_versions(p._p) for p in output.paragraphs], versions)
+
     def test_resuming_a_half_translated_cell_sends_only_the_missing_paragraph(self) -> None:
         """上次这一格里普通段译好了、修订段没译成：续翻只补修订段，不重翻普通段。"""
         missing = {WARRANTY_BEFORE, WARRANTY_AFTER}

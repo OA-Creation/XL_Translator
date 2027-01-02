@@ -70,6 +70,21 @@ class LinkFieldTests(unittest.TestCase):
     def _sources(self) -> list[str]:
         return [segment.source for segment in extract_word_segments(self.source, target_lang="en")]
 
+    def test_a_link_that_ends_at_the_start_of_the_next_paragraph(self) -> None:
+        """在链接末尾按回车，结束标记会落到下一段开头：两段都照常翻译，链接还在。"""
+        field = _field(_run(WHOLE))
+        end = _mark("end")
+        _save(self.source, _run("请看：") + field.removesuffix(end), end + _run(MIXED))
+        self.assertEqual(self._sources(), ["请看：" + WHOLE, MIXED])
+        self.assertEqual(_links(unwrap_wrapper_tags(Document(str(self.source)))), [(WHOLE, URL)])
+
+        # 没结束的是目录：不动
+        toc = _mark("begin") + '<w:r><w:instrText>TOC \\o "1-3"</w:instrText></w:r>' + _mark("separate")
+        _save(self.source, toc + field, end + _run(MIXED))
+        body = unwrap_wrapper_tags(Document(str(self.source))).element.body
+        self.assertIsNotNone(body[1].find(qn("w:r") + "/" + qn("w:fldChar")))
+
+
     def _write(self, translations: dict[str, str], *, only: bool, marked=None):
         self.output = write_bilingual_docx(
             source_path=self.source, output_dir=self.root / f"out{only}", translations=translations,

@@ -37,14 +37,31 @@ _MIN_WRAPPED_CJK_LINE = 20
 _MIN_WRAPPED_LATIN_LINE = 50
 # 后一行以小写字母开头时，前一行只要不是太短的标签就行
 _MIN_LOWERCASE_CONTINUATION_LINE = 15
+# 前一行加上后一行的头一个词，宽度至少要到全段最长一行的这个比例，才算「排满了才折行」
+_FULL_LINE_RATIO = 0.8
+# 后一行是网址，就是作者另起的一行；前后两行都以「时间关键词：」「Conclusion:」这样的短标签开头也是
+_ADDRESS_START = re.compile(r"(?:https?|ftp)://|www\.", re.IGNORECASE)
+_LABEL_START = re.compile(r"[㐀-鿿豈-﫿][^\s:：,，。；;、]{0,11}\s*[:：]|[^\W\d_][^:：,.;!，。；]{0,60}:(?:\s|$)")
 
 _SKIP_PARAGRAPH_TAGS = frozenset(
     {qn("w:fldChar"), qn("w:instrText"), qn("w:fldSimple"), qn("w:drawing"), qn("w:pict"), qn("w:object")}
 )
 
 
-def _is_wrapped_break(head: str, tail: str) -> bool:
-    """head 是换行前这一行，tail 是换行后这一行（都去掉了首尾空白）。"""
+def _width(text: str) -> int:
+    """大致的显示宽度：汉字算两个西文字符。"""
+    return len(text) + len(_CJK.findall(text))
+
+
+def _same_opener(head: str, tail: str) -> bool:
+    """两行开头一样：「o 第一项 / o 第二项」「Option A / Option B」，是并列的几行。"""
+    first, second = head.split(maxsplit=1)[0], tail.split(maxsplit=1)[0]
+    return first == second and (first == "o" or (len(first) > 1 and first[0].isupper()))
+
+
+def _is_wrapped_break(head: str, tail: str, longest: int = 0, *, typed_bullets: bool = False) -> bool:
+    """head 是换行前这一行，tail 是换行后这一行（都去掉了首尾空白），longest 是全段最长一行的宽度，
+    typed_bullets：这一段里有几行以「o 」开头，是打字打出来的项目符号（单独一行可能是葡萄牙语的冠词）。"""
     if not head or not tail or head.endswith(_SENTENCE_END) or _LIST_START.match(tail):
         return False
     # 「instal-\nlation」这种断词连字符，并成空格反而多出一截，不动
@@ -52,8 +69,15 @@ def _is_wrapped_break(head: str, tail: str) -> bool:
         return False
     if not _LETTER.search(head) or not _LETTER.match(tail[0]):
         return False
+    if _same_opener(head, tail) or _ADDRESS_START.match(tail) or (typed_bullets and tail.startswith("o ")):
+        return False
+    if not tail[0].islower() and _LABEL_START.match(head) and _LABEL_START.match(tail):
+        return False
     if tail[0].islower() and len(head) >= _MIN_LOWERCASE_CONTINUATION_LINE:
         return True
+    next_word = tail[0] if _CJK.match(tail[0]) else tail.split(maxsplit=1)[0]
+    if _width(head) + _width(next_word) < longest * _FULL_LINE_RATIO:
+        return False  # 后面的词本来放得下：是有意换的行
     if _CJK.search(head[-1]) and _CJK.match(tail[0]):
         return len(head) >= _MIN_WRAPPED_CJK_LINE
     return len(head) >= _MIN_WRAPPED_LATIN_LINE and not _CJK.search(head)
@@ -81,6 +105,8 @@ def _join_paragraph_breaks(paragraph_element) -> int:
     lines = _paragraph_lines(paragraph_element)
     if len(lines) < 2:
         return 0
+    longest = max(_width(text.strip()) for text, _node in lines)
+    typed_bullets = sum(text.strip().startswith("o ") for text, _node in lines) > 1
     joined = 0
     for index, (raw_head, node) in enumerate(lines[:-1]):
         # 分页符、分栏符和绕排图片用的 w:clear 换行都不是折行
@@ -88,7 +114,9 @@ def _join_paragraph_breaks(paragraph_element) -> int:
             continue
         head, tail = raw_head.strip(), lines[index + 1][0].strip()
         # 制表符对齐的行（「姓名\t张三」）是表格式排版，不动
-        if "\t" in raw_head or "\t" in lines[index + 1][0] or not _is_wrapped_break(head, tail):
+        if "\t" in raw_head or "\t" in lines[index + 1][0]:
+            continue
+        if not _is_wrapped_break(head, tail, longest, typed_bullets=typed_bullets):
             continue
         cjk_join = bool(_CJK.search(head[-1]) and _CJK.match(tail[0]))
         text = "" if cjk_join or raw_head.endswith(" ") or lines[index + 1][0].startswith(" ") else " "
