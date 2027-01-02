@@ -156,6 +156,7 @@ class BilingualWriterTests(unittest.TestCase):
                 target_lang="fr",
                 keep_original_sheets=False,
                 formula_display_value_backfill=True,
+                review_marks={"项目": MIXED_MARK_UNRESOLVED},
             )
 
             wb = load_workbook(out_path)

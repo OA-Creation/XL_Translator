@@ -377,7 +377,7 @@ class XlsxPatcherTests(unittest.TestCase):
         review_positions: list[dict[str, str]] = []
         output = self._write(
             translations={"施工内容": "Construction scope", "配电箱": "配电箱"},
-            review_marks={"施工内容": MIXED_MARK_FOREIGN_NOISE},
+            review_marks={"施工内容": MIXED_MARK_FOREIGN_NOISE, "配电箱": MIXED_MARK_UNRESOLVED},
             review_positions=review_positions,
         )
 
@@ -387,7 +387,7 @@ class XlsxPatcherTests(unittest.TestCase):
             self.assertEqual(sheet["A1"].value, "施工内容\nConstruction scope")
             self.assertTrue(sheet["A1"].alignment.wrap_text)
             self.assertEqual(sheet["A1"].fill.fill_type, "solid")
-            # 译文与原文相同 → 自动标成未解决
+            # 译文与原文相同、任务给了标记的
             self.assertEqual(sheet["A3"].value, "配电箱")
             self.assertEqual(sheet["A3"].fill.fill_type, "solid")
             # 公式单元格原样保留

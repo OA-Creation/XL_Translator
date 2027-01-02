@@ -48,7 +48,6 @@ from config import (
     REVIEW_MARK_COLOR_ALIASES,
     REVIEW_MARK_COLOR_DEFAULTS,
 )
-from core.mixed_language import MIXED_MARK_UNRESOLVED
 from core.opc_package import (
     OpcPackage,
     PackageVerificationError,  # noqa: F401  调用方和测试仍从这里取
@@ -1766,7 +1765,6 @@ def _process_sheet(
     translations: dict[str, str],
     formula_display_value_backfill: bool,
     lock_row_height: bool,
-    review_enabled: bool,
     review_mark_map: dict[str, str],
     review_color_map: dict[str, str],
     fill_policy: str,
@@ -1870,7 +1868,6 @@ def _process_sheet(
                     source_text,
                     translations=translations,
                     output_translation_only=output_translation_only,
-                    review_enabled=review_enabled,
                     review_mark_map=review_mark_map,
                 )
                 if position_allowed
@@ -2140,11 +2137,13 @@ def _plan_cell_mutation(
     source_text: str | None,
     *,
     translations: dict[str, str],
-    review_enabled: bool,
     review_mark_map: dict[str, str],
     output_translation_only: bool = False,
 ) -> tuple[str | None, str | None] | None:
-    """复刻旧写入路径的判定顺序。返回 ``(新文本或 None, 标记类型或 None)``。"""
+    """复刻旧写入路径的判定顺序。返回 ``(新文本或 None, 标记类型或 None)``。
+
+    译文和原文一样的要不要标需复核，由任务定好了放在 ``review_mark_map`` 里：复查认可原样保留的不标。
+    """
     if source_text is None:
         return None
 
@@ -2175,8 +2174,6 @@ def _plan_cell_mutation(
         return (None, mark_kind) if mark_kind else None
 
     retained_original = source_key.lower() == translated.strip().lower()
-    if review_enabled and retained_original and not mark_kind:
-        mark_kind = MIXED_MARK_UNRESOLVED
     if retained_original:
         return (None, mark_kind) if mark_kind else None
 
@@ -3595,7 +3592,6 @@ def write_bilingual_workbook(
                 formula_display_value_backfill=formula_display_value_backfill,
                 output_translation_only=output_translation_only,
                 lock_row_height=lock_row_height,
-                review_enabled=review_enabled,
                 review_mark_map=review_mark_map,
                 review_color_map=review_color_map,
                 fill_policy=fill_policy,
