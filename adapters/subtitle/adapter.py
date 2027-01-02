@@ -813,7 +813,7 @@ def write(path: str, units: list[TranslatedUnit], mode: str, out_path: str, opti
                     else "译文较长，两行放不下",
                     id=next((part.unit_id for part in cue.parts if part.unit_id), ""),
                     context=f"第 {cue.number} 条 · {_clock(cue.start)}",
-                    note=True,
+                    note=rate > speed,
                 )
             )
         if document.kind == "ass":

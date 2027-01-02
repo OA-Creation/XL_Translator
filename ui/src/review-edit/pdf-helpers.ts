@@ -164,14 +164,12 @@ export function hasBabeldocPageReviewIssue(
     | "quality_flagged"
     | "review_status"
     | "review_summary"
-    | "emergency_ratio_normalized"
     | "babeldoc_message"
     | "route_note"
   >,
 ): boolean {
   return Boolean(
     page.quality_flagged ||
-      page.emergency_ratio_normalized ||
       page.review_status === "failed" ||
       page.review_summary?.trim() ||
       /需复核/.test(page.babeldoc_message ?? "") || // i18n-ignore 后端原文提示（如「；2 段需复核（见运行日志）」）

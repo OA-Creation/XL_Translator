@@ -140,7 +140,7 @@ def rewrite_formula(value: str, plan: dict[str, str]) -> str:
     try:
         tokens = Tokenizer(value if had_equals else "=" + value).items
     except Exception as exc:
-        raise SheetNameReferenced("公式无法解析") from exc
+        raise UnsafeSheetRename("公式无法解析") from exc
     if re.search(r"\bHYPERLINK\s*\(", value, re.I) and any(
         token.subtype == "TEXT" and _has_direct_reference(token.value, plan)
         for token in tokens

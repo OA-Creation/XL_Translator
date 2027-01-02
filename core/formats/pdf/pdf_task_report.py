@@ -521,7 +521,7 @@ def record_info_lines(record: PdfFileRecord) -> list[str]:
     record = open_record(record)
     reshaped = [page.page_number for page in record.pages if page.emergency_ratio_normalized]
     if reshaped:
-        lines.append(f"第 {_page_ranges(reshaped)} 页自动修正了页面比例，画面可能略有拉伸")
+        lines.append(f"第 {_page_ranges(reshaped)} 页自动修正了页面比例，四周可能多出白边")
     for page in record.pages:
         form = form_field_count(page.inplace_review_items)
         if form and page.inplace_status == "done":
@@ -1239,7 +1239,7 @@ def _summary_issues(file_records: list[PdfFileRecord]) -> list[dict[str, Any]]:
                 [item for item in page.inplace_review_items
                  if page.inplace_status == "done" or item.get("kind") != "form_field"])]
             if page.emergency_ratio_normalized:
-                rows.append(("自动修正了页面比例，画面可能略有拉伸", "已自动修正页面比例"))
+                rows.append(("自动修正了页面比例，四周可能多出白边", "已自动修正页面比例"))
             for problem, status in rows:
                 issues.append(
                     {

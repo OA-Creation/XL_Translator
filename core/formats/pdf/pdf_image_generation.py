@@ -1301,6 +1301,10 @@ class PdfImageGenerationMixin:
             else merged_message
         )
 
+        if flags == [PDF_QC_EMERGENCY_RATIO_NORMALIZED] and len(msg_parts) == len(numbered_spots) == 1:
+            # 除了比例没有别的疑点：只写一行说明（record_info_lines），不标需复核，也不附复核页。
+            flags, merged_message, merged_error, numbered_spots, numbered_issues = [], "", "", [], []
+
         drawn_checked(page_record, normalized_bytes in self._read_images())
         page_record.status = "emergency_normalized"
         page_record.emergency_ratio_normalized = True
