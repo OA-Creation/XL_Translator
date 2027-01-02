@@ -102,7 +102,7 @@ def _parse(tokens: list) -> list[Any]:
         if token.type == "WHITE-SPACE":
             continue
         if token.subtype == "OPEN":
-            name = {"PAREN": "", "ARRAY": "{", "ARRAYROW": "{"}.get(token.type, token.value[:-1].upper())
+            name = str({"PAREN": "", "ARRAY": "{", "ARRAYROW": "{"}.get(token.type, token.value[:-1].upper()))
             stack.append(_Call(name.replace("_XLFN.", "").replace("_XLWS.", ""), [[]]))
         elif token.subtype == "CLOSE":
             call = stack.pop()
