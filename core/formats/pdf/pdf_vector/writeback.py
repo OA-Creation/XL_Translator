@@ -42,6 +42,7 @@ from .common import (
     px_to_display_pt, read_json, sha256, write_json,
 )
 from .fonts import FontSet, has_cjk, looks_bold, looks_serif, needs_shaping, text_runs
+from .watermark import restore_watermarks
 
 Image.MAX_IMAGE_PIXELS = None
 FONT_NAME = "CNF"
@@ -118,6 +119,9 @@ def text_ink_levels(gray: Image.Image, box, color, ground: int | None = None) ->
     b = clamp_box(box, gray)
     if b[2] <= b[0] or b[3] <= b[1]:
         return 0, -1, 255
+    r, g, bl = (list(color or (0, 0, 0)) + [0, 0, 0])[:3]
+    text = 255 * (0.299 * r + 0.587 * g + 0.114 * bl)
+    margin = 255 - INK_GRAY
     if ground is None:
         pad = max(2, round(0.25 * (b[3] - b[1])))
         outer = clamp_box((b[0] - pad, b[1] - pad, b[2] + pad, b[3] + pad), gray)
@@ -125,9 +129,11 @@ def text_ink_levels(gray: Image.Image, box, color, ground: int | None = None) ->
         if not any(ring):
             ring = gray.crop(b).histogram()  # the box fills the whole page
         ground = max(range(256), key=lambda level: ring[level])
-    r, g, bl = (list(color or (0, 0, 0)) + [0, 0, 0])[:3]
-    text = 255 * (0.299 * r + 0.587 * g + 0.114 * bl)
-    margin = 255 - INK_GRAY
+        if abs(text - ground) <= margin:
+            # 深色标题块只比字大一点，外面那一圈已经是白纸：白字的底色看框里面
+            inside = [n if abs(level - text) > margin else 0 for level, n in enumerate(gray.crop(b).histogram())]
+            if sum(inside) >= 0.3 * (b[2] - b[0]) * (b[3] - b[1]):
+                ground = max(range(256), key=lambda level: inside[level])
     if text > ground:
         return ground + margin + 1, 255, ground
     return 0, ground - margin - 1, ground
@@ -1490,6 +1496,7 @@ def run(source: Path, manifest: Path, output: Path, preview: Path, report: Path,
     _clear_formula_rules(page, ok)
     n_restored = len(replayed)
     after_gray = render(page, dpi).convert("L")
+    restore_watermarks(page, src_page)  # 量完空白处再补：译文照样写在水印上
     bounds = content_box(src_gray, pad_px=2 * dpi / 72.0,
                          rows=[b for r in rows for b in (r.get("line_boxes") or [r["display_box"]])])
 
