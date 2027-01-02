@@ -1958,8 +1958,11 @@ class PdfImageTranslationRunner(
         profile_concurrency: int = 1,
         inplace_hooks: Any = None,
         page_text_hooks: Any = None,
+        connection_chain: tuple[str, ...] = (),
     ) -> None:
         self._files = file_items
+        #: 文本翻译的连接和备用，转 Word 翻译的页用（原位替换的在 inplace_hooks 里）。
+        self._connection_chain = tuple(connection_chain or ())
         self._settings = settings
         # 「原位替换文字（Beta）」用到的翻译回调、Tesseract 路径；不开这个功能时为 None。
         self._inplace_hooks = inplace_hooks

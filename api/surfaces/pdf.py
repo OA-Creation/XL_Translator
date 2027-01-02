@@ -21,6 +21,7 @@ from api.task_contracts import (
     TaskInputError,
     TaskOptions,
 )
+from core.connection_pool import allocate_connection
 from core.document_terms import make_term_picker
 from core.network_wait import waiting_engine, waiting_requests
 from core.translation_core.page_job import prepare_page_terms, single_attempt
@@ -43,6 +44,7 @@ from core.model_roles import (
     ROLE_PDF_REVIEW,
     ROLE_TRANSLATION,
     ModelRoleConfigError,
+    list_effective_role_connections,
     provider_supports_capability,
     resolve_effective_model_config,
     review_role_in_use,
@@ -359,12 +361,13 @@ class PdfSurface(Surface):
 
     def build_runner(self, request: RunnerRequest) -> Runner:
         settings = request.settings
+        connection_chain = tuple(request.connection_chains.get("translation") or ())
         profile_requester = None
         profile_concurrency = 1
         if getattr(settings.pdf, "smart_context", False):
             profile_requester = _document_profile_requester(
                 settings,
-                tuple(request.connection_chains.get("translation") or ()),
+                connection_chain,
             )
             profile_concurrency = _document_profile_concurrency(settings)
         inplace_hooks = None
@@ -372,7 +375,7 @@ class PdfSurface(Surface):
         if _inplace_enabled(settings):
             inplace_hooks = _inplace_hooks(
                 settings,
-                tuple(request.connection_chains.get("translation") or ()),
+                connection_chain,
                 api_scheduler=request.api_schedulers.get("translation"),
             )
         else:
@@ -392,6 +395,7 @@ class PdfSurface(Surface):
             profile_concurrency=profile_concurrency,
             inplace_hooks=inplace_hooks,
             page_text_hooks=page_text_hooks,
+            connection_chain=connection_chain,
         )
 
 
@@ -505,9 +509,13 @@ def _inplace_enabled(settings: AppSettings) -> bool:
 def _page_text_hooks(settings: AppSettings):
     """「全部用图像翻译」时，整页图像翻译前先读字、翻好（core/pdf_page_text_list.py）用的文本翻译
     模型和文字识别组件：与原位替换同一套（_inplace_hooks）。文本翻译模型没设置时也照常建，用到时
-    翻译失败，这一页照旧只给图像模型翻译要求；建不起来就不先翻。"""
+    翻译失败，这一页照旧只给图像模型翻译要求；建不起来就不先翻。
+
+    「全部用图像翻译」的任务不算占用文本翻译模型（core/model_api_identity.py），任务里没有它的
+    备用连接，这里按设置取：主连接连不上时也换到备用。"""
     try:
-        return _inplace_hooks(settings, ())
+        pool = list_effective_role_connections(settings, ROLE_TRANSLATION)
+        return _inplace_hooks(settings, tuple(conn.id for conn in allocate_connection(pool).candidates))
     except Exception as exc:  # noqa: BLE001 - the image pages still go out with the plain request
         logger.debug(f"[PDF] 整页图像翻译先翻文字：文本翻译回调建不起来：{exc!r}")
         return None

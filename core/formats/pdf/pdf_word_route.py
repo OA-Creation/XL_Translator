@@ -1209,6 +1209,7 @@ def translate_pdf_via_word(
     source_pdf: Path | None = None,
     pages: Sequence[int] | None = None,
     resume_records: tuple[Any, Any] | None = None,
+    connection_chain: tuple[str, ...] = (),
 ) -> WordRouteResult:
     """Convert, translate with the Word pipeline, and place the .docx at final_path.
 
@@ -1271,7 +1272,8 @@ def translate_pdf_via_word(
                             document_profile=document_profile,
                             # 每页底部的页脚转换时挪进了页脚区（move_running_footers），要一起翻
                             translate_headers_footers=True,
-                            resume_records=resume_records)
+                            resume_records=resume_records,
+                            connection_chain=connection_chain)
     runner.start()
     stop_sent = False
     done = None

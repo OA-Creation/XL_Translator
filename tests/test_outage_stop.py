@@ -79,6 +79,18 @@ def _make(path: Path, texts: list[str]) -> Path:
     return path
 
 
+def one_by_one(patch: pytest.MonkeyPatch) -> None:
+    """每批一条、一次一批：断在哪一条才说得准。"""
+    patch.setattr("core.model_throughput.get_model_throughput", lambda *_a: SimpleNamespace(concurrency=1, batch_size=1))
+    defaults = surface_rate.rate_defaults
+    patch.setattr(surface_rate, "CHUNK_CLOUD_MIN", 1)
+    patch.setattr(surface_rate, "rate_defaults", lambda *a: {**defaults(*a), "batch_items": 1})
+    saved = settings_module.load_settings()
+    for name in ("excel", "word", "cad"):
+        getattr(saved.rate, name).concurrency = 1
+    settings_module.save_settings(saved)
+
+
 class EveryKindOfTask(OfficeTaskCase):
     engine_class = Flaky
 
@@ -89,16 +101,7 @@ class EveryKindOfTask(OfficeTaskCase):
         self.patch.setattr("core.outage_stop.OUTAGE_WAIT_SECONDS", 0.3)
         self.patch.setattr("core.network_wait.RETRY_DELAYS", (0.05,))
         self.patch.setattr("core.network_wait._TICK_SECONDS", 0.01)
-        # 每批一条、一次一批：断在哪一条才说得准。
-        self.patch.setattr("core.model_throughput.get_model_throughput",
-                           lambda *_a: SimpleNamespace(concurrency=1, batch_size=1))
-        defaults = surface_rate.rate_defaults
-        self.patch.setattr(surface_rate, "CHUNK_CLOUD_MIN", 1)
-        self.patch.setattr(surface_rate, "rate_defaults", lambda *a: {**defaults(*a), "batch_items": 1})
-        saved = settings_module.load_settings()
-        for name in ("excel", "word", "cad"):
-            getattr(saved.rate, name).concurrency = 1
-        settings_module.save_settings(saved)
+        one_by_one(self.patch)
         Link.left = Link.back = None
         Link.refused = 0
 
@@ -185,6 +188,7 @@ def test_word_inside_a_pdf_task_stops_the_pdf_task(tmp_path, monkeypatch) -> Non
     monkeypatch.setattr("core.word_task_runner.build_engine", lambda _settings: Flaky())
     monkeypatch.setattr("core.word_task_runner.check_translation_api_config",
                         lambda *_a, **_k: SimpleNamespace(ok=True, message="", detail=""))
+    clear_entries()  # 别的测试存过同样的句子时，记忆库会直接答
     settings = AppSettings(source_lang="zh", target_lang="en")
     settings.pdf.target_lang = "en"
     settings.rate.pdf_text.batch_items = settings.rate.pdf_text.concurrency = 1

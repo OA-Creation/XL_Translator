@@ -59,8 +59,10 @@ from core.word_coverage import (
     coverage_marked_sources,
     write_untranslated_docx,
 )
+from core.connection_switch_report import switch_reason
 from core.engine_dispatcher import (
     build_engine,
+    build_role_engine,
     get_system_prompt,
     smart_context_enabled,
     is_local_engine_name,
@@ -425,8 +427,11 @@ class WordTaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
         document_profile: str | None = None,
         revision_mode: str = "skip",
         resume_records: tuple[Any, Any] | None = None,
+        connection_chain: tuple[str, ...] = (),
     ):
         self._files = file_items
+        #: 开始时定下的翻译连接和备用，按顺序；只有一条时不换。
+        self._connection_chain = tuple(connection_chain or ())
         self._continued_from: dict[str, dict[str, float]] = {}
         self._side_digests: dict[str, str] = {}
         # 调用方已经写好的文档说明（PDF 转 Word：任务开始时为整份 PDF 写的那一段）。给了就
@@ -507,6 +512,9 @@ class WordTaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
     def stop(self) -> None:
         self._user_stop_requested = True
         super().stop()
+
+    def _log_connection_switch(self, previous, current, failure_kind, _error) -> None:
+        self._log("WARN", f"已切换连接：{previous.display_label} → {current.display_label}（{switch_reason(failure_kind)}）")
 
     def _log_front_matter_boundary(
         self, file_name: str, front_matter: WordFrontMatterBoundary
@@ -911,7 +919,17 @@ class WordTaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
             strong_retry = strong_retry_for(settings, log=self._log)
             # PDF 任务里几个用途可能用同一个地址、不同的密钥，这里要用文本翻译自己那把。
             with provider_key_overrides({**(current_key_overrides() or {}), **connection_key_overrides(model_config)}):
-                engine = self._review_engine(lambda: build_engine(engine_settings_for_rate(settings, self._rate)))
+                engine_settings = engine_settings_for_rate(settings, self._rate)
+                engine = self._review_engine(
+                    lambda: build_role_engine(
+                        engine_settings,
+                        ROLE_TRANSLATION,
+                        connection_ids=self._connection_chain,
+                        on_switch=self._log_connection_switch,
+                    )
+                    if len(self._connection_chain) > 1
+                    else build_engine(engine_settings)
+                )
             system_prompt = get_system_prompt(
                 settings,
                 target_lang=target_lang,

@@ -148,4 +148,5 @@ class WordSurface(Surface):
             resume_output_dir=options.resume_output_dir,
             batch_output_dir=options.batch_output_dir,
             revision_mode=options.revision_mode,
+            connection_chain=tuple(request.connection_chains.get("translation") or ()),
         )
