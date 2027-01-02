@@ -392,21 +392,27 @@ def file_progress(path: Path) -> dict[str, tuple[int, int]]:
     """每个开始翻过的文件：(要翻的句子数, 已定稿句数)。
 
     Excel、Word 整个任务一起翻，记在 ``"*"`` 下；它们走到最后才定稿，中途退出时只有回答，这时回答过的也算
-    （接着翻时照样交回、不再付费）。"""
+    （接着翻时照样交回、不再付费）。一张图纸整张翻完才定稿：停在最后开始的那一张中途时，也数回答过、还没定稿的。"""
     totals: dict[str, int] = {}
     done: dict[str, set[str]] = {}
     answered: set[str] = set()
     held: set[str] = set()
+    drawings, last = False, ""
     for _, record in _records(path):
         kind = record["k"]
-        if kind == "file":
-            totals[str(record.get("f"))] = _total(record.get("n"))
+        if kind == "task":
+            drawings = record.get("surface") == "cad"
+        elif kind == "file":
+            last = str(record.get("f"))
+            totals[last] = _total(record.get("n"))
         elif kind == "final" and record.get("f"):
             done.setdefault(str(record["f"]), set()).add(str(record.get("s")))
         elif kind in ("answer", "mixed"):
             answered.add(str(record.get("s")))
         elif kind == "review":
             held.add(str(record.get("s")))
+    if drawings and last and not done.get(last):
+        done[last] = answered.difference(*done.values())
     for sources in done.values():
         sources -= held
     if "*" in totals:

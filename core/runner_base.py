@@ -22,12 +22,13 @@ from typing import Any
 from loguru import logger
 
 from core.connection_switch_report import connection_switch_reporting
-from core import call_ledger
+from core import call_ledger, outage_stop
+from core.active_outage_watch import ACTIVE_WATCH
 from core.call_ledger import format_timing_summary, format_usage_summary, task_ledger
 from core.prompt_cache import usage_metering
 from core.review_edit import record as review_record
 from core.review_edit import replay as review_replay
-from core.task_runner_messages import ConnectionSwitchMsg, DoneMsg, ErrorMsg, LogMsg, ProgressMsg, StoppedMsg
+from core.task_runner_messages import ConnectionSwitchMsg, DoneMsg, ErrorMsg, LogMsg, ProgressMsg, StatusMsg, StoppedMsg
 from settings import provider_key_overrides
 
 
@@ -84,6 +85,8 @@ class BaseTaskRunner:
             usage_metering(),
             task_ledger() as ledger,
             connection_switch_reporting(self._report_live_connection),
+            # 嵌在外层任务里时用外层的：连不上时停的是外层，它再照用户按停止那样停里面的。
+            outage_stop.watching(ACTIVE_WATCH.get() or self._watch_for_outage()),
         ):
             # 只有自己开的账本才由自己记阶段、收尾；嵌在外层任务里时交给外层。
             self._call_ledger = None if call_ledger.has_carried_values(parent) else ledger
@@ -110,7 +113,20 @@ class BaseTaskRunner:
             return plan.engine()
         engine = build()
         recorder = review_record.current()
-        return recorder.wrap(engine) if recorder is not None else engine
+        return outage_stop.guarded(recorder.wrap(engine) if recorder is not None else engine)
+
+    def _stop_for_outage(self) -> None:
+        self.stop()
+
+    def _watch_for_outage(self) -> outage_stop.OutageWatch:
+        """一直连不上模型服务时替用户按这个任务的「停止」（core.outage_stop）。"""
+
+        def notify(level: str, text: str) -> None:
+            self._log(level, text)
+            self._queue.put(StatusMsg(f"状态：{text}"))
+
+        self._outage = outage_stop.OutageWatch(stop=self._stop_for_outage, stopped=self._stop_event.is_set, notify=notify)
+        return self._outage
 
     def _report_live_connection(self, role: str, connection_id: str, label: str, model: str) -> None:
         self._queue.put(
@@ -144,6 +160,9 @@ class BaseTaskRunner:
         except queue.Empty:
             return None
         self._observe_for_ledger(message)
+        watch = getattr(self, "_outage", None)
+        if watch is not None and isinstance(message, StoppedMsg):
+            message.message = watch.explain(message.message)
         self._note_output_fallback(message)
         return message
 

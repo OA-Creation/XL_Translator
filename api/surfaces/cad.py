@@ -40,6 +40,7 @@ from core.formats.cad.cad_scan import PROXY_ENTITY_WARNING, probe_cad_proxy
 from core.drawing import FitSettings, default_fit_settings, is_chinese_target
 from core.aligned_quality_steps import ServiceQualitySteps
 from core.translation_core import resume_ledger
+from core.outage_stop import guarded_later
 from core.document_terms import make_term_picker
 from core.output_metadata import is_translation_output
 from core.output_dir_names import is_generated_output_dir_name
@@ -451,7 +452,7 @@ class CadSurface(Surface):
             marked_in="cad_review",
         )
         # 开始任务时就建好引擎：连接设置有问题时任务直接报错，不等到第一张图纸。
-        engine = service.engine()
+        engine = guarded_later(service.engine())
         smart_mode = service.smart_mode
 
         def profile_requester(

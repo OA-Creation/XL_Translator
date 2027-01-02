@@ -1035,13 +1035,13 @@
     "en": "{0} / {1} {1|page|pages} done",
     "fr": "{0} / {1} {1|page terminée|pages terminées}"
   },
-  "上次任务 {0} 被手动停止": {
-    "en": "Last task was stopped manually on {0}",
-    "fr": "La dernière tâche a été arrêtée manuellement le {0}"
+  "上次任务 {0} 中途停止": {
+    "en": "Last task was stopped partway on {0}",
+    "fr": "La dernière tâche a été arrêtée en cours de route le {0}"
   },
-  "上次任务被手动停止": {
-    "en": "Last task was stopped manually",
-    "fr": "La dernière tâche a été arrêtée manuellement"
+  "上次任务中途停止": {
+    "en": "Last task was stopped partway",
+    "fr": "La dernière tâche a été arrêtée en cours de route"
   },
   "找到 {0} 次历史输出，已选最近一次": {
     "en": "{0} previous {0|output|outputs} found; the most recent is selected",

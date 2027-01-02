@@ -130,11 +130,13 @@ class NetworkGate:
         *,
         clock: Callable[[], float] = time.time,
         sleep: Callable[[float], None] = time.sleep,
+        wait_limit: float | None = None,
     ) -> None:
         self._probe = probe_network
         self._on_change = on_change  # True：断了，开始等；False：恢复了
         self._clock = clock
         self._sleep = sleep
+        self._wait_limit = wait_limit  # None：WAIT_LIMIT_SECONDS
         self._lock = threading.Lock()
         self.closed = False
         self.kind = ""
@@ -187,7 +189,8 @@ class NetworkGate:
                 if leave():
                     return LEFT
                 self._advance(_SLEEP_GAP_SECONDS)
-                if self._waited >= WAIT_LIMIT_SECONDS or self._certificate_waited >= CERTIFICATE_LIMIT_SECONDS:
+                limit = WAIT_LIMIT_SECONDS if self._wait_limit is None else self._wait_limit
+                if self._waited >= limit or self._certificate_waited >= CERTIFICATE_LIMIT_SECONDS:
                     return GAVE_UP
                 turn = not self._probing and self._last >= self._due
                 if turn:

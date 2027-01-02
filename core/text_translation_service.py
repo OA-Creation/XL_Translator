@@ -30,7 +30,8 @@ from core.document_profile import (
     request_document_profile,
 )
 from core.language_registry import get_target_lang_display
-from core.network_wait import waiting_engine
+from core.network_wait import waiting_engine, waiting_requests
+from core.outage_stop import guarded
 from core.nothing_translated import raise_if_nothing_translated
 from core.review_edit import record as review_record
 from core.review_edit import replay as review_replay
@@ -180,7 +181,8 @@ class TextTranslationService:
                     if recorder is not None:
                         self._engine = recorder.wrap(self._engine)
                 self._engine_built = True
-            return waiting_engine(self._engine)
+            # PDF 图像页的请求有自己的等法；其余的连不上时等一等，还不通就停下任务。
+            return guarded(self._engine) if waiting_requests() is None else waiting_engine(self._engine)
 
     def strong_retry(self) -> Any:
         """最后一轮重译换更强的模型（细则 Q4，core.strong_retry）；不换时为 ``None``。第一次用到时才定。"""

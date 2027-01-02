@@ -286,6 +286,7 @@ def _summary_terminal_reason_label(summary: PdfTaskSummary) -> str:
     return {
         "end_paused": "用户结束了任务",
         "user_stopped": "用户停止了任务",
+        "service_unreachable": "一直连不上模型服务，任务自动停止",
         "failed": "出错失败",
         "completed_needs_review": "已完成，有页面需要复核",
         "completed": "正常完成",

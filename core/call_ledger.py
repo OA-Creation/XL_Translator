@@ -50,6 +50,7 @@ from urllib.parse import urlsplit
 
 from loguru import logger
 
+from core.active_outage_watch import ACTIVE_WATCH
 from core.user_rules.active import ACTIVE_RULES
 
 LEDGER_FILENAME = "ledger.jsonl"
@@ -533,8 +534,8 @@ _SLOT: ContextVar[tuple[float, int] | None] = ContextVar("call_ledger_slot", def
 # 这个线程最近记下的那次调用（编号），回答在引擎外面才解析失败时用它补记作废。
 _LAST_ROW: ContextVar[_Row | None] = ContextVar("call_ledger_last_row", default=None)
 
-# 「我的规则」（core.user_rules）随任务走，和账本一起带进工作线程。
-_CARRIED = (_LEDGER, _PURPOSE, ACTIVE_RULES)
+# 「我的规则」（core.user_rules）、断线时停任务的那个（core.outage_stop）随任务走，和账本一起带进工作线程。
+_CARRIED = (_LEDGER, _PURPOSE, ACTIVE_RULES, ACTIVE_WATCH)
 
 
 def current_ledger() -> CallLedger | None:
