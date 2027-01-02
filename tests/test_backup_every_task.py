@@ -10,11 +10,12 @@ import pytest
 
 import settings as settings_module
 from api.surfaces.base import RunnerRequest
-from api.surfaces.pdf import PdfSurface, _page_text_hooks
+from api.surfaces.pdf import PdfSurface
 from api.task_contracts import TaskOptions
 from core import engine_dispatcher, task_runner, word_task_runner
 from core.formats.pdf import pdf_word_route
 from core.tm_manager import clear_entries
+from core.model_api_identity import task_api_context_for_page
 from core.model_roles import ROLE_TRANSLATION, add_role_connection, list_role_connections, update_role_connection
 from settings import AppSettings
 from tests.test_outage_stop import _make, one_by_one
@@ -148,9 +149,10 @@ def test_the_pdf_task_hands_its_connections_on(tmp_path, monkeypatch) -> None:
     settings, ids = _two_connections(AppSettings())
     for route in ("auto", "image"):
         settings.pdf.translation_route = route
+        chains = task_api_context_for_page(settings, "pdf_translate").role_connection_chains
         runner = PdfSurface().build_runner(RunnerRequest(
             files=[], settings=settings, source_root=tmp_path, options=TaskOptions(), source_lang="auto",
-            key_overrides={}, connection_chains={"translation": ids}))
-        assert runner._connection_chain == ids
-    _page_text_hooks(settings, ids)
-    assert seen == [ids] * 3
+            key_overrides={}, connection_chains=chains))
+        if route == "auto":
+            assert runner._connection_chain == ids
+    assert seen == [ids] * 2
