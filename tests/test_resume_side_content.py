@@ -162,6 +162,24 @@ class WordSideContentTests(_Cases, _ResumeCase):
         self.make(self.file, date="2026-02-02")
         self.assertEqual(side_digest(self.file), before)
 
+    def test_both_ways_to_write_a_field_are_the_same(self) -> None:
+        found = set()
+        for xml in (
+            '<w:fldSimple w:instr=" PAGE "><w:r><w:t>1</w:t></w:r></w:fldSimple>',
+            '<w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText>PAGE</w:instrText></w:r>'
+            '<w:r><w:fldChar w:fldCharType="separate"/></w:r><w:r><w:t>2</w:t></w:r>'
+            '<w:r><w:fldChar w:fldCharType="end"/></w:r>',
+        ):
+            document = Document()
+            paragraph = document.sections[0].header.paragraphs[0]
+            paragraph.add_run("第 ")
+            for node in parse_xml(f"<w:p {nsdecls('w')}>{xml}</w:p>"):
+                paragraph._p.append(node)
+            paragraph.add_run(" 页")
+            document.save(self.file)
+            found.add(side_digest(self.file))
+        self.assertEqual(len(found), 1)
+
 
 class ExcelSideContentTests(_Cases, _ResumeCase):
     __test__ = True
@@ -175,6 +193,30 @@ class ExcelSideContentTests(_Cases, _ResumeCase):
         book.properties.creator = "someone else"
         book.save(self.file)
         self.assertEqual(side_digest(self.file), before)
+        # Excel 自己存的批注部件叫 xl/comments1.xml。
+        with zipfile.ZipFile(self.file) as package:
+            parts = {name: package.read(name) for name in package.namelist()}
+        self.assertIn("xl/comments/comment1.xml", parts)
+        with zipfile.ZipFile(self.file, "w") as package:
+            for name, data in parts.items():
+                package.writestr(name.replace("xl/comments/comment1", "xl/comments1"), data)
+        self.assertEqual(side_digest(self.file), before)
+
+    def test_one_damaged_file_does_not_stop_the_others(self) -> None:
+        damaged = self.source / "b.xlsx"
+        damaged.write_bytes(_damaged(self.file, "xl/worksheets/sheet1.xml"))
+        self.assertEqual(side_digest(damaged), "")
+        self.assertEqual(self._output(self._translate()).name, "a_英文_双语.xlsx")
+
+
+def _damaged(path: Path, part: str) -> bytes:
+    """目录完好，``part`` 的压缩数据坏了。"""
+    data = bytearray(path.read_bytes())
+    with zipfile.ZipFile(path) as package:
+        info = package.getinfo(part)
+    start = info.header_offset + 30 + len(part)
+    data[start:start + 20] = b"\xff" * 20
+    return bytes(data)
 
 
 def _media(path: Path) -> list[bytes]:

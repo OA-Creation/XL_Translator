@@ -15,6 +15,7 @@ import html
 import json
 import os
 import re
+import zlib
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -49,7 +50,8 @@ def side_digest(path: str | Path) -> str:
             found: set[str] = set()
             for name in package.namelist():
                 found.update(_contents(package, name))
-    except (OSError, BadZipFile, etree.XMLSyntaxError, ValueError, RuntimeError, NotImplementedError) as exc:
+    # 压缩数据坏了会抛 zlib.error、EOFError：只当算不出，照常去读这份文件，由读取那一步说明。
+    except (OSError, EOFError, zlib.error, BadZipFile, etree.XMLSyntaxError, ValueError, RuntimeError) as exc:
         logger.debug(f"[续译核查] 算不出图片、页眉、批注的摘要：{path}：{exc!r}")
         return ""
     return hashlib.sha256("\n".join(sorted(found)).encode()).hexdigest()
@@ -70,7 +72,9 @@ def _contents(package: ZipFile, name: str) -> Iterator[str]:
             yield _text_entry("sheet", repr(pairs))
     elif _TEXT.fullmatch(name):
         if text := _visible_text(etree.fromstring(package.read(name), _PARSER)):
-            yield _text_entry(re.sub(r"\d*\.xml$", "", name.lower()), text)
+            # 批注有两种部件名：comments/comment1.xml、comments1.xml。
+            kind = re.sub(r"\d*\.xml$", "", name.rpartition("/")[2].lower()).rstrip("s")
+            yield _text_entry(kind, text)
     elif name.lower() == "word/document.xml":
         for box in etree.fromstring(package.read(name), _PARSER).iter("{*}txbxContent"):
             if not _inside(box, "Fallback") and (text := _visible_text(box)):
@@ -104,12 +108,13 @@ def _visible_text(root: Any) -> str:
             elif fields and step == "end":
                 fields.pop()
         elif kind == "fldSimple":
-            lines[-1] += next((value for key, value in node.attrib.items() if key.endswith("instr")), "").strip()
+            lines[-1] += next((value for key, value in node.attrib.items() if key.endswith("instr")), "")
         elif kind == "textpath":
             lines[-1] += node.get("string") or ""
         elif not any(fields) and not _inside(node, "fldSimple", "fld"):
             lines[-1] += node.text or ""
-    return "\n".join(line.strip() for line in lines if line.strip())
+    # 空白不算：同一个域的两种写法，代码前后的空格不一样。
+    return "\n".join(text for line in lines if (text := "".join(line.split())))
 
 
 def record_output(
