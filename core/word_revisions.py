@@ -178,12 +178,12 @@ def _is_toc_paragraph(paragraph, parent) -> bool:
 
     只有链接的不算：修订里的链接（Word 比较文档就这样写）还是域，几乎整段都是链接时会被一起跳过，
     可链接上的字是作者写的，该翻。"""
-    from core.word_document import _TOC_STYLE_RE, _is_toc_or_field_paragraph, _paragraph_style_name
+    from core.word_document import _is_toc_or_field_paragraph, has_toc_style
 
     wrapped = Paragraph(paragraph, parent)
     if not _is_toc_or_field_paragraph(wrapped):
         return False
-    return bool(_TOC_STYLE_RE.search(_paragraph_style_name(wrapped))) or not only_link_fields(paragraph)
+    return has_toc_style(wrapped) or not only_link_fields(paragraph)
 
 
 def iter_tracked_revisions(body, *, excluded=(), parent=None) -> list:

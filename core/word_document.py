@@ -3661,6 +3661,10 @@ def _set_highlight_value(parent_element, value: str) -> None:
     highlight.set(qn("w:val"), cleaned if cleaned in _WORD_HIGHLIGHT_RGB else "yellow")
 
 
+def has_toc_style(paragraph: Paragraph) -> bool:
+    return bool(_TOC_STYLE_RE.search(_paragraph_style_name(paragraph)))
+
+
 def _is_toc_or_field_paragraph(paragraph: Paragraph) -> bool:
     """判断段落是否属于「不翻译的域段落」。
 
@@ -3668,7 +3672,7 @@ def _is_toc_or_field_paragraph(paragraph: Paragraph) -> bool:
     翻译它们没有意义，域一刷新就被覆盖。表题注、图题注用的是 SEQ 域，正文里也确实
     需要翻译，早期版本「见到任何域就跳过」会让这些题注一个字不翻、还不进报告。
     """
-    if _TOC_STYLE_RE.search(_paragraph_style_name(paragraph)):
+    if has_toc_style(paragraph):
         return True
 
     instructions = _paragraph_field_instructions(paragraph)
