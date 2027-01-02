@@ -125,8 +125,10 @@ def mark_echoes(job: TaskJob) -> None:
     """R5.8：定下来的译文和原文一样（不分大小写）的，标需复核。
 
     复查认可原样保留的（PVC、品牌名）、记忆库里就是这样的、上次已经定稿的不标。
+    复查说要译、翻译模型仍原样还回的，照标。
     """
-    settled = {*(getattr(getattr(job.shell, "runner", None), "_review_accepted_sources", None) or ()), *job.hits, *job.resumed}
+    runner = getattr(job.shell, "runner", None)
+    settled = {*(getattr(runner, "_review_accepted_sources", None) or ()), *job.hits, *job.resumed} - (getattr(runner, "_unanswered", None) or set())
     for source, translation in job.translations.items():
         if source in settled:
             continue

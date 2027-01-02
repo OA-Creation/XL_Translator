@@ -224,6 +224,8 @@ class TranslationBatchRunStats:
     # 规则没过、模型复查判「意思一致」而采用的译文：原文 → 模型的理由（core/translation_review）。
     # 不涂复核底色，报告里列一行，不存进记忆库。
     review_accepted: dict[str, str] = field(default_factory=dict)
+    # 上面这些里，复查说要译、翻译模型重译后仍原样还回的：其实没翻成，Excel 据此标需复核。
+    review_overruled: set[str] = field(default_factory=set)
     # 复查判「不一致」、带着问题重译后通过了规则的原文。
     review_fixed_sources: set[str] = field(default_factory=set)
     # 重译轮数用完、复查仍没通过，但有一版复查看过的真正译文：原文 → 最后一条意见（含修改建议）。
@@ -291,9 +293,11 @@ class TranslationBatchRunStats:
     def quality_reset_sources(self) -> set[str]:
         return set(self.quality_reset_reasons)
 
-    def record_review_accepted(self, source_text: str, reason: str = "") -> None:
+    def record_review_accepted(self, source_text: str, reason: str = "", *, overruled: bool = False) -> None:
         with self._lock:
             self.review_accepted[source_text] = str(reason or "")
+            if overruled:
+                self.review_overruled.add(source_text)
 
     def record_review_draft(self, source_text: str, reason: str = "") -> None:
         with self._lock:
@@ -2465,7 +2469,7 @@ def _apply_quality_filter(
                 reset(failure.source, failure.problem, failure.translation)
             elif outcome.status == OUTCOME_ACCEPTED:
                 results[failure.source] = outcome.translation
-                stats.record_review_accepted(failure.source, outcome.reason)
+                stats.record_review_accepted(failure.source, outcome.reason, overruled=outcome.overruled)
             elif outcome.status == OUTCOME_FIXED:
                 results[failure.source] = outcome.translation
                 stats.record_review_fixed(failure.source)

@@ -133,7 +133,11 @@ class SwapAfterTheWholeTaskTests(IsolatedAppDataTestCase):
     def test_cells_confirmed_as_correct_unchanged_count_as_translated(self) -> None:
         """「DCF」「PVC」这样的缩写，模型复查认可原样保留：那一格留着原文也是翻完了。没拿到译文的不算。"""
         text = "水泵运行正常"
-        for record, swapped in ((lambda stats: stats.record_review_accepted(text, "缩写"), True), (lambda stats: stats.record_untranslated([text], "超时"), False)):
+        for record, swapped in (
+            (lambda stats: stats.record_review_accepted(text, "缩写"), True),
+            (lambda stats: stats.record_review_accepted(text, "复查说要译", overruled=True), False),
+            (lambda stats: stats.record_untranslated([text], "超时"), False),
+        ):
             with self.subTest(swapped=swapped):
                 (result,) = self._translate(["合格", text], answers={text: text}, record=record)
                 self._check(result, swapped=swapped)

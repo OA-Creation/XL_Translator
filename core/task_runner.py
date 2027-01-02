@@ -400,7 +400,7 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
         self._review_accepted_sources: set[str] = set()
         #: 本来就是目标语言、按规则原样保留的原文：不算没翻完。译文等于原文又不用复核的，写完文件时再并进来。
         self._kept_as_is: set[str] = set()
-        #: 没拿到译文、译文没通过检查而退回的原文。
+        #: 没拿到译文、译文没通过检查而退回的原文；复查说要译、翻译模型仍原样还回的也算。
         self._unanswered: set[str] = set()
         #: 复查几轮仍没通过、写入最后一版译文的原文 → 复查意见（标需复核，不存记忆库）
         self._review_draft_sources: dict[str, str] = {}
@@ -1651,7 +1651,7 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
         for source in stats.untranslated_sources:
             # 记进总的未译计数：结果报告和「N 条未获得译文」要把这些也算上。
             batch_stats.record_untranslated([source], errors.get(source, ""))
-        self._unanswered.update(stats.untranslated_sources, stats.quality_reset_reasons)
+        self._unanswered.update(stats.untranslated_sources, stats.quality_reset_reasons, stats.review_overruled)
         # 规则没过、复查判意思一致而采用的：不存进记忆库（见 _smart_skips_tm）。
         self._review_accepted_sources.update(stats.review_accepted)
         # 复查几轮仍没通过、写入最后一版的：汇总时标需复核（见 _report_review_drafts）
@@ -1966,7 +1966,7 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
                 )
             )
             self._kept_as_is.update(already_target)
-            self._unanswered.update(batch_stats.untranslated_sources, batch_stats.quality_reset_reasons)
+            self._unanswered.update(batch_stats.untranslated_sources, batch_stats.quality_reset_reasons, batch_stats.review_overruled)
             for source in already_target:
                 api_translations.pop(source, None)
             if already_target:
@@ -1978,7 +1978,7 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
             for source, translation in normal_api_translations.items():
                 if source in already_target:
                     continue
-                if source in batch_stats.review_accepted:
+                if source in batch_stats.review_accepted and source not in batch_stats.review_overruled:
                     # 和原文一样、但模型复查判定本来就该原样保留的（品牌名、型号）：不标复核。
                     continue
                 if str(source or "").strip().lower() == str(translation or "").strip().lower():
