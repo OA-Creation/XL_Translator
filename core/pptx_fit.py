@@ -749,6 +749,90 @@ def _room_sideways(ctx: _PartContext, own, rect: _Rect, gap: float = 0.0) -> tup
     return max(0.0, left - gap), max(0.0, right - gap)
 
 
+def _clear_heights(ctx: _PartContext, own, rect: _Rect, body: _Body, source_h: float,
+                   align: str) -> Callable[[_Layout], tuple[float, float]]:
+    """框和旁边的内容本来就有一截叠着（标题框常有一截空的压在正文框上）：文字最多能排多高（磅），
+    才不盖住原文没盖住的内容；没有这样的内容是无穷大。
+
+    只看读得到的内容（别的形状里的文字、图片、表格和图表），并且在原文文字的中线以外、左右和这份排版的文字
+    对得上；原文已经碰到的，译文最多排到原文那么高。返回一个函数：给一份排版，得到（上面的内容留出的高，
+    下面的内容留出的高）。
+    """
+    top, bottom = rect.y + body.insets["tIns"], rect.bottom - body.insets["bIns"]
+    text_h = source_h * EMU_PER_PT
+    first = {"ctr": (top + bottom - text_h) / 2, "b": bottom - text_h}.get(body.anchor, top)
+    middle = first + text_h / 2  # 原文文字的中线；靠上的往下长，靠下的往上长，居中的上下各长一半
+    limits: list[tuple[_Rect, bool, float]] = []
+    for other in _overlapping_content(ctx, own, rect):
+        if other.y >= middle:
+            height = {"ctr": 2 * (other.y - middle), "b": max(bottom, other.y) - top}.get(body.anchor, other.y - top)
+            limits.append((other, False, max(height / EMU_PER_PT, source_h)))
+        elif other.bottom <= middle and body.anchor in ("ctr", "b"):
+            height = 2 * (middle - other.bottom) if body.anchor == "ctr" else bottom - other.bottom
+            limits.append((other, True, max(height / EMU_PER_PT, source_h)))
+    inner_w = rect.cx - body.insets["lIns"] - body.insets["rIns"]
+
+    def clear(layout: _Layout) -> tuple[float, float]:
+        spare = max(0.0, inner_w - layout.widest * EMU_PER_PT) if align in ("l", "r", "ctr") else 0.0
+        left = rect.x + body.insets["lIns"] + {"r": spare, "ctr": spare / 2}.get(align, 0.0)
+        right = left + inner_w - spare
+        met = [(up, height) for other, up, height in limits if other.x < right and other.right > left]
+        return (min((height for up, height in met if up), default=math.inf),
+                min((height for up, height in met if not up), default=math.inf))
+
+    return clear
+
+
+def _no_limit(_layout: _Layout) -> tuple[float, float]:
+    return math.inf, math.inf
+
+
+def _overlapping_content(ctx: _PartContext, own, rect: _Rect) -> list[_Rect]:
+    """和 rect 叠着的形状里读得到的部分：图片、表格、图表是整块，别的形状是它的文字那几行。"""
+    tree = ctx.root.find(f"{_p('cSld')}/{_p('spTree')}")
+    rects = []
+    for child in _top_level_children(tree) if tree is not None else ():
+        if child is own or _hidden(child):
+            continue
+        other = _shape_rect(ctx, child)
+        if other is None or not other.intersects(rect):
+            continue
+        if child.tag in (_p("pic"), _p("graphicFrame")):
+            rects.append(other)
+        elif child.tag == _p("sp") and _has_text(child):
+            rects.append(_text_rect(ctx, child, other))
+    return rects
+
+
+def _text_rect(ctx: _PartContext, sp, rect: _Rect) -> _Rect:
+    """原文的文字在形状里占的那几行（左右按整个框算）；竖排、旋转的按整个框算。"""
+    body = _resolve_body(ctx, sp, sp.find(_p("txBody")))
+    if body.vert in _SWAPPED_VERT or _rotated(sp) or body.columns > 1:
+        return rect
+    inner_w = (rect.cx - body.insets["lIns"] - body.insets["rIns"]) / EMU_PER_PT
+    layout = _original_layout(ctx, sp, max(1.0, inner_w) if body.wrap else None)
+    if layout is None:
+        return rect
+    top, bottom = rect.y + body.insets["tIns"], rect.bottom - body.insets["bIns"]
+    height = layout.height * EMU_PER_PT
+    first = {"ctr": (top + bottom - height) / 2, "b": bottom - height}.get(body.anchor, top)
+    return _Rect(rect.x, first, rect.cx, height)
+
+
+def _grow_limit(anchor: str, inner_h: float, above: float, below: float) -> float:
+    """框最多能往下加高多少磅，文字才不碰到下面叠着的内容（_clear_heights 的 above、below）。
+
+    居中和靠下的文字会跟着往下移：上面也叠着内容时不加高。
+    """
+    if below == math.inf:
+        return math.inf
+    if anchor == "t":
+        return max(0.0, below - inner_h)
+    if above < math.inf:
+        return 0.0
+    return max(0.0, below - inner_h) / (2 if anchor == "ctr" else 1)
+
+
 # ---------------------------------------------------------------- 文字模型
 
 
@@ -1236,6 +1320,7 @@ class _Body:
     columns: int
     column_gap: int
     warp: str | None
+    anchor: str = "t"
 
 
 def _resolve_body(ctx: _PartContext, sp, tx_body) -> _Body:
@@ -1258,6 +1343,7 @@ def _resolve_body(ctx: _PartContext, sp, tx_body) -> _Body:
         columns=max(1, _int(_first_attr(chain, "numCol"), 1) or 1),
         column_gap=_int(_first_attr(chain, "spcCol"), 0) or 0,
         warp=warp_el.get("prst") if warp_el is not None else None,
+        anchor=_first_attr(chain, "anchor") or "t",
     )
 
 
@@ -1310,6 +1396,9 @@ def _fit_shape(ctx: _PartContext, tx_body) -> str | None:
         before = _original_layout(ctx, sp, width)
         room_w = max(inner_w, before.widest if before else 0.0)
         tolerated_h = before.height if before else 0.0
+        clear = _no_limit
+        if can_grow and before is not None and ctx.layout_mode != LAYOUT_KEEP_SIZE:
+            clear = _clear_heights(ctx, sp, rect, body, before.height, paras[0].align)
 
         def excess(layout: _Layout, height: float) -> float:
             return _excess(layout, room_w if not wrap else None, height)
@@ -1320,24 +1409,31 @@ def _fit_shape(ctx: _PartContext, tx_body) -> str | None:
             return reason, 0.0
 
         if body.kind == "norm":
-            layout = None
+            layout = _layout(paras, atoms, width, autofit_sizer(1.0))
             chosen = NORM_AUTOFIT_STEPS[-1]
             for font_scale, reduction in NORM_AUTOFIT_STEPS:
                 layout = _layout(paras, atoms, width, autofit_sizer(font_scale), reduction)
-                if not excess(layout, capacity):
+                if not excess(layout, min(capacity, *clear(layout))):
                     chosen = (font_scale, reduction)
                     break
             if apply:
                 _write_norm_autofit(tx_body.find(_a("bodyPr")), *chosen)
-            over = excess(layout, capacity)
+            above, below = clear(layout)
+            over = excess(layout, min(capacity, above, below))
             if not over:
                 return None, 0.0
-            grown = can_grow and wrap and _grow_down(ctx, sp, rect, layout.height - inner_h, apply=apply)
-            return (None, 0.0) if grown else (REASON_OVERFLOW, over)
+            extra = layout.height - min(inner_h, above)
+            if can_grow and wrap and extra <= _grow_limit(body.anchor, inner_h, above, below) and _grow_down(
+                    ctx, sp, rect, extra, apply=apply):
+                return None, 0.0
+            # 只是让不开本来就叠着的内容的，字已经缩到最小，不列（和以前一样）。
+            over = excess(layout, capacity)
+            fits = not over or (can_grow and wrap and _grow_down(ctx, sp, rect, layout.height - inner_h, apply=False))
+            return (None, 0.0) if fits else (REASON_OVERFLOW, over)
 
         if can_grow:
             over = _fit_auto_resize(ctx, sp, tx_body, rect, body, paras, atoms, inner_w, inner_h,
-                                    tolerated_h, wrap=wrap, apply=apply)
+                                    tolerated_h, wrap=wrap, apply=apply, clear=clear)
             return (REASON_OVERFLOW if over else None), over
 
         room_h = max(capacity, tolerated_h)
@@ -1415,10 +1511,12 @@ def _widen(align: str, need: float, left: float, right: float) -> tuple[float, f
 
 
 def _fit_auto_resize(ctx, sp, tx_body, rect, body, paras, atoms, inner_w, inner_h, tolerated_h=0.0,
-                     *, wrap: bool, apply: bool = True) -> float:
+                     *, wrap: bool, apply: bool = True, clear: Callable[[_Layout], tuple[float, float]] = _no_limit) -> float:
     """先往空白处长（不换行的先加宽），长不下再缩字号；返回最后冒出多少磅，放下了为 0。
 
     tolerated_h 是原文在这个框里排出的高度：原文本来就超出框，译文排到同样高度也算放下。
+    clear 给出文字不盖住和框叠着的内容最多能排多高（_clear_heights）。框往下加高时，居中和靠下的文字跟着
+    往下移，离上面的内容更远。
     """
     width = inner_w if wrap else None
     full = _layout(paras, atoms, width, explicit_sizer(1.0))
@@ -1429,15 +1527,21 @@ def _fit_auto_resize(ctx, sp, tx_body, rect, body, paras, atoms, inner_w, inner_
         dx_left, dx_right = _widen(paras[0].align if paras else "l", need, *_room_sideways(ctx, sp, rect, ctx.gap))
         room_w = inner_w + (dx_left + dx_right) / EMU_PER_PT
     grown = _Rect(rect.x - dx_left, rect.y, rect.cx + dx_left + dx_right, rect.cy)
-    grow_h = inner_h + _room_below(ctx, sp, grown, ctx.gap) / EMU_PER_PT
-    room_h = max(grow_h, tolerated_h)
+    blank = _room_below(ctx, sp, grown, ctx.gap) / EMU_PER_PT
+
+    def space(layout: _Layout) -> float:
+        return min(blank, _grow_limit(body.anchor, inner_h, *clear(layout)))
 
     def over(layout: _Layout) -> float:
+        above, below = clear(layout)
+        room_h = min(max(inner_h + space(layout), tolerated_h), above + space(layout), below)
         return _excess(layout, None if wrap else room_w, room_h)
 
     scale, layout = _explicit_scale(paras, atoms, width, lambda lay: not over(lay))
+    # 只是让不开本来就叠着的内容的，字已经缩到最小，不列（和以前一样）。
+    left_over = _excess(layout, None if wrap else room_w, max(inner_h + blank, tolerated_h))
     if not apply:
-        return over(layout)
+        return left_over
     if scale < 1:
         _apply_explicit(paras, [(tx_body, paras)], scale)
     if not wrap:
@@ -1448,10 +1552,10 @@ def _fit_auto_resize(ctx, sp, tx_body, rect, body, paras, atoms, inner_w, inner_
             dx_left = min(dx_left, used)
         else:
             dx_right = min(dx_right, used)
-    dy = max(0.0, min(layout.height, grow_h) - inner_h) * EMU_PER_PT
+    dy = min(space(layout), max(0.0, layout.height - min(inner_h, clear(layout)[0]))) * EMU_PER_PT
     if dx_left or dx_right or dy:
         _resize(ctx, sp, rect, dx_left=dx_left, dx_right=dx_right, dy=dy)
-    return over(layout)
+    return left_over
 
 
 def _keep_size(ctx, sp, tx_body, rect, body, paras, atoms, inner_w, inner_h, *, wrap: bool, movable: bool,

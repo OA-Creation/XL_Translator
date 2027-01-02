@@ -277,6 +277,122 @@ def test_auto_resize_box_stops_at_shape_below_then_shrinks(parts, french):
     assert 1080 <= max(_sizes(touched["spauto-near"])) < 1800
 
 
+def _overlap_below(tag: str, *, text: str = "下面的正文", anchor: str = "t", text_at: str = "t"):
+    """The box has a blank tail that already lies over the content below it."""
+    def edit(root):
+        shape = _shape(root, "spauto-free")
+        x, y, cx, cy = _ext(shape)
+        shape.find(f"{P}spPr/{A}xfrm/{A}ext").set("cy", str(3 * cy))
+        props = shape.find(f"{P}txBody/{A}bodyPr")
+        props.set("anchor", anchor)
+        for child in list(props):
+            props.remove(child)
+        etree.SubElement(props, A + tag)
+        below = _add_rect(root, x, y + (2 * cy if anchor == "ctr" else cy + 45720), cx, 914400)
+        if text:
+            body = etree.SubElement(below, P + "txBody")
+            etree.SubElement(body, A + "bodyPr", anchor=text_at)
+            run = etree.SubElement(etree.SubElement(body, A + "p"), A + "r")
+            etree.SubElement(run, A + "t").text = text
+    return edit
+
+
+def _font_scale(touched) -> float:
+    """The smallest size the box is shown at, against its 18 pt source."""
+    norm = touched["spauto-free"].find(f"{A}bodyPr/{A}normAutofit")
+    scale = int(norm.get("fontScale", "100000")) / 100000 if norm is not None else 1.0
+    return scale * min(_sizes(touched["spauto-free"])) / 1800
+
+
+@pytest.mark.parametrize("anchor", ["t", "ctr"])
+@pytest.mark.parametrize("tag", ["spAutoFit", "noAutofit", "normAutofit"])
+def test_text_does_not_run_over_content_the_box_already_touches(parts, french, tag, anchor):
+    root, touched, _issues = _run(parts, french, 3, bilingual=True, edit=_overlap_below(tag, anchor=anchor))
+    assert _font_scale(touched) < 1
+    x, y, cx, cy = _ext(_shape(root, "spauto-free"))
+    assert (y, cy) == (731520, 3 * 658368)  # the box itself stays
+
+
+@pytest.mark.parametrize("anchor", ["t", "ctr", "b"])
+def test_a_tight_box_slightly_over_the_content_below_does_not_grow(parts, french, anchor):
+    def edit(root):
+        _overlap_below("spAutoFit", anchor=anchor)(root)
+        shape = _shape(root, "spauto-free")
+        shape.find(f"{P}spPr/{A}xfrm/{A}ext").set("cy", "658368")
+        x, y, cx, cy = _ext(shape)
+        _shape(root, "obstacle 99").find(f"{P}spPr/{A}xfrm/{A}off").set("y", str(y + cy - 152400))
+
+    root, touched, issues = _run(parts, french, 3, bilingual=True, edit=edit)
+    assert _font_scale(touched) < 1
+    assert _ext(_shape(root, "spauto-free"))[3] == 658368
+    assert all(issue.target is not touched["spauto-free"] for issue in issues)  # fitted or at the floor: no new line
+
+
+def _content_above(anchor: str, tag: str, tall: bool, blocked: bool):
+    """Content reaches down into the box from above; ``blocked`` leaves no blank space under it."""
+    def edit(root):
+        _overlap_below(tag, anchor=anchor, text_at="b")(root)
+        shape = _shape(root, "spauto-free")
+        if not tall:
+            shape.find(f"{P}spPr/{A}xfrm/{A}ext").set("cy", "658368")
+        x, y, cx, cy = _ext(shape)
+        above = _shape(root, "obstacle 99").find(f"{P}spPr/{A}xfrm")
+        above.find(A + "off").set("y", str(y - 457200))
+        reach = 101600 if not tall else cy // 3 if anchor == "ctr" else cy * 2 // 3
+        above.find(A + "ext").set("cy", str(457200 + reach))
+        if blocked:
+            _add_rect(root, x, y + cy, cx, 914400, "98")
+        label = _shape(root, "spauto-label").find(f"{P}spPr/{A}xfrm/{A}off")
+        label.set("x", "4754880")  # out of the way
+    return edit
+
+
+@pytest.mark.parametrize("anchor", ["ctr", "b"])
+@pytest.mark.parametrize("tag", ["spAutoFit", "normAutofit"])
+def test_text_does_not_run_up_over_content_at_the_top_of_the_box(parts, french, anchor, tag):
+    edit = _content_above(anchor, tag, tall=True, blocked=True)
+    _root, touched, _issues = _run(parts, french, 3, bilingual=True, edit=edit)
+    assert _font_scale(touched) < 1
+
+
+@pytest.mark.parametrize("anchor", ["ctr", "b"])
+@pytest.mark.parametrize("tall", [True, False])
+def test_a_box_touched_from_above_still_grows_into_blank_space_below(parts, french, anchor, tall):
+    edit = _content_above(anchor, "spAutoFit", tall=tall, blocked=False)
+    root, touched, issues = _run(parts, french, 3, bilingual=True, edit=edit)
+    assert _font_scale(touched) == 1
+    assert _ext(_shape(root, "spauto-free"))[3] > (3 if tall else 1) * 658368
+    assert all(issue.target is not touched["spauto-free"] for issue in issues)
+
+
+@pytest.mark.parametrize("anchor", ["t", "ctr", "b"])
+@pytest.mark.parametrize("side", ["empty part below", "empty part above", "beside"])
+def test_touching_where_nothing_readable_is_does_not_matter(parts, french, anchor, side):
+    """Only the lines of a neighbour count, and only where they are in the way of the text."""
+    def edit(root):
+        _overlap_below("spAutoFit", anchor=anchor, text_at="t" if side == "empty part above" else "b")(root)
+        shape = _shape(root, "spauto-free")
+        shape.find(f"{P}spPr/{A}xfrm/{A}ext").set("cy", "658368")
+        x, y, cx, cy = _ext(shape)
+        other = _shape(root, "obstacle 99").find(f"{P}spPr/{A}xfrm")
+        place = {"empty part below": (x, y + cy - 152400, 2286000), "empty part above": (x, y - 482600, 635000),
+                 "beside": (x + cx - 45720, y, cy)}[side]
+        for key, value in zip(("x", "y"), place):
+            other.find(A + "off").set(key, str(value))
+        other.find(A + "ext").set("cy", str(place[2]))
+
+    _root, touched, issues = _run(parts, french, 3, bilingual=True, edit=edit)
+    assert _font_scale(touched) == 1
+    assert all(issue.target is not touched["spauto-free"] for issue in issues)
+
+
+@pytest.mark.parametrize("tag", ["spAutoFit", "noAutofit", "normAutofit"])
+def test_a_shape_without_text_under_the_box_does_not_shrink_it(parts, french, tag):
+    _root, touched, issues = _run(parts, french, 3, bilingual=True, edit=_overlap_below(tag, text=""))
+    assert _font_scale(touched) == 1
+    assert all(issue.target is not touched["spauto-free"] for issue in issues)
+
+
 # ---------------------------------------------------------------- 表格、组合、竖排、旋转
 
 
