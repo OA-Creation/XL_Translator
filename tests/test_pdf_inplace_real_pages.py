@@ -2,6 +2,9 @@
 from __future__ import annotations
 
 import json
+import subprocess
+import sys
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -201,3 +204,12 @@ def test_garbled_text_under_a_watermark_still_goes_to_text_recognition(tmp_path,
 
     extract.run(_save(tmp_path, build), tmp_path / "work", 200, "eng", (0,), 1, None, reader=object())
     assert "Pressure gauge" in seen[0]
+
+
+def test_word_and_excel_work_without_the_pdf_component():
+    """PyMuPDF is an optional download; Word and Excel use ``in_lexicon`` of this package without it."""
+    code = ("import sys; sys.modules['pymupdf'] = sys.modules['fitz'] = None\n"
+            "from core.formats.pdf.pdf_vector.classify import in_lexicon\n"
+            "import core.formats.pdf.pdf_babeldoc_check\n")
+    done = subprocess.run([sys.executable, "-c", code], cwd=Path(__file__).parents[1], capture_output=True, text=True)
+    assert done.returncode == 0, done.stderr

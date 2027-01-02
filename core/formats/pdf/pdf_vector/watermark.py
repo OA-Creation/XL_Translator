@@ -8,10 +8,11 @@ from __future__ import annotations
 
 from collections import Counter
 
-import pymupdf as fitz
 from loguru import logger
 
 from core.formats.pdf.pdf_unseen_text import SeenText
+
+from .common import fitz
 
 #: 方向离横竖都超过约 11 度才算斜着
 _OBLIQUE = 0.2
