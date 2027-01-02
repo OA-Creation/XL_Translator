@@ -398,6 +398,10 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
         self._marked_sources: dict[str, str] = {}
         # 规则没过、模型复查判意思一致而采用的原文：不存进记忆库（core/translation_review）。
         self._review_accepted_sources: set[str] = set()
+        #: 本来就是目标语言、按规则原样保留的原文：不算没翻完。译文等于原文又不用复核的，写完文件时再并进来。
+        self._kept_as_is: set[str] = set()
+        #: 没拿到译文、译文没通过检查而退回的原文；复查说要译、翻译模型仍原样还回的也算。
+        self._unanswered: set[str] = set()
         #: 复查几轮仍没通过、写入最后一版译文的原文 → 复查意见（标需复核，不存记忆库）
         self._review_draft_sources: dict[str, str] = {}
         self._inline_mark_engine: InlineMarkEngine | None = None
@@ -1235,11 +1239,15 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
                 )
 
             if formula_swaps:
+                # 复查认可的缩写、上次定稿沿用的、记忆库里就是这样的：译文等于原文，也没标需复核。
+                self._kept_as_is.update(
+                    text for text, value in global_translations.items()
+                    if text.strip() == str(value or "").strip() and text not in excel_review_marks and text not in self._unanswered
+                )
                 self._swap_formula_texts(
                     formula_swaps,
                     file_results,
-                    quality_issues=quality_issues,
-                    rate_limited=bool(rate_limited),
+                    texts_by_source={str(item.path): texts for item, texts in zip(self._files, file_texts, strict=False)},
                     need_autofit=need_autofit,
                     target_lang=target_lang,
                     source_lang=source_lang,
@@ -1643,6 +1651,7 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
         for source in stats.untranslated_sources:
             # 记进总的未译计数：结果报告和「N 条未获得译文」要把这些也算上。
             batch_stats.record_untranslated([source], errors.get(source, ""))
+        self._unanswered.update(stats.untranslated_sources, stats.quality_reset_reasons, stats.review_overruled)
         # 规则没过、复查判意思一致而采用的：不存进记忆库（见 _smart_skips_tm）。
         self._review_accepted_sources.update(stats.review_accepted)
         # 复查几轮仍没通过、写入最后一版的：汇总时标需复核（见 _report_review_drafts）
@@ -1956,6 +1965,8 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
                     or is_kept_measurement(source, translation, target_lang)
                 )
             )
+            self._kept_as_is.update(already_target)
+            self._unanswered.update(batch_stats.untranslated_sources, batch_stats.quality_reset_reasons, batch_stats.review_overruled)
             for source in already_target:
                 api_translations.pop(source, None)
             if already_target:
@@ -1967,7 +1978,7 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
             for source, translation in normal_api_translations.items():
                 if source in already_target:
                     continue
-                if source in batch_stats.review_accepted:
+                if source in batch_stats.review_accepted and source not in batch_stats.review_overruled:
                     # 和原文一样、但模型复查判定本来就该原样保留的（品牌名、型号）：不标复核。
                     continue
                 if str(source or "").strip().lower() == str(translation or "").strip().lower():
@@ -2000,6 +2011,7 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
                         api_translations[source] = result.translation.strip()
                     elif result.action == MIXED_ACTION_UNCERTAIN:
                         api_translations[source] = source
+                        self._unanswered.add(source)
                     if result.mark_kind:
                         _set_excel_review_mark(
                             excel_review_marks,
@@ -2054,6 +2066,7 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
                     for text in dict.fromkeys([*misses, *mixed_texts])
                     if text not in api_translations and text not in already_target
                 ]
+                self._unanswered.update(unfinished)
                 for text in unfinished:
                     # 原样写回并标需复核：用户在文件里看得到哪些格子还没翻。
                     api_translations[text] = text
@@ -4312,8 +4325,7 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
         formula_swaps: dict[str, FormulaSwaps],
         file_results: list[dict],
         *,
-        quality_issues: list[dict],
-        rate_limited: bool,
+        texts_by_source: dict[str, set[str]],
         need_autofit: bool,
         target_lang: str,
         source_lang: str,
@@ -4322,11 +4334,11 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
     ) -> None:
         """全部文件写完以后改公式：有把握的换文字，会算错的改成原文件里存着的数。
 
-        改过公式的成品和原文件对不上，不能再接着续译。所以只要还有一格续译会去补、有内容没拿到译文、
-        有文件失败或任务停止，整个任务一条都不换。续译会不会去补，直接用续译建补译清单的那两步对成品再问一遍：
-        单元格是 build_excel_coverage_plan，文本框、批注、图表是 _collect_embedded_texts；读不出来当没翻完。
-        「翻完」只指续译不会再补：续译看不见的漏译（认不出语言的格子、译了一部分的图表）不拦。
-        分表名续译每次都重翻，没有清单：开着翻译而仍是原名、又认得出是源语言的，当没翻完。
+        改过公式的成品和原文件对不上，不能再接着续译。所以一份文件里只要还有一处没翻完，或者任务停止了，
+        这份就不改。续译会不会去补，直接用续译建补译清单的那两步对成品再问一遍：单元格是
+        build_excel_coverage_plan，文本框、批注、图表是 _collect_embedded_texts；读不出来当没翻完。
+        本来就该原样保留的（``_kept_as_is``）留着原文也是翻完了，没拿到译文的（``_unanswered``）不算。
+        分表名不看：公式引用着而有意保留、缩写照抄都是常事，续译弹窗也不数它。
         """
 
         excel_output = self._settings.excel_output
@@ -4336,6 +4348,8 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
                 return False
             source = Path(str(entry.get("source_path") or ""))
             output = Path(str(entry.get("output_path") or ""))
+            if self._unanswered & texts_by_source.get(str(source), set()):
+                return False
             langs = {"target_lang": target_lang, "source_lang": file_source_langs.get(str(source), source_lang)}
             try:
                 names = xls_sheet_names(source) if source.suffix.lower() == ".xls" else workbook_sheet_titles(source)
@@ -4353,7 +4367,7 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
                     original_sheet_names=names,
                     **langs,
                 )
-                if plan.source_units or self._collect_embedded_texts(
+                if set(plan.source_texts) - self._kept_as_is or self._collect_embedded_texts(
                     output,
                     source.name,
                     excel_output=excel_output,
@@ -4361,32 +4375,23 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
                     source_lang=langs["source_lang"],
                     coverage=True,
                     checking=clones,
-                ):
+                ) - self._kept_as_is:
                     return False
             except Exception as exc:  # noqa: BLE001 - 数不出来就当没翻完，不换
                 logger.warning(f"数不出还有几处没翻 {source.name}：{exc!r}")
                 return False
-            coverage_source = resolve_coverage_source_lang(langs["source_lang"])
-            return not excel_output.translate_sheet_names or not any(
-                name in written
-                and not is_generated_original_sheet_title(name, names)
-                and should_translate(name, **langs)
-                and looks_like_source_text(name, source_lang=coverage_source, target_lang=target_lang)
-                for name in names
-            )
+            return True
 
-        missing = {"api_unavailable", "quality_filter_reset", "suspected_source_language_mismatch"}
-        finished = (
-            not rate_limited
-            and not any(issue.get("type") in missing for issue in quality_issues)
-            and all(complete(entry) for entry in file_results)
-            and not self._stop_event.is_set()
-        )
+        # 先全部核对完，再看一次停没停：核对大表要一会儿，停止了就一份都不改。
+        whole = {source for entry in file_results if (source := str(entry.get("source_path") or "")) in formula_swaps and complete(entry)}
+        if self._stop_event.is_set():
+            whole.clear()
         for entry in file_results:
             source = str(entry.get("source_path") or "")
             if (swaps := formula_swaps.get(source)) is None or not entry.get("success"):
                 continue
             output = Path(str(entry["output_path"]))
+            finished = source in whole
             if finished and self._swap_in_output(output, swaps, staging_dir):
                 kept = [item for item in entry["review_items"] if item.get("category") != REVIEW_CATEGORY_FORMULA_TEXT]
                 entry["review_items"] = [*kept, *swaps.items]

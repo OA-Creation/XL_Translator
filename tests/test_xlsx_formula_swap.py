@@ -277,6 +277,48 @@ def test_saved_text_errors_and_array_formulas_are_kept_as_they_were(tmp_path: Pa
     assert items[0]["action"].startswith("4 条公式") and items[0]["action"].endswith("D1:D3、E1")
 
 
+@pytest.mark.parametrize("joined", ['A2&"-"&B2', 'UPPER(A2)', 'IF(A2="","",CONCATENATE(A2,B2))'])
+def test_code_joined_from_translated_cells_still_finds_its_row(tmp_path: Path, joined: str) -> None:
+    """拼出来的编码自己没译，拼它的格译了：留着公式会拼出别的字，按它查找就查不到了，查找的那格改成数。"""
+    formulas = {
+        "D1": f"={joined}", "D2": '=IF(A9="","",A9&"-"&B2)', "E1": "=MATCH(D1,F1:F5,0)", "E2": '=IF(D1="合格-2",1,0)', "E3": "=LEN(D4)",
+        "D3": "=D1", "D4": '=D3&"号"', "E4": "=MATCH(D2,F1:F5,0)", "F2": "合格-2",
+    }  # fmt: skip
+    path = _save_results(_book(tmp_path / "a.xlsx", formulas), D1="合格-2", D2="", D3="合格-2", D4="合格-2号", E1="2", E2="1", E3="5", E4="#N/A")
+    written, _ = _write(path, formula_display_value_backfill=True)
+    assert written == {**formulas, "E1": 2, "E2": 1, "E3": 5}
+
+
+@pytest.mark.parametrize("reader", ['IF(D1="合格-2","OK","NG")', "VLOOKUP(D1,F1:G5,2,0)", "VLOOKUP(D3,F1:G5,2,0)", "LEFT(D3,2)", 'INDEX(G1:G5,MATCH("合格-2",D1:D5,0))'])
+def test_text_found_by_a_joined_code_becomes_its_saved_text(tmp_path: Path, reader: str) -> None:
+    formulas = {"D1": '=A2&"-"&B2', "D3": "=D1", "E1": f"={reader}", "F2": "合格-2", "G2": "OK"}
+    path = _save_results(_book(tmp_path / "a.xlsx", formulas), D1="合格-2", D3="合格-2", E1="OK")
+    written, _ = _write(path, formula_display_value_backfill=True)
+    assert written == {**formulas, "E1": "OK"}
+
+
+@pytest.mark.parametrize("sheet", ["数据", "2026", "1月"])
+def test_text_joined_only_to_be_shown_stays_live(tmp_path: Path, sheet: str) -> None:
+    """标题、说明这样拼出来的文字留着公式，显示的是译文；同一列里别的行不受连累。"""
+    formulas = {"D1": '=A1&"-"&B1', "D2": "=CONCATENATE(A2,B2)", "D3": '=IF(A2="合格",A2&B2,"")', "D4": "=UPPER(D1)"}
+    path = _save_results(_book(tmp_path / "a.xlsx", formulas), D1="状态-1", D2="合格2", D3="合格2", D4="状态-1")
+    with zipfile.ZipFile(path) as package:
+        parts = {name: package.read(name) for name in package.namelist()}
+    assert '"数据"'.encode() in parts["xl/workbook.xml"]
+    with zipfile.ZipFile(path, "w") as package:
+        for name, data in parts.items():
+            package.writestr(name, data.replace('"数据"'.encode(), f'"{sheet}"'.encode()) if name == "xl/workbook.xml" else data)
+    written, items = _write(path, formula_display_value_backfill=True)
+    assert written == {**formulas, "D3": '=IF(A2="Pass",A2&B2,"")'}
+    assert [item["category"] for item in items] == ["formula_text_replaced"]
+
+
+def test_only_the_rows_that_read_a_joined_code_are_fixed(tmp_path: Path) -> None:
+    book = _shared(_book(tmp_path / "a.xlsx", {"F1": "=A2&B2", "F2": "x"}), "D1:D3", "COUNTIF(F1,\"x\")+LEN(F1)")
+    written, _ = _write(_save_results(book, F1="合格2"), formula_display_value_backfill=True)
+    assert (written["D1"], written["D3"]) == (7, '=COUNTIF(F3,"x")+LEN(F3)')
+
+
 def test_fixing_the_first_cell_of_a_shared_formula_hands_it_on(tmp_path: Path) -> None:
     path = _save_results(_shared(_book(tmp_path / "a.xlsx", {}, ["通过", "合格", "不合格", "待定", "合格"]), "D1:D5", 'IF(A1="合格",1,0)'))
     formulas, _ = _write(path)

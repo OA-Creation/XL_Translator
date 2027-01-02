@@ -80,6 +80,7 @@ class Proof(NamedTuple):
     reads: list[Area]
     anywhere: bool  # 有 OFFSET：可能读到任何一格
     shows_text: bool  # 结果可能是译过的文字
+    joins_text: bool  # 结果可能是用译过的文字拼出来、改出来的，不是照搬哪一格
 
 
 def prove(
@@ -93,7 +94,7 @@ def prove(
     grown = sum(len(new.replace('"', '""')) - len(old.replace('"', '""')) for old, new in prover.edits.values())
     if sum(len(token.value) for token in tokens) + grown > MAX_FORMULA_LEN:
         raise Unproven
-    return Proof(prover.edits, prover.reads, prover.anywhere, state == TEXT)
+    return Proof(prover.edits, prover.reads, prover.anywhere, state == TEXT, prover.joins_text)
 
 
 def _parse(tokens: list) -> list[Any]:
@@ -151,6 +152,7 @@ class _Prover:
         self.edits: dict[int, tuple[str, str]] = {}
         self.reads: list[Area] = []
         self.anywhere = False
+        self.joins_text = False
 
     # ── 值 ────────────────────────────────────────────────────────────────
     def value(self, part: list[Any]) -> _State:
@@ -183,7 +185,10 @@ class _Prover:
             return states[0] if states else SAME
         if LENGTH in states:
             raise Unproven
-        return max(states) if "&" in operators and states else SAME
+        if "&" not in operators or not any(states):
+            return SAME
+        self.joins_text = True
+        return TEXT
 
     def _one(self, item: Any) -> _State:
         if isinstance(item, _Call):
@@ -317,7 +322,9 @@ class _Prover:
                 self.value(args[at])
             return max([SAME, *(self._not_length(part) for at, part in enumerate(args) if at not in conditions)])
         if name in ("IFERROR", "IFNA") or name in _KEEPS_TEXT:
-            return max([SAME, *(self._not_length(part) for part in args)])
+            state = max([SAME, *(self._not_length(part) for part in args)])
+            self.joins_text |= state == TEXT and name in _KEEPS_TEXT and name != "T"
+            return state
         if name in ("INDEX", "CHOOSE"):
             states = [self._not_length(part) for part in args]
             return states[0] if name == "INDEX" else max([SAME, *states[1:]])

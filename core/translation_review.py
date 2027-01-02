@@ -235,6 +235,8 @@ class RepairOutcome:
     translation: str
     reason: str = ""
     rounds: int = 0
+    #: ``accepted`` 时：复查说要译，翻译模型重译后还是原样还回。复查认可原样保留的不算。
+    overruled: bool = False
     #: ``rejected`` 时：``translation`` 是复查看过、模型也答了的一版真正的译文（不是原文、没有硬伤）。
     #: 调用方写入这一版并标需复核、意见进报告，不再整条写回原文（maple 2026-12-01）。
     draft: bool = False
@@ -840,7 +842,7 @@ def review_and_repair(
             if is_kept_as_is(source, previous) and is_kept_as_is(source, candidate):
                 # 翻译模型原样还回，复查说要译，翻译模型带着复查的理由重译还是原样还回（见模块说明）。
                 kept = echo_retried.get(source) or kept_after_objection_reason(reason)
-                outcomes[source] = RepairOutcome(OUTCOME_ACCEPTED, candidate, kept, rounds)
+                outcomes[source] = RepairOutcome(OUTCOME_ACCEPTED, candidate, kept, rounds, overruled=source not in echo_retried)
                 continue
             problem = rule_problem(source, candidate)
             if not problem:

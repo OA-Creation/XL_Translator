@@ -473,6 +473,7 @@ def test_echo_the_review_is_unsure_about_is_kept_as_is_without_retranslating():
     outcome, calls = _echo_repair(ReviewEngine(verdicts={"Ai": ("uncertain", "单独的 Ai 看不出是变量还是缩写")}))
     assert outcome.status == OUTCOME_ACCEPTED and outcome.translation == "Ai"
     assert outcome.reason.startswith("原样保留") and "看不出" in outcome.reason
+    assert not outcome.overruled
     assert calls == []
 
 
@@ -514,6 +515,7 @@ def test_echo_the_review_says_is_untranslated_is_retranslated_with_the_reason():
 def test_echo_kept_after_the_translator_saw_the_objection():
     outcome, calls = _echo_repair(ReviewEngine(verdicts={"Ai": ("not_equivalent", "Ai 可能是 AI 的缩写")}))
     assert outcome.status == OUTCOME_ACCEPTED and outcome.translation == "Ai"
+    assert outcome.overruled  # 复查说要译：没翻成，和复查认可的分开记
     assert "看过复查意见" in outcome.reason and "AI 的缩写" in outcome.reason
     assert calls == ["Ai"]
 

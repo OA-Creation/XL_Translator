@@ -27,6 +27,8 @@ MAX_ROW, MAX_COL = 1_048_576, 16_384
 _MAX_WILDCARD_CELLS = 200
 #: 公式一条引一条，最多顺着找这么多遍，再长的都当会变。
 _MAX_ROUNDS = 50
+#: 写入后显示什么不知道的格，``after`` 用它开头：和什么都不相等。
+_UNKNOWN = "\ue000未知"
 
 _REF_RE = re.compile(
     r"(?:(?P<sheet>'(?:[^']|'')+'|[^'!:\[\]]+)!)?"
@@ -179,6 +181,7 @@ class SwapPlanner:
         self._matches: dict[tuple[Area, Area, bool, bool], bool] = {}
         #: 另外算出来显示文字的公式格：不像存着文字的那样会换成译文，显示的字会跟着引用的格变
         self._untouched_text: set[tuple[str, int, int]] = set()
+        self._unknown = 0
         #: 数组公式写在哪一格 → 结果占哪些格
         self._spills: dict[tuple[str, int, int], Area] = {}
         #: ``settle`` 的结果：（分表名, 公式写在哪一格）→ 要换的文字；分表名 →（行, 列）→ 改成的数，``None`` 是没有存
@@ -264,6 +267,20 @@ class SwapPlanner:
                 self._kept.append(_Kept(key[0], *cells[0], "", None, cells, True))
                 self._masters.add(key)
         loose: dict[str, _Rows] = defaultdict(_Rows)
+        #: 这一轮、上一轮新发现的「显示的文字会跟着译文变」的公式格（``=A2&"-"&B2``）
+        fresh: dict[str, _Rows] = defaultdict(_Rows)
+
+        def joins(sheet: str, cells: list[tuple[int, int]]) -> None:
+            """公式留着，读它的那些公式照「译成了别的字」再证一遍：照样显示它的留着，按它查找、比较的改成存着的结果。"""
+            for cell in cells:
+                if not (saved := self._saved[sheet].get(cell)) or saved.kind != "str" or not saved.text:
+                    continue
+                if (spill := self._spills.get((sheet, *cell))) and spill[1:3] != spill[3:]:  # 别的格显示什么没有记
+                    for row in range(spill.first_row, spill.last_row + 1):
+                        for col in range(spill.first_col, spill.last_col + 1):
+                            loose[sheet].add(row, col)
+                elif self._rewords(sheet, *cell, saved.text):
+                    fresh[sheet].add(*cell)
 
         def fails(sheet: str, cells: list[tuple[int, int]]) -> None:
             for cell in cells:
@@ -280,7 +297,7 @@ class SwapPlanner:
         proven: list[tuple[_Kept, list[tuple[int, int]], Proof]] = []
         for formula in self._kept:
             units: list[tuple[list[tuple[int, int]], Proof | None]] = [(formula.cells, self._proof(formula, formula.filled, formula.cells, text_may_change))]
-            if units[0][1] is None and formula.single and len(formula.cells) > 1:  # 成片填充的逐格再看
+            if ((first := units[0][1]) is None or first.joins_text) and formula.single and len(formula.cells) > 1:  # 成片填充的逐格再看
                 units = [([cell], self._proof(formula, Area(formula.sheet, *cell, *cell), [cell], text_may_change)) for cell in formula.cells]
             votes = Counter(tuple(sorted(proof.edits.items())) for _, proof in units if proof is not None and proof.edits)
             chosen = dict(votes.most_common(1)[0][0]) if votes else {}  # 各格共用一条，只能是一种换法
@@ -291,17 +308,30 @@ class SwapPlanner:
                     fails(formula.sheet, cells)
                 else:
                     proven.append((formula, cells, proof))
+                    if proof.joins_text:
+                        joins(formula.sheet, cells)
         for _ in range(_MAX_ROUNDS):
-            if not any(loose.values()):
+            if not any(loose.values()) and not any(fresh.values()):
                 break
+            recent, fresh = fresh, defaultdict(_Rows)
             rest = []
-            for entry in proven:
-                formula, cells, proof = entry
+            for formula, cells, proof in proven:
                 if proof.anywhere or any(loose[area.sheet].first_in(area) is not None for area in proof.reads):
                     fails(formula.sheet, cells)
+                elif any(rows[area.sheet].first_in(area) is not None for area in proof.reads for rows in (recent, fresh)):
+                    for some in [[cell] for cell in cells] if formula.single else [cells]:
+                        filled = Area(formula.sheet, *some[0], *some[0]) if formula.single else formula.filled
+                        again = self._proof(formula, filled, some, text_may_change, proof.edits)
+                        if again is None or again.edits != proof.edits:
+                            fails(formula.sheet, some)
+                            continue
+                        rest.append((formula, some, again))
+                        if again.shows_text:
+                            joins(formula.sheet, some)
                 else:
-                    rest.append(entry)
-            proven, stable = rest, len(rest) == len(proven)
+                    rest.append((formula, cells, proof))
+            stable = sum(len(cells) for _, cells, _ in rest) == sum(len(cells) for _, cells, _ in proven) and not any(fresh.values())
+            proven = rest
             if stable:
                 break
         else:
@@ -312,6 +342,18 @@ class SwapPlanner:
             if proof.edits:
                 self.edits[formula.sheet, formula.row, formula.col] = proof.edits
 
+    def _rewords(self, sheet: str, row: int, col: int, text: str) -> bool:
+        """这一格重新计算后会显示别的字，是什么不知道。已经记过的返回 ``False``。"""
+        if self._texts[sheet][row, col][1].startswith(_UNKNOWN):
+            return False
+        self._unknown += 1
+        for index in (self._before, self._after):
+            index[sheet, _loose(text)].remove((row, col, text, text))
+        self.text_cell(sheet, row, col, text, f"{_UNKNOWN}{self._unknown}")
+        for known in (self._hits, self._wrong, self._matches):
+            known.clear()
+        return True
+
     def _proof(self, formula: _Kept, filled: Area | None, cells: list[tuple[int, int]], text_may_change: bool, given: dict[int, tuple[str, str]] | None = None) -> Proof | None:
         if not (tokens := tokens_of(formula.text)):
             return None
@@ -320,9 +362,9 @@ class SwapPlanner:
         except Unproven:
             return None
         if proof.shows_text:
-            # 存着数（或错误值）：没显示译过的那些格。存着文字：同样的字没译，它取的那一格也没译。
-            kinds = {saved and saved.kind for saved in (self._saved[formula.sheet].get(cell) for cell in cells)}
-            if None in kinds or (text_may_change and "str" in kinds) or any((formula.sheet, *cell) in self._untouched_text for cell in cells):
+            # 存着数（或错误值）、空文字：没显示译过的那些格。存着文字：同样的字没译，它取的那一格也没译；几格拼起来的会变（``joins``）。
+            shown = [self._saved[formula.sheet].get(cell) for cell in cells]
+            if None in shown or (text_may_change and any(saved and saved.kind == "str" and saved.text for saved in shown)) or any((formula.sheet, *cell) in self._untouched_text for cell in cells):
                 return None
         return proof
 
@@ -390,7 +432,7 @@ class SwapPlanner:
             # 这一行暂时不是这段文字（整列填充的公式每行比自己那一格）：看同一列。
             area = area._replace(first_row=1, last_row=MAX_ROW)
             new = hits.first_in(area)
-        if new is None or self._live[area.sheet].first_in(area) is not None:
+        if new is None or new.startswith(_UNKNOWN) or self._live[area.sheet].first_in(area) is not None:
             return None
         if self._wrong_of(area.sheet, word, new).first_in(area) is not None:
             return None
