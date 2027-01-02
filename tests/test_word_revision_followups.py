@@ -418,6 +418,49 @@ def _toc_paragraph_xml(path: Path) -> list[bytes]:
 class TocWithRevisionsTests(IsolatedAppDataTestCase):
     """问题 3：带修订的目录条目照样原样保留，和不带修订时一样。"""
 
+    def test_tracked_paragraphs_that_are_only_a_link_are_translated(self) -> None:
+        """Word 比较文档把新链接写成修订里的域：整段几乎都是链接时也照常翻，网址、目录条目不动。"""
+
+        def link(shown: str, code: str) -> str:
+            mark = '<w:r><w:fldChar w:fldCharType="{}"/></w:r>'.format
+            return (
+                f'<w:p {W}><w:ins w:id="{len(shown) + 700}" {STAMP}>{mark("begin")}'
+                f'<w:r><w:instrText xml:space="preserve">{code}</w:instrText></w:r>{mark("separate")}'
+                f'<w:r><w:t>{shown}</w:t></w:r>{mark("end")}</w:ins></w:p>'
+            )
+
+        url = "https://example.com/a"
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            source = root / "links.docx"
+            doc = Document()
+            paragraphs = [
+                link(NOTE, f' HYPERLINK "{url}" '),
+                link(url, f' HYPERLINK "{url}" '),
+                link("第一章 概况", ' HYPERLINK \\l "_Toc100" '),
+            ]
+            for index, xml in enumerate(paragraphs):
+                doc.element.body.insert(index, parse_xml(xml))
+            doc.styles.add_style("Protocole", 1)  # 样式名里夹着 toc 的不是目录
+            doc.paragraphs[0].style = "Protocole"
+            doc.save(source)
+
+            segments = extract_word_segments(source, target_lang="en", revision_mode=REVISION_MODE_TRANSLATE)
+            self.assertEqual([segment.source for segment in segments], [NOTE])
+            for only in (False, True):
+                output = write_bilingual_docx(
+                    source_path=source,
+                    output_dir=root / f"out-{only}",
+                    translations=TRANSLATIONS,
+                    target_lang="en",
+                    revision_mode=REVISION_MODE_TRANSLATE,
+                    output_translation_only=only,
+                )
+                texts = [paragraph_versions(p._p)[1] for p in Document(str(output)).paragraphs]
+                self.assertEqual(texts, [NOTE, TRANSLATIONS[NOTE], url, "第一章 概况"])
+            plan = build_word_coverage_plan(output, target_lang="en", revision_mode=REVISION_MODE_TRANSLATE)
+            self.assertEqual(plan.source_units, [])
+
     def test_toc_entries_with_revisions_are_left_alone(self) -> None:
         body_translations = {
             "第一章 工程概况": "Chapter 1 Project overview",

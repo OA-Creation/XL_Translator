@@ -143,6 +143,22 @@ def _convert_in(holder, relate: Callable[[str], str]) -> list:
     return [link for link in links if link is not None]
 
 
+def only_link_fields(paragraph) -> bool:
+    """这一段里的域全是写完整的超链接，没有目录条目。"""
+    codes: list[str] = []
+    for node in paragraph.iter(f"{_W}fldChar", f"{_W}instrText", f"{_W}delInstrText", f"{_W}fldSimple"):
+        kind = node.get(f"{_W}fldCharType")
+        if node.tag == f"{_W}fldSimple":
+            codes.append(node.get(f"{_W}instr") or "")
+        elif kind == "begin":
+            codes.append("")
+        elif kind is None:
+            if not codes:
+                return False  # 域从前面的段落开始
+            codes[-1] += node.text or ""
+    return bool(codes) and all(_LINK_RE.fullmatch(code) and "_Toc" not in code for code in codes)
+
+
 def _bring_ends_back(root) -> None:
     """链接的结束标记落在下一段开头（在链接末尾按回车就会这样）：挪回链接那一段，不然两段都当成域、都不翻。"""
     for paragraph in root.iter(f"{_W}p"):
