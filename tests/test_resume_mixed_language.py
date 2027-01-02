@@ -166,6 +166,25 @@ def test_an_uncertain_verdict_is_kept_but_a_failed_request_is_asked_again(tmp_pa
     assert once[REBAR].mark_kind == twice[REBAR].mark_kind
 
 
+@pytest.mark.parametrize("failing", ["retry", "review"])
+def test_a_failed_retry_or_review_is_done_again(tmp_path: Path, failing: str) -> None:
+    """第一遍的译文没过检查，重试或复查又因为断线、限流没答成（没有人按停止）：不算定了，接着翻时再补。"""
+
+    class Broken(KeepsForeignEngine):
+        def chat(self, system: str, user: str) -> str:
+            if isinstance(json.loads(user), dict) == (failing == "review") and (
+                failing == "review" or "上一轮结果未通过质量校验" in system
+            ):
+                raise RuntimeError("down")
+            return super().chat(system, user)
+
+    run(tmp_path / "1.jsonl", Broken(fixes_on_retry=False), [REBAR], only=True)
+    model = KeepsForeignEngine(fixes_on_retry=True)
+    results = run(tmp_path / "2.jsonl", model, [REBAR], previous=tmp_path / "1.jsonl", only=True)
+    assert results[REBAR].translation == FIXED[REBAR][1]
+    assert all("上一轮结果未通过质量校验" in s or "verdict" in s for s in model.systems), "第一遍的回答已经付过钱"
+
+
 def test_counts_include_mixed_answers(tmp_path: Path) -> None:
     path = tmp_path / "1.jsonl"
     writer = resume_ledger.LedgerWriter(path)

@@ -118,6 +118,8 @@ class MixedLanguageResult:
     leftover: tuple[str, ...] = ()
     # 模型真的这样答过。停止、请求失败时程序自己填的「拿不准」不是，续译时要再问。
     from_model: bool = False
+    # 重试或复查有请求没答成（断线、限流、没余额）：这个结果还不算定，续译时再补。
+    cut_short: bool = False
 
     @property
     def has_translation(self) -> bool:
@@ -335,8 +337,8 @@ def _translate_mixed_language_texts_plain(
         good = result.action != MIXED_ACTION_UNCERTAIN and not _mixed_result_needs_recovery(
             result, translation_only=translation_only
         )
-        if recovered and not good and should_stop and should_stop():
-            return  # 停止打断了重试或复查：没定，续译时接着做。
+        if recovered and not good and (result.cut_short or (should_stop and should_stop())):
+            return  # 停止打断了重试或复查，或者它们没答成：没定，续译时接着做。
         _remember(result, settled=True)
 
     def _translate_one_batch(batch: list[str]) -> dict[str, MixedLanguageResult]:
@@ -883,6 +885,7 @@ def _recover_one_mixed_result(
             )
         pending = set(futures)
         fallback: MixedLanguageResult | None = None
+        cut_short = False
         while pending:
             done, pending = wait(tuple(pending), return_when=FIRST_COMPLETED)
             for future in done:
@@ -891,6 +894,7 @@ def _recover_one_mixed_result(
                 except Exception as exc:  # noqa: BLE001 - another recovery branch may still succeed
                     # 另一条恢复分支可能还会成功，这里不打扰用户。
                     logger.debug(f"混合语言恢复分支失败：{exc!r}")
+                    cut_short = True
                     continue
                 if candidate is None:
                     continue
@@ -903,7 +907,10 @@ def _recover_one_mixed_result(
                     return candidate
 
     stats.failed_count += 1
-    return fallback if fallback is not None else _uncertain_result(result.source, note="recovery_failed")
+    if fallback is None:
+        return _uncertain_result(result.source, note="recovery_failed")
+    fallback.cut_short = fallback.cut_short or cut_short
+    return fallback
 
 
 def _retry_one_mixed_source(
@@ -921,6 +928,7 @@ def _retry_one_mixed_source(
 ) -> MixedLanguageResult:
     attempts = max(1, int(retry_attempts or 1))
     last_result = _uncertain_result(source, note="retry_not_run")
+    cut_short = False
     for _ in range(attempts):
         if should_stop and should_stop():
             return _uncertain_result(source, note="stopped")
@@ -964,6 +972,7 @@ def _retry_one_mixed_source(
             if not _mixed_result_needs_recovery(result, translation_only=translation_only):
                 return result
         except Exception as exc:  # noqa: BLE001 - retry loop degrades safely
+            cut_short = True
             if api_scheduler is not None:
                 decision = handle_api_concurrency_limit(
                     exc,
@@ -978,6 +987,7 @@ def _retry_one_mixed_source(
                     stats.record_adaptive_concurrency_decision(decision)
                     continue
             last_result = _uncertain_result(source, note=str(exc))
+    last_result.cut_short = cut_short
     return last_result
 
 
