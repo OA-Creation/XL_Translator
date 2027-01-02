@@ -75,7 +75,7 @@ from core.document_terms import _LATIN_STOP, _cjk_ok
 from core.key_info_check import REVIEW_PROBLEM as KEY_INFO_PROBLEM
 from core.key_info_check import KeyInfoIssue, review_detail
 from core.term_session import TaskTermSession
-from core.translation_review import ReviewItem, review_translations
+from core.translation_review import AmountReview, ReviewItem, review_translations
 from core.language_registry import (
     AUTO_SOURCE_LANG,
     build_lang_pair,
@@ -5197,6 +5197,17 @@ class _WordCoreShell:
     @property
     def scheduler(self):
         return self.api_scheduler
+
+    def amount_review(self) -> AmountReview:
+        return AmountReview(
+            self.engine,
+            source_lang=self.source_lang,
+            target_lang=self.target_lang,
+            api_scheduler=self.scheduler,
+            should_stop=self.stop_event.is_set,
+            concurrency=self.repair_concurrency(),
+            reason_lang=str(getattr(self.settings, "ui_language", "zh") or "zh"),
+        )
 
     def report_residuals(self, job: TaskJob, outcome: ResidualRepairOutcome) -> None:
         self.still_needs_review = outcome.still_needs_review

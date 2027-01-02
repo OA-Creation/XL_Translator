@@ -34,9 +34,10 @@ import json
 import math
 import re
 import unicodedata
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
+from typing import Any
 
 from loguru import logger
 
@@ -52,6 +53,7 @@ from core.api_scheduler import (
     API_REQUEST_CATEGORY_RECOVERY,
     ApiSchedulerAcquireCancelled,
 )
+from core.translation_core.amounts import amount_prompt, amounts_in
 from engines.base_engine import engine_supports_chat, strip_markdown_json
 
 VERDICT_EQUIVALENT = "equivalent"
@@ -579,6 +581,87 @@ def review_translations(
         answered.update(run_all([[item] for item in missing]))
     unsure.update(answered)
     return unsure
+
+
+# ── 带「万」「亿」的数 ────────────────────────────────────────────────────
+
+
+class _CountingEngine:
+    """只数发了几次请求，其余原样转手。"""
+
+    _delegates_capabilities = True
+
+    def __init__(self, inner: Any) -> None:
+        self.inner = inner
+        self.calls: list[None] = []
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self.__dict__["inner"], name)
+
+    def chat(self, system: str, user: str) -> str:
+        self.calls.append(None)
+        return self.inner.chat(system, user)
+
+
+class AmountReview:
+    """带「万」「亿」的数请模型核对大小（``core.translation_core.amounts``）。
+
+    ``review({原文: 译文})`` → 模型答了对或不对的那几条；没问成的、答拿不准的不在结果里。
+    """
+
+    def __init__(
+        self,
+        engine: Any,
+        *,
+        source_lang: str,
+        target_lang: str,
+        api_scheduler: Any = None,
+        should_stop: Callable[[], bool] | None = None,
+        concurrency: int = 1,
+        reason_lang: str = "zh",
+    ) -> None:
+        self._engine = _CountingEngine(engine)
+        self._options: dict[str, Any] = {
+            "source_lang": source_lang,
+            "target_lang": target_lang,
+            "api_scheduler": api_scheduler,
+            "should_stop": should_stop,
+            "concurrency": concurrency,
+            "reason_lang": reason_lang,
+        }
+        self._prompt = amount_prompt(reason_lang)
+
+    @property
+    def requests(self) -> int:
+        return len(self._engine.calls)
+
+    def __call__(self, pairs: Mapping[str, str]) -> dict[str, ReviewVerdict]:
+        return self.check((source, source, translation) for source, translation in pairs.items())
+
+    def check(self, rows: Iterable[tuple[str, str, str]]) -> dict[str, ReviewVerdict]:
+        """``(键, 原文, 译文)`` 逐条核对，结果按键给出（图纸去掉控制码后，几段原文可能变成同一句）。"""
+        keys: dict[str, str] = {}
+        items: list[ReviewItem] = []
+        for name, source, translation in rows:
+            amounts = amounts_in(source)
+            if amounts and translation:
+                key = str(len(items) + 1)
+                keys[key] = name
+                items.append(ReviewItem(key, source, translation, "、".join(amounts)))
+        if not items:
+            return {}
+        try:
+            verdicts = review_translations(
+                self._engine, items, system_prompt=self._prompt, context_label="「万」「亿」数值核对", **self._options
+            )
+        except ApiKeyTemporarilyUnavailableError as exc:
+            # 译文已经拿到，只是没核对成：不为这一步停掉任务。
+            logger.info(f"「万」「亿」数值没有核对成，按原来的检查处理：{exc!r}")
+            return {}
+        return {
+            keys[key]: verdict for key, verdict in verdicts.items()
+            if verdict.answered and verdict.verdict != VERDICT_UNCERTAIN
+        }
 
 
 # ── 复查 + 重译 ───────────────────────────────────────────────────────────

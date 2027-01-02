@@ -89,6 +89,7 @@ from core.translation_filter import (  # 质量闭环拦截
     validate_translation,
 )
 from core.translation_review import (  # 规则没过的交给模型复查
+    AmountReview as AmountReview,
     OUTCOME_ACCEPTED,
     OUTCOME_FIXED,
     RuleFailure,

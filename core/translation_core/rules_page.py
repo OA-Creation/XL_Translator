@@ -182,6 +182,8 @@ def deterministic_qa(job: PageJob) -> None:
                 pairs.setdefault(src, dst)
     if not pairs:
         return
+    # 核对「万」「亿」数值的模型挂在发送钩子上（api.surfaces.pdf._inplace_hooks），没挂的不核对。
+    review_amounts: Callable[..., Any] | None = getattr(job.translate, "amount_review", None)
     outcome = self_heal_deterministic_qa(
         pairs,
         target_lang=job.target_lang,
@@ -190,6 +192,8 @@ def deterministic_qa(job: PageJob) -> None:
         strong_retry=job.strong_retry,
         system_prompt=job.prompt,
         log=job.log,
+        review_amounts=review_amounts(source_lang=job.source_lang, target_lang=job.target_lang,
+                                      should_stop=_stop_signal(job)) if callable(review_amounts) else None,
     )
     if not outcome.fixed and not outcome.flagged:
         return
