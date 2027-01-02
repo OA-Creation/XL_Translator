@@ -24,6 +24,7 @@ from core.residual_classifier import (
     number_group_readings,
     scale_number_key,
     summarize_residuals,
+    without_kept_dates,
 )
 
 _CHINESE_CHAR_RE = re.compile(r"[\u4e00-\u9fa5]")
@@ -135,6 +136,7 @@ def missing_number_tokens(
     *,
     skip_weak_source: bool = False,
 ) -> list[_NumberToken]:
+    original, translated = without_kept_dates(original, translated)
     source_tokens = [
         token
         for token in _find_number_tokens(original, with_magnitude=True)
