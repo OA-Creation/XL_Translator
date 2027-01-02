@@ -190,7 +190,7 @@ function buildResumeFoundBox(surface: Surface, info: PreviousOutput, handle: () 
   if (info.summary.last_task_stopped) {
     const stoppedRow = el("div", "rf-stats");
     const when = info.summary.last_time_label;
-    stoppedRow.append(createChip({ label: when ? t("上次任务 {0} 被手动停止", tx(when)) : t("上次任务被手动停止"), tone: "warn" }));
+    stoppedRow.append(createChip({ label: when ? t("上次任务 {0} 中途停止", tx(when)) : t("上次任务中途停止"), tone: "warn" }));
     box.append(stoppedRow);
   }
 
