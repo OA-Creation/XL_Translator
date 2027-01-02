@@ -17,7 +17,6 @@
   "源文件旁边新建的输出文件夹": {"en": "New output folder next to the source files", "fr": "Nouveau dossier de sortie à côté des fichiers source"},
   "本次任务的输出文件夹": {"en": "This task's output folder", "fr": "Dossier de sortie de cette tâche"},
   "、": {"en": ", ", "fr": ", "},
-  "（共 {0} 个地址，自动轮流使用）": {"en": " ({0} addresses, used in rotation)", "fr": " ({0} adresses, utilisées à tour de rôle)"},
   "语言": {"en": "Languages", "fr": "Langues"},
   "模型": {"en": "Models", "fr": "Modèles"},
   "连接": {"en": "Connections", "fr": "Connexions"},

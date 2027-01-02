@@ -2645,11 +2645,16 @@ class TranslationTaskManager:
             if key in result
         }
         new_kpi = dict(result.get("kpi") or {})
+        # 先按原文件路径认好是哪一份：存下来的结果不带这个路径，不同文件夹里的同名文件就分不清了。
+        tagged = {
+            key: [_with_file_id(item) for item in value] if key in ("files", "file_results") and isinstance(value, list) else value
+            for key, value in patch.items()
+        }
 
         def merged(old: dict[str, Any]) -> dict[str, Any]:
             out = dict(old)
             previous_kpi = dict(old.get("kpi") or {})
-            out.update(_sanitize_task_data(patch))
+            out.update(_sanitize_task_data(tagged))
             kpi = {**previous_kpi, **new_kpi}
             for key in ("elapsed_sec", "tm_hit_count", "model_translation_text_count"):
                 if key in previous_kpi:
@@ -2667,7 +2672,8 @@ class TranslationTaskManager:
                 task.result = merged(dict(task.result or {}))
                 if "issues" in patch and task.state in {"done", "completed_with_issues"}:
                     task.state = "completed_with_issues" if task.result.get("issues") else "done"
-                if "file_results" in patch and task.surface == "pdf":
+                if "files" in patch or "file_results" in patch:
+                    # 逐文件状态也换成写回后的：不换的话，都复核完了文件行仍写着「需复核」。
                     task.result = self._complete_file_progress(task, task.result, task.state)
             for line in log_lines:
                 self._append_event(task, "log", {"level": "OK", "message": line})
@@ -2679,6 +2685,17 @@ class TranslationTaskManager:
         record["result"] = merged(dict(record.get("result") or {}))
         if "issues" in patch and record.get("state") in {"done", "completed_with_issues"}:
             record["state"] = "completed_with_issues" if record["result"].get("issues") else "done"
+        snapshot: dict[str, Any] = record.get("file_progress") or {}
+        files = [item for item in snapshot.get("files") or [] if isinstance(item, dict) and item.get("file_id")]
+        if files and ("files" in patch or "file_results" in patch):
+            blank = {"name": "", "relative_path": "", "state": "", "phase": ""}
+            by_id = {str(item["file_id"]): {**blank, **item} for item in files}
+            record["result"], updates = self._reconcile_files(by_id, {}, record["result"], str(record.get("state") or ""))
+            revision = int(snapshot.get("revision") or 0) + 1
+            record["file_progress"] = {
+                "revision": revision,
+                "files": [{**item, **updates[file_id], "revision": revision} for file_id, item in by_id.items()],
+            }
         logs = list(record.get("logs") or [])
         next_id = max((int(item.get("event_id") or 0) for item in logs), default=0) + 1
         for offset, line in enumerate(log_lines):
@@ -2738,9 +2755,21 @@ class TranslationTaskManager:
 
     def _complete_file_progress(self, task: ApiTask, result: dict[str, Any], state: str) -> dict[str, Any]:
         """Reconcile each file against its output, never blanket-mark a task done."""
+        ids = {path: file_id for file_id, path in task.file_sources.items()}
+        result, updates = self._reconcile_files(task.file_progress, ids, result, state)
+        for file_id, update in updates.items():
+            progress = task.file_progress[file_id]
+            progress.update(update, revision=task.next_event_id)
+            self._append_event(task, "file_progress", progress)
+        return result
+
+    @staticmethod
+    def _reconcile_files(
+        file_progress: dict[str, dict[str, Any]], ids: dict[str, str], result: dict[str, Any], state: str
+    ) -> tuple[dict[str, Any], dict[str, dict[str, Any]]]:
+        """Tag the result's file entries with their ids; return it with each file's new state and result."""
         result = dict(result)
         matched: dict[str, dict[str, Any]] = {}
-        ids = {path: file_id for file_id, path in task.file_sources.items()}
         for key in ("file_results", "files", "file_records"):
             entries = result.get(key)
             if not isinstance(entries, list):
@@ -2752,21 +2781,23 @@ class TranslationTaskManager:
                     continue
                 entry = dict(raw)
                 file_id = str(entry.get("file_id") or "")
+                if file_id not in file_progress:
+                    file_id = ""
                 source_path = entry.get("source_path")
                 if not file_id and source_path:
                     candidate = ids.get(str(source_path)) or file_progress_id(source_path)
-                    if candidate in task.file_progress:
+                    if candidate in file_progress:
                         file_id = candidate
                 if not file_id:
                     relative = str(entry.get("source_relative_path") or entry.get("relative_path") or "")
                     candidates = [
-                        fid for fid, descriptor in task.file_progress.items()
+                        fid for fid, descriptor in file_progress.items()
                         if relative and descriptor["relative_path"] == relative
                     ]
                     if len(candidates) != 1:
                         name = str(entry.get("name") or "")
                         candidates = [
-                            fid for fid, descriptor in task.file_progress.items()
+                            fid for fid, descriptor in file_progress.items()
                             if name and name in {descriptor["name"], Path(descriptor["name"]).stem}
                         ]
                     if len(candidates) == 1:
@@ -2776,7 +2807,8 @@ class TranslationTaskManager:
                     matched[file_id] = {**matched.get(file_id, {}), **entry}
                 tagged.append(entry)
             result[key] = tagged
-        for file_id, progress in task.file_progress.items():
+        updates: dict[str, dict[str, Any]] = {}
+        for file_id, progress in file_progress.items():
             entry = matched.get(file_id, {})
             output = any(entry.get(key) for key in ("output", "output_path", "translated_image_path"))
             status = str(entry.get("status") or "")
@@ -2797,13 +2829,11 @@ class TranslationTaskManager:
                 file_state = "unstarted" if progress["phase"] == "prepare" and previous == "waiting" else "stopped"
             else:
                 file_state = "failed"
-            progress.update(
-                state=file_state,
-                result=_sanitize_task_data(entry or progress.get("result") or {}),
-                revision=task.next_event_id,
-            )
-            self._append_event(task, "file_progress", progress)
-        return result
+            updates[file_id] = {
+                "state": file_state,
+                "result": _sanitize_task_data(entry or progress.get("result") or {}),
+            }
+        return result, updates
 
     def _retire_terminal_task(self, task: ApiTask) -> None:
         """Release a finished task's heavy references and bound how many stay.
@@ -3127,6 +3157,13 @@ def _persisted_state_key(record: dict[str, Any]) -> str:
 
 _ARCHIVE_BUSY = "较早的任务记录暂时读写不了，请稍后再试。"
 #: 列表行用不到的字段；点开旧任务时界面再单独取整条记录。
+def _with_file_id(entry: Any) -> Any:
+    """逐文件结果带上文件标识（已有的不动）。"""
+    if not isinstance(entry, dict) or entry.get("file_id") or not entry.get("source_path"):
+        return entry
+    return {**entry, "file_id": file_progress_id(entry["source_path"])}
+
+
 _DETAIL_ONLY_FIELDS = frozenset({"logs", "model_snapshot", "live_connections", "file_progress", "progress"})
 
 

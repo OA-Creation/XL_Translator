@@ -392,8 +392,9 @@ function taskSnapshotRows(task: TaskStatus): Array<[string, string]> {
   // 逐条印出来就是「custom_openai @ https://… ；custom_openai @ https://…」，
   // 同一个地址在同一行里出现两遍，用户会以为配了两条连接。这里按地址去重，
   // 并且只留主机名——完整 base_url 对用户没有增量信息，还会把这一行挤爆。
+  // 只写任务开始时用的那条：备用连接只在主用连不上时才用，配了几条不等于用了几条；真换过的
+  // 写在「运行期间切换过连接」那一行。
   const connectionNames: string[] = [];
-  let pooledTotal = 0;
   for (const group of resources) {
     const value = record(group);
     const summary = record(value.summary);
@@ -408,11 +409,8 @@ function taskSnapshotRows(task: TaskStatus): Array<[string, string]> {
     );
     const host = hostOf(label);
     if (host && !connectionNames.includes(host)) connectionNames.push(host);
-    pooledTotal = Math.max(pooledTotal, num(value.pool_connection_count));
   }
-  const connectionSummary = connectionNames.length
-    ? connectionNames.map((name) => tx(name)).join(t("、")) + (pooledTotal > 1 ? t("（共 {0} 个地址，自动轮流使用）", pooledTotal) : "")
-    : "";
+  const connectionSummary = connectionNames.map((name) => tx(name)).join(t("、"));
   const rows: Array<[string, string]> = [
     [t("语言"), [sourceLang, targetLang].filter(Boolean).map(languageName).join(" → ")],
     [t("模型"), models],
@@ -772,6 +770,8 @@ interface ReviewRow {
   /** 「复制」按钮复制的原文：短段是整段，长段是摘录开头那一截（见 copyableSource）。 */
   copyText: string;
   issue: string;
+  /** 后端的问题类别原值（Excel 是英文枚举）。 */
+  issueCode: string;
   /** 给用户看的整句处理说明（Excel 已换成中文，Word 就是后端原句）。 */
   action: string;
   /** Excel 复核项的英文枚举原值；Word 没有这个概念，留空。 */
@@ -976,6 +976,7 @@ function toReviewRow(entry: JsonObject): ReviewRow {
     excerpt,
     copyText,
     issue: issue || "—",
+    issueCode: issueRaw,
     action: action || "—",
     actionCode,
     severity,
@@ -2108,7 +2109,7 @@ function visibleOrder(): string[] {
  * 它写进 review_positions 的每一格本来就是复核标记，仍取总数。
  */
 function reviewCount(task: TaskStatus): number | null {
-  const rows = reviewRows(task);
+  const rows = reviewPlaces(reviewRows(task));
   if (rows.length) return rows.filter((row) => row.needsReview).length + unlocatedReviewCount(task);
   const result = record(task.result);
   const review = record(result.review);
@@ -2122,6 +2123,26 @@ function reviewCount(task: TaskStatus): number | null {
     firstNumber(review, ["total_count"]) ??
     firstNumber(merged, ["review_count", "review_items_count", "review_total", "review_text_count"])
   );
+}
+
+/** 一句话汇总 → 它说的那些格子在清单里的类别（core/task_runner.py、rules_task.py 的 _retype_marks）。 */
+const SUMMARY_MARKS: Record<string, string> = {
+  key_info: "key_info",
+  language_retried: "language_retried",
+  language_retried_key_info: "language_retried_key_info",
+  post_write_untranslated: "post_write_untranslated",
+  api_unavailable: "unresolved",
+  model_review_draft: "unresolved",
+  quality_filter_reset: "unresolved",
+  rate_limited_partial: "unresolved",
+  residual_source_language: "unresolved",
+  suspected_source_language_mismatch: "unresolved",
+};
+
+/** 清单里真正的位置：Excel 的汇总行（原因写在这一行）说的就是下面已经列出来的格子，再算一处就多了。 */
+function reviewPlaces(rows: ReviewRow[]): ReviewRow[] {
+  const marked = new Set(rows.filter((row) => row.location).map((row) => row.issueCode));
+  return rows.filter((row) => row.location || !marked.has(SUMMARY_MARKS[row.issueCode] ?? ""));
 }
 
 /** 不在清单里、只有个数的复核标记（core/task_runner.py，只在同时有公式项时才有）。 */
@@ -2975,7 +2996,7 @@ function renderDetail(): void {
   const editSummary = reviewEditSummary(task);
   const reviewEditable = canOpenReviewEdit(task, editSummary);
   if (reviews.length || reviewEditable) {
-    detailRootEl.append(renderReviewHead(task, reviews.length, editSummary, titleText));
+    detailRootEl.append(renderReviewHead(task, reviewPlaces(reviews).length, editSummary, titleText));
   } else if (editSummary !== null && isFailedOrCancelledTaskState(task.state) && !taskHasGeneratedOutput(task)) {
     const emptyNote = document.createElement("p");
     emptyNote.className = "tk-note rv-unavail";
@@ -3177,7 +3198,7 @@ function renderDetail(): void {
     if (reviews.length > 50) {
       const note = document.createElement("p");
       note.className = "tk-note";
-      note.textContent = t("仅显示前 50 处，共 {0} 处。完整清单见运行日志与诊断包。", reviews.length);
+      note.textContent = t("仅显示前 50 处，共 {0} 处。完整清单见运行日志与诊断包。", reviewPlaces(reviews).length);
       detailRootEl.append(note);
     }
   }

@@ -28,6 +28,7 @@ from core.review_edit.rewrite import (
     WrittenThenFailedError,
     current_values,
     drop_confirmed,
+    drop_confirmed_in_files,
     rewrite,
     written_then_failed,
 )
@@ -666,7 +667,7 @@ class ReviewEditService:
             for row in entry.get("rows") or []
             if row.get("applied") is not None
         }
-        result = drop_confirmed(outcome.result, confirmed)
+        result = drop_confirmed_in_files(drop_confirmed(outcome.result, confirmed), confirmed)
         self._tasks.apply_review_rewrite(task_id, result, lines, manual_count=manual)
         return remembered
 
