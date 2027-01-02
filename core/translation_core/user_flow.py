@@ -254,10 +254,6 @@ STAGES: tuple[Stage, ...] = (
                    "Check engineering units, matching brackets and clause numbers",
                    "Vérifier les unités de mesure, les paires de parenthèses et de crochets et les numéros de clause"),
                  ids=("R5.17",), static=_all(YES, cad=NO)),
-            Step(T("原文里带「万」「亿」的数请模型核对大小，不对的重译一次再核对",
-                   "Ask the model to check numbers written with 万 or 亿 and retranslate those that are wrong",
-                   "Demander au modèle de vérifier les nombres écrits avec 万 ou 亿 et retraduire ceux qui sont faux"),
-                 ids=("R6.14",), static=_all(YES)),
             Step(T("「始终采用」的词条未被采用时重新翻译", "Retranslate when an “Always use” entry was not applied",
                    "Retraduire quand une entrée « Toujours utiliser » n'a pas été appliquée"),
                  ids=("R5.11",), static={"word": YES}),  # Word 在送模型那一步落账

@@ -17,7 +17,6 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
-from typing import Any
 
 from loguru import logger
 
@@ -238,11 +237,6 @@ class ServiceQualitySteps:
             log=log,
             label=label,
         )
-
-    def amount_review(self, **options: Any) -> Any:
-        """见 ``TextTranslationService.amount_review``。"""
-        make = getattr(self._service, "amount_review", None)
-        return make(**options) if callable(make) else None
 
     def cleaner_chat(
         self,

@@ -535,12 +535,6 @@ REGISTRY: tuple[Rule, ...] = (
         tests=("test_cad_layout_units",), scope=DedupScope.DRAWING,
     ),
     Rule(
-        "R6.14", "scaled_amounts", "带「万」「亿」的数请模型核对大小；不对的重译一次再核对，仍然不对才标需复核",
-        Position.FIX, D.check_amounts,
-        origin="2027-01-02（按文件、整个任务、每页的走法并在 R5.17 里）",
-        tests=("test_scaled_amounts",), scope=DedupScope.DRAWING,
-    ),
-    Rule(
         "Q7", "typography", "按目标语言把标点和空格归一，只动这次模型译的；SHX 字体加普通空格，不调模型",
         Position.FIX, D.typography, When(target=_has_typography_pack),
         origin="细则第十一节 Q7（PR #443）", tests=("test_typography_step", "test_drawing_core_cad"),

@@ -158,9 +158,8 @@ from core.internal_switches import (
 )
 from core.grid_context import grid_context_block
 from core.formats.cad.cad_layer_context import layer_context_block
-from core.translation_core.amounts import without_amounts
 from core.translation_core.drawing_job import DrawingJob
-from core.translation_core.wording import REASON_NUMBER, REASON_RESIDUAL, REASON_WRONG_LANGUAGE
+from core.translation_core.wording import REASON_RESIDUAL, REASON_WRONG_LANGUAGE
 from core.key_info_check import REVIEW_PROBLEM as KEY_INFO_PROBLEM
 from core.text_language import (
     NON_LATIN_SCRIPT_RE as _NON_LATIN_SCRIPT_RE,
@@ -199,6 +198,7 @@ from core.language_registry import get_target_lang_display
 # 摘要表格给人看；manifest / report 里仍存内部状态码。
 _UNIT_STATUS_LABELS = {"translated": "已翻译", "unresolved": "未译出", "kept": "已是目标语言", "review": "需复核"}
 _RESIDUAL_PROBLEM = REASON_RESIDUAL  # 与另外几种格式同一句（core.translation_core.wording）
+REASON_NUMBER = "译文中的数字与原文不一致"
 #: 补齐的质量工序标需复核时，报告「问题」一栏写什么。
 _QUALITY_PROBLEMS = {
     "pair_unknown": "记录里看不出这一处上次翻没翻",
@@ -5383,13 +5383,8 @@ class CadTranslationPipeline:
             f"已请模型确认 {len(checked)} 条文字的语种，其中 {len(job.kept_texts)} 条已是目标语言，保留原文",
         )
 
-    def _drawing_retranslate(
-        self, job: DrawingJob, texts: Sequence[str], *, extra_context: str, amounts_checked_later: bool = False,
-    ) -> dict[str, str]:
-        """再请模型翻一遍这几条（带一段额外说明），收下过了图纸检查的：``原文 → 新译文``。
-
-        ``amounts_checked_later``：带「万」「亿」的数由调用方再请模型核对，这里只查其余的数字
-        （「3.2 亿元 → 320 million」这里的数字检查不认）。"""
+    def _drawing_retranslate(self, job: DrawingJob, texts: Sequence[str], *, extra_context: str) -> dict[str, str]:
+        """再请模型翻一遍这几条（带一段额外说明），收下过了图纸检查的：``原文 → 新译文``。"""
         if not texts or self.translator is None:
             return {}
         masked, frozen_map, protect, _ = self._freeze_batch(list(texts), job)
@@ -5409,9 +5404,7 @@ class CadTranslationPipeline:
             value = restore_cad_controls(frozen, raw_value) if frozen.has_tokens else raw_value
             if value is None:
                 continue
-            valid, reason = self._check_translation(text, value)
-            if not valid and amounts_checked_later and reason == REASON_NUMBER:
-                valid = not cad_rule_problem(without_amounts(text), value)
+            valid, _reason = self._check_translation(text, value)
             if valid:
                 fixed[text] = value
         return fixed

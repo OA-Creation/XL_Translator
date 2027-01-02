@@ -1,17 +1,14 @@
-"""带「万」「亿」的数请模型核对大小（core.translation_core.amounts，R5.17 / R6.14）。例子都是自编的。"""
+"""带「万」「亿」的数请模型核对大小（core.translation_core.amounts，R5.17）。例子都是自编的。"""
 
 from __future__ import annotations
 
 import json
 import threading
-from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
-from core.aligned_quality_steps import ServiceQualitySteps
-from core.formats.cad.cad_translation import CadPipelineOptions, CadTranslationPipeline
-from core.translation_core import rules_drawing, rules_page, rules_task, rules_text
+from core.translation_core import rules_page, rules_task, rules_text
 from core.translation_core.amounts import amounts_in, without_amounts
 from core.translation_core.rules_qa import self_heal_deterministic_qa
 from core.translation_review import AmountReview
@@ -229,50 +226,3 @@ def test_page_flow_through_the_real_hooks(monkeypatch):
     rules_page.deterministic_qa(job)
     assert [row["translation"] for row in rows] == ["RMB 126,000", RIGHT[WRONG]]
     assert {row["decision"] for row in rows} == {"write"}
-
-
-@pytest.mark.parametrize("fixed", [True, False])
-def test_drawing_flow(fixed):
-    engine = Judge()
-    source, hints = r"\H2.5;" + WRONG, []
-
-    def retranslate(_job, texts, *, extra_context, amounts_checked_later):
-        hints.append(extra_context)
-        return {text: RIGHT[WRONG] if fixed else "RMB 480" for text in texts}
-
-    job = SimpleNamespace(
-        shell=SimpleNamespace(
-            quality_steps=ServiceQualitySteps(_service(engine)), trust_translations=False, stop_requested=None,
-            _check_stop=lambda: None, _emit=lambda *_a, **_k: None, _drawing_retranslate=retranslate,
-            _strip_controls=CadTranslationPipeline._strip_controls,
-        ),
-        options=SimpleNamespace(source_lang="zh", target_lang="en"), source=Path("plan.dxf"),
-        model_texts=[source, "12.6 万元"], checked_texts=[source, "12.6 万元"],
-        translations={source: "Contract price: RMB 4,800", "12.6 万元": "RMB 126,000"},
-        quality_review={}, review_accepted={}, review_drafts={}, invalid_reasons={}, amounts_right=set(),
-    )
-    rules_drawing.check_amounts(job)
-    rules_drawing.deterministic_qa(job)  # 「12.6 万元」开头的 12.6 以前被当成条款号
-    assert "应为 48,000" in hints[0]
-    if fixed:
-        assert job.translations[source] == RIGHT[WRONG] and job.quality_review == {}
-    else:
-        assert job.translations[source] == "Contract price: RMB 4,800"
-        assert set(job.quality_review) == {source} and job.quality_review[source][0] == "number"
-
-
-@pytest.mark.parametrize("answer, kept", [
-    ("Investment: 320 million yuan in 3 phases", True),  # 图纸的数字检查不认 million，交给模型核对
-    ("Investment: 320 million yuan in 4 phases", False),  # 别的数字照旧由程序查
-])
-def test_drawing_retranslation_written_with_million_is_kept(answer, kept):
-    source = "投资 3.2 亿元，分 3 期"
-    pipeline = CadTranslationPipeline(converter=None, translator=lambda texts, _glossary, **_kwargs: {text: answer for text in texts})
-    job = SimpleNamespace(
-        translations={source: "Investment: 3.2 million yuan in 3 phases"}, glossary={}, texts=[source], sent=0,
-        translate_seconds=0.0, options=CadPipelineOptions(source_lang="zh", target_lang="en"),
-    )
-    pipeline._freeze_batch = lambda texts, _job: (texts, {}, "", None)
-    fixed = pipeline._drawing_retranslate(job, [source], extra_context="", amounts_checked_later=True)
-    assert fixed == ({source: answer} if kept else {})
-    assert pipeline._drawing_retranslate(job, [source], extra_context="") == {}
