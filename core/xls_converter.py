@@ -239,7 +239,8 @@ def convert_with_libreoffice(xls_path: Path) -> Path:
     soffice_path = _find_soffice()
     if soffice_path is None:
         raise LibreOfficeConversionError("本机未找到 LibreOffice。")
-    check_xls_readable(xls_path)
+    if xls_path.suffix.lower() == ".xls":  # 也用来把没存计算结果的 .xlsx 算一遍
+        check_xls_readable(xls_path)
 
     out_path = _get_temp_xlsx_path(xls_path)
     work_dir = Path(tempfile.mkdtemp(prefix="xl_translator_lo_"))

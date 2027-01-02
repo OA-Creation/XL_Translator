@@ -19,6 +19,11 @@ TRANSLATIONS = {"状态": "State", "合格": "Pass", "不合格": "Fail", "通�
 STATES = ["状态", "合格", "不合格", "合格", "待定"]
 
 
+@pytest.fixture(autouse=True)
+def _without_libreoffice(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("core.xlsx_patcher.libreoffice_xls_conversion_available", lambda: False)
+
+
 def _book(path: Path, formulas: dict[str, str], states=STATES, other=()) -> Path:
     book = openpyxl.Workbook()
     book.active.title = "数据"
@@ -118,6 +123,60 @@ def test_formula_without_a_saved_result_stays_and_is_only_reported(tmp_path: Pat
     assert (swaps.items, swaps.edits, swaps.fixed, swaps.unfixed) == ([], {}, {}, [("数据", 2, "D1、E1")])
 
 
+@pytest.mark.parametrize("fails", [False, True])
+def test_missing_results_are_computed_from_the_source_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fails: bool) -> None:
+    """没存结果的用 LibreOffice 算原文件；算出错误值的、占好几格的数组公式不用；算不了就照旧留着。"""
+    from openpyxl.worksheet.formula import ArrayFormula
+
+    from core.xls_converter import LibreOfficeConversionError
+
+    formulas = {"D1": "=LEN(A2)", "D2": '=新函数(A2)', "D3": '=COUNTIF(A:A,"合格")', "D4": "=D1*2", "E1": ArrayFormula("E1:E2", "=LEN(A2:A3)")}
+    path = _book(tmp_path / "a.xlsx", formulas)
+    computed = _save_results(_book(tmp_path / "算好.xlsx", formulas), D1="2", D2="#NAME?", E1="2")
+
+    def convert(source: Path) -> Path:
+        assert source == path and openpyxl.load_workbook(source).active["A2"].value == "合格"  # 还没写进译文
+        if fails:
+            raise LibreOfficeConversionError("算不了")
+        return computed
+
+    monkeypatch.setattr("core.xlsx_patcher.libreoffice_xls_conversion_available", lambda: True)
+    monkeypatch.setattr("core.xlsx_patcher.convert_with_libreoffice", convert)
+    written, items = _write(path)
+    assert (written["D1"], written["D2"], written["D3"], written["D4"]) == ("=LEN(A2)" if fails else 2, "=新函数(A2)", '=COUNTIF(A:A,"Pass")', "=D1*2")
+    assert isinstance(written["E1"], ArrayFormula) and computed.exists() == fails
+    assert [item["cell"] for item in items if item["category"] == "formula_value_fixed"] == ([] if fails else ["D1"])
+
+
+def test_computed_text_follows_the_translation_so_its_readers_become_numbers(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    formulas = {"D1": "=A2", "D2": '=IF(D1="合格",1,0)', "D3": '=IF(B2>1,"甲","乙")', "D4": '=IF(D3="甲",1,0)'}
+    computed = _save_results(_book(tmp_path / "算好.xlsx", formulas), D1="合格", D2="1", D3="甲", D4="1")
+    monkeypatch.setattr("core.xlsx_patcher.libreoffice_xls_conversion_available", lambda: True)
+    monkeypatch.setattr("core.xlsx_patcher.convert_with_libreoffice", lambda source: computed)
+    written, _ = _write(_book(tmp_path / "a.xlsx", formulas), formula_display_value_backfill=True)
+    assert written == {**formulas, "D2": 1}
+
+
+@pytest.mark.parametrize(("length", "alive"), [(255, True), (256, False)])
+def test_lookup_key_longer_than_excel_accepts_is_not_proven(tmp_path: Path, length: int, alive: bool) -> None:
+    for number, formula in enumerate(("=VLOOKUP(A2,A:B,2,0)", "=SUMIF(A:A,A2,B:B)", '=COUNTIF(A:A,"="&A2)')):
+        path = _save_results(_book(tmp_path / f"{number}.xlsx", {"D1": formula}))
+        assert _write(path, translations={"合格": "P" * length})[0] == {"D1": formula if alive else 7}
+
+
+@pytest.mark.parametrize(("key", "area"), [("数据", "数据_原文"), ("数据_原文", "数据")])
+def test_translated_text_looked_up_in_a_kept_original_sheet_is_not_proven(key: str, area: str) -> None:
+    from core.xlsx_formula_proof import Unproven, prove
+    from core.xlsx_formula_swap import SwapPlanner, tokens_of
+
+    planner = SwapPlanner()
+    planner.sheet("数据")
+    planner.sheet("数据_原文", untouched=True)
+    planner.text_cell("数据", 1, 1, "合格", "Pass")
+    with pytest.raises(Unproven):
+        prove(planner, tokens_of(f"MATCH({key}!A1,{area}!A:A,0)"), "数据", 1, 4, None)
+
+
 @pytest.mark.parametrize("extra", ["通过", "Pass", "pass", "合格 ", "ＰＡＳＳ", '=IF(B1=1,"合格","")'])
 def test_range_where_the_new_text_would_count_something_else_is_left_alone(tmp_path: Path, extra: str) -> None:
     """两个原文译成同一个词、本来就有这个词、只差空格或全角、还会重算出文字的公式：换了会多数或少数。"""
@@ -177,6 +236,8 @@ def test_shared_formula_is_checked_for_every_cell_it_fills(tmp_path: Path, last:
     [
         'VLOOKUP("合格",B1:B5,1,0)', 'IF(-A2="合格",1,0)', 'IF(A2="",0,B2)', 'IF(LEN(A2)>0,B2,0)', 'COUNTIF([1]数据!A:A,"合格")', 'IF(B2>3,"合格","不合格")',
         'COUNTIF(A:A,"*")', 'IFERROR(A2*B2,0)', 'LOOKUP(9^9,A:B)', 'IF(A2<>B2,1,0)', 'IF(ISBLANK(A2),0,ROUND(B2,1))', 'COUNTIF(A:A,5)',
+        'COUNTIFS(C2:C5,C3)', 'VLOOKUP(A2,A:B,2,0)', 'SUMIF(A:A,A5,B:B)', 'SUMPRODUCT((A1:A5=A5)*B1:B5)', 'INDEX(A:B,MATCH(A3,A:A,0),2)',
+        'SUMIFS(B:B,A:A,"<>"&A5,B:B,">="&B3)', 'SUM(OFFSET(A1,1,1,2,1))', 'XLOOKUP(A3,A:A,B:B)', 'MATCH(1,(A1:A5=A5)*1,0)',
     ],
 )  # fmt: skip
 def test_formula_whose_result_cannot_change_stays_alive(tmp_path: Path, formula: str) -> None:

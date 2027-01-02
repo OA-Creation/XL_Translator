@@ -46,7 +46,7 @@ _NUMERIC = frozenset(
 #: 文字进去、文字出来：不会变空，也不会变成数字。
 _KEEPS_TEXT = frozenset("T TEXT TRIM CLEAN UPPER LOWER PROPER ASC DBCS CONCATENATE CONCAT TEXTJOIN".split())
 #: 引用写在文字里，或者结果和分表名、透视表有关：看不出读了什么。
-_UNKNOWABLE = frozenset("INDIRECT OFFSET FORMULATEXT CELL GETPIVOTDATA EVALUATE".split())
+_UNKNOWABLE = frozenset("INDIRECT FORMULATEXT CELL GETPIVOTDATA EVALUATE".split())
 _CRITERIA = {"COUNTIF": 0, "SUMIF": 0, "AVERAGEIF": 0, "COUNTIFS": 0, "SUMIFS": 1, "AVERAGEIFS": 1, "MAXIFS": 1, "MINIFS": 1}
 #: 条件统计函数里拿来求和、求平均的是第几个参数。
 _SUMMED = {"SUMIF": 2, "AVERAGEIF": 2, "SUMIFS": 0, "AVERAGEIFS": 0, "MAXIFS": 0, "MINIFS": 0}
@@ -78,6 +78,7 @@ class _Call(NamedTuple):
 class Proof(NamedTuple):
     edits: dict[int, tuple[str, str]]  # 第几个记号 →（原来的文字, 新文字）
     reads: list[Area]
+    anywhere: bool  # 有 OFFSET：可能读到任何一格
     shows_text: bool  # 结果可能是译过的文字
 
 
@@ -92,7 +93,7 @@ def prove(
     grown = sum(len(new.replace('"', '""')) - len(old.replace('"', '""')) for old, new in prover.edits.values())
     if sum(len(token.value) for token in tokens) + grown > MAX_FORMULA_LEN:
         raise Unproven
-    return Proof(prover.edits, prover.reads, state == TEXT)
+    return Proof(prover.edits, prover.reads, prover.anywhere, state == TEXT)
 
 
 def _parse(tokens: list) -> list[Any]:
@@ -149,6 +150,7 @@ class _Prover:
         self._at = (sheet, row, col, filled)
         self.edits: dict[int, tuple[str, str]] = {}
         self.reads: list[Area] = []
+        self.anywhere = False
 
     # ── 值 ────────────────────────────────────────────────────────────────
     def value(self, part: list[Any]) -> _State:
@@ -236,6 +238,13 @@ class _Prover:
                 if self._joined(other) == LENGTH and ((number := _single(one, "NUMBER")) is None or number.value != "0"):
                     raise Unproven
                 return None
+        tokens = _single(left, "RANGE"), _single(right, "RANGE")
+        if operator in ("=", "<>") and None not in tokens:
+            one, other = (self._area(token) for token in tokens)
+            if one and other and _cells(one) > 1:
+                one, other = other, one
+            if one and other and _cells(one) == 1:
+                return self._same_cells(other, one, criterion=False)
         if self._joined(left) or self._joined(right):
             raise Unproven
         return None
@@ -268,6 +277,13 @@ class _Prover:
         if not self._planner.unaffected(area, word, criterion=criterion):
             raise Unproven
 
+    def _same_cells(self, area: Area | None, key: Area | None, *, criterion: bool, wildcards: bool = False) -> None:
+        """按 ``key`` 那几格的内容去 ``area`` 里找，找到的还是不是原来那些格。"""
+        if not (self._planner.translated_in(area) or self._planner.translated_in(key)):
+            return
+        if area is None or key is None or not self._planner.same_matches(area, key, criterion, wildcards):
+            raise Unproven
+
     # ── 函数 ──────────────────────────────────────────────────────────────
     def _call(self, name: str, args: list[list[Any]]) -> _State:
         if name == "{":
@@ -289,6 +305,8 @@ class _Prover:
                 else:
                     self._not_length(part)
             return SAME
+        if name == "OFFSET":
+            return self._offset(args)
         if name in ("AND", "OR", "NOT", "XOR"):
             for part in args:
                 self.value(part)
@@ -309,6 +327,14 @@ class _Prover:
         if name not in _NUMERIC and any(states):
             raise Unproven
         return SAME
+
+    def _offset(self, args: list[list[Any]]) -> _State:
+        if not args or (token := _single(args[0], "RANGE")) is None or any([self.value(part) for part in args[1:]]):
+            raise Unproven
+        if self._area(token) is None or self._planner.valuelike_in(None):
+            raise Unproven
+        self.anywhere = True
+        return TEXT
 
     def _criteria(self, name: str, args: list[list[Any]]) -> _State:
         summed = _SUMMED.get(name)
@@ -336,8 +362,12 @@ class _Prover:
         if (text := _single(criterion, "TEXT")) is not None:
             return self._literal(text, token, None, criterion=True)
         area = self._area(token)
+        if (key := _single(criterion, "RANGE")) is not None:
+            return self._same_cells(area, self._area(key), criterion=True, wildcards=True)
         if len(criterion) > 2 and (text := _single(criterion[:1], "TEXT")) is not None and _is_operator(criterion[1]) and criterion[1].value == "&":
             operator, rest = _literal_of(text), criterion[2:]  # ">="&$F$1、"<>"&A3
+            if operator in ("=", "<>") and (key := _single(rest, "RANGE")) is not None:
+                return self._same_cells(area, self._area(key), criterion=True, wildcards=True)
             if _OPERATOR_RE.fullmatch(operator) and not any(_is_operator(item) and item.value == "&" for item in rest):
                 criterion = rest
         number = self._is_number(criterion)
@@ -367,8 +397,10 @@ class _Prover:
             self._not_length(key)
             self._area(token, edge)
         else:
-            area = self._area(token, edge)
-            if self._planner.translated_in(area) or self.value(key):
+            area, asked = self._area(token, edge), _single(key, "RANGE")
+            if exact and asked is not None:
+                self._same_cells(area, self._area(asked), criterion=False, wildcards=True)
+            elif self._planner.translated_in(area) or self.value(key):
                 raise Unproven
         if name in ("MATCH", "XMATCH"):
             return SAME
@@ -393,4 +425,8 @@ class _Prover:
         return self._content(area)
 
 
-__all__ = ["MAX_FORMULA_LEN", "Proof", "Unproven", "prove"]
+def _cells(area: Area) -> int:
+    return (area.last_row - area.first_row + 1) * (area.last_col - area.first_col + 1)
+
+
+__all__ = ["MAX_FORMULA_LEN", "MAX_LITERAL_LEN", "Proof", "Unproven", "prove"]

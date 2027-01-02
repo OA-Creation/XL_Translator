@@ -123,6 +123,8 @@ class FormulaTextCheck:
         #: 续译时原文件里各公式格存着的结果；不是续译时是 ``None``，用正在写的这份里的。
         self._values = values
         self.resumed = values is not None
+        #: 有公式要改成数、原文件又没存结果时，把原文件算一遍；算不了返回空的。
+        self.compute: Callable[[], dict[str, dict[tuple[int, int], SavedValue]]] | None = None
         #: 显示文字的公式留着不译（没开「翻译公式单元格」）：显示的字本来就会跟着变。
         self._text_may_change = text_may_change
         #: 续译时原文件里各格的文字：写入源是上次的成品，已经译过的格子只有和原文件比才看得出来。
@@ -249,6 +251,9 @@ class FormulaTextCheck:
 
     def _settle(self) -> None:
         self._planner.settle(text_may_change=self._text_may_change)
+        if self.compute and any(saved is None for cells in self._planner.failed.values() for saved in cells.values()) and (values := self.compute()):
+            self._planner.computed(values)
+            self._planner.settle(text_may_change=self._text_may_change)
         for sheet, cells in self._planner.failed.items():
             fixed = {cell: saved for cell, saved in cells.items() if saved is not None}
             if fixed:
