@@ -41,7 +41,7 @@ class SwapAfterTheWholeTaskTests(IsolatedAppDataTestCase):
     def _folder(self, tmp_path: Path) -> None:
         self.root = tmp_path
 
-    def _translate(self, *cells: list[str], answers: dict[str, str] | None = None, auto: bool = False, during_write=None):
+    def _translate(self, *cells: list[str], answers: dict[str, str] | None = None, auto: bool = False, **kwargs):
         """每个参数是一份文件的 A 列。返回（任务, 逐文件结果）。"""
         answers = {**ENGLISH, **(answers or {})}
         files = []
@@ -53,10 +53,10 @@ class SwapAfterTheWholeTaskTests(IsolatedAppDataTestCase):
             path = self.root / f"{number}.xlsx"
             book.save(path)
             files.append(FileItem(path=path, name=path.stem, size_kb=1.0))
-        return self._run(files, answers, auto=auto, during_write=during_write)
+        return self._run(files, answers, auto=auto, **kwargs)
 
-    def _run(self, files: list[FileItem], answers: dict[str, str], *, auto: bool = False, during_write=None, sheet_names=None, keep_original_sheets=True):
-        """``sheet_names``：开着翻译工作表名称时，模型给的译名。"""
+    def _run(self, files: list[FileItem], answers: dict[str, str], *, auto: bool = False, during_write=None, sheet_names=None, keep_original_sheets=True, record=None, memory=None):
+        """``sheet_names``：开着翻译工作表名称时，模型给的译名；``record``：改这次翻译的统计；``memory``：记忆库里有的译文。"""
 
         def with_sources(texts, _engine, target_lang, *_args, **_kwargs):
             return {
@@ -76,13 +76,19 @@ class SwapAfterTheWholeTaskTests(IsolatedAppDataTestCase):
                 during_write(runner, Path(kwargs["source_path"]).stem)
             return write(*args, **kwargs)
 
+        def translate(texts, *_args, stats, **_kwargs):
+            if record is not None:
+                record(stats)
+            return {t: answers.get(t, t) for t in texts}
+
         with (
             _pipeline_patches(
-                translate_side_effect=lambda texts, *_args, **_kwargs: {t: answers.get(t, t) for t in texts},
+                translate_side_effect=translate,
                 preflight_result={str(f.path): LanguagePreflightResult(source_langs=("zh", "en"), requested=True) for f in files} if auto else {},
                 translate_with_sources_side_effect=with_sources,
             ),
             patch.object(bilingual_writer, "write_bilingual_file", writing),
+            patch("core.task_runner.tm_manager.lookup_batch", return_value=memory or {}),
             patch.object(task_runner, "translate_names", lambda _engine, names, *_args, **_kwargs: {n: (sheet_names or {}).get(n, n) for n in names}),
         ):
             done = _run_and_get_done(runner)
@@ -122,6 +128,19 @@ class SwapAfterTheWholeTaskTests(IsolatedAppDataTestCase):
         for result in results:
             self._check(result, swapped=False)
             self.assertTrue(self._resumable(result))
+
+    def test_cells_confirmed_as_correct_unchanged_count_as_translated(self) -> None:
+        """「DCF」「PVC」这样的缩写，模型复查认可原样保留：那一格留着原文也是翻完了。没拿到译文的不算。"""
+        text = "水泵运行正常"
+        for record, swapped in ((lambda stats: stats.record_review_accepted(text, "缩写"), True), (lambda stats: stats.record_untranslated([text], "超时"), False)):
+            with self.subTest(swapped=swapped):
+                (result,) = self._translate(["合格", text], answers={text: text}, record=record)
+                self._check(result, swapped=swapped)
+
+    def test_an_unchanged_answer_from_the_memory_library_counts_as_translated(self) -> None:
+        text = "水泵运行正常"
+        (result,) = self._translate(["合格", text], memory={text: text})
+        self._check(result, swapped=True)
 
     def test_a_later_file_that_cannot_be_written_keeps_the_earlier_one_resumable(self) -> None:
         def fail(_runner, name: str) -> None:
@@ -326,8 +345,22 @@ class SwapAfterTheWholeTaskTests(IsolatedAppDataTestCase):
             with self.subTest(name), patch.object(module, name, read):
                 self._check_kept(self._drawn(build_workbook, threaded=False))
 
-    def test_a_sheet_name_sent_back_unchanged(self) -> None:
-        for names, swapped in (({"表1": "Table 1"}, True), ({}, False)):
+    def test_a_sheet_name_kept_or_sent_back_unchanged(self) -> None:
+        """分表名没译不算没翻完：缩写照抄、公式引用着而有意保留都很常见。"""
+        for names in ({"表1": "Table 1"}, {}):
             with self.subTest(names):
                 (result,) = self._run([self._with_formula(build_workbook, threaded=False)], ENGLISH, sheet_names=names)
-                self.assertEqual("Passed" in self._formula_in(result), swapped)
+                self.assertIn("Passed", self._formula_in(result))
+
+    def test_sheet_names_kept_because_of_indirect(self) -> None:
+        book = openpyxl.Workbook()
+        book.active.title = "汇总"
+        book.create_sheet("数据")["A1"] = "合格"
+        for cell, formula in (("A1", "=LEN(数据!A1)"), ("A2", '=INDIRECT("数据!A1")')):
+            book["汇总"][cell] = formula
+        path = self.root / "indirect.xlsx"
+        book.save(path)
+        _save_results(path, A1="2", A2="合格")
+        (result,) = self._run([FileItem(path=path, name="indirect", size_kb=1.0)], ENGLISH, sheet_names={"汇总": "Summary", "数据": "Data"})
+        written = openpyxl.load_workbook(result["output_path"])
+        self.assertEqual((written.sheetnames[:2], written["汇总"]["A1"].value), (["汇总", "数据"], 2))

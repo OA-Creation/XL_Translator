@@ -398,6 +398,10 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
         self._marked_sources: dict[str, str] = {}
         # 规则没过、模型复查判意思一致而采用的原文：不存进记忆库（core/translation_review）。
         self._review_accepted_sources: set[str] = set()
+        #: 本来就该原样保留的原文（模型答了是目标语言、复查认可、已有规则、记忆库里就是这样）：不算没翻完。
+        self._kept_as_is: set[str] = set()
+        #: 没拿到译文、译文没通过检查而退回的原文。
+        self._unanswered: set[str] = set()
         #: 复查几轮仍没通过、写入最后一版译文的原文 → 复查意见（标需复核，不存记忆库）
         self._review_draft_sources: dict[str, str] = {}
         self._inline_mark_engine: InlineMarkEngine | None = None
@@ -1235,11 +1239,11 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
                 )
 
             if formula_swaps:
+                self._kept_as_is.update(text for text, known in hits.items() if text.strip() == str(known).strip())
                 self._swap_formula_texts(
                     formula_swaps,
                     file_results,
-                    quality_issues=quality_issues,
-                    rate_limited=bool(rate_limited),
+                    texts_by_source={str(item.path): texts for item, texts in zip(self._files, file_texts, strict=False)},
                     need_autofit=need_autofit,
                     target_lang=target_lang,
                     source_lang=source_lang,
@@ -1956,6 +1960,8 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
                     or is_kept_measurement(source, translation, target_lang)
                 )
             )
+            self._kept_as_is.update(already_target, batch_stats.review_accepted)
+            self._unanswered.update(batch_stats.untranslated_sources, batch_stats.quality_reset_reasons)
             for source in already_target:
                 api_translations.pop(source, None)
             if already_target:
@@ -2054,6 +2060,7 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
                     for text in dict.fromkeys([*misses, *mixed_texts])
                     if text not in api_translations and text not in already_target
                 ]
+                self._unanswered.update(unfinished)
                 for text in unfinished:
                     # 原样写回并标需复核：用户在文件里看得到哪些格子还没翻。
                     api_translations[text] = text
@@ -4312,8 +4319,7 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
         formula_swaps: dict[str, FormulaSwaps],
         file_results: list[dict],
         *,
-        quality_issues: list[dict],
-        rate_limited: bool,
+        texts_by_source: dict[str, set[str]],
         need_autofit: bool,
         target_lang: str,
         source_lang: str,
@@ -4322,11 +4328,11 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
     ) -> None:
         """全部文件写完以后改公式：有把握的换文字，会算错的改成原文件里存着的数。
 
-        改过公式的成品和原文件对不上，不能再接着续译。所以只要还有一格续译会去补、有内容没拿到译文、
-        有文件失败或任务停止，整个任务一条都不换。续译会不会去补，直接用续译建补译清单的那两步对成品再问一遍：
-        单元格是 build_excel_coverage_plan，文本框、批注、图表是 _collect_embedded_texts；读不出来当没翻完。
-        「翻完」只指续译不会再补：续译看不见的漏译（认不出语言的格子、译了一部分的图表）不拦。
-        分表名续译每次都重翻，没有清单：开着翻译而仍是原名、又认得出是源语言的，当没翻完。
+        改过公式的成品和原文件对不上，不能再接着续译。所以只要还有一处没翻完、有文件失败或者任务停止了，
+        整个任务都不改。续译会不会去补，直接用续译建补译清单的那两步对成品再问一遍：单元格是
+        build_excel_coverage_plan，文本框、批注、图表是 _collect_embedded_texts；读不出来当没翻完。
+        本来就该原样保留的（``_kept_as_is``）留着原文也是翻完了，没拿到译文的（``_unanswered``）不算。
+        分表名不看：公式引用着而有意保留、缩写照抄都是常事，续译弹窗也不数它。
         """
 
         excel_output = self._settings.excel_output
@@ -4336,6 +4342,8 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
                 return False
             source = Path(str(entry.get("source_path") or ""))
             output = Path(str(entry.get("output_path") or ""))
+            if self._unanswered & texts_by_source.get(str(source), set()):
+                return False
             langs = {"target_lang": target_lang, "source_lang": file_source_langs.get(str(source), source_lang)}
             try:
                 names = xls_sheet_names(source) if source.suffix.lower() == ".xls" else workbook_sheet_titles(source)
@@ -4353,7 +4361,7 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
                     original_sheet_names=names,
                     **langs,
                 )
-                if plan.source_units or self._collect_embedded_texts(
+                if set(plan.source_texts) - self._kept_as_is or self._collect_embedded_texts(
                     output,
                     source.name,
                     excel_output=excel_output,
@@ -4361,27 +4369,14 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
                     source_lang=langs["source_lang"],
                     coverage=True,
                     checking=clones,
-                ):
+                ) - self._kept_as_is:
                     return False
             except Exception as exc:  # noqa: BLE001 - 数不出来就当没翻完，不换
                 logger.warning(f"数不出还有几处没翻 {source.name}：{exc!r}")
                 return False
-            coverage_source = resolve_coverage_source_lang(langs["source_lang"])
-            return not excel_output.translate_sheet_names or not any(
-                name in written
-                and not is_generated_original_sheet_title(name, names)
-                and should_translate(name, **langs)
-                and looks_like_source_text(name, source_lang=coverage_source, target_lang=target_lang)
-                for name in names
-            )
+            return True
 
-        missing = {"api_unavailable", "quality_filter_reset", "suspected_source_language_mismatch"}
-        finished = (
-            not rate_limited
-            and not any(issue.get("type") in missing for issue in quality_issues)
-            and all(complete(entry) for entry in file_results)
-            and not self._stop_event.is_set()
-        )
+        finished = all(complete(entry) for entry in file_results) and not self._stop_event.is_set()
         for entry in file_results:
             source = str(entry.get("source_path") or "")
             if (swaps := formula_swaps.get(source)) is None or not entry.get("success"):
