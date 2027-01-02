@@ -4739,7 +4739,6 @@ class PdfImageTranslationRunner(
             and (
                 page.review_status == "failed"
                 or page.quality_flags
-                or page.emergency_ratio_normalized
             )
         )
         # 审核重试次数只认真正送审的轮次（review_attempts 每送审一次 +1）。以前这里

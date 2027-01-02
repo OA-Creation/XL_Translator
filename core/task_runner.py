@@ -2944,7 +2944,8 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
                         quality_issues.append({
                             "file": file_item.name,
                             "type": "sheet_rename_preserved",
-                            "severity": "needs_review",
+                            # 有意保留：公式等引用着这个名字。别的原因（文件读不出）没改成的仍要看。
+                            "severity": "info" if rename_result.kept_for_references else "needs_review",
                             "problem": "工作表名称无法安全改写",
                             "status": f"已保留原工作表名称：{rename_reason}",
                             "message": message,
@@ -3022,6 +3023,17 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
             truncated_positions = list(
                 write_stats.get("truncated_positions") or []
             )
+            small_positions: Any = write_stats.get("locked_row_overflow_positions")
+            if small_positions:
+                # 行高是用户锁定的，译文在格子里一字不少，只是显示不全：写一行提示，不标格子。
+                shown = "、".join(small_positions[:5]) + (f" 等 {len(small_positions)} 处" if len(small_positions) > 5 else "")
+                quality_issues.append({
+                    "type": "locked_row_overflow",
+                    "severity": "info",
+                    "count": len(small_positions),
+                    "file": file_item.name,
+                    "message": f"行高已锁定，{len(small_positions)} 个单元格缩到最小字号仍可能显示不全（{shown}）；需要时把行高调大。",
+                })
             if truncated_positions:
                 # 截断的单元格里译文是残缺的。只写日志不够——日志会被滚过去，
                 # 用户拿到的是一份看起来正常的文件。
@@ -3406,10 +3418,8 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
                 quality_issues.append(
                     {
                         "type": "tm_write_failed",
-                        # 写 TM 是真的失败了，不是「按设计如此」的提示。severity=info
-                        # 已经被界面定义成「用户不用管」的一档（自动目录那类），这一条
-                        # 留在 info 里会连着 KPI 一起被抹掉。
-                        "severity": "needs_action",
+                        # 文件本身没有问题，只是下次记不住这几句：写一行提示，不算需复核（maple 2027-01-02）。
+                        "severity": "info",
                         "message": tm_write_error,
                     }
                 )

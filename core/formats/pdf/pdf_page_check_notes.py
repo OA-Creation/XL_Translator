@@ -100,7 +100,7 @@ def no_review_model(page: Any) -> None:
 def unchecked_pages(pages: Sequence[Any]) -> list[Any]:
     """没核对过、也还没有别的说法的页。审核通过的、已经算作有疑点的、用户点过「没问题」的不算，一页只说一次。"""
     return [page for page in pages if check_state(page) in {"no_model", "not_run"} and not page.checked
-            and page.review_status not in {"passed", "failed"} and not page.quality_flags and not page.emergency_ratio_normalized]
+            and page.review_status not in {"passed", "failed"} and not page.quality_flags]
 
 
 def model_notes_dropped(notes: Sequence[dict[str, Any]]) -> tuple[dict[str, Any], ...]:

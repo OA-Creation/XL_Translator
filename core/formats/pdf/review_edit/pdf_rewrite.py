@@ -1692,7 +1692,12 @@ def _build_detached_result_patch(
         PDF_OUTPUT_STATE_COMPLETED,
         PDF_OUTPUT_STATE_NEEDS_REVIEW,
     )
-    from core.formats.pdf.pdf_task_report import inplace_count_problems, is_inplace_count_problem, summary_issues
+    from core.formats.pdf.pdf_task_report import (
+        inplace_count_problems,
+        inplace_problem_severity,
+        is_inplace_count_problem,
+        summary_issues,
+    )
 
     files_by_key = {
         str(entry.get("key") or ""): entry
@@ -1768,7 +1773,7 @@ def _build_detached_result_patch(
                 issue: dict[str, Any] = {
                     "file": fname,
                     "location_label": loc,
-                    "severity": "needs_review",
+                    "severity": inplace_problem_severity(problem),
                     "problem": problem,
                     "status": "原位替换",
                     "source_image_path": source_path,
@@ -1784,7 +1789,8 @@ def _build_detached_result_patch(
 
     if isinstance(existing_result.get("file_results"), list):
         raw_issues = patch.get("issues") if "issues" in patch else existing_result.get("issues")
-        issues_by_file = {issue_key(item) for item in (raw_issues or ()) if isinstance(item, Mapping)}
+        issues_by_file = {issue_key(item) for item in (raw_issues or ())
+                          if isinstance(item, Mapping) and item.get("severity") != "info"}
         by_output = {str(f["output_path"]): key for key, f in files_by_key.items() if f.get("output_path")}
         progress_keys = {file_progress_id(path): key for path, key in by_path.items()}
         updated_results: list[dict[str, Any]] = []

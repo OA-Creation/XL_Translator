@@ -651,7 +651,7 @@ export function reviewResultChip(page: PdfPage, taskStopped: boolean, reviewEnab
   // 所以一页可以同时是 quality_flagged 和 review_status="passed"。9.2.6 只看审核结论，
   // 于是小结说「N 页译文有疑点」，逐页表格里却每一页都是绿色的「通过」——用户找不到
   // 是哪一页。这两个数就是小结里 suspect_adopted 的来源，必须在这里露出来。
-  if (page.quality_flagged || page.emergency_ratio_normalized) {
+  if (page.quality_flagged) {
     return createChip({ label: t("建议复核"), tone: "warn" });
   }
   // 任务结束后重新生成过、新结果没问题的页（重新生成成功才会留下「上一版」）：直接说

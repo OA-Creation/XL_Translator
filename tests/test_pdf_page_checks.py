@@ -173,7 +173,7 @@ def test_records_and_doubts_of_other_kinds_of_pages():
     kept = PdfPageRecord(2, "", status="skipped_oversize", kept_reason="没有图像模型")
     ratio = PdfPageRecord(3, "", status="emergency_normalized", emergency_ratio_normalized=True)
     assert [can_check(page) for page in (text, kept, ratio)] == [True, False, True]
-    assert [d["severity"] for page in (text, ratio) for d in page_doubts(page)] == ["error", "error"]
+    assert [d["severity"] for page in (text, ratio) for d in page_doubts(page)] == ["error", "check"]
     record = PdfFileRecord("a.pdf", "/a.pdf", "a.pdf", page_count=3, pages=[text, kept, ratio])
     before = len(record_review_reasons(record)), len(_summary_issues([record]))
     text.checked = True

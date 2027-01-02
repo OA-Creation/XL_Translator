@@ -302,15 +302,17 @@ def attach_marks(job: FileJob) -> None:
 def adapter_review(job: FileJob) -> None:
     """R5.16：格式写回时自己报的需复核，逐条进需复核清单（写进去的是译文）。
 
-    只给了 ``review_count`` 的旧格式照旧只计数；两样都给时取大的。
+    标成 ``note`` 的只是说明（译文能用），列出来但不算需复核。只给了 ``review_count`` 的旧格式照旧只计数；两样都给时取大的。
     """
     shell, output = job.shell, job.output
     by_id = {unit.id: unit for unit in job.units}
     for item in output.review_items:
         unit = by_id.get(item.id)
         where = item.context or (unit_label(unit) if unit is not None else "")
-        shell.add_review(job.path, where, unit.text if unit is not None else "", item.reason, kept_source=False)
-    job.extra_review_count += max(0, int(output.review_count), len(output.review_items))
+        add = shell.add_review_note if item.note else shell.add_review
+        add(job.path, where, unit.text if unit is not None else "", item.reason, kept_source=False)
+    notes = sum(1 for item in output.review_items if item.note)
+    job.extra_review_count += max(0, int(output.review_count) - notes, len(output.review_items) - notes)
 
 
 def post_write_check(job: FileJob) -> None:

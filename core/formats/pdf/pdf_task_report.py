@@ -449,6 +449,11 @@ def inplace_count_problems(untranslated: int, overflow: int, review_items: Itera
     return [f"{count} {_INPLACE_COUNT_PROBLEMS[kind]}" for kind, count in counts.items() if count > 0]
 
 
+def inplace_problem_severity(problem: str) -> str:
+    """表单里填的字只是说明，其余几种要复核。"""
+    return "info" if problem.endswith(_INPLACE_COUNT_PROBLEMS["form_field"]) else "needs_review"
+
+
 def is_inplace_count_problem(problem: Any) -> bool:
     count, _, text = str(problem or "").partition(" ")
     return count.isdecimal() and text in _INPLACE_COUNT_PROBLEMS.values()
@@ -465,8 +470,6 @@ def record_review_reasons(record: PdfFileRecord) -> list[str]:
 
     if record.placeholder_page_count:
         reasons.append(f"{record.placeholder_page_count} 页没生成成功，用了失败占位页")
-    if record.emergency_ratio_normalized_count:
-        reasons.append(f"{record.emergency_ratio_normalized_count} 页自动修正了页面比例")
     if record.review_failed_page_count:
         reasons.append(f"{record.review_failed_page_count} 页逐页审核没通过")
     if record.quality_flagged_page_count:
@@ -493,9 +496,6 @@ def record_review_reasons(record: PdfFileRecord) -> list[str]:
         busy = busy_background_count(page)
         if busy:
             reasons.append(f"第 {page.page_number} 页 {busy} 处压在图片、印章、手写或色块边上，保留了原文")
-        form = form_field_count(page.inplace_review_items)
-        if form and page.inplace_status == "done":
-            reasons.append(f"第 {page.page_number} 页 {form} 处表单里填的内容没有翻译")
     for page in record.pages:
         if page.kept_reason:
             reasons.append(f"第 {page.page_number} 页：{page.kept_reason}")
@@ -505,6 +505,30 @@ def record_review_reasons(record: PdfFileRecord) -> list[str]:
         if route_needs_review(page):
             reasons.append(f"第 {page.page_number} 页：{page.route_note}")
     return reasons
+
+
+def _kept_by_setting_line(record: PdfFileRecord) -> str:
+    """按设置保留的页，写明页码；整份都保留的另有说明（那时一个字都没翻，仍要看）。"""
+    pages = [page.page_number for page in record.pages if page.kept_by_setting]
+    if not pages or _record_is_fully_skipped_oversize(record):
+        return ""
+    return f"第 {_page_ranges(pages)} 页按设置原样保留（已开启「跳过 A3 及更大的页面」）"
+
+
+def record_info_lines(record: PdfFileRecord) -> list[str]:
+    """写进报告和任务详情的说明：译文能直接用，不算需复核（maple 2027-01-02）。都写明是哪几页。"""
+    lines: list[str] = []
+    record = open_record(record)
+    reshaped = [page.page_number for page in record.pages if page.emergency_ratio_normalized]
+    if reshaped:
+        lines.append(f"第 {_page_ranges(reshaped)} 页自动修正了页面比例，画面可能略有拉伸")
+    for page in record.pages:
+        form = form_field_count(page.inplace_review_items)
+        if form and page.inplace_status == "done":
+            lines.append(f"第 {page.page_number} 页 {form} 处表单里填的内容没有翻译")
+    if kept_line := _kept_by_setting_line(record):
+        lines.append(kept_line)
+    return lines
 
 
 def _page_ranges(numbers: list[int]) -> str:
@@ -970,10 +994,11 @@ def _page_review_issue_text(page: PdfPageRecord) -> str:
 
 def _review_reason_lines(record: PdfFileRecord) -> list[str]:
     """文件状态是「需复核」时紧跟着写为什么：以前只写了「待复核的页：0」，看不出哪里要复核。"""
-    reasons = record_review_reasons(record)
-    if not reasons:
-        return []
-    return ["- 需要复核的原因：", *(f"  - {reason}" for reason in reasons)]
+    reasons, notes = record_review_reasons(record), record_info_lines(record)
+    return [
+        *(["- 需要复核的原因：", *(f"  - {reason}" for reason in reasons)] if reasons else []),
+        *(["- 说明（不用复核）：", *(f"  - {note}" for note in notes)] if notes else []),
+    ]
 
 
 def _normalize_image_review(raw: Any) -> dict[str, Any] | None:
@@ -1050,6 +1075,7 @@ def _file_record_to_result(record: PdfFileRecord) -> dict[str, Any]:
         detail_parts.append("没有翻译任何内容，原因见任务报告")
     if record.quality_flagged_page_count:
         detail_parts.append(f"{record.quality_flagged_page_count} 页自动检查发现问题，待复核")
+    detail_parts.extend(record_info_lines(record))
     if record.compression_error:
         detail_parts.append("压缩版生成失败")
     result: dict[str, Any] = {
@@ -1212,18 +1238,30 @@ def _summary_issues(file_records: list[PdfFileRecord]) -> list[dict[str, Any]]:
                 0, page.inplace_overflow,
                 [item for item in page.inplace_review_items
                  if page.inplace_status == "done" or item.get("kind") != "form_field"])]
+            if page.emergency_ratio_normalized:
+                rows.append(("自动修正了页面比例，画面可能略有拉伸", "已自动修正页面比例"))
             for problem, status in rows:
                 issues.append(
                     {
                         "file": file_record.name,
                         "location_label": f"第 {page.page_number} 页",
-                        "severity": "needs_review",
+                        "severity": "info" if status == "已自动修正页面比例" else inplace_problem_severity(problem),
                         "problem": problem,
                         "status": status,
                         "source_image_path": file_record.source_path,
                         "translated_image_path": "",
                     }
                 )
+        if kept_line := _kept_by_setting_line(file_record):
+            issues.append({
+                "file": file_record.name,
+                "location_label": "整份文件",
+                "severity": "info",
+                "problem": kept_line,
+                "status": "只是说明，译文可以直接用",
+                "source_image_path": file_record.source_path,
+                "translated_image_path": "",
+            })
         if _record_is_fully_skipped_oversize(file_record):
             issues.append(
                 {
@@ -1252,7 +1290,6 @@ def _summary_issues(file_records: list[PdfFileRecord]) -> list[dict[str, Any]]:
             visible_quality_flags = [flag for flag in page.quality_flags if flag != "key_info"]
             if not (
                 page.placeholder
-                or page.emergency_ratio_normalized
                 or page.error
                 or visible_quality_flags
                 or page.review_status == "failed"
@@ -1278,8 +1315,6 @@ def _summary_issues(file_records: list[PdfFileRecord]) -> list[dict[str, Any]]:
                         if page.review_status == "failed"
                         else "失败占位页"
                         if page.placeholder
-                        else "已自动修正页面比例"
-                        if page.emergency_ratio_normalized
                         else "自动检查发现问题，待复核"
                         if visible_quality_flags
                         else _page_status_text(page)

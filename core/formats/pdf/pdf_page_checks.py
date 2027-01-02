@@ -161,7 +161,7 @@ def page_doubts(page: PdfPageRecord) -> list[dict[str, Any]]:
     if route_needs_review(page):
         add("error", "page", note=page.route_note)
     if page.emergency_ratio_normalized:
-        add("error", "page", note="已自动修正页面比例，请对照原页看有没有缺内容。")
+        add("check", "page", note="已自动修正页面比例，请对照原页看有没有缺内容。")
     return found
 
 

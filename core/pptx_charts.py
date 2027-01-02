@@ -430,7 +430,7 @@ class ChartText(GraphicText):
                 result.review.append(ReviewItem(first_label, self.owner_context, reason))
         if first_label:
             if widths[0] and widths[1] > widths[0] * LONG_LABELS_RATIO:
-                result.review.append(ReviewItem(first_label, self.owner_context, REASON_LABELS_TOO_LONG))
+                result.review.append(ReviewItem(first_label, self.owner_context, REASON_LABELS_TOO_LONG, note=True))
         return result
 
     def _sync_workbook(self, updates: dict[Cell, tuple[str, str]], result: GraphicWrite) -> bool:

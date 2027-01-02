@@ -1062,6 +1062,8 @@ class ReviewItem:
     unit_id: str
     context: str
     reason: str
+    #: 只是说明，不算需复核（竖排文本框、图表类别名偏长）。
+    note: bool = False
 
 
 @dataclass
@@ -1373,7 +1375,7 @@ def _write_part(
             twins[slot.owner] = slot.twin_owner
         if context.western and slot.vertical in _VERTICAL_REVIEW and slot.owner not in reviewed:
             reviewed.add(slot.owner)
-            review.append(ReviewItem(slot.unit_id, slot.owner_context, REASON_VERTICAL))
+            review.append(ReviewItem(slot.unit_id, slot.owner_context, REASON_VERTICAL, note=True))
     if not touched:
         return None
     if context.bilingual:
