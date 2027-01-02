@@ -2685,8 +2685,8 @@ class TranslationTaskManager:
         record["result"] = merged(dict(record.get("result") or {}))
         if "issues" in patch and record.get("state") in {"done", "completed_with_issues"}:
             record["state"] = "completed_with_issues" if record["result"].get("issues") else "done"
-        snapshot = record.get("file_progress")
-        files = [item for item in (snapshot or {}).get("files") or [] if isinstance(item, dict) and item.get("file_id")]
+        snapshot: dict[str, Any] = record.get("file_progress") or {}
+        files = [item for item in snapshot.get("files") or [] if isinstance(item, dict) and item.get("file_id")]
         if files and ("files" in patch or "file_results" in patch):
             blank = {"name": "", "relative_path": "", "state": "", "phase": ""}
             by_id = {str(item["file_id"]): {**blank, **item} for item in files}
