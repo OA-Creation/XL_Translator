@@ -208,6 +208,7 @@ def test_all_format_cells_in_stage_order() -> None:
             "+ + + + 跳过低置信识别 +",
             "+ + + + + +",
             "+ + + + + +",
+            "+ + + + + +",
         ],
         [
             "+ + + + + +",
@@ -241,7 +242,7 @@ def test_all_format_cells_in_stage_order() -> None:
         if v != w
     ]
     assert changes == [(_step("R5.12").name.zh, "pdf_page")]
-    assert sum(map(len, expected)) == 45
+    assert sum(map(len, expected)) == 46
     assert [c["key"] for c in table["columns"]] == ["excel", "word", "file", "cad", "pdf_page", "pdf_text"]
     for stage, rows in zip(table["stages"], expected, strict=True):
         for step, row in zip(stage["steps"], rows, strict=True):

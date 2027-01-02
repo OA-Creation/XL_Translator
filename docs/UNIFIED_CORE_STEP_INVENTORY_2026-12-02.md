@@ -173,6 +173,7 @@
 | R6.8 | 表格一格行数对不上：单独重译逐行对应；意思一致的整格写译文 | ◐ | — | — | — | word_task_runner._realign_cell_lines | `test_word_cell_line_realign`、`test_word_resume` 等 22 个 | #237；首次 2026-10-27 #237 |
 | R6.9 | ~~图纸仅译文：要缩到默认比例以下才放得下的短标签，按可用宽度折成字数请模型改短一次~~ **已移除（2026-12-15，maple 决定）** | — | — | — | — | 已整体删除（原 `rules_drawing.shorten_to_fit` / `fit_shorten` / `cad_fit_budget` / 开关 `cad_shorten_to_fit`） | 已删 | 2026-12-15 maple 决定移除：翻译准确第一，任何格式都不许为排版牺牲译文（不让模型改短/改写译文），放不下只缩字号，最小字号仍放不下就允许重叠并列「重叠需复核」 |
 | R6.10 | 图纸：译文明显不是目标语言的（中译法成了英文、整句还是中文），带着「必须译成目标语言」重译一次；还不是就照旧写回、列「译文不是目标语言」需复核 | — | — | — | ◐ | core/translation_core/rules_drawing.check_target_language；判断 core/cad_layout_units.wrong_target_language | `test_cad_layout_units` | 内部开关 cad_target_language_check（默认开，11.4.0 转正）；CAD 排版方案 2026-12-14 第 8.1 节（图 C 的图签译成英文）；首次 2026-12-14 |
+| R6.14 | 带「万」「亿」的数请模型核对大小：对的不标；不对的带着正确数值重译再核对，仍然不对才标需复核；没问成的照旧由程序检查 | ◐ | ◐ | ◐ | ◐ | core/translation_core/amounts.py；Word、Excel、按文件、PDF 页在 R5.17（rules_qa）里做，图纸是 rules_drawing.check_amounts | `test_scaled_amounts` | 「4.8 万元 → 4,800」以前不提醒，「12.6 万元 → 126,000」以前误标；首次 2027-01-02 |
 
 ### ⑦ 全文级的处理
 
