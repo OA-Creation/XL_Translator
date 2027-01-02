@@ -27,7 +27,7 @@ def _page(path: Path, parts) -> Path:
     x = 72.0
     for part in parts:
         text, size, up = (part, 11, 0) if isinstance(part, str) else part
-        page.insert_text((x, 100 - up), text, fontsize=size)
+        page.insert_text((x, 100 - up), text, fontsize=size, fontname="helv" if text.isascii() or "\u7684" not in text else "china-s")
         x += fitz.get_text_length(text, fontsize=size)
     page.insert_text((72, 140), WORDS, fontsize=11)
     doc.save(path)
@@ -53,6 +53,9 @@ AREA = ("area 120 m", _raised("2"), " and 30 m", _raised("2"))
     (AREA, ("surface 120 mq2 et 30 mq2",), True),  # 单位换成了别的字母，次方还在
     (("surface 120 mq2 et 30 mq2",), ("area 120 m\u00b2 and 30 m\u00b2",), True),
     (AREA, ("surface 120 m\u00b2 et 35 m\u00b2",), False),
+    (("delivered in 2 weeks",), ("livraison en quelques semaines",), False),  # 「in 2」不是平方英寸
+    (("2 pumps, area 120 m\u00b2",), ("pompes, surface 120 m\u00b2",), False),  # m² 的 2 不能抵掉少了的 2
+    (("120m\u00b2\u7684\u573a\u5730",), ("a site of 120 square metres",), True),
 ])
 def test_raised_digits_are_counted_apart(tmp_path, source, output, fine):
     verdict = check_pages(_page(tmp_path / "a.pdf", source), _page(tmp_path / "b.pdf", output), [1], target_lang="fr")[1]

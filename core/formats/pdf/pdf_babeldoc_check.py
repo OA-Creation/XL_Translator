@@ -184,7 +184,7 @@ def _small_runs(spans: list[dict]) -> list[str]:
 
 
 #: 平方、立方的单位：「m²」「m2」、抬高的「m」+「2」，译文常写成「平方米」「м²」，所以这个次方多了、少了都不算
-_UNIT_POWER = re.compile(r"(?<![^\W\d_])([kdcmµμ]?m|ft|in) ?[23²³](?![^\W_])")
+_UNIT_POWER = re.compile(r"(?<=[^\W\d_])[²³]|(?:(?<![A-Za-zÀ-ɏͰ-ӿ])(?:[kdcmµμ]?m|ft|in))[23](?![0-9A-Za-zÀ-ɏͰ-ӿ])")
 _MARKS = re.compile("[⁰¹²³⁴-⁹₀-₉]+")
 
 
@@ -215,7 +215,7 @@ def _number_text(page, skip=(), *, small_apart: bool = False) -> tuple[str, coll
             lines.append(text)
     text = _ZERO_WIDTH.sub("", "\n".join(lines))
     powers = collections.Counter(unicodedata.normalize("NFKC", m.group())[-1] for m in _UNIT_POWER.finditer(text))
-    text = _UNIT_POWER.sub(r"\1", text)
+    text = _UNIT_POWER.sub(lambda m: m.group()[:-1], text)
     return _MARKS.sub(lambda m: f" {unicodedata.normalize('NFKC', m.group())} ", text), powers
 
 
@@ -225,8 +225,8 @@ def _numbers_compared(source_page, output_page, skip) -> tuple[list[str], int]:
     found: list[tuple[list[str], int]] = []
     for small_apart in (False, True):
         output, output_powers = _number_text(output_page, small_apart=small_apart)
-        found.append((sorted((_numbers(source) - _numbers(output) - output_powers).elements()),
-                      sum((_digits(output) - _digits(source) - source_powers).values())))
+        found.append((sorted((_numbers(source) - _numbers(output) - (output_powers - source_powers)).elements()),
+                      sum((_digits(output) - _digits(source) - (source_powers - output_powers)).values())))
         if not found[-1][0]:
             break
     return min(found, key=lambda item: len(item[0]))
