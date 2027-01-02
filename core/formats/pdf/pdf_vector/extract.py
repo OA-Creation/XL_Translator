@@ -319,20 +319,29 @@ def _join_loose_words(pieces, info, chains, joined, dropped, drawings) -> None:
         dropped.update(chain[1:])
 
 
-_LOOSE_ACCENT = re.compile(r"([^\W\d_]?) ?([\u0300-\u036f]) ?(\u0131?)")
+#: LaTeX 排的 PDF 里单独一个字的重音 → 合到字母上的重音
+_ACCENTS = dict(zip("\u00a8\u00b4`\u02c6\u02dc\u00b8\u02c7\u02d8\u02da\u00af\u02dd",
+                    "\u0308\u0301\u0300\u0302\u0303\u0327\u030c\u0306\u030a\u0304\u030b"))
 
 
-def _join_accents(text: str) -> str:
-    """LaTeX 排的 PDF 里重音是单独一个字（「Ko ̈nig」「Garcı ́a」）：和字母合成一个字（「König」「García」）。
-    重音后面是没有点的「ı」时，它是给「ı」的（「na ̈ıve」→「naïve」）。"""
-    def compose(m) -> str:
-        before, accent, dotless = m.groups()
-        if dotless and before != "\u0131":
-            return before + unicodedata.normalize("NFC", "i" + accent)
-        joined = unicodedata.normalize("NFC", before.replace("\u0131", "i") + accent)
-        return joined + dotless if before and len(joined) == 1 else m.group()
-
-    return _LOOSE_ACCENT.sub(compose, text)
+def _join_accents(piece: list[tuple]) -> list[tuple]:
+    """重音是单独一个字、画在字母的上面（「Ko¨nig」「na¨ıve」）：按位置和前面或后面那个字母合成一个字
+    （「König」「naïve」）。没有压在字母上的（代码里的「`」）不动。"""
+    out = list(piece)
+    for n, (accent, box, _span) in enumerate(piece):
+        if accent not in _ACCENTS:
+            continue
+        middle = (box.x0 + box.x1) / 2
+        near = [k for k in (n - 1, n + 1) if 0 <= k < len(piece) and out[k] is not None and out[k][0].isalpha()
+                and out[k][1].x0 < middle < out[k][1].x1]
+        if not near:
+            continue
+        k = min(near, key=lambda k: abs((piece[k][1].x0 + piece[k][1].x1) / 2 - middle))
+        letter = unicodedata.normalize("NFC", out[k][0].replace("\u0131", "i") + _ACCENTS[accent])
+        if len(letter) == 1:
+            out[k] = (letter, out[k][1] | box, out[k][2])
+            out[n] = None
+    return [item for item in out if item is not None]
 
 
 def native_rows(page: fitz.Page, dpi: float) -> list[dict]:
@@ -377,7 +386,7 @@ def native_rows(page: fitz.Page, dpi: float) -> list[dict]:
             if rot is None:
                 rot = 0  # oblique native text: written horizontal, flagged
             for piece in _line_pieces(ln, drawings, fills):
-                pieces.append((piece, rot, vx, vy))
+                pieces.append((_join_accents(piece) if rot == 0 else piece, rot, vx, vy))
     if drawings is not None and not page.rotation:
         pieces = _join_spread_lines(pieces, drawings)
     from .inline_math import atoms_of_piece
@@ -386,7 +395,7 @@ def native_rows(page: fitz.Page, dpi: float) -> list[dict]:
     for piece, rot, vx, vy in pieces:
         inked = [(c, box, s) for c, box, s in piece if not c.isspace()]
         spans = list({id(s): s for _c, _b, s in inked}.values())
-        text = norm_text(_join_accents("".join(c for c, _b, _s in piece)))
+        text = norm_text("".join(c for c, _b, _s in piece))
         r = _union([box for _c, box, _s in inked]) * rm
         body = _body_size(inked)
         rb = _union([box for _c, box, sp in inked if round(sp["size"], 1) == body]) * rm
@@ -1098,7 +1107,7 @@ def _labelled_rows(rows, i, j, idx, peers, rot) -> bool:
             and max(gap for _m, (_s, _t, gap) in column) >= 2 * ti)
 
 
-#: 一行开头的编码「O98.6」「M7」「FR-12」，或者「issued:」这样的标签
+#: 一行开头的编码「K12.1」「M7」「FR-12」，或者「issued:」这样的标签
 _OWN_HEAD = re.compile(r"([A-Z]{1,3}-?\d+(?:[.\-]\d+)*)\s+\S|([^\W\d_]{3,}):\s+\S")
 
 
@@ -1620,12 +1629,15 @@ def run(source: Path, out_dir: Path, dpi: float, langs: str, rotations, workers:
     # OCR raster without the native text layer, so nothing is read twice
     tmp = without_form_fields(source) if form_fields_apart else fitz.open(source)
     tp = tmp[0]
-    if nat:
+    marks = [fitz.Rect(ln["bbox"]) for ln in watermark_lines(tp.get_text("rawdict"))]
+    if nat or marks:
         keep_text_when_redacting(tp)
+    for mark in marks:  # 图上剩的本来就不要文字层的字，整块外框去掉也不会少了要识别的线条字
+        tp.add_redact_annot(mark, fill=False)
     for r in nat:
         rr = fitz.Rect([v * 72 / dpi for v in r["display_box"]]) * tp.derotation_matrix
         tp.add_redact_annot(rr, fill=False)
-    if nat:
+    if nat or marks:
         tp.apply_redactions(images=0, graphics=0, text=0)
     ir = (tp.rect * fitz.Matrix(dpi / 72, dpi / 72)).irect
     size = [ir.width, ir.height]

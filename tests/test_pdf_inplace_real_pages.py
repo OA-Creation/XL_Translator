@@ -94,7 +94,7 @@ def _table(rows, xs, step=18):
 @pytest.mark.parametrize("rows, xs", [
     ([(f"Zone {n}", "approved by the engineer") for n in range(1, 5)], (76, 250)),
     ([("Zone A", "checked by the site team"), ("Zone B", "left open for the winter"), ("Zone C", "closed after the repair")], (76, 250)),
-    ([("Appearance:", "dark green to black crystalline"), ("Common name:", "ferric chloride solution")], (76, 200)),
+    ([("Colour:", "light blue with a white border"), ("Material:", "painted wood with steel feet")], (76, 200)),
 ])
 def test_rows_labelled_on_their_left_stay_apart(tmp_path, rows, xs):
     texts = _texts(tmp_path, _table(rows, xs, 14))
@@ -149,8 +149,33 @@ def test_a_white_title_in_a_tight_dark_block_is_translated(tmp_path):
     assert report["skipped"] == []
 
 
-@pytest.mark.parametrize("text, joined", [
-    ("Ko \u0308nig", "König"), ("Garc\u0131 \u0301a", "García"), ("na \u0308\u0131ve", "naïve"), ("Sa \u0303o", "São"),
-    ("plain text", "plain text"), ("x \u0305y", "x \u0305y")])
-def test_loose_accents_join_their_letter(text, joined):
-    assert extract._join_accents(text) == joined
+@pytest.mark.parametrize("text, accent, over, joined", [
+    ("Moller road", "\u00a8", 1, "Möller road"), ("Jose Maria", "\u00b4", 3, "José Maria"), ("Jose Maria", "", 0, "Jose Maria")])
+@pytest.mark.parametrize("accent_first", [False, True])
+def test_an_accent_drawn_over_its_letter_joins_it(tmp_path, text, accent, over, joined, accent_first):
+    """LaTeX 把重音画成单独一个字，叠在字母上；先画重音还是先画字母都有。"""
+    def build(page):
+        width = lambda t: fitz.get_text_length(t, fontsize=12)  # noqa: E731
+        cut = over if accent_first else over + 1
+        page.insert_text((76, 113), text[:cut], fontsize=12)
+        if accent:
+            page.insert_text((76 + width(text[:over]) + (width(text[over]) - width(accent)) / 2, 113), accent, fontsize=12)
+        page.insert_text((76 + width(text[:cut]), 113), text[cut:], fontsize=12)
+
+    assert _texts(tmp_path, build) == [joined]
+
+
+def test_a_backtick_in_code_is_not_an_accent(tmp_path):
+    assert _texts(tmp_path, lambda page: page.insert_text((76, 113), "run `ls` here", fontsize=12)) == ["run `ls` here"]
+
+
+def test_the_picture_for_text_recognition_has_no_watermark(tmp_path, monkeypatch):
+    seen = []
+    monkeypatch.setattr(extract, "read_outlines", lambda page, *_a: seen.append(page.get_text()) or [])
+
+    def build(page):
+        _price_table(page)
+        _watermark(page, "DRAFT", (170, 560), 110)
+
+    extract.run(_save(tmp_path, build), tmp_path / "work", 200, "eng", (0,), 1, None, reader=object())
+    assert seen and not seen[0].strip()

@@ -9,6 +9,7 @@ from __future__ import annotations
 from collections import Counter
 
 import pymupdf as fitz
+from loguru import logger
 
 from core.formats.pdf.pdf_unseen_text import SeenText
 
@@ -65,7 +66,8 @@ def _font(page, span: dict, chars: set[str]):
             continue
         try:
             font = fitz.Font(fontbuffer=page.parent.extract_font(xref)[3])
-        except Exception:  # noqa: BLE001 - 没嵌入或读不了的字体，用自带的
+        except Exception as exc:  # noqa: BLE001 - 没嵌入或读不了的字体，用自带的
+            logger.debug(f"[原位替换] 水印的字体读不了，用自带的：{exc!r}")
             continue
         if all(font.has_glyph(ord(c)) for c in chars):
             return font
