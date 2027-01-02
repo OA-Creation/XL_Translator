@@ -480,14 +480,15 @@ def _unit_already_translated(unit: RevisionUnit, *, target_lang: str, source_lan
     """补译：这一段自己已是译文（只输出译文的旧产物），或后面紧跟着一段译文（页眉页脚接在同一行）。"""
     if getattr(unit, "inline", False):
         return _looks_translated((unit.after or unit.before).rpartition(" / ")[2], target_lang=target_lang, source_lang=source_lang)
-    if _looks_translated(unit.after, target_lang=target_lang, source_lang=source_lang):
+    latest = unit.after or unit.before  # 整段都删除的没有修改后的文字，看修改前的；不然每次都再送翻一遍
+    if _looks_translated(latest, target_lang=target_lang, source_lang=source_lang):
         return True
     following = unit.paragraph.getnext()
     if following is None or following.tag != qn("w:p"):
         return False
     return _looks_translated(
-        paragraph_coverage_text(Paragraph(following, None)),
-        above=unit.after,
+        paragraph_coverage_text(Paragraph(following, None)) or paragraph_versions(following)[0],
+        above=latest,
         target_lang=target_lang,
         source_lang=source_lang,
     )

@@ -829,6 +829,9 @@ def _merge_unit_results(
         ]
         if len(source_units) == 1:
             merged[source] = translated_parts[0] if translated_parts else source
+        elif any((unit.source, unit.part_index) not in unit_results for unit in source_units):
+            # 停止时有几块还没发出去：整段算没翻，译文就是原文。拼出来的半截会被当成定稿，接着翻时不再翻它。
+            merged[source] = source
         else:
             merged[source] = _join_translated_parts(
                 translated_parts, target_lang=target_lang, source=source, source_parts=[unit.text for unit in source_units]

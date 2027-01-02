@@ -45,6 +45,11 @@ class WrappedBreakRuleTests(unittest.TestCase):
     def test_mid_sentence_wrap_is_joined(self) -> None:
         self.assertTrue(_is_wrapped_break(LONG_FR_HEAD, "prescriptions du CCTP."))
         self.assertTrue(_is_wrapped_break(LONG_ZH_HEAD, "监测工作。"))
+        # 后一行很快就有冒号，前一行不是标签：还是一句话
+        self.assertTrue(_is_wrapped_break(LONG_ZH_HEAD, "监测工作包括："))
+        self.assertTrue(
+            _is_wrapped_break("Le présent marché est conclu entre la société dénommée", "Atelier Brume représenté par : le gérant")
+        )
         # 后一行小写开头，前一行不必排满
         self.assertTrue(_is_wrapped_break("La présente note décrit", "les mesures prises."))
 
@@ -60,6 +65,12 @@ class WrappedBreakRuleTests(unittest.TestCase):
             (LONG_ZH_HEAD, "（一）总则"),
             ("Le présent document est établi conformément à l'instal-", "lation"),  # 断词
             ("项目名称", "晨星纺织"),  # 短的中文行
+            (LONG_FR_HEAD, "https://example.com/a"),  # 标题下面一行网址
+            (LONG_ZH_HEAD, "www.example.com"),
+            ("监测范围：一号基坑, 二号基坑, 三号基坑以及周边的道路和管线", "监测日期：2030, 2031"),  # 一行一个标签
+            ("Commande : boîtier mural à deux boutons, livré avec son câble", "Couleur des façades: gris"),
+            ("o Two boxes of blue paint for the boat house", "o One ladder"),  # 打字打出来的项目符号
+            ("Option A : coffret étanche pour montage extérieur sur façade", "Option B : coffret encastré"),
         ]
         for head, tail in cases:
             with self.subTest(head=head, tail=tail):
@@ -84,6 +95,33 @@ class JoinWrappedLineBreaksTests(unittest.TestCase):
         self.assertEqual(address.text, "12 rue de la Paix\n75002 Paris")
         self.assertEqual(len(page._p.findall(".//" + qn("w:br"))), 1)
         self.assertEqual(cell_paragraph.text, LONG_FR_HEAD + " prescriptions du CCTP.")
+
+    def test_a_break_where_the_next_word_still_fitted_is_kept(self) -> None:
+        doc = Document()
+        heading = "Horaires du bac entre les deux rives du lac pendant l'été"
+        detail = "Le premier départ a lieu à sept heures, puis toutes les vingt minutes jusqu'au coucher du soleil, sauf orage"
+        kept = _paragraph_with_breaks(doc, heading, detail)
+        zh_kept = _paragraph_with_breaks(doc, "晨星纺织二号厂房基坑监测与降水工程说明", LONG_ZH_HEAD * 2)
+        wrapped = _paragraph_with_breaks(doc, "Le présent marché est conclu entre la société dénommée", "Atelier Brume Textile et le titulaire du lot")
+
+        self.assertEqual(join_wrapped_line_breaks(doc), 1)
+        self.assertIn("\n", kept.text)
+        self.assertIn("\n", zh_kept.text)
+        self.assertNotIn("\n", wrapped.text)
+
+    def test_typed_bullets_keep_their_own_lines(self) -> None:
+        doc = Document()
+        listed = _paragraph_with_breaks(
+            doc, "Papers to bring along to the meeting", "o Sheet music for the choir and its", "guest pianist", "o Spare lamps"
+        )
+        article = _paragraph_with_breaks(doc, "A equipa entrega ao cliente", "o relatório final")  # 葡萄牙语冠词
+
+        self.assertEqual(join_wrapped_line_breaks(doc), 2)
+        self.assertEqual(
+            listed.text,
+            "Papers to bring along to the meeting\no Sheet music for the choir and its guest pianist\no Spare lamps",
+        )
+        self.assertEqual(article.text, "A equipa entrega ao cliente o relatório final")
 
     def test_tab_aligned_lines_and_fields_are_left_alone(self) -> None:
         doc = Document()
