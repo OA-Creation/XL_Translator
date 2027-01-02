@@ -79,6 +79,13 @@ _NEUTRAL_VALUES = {
 }
 #: ``a:rPr`` 里不影响「是不是同一种格式」的子元素：按文种分开的字体名、扩展数据。
 _IGNORED_CHILDREN = frozenset({_a("latin"), _a("ea"), _a("cs"), _a("sym"), _a("extLst"), _a("rtl")})
+#: 符号字体的字（PowerPoint 把「-->」自动换成的箭头、插入的符号）：存成私用区的码点，只有片段写着
+#: 那个符号字体时才显示得出来，换了字体就是一个方框。
+_SYMBOL_CHARS_RE = re.compile("([\uf020-\uf0ff]+)")
+#: 用普通字母存的符号（Symbol 字体里的「q」显示成 θ）：这几种字体换掉就成了别的字。
+_SYMBOL_FONTS = frozenset({"symbol", "wingdings", "wingdings 2", "wingdings 3", "webdings"})
+A_HLINK_CLICK = _a("hlinkClick")
+_ADDRESS_RE = re.compile(r"://|\bwww\.|\S@\S")
 
 
 @dataclass
@@ -185,6 +192,9 @@ def look_key(rpr) -> tuple:
         if key in _IGNORED_ATTRS or str(value) in _NEUTRAL_VALUES.get(key, ()):
             continue
         attrs.append((key, str(value)))
+    latin = rpr.find(_a("latin"))
+    if latin is not None and str(latin.get("typeface") or "").lower() in _SYMBOL_FONTS:
+        attrs.append(("symbol", str(latin.get("typeface")).lower()))
     children = tuple(
         _canonical(child)
         for child in rpr
@@ -225,7 +235,13 @@ def paragraph_marks(paragraph, pieces: list[Piece]) -> ParagraphMarks:
     for piece in runs:
         look = look_key(piece.rpr)
         weights[look] = weights.get(look, 0) + len(piece.text.strip())
-    base_look = max(weights, key=lambda look: (weights[look], -_first_index(runs, look))) if weights else None
+    # 标记没放回来时整段都写成主体格式。网址、邮箱的链接和一段里的几个链接不当主体格式，不然不相干的字
+    # 也会点进其中一个网址；网址照抄在译文里，写回时找得到（_segments_plain）。
+    linked = {look_key(piece.rpr) for piece in runs if _is_link(piece)}
+    if len(linked) == 1 and not any(_is_link(piece) and _ADDRESS_RE.search(piece.text) for piece in runs):
+        linked = set()
+    plain_looks = [look for look in weights if weights[look] and look not in linked] or list(weights)
+    base_look = max(plain_looks, key=lambda look: (weights[look], -_first_index(runs, look))) if weights else None
     base = next((piece for piece in runs if look_key(piece.rpr) == base_look), None)
     result = ParagraphMarks(paragraph=paragraph, pieces=pieces, plain=plain, base=base, lead=lead, trail=trail)
     if not plain or strip_marks(plain) != plain:
@@ -304,6 +320,17 @@ def paragraph_marks(paragraph, pieces: list[Piece]) -> ParagraphMarks:
     return result
 
 
+def _is_link(piece: Piece) -> bool:
+    rpr = piece.rpr
+    return rpr is not None and rpr.find(A_HLINK_CLICK) is not None
+
+
+def _find_whole(text: str, part: str) -> int:
+    """``part`` 在 ``text`` 里的位置；字母数字不从中间截（链接文字「1」不算「2021」里的 1）。"""
+    match = re.search(rf"(?<![A-Za-z0-9]){re.escape(part)}(?![A-Za-z0-9])", text)
+    return match.start() if match else -1
+
+
 def _first_index(pieces: list[Piece], look: tuple) -> int:
     return next(index for index, piece in enumerate(pieces) if look_key(piece.rpr) == look)
 
@@ -372,7 +399,8 @@ def _segments_from_marked(marks: ParagraphMarks, marked_translation: str) -> lis
 
 
 def _segments_plain(marks: ParagraphMarks, translation: str) -> list[_Out]:
-    """没有可用的标记：整段写进主体格式；字段放回它的文字在译文里出现的位置；句中的公式放段尾。"""
+    """没有可用的标记：整段写进主体格式；字段和照抄的链接文字（网址、邮箱）放回它们在译文里出现的
+    位置；句中的公式放段尾。"""
     base = marks.base
     leading: list[_Out] = []
     placed: list[_Out] = []
@@ -400,7 +428,33 @@ def _segments_plain(marks: ParagraphMarks, translation: str) -> list[_Out]:
         before += piece.text
     if rest:
         placed.append(_Out(rest, base))
-    return leading + placed + trailing
+    return leading + _with_links(placed, marks) + trailing
+
+
+def _with_links(placed: list[_Out], marks: ParagraphMarks) -> list[_Out]:
+    """照抄在译文里的链接文字写回它自己的链接。长的先找，译文里的先后可以和原文不同。"""
+    links: list[tuple[str, Piece]] = []  # 一个链接常拆成几个外观相同的片段，合起来找
+    last: Piece | None = None
+    for piece in marks.pieces:
+        link = piece.tag == A_R and _is_link(piece)
+        if link and last is not None and look_key(last.rpr) == look_key(piece.rpr):
+            links[-1] = (links[-1][0] + piece.text, links[-1][1])
+        elif link:
+            links.append((piece.text, piece))
+        last = piece if link else None
+    base_look = look_key(marks.base.rpr) if marks.base is not None else None
+    for text, piece in sorted(links, key=lambda item: -len(item[0].strip())):
+        shown = text.strip()
+        if not shown or look_key(piece.rpr) == base_look:
+            continue
+        for index, out in enumerate(placed):
+            found = _find_whole(out.text, shown) if out.field is None and out.source is marks.base else -1
+            if found >= 0:
+                parts = [_Out(out.text[:found], marks.base), _Out(shown, piece),
+                         _Out(out.text[found + len(shown):], marks.base)]
+                placed[index:index + 1] = [part for part in parts if part.text]
+                break
+    return placed
 
 
 def _marked_segments(marks: ParagraphMarks, translation: str, marked_translation: str) -> list[_Out] | None:
@@ -443,6 +497,43 @@ def _new_break(source: Piece | None):
     return br
 
 
+def _symbol_font(rpr) -> tuple[str, str]:
+    """片段写着的符号字体（``a:sym``、``a:latin`` 的字体名）。"""
+    names = [rpr.find(_a(tag)) if rpr is not None else None for tag in ("sym", "latin")]
+    return tuple(str(item.get("typeface") or "") if item is not None else "" for item in names)  # type: ignore[return-value]
+
+
+def _with_symbols(nodes: list[tuple[object, Piece | None]], marks: ParagraphMarks) -> list[tuple[object, Piece | None]]:
+    """译文里的符号字体的字单独成一个片段，用它在原文里那个片段的格式。
+
+    符号字体不算「格式不同」（中西文混排的段落也常写着它），译文按主体格式写时会丢。
+    """
+    owners: dict[str, list[Piece]] = {}
+    for piece in marks.pieces:
+        for char in piece.text if piece.tag == A_R else "":
+            if _SYMBOL_CHARS_RE.match(char):
+                owners.setdefault(char, []).append(piece)
+    if not owners:
+        return nodes
+    used = {id(source) for _node, source in nodes}  # 按标记写对的不动，其余按先后取剩下的
+    spare = {char: [piece for piece in mine if id(piece) not in used or piece is marks.base] or mine[:1]
+             for char, mine in owners.items()}
+    out: list[tuple[object, Piece | None]] = []
+    for node, source in nodes:
+        text = _run_text(node) if node.tag == A_R else ""  # type: ignore[attr-defined]
+        for part in _SYMBOL_CHARS_RE.split(text):
+            if not part:
+                continue
+            owner = source
+            if part[0] in owners and not any(piece is source for piece in owners[part[0]]):
+                mine = spare[part[0]]
+                owner = mine.pop(0) if len(mine) > 1 else mine[0]
+            out.append((_new_run(part, owner), owner))
+        if not text:
+            out.append((node, source))
+    return out
+
+
 def _merged(segments: list[_Out]) -> list[_Out]:
     """相邻、沿用同一个原片段格式的几截并成一截（首尾空白和正文并在一起）。"""
     merged: list[_Out] = []
@@ -483,10 +574,11 @@ def write_paragraph(marks: ParagraphMarks, translation: str, marked_translation:
         *translation_segments(marks, translation, marked_translation),
         *_edge_segments(marks.trail, marks.base),
     ]
-    nodes = _nodes(segments)
+    nodes = _with_symbols(_nodes(segments), marks)
     old = list(marks.pieces)
     if len(nodes) == len(old) and all(
         new.tag == piece.tag and _same_source(source, piece)  # type: ignore[attr-defined]
+        and (not _SYMBOL_CHARS_RE.search(_run_text(new)) or _symbol_font(source and source.rpr) == _symbol_font(piece.rpr))
         for (new, source), piece in zip(nodes, old)
     ):
         written = []
