@@ -21,6 +21,7 @@ import re
 import statistics
 import subprocess
 import threading
+import unicodedata
 from collections import Counter
 from collections.abc import Callable
 from difflib import SequenceMatcher
@@ -35,6 +36,7 @@ from core.formats.pdf.wrapped_lines import MAX_HANG, first_word, full, hanging, 
 
 from .common import SUPERSCRIPTS, fitz, geo, is_blank, join_words, norm_text, sha256, write_json
 from .form_fields import only_form_fields, without_form_fields
+from .watermark import watermark_lines
 
 Image.MAX_IMAGE_PIXELS = None
 TILE, STEP = 1800, 1560
@@ -88,6 +90,10 @@ def _badge(box, span, fills):
     return None
 
 
+#: 一行里用一长串空格隔开、离得有这么多个字远的两截是两处文字（页眉左边的刊名、右边的网址）
+WIDE_GAP = 10.0
+
+
 def _line_pieces(ln, drawings, fills=()) -> list[list[tuple]]:
     """The line's characters, cut where a drawing sits between two words: 「Press → (right)」
     on a device screen is two labels with an arrow between them, not one phrase.
@@ -95,7 +101,7 @@ def _line_pieces(ln, drawings, fills=()) -> list[list[tuple]]:
     Also cut around a light character printed on a dark shape that its neighbours are
     not on: 说明书第 7 页「step ❸ commissioning」的 ❸ 是黑圆上一个白色「3」，整行擦掉重写
     时译文统一用黑字，「3」写在黑圆上看不见，后面的字也压到黑圆上；拆开后黑圆和「3」
-    原样留着，两边各自翻译。"""
+    原样留着，两边各自翻译。  And cut at a very wide gap (WIDE_GAP)."""
     chars = [(" " if is_blank(c["c"]) else c["c"], fitz.Rect(c["bbox"]), s) for s in ln["spans"] for c in s["chars"]]
     horizontal = abs(ln["dir"][1]) < 0.01 and ln["dir"][0] > 0
     pieces: list[list] = [[]]
@@ -105,7 +111,8 @@ def _line_pieces(ln, drawings, fills=()) -> list[list[tuple]]:
     for ch in chars:
         if not ch[0].isspace():
             badge = _badge(ch[1], ch[2], fills) if fills else None
-            if last is not None and badge != last_badge:
+            if last is not None and (badge != last_badge or (
+                    horizontal and ch[1].x0 - last[1].x1 > WIDE_GAP * ch[2]["size"])):
                 pieces.append([])
             elif (horizontal and last is not None and drawings
                     and ch[1].x0 - last[1].x1 > 0.3 * ch[2]["size"]
@@ -312,6 +319,33 @@ def _join_loose_words(pieces, info, chains, joined, dropped, drawings) -> None:
         dropped.update(chain[1:])
 
 
+#: LaTeX 排的 PDF 里单独一个字的重音 → 合到字母上的重音
+_ACCENTS = dict(zip("\u00a8\u00b4`\u02c6\u02dc\u00b8\u02c7\u02d8\u02da\u00af\u02dd",
+                    "\u0308\u0301\u0300\u0302\u0303\u0327\u030c\u0306\u030a\u0304\u030b"))
+
+
+def _join_accents(piece: list[tuple], matrix) -> list[tuple]:
+    """重音是单独一个字、画在字母的上面（「Ko¨nig」「na¨ıve」）：按位置和前面或后面那个字母合成一个字
+    （「König」「naïve」）。没有压在字母上的（代码里的「`」）不动。
+    ``matrix``：页面坐标换成显示坐标（转过的页面，横着显示的字在页面里是竖着排的）。"""
+    out: list[tuple | None] = list(piece)
+    shown = [box * matrix for _c, box, _s in piece]
+    for n, (accent, box, _span) in enumerate(piece):
+        if accent not in _ACCENTS:
+            continue
+        middle = (shown[n].x0 + shown[n].x1) / 2
+        near = [(abs((shown[k].x0 + shown[k].x1) / 2 - middle), k, under) for k in (n - 1, n + 1) if 0 <= k < len(piece)
+                and (under := out[k]) is not None and under[0].isalpha() and shown[k].x0 < middle < shown[k].x1]
+        if not near:
+            continue
+        _off, k, (char, char_box, span) = min(near, key=lambda item: item[:2])
+        letter = unicodedata.normalize("NFC", char.replace("\u0131", "i") + _ACCENTS[accent])
+        if len(letter) == 1:
+            out[k] = (letter, char_box | box, span)
+            out[n] = None
+    return [item for item in out if item is not None]
+
+
 def native_rows(page: fitz.Page, dpi: float) -> list[dict]:
     """One row per text line (or per label, where a drawing separates the words).
 
@@ -320,7 +354,8 @@ def native_rows(page: fitz.Page, dpi: float) -> list[dict]:
     the line's start would put the translation on the dot.
 
     Text the author hid (render mode 3 or fully transparent, nothing drawn there)
-    is left out: its translation would be painted, and show it."""
+    is left out: its translation would be painted, and show it.  A watermark across the
+    text is left out too: it stays as it is (watermark.py)."""
     k = dpi / 72.0
     rm = page.rotation_matrix
     out = []
@@ -329,10 +364,13 @@ def native_rows(page: fitz.Page, dpi: float) -> list[dict]:
     fills: list = []
     pieces: list[tuple] = []
     seen = SeenText(page)
+    watermarks = {id(ln) for ln in watermark_lines(d)}
     for b in d["blocks"]:
         if b.get("type") != 0:
             continue
         for ln in b["lines"]:
+            if id(ln) in watermarks:
+                continue
             kept = seen.spans(ln)
             if len(kept) < len(ln["spans"]):
                 ln = dict(ln, spans=kept)
@@ -350,7 +388,7 @@ def native_rows(page: fitz.Page, dpi: float) -> list[dict]:
             if rot is None:
                 rot = 0  # oblique native text: written horizontal, flagged
             for piece in _line_pieces(ln, drawings, fills):
-                pieces.append((piece, rot, vx, vy))
+                pieces.append((_join_accents(piece, rm) if rot == 0 else piece, rot, vx, vy))
     if drawings is not None and not page.rotation:
         pieces = _join_spread_lines(pieces, drawings)
     from .inline_math import atoms_of_piece
@@ -982,8 +1020,8 @@ def _runs_in(rows, i, j, peers, rot, tol) -> int | None:
         if k in (i, j):
             continue
         sk, ck, tk, lk = geo(rows[k]["display_box"], rot)
-        if (abs((ck + tk / 2) - (ci + ti / 2)) <= 0.3 * ti and sk + lk <= si + 0.1 * ti
-                and abs(sk - sj) <= tol):
+        if (abs((ck + tk / 2) - (ci + ti / 2)) <= 0.3 * ti and si - 6 * ti <= sk + lk <= si + 0.1 * ti
+                and abs(sk - sj) <= tol):  # 隔得远的是表格的另一列（名单右边的「Chair: …」）
             # the line's own head may go on into j: then j is its next line, not ours
             if _same_colour(rows[k], rows[j]) and continues(rows[k]["source_text"], rows[j]["source_text"]):
                 return None
@@ -1031,6 +1069,58 @@ def _is_value(text: str) -> bool:
     return not is_prose(text) or (any(c.isdigit() for c in text) and sum(is_prose(word) for word in text.split()) <= 1)
 
 
+#: 表格左边一列的短标签最多这么多个字
+_LABEL_CHARS = 20
+
+
+def _labelled_rows(rows, i, j, idx, peers, rot) -> bool:
+    """同一列里挨着的至少三行，每行左边隔开一段都有自己的短标签（「Zone 1」「Zone 2」「Zone 3」），标签对齐成一列：
+    是表格的几行，右边没有数值列也一样。标签自己是折下来的一句（小写开头，或上一行没说完）的不算。"""
+    si, ci, ti, _li = geo(rows[i]["display_box"], rot)
+
+    def label(k):
+        sk, ck, tk, _lk = geo(rows[k]["display_box"], rot)
+        left = [(sm + lm, sm, rows[m]["source_text"].strip()) for m in peers
+                for sm, cm, tm, lm in [geo(rows[m]["display_box"], rot)]
+                if abs((cm + tm / 2) - (ck + tk / 2)) <= 0.15 * tk and sm + lm <= sk]
+        if not left or len(rows[k]["source_text"]) >= _PROSE_LINE_CHARS:
+            return None
+        end, start, text = max(left)
+        return (start, text, sk - end) if len(text) <= _LABEL_CHARS and not text[:1].islower() else None
+
+    def unfinished(text):  # 「Zone A」的「A」是编号，不是虚词
+        last = text.split()[-1]
+        return text.endswith((",", "-")) or (last.islower() and last in FUNCTION_TAIL)
+
+    column = []
+    for k in sorted((k for k in idx if abs(geo(rows[k]["display_box"], rot)[0] - si) <= 0.6 * ti
+                     and abs(geo(rows[k]["display_box"], rot)[1] - ci) <= 8 * ti),
+                    key=lambda k: geo(rows[k]["display_box"], rot)[1]):
+        found = label(k)
+        if found is None or (column and (abs(found[0] - column[-1][1][0]) > 0.6 * ti
+                                         or unfinished(column[-1][1][1]))):
+            if {i, j} <= {m for m, _f in column}:
+                break
+            column = []
+        if found is not None:
+            column.append((k, found))
+    colons = all(text.endswith((":", "：")) for m, (_s, text, _g) in column if m in (i, j))  # 表单「Appearance: | …」，两行就够
+    return (len(column) >= (2 if colons else 3) and {i, j} <= {m for m, _f in column}
+            and max(gap for _m, (_s, _t, gap) in column) >= 2 * ti)
+
+
+#: 一行开头的编码「K12.1」「M7」「FR-12」，或者「issued:」这样的标签
+_OWN_HEAD = re.compile(r"([A-Z]{1,3}-?\d+(?:[.\-]\d+)*)\s+\S|([^\W\d_]{3,}):\s+\S")
+
+
+def _own_heads(prev: str, nxt: str) -> bool:
+    """两行各以自己的编码、或各以自己的标签开头：是清单里的两条。"""
+    a, b = _OWN_HEAD.match(prev.strip()), _OWN_HEAD.match(nxt.strip())
+    if a is None or b is None or a.lastindex != b.lastindex:
+        return False
+    return (a[1] or a[2]) != (b[1] or b[2])
+
+
 def _separate_items(rows, i, j, idx, peers, rot) -> bool:
     """两行各是表格的一行、清单的一条，不是一段话折成的两行（并起来译文会挤到前几行，后面的数值旁边就空了）：
     下一行左边紧挨着自己的项目符号、编号；或者从同一处开始的三行，每行右边都有一个数值、单位（不成词的短字），
@@ -1042,6 +1132,9 @@ def _separate_items(rows, i, j, idx, peers, rot) -> bool:
             if m != k and abs((cm + tm / 2) - (ck + tk / 2)) <= 0.15 * tk and _is_value(rows[m]["source_text"]):
                 yield sm, lm, rows[m]["source_text"].strip()
 
+    text_i, text_j = rows[i]["source_text"].strip(), rows[j]["source_text"].strip()
+    if text_i == text_j or _own_heads(text_i, text_j) or _labelled_rows(rows, i, j, idx, peers, rot):
+        return True
     sj, _cj, tj, lj = geo(rows[j]["display_box"], rot)
     if any(s + length <= sj <= s + MAX_HANG * tj and (_LONE_BULLET.fullmatch(text) or starts_item(text + " "))
            for s, length, text in beside(j)):
@@ -1126,7 +1219,8 @@ def _cell_stacks(rows, V, Hs, find) -> list[list[int]]:
                 or sum(len(text) for text in texts) > CELL_STACK_CHARS):
             continue
         boxes = [rows[i]["display_box"] for i in members]
-        if any(b[1] - a[3] > 0.8 * min(a[3] - a[1], b[3] - b[1]) for a, b in zip(boxes, boxes[1:])):
+        # 并排的几截（竖线没画全的表，一排表头落在同一个大格里）不是摞着的几行
+        if any(not -0.5 <= (b[1] - a[3]) / min(a[3] - a[1], b[3] - b[1]) <= 0.8 for a, b in zip(boxes, boxes[1:])):
             continue
         stacks.append(members)
     return stacks
@@ -1539,8 +1633,11 @@ def run(source: Path, out_dir: Path, dpi: float, langs: str, rotations, workers:
     # OCR raster without the native text layer, so nothing is read twice
     tmp = without_form_fields(source) if form_fields_apart else fitz.open(source)
     tp = tmp[0]
+    marks = [fitz.Rect(ln["bbox"]) for ln in watermark_lines(tp.get_text("rawdict"))] if nat else []
     if nat:
         keep_text_when_redacting(tp)
+    for mark in marks:  # 文字层的字本来就都要去掉（文字层乱码、正文留给识别的页 nat 是空的，不去）
+        tp.add_redact_annot(mark, fill=False)
     for r in nat:
         rr = fitz.Rect([v * 72 / dpi for v in r["display_box"]]) * tp.derotation_matrix
         tp.add_redact_annot(rr, fill=False)
