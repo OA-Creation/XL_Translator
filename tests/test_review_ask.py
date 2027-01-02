@@ -25,6 +25,7 @@ from core.batch_errors import ResponseParseError
 from core.review_edit import ask as ask_core
 from core.review_edit import ask_terms, store
 from core.user_rules.model import KIND_PROTECT, MODE_CONTAINS, Match, Pack, Rule, When
+from core.text_transport import TRUNCATED_ANSWER, TextTransportError
 from core.user_rules.session import RuleSession
 from tests.app_data_isolation import IsolatedAppDataTestCase
 
@@ -161,6 +162,36 @@ def test_ask_many_keeps_what_it_has_when_an_answer_held_only_thinking(
     assert ask_core.ask_many(_ThinkingChat(answers), "sys", request="改", rows=rows) == expected
 
 
+@pytest.mark.parametrize(
+    "error",
+    [TextTransportError("cut off", kind=TRUNCATED_ANSWER), ConnectionError("offline")],
+)
+@pytest.mark.parametrize(
+    ("count", "answers", "kept"),
+    [
+        (31, [json.dumps({str(i + 1): "甲" for i in range(30)})], 30),  # 第二组失败
+        (2, ['{"1": "甲"}'], 1),  # 补问漏掉的那条时失败
+    ],
+)
+def test_ask_many_hands_over_what_it_has_when_a_later_request_fails(
+    error: Exception, count: int, answers: list[str], kept: int
+) -> None:
+    class Failing(_Chat):
+        def chat(self, system: str, user: str) -> str:
+            if not self.answers:
+                raise error
+            return super().chat(system, user)
+
+    rows = [{"key": f"k{i}", "source": "a", "current": "b"} for i in range(count)]
+    with pytest.raises(ask_core.PartialAnswersError) as caught:
+        ask_core.ask_many(Failing(list(answers)), "sys", request="改", rows=rows)
+    assert caught.value.answers == {f"k{i}": "甲" for i in range(kept)}
+    assert caught.value.cause is error
+    # 一条都没拿到：照旧把原来的错误抛出。
+    with pytest.raises(type(error)):
+        ask_core.ask_many(Failing([]), "sys", request="改", rows=rows)
+
+
 def test_ask_still_passes_other_errors_on() -> None:
     class Offline:
         def chat(self, system: str, user: str) -> str:
@@ -281,10 +312,10 @@ class ReviewAskEndToEndTests(IsolatedAppDataTestCase):
         self.root = Path(temporary.name) / "晨星项目"
         self.root.mkdir()
 
-    def _task(self) -> str:
+    def _task(self, *extra: str) -> str:
         path = self.root / "合同.docx"
         document = Document()
-        for text in (SOURCE, "门是开着的。", OTHER):
+        for text in (SOURCE, "门是开着的。", OTHER, *extra):
             document.add_paragraph(text)
         document.save(str(path))
         response = self.client.post(
@@ -395,6 +426,56 @@ class ReviewAskEndToEndTests(IsolatedAppDataTestCase):
         texts = [p.text for p in Document(str(output)).paragraphs]
         self.assertIn("The CIVISAFE guardrail is fixed to the wall.", texts)
         self.assertIn("The guardrail here is high.", texts)
+
+    def test_batch_keeps_finished_groups_when_a_later_one_fails(self) -> None:
+        extra = ("楼梯的栏杆也很高。", "阳台的栏杆也很高。")
+        known = {text: f"The railing {i} is high." for i, text in enumerate(extra)}
+        whole_chat = AskEngine.chat
+        broken = True
+
+        def chat(engine: AskEngine, system: str, user: str) -> str:
+            if broken and "下面每条是原文" in user and OTHER not in user:
+                raise TextTransportError("cut off", kind=TRUNCATED_ANSWER)
+            return whole_chat(engine, system, user)
+
+        with (
+            patch(f"{__name__}.fake", side_effect=lambda text, old=fake: known.get(text) or old(text)),
+            patch.object(AskEngine, "chat", chat),
+            patch.object(ask_core, "BATCH_SIZE", 1),
+        ):
+            task_id = self._task(*extra)
+            file_key, row = self._row(self._page(task_id), SOURCE)
+            where = {"file": file_key, "key": row["key"]}
+            url = f"/api/tasks/{task_id}/review-edit/ask"
+            self.client.post(url, json={**where, "request": "栏杆都译成 guardrail"})
+            row = self._wait(task_id, SOURCE, lambda r: (r.get("ask") or {}).get("state") == "ready")
+            self.assertEqual(row["ask"]["similar"]["count"], 3)
+
+            # 第二组失败：第一组照样交给用户勾选。
+            self.client.post(f"{url}/batch", json=where)
+            row = self._wait(task_id, SOURCE, lambda r: (r["ask"].get("batch") or {}).get("state") in ("ready", "failed"))
+            batch = row["ask"]["batch"]
+            self.assertEqual(batch["state"], "ready")
+            self.assertEqual([item["translation"] for item in batch["items"]], ["The guardrail here is high."])
+
+            # 等的时候用户自己改了其中一处：以用户的为准，不再列。
+            own_file, own = self._row(self._page(task_id), extra[0])
+            self.client.put(
+                f"/api/tasks/{task_id}/review-edit/edits", json={"file": own_file, "key": own["key"], "value": "My own."}
+            )
+            # 采用后，没问到的还在，写着原因，能再点一次只改剩下的。
+            picked = [{"file": item["file"], "key": item["key"]} for item in batch["items"]]
+            response = self.client.post(f"{url}/batch/adopt", json={**where, "items": picked})
+            self.assertEqual(response.json(), {"adopted": 1})
+            ask = self._row(self._page(task_id), SOURCE)[1]["ask"]
+            self.assertEqual(ask["similar"]["count"], 1)
+            self.assertEqual(ask["batch"]["state"], "failed")
+            self.assertTrue(ask["batch"]["error"])
+
+            broken = False
+            self.client.post(f"{url}/batch", json=where)
+            row = self._wait(task_id, SOURCE, lambda r: (r["ask"].get("batch") or {}).get("state") == "ready")
+            self.assertEqual([item["source"] for item in row["ask"]["batch"]["items"]], [extra[1]])
 
     def test_a_term_for_all_files_survives_a_pick_for_this_folder(self) -> None:
         from core import tm_manager
