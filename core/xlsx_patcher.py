@@ -3092,6 +3092,17 @@ def _formula_text_check(
     return check, copies
 
 
+def _defined_names(workbook_root) -> list[tuple[str, str, str]]:
+    """定义的名称：（名称, 指的地方, 只在哪张分表里有效；整本都有效时是空的）。"""
+    titles = [str(el.get("name") or "") for el in workbook_root.iterfind(f"{_m('sheets')}/{_m('sheet')}")]
+    found = []
+    for el in workbook_root.iterfind(f"{_m('definedNames')}/{_m('definedName')}"):
+        scope = str(el.get("localSheetId") or "")
+        if not scope or (scope.isdecimal() and int(scope) < len(titles)):
+            found.append((str(el.get("name") or ""), (el.text or "").strip(), titles[int(scope)] if scope else ""))
+    return found
+
+
 def _formula_shows_text(cell) -> bool:
     """公式格显示的是文字（包括空文字）或错误值，或者没有存结果（有的软件写空的 <v/>）。"""
     return not _cell_v_text(cell) or cell.get("t") not in (None, "n", "b")
@@ -3099,7 +3110,7 @@ def _formula_shows_text(cell) -> bool:
 
 def _formula_findings(
     package: _Package, check: FormulaTextCheck, checked: list[_SheetEntry], clones: list[_SheetEntry], entries: list[_SheetEntry],
-    tables: TableSync,
+    tables: TableSync, workbook_root,
 ) -> tuple[list[dict[str, str]], FormulaSwaps | None]:
     """公式里的文字没跟着换的复核项，和有把握换、有把握不用换的公式（没有时是 ``None``）。
 
@@ -3114,6 +3125,13 @@ def _formula_findings(
     for entry in checked:
         if b"conditionalFormatting" in (data := package.read(entry.part) or b"") or b"dataValidation" in data:
             _collect_rules(check, entry.name, _parse(data))
+    sheets_of = {entry.part: entry.name for entry in entries}
+
+    def table_area(reference: str, first_row: int, last_row: int) -> tuple[str, int, int, int, int] | None:
+        found = tables.area(reference, first_row, last_row)
+        return (sheets_of[found[0]], *found[1:]) if found else None
+
+    check.references(_defined_names(workbook_root), table_area)
     names = {entry.part: entry.name for entry in checked}
     for table in tables.tables:
         for key, element, (col, first_row, last_row) in table.formulas():
@@ -3601,7 +3619,7 @@ def write_bilingual_workbook(
             written = _load_sheet_entries(package, workbook_root, workbook_part, workbook_rels_root)
             clones = written[len(entries) :] + [entry for entry in entries if entry.name in unchecked_sheets]
             checked = [entry for entry in entries if entry.name not in unchecked_sheets]
-            found, swaps = _formula_findings(package, formula_text, checked, clones, written, tables)
+            found, swaps = _formula_findings(package, formula_text, checked, clones, written, tables, workbook_root)
             review_positions.extend(found)
             if found and swaps is None and log_callback:  # 有能换的，由调用方换完再报
                 log_callback(f"[WARN] 公式里的文字没有翻译，结果可能会变，已列入需复核 {len(found)} 项")
