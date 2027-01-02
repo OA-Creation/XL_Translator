@@ -407,7 +407,6 @@ def main(argv: list[str] | None = None) -> int:
         _print_summary(load_run(runs_dir(args.fake) / f"{args.label}.json"), args.half)
         return 0
     if args.command == "review-ask":
-        from tests.quality_bench.tmp_amounts import main as amounts_main; amounts_main(); return 0
         from tests.quality_bench.review_ask import run_review_ask, table as ask_table
 
         print(ask_table(run_review_ask(args, (SCRATCH if args.fake else RESULTS) / "review_ask")))

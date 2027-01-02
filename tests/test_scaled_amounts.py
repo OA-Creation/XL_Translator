@@ -10,7 +10,7 @@ from types import SimpleNamespace
 import pytest
 
 from core.aligned_quality_steps import ServiceQualitySteps
-from core.formats.cad.cad_translation import CadTranslationPipeline
+from core.formats.cad.cad_translation import CadPipelineOptions, CadTranslationPipeline
 from core.translation_core import rules_drawing, rules_page, rules_task, rules_text
 from core.translation_core.amounts import amounts_in, without_amounts
 from core.translation_core.rules_qa import self_heal_deterministic_qa
@@ -236,7 +236,7 @@ def test_drawing_flow(fixed):
     engine = Judge()
     source, hints = r"\H2.5;" + WRONG, []
 
-    def retranslate(_job, texts, *, extra_context):
+    def retranslate(_job, texts, *, extra_context, amounts_checked_later):
         hints.append(extra_context)
         return {text: RIGHT[WRONG] if fixed else "RMB 480" for text in texts}
 
@@ -259,3 +259,20 @@ def test_drawing_flow(fixed):
     else:
         assert job.translations[source] == "Contract price: RMB 4,800"
         assert set(job.quality_review) == {source} and job.quality_review[source][0] == "number"
+
+
+@pytest.mark.parametrize("answer, kept", [
+    ("Investment: 320 million yuan in 3 phases", True),  # 图纸的数字检查不认 million，交给模型核对
+    ("Investment: 320 million yuan in 4 phases", False),  # 别的数字照旧由程序查
+])
+def test_drawing_retranslation_written_with_million_is_kept(answer, kept):
+    source = "投资 3.2 亿元，分 3 期"
+    pipeline = CadTranslationPipeline(converter=None, translator=lambda texts, _glossary, **_kwargs: {text: answer for text in texts})
+    job = SimpleNamespace(
+        translations={source: "Investment: 3.2 million yuan in 3 phases"}, glossary={}, texts=[source], sent=0,
+        translate_seconds=0.0, options=CadPipelineOptions(source_lang="zh", target_lang="en"),
+    )
+    pipeline._freeze_batch = lambda texts, _job: (texts, {}, "", None)
+    fixed = pipeline._drawing_retranslate(job, [source], extra_context="", amounts_checked_later=True)
+    assert fixed == ({source: answer} if kept else {})
+    assert pipeline._drawing_retranslate(job, [source], extra_context="") == {}

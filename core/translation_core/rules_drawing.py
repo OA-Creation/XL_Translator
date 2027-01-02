@@ -218,7 +218,8 @@ def check_amounts(job: DrawingJob) -> None:
     if wrong:
         shell._check_stop()
         fixed = shell._drawing_retranslate(
-            job, list(wrong), extra_context="\n".join(amount_hint(text, reason) for text, reason in wrong.items()))
+            job, list(wrong), extra_context="\n".join(amount_hint(text, reason) for text, reason in wrong.items()),
+            amounts_checked_later=True)
         again = ask(fixed) if fixed else {}
         for text, reason in wrong.items():
             verdict = again.get(text)
@@ -230,7 +231,8 @@ def check_amounts(job: DrawingJob) -> None:
     shell._emit(
         "translate", 1, 1,
         f"{job.source.name}：「万」「亿」数值核对：{len(texts)} 处请模型核对（{review.requests} 次请求），"
-        f"{len(wrong)} 处不对，其中 {sum(text in job.amounts_right for text in wrong)} 处已自动改正",
+        f"{len(wrong)} 处不对，其中 {sum(text in job.amounts_right for text in wrong)} 处已自动改正"
+        + (f"；{len(texts) - len(verdicts)} 处没有得到答复，按原来的检查处理" if len(verdicts) < len(texts) else ""),
         fraction=1.0,
     )
 

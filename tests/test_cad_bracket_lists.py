@@ -194,7 +194,7 @@ def test_backslash_control_starts_a_marker_inside_text():
     job = SimpleNamespace(
         shell=CadTranslationPipeline(converter=None), checked_texts=[source],
         translations={source: r"说明 \L1、钢管（%%c16）\l"},
-        quality_review={}, review_drafts={}, invalid_reasons={},
+        quality_review={}, review_drafts={}, invalid_reasons={}, amounts_right=set(),
     )
     rules_drawing.deterministic_qa(job)
     assert not job.quality_review
