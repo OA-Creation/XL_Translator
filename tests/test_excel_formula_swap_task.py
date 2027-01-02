@@ -15,6 +15,7 @@ from lxml import etree
 from openpyxl.workbook.defined_name import DefinedName
 
 from core import bilingual_writer, task_runner
+from core.engine_dispatcher import TranslationBatchRunStats
 from core.file_scanner import FileItem
 from core.language_preflight import LanguagePreflightResult, TranslationLanguageResult
 from core.output_metadata import is_translation_output, write_translation_metadata
@@ -119,15 +120,15 @@ class SwapAfterTheWholeTaskTests(IsolatedAppDataTestCase):
         self._check(result, swapped=True)
         self.assertTrue(is_translation_output(result["output_path"], surface="excel"))
 
-    def test_a_cell_the_model_sent_back_unchanged_keeps_every_file_resumable(self) -> None:
+    def test_a_cell_the_model_sent_back_unchanged_keeps_that_file_resumable(self) -> None:
         text = "水泵运行正常"
         results = self._translate(["合格", text], ["合格"], answers={text: text})
         self.assertEqual(
             count_untranslated_in_output("excel", results[0]["output_path"], source_path=results[0]["source_path"], target_lang="en", source_lang="zh"), 1
         )
-        for result in results:
-            self._check(result, swapped=False)
-            self.assertTrue(self._resumable(result))
+        self._check(results[0], swapped=False)
+        self.assertTrue(self._resumable(results[0]))
+        self._check(results[1], swapped=True)  # 另一份没翻完不连累这份
 
     def test_cells_confirmed_as_correct_unchanged_count_as_translated(self) -> None:
         """「DCF」「PVC」这样的缩写，模型复查认可原样保留：那一格留着原文也是翻完了。没拿到译文的不算。"""
@@ -136,21 +137,27 @@ class SwapAfterTheWholeTaskTests(IsolatedAppDataTestCase):
             with self.subTest(swapped=swapped):
                 (result,) = self._translate(["合格", text], answers={text: text}, record=record)
                 self._check(result, swapped=swapped)
+                cell = openpyxl.load_workbook(result["output_path"]).worksheets[0]["A2"]
+                self.assertEqual((cell.value, cell.fill.fill_type), (text, None if swapped else "solid"))  # 认可的不标需复核
+
+    def test_a_mixed_cell_that_got_no_usable_answer_is_not_finished(self) -> None:
+        """原文下面已经有一段外文的格子单独请求；没拿到能用的结果就留原文，不能当成已有双语。"""
+        (result,) = self._translate(["合格", "水泵运行正常\nThe pump is running normally"])
+        self._check(result, swapped=False)
 
     def test_an_unchanged_answer_from_the_memory_library_counts_as_translated(self) -> None:
         text = "水泵运行正常"
         (result,) = self._translate(["合格", text], memory={text: text})
         self._check(result, swapped=True)
 
-    def test_a_later_file_that_cannot_be_written_keeps_the_earlier_one_resumable(self) -> None:
+    def test_a_later_file_that_cannot_be_written_does_not_stop_the_earlier_one(self) -> None:
         def fail(_runner, name: str) -> None:
             if name == "1":
                 raise OSError("disk full")
 
         first, second = self._translate(["合格"], ["合格"], during_write=fail)
         self.assertFalse(second["success"])
-        self._check(first, swapped=False)
-        self.assertTrue(self._resumable(first))
+        self._check(first, swapped=True)
 
     def test_stopping_while_files_are_written_swaps_nothing(self) -> None:
         def stop(runner, name: str) -> None:
@@ -163,6 +170,44 @@ class SwapAfterTheWholeTaskTests(IsolatedAppDataTestCase):
             except AssertionError:  # 停止的任务没有「完成」消息
                 pass
         swap.assert_not_called()
+
+    def test_stopping_while_finished_files_are_checked_swaps_nothing(self) -> None:
+        check = TaskRunner._collect_embedded_texts
+
+        def stop(runner, *args, **kwargs):
+            if kwargs.get("checking") is not None and "1" in Path(args[0]).stem[:1]:
+                runner._stop_event.set()
+            return check(runner, *args, **kwargs)
+
+        with patch.object(TaskRunner, "_swap_in_output") as swap, patch.object(TaskRunner, "_collect_embedded_texts", stop):
+            self.assertRaises(AssertionError, self._translate, ["合格"], ["合格"])  # 停止的任务没有「完成」消息
+        swap.assert_not_called()
+
+    def test_an_unchanged_answer_kept_from_the_last_run_counts_as_translated(self) -> None:
+        text = "水泵运行正常"
+
+        def resume(_flow, job) -> None:
+            job.resumed[text] = text
+
+        with patch("core.translation_core.task_flow.TaskCoreFlow._resume", resume):
+            (result,) = self._translate(["合格", text])
+        self._check(result, swapped=True)
+
+    def test_bilingual_cells_that_could_not_be_translated_whole_are_unfinished(self) -> None:
+        """仅译文时，原来就是双语的格子整格再翻；没翻成的成品看着像翻过了，要另外记着。"""
+        runner = TaskRunner([], _settings())
+        runner._rate = MagicMock()
+
+        def fail(texts, *_args, stats, **_kwargs):
+            stats.record_untranslated(texts[:1], "超时")
+            stats.quality_reset_reasons[texts[1]] = "数字对不上"
+            return {text: text for text in texts}
+
+        texts = ["合格\nPassed", "不合格\nFailed 3", "苹果\nApple"]
+        options = dict.fromkeys(("engine", "target_lang", "system_prompt", "batch_size", "concurrency", "source_lang", "shared_scheduler", "error_callback"))
+        with patch.object(task_runner, "translate_texts", fail):
+            runner._translate_kept_bilingual(texts, api_translations={}, batch_stats=TranslationBatchRunStats(), **options)
+        self.assertEqual(runner._unanswered, set(texts[:2]))
 
     def test_cells_already_in_the_target_language_do_not_count_as_unfinished(self) -> None:
         (result,) = self._translate(["合格", "Total amount", "不合格"], auto=True)
