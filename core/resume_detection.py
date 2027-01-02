@@ -29,6 +29,7 @@ from core.output_dir_names import (
 )
 from core.language_registry import get_target_lang_display
 from core.output_metadata import read_translation_metadata
+from core.source_side_content import side_content_changed
 from core.formats.pdf.pdf_image_translation import (
     find_pdf_resume_file,
     pdf_manifests_apart,
@@ -41,6 +42,7 @@ from core.word_document import _normalize_word_output_name
 
 _MAX_CANDIDATES = 5
 _DEFAULT_SOURCE_LANG = "zh"
+_SIDE_CHANGE = "图片、页眉或批注等内容有变化"
 
 
 
@@ -519,7 +521,8 @@ def pick_source_folder_baseline(
             source_lang=source_lang,
             formula_display_value_backfill=formula_display_value_backfill,
         )
-        if missing is not None and not missing:
+        # 只有图片、批注这些变了：就停在这一份，由调用方说明并用当前源文件；退到更早那份，说不定没有记录、认不出来。
+        if missing is not None and (not missing or getattr(missing, "change", "") == _SIDE_CHANGE):
             return candidate
     return first
 
@@ -654,7 +657,8 @@ def baseline_missing_source_texts(
     源文件覆盖率计划里每一条 source_only 文本，都要能在底稿计划的文本全集里找到。
 
     仅空列表表示可复用。None 表示核查失败，非空列表表示有分歧，两者都必须用当前源文件。
-    文本增删核查通过后，再按位置核对单元格和数值、按原文顺序核对段落。
+    文本增删核查通过后，再按位置核对单元格和数值、按原文顺序核对段落；都对得上时，再看图片、页眉、批注
+    这些正文以外的内容变过没有（``core.source_side_content``）。
 
     比对按多重集做「消耗式」匹配：源文件每一处待译文本消耗底稿里一次同文出现，
     消耗完还有剩就是新增。Excel 额外按分表名分桶——整张新增的工作表即使逐格文字
@@ -700,9 +704,12 @@ def baseline_missing_source_texts(
             return None
         keyed_by_sheet = surface == "excel"
         sheet_alias = _baseline_sheet_alias(source_plan, baseline_plan) if keyed_by_sheet else {}
-        return _compare_baseline_plans(
+        divergence = _compare_baseline_plans(
             source_plan, baseline_plan, keyed_by_sheet=keyed_by_sheet, sheet_alias=sheet_alias
         )
+        if not divergence and side_content_changed(surface, source_path, baseline_path):
+            return BaselineDivergence([], [], change=_SIDE_CHANGE)
+        return divergence
     except Exception:  # noqa: BLE001 - 无法核实的底稿不能替代当前源文件。
         logger.debug(f"[续译核查] 无法核对上次结果，保留源文件：{source_path}", exc_info=True)
         return None

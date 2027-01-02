@@ -127,6 +127,7 @@ from core.resume_detection import (
 )
 from core.task_logger import TaskLogger
 from core.process_artifacts import ProcessArtifacts
+from core.source_side_content import record_output, side_digest
 from core.file_progress import FileProgressReporter
 from core.tm_hygiene import sanitize_tm_pairs, tm_hygiene_log_lines
 from core.task_runner import (
@@ -426,6 +427,7 @@ class WordTaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
     ):
         self._files = file_items
         self._continued_from: dict[str, dict[str, float]] = {}
+        self._side_digests: dict[str, str] = {}
         # 调用方已经写好的文档说明（PDF 转 Word：任务开始时为整份 PDF 写的那一段）。给了就
         # 直接用，不再请模型通读一遍；空字符串表示这次不用说明。None 时按「自动识别场景」自己写。
         self._preset_profile = document_profile
@@ -2814,6 +2816,7 @@ class WordTaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
         try:
             t0 = datetime.now()
             prepared = None
+            self._side_digests[str(file_item.path)] = side_digest(file_item.path)
             resumed_coverage_plan = None
             # 自动识别时补译计划在识别语言之前就要建：原文语言未知就按未知判，
             # 不假定是中文（#283，见 translation_coverage.looks_like_source_text）。
@@ -3982,6 +3985,11 @@ class WordTaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
             )
             if not write_translation_metadata(final_path, metadata):
                 logger.debug("Word 输出文件不支持写入 XL_Translator 文件属性：%s", final_path)
+            record_output(
+                getattr(self, "_process_work_dir", None), "word", final_path,
+                self._side_digests.get(str(file_item.path), ""),
+                baseline=source_path if str(file_item.path) in self._continued_from else None,
+            )
             file_results.append(success_record)
             self._file_progress.emit(
                 file_item.path, "generated", "generate",
