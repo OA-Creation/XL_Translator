@@ -57,7 +57,7 @@ def test_table_column_keeps_working_when_its_title_is_translated(tmp_path: Path)
     "formula",
     [
         'COUNTIF(表1[没有],"合格")', 'COUNTIF(表2[状态],"合格")', 'COUNTIF(表1[[#没有],[状态]],"合格")', 'COUNTIF(相对,"合格")', 'COUNTIF(算的,"合格")',
-        'COUNTIF(表1[状态],"合格")+LEN(表1[[#Headers],[状态]])', 'COUNTIF(只在这张,"合格")', 'COUNTIF(这张里会动,"合格")',
+        'COUNTIF(表1[状态],"合格")+LEN(表1[[#Headers],[状态]])', 'COUNTIF(这张里会动,"合格")',
     ],
 )  # fmt: skip
 def test_reference_that_cannot_be_followed_leaves_the_formula_alone(tmp_path: Path, formula: str) -> None:

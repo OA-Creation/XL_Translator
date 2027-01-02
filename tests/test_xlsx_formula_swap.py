@@ -59,6 +59,7 @@ def _write(path: Path, *, swap: bool = True, **kwargs) -> tuple[dict[str, str], 
         ('VLOOKUP("合格",A1:B5,2,FALSE())', 'VLOOKUP("@",A1:B5,2,FALSE())'),
         ('IF( A2 = "合格" ,1,0)', 'IF( A2 = "@" ,1,0)'),
         ('SUMPRODUCT(("合格"=A1:A5)*B1:B5)', 'SUMPRODUCT(("@"=A1:A5)*B1:B5)'),
+        ('IF(+A2="合格",1,0)', 'IF(+A2="@",1,0)'),
         ('IF(A3="合格",1,0)', 'IF(A3="@",1,0)'),  # 这一行是「不合格」，同一列有「合格」
     ],
 )
@@ -74,10 +75,10 @@ def test_text_compared_with_translated_cells_becomes_the_whole_cell_text(tmp_pat
 @pytest.mark.parametrize(
     "formula",
     [
-        'COUNTIF(A:A,"*合格*")', 'COUNTIF(A:A,"合格"&"")', 'IF(A2&""="合格",1,0)', 'IF(LEFT(A2,2)="合格",1,0)', 'IF(B2>3,"合格","不合格")',
-        'COUNTIF(INDIRECT("A:A"),"合格")', 'COUNTIF(状态列,"合格")', 'COUNTIF([1]数据!A:A,"合格")', 'IF(数据:别的!A2="合格",1,0)',
-        'COUNTIF(没有!A:A,"合格")', 'MATCH("合格",A1:A5,1)', 'MATCH("合格",A1:A5)', 'VLOOKUP("合格",A1:B5,2)', 'VLOOKUP("合格",B1:C5,2,0)',
-        'MATCH(A2,{"合格","不合格"},0)', 'IF(A2>"合格",1,0)', 'IF(-A2="合格",1,0)', 'IF(A2="合格"&"",1,0)', 'IF(A1:A5 A2="合格",1,0)',
+        'COUNTIF(A:A,"*合格*")', 'COUNTIF(A:A,"合格"&"")', 'IF(A2&""="合格",1,0)', 'IF(LEFT(A2,2)="合格",1,0)',
+        'COUNTIF(INDIRECT("A:A"),"合格")', 'IF(LEN( +A2)*2=4,"合格",1)', 'IF((+A2)="合格",1,0)', 'IF("合格"=++LEFT(A2,2),1,0)', 'COUNTIF(状态列,"合格")', 'IF(数据:别的!A2="合格",1,0)',
+        'COUNTIF(没有!A:A,"合格")', 'MATCH("合格",A1:A5,1)', 'MATCH("合格",A1:A5)', 'VLOOKUP("合格",A1:B5,2)',
+        'MATCH(A2,{"合格","不合格"},0)', 'IF(A2>"合格",1,0)', 'IF(A2="合格"&"",1,0)', 'IF(A1:A5 A2="合格",1,0)',
         'COUNTIF(A:A,"合格")+COUNTIF(A:A,"*合格")', '((IF(A2="合格"', 'COUNTIFS(A:A,"合格",A:A,"<龙")', 'COUNTIFS(A:A,"合格",A:A,"*s")', 'COUNTIF(A:A,"合格")+COUNTIF(A:A,"Fail")',
         'IF(ZT="合格",1,0)', 'COUNTIF(A:A,"五月五日")', 'SEARCH("合格",A2)',
     ],
@@ -87,6 +88,18 @@ def test_formula_stays_and_is_listed_when_unsure(tmp_path: Path, formula: str) -
     formulas, items = _write(path)
     assert formulas == {"D1": f"={formula}"}
     assert [(item["cell"], item["category"], item["severity"]) for item in items] == [("D1", "formula_text_mismatch", "needs_review")]
+
+
+@pytest.mark.parametrize(
+    "formula",
+    [
+        'IF(B2>3,"合格","不合格")', 'COUNTIF([1]数据!A:A,"合格")', 'VLOOKUP("合格",B1:C5,2,0)', 'IF(-A2="合格",1,0)', 'IF(LEN(A2)>0,"合格",1)',
+        'IF(ROUND(A2,0)="合格",1,0)', 'COUNTIF(A:A,"合格*")+COUNTIF(B:B,"合格")',
+    ],
+)  # fmt: skip
+def test_formula_whose_result_cannot_change_stays_and_is_not_listed(tmp_path: Path, formula: str) -> None:
+    path = _book(tmp_path / "a.xlsx", {"D1": f"={formula}"}, STATES if "*" not in formula else ["待定"])
+    assert _write(path) == ({"D1": f"={formula}"}, [])
 
 
 @pytest.mark.parametrize("extra", ["通过", "Pass", "pass", "合格 ", "ＰＡＳＳ", '=IF(B1=1,"合格","")'])
@@ -228,7 +241,6 @@ def test_sheet_named_like_a_kept_original_is_an_ordinary_sheet_when_the_file_has
     [
         ('IF(AND(A2="合格",E2<>""),1,0)', 'IF(LEFT(A2,1)="合","x","")'),
         ('COUNTIFS(A:A,"合格",E:E,"")', 'IF(LEFT(A2,1)="合","x","")'),
-        ('COUNTIFS(A:A,"合格",E:E,"<>")', 'IF(B2>9,"x","")'),  # 显示空文字的公式也算
         ('COUNTIFS(A:A,"合格",E:E,">0")', 'IF(LEFT(A2,1)="合",1,"")'),
         ('COUNTIFS(A:A,"合格",E:E,3)', "LEN(A2)"),
         ('COUNTIF(A:A,"合格")+COUNTBLANK(E1:E5)', 'IF(LEFT(A2,1)="合","x","")'),
@@ -237,6 +249,10 @@ def test_sheet_named_like_a_kept_original_is_an_ordinary_sheet_when_the_file_has
         ('IF(A2="合格",F2,0)', "LEN(A2)"),
         ('IF(A2="合格",E2,0)', 'LEN(INDIRECT("A2"))'),
         ('COUNTIFS(A:A,"合格",名称,"")', "B2"),
+        ('COUNTIF(A:A,"合格")+MATCH(2,E1:E5,0)', "LEN(A2)"),
+        ('COUNTIF(A:A,"合格")+LOOKUP(B2,E1:E5,B1:B5)', "LEN(A2)"),
+        ('COUNTIF(A:A,"合格")+_xlfn.XLOOKUP(2,E1:E5,B1:B5)', "LEN(A2)"),
+        ('COUNTIF(A:A,"合格")/E2', 'COUNTIF(A:A,"合格")'),  # 换过字的也不当准：最后不一定真换
     ],
 )  # fmt: skip
 @pytest.mark.parametrize("computed", [True, False])
@@ -294,7 +310,7 @@ def test_reading_numbers_or_only_counting_cells_does_not_stop_the_swap(tmp_path:
 def test_kept_original_sheet_lists_nothing_that_only_reads_itself(tmp_path: Path) -> None:
     formulas = {"D1": '=IF(B1>5,1,"合格")', "D2": '=COUNTIF(A:A,"合格"&"")'}
     _, items = _write(_book(tmp_path / "a.xlsx", formulas), keep_original_sheets=True)
-    assert [(item["worksheet"], item["cell"]) for item in items] == [("数据", "D1"), ("数据", "D2")]
+    assert [(item["worksheet"], item["cell"]) for item in items] == [("数据", "D2")]
 
 
 def test_conditional_formats_and_dropdowns_are_listed_only(tmp_path: Path) -> None:

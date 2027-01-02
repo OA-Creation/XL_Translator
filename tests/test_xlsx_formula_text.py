@@ -48,7 +48,7 @@ def _findings(changed: list[str], formulas: list[str], originals=None) -> list[d
         check.cell("S", row, 1, None, text, f"{text}\nX")
     for row, text in enumerate(formulas, 1):
         check.cell("S", row, 2, _formula(text), None, None)
-    return check.findings()
+    return check.findings(swap=False)
 
 
 @pytest.mark.parametrize(
@@ -80,7 +80,7 @@ def test_message_names_the_text_and_filled_formulas_are_listed_once() -> None:
     check.cell("S", 2, 2, _formula("", t="shared", si="0"), None, None)
     for row in (4, 5):
         check.cell("S", row, 2, _formula(f'IF(LEFT(A{row},2)="合格",1,0)'), None, None)
-    (item,) = check.findings()
+    (item,) = check.findings(swap=False)
     assert item["action"] == "公式里的文字「合格」没有翻译，相同内容的单元格已翻译，同样的公式共 5 格，请看看结果。"
 
 

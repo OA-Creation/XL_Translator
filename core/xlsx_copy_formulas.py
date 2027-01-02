@@ -13,7 +13,7 @@ from lxml import etree  # pyright: ignore[reportAttributeAccessIssue]
 from openpyxl.formula import Tokenizer
 
 from core.excel_sheet_naming import UnsafeSheetRename, rewrite_formula
-from core.xlsx_formula_swap import MAX_FORMULA_LEN
+from core.xlsx_formula_proof import MAX_FORMULA_LEN
 from core.xlsx_names import NS_MAIN
 
 _CELL_FORMULA = f"{{{NS_MAIN}}}f"
