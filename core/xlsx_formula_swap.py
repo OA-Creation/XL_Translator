@@ -320,9 +320,10 @@ class SwapPlanner:
         except Unproven:
             return None
         if proof.shows_text:
-            # 存着数（或错误值）：没显示译过的那些格。存着文字：同样的字没译，它取的那一格也没译。
-            kinds = {saved and saved.kind for saved in (self._saved[formula.sheet].get(cell) for cell in cells)}
-            if None in kinds or (text_may_change and "str" in kinds) or any((formula.sheet, *cell) in self._untouched_text for cell in cells):
+            # 存着数（或错误值）、空文字：没显示译过的那些格。存着文字：同样的字没译，它取的那一格也没译；几格拼起来的不一定。
+            shown = [self._saved[formula.sheet].get(cell) for cell in cells]
+            may_change = text_may_change or proof.joins_text
+            if None in shown or (may_change and any(saved and saved.kind == "str" and saved.text for saved in shown)) or any((formula.sheet, *cell) in self._untouched_text for cell in cells):
                 return None
         return proof
 

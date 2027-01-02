@@ -277,6 +277,15 @@ def test_saved_text_errors_and_array_formulas_are_kept_as_they_were(tmp_path: Pa
     assert items[0]["action"].startswith("4 条公式") and items[0]["action"].endswith("D1:D3、E1")
 
 
+@pytest.mark.parametrize("joined", ['A2&"-"&B2', 'UPPER(A2)', 'IF(A2="","",CONCATENATE(A2,B2))'])
+def test_code_joined_from_translated_cells_still_finds_its_row(tmp_path: Path, joined: str) -> None:
+    """拼出来的编码自己没译，拼它的格译了：留着公式会拼出别的字，按它查找就查不到了。"""
+    formulas = {"D1": f"={joined}", "D2": '=IF(A9="","",A9&"-"&B2)', "E1": "=MATCH(D1,F1:F5,0)", "F2": "合格-2"}
+    path = _save_results(_book(tmp_path / "a.xlsx", formulas), D1="合格-2", D2="", E1="2")
+    written, _ = _write(path, formula_display_value_backfill=True)
+    assert written == {**formulas, "D1": "合格-2"}
+
+
 def test_fixing_the_first_cell_of_a_shared_formula_hands_it_on(tmp_path: Path) -> None:
     path = _save_results(_shared(_book(tmp_path / "a.xlsx", {}, ["通过", "合格", "不合格", "待定", "合格"]), "D1:D5", 'IF(A1="合格",1,0)'))
     formulas, _ = _write(path)
