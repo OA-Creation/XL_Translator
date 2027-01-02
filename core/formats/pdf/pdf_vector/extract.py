@@ -328,20 +328,20 @@ def _join_accents(piece: list[tuple], matrix) -> list[tuple]:
     """重音是单独一个字、画在字母的上面（「Ko¨nig」「na¨ıve」）：按位置和前面或后面那个字母合成一个字
     （「König」「naïve」）。没有压在字母上的（代码里的「`」）不动。
     ``matrix``：页面坐标换成显示坐标（转过的页面，横着显示的字在页面里是竖着排的）。"""
-    out = list(piece)
+    out: list[tuple | None] = list(piece)
     shown = [box * matrix for _c, box, _s in piece]
     for n, (accent, box, _span) in enumerate(piece):
         if accent not in _ACCENTS:
             continue
         middle = (shown[n].x0 + shown[n].x1) / 2
-        near = [k for k in (n - 1, n + 1) if 0 <= k < len(piece) and out[k] is not None and out[k][0].isalpha()
-                and shown[k].x0 < middle < shown[k].x1]
+        near = [(abs((shown[k].x0 + shown[k].x1) / 2 - middle), k, under) for k in (n - 1, n + 1) if 0 <= k < len(piece)
+                and (under := out[k]) is not None and under[0].isalpha() and shown[k].x0 < middle < shown[k].x1]
         if not near:
             continue
-        k = min(near, key=lambda k: abs((shown[k].x0 + shown[k].x1) / 2 - middle))
-        letter = unicodedata.normalize("NFC", out[k][0].replace("\u0131", "i") + _ACCENTS[accent])
+        _off, k, (char, char_box, span) = min(near, key=lambda item: item[:2])
+        letter = unicodedata.normalize("NFC", char.replace("\u0131", "i") + _ACCENTS[accent])
         if len(letter) == 1:
-            out[k] = (letter, out[k][1] | box, out[k][2])
+            out[k] = (letter, char_box | box, span)
             out[n] = None
     return [item for item in out if item is not None]
 
@@ -1116,7 +1116,9 @@ _OWN_HEAD = re.compile(r"([A-Z]{1,3}-?\d+(?:[.\-]\d+)*)\s+\S|([^\W\d_]{3,}):\s+\
 def _own_heads(prev: str, nxt: str) -> bool:
     """两行各以自己的编码、或各以自己的标签开头：是清单里的两条。"""
     a, b = _OWN_HEAD.match(prev.strip()), _OWN_HEAD.match(nxt.strip())
-    return bool(a and b) and a.lastindex == b.lastindex and a.group(a.lastindex) != b.group(b.lastindex)
+    if a is None or b is None or a.lastindex != b.lastindex:
+        return False
+    return (a[1] or a[2]) != (b[1] or b[2])
 
 
 def _separate_items(rows, i, j, idx, peers, rot) -> bool:

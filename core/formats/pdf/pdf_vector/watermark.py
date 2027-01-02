@@ -110,9 +110,9 @@ def restore_watermarks(page, source_page) -> int:
                 font = fonts[id(span)] = _font(source_page, span, {c["c"] for c in span["chars"] if not c["c"].isspace()})
             color, opacity = _see_through(span["color"], span.get("alpha", 255) / 255)
             origin = fitz.Point(char["origin"]) + offset
-            writer = fitz.TextWriter(page.rect, opacity=opacity, color=color)
+            writer = fitz.TextWriter(page.rect, opacity=opacity, color=color)  # pyright: ignore[reportArgumentType]
             writer.append(origin, char["c"], font=font, fontsize=span["size"])
-            writer.write_text(page, morph=(origin, fitz.Matrix(dx, -dy, dy, dx, 0, 0)))
+            writer.write_text(page, morph=(origin, fitz.Matrix(dx, -dy, dy, dx, 0, 0)))  # pyright: ignore[reportOperatorIssue]
             count += 1
     if cropped:
         page.set_cropbox(crop)
