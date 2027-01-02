@@ -62,6 +62,7 @@ def test_drawing_retranslation_written_with_million_is_kept(answer, kept):
 
 
 @pytest.mark.parametrize("value, asked_right, marked", [
+    ("Investment: 320 million yuan in 3 phases", None, True),  # 没问成：照旧标
     ("Investment: 320 million yuan in 3 phases", True, False),  # 换算对：收下译文时标的那一处取消
     ("Investment: 320 million yuan in 4 phases", True, True),  # 期数错了：照旧标
     ("Investment: 32 million yuan in 3 phases", False, True),  # 金额错了，重译也没改对
@@ -71,7 +72,7 @@ def test_a_drawing_number_mark_is_lifted_when_the_amount_is_right(monkeypatch, v
     if asked_right:
         monkeypatch.setitem(RIGHT, source, value)
     pipeline = CadTranslationPipeline(converter=None, translator=lambda texts, _glossary, **_kwargs: dict.fromkeys(texts, value))
-    pipeline.quality_steps = ServiceQualitySteps(_service(Judge()))
+    pipeline.quality_steps = ServiceQualitySteps(_service(Judge(down=asked_right is None)))
     pipeline._freeze_batch = lambda texts, _job: (texts, {}, "", None)
     options = CadPipelineOptions(source_lang="zh", target_lang="en")
     job = DrawingJob(

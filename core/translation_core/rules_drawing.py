@@ -222,6 +222,7 @@ def check_amounts(job: DrawingJob) -> None:
         if text in job.number_review and shell._other_numbers_right(text, translations[text]):
             job.number_review.discard(text)
             job.quality_review.pop(text, None)
+            job.model_texts.append(text)  # 和别的译文一样整理标点
 
     for text in verdicts:
         if text not in wrong:
