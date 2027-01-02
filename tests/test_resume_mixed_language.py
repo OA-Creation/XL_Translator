@@ -108,6 +108,64 @@ def test_an_answer_cut_off_before_its_retry_gets_the_retry(tmp_path: Path) -> No
     assert all("上一轮结果未通过质量校验" in s or "verdict" in s for s in model.systems), "第一遍的回答已经付过钱"
 
 
+def test_finished_retries_survive_a_stop_in_a_later_retry(tmp_path: Path) -> None:
+    """一批里两句都要重试，第二句重试时停下：第一句改好的已经付过钱，接着翻时不再问。"""
+
+    class Cut(KeepsForeignEngine):
+        stopped = False
+
+        def chat(self, system: str, user: str) -> str:
+            self.stopped = self.stopped or CONCRETE in user and not user.count(REBAR)
+            return super().chat(system, user)
+
+    def once(name: str, model, previous: Path | None = None):
+        writer = resume_ledger.LedgerWriter(tmp_path / name)
+        replay = resume_ledger.load([previous]) if previous else None
+        return translate_mixed_language_texts(
+            [REBAR, CONCRETE], engine=resume_ledger.ReplayEngine(model, fp="fp", replay=replay, writer=writer),
+            target_lang="fr", system_prompt="base", retry_attempts=2, translation_only=True,
+            should_stop=lambda: getattr(model, "stopped", False),
+        )
+
+    once("1.jsonl", Cut(fixes_on_retry=True))
+    asked: list[str] = []
+    model = KeepsForeignEngine(fixes_on_retry=True)
+    plain_chat = model.chat
+    model.chat = lambda system, user: asked.append(user) or plain_chat(system, user)
+    results = once("2.jsonl", model, tmp_path / "1.jsonl")
+    assert {t: r.translation for t, r in results.items()} == {t: FIXED[t][1] for t in (REBAR, CONCRETE)}
+    assert not [user for user in asked if REBAR in user]
+
+
+@pytest.mark.parametrize("after_retry", [False, True])
+def test_an_uncertain_verdict_is_kept_but_a_failed_request_is_asked_again(tmp_path: Path, after_retry: bool) -> None:
+    class Unsure(KeepsForeignEngine):
+        down = False
+
+        def chat(self, system: str, user: str) -> str:
+            if self.down:
+                raise RuntimeError("down")
+            if isinstance(json.loads(user), list) and (not after_retry or "上一轮结果未通过质量校验" in system):
+                self.systems.append(system)
+                return json.dumps([{"id": "m0001", "action": "uncertain", "translation": "", "note": "?"}])
+            return super().chat(system, user)
+
+    def settle(name: str, model, previous: str = ""):
+        return run(tmp_path / name, model, [REBAR], previous=tmp_path / previous if previous else None, only=True)
+
+    lost = Unsure(fixes_on_retry=True)
+    lost.down = True
+    settle("0.jsonl", lost)
+    first = Unsure(fixes_on_retry=True)
+    once = settle("1.jsonl", first, "0.jsonl")
+    assert first.systems, "没答成的要再问"
+    again = Unsure(fixes_on_retry=True)
+    twice = settle("2.jsonl", again, "1.jsonl")
+    assert again.systems == []
+    assert once[REBAR].action == twice[REBAR].action == "uncertain"
+    assert once[REBAR].mark_kind == twice[REBAR].mark_kind
+
+
 def test_counts_include_mixed_answers(tmp_path: Path) -> None:
     path = tmp_path / "1.jsonl"
     writer = resume_ledger.LedgerWriter(path)
