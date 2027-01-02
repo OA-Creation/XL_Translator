@@ -34,6 +34,7 @@ from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
 from docx.text.paragraph import Paragraph
 
+from core.markup_links import only_link_fields
 from core.markup_wrappers import drop_direction_marks, note_moves_read
 
 # 用户对未接受的修订的两种处理方式。缺省（旧客户端不传）按 skip。
@@ -173,10 +174,16 @@ def _in_embedded_story(element, root) -> bool:
 
 
 def _is_toc_paragraph(paragraph, parent) -> bool:
-    """自动目录的条目、页码之类不翻译的域段落：和常规写回同一条判定。"""
-    from core.word_document import _is_toc_or_field_paragraph
+    """自动目录的条目、页码之类不翻译的域段落：和常规写回同一条判定。
 
-    return _is_toc_or_field_paragraph(Paragraph(paragraph, parent))
+    只有链接的不算：修订里的链接（Word 比较文档就这样写）还是域，几乎整段都是链接时会被一起跳过，
+    可链接上的字是作者写的，该翻。"""
+    from core.word_document import _is_toc_or_field_paragraph, has_toc_style
+
+    wrapped = Paragraph(paragraph, parent)
+    if not _is_toc_or_field_paragraph(wrapped):
+        return False
+    return has_toc_style(wrapped) or not only_link_fields(paragraph)
 
 
 def iter_tracked_revisions(body, *, excluded=(), parent=None) -> list:
