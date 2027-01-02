@@ -95,7 +95,6 @@
   "页图已渲染，正在等待模型返回该页译文。": {"en": "Page image rendered; waiting for the model to return the translation.", "fr": "Image de la page générée ; en attente de la traduction du modèle."},
   "该页未能生成，正在补充占位页。": {"en": "This page could not be generated; adding a placeholder page.", "fr": "Cette page n'a pas pu être générée ; ajout d'une page de substitution."},
   "译文已采用，但自动检查有疑点：{0}": {"en": "Translation kept, but the automatic check found an issue: {0}", "fr": "Traduction conservée, mais la vérification automatique a relevé un doute : {0}"},
-  "译文偏长，已压缩排版以放入原位置，建议检查版面。": {"en": "The translation was long and has been condensed to fit; check the layout.", "fr": "La traduction était longue et a été resserrée pour tenir à sa place ; vérifiez la mise en page."},
   "译文已采用，但自动检查发现疑点，建议检查该页。": {"en": "Translation kept, but the automatic check found an issue; check this page.", "fr": "Traduction conservée, mais la vérification automatique a relevé un doute ; vérifiez cette page."},
   "版式一致，文本完整": {"en": "Layout matches, text complete", "fr": "Mise en page conforme, texte complet"},
   "本次未使用审核模型检查该页。": {"en": "This page was not checked by the review model this time.", "fr": "Cette page n'a pas été contrôlée par le modèle cette fois-ci."},

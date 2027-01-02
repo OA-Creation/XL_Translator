@@ -528,6 +528,9 @@ class _Shell:
         if cleaned and cleaned not in reasons:
             reasons.append(cleaned)
 
+    def add_review_note(self, path: Path, where: str, source: str, reason: str, *, kept_source: bool) -> None:
+        return None
+
     def add_review_accepted(self, path: Path, where: str, source: str, reason: str) -> None:
         return None
 

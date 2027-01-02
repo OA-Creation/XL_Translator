@@ -242,11 +242,11 @@ class PptxTaskTests(IsolatedAppDataTestCase):
         assert french("第 ⟦1⟧ 页").replace("⟦1⟧", "3") in _texts(out, "ppt/slides/slide3.xml")
         assert engine.prompts[0].startswith("你是专业文档译者。")
         assert "不扩写" in engine.prompts[0]
-        # The vertical text box on slide 7 is reported by write and listed for review.
-        assert [(item["location"], item["issue"]) for item in done.review["items"]] == [
-            ("第 7 页 · TextBox 1", "竖排文本框，译文可能需要改为横排")
+        # The vertical text box on slide 7 is reported by write and listed as information only.
+        assert [(item["location"], item["issue"], item["severity"]) for item in done.review["items"]] == [
+            ("第 7 页 · TextBox 1", "竖排文本框，译文可能需要改为横排", "info")
         ]
-        assert result["status"] == "needs_review" and result["review_count"] == 1, result
+        assert result["status"] == "completed" and result["review_count"] == 0, result
 
     def _formula_deck(self, name: str) -> Path:
         path = self.source / name

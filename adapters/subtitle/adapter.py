@@ -752,6 +752,7 @@ def _distribute(document: _Document, units: list[TranslatedUnit]) -> tuple[dict[
                     reason="一句话分在几条字幕里，译文是按长短比例分开的，请检查断开的位置",
                     id=group.unit.id,
                     context=_where(first, last),
+                    note=True,
                 )
             )
         for part, piece in zip(parts, pieces):
@@ -812,6 +813,7 @@ def write(path: str, units: list[TranslatedUnit], mode: str, out_path: str, opti
                     else "译文较长，两行放不下",
                     id=next((part.unit_id for part in cue.parts if part.unit_id), ""),
                     context=f"第 {cue.number} 条 · {_clock(cue.start)}",
+                    note=rate > speed,
                 )
             )
         if document.kind == "ass":

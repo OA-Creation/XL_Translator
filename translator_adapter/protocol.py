@@ -210,14 +210,19 @@ class ReviewItem:
     id: str = ""
     #: Where, for a person (「第 3 页 · 标题」); the unit's ``context`` when empty.
     context: str = ""
+    #: True when the output is usable as it is: listed as a plain note, not counted as 「需复核」.
+    note: bool = False
 
     def to_dict(self) -> dict[str, Any]:
-        return {"reason": self.reason, "id": self.id, "context": self.context}
+        return {"reason": self.reason, "id": self.id, "context": self.context, "note": self.note}
 
     @classmethod
     def from_dict(cls, data: Mapping[str, Any]) -> ReviewItem:
         data = _mapping(data, "ReviewItem")
-        return cls(reason=_text(data.get("reason")), id=_text(data.get("id")), context=_text(data.get("context")))
+        return cls(
+            reason=_text(data.get("reason")), id=_text(data.get("id")), context=_text(data.get("context")),
+            note=data.get("note") is True,
+        )
 
 
 @dataclass

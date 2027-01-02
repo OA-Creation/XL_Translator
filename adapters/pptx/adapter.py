@@ -179,7 +179,7 @@ def write(
         raise AdapterError(str(exc)) from exc
     finally:
         _LEGACY.release(path)
-    review = [{"id": item.unit_id, "context": item.context, "reason": item.reason} for item in result.review]
+    review = [{"id": item.unit_id, "context": item.context, "reason": item.reason, "note": item.note} for item in result.review]
     if "review_items" in _OUTPUT_FIELDS:
         return OutputFile(path=result.path, review_count=len(review), review_items=review)  # type: ignore[call-arg]
     return OutputFile(path=result.path, review_count=len(review))

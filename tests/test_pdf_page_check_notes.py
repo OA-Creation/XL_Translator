@@ -193,5 +193,5 @@ def test_the_count_names_every_unreviewed_page_once():
     pages = [page(page_number=1, **left), page(page_number=2, **blind), page(page_number=3),
              page(page_number=4, **left, checked=True), page(page_number=5, **left, emergency_ratio_normalized=True),
              page(page_number=6, **left, quality_flags=["number_mismatch"]), page(page_number=7, **{**left, "review_status": "passed"})]
-    assert [item.page_number for item in notes.unchecked_pages(pages)] == [1, 2]
+    assert [item.page_number for item in notes.unchecked_pages(pages)] == [1, 2, 5]
     assert notes.model_notes_dropped([*left["check_notes"], {"kind": notes.READ_LOCALLY}]) == ({"kind": notes.READ_LOCALLY},)

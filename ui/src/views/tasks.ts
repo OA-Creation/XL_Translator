@@ -808,6 +808,7 @@ const EXCEL_REVIEW_CATEGORY_LABELS: Record<string, string> = {
   heading_style_normalized: "节标题写法已自动归一", // i18n-ignore 参与复核判断与合并，显示时 tx()
   heading_style_outliers: "节标题写法不一致，未自动改写", // i18n-ignore 参与复核判断与合并，显示时 tx()
   tm_write_failed: "翻译记忆库写入失败", // i18n-ignore 参与复核判断与合并，显示时 tx()
+  sheet_rename_preserved: "工作表名称无法安全改写", // i18n-ignore 参与复核判断与合并，显示时 tx()
   cell_text_truncated: "超长单元格文本被截断", // i18n-ignore 参与复核判断与合并，显示时 tx()
   shape_text_overflow: "文本框放不下译文，已缩到最小字号", // i18n-ignore 参与复核判断与合并，显示时 tx()
   locked_row_overflow: "行高已锁定，缩到最小字号仍放不下", // i18n-ignore 参与复核判断与合并，显示时 tx()
@@ -2533,7 +2534,7 @@ function renderReviewHead(task: TaskStatus, reviewTotal: number, summary: Review
   head.dataset.reviewAnchor = "1";
   const titleEl = document.createElement("span");
   titleEl.className = "rv-title";
-  titleEl.textContent = t("需要复核的位置");
+  titleEl.textContent = reviewTotal && !reviewCount(task) ? t("提示") : t("需要复核的位置");
   if (reviewTotal) titleEl.append(createHintBadge(t("需复核项在前 · 每行一个位置，同一位置的多条判定已合并")));
   const countEl = document.createElement("span");
   countEl.className = "rv-count";

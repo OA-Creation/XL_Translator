@@ -2987,7 +2987,7 @@ class WordTaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
                             "这些内容位于内容控件或注音里，"
                             "未参与翻译，输出文档中保持原文。"
                         ),
-                        "severity": "needs_review",
+                        "severity": "info",
                     }
                 )
             if hidden_content.has_toc:
@@ -3362,6 +3362,7 @@ class WordTaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
                     status=f"未翻译的部分：{spans_desc}{reject_desc}，需人工复核。",
                     severity="needs_review",
                 )
+            # 下面两条说的是整批为什么没补完：没补上的每一段上面都已逐条标了需复核，这里只是提示。
             if outcome.over_cap_count:
                 quality_issues.append(
                     {
@@ -3376,7 +3377,7 @@ class WordTaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
                             f"需要补译的内容超出单次自动补译上限（{_RESIDUAL_REPAIR_MAX_UNITS} 条），"
                             f"其中 {outcome.over_cap_count} 条本次未尝试，重新运行任务可继续补译。"
                         ),
-                        "severity": "needs_review",
+                        "severity": "info",
                     }
                 )
             if outcome.breaker_tripped:
@@ -3392,7 +3393,7 @@ class WordTaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
                         "status": (
                             "部分内容未尝试补译；请确认网络和模型连接正常后重新运行任务，以继续补译。"
                         ),
-                        "severity": "needs_review",
+                        "severity": "info",
                     }
                 )
             self._log(
@@ -3645,7 +3646,7 @@ class WordTaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
                         "problem": "记忆库写入失败",
                         "status": tm_write_message
                         + " 下次翻译相同内容时将重新请求模型，可稍后重新运行以补存。",
-                        "severity": "needs_review",
+                        "severity": "info",
                     }
                 )
             if written:

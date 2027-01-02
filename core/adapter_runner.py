@@ -170,6 +170,8 @@ class AdapterTaskRunner(BaseTaskRunner):
         self._review: list[_ReviewEntry] = []
         # 规则没过、复查判意思一致而采用的：不算需复核，结果报告里单列一行。
         self._review_accepted: list[_ReviewEntry] = []
+        #: 只是说明、不算需复核的（竖排文本框、字幕读得快……）。
+        self._review_notes: list[_ReviewEntry] = []
         self._languages: dict[str, list[str]] = {}
         # 全文审校（R7.7，按文件走）每个文件的改动：相对路径 → core.full_review_step.report 的结果。
         self._full_review_reports: dict[str, dict[str, Any]] = {}
@@ -490,6 +492,7 @@ class AdapterTaskRunner(BaseTaskRunner):
         self._full_review_reports.pop(relative, None)
         self._review = [entry for entry in self._review if entry.file != relative]
         self._review_accepted = [entry for entry in self._review_accepted if entry.file != relative]
+        self._review_notes = [entry for entry in self._review_notes if entry.file != relative]
 
     def _failed(self, item: Any, exc: BaseException, *, fallback: str) -> dict[str, Any]:
         path = Path(item.path)
@@ -556,10 +559,23 @@ class AdapterTaskRunner(BaseTaskRunner):
             }
             for entry in self._review_accepted[:REVIEW_ITEMS_IN_RESULT]
         ]
+        listed = accepted + [
+            {
+                "file": entry.file,
+                **self._review_position(entry),
+                "location": entry.unit,
+                "excerpt": entry.source,
+                "issue": entry.reason,
+                "action": "译文已写入，这一条只是说明",
+                "severity": "info",
+            }
+            for entry in self._review_notes[:REVIEW_ITEMS_IN_RESULT]
+        ]
         if not self._review:
             summary_empty: dict[str, object] = {"total_count": 0}
+            if listed:
+                summary_empty["items"] = listed
             if accepted:
-                summary_empty["items"] = accepted
                 summary_empty["review_accepted_count"] = len(self._review_accepted)
             return summary_empty
         path = self._write_review_list()
@@ -579,7 +595,7 @@ class AdapterTaskRunner(BaseTaskRunner):
                 }
                 for entry in self._review[:REVIEW_ITEMS_IN_RESULT]
             ]
-            + accepted,
+            + listed,
         }
         if accepted:
             summary["review_accepted_count"] = len(self._review_accepted)
@@ -678,6 +694,10 @@ class _RunnerShell:
     def add_review(self, path: Path, where: str, source: str, reason: str, *, kept_source: bool) -> None:
         runner = self._runner
         runner._review.append(_ReviewEntry(str(runner._relative(path)), where, source, reason, kept_source=kept_source))
+
+    def add_review_note(self, path: Path, where: str, source: str, reason: str, *, kept_source: bool) -> None:
+        runner = self._runner
+        runner._review_notes.append(_ReviewEntry(str(runner._relative(path)), where, source, reason, kept_source=kept_source))
 
     def add_review_accepted(self, path: Path, where: str, source: str, reason: str) -> None:
         runner = self._runner

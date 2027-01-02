@@ -82,6 +82,9 @@ _CAD_STATUS_LABELS = {
     "failed": "失败",
 }
 
+# 问题清单里不用用户处理的两档：已自动处理的、只是说明的。
+_NOT_PENDING = {"resolved", "info"}
+
 # 单个图纸失败时给用户看的兜底句；原始异常写进日志文件。
 _CAD_FILE_FAILURE_FALLBACK = "出现意外问题，此图纸未能翻译。"
 
@@ -557,7 +560,7 @@ class CadTaskRunner(BaseTaskRunner):
         summary_path = self._run_dir / "summary.md"
         manifest_path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
         report_path.write_text(json.dumps({**payload, "report": str(report_path), "manifest": str(manifest_path)}, ensure_ascii=False, indent=2), encoding="utf-8")
-        lines = ["# CAD 翻译摘要", "", f"- 状态：{_CAD_STATUS_LABELS.get(status, status)}", f"- 结果目录：`{self._output_dir}`", f"- 已生成：{len([item for item in files if item.get('status') in {'succeeded', 'needs_review'}])} 个文件", f"- 需复核：{sum(1 for item in issues if item.get('severity') != 'resolved')} 项", "", "| 文件 | 状态 | 输出 |", "|---|---|---|"]
+        lines = ["# CAD 翻译摘要", "", f"- 状态：{_CAD_STATUS_LABELS.get(status, status)}", f"- 结果目录：`{self._output_dir}`", f"- 已生成：{len([item for item in files if item.get('status') in {'succeeded', 'needs_review'}])} 个文件", f"- 需复核：{sum(1 for item in issues if item.get('severity') not in _NOT_PENDING)} 项", "", "| 文件 | 状态 | 输出 |", "|---|---|---|"]
         for item in files:
             lines.append(f"| {Path(str(item.get('source_path') or item.get('output_path') or 'CAD')).name} | {_CAD_STATUS_LABELS.get(str(item.get('status', '')), item.get('status', ''))} | {item.get('output_path', '')} |")
         summary_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
@@ -715,7 +718,7 @@ class CadTaskRunner(BaseTaskRunner):
                         file_result.update({**self._file_identity(source), "source_path": str(source), "output_path": str(output), "resumed": True, **copied_paths})
                         # 旧断点没有逐图问题清单，且早期续译可能已把未解决项误标为成功。
                         file_issues = prior.get("issues") or _unresolved_issues(source, file_result.get("unresolved") or [])
-                        if any(issue.get("severity") != "resolved" for issue in file_issues):
+                        if any(issue.get("severity") not in _NOT_PENDING for issue in file_issues):
                             file_result["status"] = "needs_review"
                         elif file_result.get("status") == "needs_review":
                             file_issues = [*file_issues, {
@@ -823,8 +826,6 @@ class CadTaskRunner(BaseTaskRunner):
                     or getattr(result, "quality_review", None)
                     or stats.replacement_characters
                     or stats.residual_foreign_text_count
-                    or stats.unsupported_entities
-                    or stats.unknown_entity_count
                     or stats.layout_unresolved
                     or getattr(stats, "content_lost", 0)
                     or getattr(stats, "bilingual_omitted", 0)
@@ -945,14 +946,14 @@ class CadTaskRunner(BaseTaskRunner):
                     })
                     self._log("WARN", f"{source.name}：存成 AutoCAD {fallback[4:]} 格式会丢字，已改存为 AutoCAD 2018 格式")
                 if stats.unsupported_entities or stats.unknown_entity_count:
-                    issues.append({"file": source.name, "severity": "needs_review", "reason": "unsupported_entities", "count": stats.unsupported_entities + stats.unknown_entity_count, "problem": f"有 {stats.unsupported_entities + stats.unknown_entity_count} 处图纸内容的类型暂不支持翻译，已保持原样"})
+                    issues.append({"file": source.name, "severity": "info", "reason": "unsupported_entities", "count": stats.unsupported_entities + stats.unknown_entity_count, "problem": f"有 {stats.unsupported_entities + stats.unknown_entity_count} 处图纸内容的类型暂不支持翻译，已保持原样"})
                 checkpoint_files[source_key]["issues"] = issues[issue_start:]
                 self._write_checkpoint(checkpoint_files)
                 self._file_progress.emit(source, "generated", "verify", completed=1, total=1, result=file_result)
                 self._log("INFO", f"{source.name}：已生成翻译图纸")
             elapsed = round(time.monotonic() - started, 3)
-            # 「复查后采用」（severity=resolved）只是报告里的一行说明，不算待复核。
-            pending_issues = [item for item in issues if item.get("severity") != "resolved"]
+            # 「复查后采用」（resolved）和提示（info，如程序读不了的图纸内容）只是报告里的一行说明，不算待复核。
+            pending_issues = [item for item in issues if item.get("severity") not in _NOT_PENDING]
             batch_status = "stopped" if self._stop_event.is_set() else ("completed_with_issues" if pending_issues else "done")
             batch_paths = self._write_batch_artifacts(status=batch_status, files=results, issues=issues)
             process_status = (

@@ -442,26 +442,25 @@ class LockedRowOverflowReviewTest(RichTextFixture):
         fill = load_workbook(out).active["A1"].fill
         return fill.fgColor.rgb if fill.fill_type == "solid" else None
 
-    def test_plain_cell_that_still_overflows_is_marked_for_review(self) -> None:
+    def test_plain_cell_that_still_overflows_is_only_noted(self) -> None:
         out, positions, logs = self._run(
             "第一行\n第二行\n第三行",
             translations={"第一行\n第二行\n第三行": "Ligne une\nLigne deux\nLigne trois"},
         )
-        self.assertEqual(
-            positions,
-            [{"worksheet": "Sheet", "cell": "A1", "category": "locked_row_overflow", "action": "marked_fill"}],
-        )
-        self.assertEqual(self._fill(out), "FFFCE4D6")
+        # 译文都在格子里，只是锁定的行高显示不全：结果里写一行提示，格子不标色、不算需复核。
+        self.assertEqual(positions, [])
+        self.assertIsNone(self._fill(out))
+        self.assertEqual(self.stats["locked_row_overflow_positions"], ["Sheet!A1"])
         self.assertTrue(any("缩至最小字号" in line for line in logs), logs)
 
-    def test_rich_cell_that_still_overflows_is_marked_for_review(self) -> None:
+    def test_rich_cell_that_still_overflows_is_only_noted(self) -> None:
         value = CellRichText([TextBlock(_plain(), "第一行说明\n"), TextBlock(_red_bold(), "第二行重点")])
         out, positions, _logs = self._run(
             value,
             translations={"第一行说明\n第二行重点": "Première ligne\nPoint clé de la deuxième ligne"},
         )
-        self.assertEqual([item["category"] for item in positions], ["locked_row_overflow"])
-        self.assertEqual(self._fill(out), "FFFCE4D6")
+        self.assertEqual(positions, [])
+        self.assertEqual(self.stats["locked_row_overflow_positions"], ["Sheet!A1"])
         # 片段格式照旧保留
         self.assertIn(("第二行重点", True, "FFFF0000"), _blocks(out))
 
@@ -476,7 +475,7 @@ class LockedRowOverflowReviewTest(RichTextFixture):
         self.assertEqual(positions, [])
         self.assertTrue(any("缩至最小字号" in line for line in logs), logs)
 
-    def test_cell_already_marked_is_listed_again_without_second_fill(self) -> None:
+    def test_cell_already_marked_is_listed_once(self) -> None:
         from core.mixed_language import MIXED_MARK_UNRESOLVED
 
         source = "第一行\n第二行\n第三行"
@@ -485,6 +484,6 @@ class LockedRowOverflowReviewTest(RichTextFixture):
             translations={source: "Ligne une\nLigne deux\nLigne trois"},
             review_marks={source: MIXED_MARK_UNRESOLVED},
         )
-        self.assertEqual([item["category"] for item in positions], [MIXED_MARK_UNRESOLVED, "locked_row_overflow"])
+        self.assertEqual([item["category"] for item in positions], [MIXED_MARK_UNRESOLVED])
         self.assertEqual({item["action"] for item in positions}, {"marked_fill"})
         self.assertEqual(self._fill(out), "FFFCE4D6")

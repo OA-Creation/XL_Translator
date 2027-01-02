@@ -46,7 +46,6 @@ from config import (
     PRINT_GUARD_LINE_HEIGHT_MULTIPLIER,
     REVIEW_MARK_COLOR_ALIASES,
     REVIEW_MARK_COLOR_DEFAULTS,
-    REVIEW_MARK_LOCKED_ROW_OVERFLOW,
 )
 from core.mixed_language import MIXED_MARK_UNRESOLVED
 from core.opc_package import (
@@ -1749,6 +1748,7 @@ class _SheetOutcome:
     removed_formula: bool = False
     anchor_frozen_count: int = 0
     truncated_positions: list[str] = field(default_factory=list)
+    locked_row_overflow: list[str] = field(default_factory=list)
     # 有译文在手、但因为是错误值而按原样保留的单元格坐标。
     error_positions: list[str] = field(default_factory=list)
     # 按片段写回的富文本格；其中译文也按标记分了片段的
@@ -2021,40 +2021,10 @@ def _process_sheet(
                                 f"[WARN] {entry.name}!{_column_letter(col_index)}{row_num} "
                                 f"缩至最小字号 {floor_size:.1f}pt 仍可能无法完全显示"
                             )
-                        # 缩到底仍放不下：要人去调行高或删减文字，进复核清单并标底色
-                        # （复核标记关闭时只留上面的日志，和其他复核类别一致）
-                        if reached_floor and review_enabled:
-                            coordinate = f"{_column_letter(col_index)}{row_num}"
-                            if mark_kind:
-                                # 已因别的原因标过：清单里再列一条，不重复涂色
-                                _record_review_position(
-                                    review_positions,
-                                    entry.name,
-                                    coordinate,
-                                    REVIEW_MARK_LOCKED_ROW_OVERFLOW,
-                                    applied,
-                                    bool(font_color_argb),
-                                )
-                            else:
-                                applied, fill_argb, font_color_argb = _plan_review_mark(
-                                    styles,
-                                    base_index,
-                                    REVIEW_MARK_LOCKED_ROW_OVERFLOW,
-                                    review_color_map=review_color_map,
-                                    fill_policy=fill_policy,
-                                )
-                                _record_review_position(
-                                    review_positions,
-                                    entry.name,
-                                    coordinate,
-                                    REVIEW_MARK_LOCKED_ROW_OVERFLOW,
-                                    applied,
-                                    bool(font_color_argb),
-                                )
-                                if applied:
-                                    outcome.review_marked += 1
-                                else:
-                                    outcome.review_skipped += 1
+                        # 缩到底仍放不下：行高是用户锁的，译文都在格子里。只在结果里写一行提示，
+                        # 不标底色、不算需复核（maple 2027-01-02）。
+                        if reached_floor:
+                            outcome.locked_row_overflow.append(f"{entry.name}!{_column_letter(col_index)}{row_num}")
 
                     new_index = styles.resolve(
                         base_index,
@@ -3583,6 +3553,7 @@ def write_bilingual_workbook(
         total_rich_cells = 0
         total_marked_cells = 0
         truncated_positions: list[str] = []
+        locked_row_overflow: list[str] = []
         error_positions: list[str] = []
         for entry in entries:
             sheet_allowed = (
@@ -3621,6 +3592,7 @@ def write_bilingual_workbook(
             total_mutated_cells += outcome.mutated_cells
             total_anchor_frozen += outcome.anchor_frozen_count
             truncated_positions.extend(outcome.truncated_positions)
+            locked_row_overflow.extend(outcome.locked_row_overflow)
             error_positions.extend(outcome.error_positions)
 
             if log_callback:
@@ -3721,6 +3693,7 @@ def write_bilingual_workbook(
             stats["anchor_frozen_count"] = total_anchor_frozen
             stats["truncated_cells"] = len(truncated_positions)
             stats["truncated_positions"] = truncated_positions
+            stats["locked_row_overflow_positions"] = locked_row_overflow
             stats["rich_cells"] = total_rich_cells
             stats["marked_cells"] = total_marked_cells
             if embedded_stats is not None:

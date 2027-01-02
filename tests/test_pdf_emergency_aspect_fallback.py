@@ -36,6 +36,7 @@ from core.formats.pdf.pdf_image_translation import (
     max_page_generation_attempts,
     normalize_image_to_source_ratio,
 )
+from core.formats.pdf.pdf_task_report import _summary_issues, record_review_reasons
 from core.formats.pdf.pdf_vector import InplaceHooks
 from core.model_roles import ROLE_IMAGE, SOURCE_INDEPENDENT, resolve_effective_model_config
 from settings import AppSettings
@@ -417,9 +418,14 @@ class PdfEmergencyAspectFallbackTests(unittest.TestCase):
                 )
             self.assertEqual(len(client.calls), 4)
             self.assertEqual(page.status, "emergency_normalized")
-            self.assertTrue(runner.get_record_page_reviews(str(src_pdf)))
-            # 本地不核对数字：只标比例修正这一处；审核关着，不说没审核
-            self.assertEqual([item["kind"] for item in page.ocr_patch_review_items], ["emergency_ratio_normalized"])
+            # 除了比例没有别的疑点：一行说明，不标需复核，不附复核页；没审核过这件事照样说。
+            self.assertFalse(runner.get_record_page_reviews(str(src_pdf)))
+            self.assertEqual((page.quality_flags, page.quality_message, page.error), ([], "", ""))
+            record = PdfFileRecord("mix1.pdf", str(src_pdf), "mix1.pdf", page_count=1, pages=[page])
+            self.assertEqual(record_review_reasons(record), [])
+            self.assertEqual([item["severity"] for item in _summary_issues([record])], ["info"])
+            # 本地不核对数字；审核关着，不说没审核
+            self.assertEqual(page.ocr_patch_review_items, [])
             self.assertEqual(page.check_notes, ())
 
     def test_diag_force_emergency_ratio_off_by_default_keeps_normal_page_unchanged(self) -> None:

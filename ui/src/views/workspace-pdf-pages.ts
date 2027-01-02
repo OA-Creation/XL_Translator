@@ -651,7 +651,7 @@ export function reviewResultChip(page: PdfPage, taskStopped: boolean, reviewEnab
   // 所以一页可以同时是 quality_flagged 和 review_status="passed"。9.2.6 只看审核结论，
   // 于是小结说「N 页译文有疑点」，逐页表格里却每一页都是绿色的「通过」——用户找不到
   // 是哪一页。这两个数就是小结里 suspect_adopted 的来源，必须在这里露出来。
-  if (page.quality_flagged || page.emergency_ratio_normalized) {
+  if (page.quality_flagged) {
     return createChip({ label: t("建议复核"), tone: "warn" });
   }
   // 任务结束后重新生成过、新结果没问题的页（重新生成成功才会留下「上一版」）：直接说
@@ -764,7 +764,9 @@ function reviewNote(page: PdfPage, taskStopped: boolean, reviewEnabled = true): 
   if (page.quality_flagged || page.emergency_ratio_normalized) {
     const detail = redactedText(page.quality_message);
     if (detail) return t("译文已采用，但自动检查有疑点：{0}", tx(detail));
-    if (page.emergency_ratio_normalized) return t("译文偏长，已压缩排版以放入原位置，建议检查版面。");
+    if (page.emergency_ratio_normalized) {
+      return [t("自动修正了页面比例，四周可能多出白边"), checkNoteText(page)].filter(Boolean).join(isChineseLocale() ? "；" : ". ");
+    }
     return t("译文已采用，但自动检查发现疑点，建议检查该页。");
   }
   // 「版式一致，文本完整」是一句审核结论，只有审核模型真的判过并通过了才能写。9.2.6 把它

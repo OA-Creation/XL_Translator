@@ -194,11 +194,11 @@ class LegacyTaskTests(PptxTaskTests):
         result = done.file_results[0]
         out = Path(result["output_path"])
         assert out.name == "项目进展汇报_法文.pptx" and out.is_file()
-        # Same as the .pptx task: the vertical text box on slide 7 is listed for review.
-        assert [(item["location"], item["issue"]) for item in done.review["items"]] == [
-            ("第 7 页 · TextBox 1", "竖排文本框，译文可能需要改为横排")
+        # Same as the .pptx task: the vertical text box on slide 7 is listed as information only.
+        assert [(item["location"], item["issue"], item["severity"]) for item in done.review["items"]] == [
+            ("第 7 页 · TextBox 1", "竖排文本框，译文可能需要改为横排", "info")
         ]
-        assert result["status"] == "needs_review" and result["review_count"] == 1, result
+        assert result["status"] == "completed" and result["review_count"] == 0, result
         assert _texts(out, "ppt/slides/slide2.xml")[0] == french("项目概况")
         # Read, extracted and written from one conversion, deleted afterwards.
         assert len(self.conversions.calls) == 1

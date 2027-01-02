@@ -35,10 +35,16 @@ class RenameResult:
     names: dict[str, str]
     changed_parts: tuple[str, ...] = ()
     reason: str = ""
+    #: Kept on purpose: a formula, link or other reference uses the name.
+    kept_for_references: bool = False
 
 
 class UnsafeSheetRename(ValueError):
     """A sheet reference cannot be changed with confidence."""
+
+
+class SheetNameReferenced(UnsafeSheetRename):
+    """Something in the workbook uses the sheet name in a way that cannot be rewritten."""
 
 
 _MAX_TITLE = 31  # Excel 工作表名长度上限
@@ -129,7 +135,7 @@ def _rewrite_range(value: str, plan: dict[str, str]) -> str:
 
 def rewrite_formula(value: str, plan: dict[str, str]) -> str:
     if _DYNAMIC.search(value):
-        raise UnsafeSheetRename("存在 INDIRECT 动态工作表引用")
+        raise SheetNameReferenced("存在 INDIRECT 动态工作表引用")
     had_equals = value.startswith("=")
     try:
         tokens = Tokenizer(value if had_equals else "=" + value).items
@@ -139,7 +145,7 @@ def rewrite_formula(value: str, plan: dict[str, str]) -> str:
         token.subtype == "TEXT" and _has_direct_reference(token.value, plan)
         for token in tokens
     ):
-        raise UnsafeSheetRename("存在 HYPERLINK 文字形式的工作表跳转")
+        raise SheetNameReferenced("存在 HYPERLINK 文字形式的工作表跳转")
     updated = []
     for token in tokens:
         piece = token.value
@@ -148,16 +154,16 @@ def rewrite_formula(value: str, plan: dict[str, str]) -> str:
             if (":" in head or "[" in head) and any(
                 old.casefold() in head.casefold() for old in plan
             ):
-                raise UnsafeSheetRename("存在三维或外部工作簿引用")
+                raise SheetNameReferenced("存在三维或外部工作簿引用")
             piece = _rewrite_range(piece, plan)
             if piece == token.value and any(
                 re.search(re.escape(old) + r"!", token.value, re.I)
                 for old in plan
             ):
-                raise UnsafeSheetRename("存在无法安全改写的工作表引用")
+                raise SheetNameReferenced("存在无法安全改写的工作表引用")
             if "!" in piece and (":" in piece.split("!", 1)[0] or "[" in piece.split("!", 1)[0]):
                 if piece != token.value:
-                    raise UnsafeSheetRename("存在三维或外部工作簿引用")
+                    raise SheetNameReferenced("存在三维或外部工作簿引用")
         updated.append(piece)
     return ("=" if had_equals else "") + "".join(updated)
 
@@ -226,12 +232,12 @@ def rewrite_part(filename: str, data: bytes, plan: dict[str, str]) -> bytes:
         # Unknown fields are preserved only when they cannot contain a direct
         # reference to a title being changed. This covers table/pivot parts.
         if not handled_text and node.text and _has_direct_reference(node.text, plan):
-            raise UnsafeSheetRename(f"未处理的工作表引用：{filename}")
+            raise SheetNameReferenced(f"未处理的工作表引用：{filename}")
         if node.tail and _has_direct_reference(node.tail, plan):
-            raise UnsafeSheetRename(f"未处理的工作表引用：{filename}")
+            raise SheetNameReferenced(f"未处理的工作表引用：{filename}")
         for key, value in node.attrib.items():
             if key not in handled_attrs and _has_direct_reference(value, plan):
-                raise UnsafeSheetRename(f"未处理的工作表引用：{filename}")
+                raise SheetNameReferenced(f"未处理的工作表引用：{filename}")
     return etree.tostring(root, encoding="UTF-8", xml_declaration=data.lstrip().startswith(b"<?xml")) if dirty else data
 
 
@@ -274,16 +280,18 @@ def rename_worksheets(source: str | Path, destination: str | Path, requested: di
                 stage.replace(destination)
                 return RenameResult("renamed", plan, tuple(changed_parts))
             reason = "无可改名工作表"
+            kept_for_references = False
             status = "unchanged"
         except (UnsafeSheetRename, BadZipFile, KeyError, etree.XMLSyntaxError) as exc:
             reason = str(exc)
             status = "preserved"
+            kept_for_references = isinstance(exc, SheetNameReferenced)
         # Preserve a complete deliverable even if references are unsupported.
         with source.open("rb") as inp, stage.open("wb") as out:
             while chunk := inp.read(1024 * 1024):
                 out.write(chunk)
         wrote(destination, stage, over_own=source == destination)
         stage.replace(destination)
-        return RenameResult(status, {}, reason=reason)
+        return RenameResult(status, {}, reason=reason, kept_for_references=kept_for_references)
     finally:
         stage.unlink(missing_ok=True)

@@ -10,7 +10,7 @@ import pytest
 fitz = pytest.importorskip("fitz")
 
 from core.formats.pdf.pdf_models import PdfFileRecord, PdfPageRecord  # noqa: E402
-from core.formats.pdf.pdf_task_report import record_review_reasons  # noqa: E402
+from core.formats.pdf.pdf_task_report import _summary_issues, record_info_lines, record_review_reasons  # noqa: E402
 from core.formats.pdf.pdf_vector import find_cjk_font, translate_page_inplace  # noqa: E402
 from core.formats.pdf.review_edit import pdf_ledger, pdf_rewrite  # noqa: E402
 from core.review_edit import store  # noqa: E402
@@ -131,7 +131,9 @@ def test_status_message_and_review_list_say_so(tmp_path):
     record = PdfFileRecord(source_path=str(source), name="form", relative_path="form.pdf", page_count=1)
     record.pages = [PdfPageRecord(page_number=1, source_image_path="", inplace_requested=True, inplace_status="done",
                                   inplace_review_items=result.review_items)]
-    assert record_review_reasons(record) == ["第 1 页 1 处表单里填的内容没有翻译"]
+    line = "第 1 页 1 处表单里填的内容没有翻译"
+    assert record_review_reasons(record) == [] and record_info_lines(record) == [line]  # 只是说明，不算需复核
+    assert [(item["severity"], item["problem"]) for item in _summary_issues([record])] == [("info", "1 处表单里填的内容没有翻译")]
 
     work = tmp_path / "work"
     manifest, report = (json.loads((work / name).read_text(encoding="utf-8")) for name in ("manifest.json", "writeback.json"))
