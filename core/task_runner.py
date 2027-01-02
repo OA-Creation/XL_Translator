@@ -96,6 +96,7 @@ from core import typography_step
 from core.file_reads import KeptReads
 from core.context_pack import ContextPack, has_anaphora
 from core import full_review_step
+from core.connection_switch_report import switch_reason
 from core.engine_dispatcher import (
     AmountReview,
     TranslationBatchRunStats,
@@ -450,13 +451,7 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
 
     def _report_connection_switch(self, previous, current, failure_kind, error) -> None:
         """Surface a runtime connection switch in the task's own event log."""
-        reason = {
-            "endpoint": "该连接的服务暂时不可用",
-            "credential": "密钥被拒绝或额度耗尽",
-            # 订阅账号（#661，开关开时才会出现这两种）：
-            "quota": "订阅账号周期额度已用尽",
-            "auth_invalid": "订阅账号授权已失效，需要重新登录",
-        }.get(failure_kind, failure_kind)
+        reason = switch_reason(failure_kind)
         # Batches run on a thread pool, so two threads can report a switch at once.
         with self._switch_lock:
             self._connection_switches.append(

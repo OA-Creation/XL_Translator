@@ -37,6 +37,17 @@ def connection_switch_reporting(reporter: SwitchReporter | None) -> Iterator[Non
         _LOCAL.reporter = previous
 
 
+def switch_reason(failure_kind: str) -> str:
+    """给用户看的换连接原因。"""
+    return {
+        "endpoint": "该连接的服务暂时不可用",
+        "credential": "密钥被拒绝或额度耗尽",
+        # 订阅账号（#661，开关开时才会出现这两种）：
+        "quota": "订阅账号周期额度已用尽",
+        "auth_invalid": "订阅账号授权已失效，需要重新登录",
+    }.get(failure_kind, failure_kind)
+
+
 def current_switch_reporter() -> SwitchReporter | None:
     """The reporter active on the calling thread, captured before work moves to a pool."""
     return getattr(_LOCAL, "reporter", None)
