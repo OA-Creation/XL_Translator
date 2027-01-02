@@ -2141,11 +2141,12 @@ function reviewChip(task: TaskStatus): { label: string; tone: ChipTone } | null 
   const { produced, failed, total } = producedCounts(task);
   if (total > 0 && produced === 0) return { label: t("没有生成文件"), tone: "dgr" };
   if (failed > 0) return { label: t("{0} 个文件未生成", failed), tone: "dgr" };
-  const hints = reviewRows(task).filter((row) => row.severity === "info").length;
+  const rows = reviewRows(task);
+  const hints = rows.filter((row) => row.severity === "info").length;
+  const count = task.state === "done" && !rows.length ? 0 : reviewCount(task);
+  if (count !== null && count > 0) return { label: t("需复核 {0}", count), tone: "warn" };
   // 只有说明的任务收在 done：照样说有几条提示。
   if (task.state === "done") return hints > 0 ? { label: t("提示 {0}", hints), tone: "tint" } : null;
-  const count = reviewCount(task);
-  if (count !== null && count > 0) return { label: t("需复核 {0}", count), tone: "warn" };
   // 后端只要给出任何一条 issue，任务状态就是 completed_with_issues，徽章过去一律写
   // 「需复核」——包括那些一条待办都没有、只有自动目录提示或已自动处理条目的任务。
   // 待办为 0 时不许再用 warn 说话：有提示就说提示，什么都没有就交回状态词（已完成）。

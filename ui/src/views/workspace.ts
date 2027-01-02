@@ -5446,9 +5446,12 @@ function finishTask(surface: Surface, task: TaskStatus): void {
   const issues = Array.isArray(result.issues) ? result.issues.map((raw) => text(record(raw).severity)) : [];
   const issuesBucketed = issues.length > 0 && issues.every((severity) => severity !== "");
   const severityBucketed = countsBucketed || issuesBucketed;
+  // PPT、字幕没有 issues，说明写在 review.items 里。
+  const marks = record(result.review).items;
+  const noted = issues.length || !Array.isArray(marks) ? issues : marks.map((raw) => text(record(raw).severity));
   const hints = countsBucketed
     ? num(reviewCounts.info)
-    : issues.filter((severity) => severity === "info").length;
+    : noted.filter((severity) => severity === "info").length;
   // 待办数只认一个来源，不许把 issues 加进来：Excel 里判「同格译文不是这一格的译文」
   // 既写一条 issue、又给那一格上底色（core/task_runner.py 的 _set_excel_review_mark），
   // 两边一相加，一格问题会被说成两处。issues 只用来判「还有没有待办」，不用来计数。

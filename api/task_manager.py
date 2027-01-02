@@ -1994,7 +1994,7 @@ class TranslationTaskManager:
             return
         task.result.update(_sanitize_task_data(patch))
         if task.state in {"done", "completed_with_issues"}:
-            task.state = _finished_state(task.result.get("issues"))
+            task.state = _finished_state(task.result)
         task.result = self._complete_file_progress(task, task.result, task.state)
 
     def check_pdf_page(
@@ -2421,7 +2421,7 @@ class TranslationTaskManager:
                 self._append_event(task, "file_progress", payload)
             return
         if isinstance(message, DoneMsg):
-            state = _finished_state(payload.get("issues") if isinstance(payload, dict) else None)
+            state = _finished_state(payload)
             self._finish_if_needed(
                 task,
                 state,
@@ -2665,7 +2665,7 @@ class TranslationTaskManager:
             with task.condition:
                 task.result = merged(dict(task.result or {}))
                 if "issues" in patch and task.state in {"done", "completed_with_issues"}:
-                    task.state = _finished_state(task.result.get("issues"))
+                    task.state = _finished_state(task.result)
                 if "file_results" in patch and task.surface == "pdf":
                     task.result = self._complete_file_progress(task, task.result, task.state)
             for line in log_lines:
@@ -2677,7 +2677,7 @@ class TranslationTaskManager:
             return
         record["result"] = merged(dict(record.get("result") or {}))
         if "issues" in patch and record.get("state") in {"done", "completed_with_issues"}:
-            record["state"] = _finished_state(record["result"].get("issues"))
+            record["state"] = _finished_state(record["result"])
         logs = list(record.get("logs") or [])
         next_id = max((int(item.get("event_id") or 0) for item in logs), default=0) + 1
         for offset, line in enumerate(log_lines):
@@ -3135,11 +3135,18 @@ def _without_logs(record: dict[str, Any]) -> dict[str, Any]:
     return {key: value for key, value in record.items() if key != "logs"}
 
 
-def _finished_state(issues: Any) -> str:
-    """只有说明（info）和已自动处理（resolved）的条目时就是完成，条目照样列在详情里；没写 severity 的算有问题。"""
-    settled = {"info", "resolved"}
-    return "completed_with_issues" if any(
-        not isinstance(item, Mapping) or item.get("severity") not in settled for item in issues or ()) else "done"
+def _finished_state(result: Any) -> str:
+    """问题清单里只有说明（info）和已自动处理（resolved）的条目，复核清单里也没有待办时就是完成，条目照样列在
+    详情里；没写 severity 的算有问题。"""
+    def pending(items: Any) -> bool:
+        return any(not isinstance(item, Mapping) or item.get("severity") not in {"info", "resolved"} for item in items)
+
+    result = result if isinstance(result, Mapping) else {}
+    issues, review = result.get("issues") or (), result.get("review") or {}
+    marks = review.get("items") or ()
+    if not issues or not (pending(issues) or pending(marks) or int(review.get("total_count") or 0) > len(marks)):
+        return "done"
+    return "completed_with_issues"
 
 
 def _event_type_for_message(message: Any) -> str:

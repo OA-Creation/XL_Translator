@@ -38,10 +38,13 @@ def test_pdf_lines_name_their_pages_and_do_not_ask_for_review():
     assert len(record_review_reasons(record)) == 1
 
 
-@pytest.mark.parametrize("severities, state", [
-    ([], "done"), (["info", "resolved"], "done"), (["info", "needs_review"], "completed_with_issues"), ([None], "completed_with_issues")])
-def test_a_task_with_only_information_lines_is_done(severities, state):
-    assert _finished_state([{"severity": item} if item else {} for item in severities]) == state
+@pytest.mark.parametrize("severities, marks, state", [
+    ([], [], "done"), (["info", "resolved"], ["info"], "done"), (["info", "needs_review"], [], "completed_with_issues"),
+    ([None], [], "completed_with_issues"), (["info"], [None], "completed_with_issues")])  # Excel 的标记只在复核清单里
+def test_a_task_with_only_information_lines_is_done(severities, marks, state):
+    issues, items = ([{"severity": item} if item else {} for item in group] for group in (severities, marks))
+    assert _finished_state({"issues": issues, "review": {"items": items, "total_count": len(items)}}) == state
+    assert _finished_state({"issues": issues, "review": {"items": items, "total_count": 9}}) == ("completed_with_issues" if issues else "done")
 
 
 def test_pdf_reshaped_page_that_was_not_reviewed_says_so():
