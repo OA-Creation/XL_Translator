@@ -808,6 +808,7 @@ const EXCEL_REVIEW_CATEGORY_LABELS: Record<string, string> = {
   heading_style_normalized: "节标题写法已自动归一", // i18n-ignore 参与复核判断与合并，显示时 tx()
   heading_style_outliers: "节标题写法不一致，未自动改写", // i18n-ignore 参与复核判断与合并，显示时 tx()
   tm_write_failed: "翻译记忆库写入失败", // i18n-ignore 参与复核判断与合并，显示时 tx()
+  sheet_rename_preserved: "工作表名称无法安全改写", // i18n-ignore 参与复核判断与合并，显示时 tx()
   cell_text_truncated: "超长单元格文本被截断", // i18n-ignore 参与复核判断与合并，显示时 tx()
   shape_text_overflow: "文本框放不下译文，已缩到最小字号", // i18n-ignore 参与复核判断与合并，显示时 tx()
   locked_row_overflow: "行高已锁定，缩到最小字号仍放不下", // i18n-ignore 参与复核判断与合并，显示时 tx()
@@ -2140,14 +2141,15 @@ function reviewChip(task: TaskStatus): { label: string; tone: ChipTone } | null 
   const { produced, failed, total } = producedCounts(task);
   if (total > 0 && produced === 0) return { label: t("没有生成文件"), tone: "dgr" };
   if (failed > 0) return { label: t("{0} 个文件未生成", failed), tone: "dgr" };
-  if (task.state !== "completed_with_issues") return null;
+  const hints = reviewRows(task).filter((row) => row.severity === "info").length;
+  // 只有说明的任务收在 done：照样说有几条提示。
+  if (task.state === "done") return hints > 0 ? { label: t("提示 {0}", hints), tone: "tint" } : null;
   const count = reviewCount(task);
   if (count !== null && count > 0) return { label: t("需复核 {0}", count), tone: "warn" };
   // 后端只要给出任何一条 issue，任务状态就是 completed_with_issues，徽章过去一律写
   // 「需复核」——包括那些一条待办都没有、只有自动目录提示或已自动处理条目的任务。
   // 待办为 0 时不许再用 warn 说话：有提示就说提示，什么都没有就交回状态词（已完成）。
-  const info = reviewRows(task).filter((row) => row.severity === "info").length;
-  if (info > 0) return { label: t("提示 {0}", info), tone: "tint" };
+  if (hints > 0) return { label: t("提示 {0}", hints), tone: "tint" };
   // 只剩已自动处理的条目：交回 taskStateMeta 会说「完成但有问题」，同样是在报一件
   // 用户不用管的事。这里直接说完成，条目本身在下面的定位清单里照列。
   return { label: t("已完成"), tone: "ok" };
@@ -2532,7 +2534,7 @@ function renderReviewHead(task: TaskStatus, reviewTotal: number, summary: Review
   head.dataset.reviewAnchor = "1";
   const titleEl = document.createElement("span");
   titleEl.className = "rv-title";
-  titleEl.textContent = t("需要复核的位置");
+  titleEl.textContent = reviewTotal && !reviewRows(task).some((row) => row.needsReview) ? t("提示") : t("需要复核的位置");
   if (reviewTotal) titleEl.append(createHintBadge(t("需复核项在前 · 每行一个位置，同一位置的多条判定已合并")));
   const countEl = document.createElement("span");
   countEl.className = "rv-count";

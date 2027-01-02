@@ -1128,10 +1128,10 @@ class PdfReviewRewriteTests(IsolatedAppDataTestCase):
         self.assertEqual(before, [form])
         self._edit("listed", "屋面图甲")
         pdf_rewrite.rewrite("listed", task_manager=manager)
-        self.assertEqual(state(), (before, PDF_OUTPUT_STATE_COMPLETED, "completed_with_issues"))
+        self.assertEqual(state(), (before, PDF_OUTPUT_STATE_COMPLETED, "done"))
 
         # 只标「没问题」、不重画页面
-        for source, left in (("Plan de toiture", (before, PDF_OUTPUT_STATE_COMPLETED, "completed_with_issues")),
+        for source, left in (("Plan de toiture", (before, PDF_OUTPUT_STATE_COMPLETED, "done")),
                              (filled, ([], PDF_OUTPUT_STATE_COMPLETED, "done"))):
             fkey, row = _find_row(store.load_ledger("listed") or {}, source)
             store.save_edits("listed", {fkey: {row["key"]: store.CONFIRMED}})

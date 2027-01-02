@@ -9,6 +9,7 @@ from types import SimpleNamespace
 import pytest
 
 import core.process_artifacts as process_artifacts
+from api.task_manager import _finished_state
 from core.excel_sheet_naming import rename_worksheets
 from core.formats.cad.cad_task_runner import CadTaskRunner
 from core.formats.cad.cad_translation import CadPipelineOptions
@@ -35,6 +36,12 @@ def test_pdf_lines_name_their_pages_and_do_not_ask_for_review():
     assert {item["severity"] for item in _summary_issues([record])} == {"info"}
     record.pages[4].inplace_untranslated = 1  # 没翻出来的照旧要看
     assert len(record_review_reasons(record)) == 1
+
+
+@pytest.mark.parametrize("severities, state", [
+    ([], "done"), (["info", "resolved"], "done"), (["info", "needs_review"], "completed_with_issues"), ([None], "completed_with_issues")])
+def test_a_task_with_only_information_lines_is_done(severities, state):
+    assert _finished_state([{"severity": item} if item else {} for item in severities]) == state
 
 
 def test_pdf_reshaped_page_that_was_not_reviewed_says_so():
