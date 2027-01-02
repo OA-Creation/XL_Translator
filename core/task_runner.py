@@ -163,6 +163,7 @@ from core.excel_automation import (
 )
 from core.task_logger import TaskLogger
 from core.process_artifacts import ProcessArtifacts
+from core.source_side_content import record_output, side_digest
 from core.prompt_cache import carry_meter
 from core.user_facing_errors import humanize_error, user_facing_reason  # noqa: F401 - re-exported
 from core.runner_base import BaseTaskRunner
@@ -387,6 +388,7 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
         # 续译的 .xls：转换件换成底稿、删掉之前记下的分表名（xlrd 读不全有图表页的）。
         self._converted_sheet_titles: dict[str, list[str]] = {}
         self._continued_from: dict[str, dict[str, float]] = {}
+        self._side_digests: dict[str, str] = {}
         # 补译清单照常翻的分表名（按原文件路径），写后体检用同一份。
         self._planned_sheet_titles: dict[str, list[str]] = {}
         # 同一批任务共用的输出文件夹；设了就不再新建自己的。
@@ -2269,6 +2271,7 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
         ))
 
         process_path = file_item.path
+        self._side_digests[str(file_item.path)] = side_digest(file_item.path)
         source_is_xls = file_item.path.suffix.lower() == ".xls"
         resume_used = False
 
@@ -2965,6 +2968,11 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
             )
             if not write_translation_metadata(out_path, metadata):
                 logger.debug("Excel 输出文件不支持写入 XL_Translator 文件属性：%s", out_path)
+            record_output(
+                getattr(self, "_process_work_dir", None), "excel", out_path,
+                self._side_digests.get(str(file_item.path), ""),
+                baseline=process_path if str(file_item.path) in self._continued_from else None,
+            )
             write_elapsed = (datetime.now() - t0).total_seconds()
             self._task_logger.file_write_done(file_item.name, write_elapsed)
 

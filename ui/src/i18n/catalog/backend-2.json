@@ -343,6 +343,10 @@
     "en": "Resume previous translation: the source file of {0} has changed since the last translation ({1}), so the previous result cannot be built on. Translating in full this time (already translated content will be reused from translation memory where possible).",
     "fr": "Reprendre la traduction précédente : le fichier source de {0} a changé depuis la dernière traduction ({1}) ; impossible de compléter le résultat précédent. Traduction complète cette fois (le contenu déjà traduit sera repris autant que possible depuis la mémoire de traduction)."
   },
+  "继续上次翻译：{0} 的源文件中的图片、页眉或批注等内容有变化，无法在上次结果的基础上补译，本次将完整翻译（已翻译的内容将尽量直接从记忆库调用）。": {
+    "en": "Resume previous translation: pictures, headers, comments or similar content in the source file of {0} have changed, so the previous result cannot be built on. Translating in full this time (already translated content will be reused from translation memory where possible).",
+    "fr": "Reprendre la traduction précédente : des images, en-têtes, commentaires ou contenus similaires du fichier source de {0} ont changé ; impossible de compléter le résultat précédent. Traduction complète cette fois (le contenu déjà traduit sera repris autant que possible depuis la mémoire de traduction)."
+  },
   "{0}：{1}，已继续尝试下一处理方式。": {
     "en": "{0}: {1}; trying the next method.",
     "fr": "{0} : {1} ; essai de la méthode suivante."
