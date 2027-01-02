@@ -23,7 +23,7 @@ CJK_SPAN_RE = re.compile(r"[一-龥]+")
 
 # 「数字 + 中文日期/数量单位」的权威定义。translation_filter 的
 # _residual_cn_date_unit_issue 使用同一模式（单一来源，勿另抄一份）。
-CN_DATE_UNIT_RE = re.compile(r"\d+\s*(?:周岁|万元|岁|元|年|月|日|时|分)")
+CN_DATE_UNIT_RE = re.compile(r"\d+\s*(?:周岁|[万萬]元|岁|元|年|月|日|时|分)")
 
 # 残留类别（详见设计文档 §3.1）
 CATEGORY_NUMBERING_PREFIX = "numbering_prefix"  # 段首结构序号：（四）、3、第1节 → 确定性修复
@@ -178,7 +178,7 @@ _CONVENTION_PATTERNS = (
 # 改掉了，此时按同级惯例翻译「三」反而是错的，唯一正确的修复是抄回源编号。
 _SOURCE_ARABIC_PREFIX_RE = re.compile(r"^\s*(\d+(?:[\.．]\d+)*)([、\.．])?")
 # 数字后随这些字符时它是年份/数量而不是编号（2026年、3.5米），不作源锚点
-_NON_NUMBERING_UNIT_CHARS = frozenset("年月日时分秒岁元米厘毫吨千克kmKM%万亿")
+_NON_NUMBERING_UNIT_CHARS = frozenset("年月日时分秒岁元米厘毫吨千克kmKM%万亿萬億")
 _FW_DIGIT_DOT_TRANS = str.maketrans("０１２３４５６７８９．", "0123456789.")
 
 
@@ -323,7 +323,7 @@ def classify_residual_spans(
             # 日期单位；片段只是与之沾边的长串（30日历天内完成全部工作）
             # 按长度正常分类，否则整句未译会被日期标签劫持而失去修复通道。
             category = CATEGORY_CN_DATE_UNIT
-        elif set(fragment) <= {"万", "亿"}:
+        elif set(fragment) <= {"万", "亿", "萬", "億"}:
             category = CATEGORY_QUANTITY_UNIT
         elif len(fragment) <= 3 and target_word_count >= 3:
             category = CATEGORY_TERM_FRAGMENT
@@ -810,6 +810,8 @@ _CN_NUMERAL_DIGITS = {"零": 0, "〇": 0, "一": 1, "二": 2, "两": 2, "三": 3
                       "五": 5, "六": 6, "七": 7, "八": 8, "九": 9}
 _CN_NUMERAL_UNITS = {"十": 10, "百": 100, "千": 1000}
 _CN_NUMERAL_BIG_UNITS = {"万": 10_000, "亿": 100_000_000}
+#: 繁体的「萬」「億」先换成简体再读，词表和倍率不用各写一份。
+SIMPLIFIED_MAGNITUDES = str.maketrans("萬億", "万亿")
 _CN_NUMERAL_RUN_RE = re.compile(r"[零〇一二两三四五六七八九十][零〇一二两三四五六七八九十百千万亿]*")
 _CN_NUMERAL_NON_NUMBER_WORDS = (
     "一些", "一般", "一致", "一起", "一旦", "一定", "一切", "统一", "唯一", "一直", "一同",
@@ -849,7 +851,7 @@ def _parse_cn_numeral_run(run: str) -> int | None:
 
 def chinese_numeral_values(text: str) -> list[int]:
     """译文里用汉字写的整数，按出现顺序。"""
-    cleaned = str(text or "")
+    cleaned = str(text or "").translate(SIMPLIFIED_MAGNITUDES)
     for word in _CN_NUMERAL_NON_NUMBER_WORDS:
         cleaned = cleaned.replace(word, " ")
     values: list[int] = []
@@ -882,12 +884,67 @@ def normalize_dotted_dates(text: str) -> str:
     return _DOTTED_DATE_RE.sub(r"\1/\2/\3", str(text or ""))
 
 
+# 译文里同一个日期的写法：2031年3月17日、2031-03-17、17.03.2031、17/03/2031、17 mars 2031、March 17, 2031。
+_DATE_YMD_RE = re.compile(r"(?<![\d.])(\d{4}|\d{2}(?=\s*年))\s*[年./-]\s*(\d{1,2})\s*[月./-]\s*(\d{1,2})(?![\d.]*\d)")
+_DATE_DMY_RE = re.compile(r"(?<![\d.])(\d{1,2})([./-])(\d{1,2})\2(\d{4}|\d{2})(?![\d.]*\d)")
+_DATE_D_NAME_Y_RE = re.compile(r"(?<![\d.])(\d{1,2})(?:er|st|nd|rd|th|\.)?\s+(?:de\s+|of\s+)?([^\W\d_]{2,20})\.?,?\s+(?:de\s+)?(\d{4})(?!\d)")
+_DATE_NAME_D_Y_RE = re.compile(r"([^\W\d_]{2,20})\.?\s+(\d{1,2})(?:st|nd|rd|th)?,?\s+(\d{4})(?!\d)")
+_SOURCE_DOTTED_DATE_RE = re.compile(
+    r"(?<![\d.])(?:(\d{1,2})\.(\d{1,2})\.(\d{4}|\d{2})|(\d{4})\.(\d{1,2})\.(\d{1,2}))(?![\d.]*\d)"
+)
+
+
+def _written_dates(text: str) -> list[tuple[int, int, str, str | None, tuple[int, int]]]:
+    """译文里写全了年月日的日期：（日，月，年，月份名，位置）；月份写成名字时月是 0。"""
+    dates: list[tuple[int, int, str, str | None, tuple[int, int]]] = []
+    for m in _DATE_YMD_RE.finditer(text):
+        dates.append((int(m[3]), int(m[2]), m[1], None, m.span()))
+    for m in _DATE_DMY_RE.finditer(text):
+        dates.append((int(m[1]), int(m[3]), m[4], None, m.span()))
+    for m in _DATE_D_NAME_Y_RE.finditer(text):
+        dates.append((int(m[1]), 0, m[3], m[2], m.span()))
+    for m in _DATE_NAME_D_Y_RE.finditer(text):
+        dates.append((int(m[2]), 0, m[3], m[1], m.span()))
+    return dates
+
+
+def without_kept_dates(source: str, target: str) -> tuple[str, str]:
+    """去掉两边都有的同一个日期，剩下的再比数字。
+
+    「17.03.2031」按数字读是小数 17.03 和 2031，写对了的「2031年3月17日」也会被当成丢了数字。
+    只认年、月、日三样都对得上的：点号日期按「日.月.年」读（月大于 12 时按「月.日.年」），两位的年份和
+    四位的末两位相同就算同一年。对不上的（日、年改了，日月对调）原样留着，照旧报出来。
+    """
+    source, target = str(source or ""), str(target or "")
+    for match in reversed(list(_SOURCE_DOTTED_DATE_RE.finditer(source))):
+        if match[3]:
+            day, month, year = int(match[1]), int(match[2]), match[3]
+            if month > 12:
+                day, month = month, day
+        else:
+            day, month, year = int(match[6]), int(match[5]), match[4]
+        if not (1 <= day <= 31 and 1 <= month <= 12):
+            continue
+        for other_day, other_month, other_year, name, (start, end) in _written_dates(target):
+            same = target[start:end] == match[0] or (
+                other_day == day and (_has_month_name(name, month) if name else other_month == month)
+                and year[-min(len(year), len(other_year)):] == other_year[-min(len(year), len(other_year)):]
+            )
+            if same:
+                # 换成不是数字也不是分隔符的字符，两边的数字不会连到一起。
+                source = f"{source[:match.start()]}|{source[match.end():]}"
+                target = f"{target[:start]}|{target[end:]}"
+                break
+    return source, target
+
+
 def missing_number_tokens(source_text: str, target_text: str) -> list[str]:
     """源文里出现、译文里找不到的数字 token（原样返回源文写法，供报错文案用）。
 
     月份数字写成了月份名（2026年10月12日 → 12 octobre 2026）不算丢，见
     ``months_written_as_names``。
     """
+    source_text, target_text = without_kept_dates(source_text, target_text)
     target_text = normalize_dotted_dates(target_text)
     source_groups = number_groups(source_text)
     missing_indexes = match_number_groups(source_groups, number_groups(target_text))

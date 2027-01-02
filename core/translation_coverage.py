@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 from decimal import Decimal
 
 from core.language_registry import AUTO_SOURCE_LANG, is_auto_source_lang
-from core.residual_classifier import missing_number_tokens
+from core.residual_classifier import SIMPLIFIED_MAGNITUDES, missing_number_tokens
 from core.translation_filter import should_translate
 from core.user_rules.active import kept_by_user_rules
 
@@ -645,7 +645,7 @@ _BARE_NUMBER_RE = re.compile(
 # 整段就是一个汉字写的数，而且不是 missing_number_tokens 认得的写法（大写金额、小数、「半」）。
 _CN_NUMBER_ONLY_RE = re.compile(
     r"(?=.*[壹贰叁肆伍陆柒捌玖拾佰仟点半])(?:百分之)?"
-    r"[零〇一二两三四五六七八九十百千万亿壹贰叁肆伍陆柒捌玖拾佰仟点半]+(?:元|圆|个)?[整正]?"
+    r"[零〇一二两三四五六七八九十百千万亿萬億壹贰叁肆伍陆柒捌玖拾佰仟点半]+(?:元|圆|个)?[整正]?"
 )
 
 _GROUPED_NUMBER_RE = re.compile(r"[0-9]{1,3}(?:[.,][0-9]{3})+")
@@ -664,7 +664,7 @@ def _number_is_in(number: str, source: str) -> bool:
             return True
     if not digits.isdigit():
         return False
-    for amount, scales in _SCALED_NUMBER_RE.findall(source.replace(",", "")):
+    for amount, scales in _SCALED_NUMBER_RE.findall(source.translate(SIMPLIFIED_MAGNITUDES).replace(",", "")):
         value = Decimal(amount)
         for scale in scales:
             value *= _CN_SCALES[scale]
