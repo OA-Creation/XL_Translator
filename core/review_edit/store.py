@@ -24,10 +24,12 @@ import re
 import shutil
 import time
 from collections.abc import Callable, Mapping
+from dataclasses import MISSING, fields, is_dataclass
 from pathlib import Path
 from typing import Any, TypeVar
 
 from loguru import logger
+from pydantic import BaseModel
 
 from core.busy_files import keep_broken
 
@@ -161,11 +163,46 @@ def update_ledger(task_id: str, ledger: Mapping[str, Any]) -> None:
     write_json(task_dir(task_id) / LEDGER_NAME, {"schema_version": SCHEMA_VERSION, **ledger})
 
 
+def fill_new_fields(value: Any) -> None:
+    """Records written before an update lack the fields it added. Without a default the state is unusable."""
+    if is_dataclass(value) and not isinstance(value, type):
+        for item in fields(value):
+            if item.name in value.__dict__:
+                fill_new_fields(value.__dict__[item.name])
+            elif item.default_factory is not MISSING:
+                value.__dict__[item.name] = item.default_factory()
+            elif item.default is not MISSING:
+                value.__dict__[item.name] = item.default
+            else:
+                raise TypeError(f"{type(value).__name__}.{item.name}")
+    elif isinstance(value, BaseModel):
+        for name, info in type(value).model_fields.items():
+            if name in value.__dict__:
+                fill_new_fields(value.__dict__[name])
+            elif info.is_required():
+                raise TypeError(f"{type(value).__name__}.{name}")
+            else:
+                vars(value)[name] = info.get_default(call_default_factory=True)
+        for name, private in type(value).__private_attributes__.items():
+            if not hasattr(value, name):
+                setattr(value, name, private.get_default())
+    elif isinstance(value, dict):
+        for child in value.values():
+            fill_new_fields(child)
+    elif isinstance(value, (list, tuple, set)):
+        for child in value:
+            fill_new_fields(child)
+
+
 def load_replay(task_id: str) -> dict[str, Any] | None:
     path = task_dir(task_id) / REPLAY_NAME
     try:
         # 这份文件是本软件自己在本机应用数据里写的（和 settings.json、tm.db 同一处）。
         value = pickle.loads(_read_bytes(path))
+        if isinstance(value, dict) and isinstance(request := value.get("request"), dict):
+            # 取出来的对象没有后来新加的字段，一用到就出错。只补缺的；整份重新校验会改掉已有的值
+            # （任务译成中文时，设置里的源语言也可能是中文，校验会把目标语言换掉）。
+            fill_new_fields([request.get("settings"), request.get("options")])
     except FileNotFoundError:
         return None
     except RecordBusyError:
