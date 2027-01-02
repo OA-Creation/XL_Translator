@@ -3,19 +3,36 @@
 from __future__ import annotations
 
 import pickle
+import re
+import zipfile
+import zlib
 from pathlib import Path
 from unittest.mock import patch
 
 import pytest
+from docx import Document
+from openpyxl import Workbook
 from pydantic import BaseModel
 
 from api.task_contracts import TaskOptions
 from core.model_roles import resolve_effective_model_config
 from core.review_edit import store
 from settings import AppSettings
-from tests.test_review_edit import CALLS, ReviewEditHarness, _make_docx, _make_xlsx, _parts
+from tests.test_review_edit import CALLS, ReviewEditHarness, _parts, fake
 
-DECK = Path(__file__).parent / "fixtures" / "pptx" / "mixed.pptx"
+DECK = Path(__file__).parent / "fixtures" / "pptx" / "training.pptx"
+
+
+def _english_deck(path: Path) -> None:
+    """The same slides with made-up English text."""
+    count = iter(range(1, 1000))
+    with zipfile.ZipFile(DECK) as source, zipfile.ZipFile(path, "w") as target:
+        for item in source.infolist():
+            data = source.read(item)
+            if item.filename.startswith("ppt/slides/slide"):
+                text = re.sub(r"<a:t>[^<]+", lambda _m: f"<a:t>Safety note {next(count)} for the site", data.decode("utf-8"))
+                data = text.encode("utf-8")
+            target.writestr(item, data)
 
 
 def _models(value: object, path: str = "settings") -> list[tuple[str, BaseModel]]:
@@ -63,15 +80,16 @@ def test_any_field_missing_from_the_stored_settings_is_filled(record) -> None:
 
 
 def test_stored_values_and_private_attributes_are_kept(record) -> None:
-    settings = AppSettings(target_lang="fr")
+    settings = AppSettings()
+    # 任务开始时直接写上这次的目标语言：译成中文时，和全局的源语言相同也不能被换掉。
+    settings.source_lang = settings.target_lang = "zh"
     settings.engine.connections[0].cloud_model = settings.engine.cloud_model = "made-up-model"
     settings._runtime_model_role = "cleaner"
-    assert record(settings)["settings"].model_dump() == AppSettings.model_validate(settings.model_dump()).model_dump()
+    before = settings.model_dump()
+    assert record(settings)["settings"].model_dump() == before
     _age(settings)
     loaded = record(settings)["settings"]
-    assert loaded.target_lang == "fr"
-    assert loaded.engine.connections[0].cloud_model == "made-up-model"
-    assert loaded.engine.connections[0].id == settings.engine.connections[0].id
+    assert loaded.model_dump() == before
     assert loaded._runtime_model_role == "cleaner"
     assert loaded._runtime_key_withheld is False
 
@@ -84,30 +102,68 @@ def test_any_field_missing_from_the_stored_options_is_filled(record) -> None:
 
 
 class OldTaskRewriteTests(ReviewEditHarness):
+    def _translate(self, surface: str, path: Path, source_lang: str, target_lang: str) -> str:
+        post = self.client.post
+        # 目标语言在请求的最外层；公共步骤写在 options 里的那个不起作用。
+        with patch.object(
+            self.client, "post", lambda url, json: post(url, json={**json, "source_lang": source_lang, "target_lang": target_lang})
+        ):
+            return self._run(surface, path)["task_id"]
+
+    def _check(self, surface: str, name: str, target_lang: str, *, old: bool) -> None:
+        folder = self.root / f"{surface.replace(':', '-')}-{target_lang}-{old}"
+        folder.mkdir()
+        (folder / name).write_bytes((self.root / name).read_bytes())
+        task_id = self._translate(surface, folder / name, "zh" if target_lang == "en" else "en", target_lang)
+        if old:
+            path = store.task_dir(task_id) / store.REPLAY_NAME
+            replay = pickle.loads(path.read_bytes())
+            self.assertEqual(replay["request"]["settings"].target_lang, target_lang)
+            _age(replay["request"]["settings"])
+            path.write_bytes(pickle.dumps(replay))
+        ledger = store.load_ledger(task_id)
+        assert ledger is not None
+        output = Path(ledger["files"][0]["output_path"])
+        before = _parts(output)
+        file = self._page(task_id)["files"][0]
+        row = next(item for item in file["rows"] if item.get("writable") is not False)
+        changed = "手工改过的译文" if target_lang == "zh" else "Changed by hand"
+        self._edit(task_id, file["key"], row["key"], value=changed)
+        CALLS.clear()
+        state = self._rewrite(task_id)
+        self.assertTrue(state.get("ok"), state)
+        self.assertEqual(CALLS, [])
+        after = _parts(output)
+        assert isinstance(before, dict) and isinstance(after, dict)
+        self.assertEqual(before.keys(), after.keys())
+        # 只有放着这一句的那个部件变了。
+        different = [part for part in after if after[part] != before[part]]
+        self.assertEqual(len(different), 1, different)
+        self.assertIn(changed, after[different[0]].decode("utf-8"))
+        self._clear_memory()  # 改的短句存进了记忆库，下一轮不能用上
+
     def test_tasks_translated_before_an_update_can_still_be_updated(self) -> None:
-        deck = self.root / "r.pptx"
-        deck.write_bytes(DECK.read_bytes())
-        _make_docx(self.root / "r.docx")
-        _make_xlsx(self.root / "r.xlsx")
+        (self.root / "zh.pptx").write_bytes(DECK.read_bytes())
+        _english_deck(self.root / "en.pptx")
+        for suffix, title, body in (("zh", "栏杆", "外墙清洗保养方案"), ("en", "Railing", "Wall cleaning plan")):
+            document = Document()
+            workbook = Workbook()
+            for text in (title, body):
+                document.add_paragraph(text)
+                workbook.active.append([text])
+            document.save(str(self.root / f"{suffix}.docx"))
+            workbook.save(self.root / f"{suffix}.xlsx")
         # 公共步骤把「选哪条连接」换成了假的，这里要用真的：出错的正是它。
         with (
             patch("core.task_runner.resolve_effective_model_config", resolve_effective_model_config),
             patch("core.word_task_runner.resolve_effective_model_config", resolve_effective_model_config),
         ):
-            for surface, name in (("word", "r.docx"), ("excel", "r.xlsx"), ("ext:pptx", "r.pptx")):
-                with self.subTest(surface=surface):
-                    task_id = self._run(surface, self.root / name)["task_id"]
-                    path = store.task_dir(task_id) / store.REPLAY_NAME
-                    replay = pickle.loads(path.read_bytes())
-                    _age(replay["request"]["settings"])
-                    path.write_bytes(pickle.dumps(replay))
-                    file = self._page(task_id)["files"][0]
-                    row = next(item for item in file["rows"] if item.get("writable") is not False)
-                    self._edit(task_id, file["key"], row["key"], value="Changed by hand")
-                    CALLS.clear()
-                    state = self._rewrite(task_id)
-                    self.assertTrue(state.get("ok"), state)
-                    self.assertEqual(CALLS, [])
-                    ledger = store.load_ledger(task_id)
-                    assert ledger is not None
-                    self.assertIn("Changed by hand", str(_parts(Path(ledger["files"][0]["output_path"]))))
+            for old in (True, False):
+                for target_lang, written in (("en", "zh"), ("zh", "en")):
+                    for surface, name in (("word", f"{written}.docx"), ("excel", f"{written}.xlsx"), ("ext:pptx", f"{written}.pptx")):
+                        answer = (lambda text: f"译文{zlib.crc32(text.encode()) % 1000}号") if target_lang == "zh" else fake
+                        with (
+                            self.subTest(surface=surface, target_lang=target_lang, old=old),
+                            patch("tests.test_review_edit.fake", answer),
+                        ):
+                            self._check(surface, name, target_lang, old=old)
