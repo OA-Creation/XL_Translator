@@ -324,19 +324,21 @@ _ACCENTS = dict(zip("\u00a8\u00b4`\u02c6\u02dc\u00b8\u02c7\u02d8\u02da\u00af\u02
                     "\u0308\u0301\u0300\u0302\u0303\u0327\u030c\u0306\u030a\u0304\u030b"))
 
 
-def _join_accents(piece: list[tuple]) -> list[tuple]:
+def _join_accents(piece: list[tuple], matrix) -> list[tuple]:
     """重音是单独一个字、画在字母的上面（「Ko¨nig」「na¨ıve」）：按位置和前面或后面那个字母合成一个字
-    （「König」「naïve」）。没有压在字母上的（代码里的「`」）不动。"""
+    （「König」「naïve」）。没有压在字母上的（代码里的「`」）不动。
+    ``matrix``：页面坐标换成显示坐标（转过的页面，横着显示的字在页面里是竖着排的）。"""
     out = list(piece)
+    shown = [box * matrix for _c, box, _s in piece]
     for n, (accent, box, _span) in enumerate(piece):
         if accent not in _ACCENTS:
             continue
-        middle = (box.x0 + box.x1) / 2
+        middle = (shown[n].x0 + shown[n].x1) / 2
         near = [k for k in (n - 1, n + 1) if 0 <= k < len(piece) and out[k] is not None and out[k][0].isalpha()
-                and out[k][1].x0 < middle < out[k][1].x1]
+                and shown[k].x0 < middle < shown[k].x1]
         if not near:
             continue
-        k = min(near, key=lambda k: abs((piece[k][1].x0 + piece[k][1].x1) / 2 - middle))
+        k = min(near, key=lambda k: abs((shown[k].x0 + shown[k].x1) / 2 - middle))
         letter = unicodedata.normalize("NFC", out[k][0].replace("\u0131", "i") + _ACCENTS[accent])
         if len(letter) == 1:
             out[k] = (letter, out[k][1] | box, out[k][2])
@@ -386,7 +388,7 @@ def native_rows(page: fitz.Page, dpi: float) -> list[dict]:
             if rot is None:
                 rot = 0  # oblique native text: written horizontal, flagged
             for piece in _line_pieces(ln, drawings, fills):
-                pieces.append((_join_accents(piece) if rot == 0 else piece, rot, vx, vy))
+                pieces.append((_join_accents(piece, rm) if rot == 0 else piece, rot, vx, vy))
     if drawings is not None and not page.rotation:
         pieces = _join_spread_lines(pieces, drawings)
     from .inline_math import atoms_of_piece
@@ -1629,15 +1631,15 @@ def run(source: Path, out_dir: Path, dpi: float, langs: str, rotations, workers:
     # OCR raster without the native text layer, so nothing is read twice
     tmp = without_form_fields(source) if form_fields_apart else fitz.open(source)
     tp = tmp[0]
-    marks = [fitz.Rect(ln["bbox"]) for ln in watermark_lines(tp.get_text("rawdict"))]
-    if nat or marks:
+    marks = [fitz.Rect(ln["bbox"]) for ln in watermark_lines(tp.get_text("rawdict"))] if nat else []
+    if nat:
         keep_text_when_redacting(tp)
-    for mark in marks:  # 图上剩的本来就不要文字层的字，整块外框去掉也不会少了要识别的线条字
+    for mark in marks:  # 文字层的字本来就都要去掉（文字层乱码、正文留给识别的页 nat 是空的，不去）
         tp.add_redact_annot(mark, fill=False)
     for r in nat:
         rr = fitz.Rect([v * 72 / dpi for v in r["display_box"]]) * tp.derotation_matrix
         tp.add_redact_annot(rr, fill=False)
-    if nat or marks:
+    if nat:
         tp.apply_redactions(images=0, graphics=0, text=0)
     ir = (tp.rect * fitz.Matrix(dpi / 72, dpi / 72)).irect
     size = [ir.width, ir.height]

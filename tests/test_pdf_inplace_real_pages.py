@@ -2,12 +2,13 @@
 from __future__ import annotations
 
 import json
+from types import SimpleNamespace
 
 import pytest
 
 fitz = pytest.importorskip("fitz")
 
-from core.formats.pdf.pdf_vector import extract, writeback  # noqa: E402
+from core.formats.pdf.pdf_vector import classify, extract, writeback  # noqa: E402
 
 PRICES = ["1,250.00", "48.50", "310.00", "9,800.00"]
 
@@ -152,21 +153,29 @@ def test_a_white_title_in_a_tight_dark_block_is_translated(tmp_path):
 @pytest.mark.parametrize("text, accent, over, joined", [
     ("Moller road", "\u00a8", 1, "Möller road"), ("Jose Maria", "\u00b4", 3, "José Maria"), ("Jose Maria", "", 0, "Jose Maria")])
 @pytest.mark.parametrize("accent_first", [False, True])
-def test_an_accent_drawn_over_its_letter_joins_it(tmp_path, text, accent, over, joined, accent_first):
+@pytest.mark.parametrize("rotation", [0, 90, 180, 270])
+def test_an_accent_drawn_over_its_letter_joins_it(tmp_path, text, accent, over, joined, accent_first, rotation):
     """LaTeX 把重音画成单独一个字，叠在字母上；先画重音还是先画字母都有。"""
     def build(page):
+        page.set_rotation(rotation)
         width = lambda t: fitz.get_text_length(t, fontsize=12)  # noqa: E731
+        put = lambda x, t: page.insert_text(fitz.Point(x, 113) * page.derotation_matrix, t, fontsize=12, rotate=rotation)  # noqa: E731
         cut = over if accent_first else over + 1
-        page.insert_text((76, 113), text[:cut], fontsize=12)
+        put(76, text[:cut])
         if accent:
-            page.insert_text((76 + width(text[:over]) + (width(text[over]) - width(accent)) / 2, 113), accent, fontsize=12)
-        page.insert_text((76 + width(text[:cut]), 113), text[cut:], fontsize=12)
+            put(76 + width(text[:over]) + (width(text[over]) - width(accent)) / 2, accent)
+        put(76 + width(text[:cut]), text[cut:])
 
     assert _texts(tmp_path, build) == [joined]
 
 
-def test_a_backtick_in_code_is_not_an_accent(tmp_path):
-    assert _texts(tmp_path, lambda page: page.insert_text((76, 113), "run `ls` here", fontsize=12)) == ["run `ls` here"]
+@pytest.mark.parametrize("rotation", [0, 90])
+def test_a_backtick_in_code_is_not_an_accent(tmp_path, rotation):
+    def build(page):
+        page.set_rotation(rotation)
+        page.insert_text(fitz.Point(76, 113) * page.derotation_matrix, "run `a` here", fontsize=12, rotate=rotation)
+
+    assert _texts(tmp_path, build) == ["run `a` here"]
 
 
 def test_the_picture_for_text_recognition_has_no_watermark(tmp_path, monkeypatch):
@@ -179,3 +188,16 @@ def test_the_picture_for_text_recognition_has_no_watermark(tmp_path, monkeypatch
 
     extract.run(_save(tmp_path, build), tmp_path / "work", 200, "eng", (0,), 1, None, reader=object())
     assert seen and not seen[0].strip()
+
+
+def test_garbled_text_under_a_watermark_still_goes_to_text_recognition(tmp_path, monkeypatch):
+    seen = []
+    monkeypatch.setattr(extract, "read_outlines", lambda page, *_a: seen.append(page.get_text()) or [])
+    monkeypatch.setattr(classify, "assess_text_layer_health", lambda _text: SimpleNamespace(is_garbled=True))
+
+    def build(page):
+        _price_table(page)
+        _watermark(page, "DRAFT", (170, 560), 110)
+
+    extract.run(_save(tmp_path, build), tmp_path / "work", 200, "eng", (0,), 1, None, reader=object())
+    assert "Pressure gauge" in seen[0]
