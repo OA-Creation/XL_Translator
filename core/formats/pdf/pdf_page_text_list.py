@@ -1346,6 +1346,7 @@ class PdfPageTextListMixin:
 def _reader_configs(settings: Any) -> list[tuple[str, Any]]:
     """两个用途的主连接在前，用户给它们设的备用连接在后：主连接读不成才用备用。
 
+    某个用途的主连接是本地模型时，它的备用连接只用同在这台电脑上的，不把页面发到别处。
     不想用备用连接时，``entries`` 只留前两项。"""
     from core.image_input_check import IMAGE_INPUT_NO, IMAGE_INPUT_UNSEEN, image_input_verdict
     from core.model_roles import (
@@ -1359,7 +1360,12 @@ def _reader_configs(settings: Any) -> list[tuple[str, Any]]:
     roles = ((ROLE_TRANSLATION, "文本翻译模型"), (ROLE_CLEANER, "统一与复核模型"))
     entries = [(role, label, "") for role, label in roles]
     entries += [(role, f"{label}备用连接 {number}", connection.id) for role, label in roles
-                for number, connection in enumerate(list_effective_role_connections(settings, role)[1:], start=1)]
+                for number, connection in enumerate(
+                    _pit.switchable_connections(
+                        list_effective_role_connections(settings, role),
+                        lambda conn: resolve_effective_model_config(
+                            settings, role, connection_id=conn.id, check_capability=False),
+                    )[1:], start=1)]
     configs: list[tuple[str, Any]] = []
     seen: set[tuple[str, str, str]] = set()
     for role, label, connection_id in entries:
@@ -1387,7 +1393,8 @@ def _reader_configs(settings: Any) -> list[tuple[str, Any]]:
             continue
         seen.add(same)
         configs.append((label, config))
-    return configs
+    # 先读的那个在这台电脑上时，另一个用途的也一样：不接着发给别处的。
+    return _pit.switchable_connections(configs, lambda entry: entry[1])
 
 
 def _box_key(row: dict, text: str) -> tuple[str, str]:

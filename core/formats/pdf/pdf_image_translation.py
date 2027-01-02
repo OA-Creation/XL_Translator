@@ -51,7 +51,7 @@ from core.output_dir_names import is_generated_output_dir_name, is_under_generat
 from core.formats.pdf.pdf_page_content_scale import content_scale, is_content_shrunk
 from core.formats.pdf.deep_gray import to_8bit_gray
 from core.source_layout import SourceLayout
-from core.local_endpoint import runtime_mode
+from core.local_endpoint import runtime_mode, switchable_connections as switchable_connections
 from core.output_metadata import (
     build_translation_metadata,
     is_translation_output,

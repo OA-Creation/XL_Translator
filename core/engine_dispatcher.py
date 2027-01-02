@@ -61,7 +61,7 @@ from core.api_concurrency_control import (
 )
 from core.language_registry import append_prompt_block, build_target_lang_note_block
 from core.language_preflight import TranslationLanguageResult
-from core.local_endpoint import is_this_computer_url
+from core.local_endpoint import is_this_computer_url, switchable_connections
 from core.model_roles import ModelCapabilityError
 from core.call_ledger import REASON_RULE_FAILED, ledger_purpose, ledger_scope, note_plan, note_rejected
 from core.prompt_cache import carry_meter
@@ -534,6 +534,13 @@ def build_role_engine(
             seen.add(connection.id)
             unique.append(connection)
 
+    kept = switchable_connections(
+        unique,
+        lambda conn: resolve_effective_model_config(settings, role, connection_id=conn.id, check_capability=False),
+    )
+    if len(kept) < len(unique):
+        logger.info(f"当前用的是本地模型，{len(unique) - len(kept)} 条不在这台电脑上的备用连接不会启用，避免把文字发到别处。")
+    unique = kept
     if len(unique) < 2:
         target = unique[0] if unique else primary
         if target is not None:

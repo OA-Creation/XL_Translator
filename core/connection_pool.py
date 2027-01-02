@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING, Protocol
 
 from config import normalize_cloud_base_url
 from core.api_concurrency_control import is_used_up_429_error
+from core.connection_outage import never_connected
 
 if TYPE_CHECKING:
     # 只用作类型标注；运行时不导入 settings，免得本模块和订阅模块被拉进 settings 所在的大环。
@@ -155,6 +156,9 @@ def classify_connection_failure(
         # 余额、额度用完也有发成 429 的（OpenAI、Kimi）：和 402 一样，等多久都不会好。
         return FAILURE_CREDENTIAL if is_used_up_429_error(exc) else FAILURE_TRANSIENT
     if status in _ENDPOINT_STATUS:
+        return FAILURE_ENDPOINT
+    if never_connected(exc):
+        # Nothing was sent, so nothing can be paid twice.
         return FAILURE_ENDPOINT
     if getattr(exc, "no_replay", False):
         # A timeout or a cut-off answer: the server may have done the work, and
