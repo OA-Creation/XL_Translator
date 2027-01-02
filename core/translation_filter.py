@@ -42,9 +42,9 @@ _KANA_OR_HANGUL_RE = re.compile(
 _HAN_SHARING_SOURCE_LANGS = frozenset({"ja", "ko"})
 # 原文语言还不知道：选了「自动识别」而预检没认出来（或还没识别）。见 _is_source_script_text。
 _UNKNOWN_SOURCE_LANGS = frozenset({"", "auto"})
-_SEMANTIC_NUMBER_RE = re.compile(r"[-+]?" + NUMBER_TOKEN_PATTERN + r"(?:\s*[万亿])?")
-_MAGNITUDE_AFTER_RE = re.compile(r"\s*([万亿])")
-_MAGNITUDES = {"万": Decimal(10000), "亿": Decimal(100000000)}
+_SEMANTIC_NUMBER_RE = re.compile(r"[-+]?" + NUMBER_TOKEN_PATTERN + r"(?:\s*[万亿萬億])?")
+_MAGNITUDE_AFTER_RE = re.compile(r"\s*([万亿萬億])")
+_MAGNITUDES = {"万": Decimal(10000), "萬": Decimal(10000), "亿": Decimal(100000000), "億": Decimal(100000000)}
 VALIDATION_STATUS_PASS = "pass"
 VALIDATION_STATUS_FAIL = "fail"
 VALIDATION_STATUS_SOFT_PASS_REVIEW = "soft_pass_review"
@@ -211,7 +211,7 @@ def _is_weak_embedded_noise_number(text: str, start: int, end: int) -> bool:
 
     context = source[max(0, start - 2): min(len(source), end + 2)]
     # Keep contract clauses, floors, axes, buildings, dates, units, and amounts strict.
-    if re.search(r"[第条章节款号层栋轴线年月日米厘万亿%％]", context):
+    if re.search(r"[第条章节款号层栋轴线年月日米厘万亿萬億%％]", context):
         return False
     return True
 
@@ -240,7 +240,7 @@ def _semantic_number_entries(
 def _numeric_part_end(text: str, start: int, end: int) -> int:
     source = str(text or "")
     cursor = end
-    while cursor > start and source[cursor - 1] in {"万", "亿"}:
+    while cursor > start and source[cursor - 1] in _MAGNITUDES:
         cursor -= 1
     while cursor > start and source[cursor - 1].isspace():
         cursor -= 1
@@ -281,12 +281,8 @@ def _semantic_number_group(raw: str) -> NumberGroup:
         sign = Decimal(-1) if token[0] == "-" else Decimal(1)
         token = token[1:].strip()
 
-    multiplier = Decimal(1)
-    if token.endswith("万"):
-        multiplier = Decimal(10000)
-        token = token[:-1].strip()
-    elif token.endswith("亿"):
-        multiplier = Decimal(100000000)
+    multiplier = _MAGNITUDES.get(token[-1:], Decimal(1))
+    if token[-1:] in _MAGNITUDES:
         token = token[:-1].strip()
 
     group = number_group_readings(token)

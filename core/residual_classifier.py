@@ -23,7 +23,7 @@ CJK_SPAN_RE = re.compile(r"[一-龥]+")
 
 # 「数字 + 中文日期/数量单位」的权威定义。translation_filter 的
 # _residual_cn_date_unit_issue 使用同一模式（单一来源，勿另抄一份）。
-CN_DATE_UNIT_RE = re.compile(r"\d+\s*(?:周岁|万元|岁|元|年|月|日|时|分)")
+CN_DATE_UNIT_RE = re.compile(r"\d+\s*(?:周岁|[万萬]元|岁|元|年|月|日|时|分)")
 
 # 残留类别（详见设计文档 §3.1）
 CATEGORY_NUMBERING_PREFIX = "numbering_prefix"  # 段首结构序号：（四）、3、第1节 → 确定性修复
@@ -178,7 +178,7 @@ _CONVENTION_PATTERNS = (
 # 改掉了，此时按同级惯例翻译「三」反而是错的，唯一正确的修复是抄回源编号。
 _SOURCE_ARABIC_PREFIX_RE = re.compile(r"^\s*(\d+(?:[\.．]\d+)*)([、\.．])?")
 # 数字后随这些字符时它是年份/数量而不是编号（2026年、3.5米），不作源锚点
-_NON_NUMBERING_UNIT_CHARS = frozenset("年月日时分秒岁元米厘毫吨千克kmKM%万亿")
+_NON_NUMBERING_UNIT_CHARS = frozenset("年月日时分秒岁元米厘毫吨千克kmKM%万亿萬億")
 _FW_DIGIT_DOT_TRANS = str.maketrans("０１２３４５６７８９．", "0123456789.")
 
 
@@ -323,7 +323,7 @@ def classify_residual_spans(
             # 日期单位；片段只是与之沾边的长串（30日历天内完成全部工作）
             # 按长度正常分类，否则整句未译会被日期标签劫持而失去修复通道。
             category = CATEGORY_CN_DATE_UNIT
-        elif set(fragment) <= {"万", "亿"}:
+        elif set(fragment) <= {"万", "亿", "萬", "億"}:
             category = CATEGORY_QUANTITY_UNIT
         elif len(fragment) <= 3 and target_word_count >= 3:
             category = CATEGORY_TERM_FRAGMENT
@@ -810,6 +810,8 @@ _CN_NUMERAL_DIGITS = {"零": 0, "〇": 0, "一": 1, "二": 2, "两": 2, "三": 3
                       "五": 5, "六": 6, "七": 7, "八": 8, "九": 9}
 _CN_NUMERAL_UNITS = {"十": 10, "百": 100, "千": 1000}
 _CN_NUMERAL_BIG_UNITS = {"万": 10_000, "亿": 100_000_000}
+#: 繁体的「萬」「億」先换成简体再读，词表和倍率不用各写一份。
+SIMPLIFIED_MAGNITUDES = str.maketrans("萬億", "万亿")
 _CN_NUMERAL_RUN_RE = re.compile(r"[零〇一二两三四五六七八九十][零〇一二两三四五六七八九十百千万亿]*")
 _CN_NUMERAL_NON_NUMBER_WORDS = (
     "一些", "一般", "一致", "一起", "一旦", "一定", "一切", "统一", "唯一", "一直", "一同",
@@ -849,7 +851,7 @@ def _parse_cn_numeral_run(run: str) -> int | None:
 
 def chinese_numeral_values(text: str) -> list[int]:
     """译文里用汉字写的整数，按出现顺序。"""
-    cleaned = str(text or "")
+    cleaned = str(text or "").translate(SIMPLIFIED_MAGNITUDES)
     for word in _CN_NUMERAL_NON_NUMBER_WORDS:
         cleaned = cleaned.replace(word, " ")
     values: list[int] = []
