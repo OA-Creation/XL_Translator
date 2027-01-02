@@ -34,7 +34,7 @@ from core.formats.pdf.pdf_text_operators import keep_text_when_redacting
 from core.formats.pdf.pdf_unseen_text import SeenText
 from core.formats.pdf.wrapped_lines import MAX_HANG, first_word, full, hanging, starts_item, wrapped_text
 
-from .common import SUPERSCRIPTS, fitz, geo, is_blank, join_words, norm_text, sha256, write_json
+from .common import fitz, geo, is_blank, join_words, norm_text, raise_digits, sha256, write_json
 from .form_fields import only_form_fields, without_form_fields
 from .watermark import watermark_lines
 
@@ -149,36 +149,6 @@ def _body_size(inked) -> float:
     """The size most of the line's characters are set in (a large 「*」 in the line does not count)."""
     sizes = Counter(round(s["size"], 1) for _c, _b, s in inked)
     return sizes.most_common(1)[0][0]
-
-
-#: 排在数字右上角、整段都是这样的小字才算上标：脚注号「12」「1)」「1,2」「3–5」、次方「5」「-3」；公差「+0.2」不算。
-_RAISED = re.compile(r"[-\u2212]?\d+(?:[,–-]\d+)*[),]?")
-
-
-def _raise_digits(ln) -> None:
-    """紧跟在数后面、排成上标的小号数字换成上标字符（「48」右上角的「1」、「10」的「5」次方）：这一行接成
-    文字以后字号和高低都没了，和前面的数会连成另一个数「481」「105」。"""
-    chars = [(c, s) for s in ln["spans"] for c in s["chars"]]
-    dx, dy = ln["dir"]
-
-    def above(c, base, size) -> bool:
-        (x, y), (bx, by) = c["origin"], base["origin"]
-        return (x - bx) * dy - (y - by) * dx > 0.15 * size
-
-    n = 1
-    while n < len(chars):
-        base, span = chars[n - 1]
-        # 「48.¹」「2023,¹」：数后面先有一个标点
-        digit = base["c"].isdigit() or (base["c"] in ".," and n > 1 and chars[n - 2][0]["c"].isdigit())
-        end = n
-        while end < len(chars) and not is_blank(chars[end][0]["c"]) and (
-                chars[end][1]["size"] <= 0.85 * span["size"] and above(chars[end][0], base, span["size"])):
-            end += 1
-        if digit and end > n and _RAISED.fullmatch("".join(c["c"] for c, _s in chars[n:end])):
-            for k, (c, _s) in enumerate(chars[n:end]):
-                if c["c"].isdigit() or k == 0:
-                    c["c"] = c["c"].translate(SUPERSCRIPTS)
-        n = max(end, n + 1)
 
 
 def _union(boxes):
@@ -376,7 +346,7 @@ def native_rows(page: fitz.Page, dpi: float) -> list[dict]:
                 ln = dict(ln, spans=kept)
             if all(is_blank(c["c"]) for s in ln["spans"] for c in s["chars"]):
                 continue
-            _raise_digits(ln)
+            raise_digits(ln)
             if drawings is None:
                 paths = page.get_drawings()
                 drawings = [fitz.Rect(dr["rect"]) for dr in paths]

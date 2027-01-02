@@ -77,6 +77,38 @@ def norm_text(s: str) -> str:
     return re.sub(r"\s+", " ", s).strip()
 
 
+#: 排在数字右上角、整段都是这样的小字才算上标：脚注号「12」「1)」「1,2」「3–5」、次方「5」「-3」；公差「+0.2」不算。
+_RAISED = re.compile(r"[-\u2212]?\d+(?:[,–-]\d+)*[),]?")
+
+
+def raise_digits(ln) -> None:
+    """紧跟在数后面、排成上标的小号数字换成上标字符（「48」右上角的「1」、「10」的「5」次方）：这一行接成
+    文字以后字号和高低都没了，和前面的数会连成另一个数「481」「105」。
+
+    只有这一条按位置认的规则：原位替换读原文、检查译文页（core.pdf_babeldoc_check）比数字都用它。"""
+    chars = [(c, s) for s in ln["spans"] for c in s["chars"]]
+    dx, dy = ln["dir"]
+
+    def above(c, base, size) -> bool:
+        (x, y), (bx, by) = c["origin"], base["origin"]
+        return (x - bx) * dy - (y - by) * dx > 0.15 * size
+
+    n = 1
+    while n < len(chars):
+        base, span = chars[n - 1]
+        # 「48.¹」「2023,¹」：数后面先有一个标点
+        digit = base["c"].isdigit() or (base["c"] in ".," and n > 1 and chars[n - 2][0]["c"].isdigit())
+        end = n
+        while end < len(chars) and not is_blank(chars[end][0]["c"]) and (
+                chars[end][1]["size"] <= 0.85 * span["size"] and above(chars[end][0], base, span["size"])):
+            end += 1
+        if digit and end > n and _RAISED.fullmatch("".join(c["c"] for c, _s in chars[n:end])):
+            for k, (c, _s) in enumerate(chars[n:end]):
+                if c["c"].isdigit() or k == 0:
+                    c["c"] = c["c"].translate(SUPERSCRIPTS)
+        n = max(end, n + 1)
+
+
 def geo(box, rot):
     """A line's box along its own direction ``rot``: (start, cross_pos, thick, length)."""
     x0, y0, x1, y1 = box

@@ -183,6 +183,55 @@ def _small_runs(spans: list[dict]) -> list[str]:
     return runs
 
 
+#: 平方、立方的单位：「m²」「m2」、抬高的「m」+「2」，译文常写成「平方米」「м²」，所以这个次方多了、少了都不算
+_UNIT_POWER = re.compile(r"(?<![^\W\d_])([kdcmµμ]?m|ft|in) ?[23²³](?![^\W_])")
+_MARKS = re.compile("[⁰¹²³⁴-⁹₀-₉]+")
+
+
+def _number_text(page, skip=(), *, small_apart: bool = False) -> tuple[str, collections.Counter]:
+    """(一页的字, 单位上的次方各有几个)，只用来数数字：数字右上角的注号、次方（字体里的「¹」，或抬高的小号「1」）和前面的数隔开，
+    「48¹」是 48 和 1，不是 481。原文页和译文页用同一条规则（pdf_vector.common.raise_digits）。
+
+    ``small_apart``：小一截的字都隔开，不看抬没抬高（段落重排挪过来的注号基线常和正文一样）。"""
+    from core.formats.pdf.pdf_layout_loss import _SCRIPT_SIZE
+    from core.formats.pdf.pdf_vector.common import raise_digits
+
+    import pymupdf
+
+    lines: list[str] = []
+    flags = pymupdf.TEXTFLAGS_RAWDICT & ~pymupdf.TEXT_PRESERVE_IMAGES
+    for block in page.get_text("rawdict", flags=flags).get("blocks", []):
+        for line in block.get("lines", []):
+            spans = [span for span in line.get("spans", []) if not _inside(span.get("bbox") or (0, 0, 0, 0), skip)]
+            if not spans:
+                continue
+            raise_digits(dict(line, spans=spans))
+            largest = max(float(span["size"]) for span in spans)
+            text, previous = "", False
+            for span in spans:
+                small = small_apart and float(span["size"]) < _SCRIPT_SIZE * largest
+                text += (" " if small != previous else "") + "".join(char["c"] for char in span["chars"])
+                previous = small
+            lines.append(text)
+    text = _ZERO_WIDTH.sub("", "\n".join(lines))
+    powers = collections.Counter(unicodedata.normalize("NFKC", m.group())[-1] for m in _UNIT_POWER.finditer(text))
+    text = _UNIT_POWER.sub(r"\1", text)
+    return _MARKS.sub(lambda m: f" {unicodedata.normalize('NFKC', m.group())} ", text), powers
+
+
+def _numbers_compared(source_page, output_page, skip) -> tuple[list[str], int]:
+    """(译文少了的数, 多出来的数字字符个数)。"""
+    source, source_powers = _number_text(source_page, skip)
+    found: list[tuple[list[str], int]] = []
+    for small_apart in (False, True):
+        output, output_powers = _number_text(output_page, small_apart=small_apart)
+        found.append((sorted((_numbers(source) - _numbers(output) - output_powers).elements()),
+                      sum((_digits(output) - _digits(source) - source_powers).values())))
+        if not found[-1][0]:
+            break
+    return min(found, key=lambda item: len(item[0]))
+
+
 def _letters(text: str) -> int:
     return sum(1 for ch in text if ch.isalpha())
 
@@ -458,8 +507,7 @@ def check_pages(source_pdf: Path, output_pdf: Path, pages: list[int], *, target_
             if hidden[number]:
                 src_text = "\n".join(line.text for line in source_lines[number])
             out_text = output_texts[number]
-            lost = sorted((_numbers(src_text) - _numbers(out_text)).elements())
-            added = sum((_digits(out_text) - _digits(src_text)).values())
+            lost, added = _numbers_compared(source_page, output_page, hidden[number])
             if lost and not added and _only_script_marks_glued(lost, source_lines[number], output_lines[number], src_text,
                                                                    out_text):
                 verdict.details.append(f"superscript marks read together: {lost[:12]}")
