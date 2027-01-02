@@ -45,7 +45,7 @@ def _public(item: Mapping[str, Any]) -> dict[str, Any]:
     out = {key: value for key, value in item.items() if key not in hidden}
     batch = out.get("batch")
     if isinstance(batch, Mapping):
-        out["batch"] = {key: value for key, value in batch.items() if key != "token"}
+        out["batch"] = {key: value for key, value in batch.items() if key not in {"token", "left"}}
     return out
 
 
@@ -617,10 +617,8 @@ class ReviewAskService:
         try:
             batch = self._batch(task_id, ident, ui_lang)
         except Exception as exc:  # noqa: BLE001 - 写成红字，可重试
-            from core.user_facing_errors import humanize_error
-
             logger.opt(exception=exc).info(f"[按要求重译] 一起改失败：{exc!r}")
-            batch = {"state": FAILED, "error": humanize_error(exc) or "请求模型时出错，没有改。可以再试一次。"}
+            batch = {"state": FAILED, "error": self._batch_error(exc)}
         with self._lock:
             asks = store.load_asks(task_id)
             item = asks.get(ident)
@@ -645,7 +643,12 @@ class ReviewAskService:
         system = ask_core.system_prompt(
             ctx["base"], target_name=ctx["target_name"], ui_lang=ui_lang, profile=ctx["profile"], many=True
         )
-        answers = ask_core.ask_many(self._engine(ctx["settings"]), system, request=str(item["request"]), rows=rows)
+        failure: ask_core.PartialAnswersError | None = None
+        try:
+            answers = ask_core.ask_many(self._engine(ctx["settings"]), system, request=str(item["request"]), rows=rows)
+        except ask_core.PartialAnswersError as exc:
+            # 后面的组出错：前面已拿到的照样给用户勾选，没拿到的等采用完再列出来。
+            failure, answers = exc, exc.answers
         results = []
         for (f, r), sent in zip(targets, rows, strict=True):
             new = answers.get(sent["key"])
@@ -661,7 +664,22 @@ class ReviewAskService:
                 "location": r.get("location") or "",
                 "order": r.get("order"),
             })
-        return {"state": READY, "items": results, "total": len(rows), "missing": len(rows) - len(answers)}
+        batch = {"state": READY, "items": results, "total": len(rows), "missing": len(rows) - len(answers)}
+        if failure is not None:
+            if not results:
+                raise failure.cause  # 没有可采用的，照整批失败写，可重试
+            logger.opt(exception=failure.cause).info(f"[按要求重译] 一起改到一半出错，已拿到 {len(answers)}/{len(rows)} 条")
+            batch["error"] = self._batch_error(failure.cause)
+            batch["left"] = [
+                [str(f["key"]), str(r["key"])] for (f, r), sent in zip(targets, rows, strict=True) if sent["key"] not in answers
+            ]
+        return batch
+
+    @staticmethod
+    def _batch_error(exc: Exception) -> str:
+        from core.user_facing_errors import humanize_error
+
+        return humanize_error(exc) or "请求模型时出错，没有改。可以再试一次。"
 
     def adopt_batch(self, task_id: str, file_key: str, key: str, chosen: Sequence[Mapping[str, str]]) -> dict[str, Any]:
         """采用勾选的几处：每处变成一条「已改」（待更新），在「已处理」里能逐条看、逐条撤销。"""
@@ -684,14 +702,28 @@ class ReviewAskService:
             if ref in wanted and now.get(ref) == result.get("current"):
                 self._edit.save(task_id, result["file"], result["key"], result["translation"])
                 count += 1
+        left = self._still_open(task_id, batch.get("left") or [])
         with self._lock:
             asks = store.load_asks(task_id)
             if ident in asks:
                 asks[ident].pop("batch", None)
-                asks[ident]["similar"] = {**(asks[ident].get("similar") or {}), "count": 0, "adopted": count}
-                asks[ident]["similar_keys"] = []
+                if left:  # 出错没问到的：写着原因，可以再点一次「一起改」
+                    asks[ident]["batch"] = {"state": FAILED, "error": batch.get("error") or ""}
+                asks[ident]["similar"] = {**(asks[ident].get("similar") or {}), "count": len(left), "adopted": count}
+                asks[ident]["similar_keys"] = left
                 self._store(task_id, asks)
         return {"adopted": count}
+
+    def _still_open(self, task_id: str, refs: Sequence[Sequence[str]]) -> list[list[str]]:
+        """``refs`` 里用户还没改过的（刚采用的同一句也算改过）。"""
+        if not refs:
+            return []
+        open_rows = {
+            (str(f["key"]), str(r["key"]))
+            for f in self._edit.page(task_id)["files"] for r in f.get("rows") or []
+            if not r.get("edited") and not r.get("pending")
+        }
+        return [[a, b] for a, b in refs if (a, b) in open_rows]
 
     def drop_batch(self, task_id: str, file_key: str, key: str) -> dict[str, Any]:
         ident = ask_id(file_key, key)

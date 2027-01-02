@@ -53,6 +53,15 @@ class AskError(RuntimeError):
     """模型没交回能用的译文（或请求出错）。``message`` 给用户看，界面写成红字并可重试。"""
 
 
+class PartialAnswersError(AskError):
+    """一起改到一半请求出错：``answers`` 是已经拿到的（付过钱的，要留给用户），``cause`` 是原来的错误。"""
+
+    def __init__(self, answers: dict[str, str], cause: Exception) -> None:
+        super().__init__(str(cause))
+        self.answers = answers
+        self.cause = cause
+
+
 @dataclass
 class AskInput:
     source: str
@@ -197,7 +206,9 @@ def ask_many(
     rows: Sequence[Mapping[str, str]],
     should_stop: Callable[[], bool] = lambda: False,
 ) -> dict[str, str]:
-    """一起改：``rows`` 每项有 key、source、current。每 30 段一次请求，返回 {key: 新译文}（缺的不在里面）。"""
+    """一起改：``rows`` 每项有 key、source、current。每 30 段一次请求，返回 {key: 新译文}（缺的不在里面）。
+
+    中途请求出错就不再往下问：已经拿到一些的抛 :class:`PartialAnswersError`，一条都没有的原样抛出。"""
     out: dict[str, str] = {}
     for start in range(0, len(rows), BATCH_SIZE):
         if should_stop():
@@ -212,21 +223,30 @@ def ask_many(
             + json.dumps(payload, ensure_ascii=False)
             + f"\n\n用户的要求：\n{request}"
         )
-        found = parse_many(_chat(engine, system, user), ids)
-        missing = [ident for ident in ids if ident not in found]
-        if missing and len(missing) < len(ids):
-            # 漏了几条：只把漏的再问一次。
-            again = [item for item in payload if item["id"] in missing]
-            found.update(parse_many(
-                _chat(engine, system, "下面每条是原文和现在的译文。\n" + json.dumps(again, ensure_ascii=False)
-                      + f"\n\n用户的要求：\n{request}"),
-                missing,
-            ))
-        elif missing:
-            found.update(parse_many(_chat(engine, system, user + _RETRY_HINT.replace('"note": "说明"', '"2": "……"')), ids))
+        found: dict[str, str] = {}
+        failure: Exception | None = None
+        try:
+            found.update(parse_many(_chat(engine, system, user), ids))
+            missing = [ident for ident in ids if ident not in found]
+            if missing and len(missing) < len(ids):
+                # 漏了几条：只把漏的再问一次。
+                again = [item for item in payload if item["id"] in missing]
+                found.update(parse_many(
+                    _chat(engine, system, "下面每条是原文和现在的译文。\n" + json.dumps(again, ensure_ascii=False)
+                          + f"\n\n用户的要求：\n{request}"),
+                    missing,
+                ))
+            elif missing:
+                found.update(parse_many(_chat(engine, system, user + _RETRY_HINT.replace('"note": "说明"', '"2": "……"')), ids))
+        except Exception as exc:  # noqa: BLE001 - 先收好这一组已拿到的，下面再抛
+            failure = exc
         for ident, row in zip(ids, chunk, strict=True):
             if ident in found:
                 out[str(row["key"])] = found[ident]
+        if failure is not None:
+            if not out:
+                raise failure
+            raise PartialAnswersError(out, failure) from failure
     return out
 
 
