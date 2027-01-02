@@ -191,9 +191,8 @@ class SwapPlanner:
             self.untouched.add(name)
 
     def name(self, name: str, reference: str, sheet: str = "") -> None:
-        """定义的名称。``sheet``：只在这张分表里有效。"""
-        if _FIXED_RE.fullmatch(reference):
-            self._names[sheet, name.casefold()] = reference
+        """定义的名称。``sheet``：只在这张分表里有效。认不出指哪里的也记下，不能误用整本有效的同名名称。"""
+        self._names[sheet, name.casefold()] = reference if _FIXED_RE.fullmatch(reference) else ""
 
     def text_cell(self, sheet: str, row: int, col: int, before: str, after: str) -> None:
         cell = (row, col, before, after)
@@ -409,7 +408,7 @@ class SwapPlanner:
 
     def _area(self, use: _Use, sheet: str, row: int, col: int, filled: Area | None) -> Area | None:
         key = use.reference.casefold()
-        if reference := self._names.get((sheet, key)) or self._names.get(("", key)):
+        if (reference := self._names.get((sheet, key), self._names.get(("", key)))) is not None:
             use = use._replace(reference=reference)
         elif found := self.tables(use.reference, filled.first_row if filled else row, filled.last_row if filled else row):
             area = Area(*found)
