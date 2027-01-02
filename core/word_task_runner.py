@@ -424,6 +424,7 @@ class WordTaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
         batch_output_dir: str | None = None,
         document_profile: str | None = None,
         revision_mode: str = "skip",
+        resume_records: tuple[Any, Any] | None = None,
     ):
         self._files = file_items
         self._continued_from: dict[str, dict[str, float]] = {}
@@ -432,6 +433,8 @@ class WordTaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
         # 直接用，不再请模型通读一遍；空字符串表示这次不用说明。None 时按「自动识别场景」自己写。
         self._preset_profile = document_profile
         # 记忆库词条「只在…中生效」按这些路径判断；PDF 转 Word 传原 PDF，不传时按要翻译的文件。
+        # 嵌在 PDF 任务里跑时外层的续译记录（这次的、上次的）：已付费的回答记在那里，停下后接着翻不重付。
+        self._outer_resume_records = resume_records
         self._term_file_paths = list(term_file_paths) if term_file_paths else None
         self._settings = settings
         self._source_root = Path(source_root) if source_root else None
@@ -1260,7 +1263,8 @@ class WordTaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
             core_job.shell = core_shell
             try:
                 # 续译记账（内部开关 resume_ledger，默认开）：记进这次的过程目录，接着翻时读上次那份。
-                resume_writer, resume_replay = resume_ledger.open_for_task(
+                outer_records = self._outer_resume_records
+                resume_writer, resume_replay = outer_records or resume_ledger.open_for_task(
                     getattr(self, "_process_work_dir", None),
                     kind="word",
                     surface="word",
@@ -1274,6 +1278,7 @@ class WordTaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
                     mode=_word_output_mode(settings.word_output),
                     resume_writer=resume_writer,
                     resume_replay=resume_replay,
+                    part_of_task=outer_records is not None,
                 ).translate(core_job)
             finally:
                 # 出异常时收尾那段照旧读得到：记忆库命中多少、送模型多少、恢复池的结果、已定的译文。

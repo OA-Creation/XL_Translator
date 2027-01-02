@@ -40,12 +40,16 @@ class TaskCoreFlow:
         mode: str = "",
         resume_writer: resume_ledger.LedgerWriter | None = None,
         resume_replay: resume_ledger.Replay | None = None,
+        part_of_task: bool = False,
     ) -> None:
-        """``resume_writer`` / ``resume_replay``：续译（内部开关 resume_ledger）这次记到哪里、上次记了什么。"""
+        """``resume_writer`` / ``resume_replay``：续译（内部开关 resume_ledger）这次记到哪里、上次记了什么。
+
+        ``part_of_task``：只是外层任务的一段（PDF 转 Word），记录是外层的，整个任务有几句由外层说。"""
         self.shell = shell
         self.mode = mode
         self.resume_writer = resume_writer
         self.resume_replay = resume_replay
+        self._part_of_task = part_of_task
         self._fp = ""
 
     def sheet(self, job: TaskJob) -> StepSheet:
@@ -159,7 +163,7 @@ class TaskCoreFlow:
             return
         # 在提示词规则（④）往后接说明之前算：下次接着翻时在同一个位置算，才对得上。
         self._fp = fp = self._fingerprint(job)
-        if self.resume_writer is not None:
+        if self.resume_writer is not None and not self._part_of_task:
             self.resume_writer.file("*", len(job.texts))
         replay = self.resume_replay
         if replay is not None:
@@ -192,5 +196,5 @@ class TaskCoreFlow:
             self._fp,
             pairs,
             terms={text: resume_ledger.term_signature(terms, text) for text in pairs},
-            file="*",
+            file="" if self._part_of_task else "*",
         )

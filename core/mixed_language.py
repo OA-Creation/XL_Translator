@@ -116,6 +116,10 @@ class MixedLanguageResult:
     validation: TranslationValidationResult = field(default_factory=TranslationValidationResult)
     # 仅输出译文时，译文里原样留着的非目标语言外文片段（见 leftover_foreign_fragments）。
     leftover: tuple[str, ...] = ()
+    # 模型真的这样答过。停止、请求失败时程序自己填的「拿不准」不是，续译时要再问。
+    from_model: bool = False
+    # 重试或复查有请求没答成（断线、限流、没余额）：这个结果还不算定，续译时再补。
+    cut_short: bool = False
 
     @property
     def has_translation(self) -> bool:
@@ -294,9 +298,53 @@ def _translate_mixed_language_texts_plain(
         if drained_callback:
             drained_callback()
 
+    # 续译记账（core.translation_core.resume_ledger.MixedMemo）：上次记过的不再问，这次问到的记下。不续译时没有。
+    memo = getattr(engine, "mixed_memo", None)
+
+    def _recall(batch: list[str]) -> tuple[dict[str, MixedLanguageResult], dict[str, MixedLanguageResult]]:
+        """这一批里上次记过的：（已经定了的, 还要照常重试、复查的）。"""
+        settled: dict[str, MixedLanguageResult] = {}
+        answered: dict[str, MixedLanguageResult] = {}
+        if memo is None:
+            return settled, answered
+        for source in batch:
+            entry = memo.get(source, translation_only=translation_only)
+            if entry is None or entry[0] not in MIXED_LANGUAGE_ACTIONS:
+                continue
+            action, translation, note, accepted_by, done = entry
+            result = _check_mixed_result(
+                MixedLanguageResult(
+                    source=source, action=action, translation=translation, note=note, accepted_by=accepted_by,
+                    from_model=True,
+                ),
+                target_lang=target_lang,
+                source_lang=source_lang,
+                translation_only=translation_only,
+            )
+            (settled if done else answered)[source] = result
+        return settled, answered
+
+    def _remember(result: MixedLanguageResult, *, settled: bool) -> None:
+        if memo is not None and result.from_model:
+            memo.put(
+                result.source,
+                (result.action, result.translation, result.note, result.accepted_by, settled),
+                translation_only=translation_only,
+            )
+
+    def _finished(result: MixedLanguageResult, *, recovered: bool) -> None:
+        """一句走完了：马上记下，后面的句子停在半路也不影响它。"""
+        good = result.action != MIXED_ACTION_UNCERTAIN and not _mixed_result_needs_recovery(
+            result, translation_only=translation_only
+        )
+        if recovered and not good and (result.cut_short or (should_stop and should_stop())):
+            return  # 停止打断了重试或复查，或者它们没答成：没定，续译时接着做。
+        _remember(result, settled=True)
+
     def _translate_one_batch(batch: list[str]) -> dict[str, MixedLanguageResult]:
+        settled, answered = _recall(batch)
         partial = _translate_mixed_batch_with_fallback(
-            batch,
+            [text for text in batch if text not in settled and text not in answered],
             engine=engine,
             target_lang=target_lang,
             system_prompt=system_prompt,
@@ -309,6 +357,9 @@ def _translate_mixed_language_texts_plain(
             stats=run_stats,
             translation_only=translation_only,
         )
+        for result in partial.values():
+            _remember(result, settled=False)
+        partial = {**answered, **partial}
         recovered = _recover_failed_mixed_results(
             partial,
             engine=engine,
@@ -321,9 +372,10 @@ def _translate_mixed_language_texts_plain(
             error_callback=error_callback,
             stats=run_stats,
             translation_only=translation_only,
+            on_finished=_finished,
         )
         _record_progress(len(batch))
-        return recovered
+        return {**settled, **recovered}
 
     max_workers = max(1, int(concurrency or 1))
     max_workers = min(max_workers, len(batches))
@@ -713,6 +765,7 @@ def _translate_mixed_batch_once(
                 action=action,
                 translation=translation,
                 note=str(item.get("note") or "").strip(),
+                from_model=True,
             )
         )
 
@@ -753,13 +806,12 @@ def _recover_failed_mixed_results(
     error_callback,
     stats: MixedLanguageRunStats,
     translation_only: bool = False,
+    on_finished: Callable[..., None] | None = None,
 ) -> dict[str, MixedLanguageResult]:
     recovered: dict[str, MixedLanguageResult] = {}
     for source, result in results.items():
-        if not _mixed_result_needs_recovery(result, translation_only=translation_only):
-            recovered[source] = result
-            continue
-        recovered[source] = _recover_one_mixed_result(
+        failed = _mixed_result_needs_recovery(result, translation_only=translation_only)
+        recovered[source] = result if not failed else _recover_one_mixed_result(
             result,
             engine=engine,
             target_lang=target_lang,
@@ -772,6 +824,8 @@ def _recover_failed_mixed_results(
             stats=stats,
             translation_only=translation_only,
         )
+        if on_finished is not None:
+            on_finished(recovered[source], recovered=failed)
     return recovered
 
 
@@ -831,6 +885,7 @@ def _recover_one_mixed_result(
             )
         pending = set(futures)
         fallback: MixedLanguageResult | None = None
+        cut_short = False
         while pending:
             done, pending = wait(tuple(pending), return_when=FIRST_COMPLETED)
             for future in done:
@@ -839,9 +894,11 @@ def _recover_one_mixed_result(
                 except Exception as exc:  # noqa: BLE001 - another recovery branch may still succeed
                     # 另一条恢复分支可能还会成功，这里不打扰用户。
                     logger.debug(f"混合语言恢复分支失败：{exc!r}")
+                    cut_short = True
                     continue
                 if candidate is None:
                     continue
+                cut_short = cut_short or candidate.cut_short
                 if fallback is None:
                     fallback = candidate
                 if (
@@ -851,7 +908,10 @@ def _recover_one_mixed_result(
                     return candidate
 
     stats.failed_count += 1
-    return fallback if fallback is not None else _uncertain_result(result.source, note="recovery_failed")
+    if fallback is None:
+        return _uncertain_result(result.source, note="recovery_failed")
+    fallback.cut_short = cut_short
+    return fallback
 
 
 def _retry_one_mixed_source(
@@ -869,6 +929,7 @@ def _retry_one_mixed_source(
 ) -> MixedLanguageResult:
     attempts = max(1, int(retry_attempts or 1))
     last_result = _uncertain_result(source, note="retry_not_run")
+    cut_short = False
     for _ in range(attempts):
         if should_stop and should_stop():
             return _uncertain_result(source, note="stopped")
@@ -912,6 +973,7 @@ def _retry_one_mixed_source(
             if not _mixed_result_needs_recovery(result, translation_only=translation_only):
                 return result
         except Exception as exc:  # noqa: BLE001 - retry loop degrades safely
+            cut_short = True
             if api_scheduler is not None:
                 decision = handle_api_concurrency_limit(
                     exc,
@@ -926,6 +988,7 @@ def _retry_one_mixed_source(
                     stats.record_adaptive_concurrency_decision(decision)
                     continue
             last_result = _uncertain_result(source, note=str(exc))
+    last_result.cut_short = cut_short
     return last_result
 
 
@@ -993,6 +1056,7 @@ def _semantic_review_mixed_result(
         translation=translation,
         note=str(payload.get("reason") or result.note or "").strip(),
         accepted_by="semantic",
+        from_model=True,
     )
     if translation_only and action == MIXED_ACTION_EXISTING_BILINGUAL:
         return None

@@ -174,6 +174,7 @@ def translate_mixed(
     progress: Any,
     on_error: Any,
     retranslate: Callable[[list[str]], Any],
+    engine: Any = None,
 ) -> None:
     """R1.4 的专门通道，带 R6.6（原文重复一遍的折叠掉）和 R6.7（「已有双语」的整体再翻一遍）。"""
     shell = job.shell
@@ -182,7 +183,7 @@ def translate_mixed(
     stats = MixedLanguageRunStats()
     outcomes: dict[str, MixedLanguageResult] = translate_mixed_language_texts(
         job.mixed,
-        engine=service.engine(),
+        engine=engine if engine is not None else service.engine(),
         target_lang=shell.target_lang,
         system_prompt=prompt,
         source_lang="zh",

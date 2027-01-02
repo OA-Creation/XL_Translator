@@ -22,7 +22,7 @@ import zipfile
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import TypedDict
+from typing import Any, TypedDict
 
 from loguru import logger
 
@@ -1208,11 +1208,14 @@ def translate_pdf_via_word(
     document_profile: str | None = None,
     source_pdf: Path | None = None,
     pages: Sequence[int] | None = None,
+    resume_records: tuple[Any, Any] | None = None,
 ) -> WordRouteResult:
     """Convert, translate with the Word pipeline, and place the .docx at final_path.
 
     ``document_profile``: the PDF's own description, reused instead of asking the
     model again (None: the Word pipeline writes one if its switch is on).
+    ``resume_records``: the PDF task's resume record (this run's writer, the last
+    run's answers): a stopped segment is not kept, but its paid answers are.
     """
     from core.task_runner import DoneMsg, ErrorMsg, LogMsg, ProgressMsg, StoppedMsg
     from core.word_document import scan_word_path
@@ -1267,7 +1270,8 @@ def translate_pdf_via_word(
                             term_file_paths=term_file_paths or [pdf_path],
                             document_profile=document_profile,
                             # 每页底部的页脚转换时挪进了页脚区（move_running_footers），要一起翻
-                            translate_headers_footers=True)
+                            translate_headers_footers=True,
+                            resume_records=resume_records)
     runner.start()
     stop_sent = False
     done = None
