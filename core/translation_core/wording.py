@@ -22,6 +22,8 @@ REASON_CHECK_FAILED = "译文未通过自动检查，复查也未确认，已保
 #: 重译几轮复查仍没通过，写入的是最后一版译文（后面接复查意见和修改建议）
 REASON_REVIEW_DRAFT = "复查未通过，已写入最后一版译文"
 REASON_RESIDUAL = "译文中仍有原文"
+#: 图纸里的数和原文对不上，译文照样写进图纸。
+REASON_NUMBER = "译文中的数字与原文不一致"
 #: 译文明显不是目标语言、带着提示重译一次后还不是的（R6.10，core.cad_layout_units.wrong_target_language）。
 REASON_WRONG_LANGUAGE = "译文不是目标语言（重译一次后仍是别的语言）"
 #: 整句译成了别的语言（R6.11–R6.13）：重译成功的也标需复核，单独重译一句看不到前后文，偶尔会译错意思。

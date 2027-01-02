@@ -75,6 +75,8 @@ class DrawingJob:
     number_review: set[str] = field(default_factory=set)
     #: 补齐的质量工序（残留、关键信息）要标需复核的 → (kind, 原因)。
     quality_review: dict[str, tuple[str, str]] = field(default_factory=dict)
+    #: 带「万」「亿」的数，模型核对过是对的（R6.14）：定稿检查不再拿这几个数当条款号。
+    amounts_right: set[str] = field(default_factory=set)
     #: 没采用「始终采用」词条设定译法的 → 说明。
     term_review: dict[str, str] = field(default_factory=dict)
 

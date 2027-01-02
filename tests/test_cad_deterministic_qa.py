@@ -86,7 +86,7 @@ def test_drawing_qa_strips_controls_and_preserves_existing_review():
         translations={source: r"%%133 板 20 cm", prior: "检查 12 cm"},
         quality_review={prior: ("key_info", "原有原因")},
         review_drafts={},
-        invalid_reasons={},
+        invalid_reasons={}, amounts_right=set(),
     )
     with patch.object(rules_drawing, "check_text", wraps=rules_drawing.check_text) as check:
         rules_drawing.deterministic_qa(job)
@@ -170,7 +170,7 @@ def test_control_tokens_keep_dimension_boundaries_and_real_list_markers():
     valid = r"\L1) 钢筋（2%%13218）\l"
     job = SimpleNamespace(
         shell=shell, checked_texts=[source], translations={source: valid},
-        quality_review={}, review_drafts={}, invalid_reasons={},
+        quality_review={}, review_drafts={}, invalid_reasons={}, amounts_right=set(),
     )
     with patch.object(rules_drawing, "check_text", wraps=rules_drawing.check_text) as check:
         rules_drawing.deterministic_qa(job)
