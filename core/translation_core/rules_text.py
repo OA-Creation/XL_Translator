@@ -728,6 +728,7 @@ def deterministic_qa(job: FileJob) -> None:
     engine = service.engine() if callable(getattr(service, "engine", None)) else None
     strong_fn = getattr(service, "strong_retry", None)
     strong = strong_fn() if callable(strong_fn) else None
+    make_review: Callable[..., Any] | None = getattr(service, "amount_review", None)
     outcome = self_heal_deterministic_qa(
         pairs,
         target_lang=shell.target_lang,
@@ -737,9 +738,12 @@ def deterministic_qa(job: FileJob) -> None:
         system_prompt=job.prompt,
         should_stop=shell.stop_event.is_set,
         log=lambda level, message: shell.log(level, f"{job.name}：{message}"),
+        review_amounts=make_review(
+            source_lang=shell.source_lang, target_lang=shell.target_lang, should_stop=shell.stop_event.is_set,
+        ) if engine is not None and callable(make_review) else None,
     )
-    if outcome.retry_calls:
-        shell.add_api_calls(outcome.retry_calls)
+    if calls := outcome.retry_calls + outcome.amount_requests:
+        shell.add_api_calls(calls)
     if outcome.fixed:
         job.translations.update(outcome.fixed)
     for text, detail in outcome.flagged.items():

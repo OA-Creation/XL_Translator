@@ -15,6 +15,8 @@
 
 首次校验不通过时，自动生成带明确纠错提示的重译指令并触发最后一轮换强模型（``core.strong_retry``）自愈
 （优先在最后一轮切换已配置的强模型）；自愈通过则直接采用修正后的译文，仍不通过才标为「需复核」。
+
+原文带「万」「亿」的数由模型核对大小（``amounts``），上面的数字检查只看其余的数；没问成的照旧全由程序检查。
 """
 
 from __future__ import annotations
@@ -23,13 +25,14 @@ import re
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from decimal import Decimal, InvalidOperation
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from loguru import logger
 
 from core import prompt_v2
 from core.strong_retry import is_final_round
 from core.translation_filter import missing_number_tokens
+from core.translation_core.amounts import amount_hint, amount_problem, amounts_in, without_amounts
 from core.translation_core.qa_checks import (
     CODE_CLAUSE_NUMBER as CODE_CLAUSE_NUMBER,
     CODE_UNBALANCED_BRACKETS as CODE_UNBALANCED_BRACKETS,
@@ -41,6 +44,9 @@ from core.translation_core.qa_checks import (
     check_text,
     qa_problem_summary as qa_problem_summary,
 )
+
+if TYPE_CHECKING:
+    from core.translation_review import AmountReview, ReviewVerdict
 
 CODE_NUMERIC_DECIMAL = "numeric_decimal_mismatch"
 
@@ -185,6 +191,8 @@ class QaSelfHealResult:
     strong_retry_used: int = 0
     #: 总重试调用次数
     retry_calls: int = 0
+    #: 核对「万」「亿」数值发了几次请求。
+    amount_requests: int = 0
 
 
 def deterministic_qa_issues(
@@ -196,6 +204,18 @@ def deterministic_qa_issues(
 ) -> list[QaIssue]:
     """对单条译文运行四项确定性 QA，通过返回空列表，否则返回具体问题清单。"""
     return check_text(source, translation, check_numbers=lambda src, dst: _check_numbers_and_decimals(src, dst, source_lang))
+
+
+def _issues_with_verdict(
+    source: str, translation: str, verdict: ReviewVerdict | None, *, target_lang: str, source_lang: str
+) -> list[QaIssue]:
+    """带「万」「亿」的数听模型的（``verdict``），其余照程序检查；模型没看过时全由程序检查。"""
+    checked = source if verdict is None else without_amounts(source)
+    issues = deterministic_qa_issues(checked, translation, target_lang=target_lang, source_lang=source_lang)
+    if verdict is not None and not verdict.equivalent:
+        reason = verdict.objection
+        issues.insert(0, QaIssue(CODE_NUMERIC_DECIMAL, amount_problem(source, reason), amount_hint(source, reason)))
+    return issues
 
 
 def build_qa_correction_prompt(base_prompt: str, previous: str, issues: Iterable[QaIssue]) -> str:
@@ -226,21 +246,27 @@ def self_heal_deterministic_qa(
     log: Callable[[str, str], None] | None = None,
     max_attempts: int = 2,
     skip: Iterable[str] = (),
+    review_amounts: AmountReview | None = None,
 ) -> QaSelfHealResult:
     """对一批译文执行确定性 QA：首次不通过自动触发带纠错提示的自愈（含最后一轮换强模型），
-    仍不通过才记入 ``flagged`` 标「需复核」。"""
+    仍不通过才记入 ``flagged`` 标「需复核」。
+
+    ``review_amounts``：带「万」「亿」的数请模型核对；不给时照旧全由程序检查。"""
     result = QaSelfHealResult()
     skipped = set(skip)
+    with_amounts = {
+        source: translation for source, translation in pairs.items() if source not in skipped and amounts_in(source)
+    } if review_amounts is not None else {}
+    verdicts = review_amounts(with_amounts) if review_amounts is not None and with_amounts else {}
+    wrong_amounts = sum(1 for verdict in verdicts.values() if not verdict.equivalent)
     failing: list[tuple[str, str, list[QaIssue]]] = []
     for source, translation in pairs.items():
         if source in skipped:
             continue
-        issues = deterministic_qa_issues(source, translation, target_lang=target_lang, source_lang=source_lang)
+        issues = _issues_with_verdict(
+            source, translation, verdicts.get(source), target_lang=target_lang, source_lang=source_lang)
         if issues:
             failing.append((source, translation, issues))
-    if not failing:
-        return result
-
     can_retry = (
         max_attempts > 0
         and (callable(getattr(engine, "translate_batch", None)) or translate_fn is not None)
@@ -298,7 +324,12 @@ def self_heal_deterministic_qa(
                     if tried_strong:
                         break
                     continue
-                new_issues = deterministic_qa_issues(source, reply, target_lang=target_lang, source_lang=source_lang)
+                verdict = verdicts.get(source)
+                if verdict is not None and review_amounts is not None:
+                    # 说过不对的，重译后没问成也不能当作改好了；原来对的，没问成就照程序的检查。
+                    verdict = review_amounts({source: reply}).get(source, None if verdict.equivalent else verdict)
+                new_issues = _issues_with_verdict(
+                    source, reply, verdict, target_lang=target_lang, source_lang=source_lang)
                 if not new_issues:
                     result.fixed[source] = reply
                     healed = True
@@ -310,9 +341,22 @@ def self_heal_deterministic_qa(
             result.flagged[source] = qa_problem_summary(remaining)
             result.flagged_issues[source] = list(remaining)
 
+    _log_amounts(log, review_amounts, with_amounts, verdicts, wrong_amounts)
+    result.amount_requests = review_amounts.requests if review_amounts is not None else 0
     if log is not None:
         if result.fixed:
             log("INFO", f"确定性质量校验：自动修正 {len(result.fixed)} 处数字、单位、括号或条款编号异常")
         if result.flagged:
             log("WARN", f"确定性质量校验：有 {len(result.flagged)} 处数字、单位、括号或条款编号与原文对不上，已标记需复核")
     return result
+
+
+def _log_amounts(
+    log: Callable[[str, str], None] | None, review: AmountReview | None,
+    asked: Mapping[str, str], verdicts: Mapping[str, ReviewVerdict], wrong: int,
+) -> None:
+    if log is None or review is None or not asked:
+        return
+    message = f"「万」「亿」数值核对：{len(asked)} 处请模型核对（{review.requests} 次请求），{wrong} 处不对"
+    missed = len(asked) - len(verdicts)
+    log("INFO", message + (f"，{missed} 处没有得到答复，按原来的检查处理" if missed else ""))

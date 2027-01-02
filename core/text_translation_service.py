@@ -192,6 +192,20 @@ class TextTranslationService:
                 self._strong_retry = strong_retry_for(self.settings)
             return self._strong_retry
 
+    def amount_review(
+        self, *, source_lang: str, target_lang: str, should_stop: Callable[[], bool] | None = None
+    ) -> Any:
+        """核对带「万」「亿」的数（``core.translation_core.amounts``）：和翻译同一个模型、同一份并发额度。"""
+        return engine_dispatcher.AmountReview(
+            self.engine(),
+            source_lang=source_lang,
+            target_lang=target_lang,
+            api_scheduler=self.api_scheduler,
+            should_stop=should_stop,
+            concurrency=1 if self.rate.mode == "local" else max(1, int(self.rate.concurrency or 1)),
+            reason_lang=str(getattr(self.settings, "ui_language", "zh") or "zh"),
+        )
+
     def system_prompt(self) -> str:
         """内置规则 + 这一页选的补充要求 + 目标语言说明（不含文档说明和固定术语）。"""
         if self._system_prompt is None:

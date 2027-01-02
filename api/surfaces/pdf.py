@@ -613,6 +613,8 @@ def _inplace_hooks(settings: AppSettings, connection_ids: tuple[str, ...], *, ap
         failure["reason"] = failed_request_reason(stats) or failure["reason"]
         return result
 
+    setattr(translate, "amount_review", service.amount_review)
+
     profile = None
     if smart_mode:
         def profile(texts: list[str]) -> str:
