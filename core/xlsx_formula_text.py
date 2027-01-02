@@ -20,7 +20,8 @@ from typing import Any, NamedTuple
 
 from openpyxl.utils.cell import get_column_letter
 
-from core.xlsx_formula_swap import MAX_FORMULA_LEN, Area, SwapPlanner, area_of, is_text, text_of, tokens_of
+from core.xlsx_formula_proof import MAX_FORMULA_LEN
+from core.xlsx_formula_swap import Area, SwapPlanner, area_of, is_text, text_of, tokens_of
 
 REVIEW_CATEGORY_FORMULA_TEXT = "formula_text_mismatch"
 #: 已经换好的公式：列出来给人核对，``severity`` 是 ``info``，不算需复核。
@@ -292,7 +293,7 @@ class FormulaTextCheck:
         tokens = tokens_of(formula.text)
         if tokens is None or not formula.plain:
             return None
-        return self._planner.replacements(sheet, formula.row, formula.col, tokens, self._translated, formula.filled)
+        return self._planner.replacements(sheet, formula.row, formula.col, tokens, formula.filled)
 
     def _translated(self, literal: str) -> bool:
         word = _key(literal)
