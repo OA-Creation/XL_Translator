@@ -58,10 +58,10 @@ from core.opc_package import (
     resolve_part,
 )
 from core.translation_protocol import extract_replace_translation, is_replace_translation
-from core.xls_converter import read_xls_texts
+from core.xls_converter import read_xls_texts, read_xls_values
 from core.excel_sheet_naming import UnsafeSheetRename, rewrite_formula, rewrite_part
 from core.xlsx_copy_formulas import CopyFormulas
-from core.xlsx_formula_swap import Area
+from core.xlsx_formula_swap import Area, SavedValue
 from core.xlsx_formula_text import FormulaSwaps, FormulaTextCheck, SheetTexts, replace_texts
 from core.xlsx_tables import MAX_COLUMN_NAME_LEN, TableSync
 from core.xlsx_rich_text import plan_rich_runs, restyle_runs, rich_cell, string_item_runs, write_rich_inline
@@ -1818,7 +1818,7 @@ def _process_sheet(
                     else _cell_static_text(cell, shared_strings)
                 )
                 if formula_text is not None:
-                    formula_text.cell(entry.name, row_num, col_index, formula_el, text, text)
+                    formula_text.cell(entry.name, row_num, col_index, formula_el, text, text, saved=_saved_value(cell, shared_strings))
                 if text:
                     collected.append((col_index, text, _cell_style_index(cell)))
                 continue
@@ -2081,8 +2081,8 @@ def _process_sheet(
                     dirty = True
 
             if formula_text is not None:
-                shows_text = formula_el is not None and _formula_shows_text(cell)
-                formula_text.cell(entry.name, row_num, col_index, formula_el, current_text, final_text, shows_text=shows_text)
+                saved = _saved_value(cell, shared_strings) if formula_el is not None else None
+                formula_text.cell(entry.name, row_num, col_index, formula_el, current_text, final_text, saved=saved)
 
             if final_text:
                 collected.append((col_index, final_text, _cell_style_index(cell)))
@@ -3060,17 +3060,17 @@ def _iter_sheet_roots(file_path: str | Path):
             yield entry.name, root
 
 
-_TEXT_FORMULA_RE = re.compile(rb'<(?:\w+:)?(?:f|formula[12]?)(?:\s[^>]*)?>[^<]*(?:"|&quot;|&#34;|&#x22;)')
+_FORMULA_RE = re.compile(rb'<(?:\w+:)?f[\s>]|<(?:\w+:)?formula[12]?(?:\s[^>]*)?>[^<]*(?:"|&quot;|&#34;|&#x22;)')
 
 
 def _formula_text_check(
-    package: _Package, entries: list[_SheetEntry], original_path: Path | None, tables: TableSync
+    package: _Package, entries: list[_SheetEntry], original_path: Path | None, tables: TableSync, *, text_may_change: bool
 ) -> tuple[FormulaTextCheck | None, set[str]]:
     """核对用的记录，和软件自己生成的「_原文」分表：里面没有译文。"""
-    if not any(_TEXT_FORMULA_RE.search(package.read(entry.part) or b"") for entry in entries) and not any(
+    if not any(_FORMULA_RE.search(package.read(entry.part) or b"") for entry in entries) and not any(
         '"' in element.text for table in tables.tables for _, element, _ in table.formulas()
     ):
-        return None, set()  # 没有一条公式带文字，什么都不多做
+        return None, set()  # 没有公式，什么都不多做
     names = [entry.name for entry in entries]
     originals: SheetTexts | None = {}
     copies: set[str] = set()  # 只有上次的成品里才有；原文件自带的同名分表照常翻译、照常核对
@@ -3086,7 +3086,15 @@ def _formula_text_check(
             logger.warning(f"续译时读不了原文件，公式里的文字核对不全：{exc!r}")
             originals = None
             copies = {name for name in names if is_generated_original_sheet_title(name, names) or ORIGINAL_SHEET_SUFFIX in name}
-    check = FormulaTextCheck(originals)
+    values: dict[str, dict[tuple[int, int], SavedValue]] | None = None
+    if original_path and originals is not None:
+        try:
+            values = _original_values(original_path)
+            values = {**dict(zip(names, values.values(), strict=False)), **values}
+        except Exception as exc:  # noqa: BLE001 - 读不了就当没存结果，不能连累写入
+            logger.warning(f"续译时读不了原文件里的计算结果，公式改不成固定数值：{exc!r}")
+            values = {}
+    check = FormulaTextCheck(originals, values=values, text_may_change=text_may_change)
     for name in names:
         check.sheet(name, untouched=name in copies)
     return check, copies
@@ -3103,14 +3111,18 @@ def _defined_names(workbook_root) -> list[tuple[str, str, str]]:
     return found
 
 
-def _formula_shows_text(cell) -> bool:
-    """公式格显示的是文字（包括空文字）或错误值，或者没有存结果（有的软件写空的 <v/>）。"""
-    return not _cell_v_text(cell) or cell.get("t") not in (None, "n", "b")
+def _saved_value(cell, shared_strings: list[str]) -> SavedValue | None:
+    """公式格里存着的计算结果；没有存（有的软件写空的 <v/>）时是 ``None``。"""
+    raw, kind = _cell_v_text(cell), cell.get("t", "n")
+    if kind in ("n", "b", "e"):
+        return SavedValue(kind, raw) if raw else None
+    text = _cell_display_text(cell, shared_strings)
+    return None if text is None else SavedValue("str", text)
 
 
 def _formula_findings(
     package: _Package, check: FormulaTextCheck, checked: list[_SheetEntry], clones: list[_SheetEntry], entries: list[_SheetEntry],
-    tables: TableSync, workbook_root,
+    tables: TableSync, workbook_root, shared_strings: list[str],
 ) -> tuple[list[dict[str, str]], FormulaSwaps | None]:
     """公式里的文字没跟着换的复核项，和有把握换、有把握不用换的公式（没有时是 ``None``）。
 
@@ -3121,7 +3133,7 @@ def _formula_findings(
         for row_num, row in _iter_rows(_parse(package.read(clone.part) or b"")):
             for _, col_index, cell in _iter_cells(row, row_num):
                 if (formula_el := _cell_formula(cell)) is not None and not _is_dispimg_formula(formula_el):
-                    check.formula(clone.name, row_num, col_index, formula_el, shows_text=_formula_shows_text(cell))
+                    check.formula(clone.name, row_num, col_index, formula_el, saved=_saved_value(cell, shared_strings))
     for entry in checked:
         if b"conditionalFormatting" in (data := package.read(entry.part) or b"") or b"dataValidation" in data:
             _collect_rules(check, entry.name, _parse(data))
@@ -3142,11 +3154,14 @@ def _formula_findings(
         return listed, None
     items = check.findings()
     edits = {at: check.edits[entry.name] for at, entry in enumerate(entries) if entry.name in check.edits}
-    return listed, FormulaSwaps(edits, items, check.swapped, check.table_edits) if edits or items != listed else None
+    fixed = {at: check.fixed[entry.name] for at, entry in enumerate(entries) if entry.name in check.fixed}
+    if not (edits or fixed or check.unfixed or check.stale) and items == listed:
+        return listed, None
+    return listed, FormulaSwaps(edits, fixed, items, check.swapped, check.table_edits, check.summary, check.unfixed, check.stale)
 
 
 def apply_formula_swaps(file_path: Path, swaps: FormulaSwaps) -> None:
-    """就地把写好的成品里有把握的公式换掉。有一条对不上就抛 ``ValueError``，文件不动。"""
+    """就地把写好的成品里的公式换掉文字、改成数。有一条对不上就抛 ``ValueError``，文件不动。"""
     package = _Package(Path(file_path))
     try:
         workbook_part = next(
@@ -3157,9 +3172,9 @@ def apply_formula_swaps(file_path: Path, swaps: FormulaSwaps) -> None:
         workbook_root = _parse(package.read(workbook_part) or b"")
         rels_root = _parse(package.read(_rels_path(workbook_part)) or b"")
         entries = _load_sheet_entries(package, workbook_root, workbook_part, rels_root)
-        for at, edits in swaps.edits.items():
+        for at in sorted(swaps.edits.keys() | swaps.fixed.keys()):
             root = _parse(package.read(entries[at].part) or b"")
-            left = dict(edits)
+            left, fixed = dict(swaps.edits.get(at, {})), dict(swaps.fixed.get(at, {}))
             for row_num, row in _iter_rows(root):
                 for _, col_index, cell in _iter_cells(row, row_num):
                     if (edit := left.pop(f"{_column_letter(col_index)}{row_num}", None)) is None:
@@ -3171,6 +3186,13 @@ def apply_formula_swaps(file_path: Path, swaps: FormulaSwaps) -> None:
                     formula_el.text = new
             if left:
                 raise ValueError("找不到要换的公式")
+            shared = _SharedFormulaIndex(root)
+            for row_num, row in _iter_rows(root) if fixed else ():
+                for _, col_index, cell in _iter_cells(row, row_num):
+                    if (saved := fixed.pop(f"{_column_letter(col_index)}{row_num}", None)) is not None:
+                        _fix_value(shared, cell, saved)
+            if fixed:
+                raise ValueError("找不到要改成数的公式")
             package.write(entries[at].part, _serialize(root))
         left_tables = dict(swaps.tables)
         for table in TableSync.load(package, [entry.part for entry in entries]).tables if left_tables else ():
@@ -3182,20 +3204,47 @@ def apply_formula_swaps(file_path: Path, swaps: FormulaSwaps) -> None:
                     package.write(table.part, _serialize(table.root))
         if left_tables:
             raise ValueError("找不到要换的表格定义")
-        # 存着的结果是换之前算的；让 Excel 打开时全部重算一遍，不靠它。
-        calc = workbook_root.find(_m("calcPr"))
-        if calc is None:
-            calc = etree.Element(_m("calcPr"))
-            before = [
-                el for el in workbook_root
-                if _local(el) in {"bookViews", "sheets", "functionGroups", "externalReferences", "definedNames"}
-            ]  # fmt: skip
-            before[-1].addnext(calc)
-        calc.set("fullCalcOnLoad", "1")
-        package.write(workbook_part, _serialize(workbook_root))
+        if swaps.fixed:
+            content_types = _ContentTypes(package.read("[Content_Types].xml") or b"")
+            if _drop_calc_chain(package, content_types, workbook_part, rels_root):
+                package.write(_rels_path(workbook_part), _serialize(rels_root))
+                package.write("[Content_Types].xml", content_types.serialize())
+        if swaps.edits or swaps.tables:
+            # 存着的结果是换之前算的；让 Excel 打开时全部重算一遍，不靠它。
+            _recalculate_on_open(workbook_root)
+            package.write(workbook_part, _serialize(workbook_root))
         package.save()
     finally:
         package.close()
+
+
+def _fix_value(shared: _SharedFormulaIndex, cell, saved: SavedValue) -> None:
+    """公式改成固定的值。数组公式占的别的格本来就只存着值，不用动。"""
+    formula_el = _cell_formula(cell)
+    if formula_el is None or not _promote_shared_formula(shared, formula_el):
+        raise ValueError("公式改不成数")
+    for name in ("cm", "vm"):  # 动态数组、富数据的标记，只和公式一起用
+        cell.attrib.pop(name, None)
+    if saved.kind == "str":
+        _set_cell_inline_text(cell, saved.text)
+        return
+    _clear_cell_value(cell)
+    cell.set("t", saved.kind)
+    value = etree.Element(_m("v"))
+    value.text = saved.text
+    cell.insert(0, value)
+
+
+def _recalculate_on_open(workbook_root) -> None:
+    calc = workbook_root.find(_m("calcPr"))
+    if calc is None:
+        calc = etree.Element(_m("calcPr"))
+        before = [
+            el for el in workbook_root
+            if _local(el) in {"bookViews", "sheets", "functionGroups", "externalReferences", "definedNames"}
+        ]  # fmt: skip
+        before[-1].addnext(calc)
+    calc.set("fullCalcOnLoad", "1")
 
 
 def _collect_rules(check: FormulaTextCheck, sheet: str, root) -> None:
@@ -3206,6 +3255,26 @@ def _collect_rules(check: FormulaTextCheck, sheet: str, root) -> None:
             for el in block.iter("{*}formula", "{*}formula1", "{*}formula2", "{*}f"):
                 if el.text and '"' in el.text:
                     check.rule(sheet, re.split(r"[ :]", sqref.strip())[0], el.text, where)
+
+
+def _original_values(original_path: Path) -> dict[str, dict[tuple[int, int], SavedValue]]:
+    """原文件里公式格存着的结果。续译时上次的成品可能已被 Excel 重新算过（调整行高），不能用它的。"""
+    if original_path.suffix.lower() == ".xls":
+        return {name: {cell: SavedValue(*saved) for cell, saved in cells.items()} for name, cells in read_xls_values(original_path).items()}
+    package = _Package(original_path)
+    try:
+        shared_strings = _load_shared_strings(package, "xl/sharedStrings.xml")
+    finally:
+        package.close()
+    return {
+        name: {
+            (row_num, col): saved
+            for row_num, row in _iter_rows(root)
+            for _, col, cell in _iter_cells(row, row_num)
+            if _cell_formula(cell) is not None and (saved := _saved_value(cell, shared_strings)) is not None
+        }
+        for name, root in _iter_sheet_roots(original_path)
+    }
 
 
 def _original_texts(original_path: Path) -> SheetTexts:
@@ -3503,7 +3572,9 @@ def write_bilingual_workbook(
 
         tables = TableSync.load(package, [entry.part for entry in entries])
         formula_text, unchecked_sheets = (
-            _formula_text_check(package, entries, original_path, tables) if review_positions is not None else (None, set())
+            _formula_text_check(package, entries, original_path, tables, text_may_change=not formula_display_value_backfill)
+            if review_positions is not None
+            else (None, set())
         )
         removed_formula = False
         workbook_dirty = styles_data is _MINIMAL_STYLES_XML
@@ -3619,7 +3690,7 @@ def write_bilingual_workbook(
             written = _load_sheet_entries(package, workbook_root, workbook_part, workbook_rels_root)
             clones = written[len(entries) :] + [entry for entry in entries if entry.name in unchecked_sheets]
             checked = [entry for entry in entries if entry.name not in unchecked_sheets]
-            found, swaps = _formula_findings(package, formula_text, checked, clones, written, tables, workbook_root)
+            found, swaps = _formula_findings(package, formula_text, checked, clones, written, tables, workbook_root, shared_strings)
             review_positions.extend(found)
             if found and swaps is None and log_callback:  # 有能换的，由调用方换完再报
                 log_callback(f"[WARN] 公式里的文字没有翻译，结果可能会变，已列入需复核 {len(found)} 项")

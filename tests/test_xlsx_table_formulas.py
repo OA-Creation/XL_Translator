@@ -10,7 +10,8 @@ import pytest
 from openpyxl.worksheet.table import Table, TableFormula
 
 from core.xlsx_formula_text import _same_but_rows, _split_rows
-from tests.test_xlsx_formula_swap import _write
+from core.xlsx_patcher import write_bilingual_workbook
+from tests.test_xlsx_formula_swap import TRANSLATIONS, _save_results, _write
 
 CELL = 'IF(A{0}="合格",1,0)'
 
@@ -53,30 +54,22 @@ def test_column_and_totals_definitions_follow_the_cells(tmp_path: Path, only: bo
     assert {item["severity"] for item in items} == {"info"}
 
 
-@pytest.mark.parametrize(
-    ("column", "cells", "states"),
-    [
-        ('IF(A2="合格",2,0)', [CELL.format(row) for row in (2, 3, 4)], ("合格", "不合格", "合格")),  # 定义和各格不是同一条
-        ('IF(B2="合格",1,0)', [CELL.format(row) for row in (2, 3, 4)], ("合格", "不合格", "合格")),  # 比的不是同一列
-        (CELL.format(2), [CELL.format(row) for row in (2, 3, 4)], ("合格", "合格 ", "合格")),  # 有一行没把握
-    ],
-)
-def test_whole_column_stays_when_definition_and_cells_cannot_change_together(tmp_path: Path, column: str, cells, states) -> None:
-    path = _table(tmp_path / "a.xlsx", column, cells, states)
-    formulas, items = _write(path)
-    assert [formulas[f"D{row}"] for row in (2, 3, 4)] == ["=" + cell for cell in cells]
-    assert _definition(path)[0] == column
-    assert [(item["cell"], item["severity"]) for item in items] == [("D2", "needs_review")]
-    assert "同样的公式共 3 格" in items[0]["action"]
+@pytest.mark.parametrize("column", ['IF(A2="合格",2,0)', 'IF(B2="合格",1,0)'])  # 和各格不是同一条；比的不是同一列
+def test_definition_unlike_the_cells_stays(tmp_path: Path, column: str) -> None:
+    """各格照自己的写法换；定义对不上，不猜，只写日志。"""
+    path = _table(tmp_path / "a.xlsx", column, [CELL.format(row) for row in (2, 3, 4)])
+    stats: dict = {}
+    write_bilingual_workbook(path, target_lang="en", translations=TRANSLATIONS, output_translation_only=True, review_positions=[], stats=stats)
+    swaps = stats["formula_swaps"]
+    assert (list(swaps.edits[0]), swaps.tables, swaps.stale) == (["D2", "D3", "D4"], {}, [("Sheet", "D2:D4")])
 
 
-def test_whole_column_stays_when_the_cells_like_the_definition_are_unsure(tmp_path: Path) -> None:
-    cells = [CELL.format(2), 'IF($A3="合格",1,0)', 'IF($A4="合格",1,0)']
-    path = _table(tmp_path / "a.xlsx", CELL.format(2), cells, ("合格 ", "合格", "合格"))
+def test_row_that_cannot_change_becomes_its_number_and_the_rest_of_the_column_follows(tmp_path: Path) -> None:
+    path = _save_results(_table(tmp_path / "a.xlsx", CELL.format(2), [CELL.format(row) for row in (2, 3, 4)], ("合格", "合格 ", "合格")))
     formulas, items = _write(path)
-    assert [formulas[f"D{row}"] for row in (2, 3, 4)] == ["=" + cell for cell in cells]
-    assert _definition(path)[0] == CELL.format(2)
-    assert {item["severity"] for item in items} == {"needs_review"}
+    assert [formulas[f"D{row}"] for row in (2, 3, 4)] == ['=IF(A2="Pass",1,0)', 7, '=IF(A4="Pass",1,0)']
+    assert _definition(path)[0] == 'IF(A2="Pass",1,0)'
+    assert {item["severity"] for item in items} == {"info"}
 
 
 @pytest.mark.parametrize("swap", [True, False])
@@ -104,8 +97,8 @@ def test_totals_formula_left_from_a_hidden_totals_row_is_listed(tmp_path: Path) 
 
 
 @pytest.mark.parametrize("last_matches", [True, False])
-def test_formula_filled_across_two_columns_changes_only_when_both_definitions_can(tmp_path: Path, last_matches: bool) -> None:
-    """C、D 两列共用一条公式：D 列的定义对不上时，C 列也不换。"""
+def test_formula_filled_across_two_columns_changes_with_the_definitions_like_it(tmp_path: Path, last_matches: bool) -> None:
+    """C、D 两列共用一条公式：D 列的定义对不上时，只有 C 列的定义跟着换。"""
     path = _table(tmp_path / "a.xlsx", CELL.format("2") if last_matches else 'IF($A2="合格",2,0)', [])
     book = openpyxl.load_workbook(path)
     columns = book.active.tables["Items"].tableColumns
@@ -126,9 +119,9 @@ def test_formula_filled_across_two_columns_changes_only_when_both_definitions_ca
             package.writestr(name, data)
     formulas, _items = _write(path)
     columns = openpyxl.load_workbook(path).worksheets[0].tables["Items"].tableColumns
-    word = "Pass" if last_matches else "合格"
-    assert formulas["D4"] == f'=IF($A4="{word}",1,0)'
-    assert columns[2].calculatedColumnFormula.attr_text == f'IF($A2="{word}",1,0)'
+    assert formulas["D4"] == '=IF($A4="Pass",1,0)'
+    assert columns[2].calculatedColumnFormula.attr_text == 'IF($A2="Pass",1,0)'
+    assert last_matches or columns[3].calculatedColumnFormula.attr_text == 'IF($A2="合格",2,0)'
 
 
 def test_a_cell_the_user_changed_does_not_hold_back_the_column(tmp_path: Path) -> None:

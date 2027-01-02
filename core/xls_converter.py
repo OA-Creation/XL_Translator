@@ -96,6 +96,27 @@ def read_xls_texts(xls_path: Path) -> dict[str, dict[tuple[int, int], str]]:
     }
 
 
+def read_xls_values(xls_path: Path) -> dict[str, dict[tuple[int, int], tuple[str, str]]]:
+    """.xls 每张分表各格的值：分表名 →（行, 列，从 1 起）→（.xlsx 里的类型, 内容）。xlrd 分不出哪些是公式，全部列出。"""
+    import xlrd
+
+    def stored(cell) -> tuple[str, str] | None:
+        if cell.ctype == xlrd.XL_CELL_TEXT:
+            return "str", cell.value
+        if cell.ctype == xlrd.XL_CELL_BOOLEAN:
+            return "b", str(int(cell.value))
+        if cell.ctype == xlrd.XL_CELL_ERROR:
+            return ("e", text) if (text := xlrd.error_text_from_code.get(cell.value)) else None
+        if cell.ctype in (xlrd.XL_CELL_NUMBER, xlrd.XL_CELL_DATE):
+            return "n", str(int(cell.value)) if cell.value.is_integer() else repr(cell.value)
+        return None
+
+    return {
+        sheet.name: {(r + 1, c + 1): value for r in range(sheet.nrows) for c, cell in enumerate(sheet.row(r)) if (value := stored(cell))}
+        for sheet in _open_xls_with_xlrd(xls_path).sheets()
+    }
+
+
 def xls_sheet_names(xls_path: Path) -> list[str]:
     """.xls 的分表名。xlrd 不列图表页、宏表，名单和转换后的文件对不上，有这种表就抛 ValueError。"""
     book = _open_xls_with_xlrd(xls_path, structure_only=True)
