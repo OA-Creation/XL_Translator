@@ -1,14 +1,11 @@
-"""公式里写死的文字跟着单元格的译文换：``COUNTIF(B:B,"合格")`` → ``COUNTIF(B:B,"Pass")``。
+"""写完以后的工作簿里，每条公式怎么处理：不动、写死的文字跟着译文换、改成原文件里存着的数。
 
-只有换完以后结果一定不变才换，其余返回「没把握」，由 ``core.xlsx_formula_text`` 列入需复核：
+这里记下每格写入前后的文字、每条公式和它存着的结果；一条公式的结果会不会变由 ``core.xlsx_formula_proof`` 证明。
+证不出来的改成存着的数，读它的公式就照旧。没有存结果、改不了的（``loose``），读它的公式也一律当会变。
 
-* 整条公式的结果证明得出不变（``core.xlsx_formula_proof``）；
-* 逐格核对比较范围：原来等于这段文字的格写完都等于新文字，原来不等于的写完也都不等于
-  （两个原文译成同一个词时会多数）；
-* 比较的范围里没有显示文字（包括空文字）的公式，和空文字、数字比的也一样；
-* 公式读到的格里，没有结果会跟着译文变的公式（见 ``_settle``）。
-
-换成那一格写完以后的整格文字：双语时是「原文⏎译文」。分词用 openpyxl 的 Tokenizer。
+``COUNTIF(B:B,"合格")`` → ``COUNTIF(B:B,"Pass")`` 换成那一格写完以后的整格文字：双语时是「原文⏎译文」。
+比较范围里逐格核对：原来等于这段文字的格写完都等于新文字，原来不等于的写完也都不等于（两个原文译成同一个词时会多数）。
+分词用 openpyxl 的 Tokenizer。
 """
 
 from __future__ import annotations
@@ -16,18 +13,16 @@ from __future__ import annotations
 import re
 import unicodedata
 from bisect import bisect_left, insort
-from collections import defaultdict
-from collections.abc import Callable
+from collections import Counter, defaultdict
+from collections.abc import Callable, Iterable
 from typing import Any, NamedTuple
 
 from openpyxl.formula import Tokenizer
-from openpyxl.utils.cell import column_index_from_string, range_boundaries
+from openpyxl.utils.cell import column_index_from_string, get_column_letter, range_boundaries
 
-from core.xlsx_formula_proof import Unproven, prove
+from core.xlsx_formula_proof import Proof, Unproven, prove
 
 MAX_ROW, MAX_COL = 1_048_576, 16_384
-#: 数组公式的区域超过这么多格就不逐格记，整本工作簿都不换。
-_MAX_ARRAY_CELLS = 10_000
 #: 公式一条引一条，最多顺着找这么多遍，再长的都当会变。
 _MAX_ROUNDS = 50
 
@@ -90,6 +85,13 @@ def _looks_like_value(text: str) -> bool:
     return all(_DATE_WORD_RE.match(word) for word in words)
 
 
+class SavedValue(NamedTuple):
+    """公式格里存着的结果：``kind`` 是 ``n``（数）、``b``（真假）、``e``（错误值）、``str``（文字）。"""
+
+    kind: str
+    text: str
+
+
 class _Rows:
     """按分表、列记下的行号，查「这个范围里有没有」。"""
 
@@ -119,6 +121,9 @@ class _Rows:
                     return rows[index][1]
         return None
 
+    def __bool__(self) -> bool:
+        return bool(self._columns)
+
 
 class _Kept(NamedTuple):
     """译完还留着的一条公式。``cells``：用这条公式的全部格。"""
@@ -129,6 +134,7 @@ class _Kept(NamedTuple):
     text: str
     filled: Area | None
     cells: list[tuple[int, int]]
+    single: bool  # 各格各算各的；不是数组公式、模拟运算表
 
 
 class SwapPlanner:
@@ -143,20 +149,24 @@ class SwapPlanner:
         #: （分表, 宽松写法）→ 写入前、写入后是这段文字的格：(行, 列, 写入前, 写入后)
         self._before: dict[tuple[str, str], list[tuple[int, int, str, str]]] = defaultdict(list)
         self._after: dict[tuple[str, str], list[tuple[int, int, str, str]]] = defaultdict(list)
-        #: 显示文字（包括空文字）或没有存结果的公式格。
+        #: 没有存结果的公式格：不知道显示什么。
         self._live: dict[str, _Rows] = defaultdict(_Rows)
         #: 译文里像数字、日期的格：和数字比的条件会数到它们。
         self._valuelike: dict[str, _Rows] = defaultdict(_Rows)
         self._kept: list[_Kept] = []
         self._shared: dict[tuple[str, str], list[tuple[int, int]]] = defaultdict(list)
         self._masters: set[tuple[str, str]] = set()
-        #: 重算结果可能跟着译文变的公式格，用到时才算；``_blind``：有看不清范围的公式，一律当会变。
-        self._unstable: dict[str, _Rows] | None = None
-        self._blind = False
+        #: 分表名 →（行, 列）→ 公式格存着的结果；``None``：没有存。
+        self._saved: dict[str, dict[tuple[int, int], SavedValue | None]] = defaultdict(dict)
         self._translated: dict[str, _Rows] = defaultdict(_Rows)
         self._hits: dict[tuple[str, str], _Rows] = {}
         self._wrong: dict[tuple[str, str, str], _Rows] = {}
         self._text_rows: dict[str, _Rows] = defaultdict(_Rows)
+        #: 数组公式写在哪一格 → 结果占哪些格
+        self._spills: dict[tuple[str, int, int], Area] = {}
+        #: ``settle`` 的结果：（分表名, 公式写在哪一格）→ 要换的文字；分表名 →（行, 列）→ 改成的数，``None`` 是没有存
+        self.edits: dict[tuple[str, int, int], dict[int, tuple[str, str]]] = {}
+        self.failed: dict[str, dict[tuple[int, int], SavedValue | None]] = defaultdict(dict)
 
     def sheet(self, name: str, *, untouched: bool = False) -> None:
         self._sheets[name.casefold()] = name
@@ -177,10 +187,13 @@ class SwapPlanner:
             if _looks_like_value(before) or _looks_like_value(after):
                 self._valuelike[sheet].add(row, col)
 
-    def kept_formula(self, sheet: str, row: int, col: int, element: Any, filled: Area | None, *, shows_text: bool) -> None:
+    def kept_formula(self, sheet: str, row: int, col: int, element: Any, filled: Area | None, saved: SavedValue | None) -> None:
         """译完还留着的公式格，不管公式里有没有文字。"""
-        if shows_text:
+        self._saved[sheet][row, col] = saved
+        if saved is None:
             self._live[sheet].add(row, col)
+        elif saved.kind == "str":
+            self.text_cell(sheet, row, col, saved.text, saved.text)
         kind, cells = element.get("t"), [(row, col)]
         if kind == "shared":
             key = (sheet, element.get("si") or "")
@@ -188,75 +201,91 @@ class SwapPlanner:
             cells.append((row, col))
             if not element.text:
                 return
-            if filled is None:  # 认不出用在哪些格
-                self._blind = True
             self._masters.add(key)
-        elif kind not in (None, "normal"):  # 数组公式、模拟运算表：区域里别的格没有公式
-            area = area_of(sheet, element.get("ref"))
-            if area is None or (area.last_row - area.first_row + 1) * (area.last_col - area.first_col + 1) > _MAX_ARRAY_CELLS:
-                self._blind = True
-                return
-            cells = [(r, c) for r in range(area.first_row, area.last_row + 1) for c in range(area.first_col, area.last_col + 1)]
-            for cell in cells:
-                self._live[sheet].add(*cell)
-        self._kept.append(_Kept(sheet, row, col, element.text or "", filled, cells))
+        elif kind not in (None, "normal") and (spill := area_of(sheet, element.get("ref"))):
+            self._spills[sheet, row, col] = spill
+        text = "" if kind == "dataTable" else element.text or ""
+        self._kept.append(_Kept(sheet, row, col, text, filled, cells, kind in (None, "normal", "shared")))
 
-    def replacements(self, sheet: str, row: int, col: int, tokens: list, filled: Area | None) -> dict[int, tuple[str, str]] | None:
-        """要换的文字：记号序号 →（原来的文字, 新文字）；有一处没把握就是 ``None``。
+    def formula_at(self, sheet: str, cell: str) -> str:
+        """这一格自己写着的公式；和别的格共用的没有，返回空的。"""
+        return next((kept.text for kept in self._kept if kept.sheet == sheet and f"{get_column_letter(kept.col)}{kept.row}" == cell), "")
 
-        ``filled``：成片填充、共用这一条公式的区域。
-        """
-        if (proven := self._proven(sheet, row, col, tokens, filled)) is None or any(self._result_may_change(area) for area in proven[1]):
-            return None
-        return proven[0]
+    def spilled(self, sheet: str, fixed: Iterable[tuple[int, int]], values: dict[tuple[int, int], SavedValue]) -> dict[tuple[int, int], SavedValue]:
+        """改成数的数组公式占的别的格，原来各是什么数：没翻完的成品可能被 Excel 重新算过。文字照写好的留着。"""
+        spills = [area for cell in fixed if (area := self._spills.get((sheet, *cell))) and area[1:3] != area[3:]]
+        return {
+            (row, col): saved for (row, col), saved in values.items() if (saved.kind != "str" or not saved.text)
+            and any(area.first_row <= row <= area.last_row and area.first_col <= col <= area.last_col for area in spills)
+        }  # fmt: skip
 
-    def _proven(self, sheet: str, row: int, col: int, tokens: list, filled: Area | None) -> tuple[dict[int, tuple[str, str]], list[Area]] | None:
-        """（要换的文字, 读了哪些格），只看这一条公式自己；证不出结果不变时是 ``None``。"""
-        try:
-            proof = prove(self, tokens, sheet, row, col, filled)
-        except Unproven:
-            return None
-        if proof.shows_text and self._live[sheet].first_in(filled or Area(sheet, row, col, row, col)) is not None:
-            return None  # 原来显示的是数，才证明得出没显示译过的那些格
-        return proof.edits, proof.reads
-
-    def _result_may_change(self, area: Area) -> bool:
-        """范围里有没有重算结果会跟着译文变的公式。"""
-        if self._unstable is None:
-            self._unstable = defaultdict(_Rows)
-            self._settle(self._unstable)
-        return self._blind or self._unstable[area.sheet].first_in(area) is not None
-
-    def _settle(self, unstable: dict[str, _Rows]) -> None:
-        """找出结果会变的公式：读了译过的文字的、认不出读了哪些格的，以及读了这些公式的。"""
-
-        def changes(formula: _Kept) -> None:
-            for cell in formula.cells:
-                unstable[formula.sheet].add(*cell)
-
+    def settle(self, *, text_may_change: bool) -> None:
+        """每条公式怎么处理，记进 ``edits``、``failed``。``text_may_change``：显示文字的公式留着不译，显示的字本来就会变。"""
         for key, cells in self._shared.items():
             if key not in self._masters:  # 找不到共用的那条公式
-                self._kept.append(_Kept(key[0], *cells[0], "", None, cells))
-        waiting: list[tuple[_Kept, list[Area]]] = []
+                self._kept.append(_Kept(key[0], *cells[0], "", None, cells, True))
+        loose: dict[str, _Rows] = defaultdict(_Rows)
+
+        def fails(sheet: str, cells: list[tuple[int, int]]) -> None:
+            for cell in cells:
+                saved = self._saved[sheet].get(cell)
+                text = saved is not None and saved.kind == "str"
+                if not (text and text_may_change):  # 显示文字的照留着
+                    self.failed[sheet][cell] = saved
+                if saved is None or (text and text_may_change):
+                    spill = self._spills.get((sheet, *cell)) or Area(sheet, *cell, *cell)
+                    for row in range(spill.first_row, spill.last_row + 1):
+                        for col in range(spill.first_col, spill.last_col + 1):
+                            loose[sheet].add(row, col)
+
+        proven: list[tuple[_Kept, list[tuple[int, int]], Proof]] = []
         for formula in self._kept:
-            tokens = tokens_of(formula.text)
-            proven = self._proven(formula.sheet, formula.row, formula.col, tokens, formula.filled) if tokens else None
-            if proven is None or proven[0]:  # 要换字的最后不一定真换（数组公式、和表格定义不一样的列）
-                changes(formula)
-            elif proven[1]:
-                waiting.append((formula, proven[1]))
-        for _ in range(_MAX_ROUNDS):
-            rest = []
-            for formula, areas in waiting:
-                if any(unstable[area.sheet].first_in(area) is not None for area in areas):
-                    changes(formula)
+            units: list[tuple[list[tuple[int, int]], Proof | None]] = [(formula.cells, self._proof(formula, formula.filled, formula.cells, text_may_change))]
+            if units[0][1] is None and formula.single and len(formula.cells) > 1:  # 成片填充的逐格再看
+                units = [([cell], self._proof(formula, Area(formula.sheet, *cell, *cell), [cell], text_may_change)) for cell in formula.cells]
+            votes = Counter(tuple(sorted(proof.edits.items())) for _, proof in units if proof is not None and proof.edits)
+            chosen = dict(votes.most_common(1)[0][0]) if votes else {}  # 各格共用一条，只能是一种换法
+            for cells, proof in units:
+                if proof is not None and proof.edits != chosen:
+                    proof = self._proof(formula, Area(formula.sheet, *cells[0], *cells[0]), cells, text_may_change, chosen)
+                if proof is None or proof.edits != chosen:
+                    fails(formula.sheet, cells)
                 else:
-                    rest.append((formula, areas))
-            if len(rest) == len(waiting):
-                return
-            waiting = rest
-        for formula, _areas in waiting:
-            changes(formula)
+                    proven.append((formula, cells, proof))
+        for _ in range(_MAX_ROUNDS):
+            if not any(loose.values()):
+                break
+            rest = []
+            for entry in proven:
+                formula, cells, proof = entry
+                if any(loose[area.sheet].first_in(area) is not None for area in proof.reads):
+                    fails(formula.sheet, cells)
+                else:
+                    rest.append(entry)
+            proven, stable = rest, len(rest) == len(proven)
+            if stable:
+                break
+        else:
+            for formula, cells, _proof in proven:
+                fails(formula.sheet, cells)
+            proven = []
+        for formula, _cells, proof in proven:
+            if proof.edits:
+                self.edits[formula.sheet, formula.row, formula.col] = proof.edits
+
+    def _proof(self, formula: _Kept, filled: Area | None, cells: list[tuple[int, int]], text_may_change: bool, given: dict[int, tuple[str, str]] | None = None) -> Proof | None:
+        if not (tokens := tokens_of(formula.text)):
+            return None
+        try:
+            proof = prove(self, tokens, formula.sheet, formula.row, formula.col, filled, given)
+        except Unproven:
+            return None
+        if proof.shows_text:
+            # 存着数（或错误值）：没显示译过的那些格。存着文字：同样的字没译，它取的那一格也没译。
+            kinds = {saved and saved.kind for saved in (self._saved[formula.sheet].get(cell) for cell in cells)}
+            if None in kinds or (text_may_change and "str" in kinds):
+                return None
+        return proof
 
     def translated_in(self, area: Area | None) -> bool:
         return area is not None and self._translated[area.sheet].first_in(area) is not None
@@ -300,6 +329,10 @@ class SwapPlanner:
         if self._wrong_of(area.sheet, word, new).first_in(area) is not None:
             return None
         return word if _exact(new) == _exact(word) else new
+
+    def becomes(self, area: Area, word: str, new: str) -> bool:
+        """范围里原来等于 ``word`` 的格，是不是正好就是写完等于 ``new`` 的那些。"""
+        return self._live[area.sheet].first_in(area) is None and self._wrong_of(area.sheet, word, new).first_in(area) is None
 
     def _hits_of(self, sheet: str, word: str) -> _Rows:
         if (rows := self._hits.get((sheet, word))) is None:
@@ -372,4 +405,4 @@ def area_of(sheet: str, ref: str | None) -> Area | None:
         return None
 
 
-__all__ = ["Area", "SwapPlanner", "area_of", "is_text", "text_of", "tokens_of"]
+__all__ = ["Area", "SavedValue", "SwapPlanner", "area_of", "is_text", "text_of", "tokens_of"]

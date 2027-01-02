@@ -9,7 +9,7 @@ import pytest
 from openpyxl.workbook.defined_name import DefinedName
 from openpyxl.worksheet.table import Table
 
-from tests.test_xlsx_formula_swap import _write
+from tests.test_xlsx_formula_swap import _save_results, _write
 
 
 def _book(path: Path, formula: str, states=("合格", "不合格", "合格"), names: dict[str, str] | None = None, local: dict[str, str] | None = None) -> Path:
@@ -60,9 +60,9 @@ def test_table_column_keeps_working_when_its_title_is_translated(tmp_path: Path)
         'COUNTIF(表1[状态],"合格")+LEN(表1[[#Headers],[状态]])', 'COUNTIF(这张里会动,"合格")',
     ],
 )  # fmt: skip
-def test_reference_that_cannot_be_followed_leaves_the_formula_alone(tmp_path: Path, formula: str) -> None:
+def test_reference_that_cannot_be_followed_leaves_the_saved_number(tmp_path: Path, formula: str) -> None:
     names = {"相对": "数据!A2:A4", "算的": "OFFSET(数据!$A$1,1,0,3,1)", "只在这张": "数据!$A$2:$A$4", "这张里会动": "数据!$A$2:$A$4"}
     path = _book(tmp_path / "a.xlsx", formula, names=names, local={"只在这张": "数据!$Z$2:$Z$4", "这张里会动": "OFFSET(数据!$Z$1,1,0,3,1)"})  # 本张分表的名称优先
-    formulas, items = _write(path, translations={"合格": "Pass", "状态": "State"})
-    assert '"合格"' in formulas["D2"]
-    assert [item["severity"] for item in items if item["cell"] == "D2"] == ["needs_review"]
+    formulas, items = _write(_save_results(path), translations={"合格": "Pass", "状态": "State"})
+    assert formulas["D2"] == 7
+    assert [item["category"] for item in items if item["cell"] == "D2"] == ["formula_value_fixed"]

@@ -443,8 +443,8 @@ def drop_confirmed(result: dict[str, Any], sources: set[str]) -> dict[str, Any]:
         removed = len(review["items"]) - len(items)
         review["items"] = items
         review.pop("unlocated_count", None)  # 下面的计数只按清单重算
-        # 换好的 Excel 公式只是列出来（core/xlsx_formula_text.py），从来不进计数。
-        counted = [item for item in items if not isinstance(item, dict) or item.get("category") != "formula_text_replaced"]
+        # 改好的 Excel 公式只是列出来（core/xlsx_formula_text.py），从来不进计数。
+        counted = [item for item in items if not isinstance(item, dict) or item.get("category") not in ("formula_text_replaced", "formula_value_fixed")]
         if "total_count" in review:
             review["total_count"] = len(counted)
         if isinstance(review.get("counts"), dict):

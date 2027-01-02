@@ -222,7 +222,8 @@ class ReviewEditEndToEndTests(ReviewEditHarness):
         self.assertEqual(sum("Railing" in value for value in values), 2)
 
     def test_excel_formula_text_follows_every_rewrite(self) -> None:
-        """公式里写死的文字每次更新都从原文件重新判断：跟着改、撞车时退回原写法、再改又跟上。"""
+        """公式里写死的文字每次更新都从原文件重新判断：跟着改、撞车时改成原文件里的数、再改又跟上。"""
+        from tests.test_xlsx_formula_swap import _save_results
         from settings import load_settings, save_settings
 
         settings = load_settings()
@@ -234,22 +235,23 @@ class ReviewEditEndToEndTests(ReviewEditHarness):
             book.active.append([text])
         book.active["C1"] = '=COUNTIF(A:A,"栏杆")'
         book.save(path)
+        _save_results(path, C1="2")
         task_id = self._run("excel", path)["task_id"]
         ledger = store.load_ledger(task_id)
         assert ledger is not None
         output = ledger["files"][0]["output_path"]
 
-        def state() -> tuple[bool, list[str]]:
+        def state() -> tuple[object, list[str]]:
             sheet = load_workbook(output).active
             items = self.client.get(f"/api/tasks/{task_id}").json()["result"]["review"]["items"]
             swapped = sheet["C1"].value == f'=COUNTIF(A:A,"{sheet["A1"].value}")'
-            return swapped, [item["severity"] for item in items if str(item.get("category")).startswith("formula_text")]
+            return swapped or sheet["C1"].value, [item["category"] for item in items if str(item.get("category")).startswith("formula")]
 
-        self.assertEqual(state(), (True, ["info"]))
+        self.assertEqual(state(), (True, ["formula_text_replaced"]))
         for edits, expected in (
-            ({"栏杆": "Railing"}, (True, ["info"])),
-            ({"模板": "Railing"}, (False, ["needs_review"])),
-            ({"栏杆": "Handrail", "模板": "Formwork"}, (True, ["info"])),
+            ({"栏杆": "Railing"}, (True, ["formula_text_replaced"])),
+            ({"模板": "Railing"}, (2, ["formula_value_fixed"])),
+            ({"栏杆": "Handrail", "模板": "Formwork"}, (True, ["formula_text_replaced"])),
         ):
             for source, value in edits.items():
                 file_key, row = self._row(self._page(task_id), source)

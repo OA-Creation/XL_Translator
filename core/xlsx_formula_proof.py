@@ -1,6 +1,6 @@
 """单元格译过以后，一条公式重新计算的结果会不会变。
 
-不计算公式，只证明「不变」：证不出来的由 ``core.xlsx_formula_text`` 列入需复核。宁可多列几条，
+不计算公式，只证明「不变」：证不出来的由 ``core.xlsx_formula_text`` 改成原文件里存着的数。宁可多改几条，
 不能漏掉会算错的。公式里每一段的值归成三种（``_State``），从里往外推：
 
 * ``SAME``：译前译后一样；
@@ -82,10 +82,10 @@ class Proof(NamedTuple):
 
 
 def prove(
-    planner: SwapPlanner, tokens: list, sheet: str, row: int, col: int, filled: Area | None
+    planner: SwapPlanner, tokens: list, sheet: str, row: int, col: int, filled: Area | None, given: dict[int, tuple[str, str]] | None = None
 ) -> Proof:
-    """``filled``：成片填充、共用这一条公式的区域。证不出来就抛 ``Unproven``。"""
-    prover = _Prover(planner, tokens, sheet, row, col, filled)
+    """``filled``：成片填充、共用这一条公式的区域；``given``：已经定好这样换。证不出来就抛 ``Unproven``。"""
+    prover = _Prover(planner, tokens, sheet, row, col, filled, given or {})
     state = prover.value(_parse(tokens))
     if state == LENGTH:
         raise Unproven
@@ -142,8 +142,9 @@ def _is_zero(part: list[Any]) -> bool:
 
 
 class _Prover:
-    def __init__(self, planner: SwapPlanner, tokens: list, sheet: str, row: int, col: int, filled: Area | None) -> None:
+    def __init__(self, planner: SwapPlanner, tokens: list, sheet: str, row: int, col: int, filled: Area | None, given: dict[int, tuple[str, str]]) -> None:
         self._planner = planner
+        self._given = given
         self._places = {id(token): at for at, token in enumerate(tokens)}
         self._at = (sheet, row, col, filled)
         self.edits: dict[int, tuple[str, str]] = {}
@@ -248,6 +249,11 @@ class _Prover:
         if criterion and (match := _CRITERION_RE.fullmatch(word)):
             operator, bare = match.group(1) or "", match.group(2)
         at = self._places[id(text)]
+        if (given := self._given.get(at)) is not None:
+            if not self._planner.becomes(area, bare, given[1][len(operator) :]):
+                raise Unproven
+            self.edits[at] = given
+            return
         if not (criterion and self._planner.is_special(bare)) and (new := self._planner.new_text(area, bare)) is not None:
             if new == bare:
                 return

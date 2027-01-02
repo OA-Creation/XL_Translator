@@ -25,6 +25,7 @@ from tests.app_data_isolation import IsolatedAppDataTestCase
 from tests.office_chart_samples import excel_with_chart
 from tests.test_excel_resume import _pipeline_patches, _run_and_get_done, _settings
 from tests.test_xlsx_embedded_text import build_workbook
+from tests.test_xlsx_formula_swap import _save_results
 
 ENGLISH = {
     "合格": "Passed", "不合格": "Failed", "水泵运行正常": "The pump is running normally",
@@ -216,6 +217,26 @@ class SwapAfterTheWholeTaskTests(IsolatedAppDataTestCase):
         written = openpyxl.load_workbook(result["output_path"])
         self.assertEqual(written["List"]["C1"].value, '=COUNTIF(状态列,"合格\nPassed")')
         self.assertEqual(written.defined_names["状态列"].attr_text.replace("'", ""), "Data!$A$1:$A$2")
+
+    def test_fixed_values_wait_until_everything_is_translated(self) -> None:
+        """翻完才改成原来的数；没翻完时公式不动，还能接着翻。"""
+        text, formula = "水泵运行正常", "=LEN(A1)"
+        for answer, expected in ((text, formula), (ENGLISH[text], 2)):
+            with self.subTest(answer=answer):
+                path = self.root / f"{expected}.xlsx"
+                book = openpyxl.Workbook()
+                for value in ("合格", text):
+                    book.active.append([value])
+                book.active["C1"], book.active["C2"] = formula, "=C1*3"
+                book.save(path)
+                _save_results(path, C1="2", C2="6")
+                (result,) = self._run([FileItem(path=path, name=path.stem, size_kb=1.0)], {**ENGLISH, text: answer})
+                sheet = openpyxl.load_workbook(result["output_path"]).worksheets[0]
+                self.assertEqual((sheet["C1"].value, sheet["C2"].value), (expected, "=C1*3"))
+                self.assertEqual(self._resumable(result), answer == text)
+                fixed = [item for item in result["review_items"] if item["category"] == "formula_value_fixed"]
+                self.assertEqual([item["worksheet"] for item in fixed], ["Sheet"] if expected == 2 else [])
+                self.assertEqual(result["review_count"], len([item for item in result["review_items"] if item.get("severity") != "info"]))
 
     def test_kept_copies_of_renamed_and_long_sheet_names_do_not_stop_the_swap(self) -> None:
         long = "很" * 31

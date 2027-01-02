@@ -149,7 +149,7 @@ from core import tm_manager
 from core import xlsx_charts
 from core.xls_converter import xls_sheet_names
 from core.xlsx_embedded_text import KIND_SHAPE, EmbeddedTextOptions, collect_embedded_units
-from core.xlsx_formula_text import REVIEW_CATEGORY_FORMULA_SWAPPED, REVIEW_CATEGORY_FORMULA_TEXT, FormulaSwaps
+from core.xlsx_formula_text import FORMULA_INFO_CATEGORIES, REVIEW_CATEGORY_FORMULA_TEXT, FormulaSwaps
 from core.xlsx_patcher import apply_formula_swaps, is_generated_original_sheet_title
 from core.xlsx_rich_text import collect_marked_sources
 from core.word_inline_marks import InlineMarkEngine, place_marks, strip_marks
@@ -2988,7 +2988,7 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
                 "output_path": str(out_path),
                 "status": "succeeded",
                 "review_count": sum(
-                    item.get("category") != REVIEW_CATEGORY_FORMULA_SWAPPED for item in file_review_positions
+                    item.get("category") not in FORMULA_INFO_CATEGORIES for item in file_review_positions
                 ),
                 "review_items": file_review_positions,
                 "sheet_name_status": write_stats.get("sheet_name_status", "unchanged"),
@@ -4228,7 +4228,7 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
                 if not isinstance(item, dict):
                     continue
                 category = str(item.get("category") or "")
-                if category and category != REVIEW_CATEGORY_FORMULA_SWAPPED:  # 换好的公式只列出来，不算待办
+                if category and category not in FORMULA_INFO_CATEGORIES:  # 改好的公式只列出来，不算待办
                     review_counts[category] = review_counts.get(category, 0) + 1
                 review_items.append(
                     {
@@ -4243,7 +4243,7 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
                 )
         # 公式项不是单元格标记：只有它们时，没有记下位置的标记照样要计数。
         unlocated_count = 0
-        if all(item["category"] in (REVIEW_CATEGORY_FORMULA_TEXT, REVIEW_CATEGORY_FORMULA_SWAPPED) for item in review_items):
+        if all(item["category"] in {REVIEW_CATEGORY_FORMULA_TEXT, *FORMULA_INFO_CATEGORIES} for item in review_items):
             for mark in review_marks.values():
                 review_counts[mark] = review_counts.get(mark, 0) + 1
             # 任务中心和命令行有清单时按行数：不在清单里的标记另给个数，让它们加上。
@@ -4301,9 +4301,9 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
         file_source_langs: dict[str, str],
         staging_dir: Path | None,
     ) -> None:
-        """全部文件写完以后，把有把握的公式里的文字跟着译文换。
+        """全部文件写完以后改公式：有把握的换文字，会算错的改成原文件里存着的数。
 
-        换过公式的成品和原文件对不上，不能再接着续译。所以只要还有一格续译会去补、有内容没拿到译文、
+        改过公式的成品和原文件对不上，不能再接着续译。所以只要还有一格续译会去补、有内容没拿到译文、
         有文件失败或任务停止，整个任务一条都不换。续译会不会去补，直接用续译建补译清单的那两步对成品再问一遍：
         单元格是 build_excel_coverage_plan，文本框、批注、图表是 _collect_embedded_texts；读不出来当没翻完。
         「翻完」只指续译不会再补：续译看不见的漏译（认不出语言的格子、译了一部分的图表）不拦。
@@ -4372,11 +4372,13 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
                 kept = [item for item in entry["review_items"] if item.get("category") != REVIEW_CATEGORY_FORMULA_TEXT]
                 entry["review_items"] = [*kept, *swaps.items]
                 entry["review_count"] = sum(
-                    item.get("category") != REVIEW_CATEGORY_FORMULA_SWAPPED for item in entry["review_items"]
+                    item.get("category") not in FORMULA_INFO_CATEGORIES for item in entry["review_items"]
                 )
                 if not need_autofit:  # 写完时已经报过一次结果，换成新的清单
                     result = {key: value for key, value in entry.items() if key not in {"source_path", "source_relative_path"}}
                     self._file_progress.emit(source, "generated", "generate", result=result)
+            elif not finished and (waiting := sum(count for _, count, _ in swaps.summary)):
+                self._log("WARN", f"{entry['name']}：{waiting} 条公式重新计算后结果可能会变，全部翻完后才能改为固定数值")
             if doubtful := sum(item.get("category") == REVIEW_CATEGORY_FORMULA_TEXT for item in entry["review_items"]):
                 self._log("WARN", f"公式里的文字没有翻译，结果可能会变，已列入需复核 {doubtful} 项")
 
@@ -4386,13 +4388,19 @@ class TaskRunner(TextRunnerSharedMixin, BaseTaskRunner):
             bilingual_writer.carry_translation_metadata(output, staging)
 
         try:
-            if swaps.edits:  # 也可能都不用换，只是不必再列
+            if swaps.edits or swaps.fixed:  # 也可能都不用换，只是不必再列
                 bilingual_writer.patch_into_output(output, output, patch, staging_dir=staging_dir)
         except Exception as exc:  # noqa: BLE001 - 换不了就保持只列不换，不能连累写好的成品
             logger.warning(f"公式里的文字没有换成 {output.name}：{exc!r}")
             return False
         for sheet, cell, count, old, new in swaps.log:
             self._log("INFO", f"{sheet}!{cell} 公式里的文字已跟着译文换（同样的公式共 {count} 格）：={old} → ={new}")
+        for sheet, count, where in swaps.summary:
+            self._log("INFO", f"{sheet}：{count} 条公式已改为固定数值，以后不再自动计算：{where}")
+        for sheet, count, where in swaps.unfixed:
+            self._log("WARN", f"{sheet}：{count} 条公式在原文件里没有保存计算结果，无法改为固定数值，打开后请看看结果：{where}")
+        for sheet, where in swaps.stale:
+            self._log("WARN", f"{sheet}：表格自动填充的公式没能跟着译文改，以后新加的行请看看结果：{where}")
         return True
 
     def _record_unfinished_after_stop(

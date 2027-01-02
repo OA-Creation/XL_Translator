@@ -32,6 +32,25 @@ def _book(path: Path, formulas: dict[str, str], states=STATES, other=()) -> Path
     return path
 
 
+def _save_results(path: Path, **results: str) -> Path:
+    """给每条公式存上计算结果：没写明的是 7；``D1="合格"`` 是文字，``D1=""`` 是空文字。"""
+    with zipfile.ZipFile(path) as package:
+        parts = {name: package.read(name) for name in package.namelist()}
+    for name in [name for name in parts if name.startswith("xl/worksheets/sheet")]:
+
+        def store(match: re.Match[str]) -> str:
+            saved = results.get(match[1], "7")
+            kind = "" if re.fullmatch(r"\d+", saved) else ' t="e"' if saved.startswith("#") else ' t="str"'
+            return f'<c r="{match[1]}"{kind}>{match[2]}<v>{saved}</v></c>'
+
+        xml = re.sub(r'<c r="(\w+)"[^>]*>(<f(?:/>| [^>]*/>|[ >].*?</f>))<v\s*(?:/>|></v>)</c>', store, parts[name].decode(), flags=re.S)
+        parts[name] = xml.encode()
+    with zipfile.ZipFile(path, "w") as package:
+        for name, data in parts.items():
+            package.writestr(name, data)
+    return path
+
+
 def _write(path: Path, *, swap: bool = True, **kwargs) -> tuple[dict[str, str], list[dict]]:
     """写译文，返回 数据 表 D 列起的公式和复核项。``swap``：整份翻完，把能换的公式换掉。"""
     kwargs = {"output_translation_only": True, "translations": TRANSLATIONS, **kwargs}
@@ -39,7 +58,7 @@ def _write(path: Path, *, swap: bool = True, **kwargs) -> tuple[dict[str, str], 
     stats: dict = {}
     write_bilingual_workbook(path, target_lang="en", review_positions=positions, stats=stats, **kwargs)
     if swap and (swaps := stats.get("formula_swaps")):
-        if swaps.edits:
+        if swaps.edits or swaps.fixed:
             apply_formula_swaps(path, swaps)
         positions = [item for item in positions if not item["category"].startswith("formula")] + swaps.items
     sheet = openpyxl.load_workbook(path).worksheets[0]
@@ -83,32 +102,29 @@ def test_text_compared_with_translated_cells_becomes_the_whole_cell_text(tmp_pat
         'IF(ZT="合格",1,0)', 'COUNTIF(A:A,"五月五日")', 'SEARCH("合格",A2)',
     ],
 )  # fmt: skip
-def test_formula_stays_and_is_listed_when_unsure(tmp_path: Path, formula: str) -> None:
-    path = _book(tmp_path / "a.xlsx", {"D1": f"={formula}"}, [*STATES, "五月五日"], other=["合格"])
+def test_formula_becomes_its_saved_number_when_unsure(tmp_path: Path, formula: str) -> None:
+    path = _save_results(_book(tmp_path / "a.xlsx", {"D1": f"={formula}"}, [*STATES, "五月五日"], other=["合格"]))
     formulas, items = _write(path)
-    assert formulas == {"D1": f"={formula}"}
-    assert [(item["cell"], item["category"], item["severity"]) for item in items] == [("D1", "formula_text_mismatch", "needs_review")]
+    assert formulas == {"D1": 7}
+    assert [(item["cell"], item["category"], item["severity"]) for item in items] == [("D1", "formula_value_fixed", "info")]
+    assert items[0]["action"] == "1 条公式已改为固定数值，以后不再自动计算：D1" and items[0]["excerpt"] == f"={formula}"
 
 
-@pytest.mark.parametrize(
-    "formula",
-    [
-        'IF(B2>3,"合格","不合格")', 'COUNTIF([1]数据!A:A,"合格")', 'VLOOKUP("合格",B1:C5,2,0)', 'IF(-A2="合格",1,0)', 'IF(LEN(A2)>0,"合格",1)',
-        'IF(ROUND(A2,0)="合格",1,0)', 'COUNTIF(A:A,"合格*")+COUNTIF(B:B,"合格")',
-    ],
-)  # fmt: skip
-def test_formula_whose_result_cannot_change_stays_and_is_not_listed(tmp_path: Path, formula: str) -> None:
-    path = _book(tmp_path / "a.xlsx", {"D1": f"={formula}"}, STATES if "*" not in formula else ["待定"])
-    assert _write(path) == ({"D1": f"={formula}"}, [])
+@pytest.mark.parametrize("formula", ['COUNTIF(A:A,"合格"&"")', 'IF(LEFT(A2,2)="合格",1,0)'])
+def test_formula_without_a_saved_result_stays_and_is_only_reported(tmp_path: Path, formula: str) -> None:
+    path, positions, stats = _book(tmp_path / "a.xlsx", {"D1": f"={formula}", "E1": "=D1*2"}), [], {}
+    write_bilingual_workbook(path, target_lang="en", translations=TRANSLATIONS, review_positions=positions, stats=stats)
+    swaps = stats["formula_swaps"]
+    assert (swaps.items, swaps.edits, swaps.fixed, swaps.unfixed) == ([], {}, {}, [("数据", 2, "D1、E1")])
 
 
 @pytest.mark.parametrize("extra", ["通过", "Pass", "pass", "合格 ", "ＰＡＳＳ", '=IF(B1=1,"合格","")'])
 def test_range_where_the_new_text_would_count_something_else_is_left_alone(tmp_path: Path, extra: str) -> None:
     """两个原文译成同一个词、本来就有这个词、只差空格或全角、还会重算出文字的公式：换了会多数或少数。"""
     formulas = {"D1": '=COUNTIF(A:A,"合格")', "D2": '=COUNTIF(A1:A5,"合格")'}
-    formulas, items = _write(_book(tmp_path / "a.xlsx", formulas, [*STATES, extra]))
-    assert formulas == {"D1": '=COUNTIF(A:A,"合格")', "D2": '=COUNTIF(A1:A5,"Pass")'}  # 只有范围里碰上的才不换
-    assert {item["cell"]: item["severity"] for item in items if item["cell"] != "A6"} == {"D1": "needs_review", "D2": "info"}
+    formulas, items = _write(_save_results(_book(tmp_path / "a.xlsx", formulas, [*STATES, extra]), A6="合格"), formula_display_value_backfill=False)
+    assert formulas == {"D1": 7, "D2": '=COUNTIF(A1:A5,"Pass")'}  # 只有范围里碰上的改成数
+    assert {item["cell"]: item["severity"] for item in items if item["cell"] != "A6"} == {"D1": "info", "D2": "info"}
 
 
 def test_too_long_or_special_new_text_is_not_used(tmp_path: Path) -> None:
@@ -149,11 +165,61 @@ def _shared(path: Path, ref: str, text: str) -> Path:
 
 @pytest.mark.parametrize(("last", "swapped"), [("待定", True), ("通过", False)])
 def test_shared_formula_is_checked_for_every_cell_it_fills(tmp_path: Path, last: str, swapped: bool) -> None:
-    path = _shared(_book(tmp_path / "a.xlsx", {}, [*STATES[:4], last]), "D1:D5", 'IF(A1="合格",1,0)')
+    path = _save_results(_shared(_book(tmp_path / "a.xlsx", {}, [*STATES[:4], last]), "D1:D5", 'IF(A1="合格",1,0)'))
     formulas, items = _write(path)
-    assert (formulas["D1"], formulas["D5"]) == tuple(f'=IF(A{row}="{"Pass" if swapped else "合格"}",1,0)' for row in (1, 5))
-    assert [(item["cell"], item["severity"]) for item in items] == [("D1", "info" if swapped else "needs_review")]
+    assert (formulas["D1"], formulas["D5"]) == ('=IF(A1="Pass",1,0)', '=IF(A5="Pass",1,0)' if swapped else 7)
+    assert [(item["cell"], item["category"]) for item in items] == [("D1", "formula_text_replaced")] + [("D5", "formula_value_fixed")] * (not swapped)
     assert "同样的公式共 5 格" in items[0]["action"]
+
+
+@pytest.mark.parametrize(
+    "formula",
+    [
+        'VLOOKUP("合格",B1:B5,1,0)', 'IF(-A2="合格",1,0)', 'IF(A2="",0,B2)', 'IF(LEN(A2)>0,B2,0)', 'COUNTIF([1]数据!A:A,"合格")', 'IF(B2>3,"合格","不合格")',
+        'COUNTIF(A:A,"*")', 'IFERROR(A2*B2,0)', 'LOOKUP(9^9,A:B)', 'IF(A2<>B2,1,0)', 'IF(ISBLANK(A2),0,ROUND(B2,1))', 'COUNTIF(A:A,5)',
+    ],
+)  # fmt: skip
+def test_formula_whose_result_cannot_change_stays_alive(tmp_path: Path, formula: str) -> None:
+    extra = {f"C{row}": "甲班" for row in range(2, 6)}
+    path = _save_results(_book(tmp_path / "a.xlsx", {"D1": f"={formula}", **extra}))
+    formulas, items = _write(path, translations={**TRANSLATIONS, "甲班": "Class A", "待定": "Pending"})
+    assert formulas == {"D1": f"={formula}"} and items == []
+
+
+@pytest.mark.parametrize(
+    "formula",
+    [
+        "SUMIF(A:A,A2,B:B)", "IF(A2=A6,1,0)", "COUNTIF(A:A,A:A)", 'VLOOKUP(A6,A:B,2,0)', 'VALUE(SUBSTITUTE(C2,"元",""))*B2', "LEN(A2)*2", 'COUNTIF(A:A,">"&A3)',
+        "LOOKUP(A2,A:A,B:B)", "MATCH(A2,A:A)", 'IF(LEN(A2)>2,1,0)', 'SUMPRODUCT((A2:A6=A3:A7)*1)', 'INDIRECT(A2&"!B1")', "SUM(A2:A6 A3:A4)", 'IF(EXACT(A2,A6),1,0)',
+        'IF(SUBSTITUTE(A2,"a","")=A2,1,0)', "IF(A2>A3,1,0)", "MATCH(A2&\"\",A:A,0)", 'SWITCH(A2,A6,1,0)',
+    ],
+)  # fmt: skip
+def test_formula_that_follows_the_wording_becomes_its_saved_number(tmp_path: Path, formula: str) -> None:
+    """「合格」「通过」译成同一个词；拆开文字、按字母顺序、拿文字当引用。"""
+    path = _save_results(_book(tmp_path / "a.xlsx", {"D1": f"={formula}", "E1": "=D1*2", "C2": "5元"}, [*STATES, "通过"]))
+    formulas, items = _write(path, translations={**TRANSLATIONS, "5元": "5 yuan"})
+    assert formulas == {"D1": 7, "E1": "=D1*2"}
+    assert [(item["cell"], item["severity"]) for item in items] == [("D1", "info")]
+
+
+def test_saved_text_errors_and_array_formulas_are_kept_as_they_were(tmp_path: Path) -> None:
+    from openpyxl.worksheet.formula import ArrayFormula
+
+    path = _book(tmp_path / "a.xlsx", {"D1": '=IF(LEFT(A2,1)="合","OK","")', "D2": "=FIND(A2,A3)", "D3": '=IF(LEFT(A3,1)="合","OK","")'})
+    book = openpyxl.load_workbook(path)
+    book.active["E1"] = ArrayFormula("E1:E2", "=LEN(A2:A3)")
+    book.active["E2"] = 3
+    book.save(path)
+    _save_results(path, D1="OK", D2="#VALUE!", D3="", E1="2")
+    formulas, items = _write(path, formula_display_value_backfill=True)
+    assert formulas == {"D1": "OK", "D2": "#VALUE!", "D3": "", "E1": 2, "E2": 3}
+    assert items[0]["action"].startswith("4 条公式") and items[0]["action"].endswith("D1:D3、E1")
+
+
+def test_fixing_the_first_cell_of_a_shared_formula_hands_it_on(tmp_path: Path) -> None:
+    path = _save_results(_shared(_book(tmp_path / "a.xlsx", {}, ["通过", "合格", "不合格", "待定", "合格"]), "D1:D5", 'IF(A1="合格",1,0)'))
+    formulas, _ = _write(path)
+    assert formulas == {"D1": 7, **{f"D{row}": f'=IF(A{row}="Pass",1,0)' for row in range(2, 6)}}
 
 
 def test_workbook_recalculates_on_open_only_when_a_formula_changed(tmp_path: Path) -> None:
@@ -220,8 +286,32 @@ def test_resume_leaves_a_formula_alone_when_the_new_translation_clashes(tmp_path
         _book(tmp_path / "a.xlsx", {"D1": '=COUNTIF(A:A,"合格")'}, ["合格", "通过"]),
         _book(tmp_path / "b.xlsx", {"D1": '=COUNTIF(A:A,"合格")'}, ["Pass", "通过"]),
     )
+    _save_results(source)
+    _save_results(output, D1="9")  # 上次的成品被 Excel 重新算过，结果已经错了
     formulas, items = _write(output, allowed_positions={"数据": {"A2"}}, original_path=source)
-    assert formulas == {"D1": '=COUNTIF(A:A,"合格")'} and [item["severity"] for item in items] == ["needs_review"]
+    assert formulas == {"D1": 7} and [item["category"] for item in items] == ["formula_value_fixed"]
+
+
+def test_resume_restores_numbers_that_excel_recalculated_in_the_unfinished_output(tmp_path: Path) -> None:
+    from openpyxl.worksheet.formula import ArrayFormula
+
+    paths = []
+    for name, states, numbers in (("a.xlsx", ["合格", "不合格"], (2, 3)), ("b.xlsx", ["Pass", "不合格"], (4, 7))):
+        path = _book(tmp_path / name, {"D2": "=D1*3"}, states)
+        book = openpyxl.load_workbook(path)
+        book.active["D1"], book.active["E1"], book.active["E2"] = "=LEN(A1)", ArrayFormula("E1:E3", "=LEN(A1:A3)"), numbers[1]
+        book.active["E3"] = "空" if name == "a.xlsx" else 4
+        book.calculation.fullCalcOnLoad = False
+        book.save(path)
+        paths.append(_save_results(path, D1=str(numbers[0]), D2=str(numbers[0] * 3), E1=str(numbers[0])))
+    with zipfile.ZipFile(paths[0]) as package:
+        parts = {name: package.read(name) for name in package.namelist()}
+    with zipfile.ZipFile(paths[0], "w") as package:  # 原来显示空文字
+        for name, data in parts.items():
+            package.writestr(name, re.sub(rb'<c r="E3"[^>]*>.*?</c>', b'<c r="E3" t="str"><v></v></c>', data))
+    formulas, _ = _write(paths[1], allowed_positions={"数据": {"A2"}}, original_path=paths[0])
+    assert formulas == {"D1": 2, "D2": "=D1*3", "E1": 2, "E2": 3, "E3": ""}
+    assert openpyxl.load_workbook(paths[1]).calculation.fullCalcOnLoad  # D2 存着的还是 12
 
 
 @pytest.mark.parametrize("resumed", [False, True])
@@ -241,6 +331,7 @@ def test_sheet_named_like_a_kept_original_is_an_ordinary_sheet_when_the_file_has
     [
         ('IF(AND(A2="合格",E2<>""),1,0)', 'IF(LEFT(A2,1)="合","x","")'),
         ('COUNTIFS(A:A,"合格",E:E,"")', 'IF(LEFT(A2,1)="合","x","")'),
+        ('COUNTIFS(A:A,"合格",E:E,"<>")', 'IF(B2>9,"x","")'),  # 显示空文字的公式也算
         ('COUNTIFS(A:A,"合格",E:E,">0")', 'IF(LEFT(A2,1)="合",1,"")'),
         ('COUNTIFS(A:A,"合格",E:E,3)', "LEN(A2)"),
         ('COUNTIF(A:A,"合格")+COUNTBLANK(E1:E5)', 'IF(LEFT(A2,1)="合","x","")'),
@@ -252,25 +343,17 @@ def test_sheet_named_like_a_kept_original_is_an_ordinary_sheet_when_the_file_has
         ('COUNTIF(A:A,"合格")+MATCH(2,E1:E5,0)', "LEN(A2)"),
         ('COUNTIF(A:A,"合格")+LOOKUP(B2,E1:E5,B1:B5)', "LEN(A2)"),
         ('COUNTIF(A:A,"合格")+_xlfn.XLOOKUP(2,E1:E5,B1:B5)', "LEN(A2)"),
-        ('COUNTIF(A:A,"合格")/E2', 'COUNTIF(A:A,"合格")'),  # 换过字的也不当准：最后不一定真换
     ],
 )  # fmt: skip
-@pytest.mark.parametrize("computed", [True, False])
-def test_formula_reading_formulas_that_may_change_is_left_alone(tmp_path: Path, formula: str, helper: str, computed: bool) -> None:
-    path = _book(tmp_path / "a.xlsx", {"D1": f"={formula}", "E2": f"={helper}", "F2": "=E2*2"})
-    if computed:  # 存着数字结果：看不出是文字，只能靠它读了什么来判断
-        shown = '<v></v>' if '""' in helper else "<v>1</v>"
-        with zipfile.ZipFile(path) as package:
-            parts = {name: package.read(name) for name in package.namelist()}
-        xml = parts["xl/worksheets/sheet1.xml"].decode()
-        xml = xml.replace('<c r="E2">', '<c r="E2" t="str">') if '""' in helper else xml
-        parts["xl/worksheets/sheet1.xml"] = re.sub(r"<v\s*/>|<v></v>", shown, xml).encode()
-        with zipfile.ZipFile(path, "w") as package:
-            for name, data in parts.items():
-                package.writestr(name, data)
-    formulas, items = _write(path)
-    assert formulas["D1"] == f"={formula}"
-    assert [item["severity"] for item in items if item["cell"] == "D1"] == ["needs_review"]
+def test_formula_reading_formulas_that_may_change(tmp_path: Path, formula: str, helper: str) -> None:
+    """帮忙的公式改成固定值以后，读它的照样能换字；没有存结果、改不了时，读它的也不动。"""
+    formulas = {"D1": f"={formula}", "E2": f"={helper}", "F2": "=E2*2"}
+    kept, _ = _write(_book(tmp_path / "a.xlsx", formulas))
+    proven = helper in ("B2", 'IF(B2>9,"x","")')
+    assert (kept["D1"] == f"={formula}") == (not proven or "名称" in formula)
+    fixed, _ = _write(_save_results(_book(tmp_path / "b.xlsx", formulas), E2="" if '"")' in helper else "7"), formula_display_value_backfill=True)
+    assert fixed["D1"] == (7 if "名称" in formula else f"={formula}".replace('"合格"', '"Pass"'))
+    assert str(fixed.get("E2", "")).startswith("=") == proven
 
 
 def test_translation_that_becomes_a_number_is_counted_by_number_conditions(tmp_path: Path) -> None:
@@ -283,19 +366,18 @@ def test_translation_that_becomes_a_number_is_counted_by_number_conditions(tmp_p
     "formula",
     [
         'SUMPRODUCT((A2:A5="合格")*(RIGHT(C2:C5,1)="班"))', 'COUNTIFS(A2:A5,"合格",C2:C5,"*"&F1&"*")', 'IF(A2="合格",LEN(C2),0)',
-        'IF(AND(A2="合格",ISNUMBER(FIND("甲",C2))),1,0)', 'COUNTIFS(A2:A5,"合格",C2:C5,"甲"&"*")', 'COUNTIFS(A2:A5,"合格",C2:C5,C3)',
-        'COUNTIFS(A2:A5,"合格",E2:E5,"甲")', 'LEN(VLOOKUP("合格",A2:C5,3,FALSE))', 'VLOOKUP("合格",A2:C5,B1,FALSE)',
-        'COUNTIF(A2:A5,"合格")+LEN(INDIRECT("C2"))', 'COUNTIF(A2:A5,"合格")+LEN(OFFSET(B2,0,1))', 'IF(A2="合格",IF(C2=C3,1,2),0)',
-        'IF(A2="合格",LEN(名称),0)',
+        'IF(AND(A2="合格",ISNUMBER(FIND("甲",C2))),1,0)', 'COUNTIFS(A2:A5,"合格",C2:C5,"甲"&"*")',
+        'COUNTIFS(A2:A5,"合格",E2:E5,"甲")', 'LEN(VLOOKUP("合格",A2:C5,3,FALSE))',
+        'COUNTIF(A2:A5,"合格")+LEN(INDIRECT("C2"))', 'COUNTIF(A2:A5,"合格")+LEN(OFFSET(B2,0,1))',         'IF(A2="合格",LEN(名称),0)',
     ],
 )  # fmt: skip
 @pytest.mark.parametrize("only", [True, False])
-def test_formula_that_also_reads_translated_cells_elsewhere_is_left_alone(tmp_path: Path, formula: str, only: bool) -> None:
+def test_formula_that_also_reads_translated_cells_elsewhere_becomes_its_saved_number(tmp_path: Path, formula: str, only: bool) -> None:
     extra = {**{f"C{row}": "甲班" for row in range(2, 6)}, **{f"E{row}": f"=LEFT(C{row},1)" for row in range(2, 6)}}
-    path = _book(tmp_path / "a.xlsx", {"D1": f"={formula}", **extra})
+    path = _save_results(_book(tmp_path / "a.xlsx", {"D1": f"={formula}", **extra}), **{f"E{row}": "甲" for row in range(2, 6)})
     formulas, items = _write(path, translations={**TRANSLATIONS, "甲班": "Class A"}, output_translation_only=only)
-    assert formulas["D1"] == f"={formula}"
-    assert [(item["cell"], item["severity"]) for item in items] == [("D1", "needs_review")]
+    assert formulas["D1"] == 7
+    assert [(item["cell"], item["category"]) for item in items] == [("D1", "formula_value_fixed")]
 
 
 @pytest.mark.parametrize(
@@ -309,8 +391,10 @@ def test_reading_numbers_or_only_counting_cells_does_not_stop_the_swap(tmp_path:
 
 def test_kept_original_sheet_lists_nothing_that_only_reads_itself(tmp_path: Path) -> None:
     formulas = {"D1": '=IF(B1>5,1,"合格")', "D2": '=COUNTIF(A:A,"合格"&"")'}
-    _, items = _write(_book(tmp_path / "a.xlsx", formulas), keep_original_sheets=True)
+    path = _save_results(_book(tmp_path / "a.xlsx", formulas))
+    _, items = _write(path, keep_original_sheets=True)
     assert [(item["worksheet"], item["cell"]) for item in items] == [("数据", "D2")]
+    assert openpyxl.load_workbook(path)["数据_原文"]["D2"].value == formulas["D2"]
 
 
 def test_conditional_formats_and_dropdowns_are_listed_only(tmp_path: Path) -> None:
@@ -330,11 +414,13 @@ def test_conditional_formats_and_dropdowns_are_listed_only(tmp_path: Path) -> No
 
 
 def test_swapped_formulas_are_reported_but_not_counted(tmp_path: Path) -> None:
-    _, items = _write(_book(tmp_path / "a.xlsx", {"D1": '=COUNTIF(A:A,"合格")', "D2": '=COUNTIF(A:A,"*合格")'}))
-    review = _review(items)
+    _, items = _write(_book(tmp_path / "a.xlsx", {"D1": '=COUNTIF(A:A,"合格")', "D2": '=COUNTIF(A:A,"*合格")'}), swap=False)
+    _, done = _write(_save_results(_book(tmp_path / "b.xlsx", {"D1": '=COUNTIF(A:A,"合格")', "D2": '=COUNTIF(A:A,"*合格")'})))
+    assert [item["category"] for item in done] == ["formula_text_replaced", "formula_value_fixed"]
+    review = _review([items[1], *done])
     assert review["counts"] == {"key_info": 2, "formula_text_mismatch": 1} and review["total_count"] == 3
-    assert len(review["items"]) == 2 and review_count({"review": review}) == 3
+    assert len(review["items"]) == 3 and review_count({"review": review}) == 3
     dropped = drop_confirmed({"review": review}, {"甲"})["review"]
     assert dropped["total_count"] == 1 and "info" not in dropped["counts"]
-    only_swapped = _review([item for item in items if item["severity"] == "info"])
+    only_swapped = _review(done)
     assert only_swapped["total_count"] == 2 == review_count({"review": only_swapped})
