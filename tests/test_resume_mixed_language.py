@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+import time
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -183,6 +184,24 @@ def test_a_failed_retry_or_review_is_done_again(tmp_path: Path, failing: str) ->
     results = run(tmp_path / "2.jsonl", model, [REBAR], previous=tmp_path / "1.jsonl", only=True)
     assert results[REBAR].translation == FIXED[REBAR][1]
     assert all("上一轮结果未通过质量校验" in s or "verdict" in s for s in model.systems), "第一遍的回答已经付过钱"
+
+
+def test_a_failed_retry_counts_even_when_the_review_answered_first(tmp_path: Path) -> None:
+    """复查先放行了一个仍有外文的「疑似写错」，重试随后没答成：同样不算定了。"""
+
+    class Broken(KeepsForeignEngine):
+        def chat(self, system: str, user: str) -> str:
+            if isinstance(json.loads(user), dict):
+                return json.dumps({"verdict": "accept"})
+            if "上一轮结果未通过质量校验" in system:
+                time.sleep(0.2)
+                raise RuntimeError("down")
+            return json.dumps([{"id": "m0001", "action": "foreign_noise_suspected",
+                                "translation": "Armatures Rebar HRB400 Ø12", "note": ""}])
+
+    run(tmp_path / "1.jsonl", Broken(fixes_on_retry=False), [REBAR], only=True)
+    results = run(tmp_path / "2.jsonl", KeepsForeignEngine(fixes_on_retry=True), [REBAR], previous=tmp_path / "1.jsonl", only=True)
+    assert results[REBAR].translation == FIXED[REBAR][1]
 
 
 def test_counts_include_mixed_answers(tmp_path: Path) -> None:

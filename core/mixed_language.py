@@ -898,6 +898,7 @@ def _recover_one_mixed_result(
                     continue
                 if candidate is None:
                     continue
+                cut_short = cut_short or candidate.cut_short
                 if fallback is None:
                     fallback = candidate
                 if (
@@ -909,7 +910,7 @@ def _recover_one_mixed_result(
     stats.failed_count += 1
     if fallback is None:
         return _uncertain_result(result.source, note="recovery_failed")
-    fallback.cut_short = fallback.cut_short or cut_short
+    fallback.cut_short = cut_short
     return fallback
 
 
