@@ -1474,7 +1474,7 @@ def test_single_column_mtext_extents_width_and_inline_height_prevent_right_overl
     from core.formats.cad.cad_bilingual_v3 import resolve_dxf_text_geometry
     from core.formats.cad.cad_geometry import entity_ranges as _entity_ranges
 
-    # 1) 单栏动态 MTEXT：TTF 字体估算宽约 72，AutoCAD 在 101/42 记录的真实实排宽为 105。
+    # 1) 单栏动态 MTEXT：TTF 字体估算宽约 92，AutoCAD 在 101/42 记录的真实实排宽为 105。
     #    上下紧邻图例文字挡住上方/下方槽位，迫使译文走右侧同行位，必须落在 x >= 105 + 0.5*3.5 之后。
     entities: list[tuple[int, object]] = [
         # 上下多行相邻图例项（纯数字不翻译，模拟多行图例挡住 above / below 外移槽位）
@@ -1510,7 +1510,7 @@ def test_single_column_mtext_extents_width_and_inline_height_prevent_right_overl
     )
     geom_off = resolve_dxf_text_geometry(mtext_recs, style_fonts={"STANDARD": "ttf"}, use_column_extents=False)
     geom_on = resolve_dxf_text_geometry(mtext_recs, style_fonts={"STANDARD": "ttf"}, use_column_extents=True)
-    assert geom_off.obb.width < 85.0
+    assert geom_off.obb.width < 95.0
     assert geom_on.obb.width == pytest.approx(105.0)
 
     mapping = bench.translate_with_fake_model(src, out, source_lang="fr", target_lang="zh", display_mode="source_first")

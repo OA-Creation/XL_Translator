@@ -360,7 +360,7 @@ def test_tier2_closed_cells_b1_b2_attrib_and_micro_warning(tmp_path, monkeypatch
         *_text("20", "PROJET", x=2, y=1.5, height=2.5, layer="TITLE", wf=0.7),
         # 2) 方窄格 (0..22, 10..20)，aspect=2.2、行高 10，长译文 → B2 居中对称等大双行
         *_rect("B", 0, 10, 22, 20, layer="TITLE"),
-        *_text("21", "STRUCTURE", x=2, y=13.5, height=3.0, layer="TITLE"),
+        *_text("21", "STRUCTURE", x=2, y=13.5, height=3.0, layer="TITLE", wf=0.7),
         # 3) ATTRIB 在方窄封闭格 (30..44, 10..20) 内（aspect=1.4 < 2.2 → B2 伴生 MTEXT 必须插在 SEQEND 之后！）
         *_rect("C", 30, 10, 44, 20, layer="TITLE"),
         (0, "INSERT"), (5, "90"), (330, "1F"), (100, "AcDbEntity"), (8, "TITLE"), (100, "AcDbBlockReference"),

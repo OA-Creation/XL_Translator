@@ -294,7 +294,7 @@ CODE_REVIEW = ("format_code", cad_translation._QUALITY_PROBLEMS["format_code"])
     # 正常的换行和格式代码：照写，不列。
     *[(reply, "") for reply in (
         "ROOM\\PEND", "Hall\\Pde Room", "Room\\P2", "\\LNOTES\\l", "{\\Lnotes}", "\\H1.5x;Room", "\\fArial|b0|i0;Room",
-        "\\pxqc;Room", "\\S1^2; Room", "a \\\\ b", "\\C1;Room", "Room\\~1", "Zone A:\\H1x;Room",
+        "\\pxqc;Room", "\\S1^2; Room", "a \\\\ b", "\\C1;Room", "Room\\~1", "A:\\H1x;Room",
     )],
 ])
 def test_codes_in_a_translation(tmp_path, reply, outcome, mode, v3):

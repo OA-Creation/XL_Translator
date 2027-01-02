@@ -14,6 +14,8 @@ from core.formats.cad.cad_spatial_index import OrientedBox, is_finite_obb
 
 #: 一个容器最多算这么多处，防止阵列套阵列的图块把内存占满。
 MAX_BLOCK_TEXTS = 100_000
+#: 一个画着表的图块插进图纸的处数超过这么多，就不逐处核对旁边有没有空白，当作没有。
+MAX_PLACEMENTS = 200
 
 Container = tuple[str, str]
 Affine = tuple[float, float, float, float, float, float]
@@ -25,6 +27,8 @@ class BlockRefs(Protocol):
     def refs(self, container: Container) -> Sequence[Any]: ...
 
     def copies(self, ref: Any, parent: Affine) -> Iterable[Affine]: ...
+
+    def parents(self, name: str) -> Sequence[tuple[Container, Any]]: ...
 
 
 def transform_box(box: OrientedBox, m: Affine) -> OrientedBox:
@@ -41,6 +45,30 @@ def transform_box(box: OrientedBox, m: Affine) -> OrientedBox:
         mid_u * ux - mid_v * uy, mid_u * uy + mid_v * ux,
         max(along) - min(along), max(across) - min(across), math.degrees(math.atan2(uy, ux)) % 360.0,
     )
+
+
+def placements_outside(blocks: BlockRefs, container: Container, box: OrientedBox) -> list[tuple[Container, OrientedBox]] | None:
+    """图块里的一块地方，在每一处插入它的图上（逐层往外）落在哪：``[(外层容器, 外框)]``。
+
+    在图块里加东西只看图块自己不够：旁边的表、图框画在图块外面（图签、标准表格多半各是一个图块）。
+    处数超过 ``MAX_PLACEMENTS`` 时返回 ``None``。
+    """
+    out: list[tuple[Container, OrientedBox]] = []
+    queue = [(container, box, frozenset({container}))]
+    while queue:
+        inner, spot, visited = queue.pop()
+        if inner[0] != "BLOCK":
+            continue
+        for parent, ref in blocks.parents(inner[1]):
+            if parent in visited or ref.hidden:
+                continue
+            for m in blocks.copies(ref, (1.0, 0.0, 0.0, 1.0, 0.0, 0.0)):
+                if len(out) >= MAX_PLACEMENTS:
+                    return None
+                placed = transform_box(spot, m)
+                out.append((parent, placed))
+                queue.append((parent, placed, visited | {parent}))
+    return out
 
 
 class BlockTextBoxes:

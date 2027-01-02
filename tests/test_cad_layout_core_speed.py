@@ -434,7 +434,7 @@ def _dxf_wrap(entities: list[tuple[int, str]]) -> str:
         (0, "ENDTAB"),
         (0, "TABLE"), (2, "STYLE"), (5, "3"), (70, "1"),
         (0, "STYLE"), (5, "11"), (100, "AcDbSymbolTableRecord"), (100, "AcDbTextStyleTableRecord"),
-        (2, "Standard"), (70, "0"), (40, "0.0"), (41, "1.0"), (50, "0.0"), (71, "0"), (3, "txt.shx"),
+        (2, "Standard"), (70, "0"), (40, "0.0"), (41, "1.0"), (50, "0.0"), (71, "0"), (3, "gbenor.shx"),
         (0, "ENDTAB"),
         (0, "ENDSEC"),
         (0, "SECTION"), (2, "ENTITIES"),

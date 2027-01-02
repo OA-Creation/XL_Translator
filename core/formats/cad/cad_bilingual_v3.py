@@ -45,7 +45,7 @@ from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace as _dc_replace
 from typing import Any, NamedTuple
 
-from core.formats.cad.cad_block_texts import BlockTextBoxes
+from core.formats.cad.cad_block_texts import BlockTextBoxes, placements_outside
 from core.formats.cad.cad_columns import is_placeable_column_mtext, mtext_columns
 from core.formats.cad.cad_control_codes import (
     close_line_toggles,
@@ -2526,6 +2526,7 @@ class _BlockSegmentIndex:
         # 各容器里直接画的椭圆、样条、实心块、填充（隐藏的不算）。
         self._shapes: dict[tuple[str, str], list[_Shape]] = {}
         self._refs: dict[tuple[str, str], list[_BlockRef]] = {}
+        self._parents: dict[str, list[tuple[tuple[str, str], _BlockRef]]] | None = None
         self._bases: dict[str, tuple[float, float]] = {}
         self._viewports: dict[tuple[str, str], list[Viewport]] = {}
         self._bbox_cache: dict[str, _BBox2D | None] = {}
@@ -2756,6 +2757,15 @@ class _BlockSegmentIndex:
         for copy in range(min(ref.cols * ref.rows, _MAX_BLOCK_ARRAY_COPIES)):
             col, row = divmod(copy, ref.rows)
             yield _compose_affine(parent, _block_ref_affine(ref, base, col, row))
+
+    def parents(self, name: str) -> Sequence[tuple[tuple[str, str], _BlockRef]]:
+        """哪些地方插入了这个图块：``[(插在哪个容器里, 那次插入)]``。"""
+        if self._parents is None:
+            self._parents = {}
+            for container, refs in self._refs.items():
+                for ref in refs:
+                    self._parents.setdefault(ref.name, []).append((container, ref))
+        return self._parents.get(name, ())
 
     def _block_bbox(self, name: str, visiting: frozenset[str] = frozenset()) -> _BBox2D | None:
         if name in self._bbox_cache:
@@ -3944,7 +3954,8 @@ def _apply_layout_core(
             block_text_indices[container] = idx
         return idx.text_overlap(box)[0] > OVERLAP_SLIGHT
 
-    def frame_of(container: tuple[str, str], box: OrientedBox, height: float):
+    def frame_of(container: tuple[str, str], box: OrientedBox, height: float, *, drawn: bool = False):
+        """包着这块的图框；没画图框时给一个估的范围，``drawn`` 时给 ``None``。"""
         if abs((box.rotation_deg + 180.0) % 360.0 - 180.0) > 1e-3:
             return None
         cache = frame_caches.get(container)
@@ -3952,7 +3963,31 @@ def _apply_layout_core(
             cache = _SheetFrameCache(solid_segments.get(container, ()), obbs_by_container.get(container, ()))
             frame_caches[container] = cache
         left, right, bottom, top = box.local_bounds()
-        return cache.detect((left, right, bottom, top), height)[0]
+        inner, outer = cache.detect((left, right, bottom, top), height)
+        return None if drawn and inner != outer else inner
+
+    def clear_outside(container: tuple[str, str], table: OrientedBox, spot: _BBox2D, height: float) -> bool:
+        """表画在图块里：``spot`` 这块地方在插入这个图块的每一处都空着（不压别的字和线，不出图框）才能用。"""
+        x0, y0, x1, y1 = spot
+        spots = placements_outside(block_segments, container, OrientedBox((x0 + x1) / 2, (y0 + y1) / 2, x1 - x0, y1 - y0, 0.0))
+        tables = placements_outside(block_segments, container, table)
+        if spots is None or tables is None:
+            return False
+        for (parent, box), (_parent, placed_table) in zip(spots, tables, strict=True):
+            if check_stop is not None:
+                check_stop()
+            aabb = box.aabb()
+            if get_container_core_index(parent).text_overlap(box)[0] > OVERLAP_SLIGHT:
+                return False
+            segments = [*get_side_seg_index(parent).query(*aabb), *block_segments.segments_in(parent, [aabb], check_stop)]
+            if any(box.intersects_segment(*segment) for segment in segments):
+                return False
+            frame = frame_of(parent, placed_table, height * placed_table.height / max(table.height, 1e-9), drawn=True)
+            if frame is not None and (
+                aabb[0] < frame[0] or aabb[2] > frame[1] or aabb[1] < frame[2] or aabb[3] > frame[3]
+            ):
+                return False
+        return True
 
     def text_style(translation: str, source_style: str) -> tuple[str, float, str]:
         target_cjk = sum(1 for char in translation if "\u3400" <= char <= "\u9fff") >= max(1, len(translation) // 4)
@@ -3999,11 +4034,13 @@ def _apply_layout_core(
         if on_block_text(container, job.box):
             continue  # 表里有图块画的字，照抄不全，不另画一张
         sides = ("left", "right") if display_mode == "translation_first" else ("right", "left")
-        extra_segments = block_segments.segments_in(
-            container,
-            side_table_candidate_boxes(job.cells, job.height, sides=sides, params=params),
-            check_stop,
-        )
+        spots = side_table_candidate_boxes(job.cells, job.height, sides=sides, params=params)
+        extra_segments = block_segments.segments_in(container, spots, check_stop)
+        if container[0] == "BLOCK":
+            sides = tuple(
+                side for side, spot in zip(sides, spots, strict=True)
+                if clear_outside(container, job.box, spot, job.height)
+            )
         side_seg_idx = get_side_seg_index(container)
         plan = plan_side_table(
             job.cells, job.texts,
@@ -4022,6 +4059,9 @@ def _apply_layout_core(
         placed_obbs.setdefault(container, []).append(plan.box)
         if container in container_core_indices:
             container_core_indices[container].add_text_box(plan.box)
+        # 画在图块里的译文表插到外层也占地方：别的图块、外层的表不再往那里画。
+        for parent, box in placements_outside(block_segments, container, plan.box) or ():
+            get_container_core_index(parent).add_text_box(box)
     in_note_blocks |= in_side_tables | in_cell_stacks
     for job in cell_stacks:
         placed_obbs.setdefault(job.container, []).extend(job.plan.boxes)
