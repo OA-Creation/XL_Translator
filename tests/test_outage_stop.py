@@ -122,11 +122,20 @@ class EveryKindOfTask(OfficeTaskCase):
         paid = [text for text in SENT if text in TEXTS]
         self.assertEqual(len(paid), 2)
 
-        clear_entries()
-        SENT.clear()
+        def resume() -> dict:
+            clear_entries()
+            SENT.clear()
+            scanned = self.client.post("/api/sources/scan", json={"surface": surface, "path": str(source)}).json()
+            return self._run(surface, source, resume_dir=scanned["previous_output"]["selected_dir"])
+
+        # 还没通就点了继续：再停一次，上次付过钱的仍然都在。
+        Link.left = 0
+        again = resume()
+        self.assertEqual((again["state"], SENT), ("stopped", []))
+        if surface == "cad":
+            self.assertEqual(self._message(again), self._message(first))
         Link.left = None
-        scanned = self.client.post("/api/sources/scan", json={"surface": surface, "path": str(source)}).json()
-        second = self._run(surface, source, resume_dir=scanned["previous_output"]["selected_dir"])
+        second = resume()
         self.assertEqual(sorted(text for text in SENT if text in TEXTS), sorted(set(TEXTS) - set(paid)))
         self.assertNotEqual(second["state"], "stopped")
 
