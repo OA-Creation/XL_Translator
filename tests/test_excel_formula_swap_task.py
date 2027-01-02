@@ -12,6 +12,7 @@ from xml.sax.saxutils import escape
 import openpyxl
 import pytest
 from lxml import etree
+from openpyxl.workbook.defined_name import DefinedName
 
 from core import bilingual_writer, task_runner
 from core.file_scanner import FileItem
@@ -200,6 +201,21 @@ class SwapAfterTheWholeTaskTests(IsolatedAppDataTestCase):
         again = Path(first["output_path"]).rename(self.root / "again.xlsx")
         (second,) = self._run([FileItem(path=again, name="again", size_kb=1.0)], ENGLISH)
         self.assertEqual(self._formulas(second), {"数据": swapped, "数据_原文": FORMULA})
+
+    def test_a_defined_name_still_means_the_same_cells_when_sheets_are_renamed(self) -> None:
+        """写单元格时分表还是原名，全部写完才改名：名称指的始终是原来那张。"""
+        book = openpyxl.Workbook()
+        book.active.title = "数据"
+        for text in ("合格", "不合格"):
+            book.active.append([text])
+        book.create_sheet("备注")["C1"] = '=COUNTIF(状态列,"合格")'
+        book.defined_names["状态列"] = DefinedName("状态列", attr_text="数据!$A$1:$A$2")
+        path = self.root / "named.xlsx"
+        book.save(path)
+        (result,) = self._run([FileItem(path=path, name="named", size_kb=1.0)], ENGLISH, sheet_names={"数据": "Data", "备注": "List"})
+        written = openpyxl.load_workbook(result["output_path"])
+        self.assertEqual(written["List"]["C1"].value, '=COUNTIF(状态列,"合格\nPassed")')
+        self.assertEqual(written.defined_names["状态列"].attr_text.replace("'", ""), "Data!$A$1:$A$2")
 
     def test_kept_copies_of_renamed_and_long_sheet_names_do_not_stop_the_swap(self) -> None:
         long = "很" * 31
