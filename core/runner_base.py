@@ -21,7 +21,7 @@ from typing import Any
 
 from loguru import logger
 
-from core.connection_switch_report import connection_switch_reporting
+from core.connection_switch_report import connection_switch_reporting, current_switch_reporter
 from core import call_ledger, outage_stop
 from core.active_outage_watch import ACTIVE_WATCH
 from core.call_ledger import format_timing_summary, format_usage_summary, task_ledger
@@ -67,6 +67,7 @@ class BaseTaskRunner:
         self._start_prepared = False
         # 嵌在别的任务里跑时（PDF「转成 Word」开一个 Word 任务），调用记进外层任务的账本。
         self._parent_ledger_context = call_ledger.capture()
+        self._parent_switch_reporter = current_switch_reporter()
         self._thread = threading.Thread(
             target=self._thread_main, daemon=True, name=self._thread_name
         )
@@ -84,7 +85,7 @@ class BaseTaskRunner:
             call_ledger.restored(parent),
             usage_metering(),
             task_ledger() as ledger,
-            connection_switch_reporting(self._report_live_connection),
+            connection_switch_reporting(getattr(self, "_parent_switch_reporter", None) or self._report_live_connection),
             # 嵌在外层任务里时用外层的：连不上时停的是外层，它再照用户按停止那样停里面的。
             outage_stop.watching(ACTIVE_WATCH.get() or self._watch_for_outage()),
         ):

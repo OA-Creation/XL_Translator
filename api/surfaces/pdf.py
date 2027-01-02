@@ -359,12 +359,13 @@ class PdfSurface(Surface):
 
     def build_runner(self, request: RunnerRequest) -> Runner:
         settings = request.settings
+        connection_chain = tuple(request.connection_chains.get("translation") or ())
         profile_requester = None
         profile_concurrency = 1
         if getattr(settings.pdf, "smart_context", False):
             profile_requester = _document_profile_requester(
                 settings,
-                tuple(request.connection_chains.get("translation") or ()),
+                connection_chain,
             )
             profile_concurrency = _document_profile_concurrency(settings)
         inplace_hooks = None
@@ -372,11 +373,11 @@ class PdfSurface(Surface):
         if _inplace_enabled(settings):
             inplace_hooks = _inplace_hooks(
                 settings,
-                tuple(request.connection_chains.get("translation") or ()),
+                connection_chain,
                 api_scheduler=request.api_schedulers.get("translation"),
             )
         else:
-            page_text_hooks = _page_text_hooks(settings)
+            page_text_hooks = _page_text_hooks(settings, connection_chain)
         from core.formats.pdf.pdf_image_translation import PdfImageTranslationRunner  # 用到时再加载（工作包 1.9）
 
         return PdfImageTranslationRunner(
@@ -392,6 +393,7 @@ class PdfSurface(Surface):
             profile_concurrency=profile_concurrency,
             inplace_hooks=inplace_hooks,
             page_text_hooks=page_text_hooks,
+            connection_chain=connection_chain,
         )
 
 
@@ -502,12 +504,12 @@ def _inplace_enabled(settings: AppSettings) -> bool:
     return getattr(settings.pdf, "translation_route", "auto") != "image"
 
 
-def _page_text_hooks(settings: AppSettings):
+def _page_text_hooks(settings: AppSettings, connection_ids: tuple[str, ...] = ()):
     """「全部用图像翻译」时，整页图像翻译前先读字、翻好（core/pdf_page_text_list.py）用的文本翻译
     模型和文字识别组件：与原位替换同一套（_inplace_hooks）。文本翻译模型没设置时也照常建，用到时
     翻译失败，这一页照旧只给图像模型翻译要求；建不起来就不先翻。"""
     try:
-        return _inplace_hooks(settings, ())
+        return _inplace_hooks(settings, connection_ids)
     except Exception as exc:  # noqa: BLE001 - the image pages still go out with the plain request
         logger.debug(f"[PDF] 整页图像翻译先翻文字：文本翻译回调建不起来：{exc!r}")
         return None
