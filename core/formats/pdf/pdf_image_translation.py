@@ -2179,6 +2179,11 @@ class PdfImageTranslationRunner(
             self._stop_reason = "user_stopped"
         self._stop_event.set()
 
+    def _stop_for_outage(self) -> None:
+        if not self._stop_reason:
+            self._stop_reason = "service_unreachable"
+        self.stop()
+
     def end_paused(self) -> None:
         """End a paused task while preserving its partial output package."""
         if not self._pause_event.is_set() or self._stop_event.is_set():

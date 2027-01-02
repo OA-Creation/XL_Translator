@@ -16,10 +16,11 @@ from core.batch_errors import PartialBatchError
 from core.formats.pdf.pdf_image_translation import PdfFileItem, PdfImageTranslationRunner
 from core.formats.pdf.pdf_vector import find_cjk_font
 from core.network_wait import NetworkGate, NetworkWaitLeft
-from core.outage_stop import RECOVERED, STOPPING, WAITING, OutageWatch
+from core.outage_stop import RECOVERED, STOPPING, WAITING, OutageWatch, guarded, guarded_later, watching
 from core.runner_base import BaseTaskRunner
 from core.task_runner_messages import DoneMsg, ErrorMsg, StoppedMsg
 from core.tm_manager import clear_entries
+from core.strong_retry import rewrap
 from settings import AppSettings, PdfSettings
 from tests.test_103_w7_preflight_resume import _minimal_dxf
 from tests.test_resume_ledger_office import SENT, TEXTS, FakeEngine, OfficeTaskCase
@@ -116,6 +117,8 @@ class EveryKindOfTask(OfficeTaskCase):
         self.assertTrue(self._message(first).endswith("请检查网络和模型服务，恢复后再继续。"))
         self.assertEqual([self._logs(first).count(line) for line in (WAITING, STOPPING)], [1, 1])
         self.assertGreater(Link.refused, 1)
+        if surface == "cad":
+            self.assertIn("可使用「继续上次翻译」继续", self._message(first))
         paid = [text for text in SENT if text in TEXTS]
         self.assertEqual(len(paid), 2)
 
@@ -201,6 +204,29 @@ def test_word_inside_a_pdf_task_stops_the_pdf_task(tmp_path, monkeypatch) -> Non
     assert [m.message for m in messages if isinstance(m, StoppedMsg)] == [
         "一直连不上模型服务：PDF 翻译已停止。请检查网络和模型服务，恢复后再继续。"]
     assert isinstance(runner._outage, OutageWatch)
+
+
+def test_an_unreachable_stronger_model_falls_back_at_once() -> None:
+    """最后一轮换的模型在别的地址：它连不上不算翻译服务断线，照旧马上改回翻译模型。"""
+    world = World()
+    with watching(world.watch):
+        engine = guarded(FakeEngine())
+    stronger = rewrap(engine, Flaky())
+    Link.left, Link.back = 0, None
+    with pytest.raises(httpx.ConnectError):
+        stronger.translate_batch([TEXTS[0]], "en", "P")
+    Link.left = None
+    assert (world.now, world.stopped, world.lines) == (1000.0, False, [])
+
+
+def test_an_engine_built_before_the_task_still_waits() -> None:
+    """CAD 在任务线程开始之前就建好引擎（译文件名、定词用）。"""
+    engine = guarded_later(Flaky())
+    world = World()
+    Link.left, Link.back, Link.refused = 0, 1, 0
+    with watching(world.watch):
+        assert engine.translate_batch([TEXTS[0]], "en", "P")
+    assert world.lines == [WAITING, RECOVERED]
 
 
 class World:
@@ -325,6 +351,8 @@ def test_pdf_pages_replaced_in_place_stop_and_keep_what_was_paid(tmp_path, monke
     first = translate()
     assert isinstance(first, StoppedMsg), first
     assert first.message.startswith("一直连不上模型服务：PDF 翻译已停止")
+    report = Path(first.manifest_path).read_text(encoding="utf-8")
+    assert "service_unreachable" in report and "user_stopped" not in report
     paid = list(sent)
     assert len(paid) == 1
     sent.clear()

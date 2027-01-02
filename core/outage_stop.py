@@ -122,21 +122,32 @@ def guarded(engine: Any) -> Any:
     return engine if watch is None or engine is None else _GuardedEngine(engine, watch)
 
 
+def guarded_later(engine: Any) -> Any:
+    """任务线程开始之前就要建好的引擎（CAD）：到发请求时再认是哪个任务。"""
+    return _GuardedEngine(engine, None)
+
+
 class _GuardedEngine:
     _delegates_capabilities = True  # engines.base_engine.engine_supports_chat 看里面那个引擎
+    #: 只管翻译这条连接：最后一轮换成别的模型时不套这一层（core.strong_retry），它连不上就照旧改回翻译模型。
+    _own_connection_only = True
 
-    def __init__(self, inner: Any, watch: OutageWatch) -> None:
+    def __init__(self, inner: Any, watch: OutageWatch | None) -> None:
         self.inner = inner
         self._watch = watch
 
     def __getattr__(self, name: str) -> Any:
         return getattr(self.__dict__["inner"], name)
 
+    def _call(self, send: Callable[[], Any]) -> Any:
+        watch = self._watch or ACTIVE_WATCH.get()
+        return send() if watch is None else watch.call(send)
+
     def translate_batch(self, *args: Any, **kwargs: Any) -> Any:
-        return self._watch.call(lambda: self.inner.translate_batch(*args, **kwargs))
+        return self._call(lambda: self.inner.translate_batch(*args, **kwargs))
 
     def translate_batch_with_sources(self, *args: Any, **kwargs: Any) -> Any:
-        return self._watch.call(lambda: self.inner.translate_batch_with_sources(*args, **kwargs))
+        return self._call(lambda: self.inner.translate_batch_with_sources(*args, **kwargs))
 
     def chat(self, *args: Any, **kwargs: Any) -> Any:
-        return self._watch.call(lambda: self.inner.chat(*args, **kwargs))
+        return self._call(lambda: self.inner.chat(*args, **kwargs))

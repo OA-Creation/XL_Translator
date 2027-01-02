@@ -55,6 +55,8 @@ def rewrap(wrapped: Any, base: Any) -> Any | None:
     inner = rewrap(state[attr], base)
     if inner is None:
         return None
+    if getattr(type(wrapped), "_own_connection_only", False):
+        return inner
     clone = object.__new__(type(wrapped))
     clone.__dict__.update(state)
     clone.__dict__[attr] = inner

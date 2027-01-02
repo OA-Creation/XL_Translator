@@ -115,6 +115,9 @@ class BaseTaskRunner:
         recorder = review_record.current()
         return outage_stop.guarded(recorder.wrap(engine) if recorder is not None else engine)
 
+    def _stop_for_outage(self) -> None:
+        self.stop()
+
     def _watch_for_outage(self) -> outage_stop.OutageWatch:
         """一直连不上模型服务时替用户按这个任务的「停止」（core.outage_stop）。"""
 
@@ -122,7 +125,7 @@ class BaseTaskRunner:
             self._log(level, text)
             self._queue.put(StatusMsg(f"状态：{text}"))
 
-        self._outage = outage_stop.OutageWatch(stop=self.stop, stopped=self._stop_event.is_set, notify=notify)
+        self._outage = outage_stop.OutageWatch(stop=self._stop_for_outage, stopped=self._stop_event.is_set, notify=notify)
         return self._outage
 
     def _report_live_connection(self, role: str, connection_id: str, label: str, model: str) -> None:

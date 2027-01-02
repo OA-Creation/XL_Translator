@@ -967,11 +967,16 @@ class CadTaskRunner(BaseTaskRunner):
                 item.update({key: value for key, value in batch_paths.items() if key in {"output_dir", "translated_dir", "review_dir"}})
             if self._stop_event.is_set():
                 completed_count = sum(1 for item in results if item.get("status") in {"succeeded", "needs_review"})
-                # 第一张图写完之前就停下时，没有断点可续（断点按文件记），输出目录也会
-                # 因为是空的被收掉，界面不会给「从断点继续」——说明文字要跟着说实话。
+                # 第一张图写完之前就停下时，输出目录因为是空的被收掉；翻过的文字只在续译记录里，
+                # 再打开这些图纸时能「继续上次翻译」。一句都没翻到才叫人重新开始。
+                answered = resume_writer is not None and any(
+                    done for _total, done in resume_ledger.file_progress(resume_writer.path).values()
+                )
                 stop_message = (
                     "已停止；已翻译的图纸均已保留，可使用「继续上次翻译」继续。"
                     if completed_count
+                    else "任务已停止，尚无图纸完成翻译；已翻译的文字均已保留，可使用「继续上次翻译」继续。"
+                    if answered
                     else "任务已停止，尚无图纸完成翻译；原图纸未改动，如有需要可重新开始翻译。"
                 )
                 self._queue.put(
