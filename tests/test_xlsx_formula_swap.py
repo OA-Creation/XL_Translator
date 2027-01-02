@@ -164,6 +164,19 @@ def test_lookup_key_longer_than_excel_accepts_is_not_proven(tmp_path: Path, leng
         assert _write(path, translations={"合格": "P" * length})[0] == {"D1": formula if alive else 7}
 
 
+@pytest.mark.parametrize(("key", "area"), [("数据", "数据_原文"), ("数据_原文", "数据")])
+def test_translated_text_looked_up_in_a_kept_original_sheet_is_not_proven(key: str, area: str) -> None:
+    from core.xlsx_formula_proof import Unproven, prove
+    from core.xlsx_formula_swap import SwapPlanner, tokens_of
+
+    planner = SwapPlanner()
+    planner.sheet("数据")
+    planner.sheet("数据_原文", untouched=True)
+    planner.text_cell("数据", 1, 1, "合格", "Pass")
+    with pytest.raises(Unproven):
+        prove(planner, tokens_of(f"MATCH({key}!A1,{area}!A:A,0)"), "数据", 1, 4, None)
+
+
 @pytest.mark.parametrize("extra", ["通过", "Pass", "pass", "合格 ", "ＰＡＳＳ", '=IF(B1=1,"合格","")'])
 def test_range_where_the_new_text_would_count_something_else_is_left_alone(tmp_path: Path, extra: str) -> None:
     """两个原文译成同一个词、本来就有这个词、只差空格或全角、还会重算出文字的公式：换了会多数或少数。"""

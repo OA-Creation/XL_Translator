@@ -343,7 +343,7 @@ class SwapPlanner:
 
     def same_matches(self, area: Area, key: Area, criterion: bool, wildcards: bool) -> bool:
         """按 ``key`` 各格的内容去 ``area`` 里找，译前译后找到的是不是同样那些格。``criterion``：条件统计，文字会当成数字比。"""
-        if key.sheet in self.untouched or self._live[area.sheet].first_in(area) is not None or self._live[key.sheet].first_in(key) is not None:
+        if {key.sheet, area.sheet} & self.untouched or self._live[area.sheet].first_in(area) is not None or self._live[key.sheet].first_in(key) is not None:
             return False
         if criterion and self.valuelike_in(area):
             return False
