@@ -24,6 +24,7 @@ import re
 import shutil
 import time
 from collections.abc import Callable, Mapping
+from dataclasses import MISSING, fields, is_dataclass
 from pathlib import Path
 from typing import Any, TypeVar
 
@@ -161,11 +162,47 @@ def update_ledger(task_id: str, ledger: Mapping[str, Any]) -> None:
     write_json(task_dir(task_id) / LEDGER_NAME, {"schema_version": SCHEMA_VERSION, **ledger})
 
 
+def fill_new_fields(value: Any) -> None:
+    """Records written before an update lack the fields it added. Without a default the state is unusable."""
+    if is_dataclass(value) and not isinstance(value, type):
+        for item in fields(value):
+            if item.name in value.__dict__:
+                fill_new_fields(value.__dict__[item.name])
+            elif item.default_factory is not MISSING:
+                value.__dict__[item.name] = item.default_factory()
+            elif item.default is not MISSING:
+                value.__dict__[item.name] = item.default
+            else:
+                raise TypeError(f"{type(value).__name__}.{item.name}")
+    elif isinstance(value, dict):
+        for child in value.values():
+            fill_new_fields(child)
+    elif isinstance(value, (list, tuple, set)):
+        for child in value:
+            fill_new_fields(child)
+
+
+def _rebuilt_settings(settings: Any) -> Any:
+    """Settings stored by an older version, read the way an older settings file is: fields added since then get their
+    defaults. Attributes outside the saved fields are carried over."""
+    if settings is None:
+        return None
+    fresh = type(settings).model_validate(settings.model_dump(warnings=False))
+    for name in type(settings).__private_attributes__:
+        if hasattr(settings, name):
+            setattr(fresh, name, getattr(settings, name))
+    return fresh
+
+
 def load_replay(task_id: str) -> dict[str, Any] | None:
     path = task_dir(task_id) / REPLAY_NAME
     try:
         # 这份文件是本软件自己在本机应用数据里写的（和 settings.json、tm.db 同一处）。
         value = pickle.loads(_read_bytes(path))
+        if isinstance(value, dict) and isinstance(request := value.get("request"), dict):
+            # 取出来的对象没有后来新加的字段，一用到就出错。
+            fill_new_fields(request.get("options"))
+            request["settings"] = _rebuilt_settings(request.get("settings"))
     except FileNotFoundError:
         return None
     except RecordBusyError:

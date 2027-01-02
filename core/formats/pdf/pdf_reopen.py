@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-from dataclasses import MISSING, fields, is_dataclass
 from functools import partial
 from pathlib import Path
 import pickle
@@ -16,7 +15,9 @@ from core.formats.pdf.pdf_models import INTERRUPTED, SOURCE_TYPE_IMAGE, PdfPageA
 from core.formats.pdf.review_edit import output_slots
 from core.internal_switches import SCAN_NUMBER_CONFIRM, is_enabled
 from core.review_edit import number_choices
-from core.review_edit.store import RecordBusyError, _atomic_write_bytes, _read_bytes, delivered_path, rebuilt, task_dir
+from core.review_edit.store import (
+    RecordBusyError, _atomic_write_bytes, _read_bytes, delivered_path, fill_new_fields, rebuilt, task_dir,
+)
 
 STATE_NAME = "scan-runner.pickle"
 _VERSION = 1
@@ -74,7 +75,7 @@ def load(task_id: str) -> dict[str, Any] | None:
         state = pickle.loads(_read_bytes(state_path(task_id)))
         if state["version"] != _VERSION:
             return None
-        _fill_new_fields(state["runner"])
+        fill_new_fields(state["runner"])
         return state
     except RecordBusyError:
         raise
@@ -83,26 +84,6 @@ def load(task_id: str) -> dict[str, Any] | None:
     except Exception as exc:  # noqa: BLE001 - damaged, or written by an incompatible version.
         logger.warning(f"[PDF] 重画状态读不出来，这次任务只能查看：{exc!r}")
     return None
-
-
-def _fill_new_fields(value: Any) -> None:
-    """Records written before an update lack the fields it added. Without a default the state is unusable."""
-    if is_dataclass(value) and not isinstance(value, type):
-        for item in fields(value):
-            if item.name in value.__dict__:
-                _fill_new_fields(value.__dict__[item.name])
-            elif item.default_factory is not MISSING:
-                value.__dict__[item.name] = item.default_factory()
-            elif item.default is not MISSING:
-                value.__dict__[item.name] = item.default
-            else:
-                raise TypeError(f"{type(value).__name__}.{item.name}")
-    elif isinstance(value, dict):
-        for child in value.values():
-            _fill_new_fields(child)
-    elif isinstance(value, (list, tuple, set)):
-        for child in value:
-            _fill_new_fields(child)
 
 
 def update(task_id: str, state: dict[str, Any] | None, change: Callable[[Any], Any]) -> None:
