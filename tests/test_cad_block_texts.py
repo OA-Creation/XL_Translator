@@ -155,6 +155,87 @@ def test_side_table_goes_left_when_a_block_text_is_on_the_right(tmp_path, layout
     assert all(max(x1, x2) < 15700.0 for x1, _y1, x2, _y2 in drawn)
 
 
+def _table_block(name: str, handle: str) -> Pairs:
+    """图块里一张 2×3 的表：x 0–9000，y 0–2200。横线一格一段，外圈不会被当成图框。"""
+    xs, ys = (0.0, 3000.0, 6000.0, 9000.0), (2200.0, 1100.0, 0.0)
+    body: list[tuple[int, object]] = []
+    for n, (y, (x0, x1)) in enumerate((y, pair) for y in ys for pair in zip(xs, xs[1:])):
+        body += _line(f"{handle}A{n}", x0, y, x1, y)
+    for n, x in enumerate(xs):
+        body += _line(f"{handle}B{n}", x, ys[0], x, ys[-1])
+    for n, word in enumerate(("构件名称", "混凝土", "备注说明", "框架柱", "框架梁", "钢筋表")):
+        body += _text(f"{handle}C{n}", xs[n % 3] + 200.0, ys[n // 3] - 800.0, 350.0, word)
+    return _block(name, handle, *body)
+
+
+def _drawn_in_blocks(tmp_path, monkeypatch, blocks: Pairs, entities: Pairs) -> list[tuple[float, float]]:
+    """图块里新画的格线的横坐标（图块坐标）：译文表画在哪一边；没画是空的。"""
+    monkeypatch.setattr(layout_core, "plan_cell_stack", lambda *_args, **_kwargs: None)
+    folder = tmp_path / f"run{len(list(tmp_path.iterdir()))}"
+    folder.mkdir()
+    _added, _others, src, out = _translate(folder, blocks, entities)
+
+    def lines(path: Path) -> dict[str, tuple[float, float]]:
+        records = ct._parse_dxf(path.read_text(encoding="utf-8"))
+        first = next(n for n, r in enumerate(records) if r.code == 2 and r.value.strip() == "BLOCKS")
+        last = next(n for n, r in enumerate(records) if r.code == 2 and r.value.strip() == "ENTITIES")
+        heads = [n for n, r in enumerate(records) if r.code == 0 and first < n < last]
+        found = {}
+        for a, b in zip(heads, heads[1:]):
+            if records[a].value.strip() == "LINE":
+                fields = {r.code: r.value.strip() for r in records[a:b]}
+                found[fields[5]] = (float(fields[10]), float(fields[11]))
+        return found
+
+    before = lines(src)
+    return [xs for handle, xs in lines(out).items() if handle not in before]
+
+
+# 图框 0–42000 × 0–14000，正中已有一张表（15700–26300 × 7000–10300）；图块里的表宽 9000、高 2200。
+def test_side_table_in_a_block_is_drawn_beside_it_when_the_sheet_is_empty_there(tmp_path, layout_on, monkeypatch):  # noqa: F811
+    drawn = _drawn_in_blocks(tmp_path, monkeypatch, _table_block("TBL", "201"), _insert("TBL", "301", 15000.0, 2000.0))
+    assert drawn and all(min(xs) > 9000.0 for xs in drawn)
+
+
+@pytest.mark.parametrize("neighbour", ["text", "line", "block"])
+def test_side_table_in_a_block_keeps_off_what_is_drawn_around_the_block(tmp_path, layout_on, monkeypatch, neighbour):  # noqa: F811
+    blocks = _table_block("TBL", "201") + _block("TAG", "401", *_text("402", 0.0, 0.0, 400.0, "ABC-123"))
+    beside = {
+        "text": _text("302", 28000.0, 3000.0, 400.0, "ABC-123"),
+        "line": _line("302", 28000.0, 1500.0, 28000.0, 5000.0),
+        "block": _insert("TAG", "302", 28000.0, 3000.0),
+    }[neighbour]
+    drawn = _drawn_in_blocks(tmp_path, monkeypatch, blocks, _insert("TBL", "301", 15000.0, 2000.0) + beside)
+    assert drawn == []
+
+
+def test_side_table_in_a_block_needs_room_at_every_insert(tmp_path, layout_on, monkeypatch):  # noqa: F811
+    """同一个图块插了两处：一处右边有字、另一处左边出图框，两边都不能画，退回原来那种排在格里的办法。"""
+    drawn = _drawn_in_blocks(
+        tmp_path, monkeypatch, _table_block("TBL", "201"),
+        _insert("TBL", "301", 15000.0, 2000.0) + _text("302", 28000.0, 3000.0, 400.0, "ABC-123")
+        + _insert("TBL", "303", 1000.0, 11000.0),
+    )
+    assert drawn == []
+
+
+def test_side_table_in_a_nested_rotated_block_keeps_off_the_sheet_text(tmp_path, layout_on, monkeypatch):  # noqa: F811
+    blocks = _table_block("TBL", "201") + _block("OUTER", "401", *_insert("TBL", "402", 0.0, 0.0))
+    turned = _insert("OUTER", "301", 12000.0, 1000.0, (50, 90.0))  # 竖过来：表的右边朝上
+    drawn = _drawn_in_blocks(tmp_path, monkeypatch, blocks, turned + _text("302", 10000.0, 11500.0, 400.0, "ABC-123"))
+    assert drawn == []  # 上边有字，下边出图框
+
+
+def test_two_blocks_do_not_share_one_empty_spot(tmp_path, layout_on, monkeypatch):  # noqa: F811
+    """两个图块的表中间只有一块空地：只有一张译文表画在那里。"""
+    blocks = _table_block("TBL", "201") + _table_block("TBX", "501")
+    one = _insert("TBL", "301", 5000.0, 2000.0)
+    facing = _insert("TBX", "302", 34500.0, 4200.0, (50, 180.0))  # 转了半圈：译文表朝左画，和前一张抢同一块
+    alone = _drawn_in_blocks(tmp_path, monkeypatch, blocks, one + _insert("TBX", "302", 50000.0, 30000.0))
+    both = _drawn_in_blocks(tmp_path, monkeypatch, blocks, one + facing)
+    assert both and len(both) * 2 == len(alone)
+
+
 def test_cell_holding_a_block_text_keeps_it_clear(tmp_path, layout_on):  # noqa: F811
     """格里另有图块画的字：原文、译文都不挪到它上面，也不另画一张缺字的表。"""
     added, others, src, out = _translate(

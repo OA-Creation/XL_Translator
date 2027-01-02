@@ -24,9 +24,9 @@ from core.drawing.fit import (
 # 单个字符的前进宽度，单位是「字高 × 宽度比例」。
 # SHX：GBCBIG 等大字体的汉字约 0.73，SIMPLEX/gbenor 等西文平均约 0.59（用
 #「设备基坑：」「坑底标高」两处量得），这里各取略宽的值。
-# TrueType：宋体/黑体汉字是满宽 1.0，Arial 一类西文平均约 0.55。
+# TrueType：宋体/黑体汉字按满宽 1.0；西文逐字查下面的 Arial 宽度表。
 _SHX_METRICS = {"wide": 0.75, "narrow": 0.6, "space": 0.5}
-_TTF_METRICS = {"wide": 1.0, "narrow": 0.56, "space": 0.3}
+_TTF_METRICS = {"wide": 1.0}
 _TTF_SUFFIXES = (".ttf", ".ttc", ".otf")
 # simplex.shx / romans.shx（译文样式 XLT_TRANSLATION 用的就是 simplex）是 Hershey 单线字体，
 # 逐字宽度可查：下面是 Hershey「futural」（即 simplex）每个 ASCII 字符的前进宽度，单位是
@@ -34,6 +34,9 @@ _TTF_SUFFIXES = (".ttf", ".ttc", ".otf")
 # 比上面 SHX 通用系数的 0.6 宽三成：2026-10-14 在 AutoCAD 2026 里量「Salle de réception」
 # 「Local de distribution électrique」，实际宽与本表相差不到 6%。
 _HERSHEY_FONTS = frozenset({"simplex", "romans"})
+# 字宽和 simplex 差不多的常见 SHX 字体（AutoCAD 存下的实际宽度是本表的 0.85–1.05 倍，是通用系数 0.6 的
+# 1.2–1.5 倍）：txt、各种 GOST 字体、roman 系列。
+_HERSHEY_LIKE_RE = re.compile(r"(?:mono)?txt|(?:cs_)?gost.*|rom(?:and|anc|ant|rust|us).*")
 _HERSHEY_UNITS = 21.0
 _HERSHEY_WIDTHS = dict(zip(
     " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~",
@@ -48,6 +51,23 @@ _HERSHEY_WIDTHS = dict(zip(
 # 表里没有的字符：弯引号、长破折号按对应的直写法，其余（œ、°、€ 等）按小写 o 的宽度。
 _HERSHEY_ALIASES = {"\u2018": "'", "\u2019": "'", "\u201c": '"', "\u201d": '"', "\u2013": "-", "\u2014": "-", "\u00a0": " "}
 _HERSHEY_DEFAULT = 19
+
+# Arial 每个 ASCII 字符的前进宽度（千分之一 em）。AutoCAD 的字高是大写字母高，Arial 大写高 716：
+# 以前按平均 0.56 个字高算，图纸里 AutoCAD 存下的实际宽度（MTEXT 组码 42）是它的 1.2–1.6 倍，译文
+# 因此压到原文上。Calibri、GOST 一类比 Arial 窄 5%–20%，乘 0.95 取中。
+_ARIAL_CAP = 716.0 / 0.95
+_ARIAL_WIDTHS = dict(zip(
+    map(chr, range(32, 127)),
+    (
+        278, 278, 355, 556, 556, 889, 667, 191, 333, 333, 389, 584, 278, 333, 278, 278, 556, 556, 556, 556, 556,
+        556, 556, 556, 556, 556, 278, 278, 584, 584, 584, 556, 1015, 667, 667, 722, 722, 667, 611, 778, 722,
+        278, 500, 667, 556, 833, 722, 778, 667, 778, 722, 667, 611, 722, 667, 944, 667, 667, 611, 278, 278, 278,
+        469, 556, 333, 556, 556, 500, 556, 556, 278, 556, 556, 222, 222, 500, 222, 833, 556, 556, 556, 556, 333,
+        500, 278, 556, 500, 722, 500, 500, 500, 334, 260, 334, 584,
+    ),
+    strict=True,
+))
+
 
 # 收缩后与相邻文字之间留的空隙（按原字高 × 原宽度比例计）。
 PAD_EM = 0.3
@@ -147,6 +167,15 @@ def _hershey_ems(char: str) -> float:
     return width / _HERSHEY_UNITS
 
 
+def _arial_ems(char: str) -> float:
+    char = _HERSHEY_ALIASES.get(char, char)
+    width = _ARIAL_WIDTHS.get(char) or _ARIAL_WIDTHS.get(unicodedata.normalize("NFD", char)[:1])
+    if width is None:
+        # 俄文、希腊文等：大写、小写各取 Arial 俄文字母的平均宽；阿拉伯字母连写，窄一些。
+        width = 430 if unicodedata.bidirectional(char) == "AL" else 730 if char.isupper() else 580
+    return width / _ARIAL_CAP
+
+
 def estimate_text_width(text: str, height: float, width_factor: float, font_class: str = "shx") -> float:
     """Rough rendered width of one line of CAD text in drawing units."""
     metrics = _TTF_METRICS if font_class == "ttf" else _SHX_METRICS
@@ -155,6 +184,10 @@ def estimate_text_width(text: str, height: float, width_factor: float, font_clas
         if font_class == "hershey" and unicodedata.east_asian_width(char) not in {"W", "F"}:
             if not unicodedata.combining(char):
                 ems += _hershey_ems(char)
+            continue
+        if font_class == "ttf" and unicodedata.east_asian_width(char) not in {"W", "F"}:
+            if not unicodedata.combining(char):
+                ems += _arial_ems(char)
             continue
         if char == " ":
             ems += metrics["space"]
@@ -176,7 +209,9 @@ def read_style_fonts(records: Sequence[Any]) -> dict[str, str]:
             font = current.get(3, "").strip().lower()
             if font.endswith(_TTF_SUFFIXES):
                 fonts[current[2].strip().upper()] = "ttf"
-            elif font.rsplit("/", 1)[-1].rsplit("\\", 1)[-1].removesuffix(".shx") in _HERSHEY_FONTS:
+            elif (stem := font.rsplit("/", 1)[-1].rsplit("\\", 1)[-1].removesuffix(".shx")) in _HERSHEY_FONTS or (
+                _HERSHEY_LIKE_RE.fullmatch(stem)
+            ):
                 fonts[current[2].strip().upper()] = "hershey"
             else:
                 fonts[current[2].strip().upper()] = "shx"
