@@ -37,6 +37,9 @@ _REF_RE = re.compile(
     r"(\$?)([A-Za-z]{1,3})(\$?)(\d+)(?::(\$?)([A-Za-z]{1,3})(\$?)(\d+))?"
 )
 _COLUMNS_RE = re.compile(r"(?:(?P<sheet>'(?:[^']|'')+'|[^'!:\[\]]+)!)?(\$?)([A-Za-z]{1,3}):(\$?)([A-Za-z]{1,3})")
+_ROWS_RE = re.compile(r"(?:(?P<sheet>'(?:[^']|'')+'|[^'!:\[\]]+)!)?(\$?)(\d+):(\$?)(\d+)")
+#: 名称指的地方要写死（带 ``$``）才认：不带的从哪一格用就指到哪里。
+_FIXED_RE = re.compile(r"(?:'(?:[^']|'')+'|[^'!:\[\],()\s]+)!(?:\$[A-Za-z]{1,3}\$\d+(?::\$[A-Za-z]{1,3}\$\d+)?|\$[A-Za-z]{1,3}:\$[A-Za-z]{1,3}|\$\d+:\$\d+)")
 _CRITERION_RE = re.compile(r"(<>|=)?(.*)", re.DOTALL)
 #: 条件和查找值里有特殊含义的写法：通配符、开头的比较符号。
 _SPECIAL_RE = re.compile(r"[*?~]|^\s*[<>=]")
@@ -161,6 +164,10 @@ class SwapPlanner:
         #: 软件自己生成的「_原文」分表，内容和原文件一样：和它们比的文字不用换。
         self.untouched: set[str] = set()
         self._sheets: dict[str, str] = {}
+        #: （只在哪张分表里有效，整本都有效时是空的；名称）→ 指的地方
+        self._names: dict[tuple[str, str], str] = {}
+        #: ``core.xlsx_tables.TableSync.area``：``表1[数量]`` 读的是哪些格。
+        self.tables: Callable[[str, int, int], tuple[str, int, int, int, int] | None] = lambda *_: None
         #: （分表, 宽松写法）→ 写入前、写入后是这段文字的格：(行, 列, 写入前, 写入后)
         self._before: dict[tuple[str, str], list[tuple[int, int, str, str]]] = defaultdict(list)
         self._after: dict[tuple[str, str], list[tuple[int, int, str, str]]] = defaultdict(list)
@@ -182,6 +189,11 @@ class SwapPlanner:
         self._sheets[name.casefold()] = name
         if untouched:
             self.untouched.add(name)
+
+    def name(self, name: str, reference: str, sheet: str = "") -> None:
+        """定义的名称。``sheet``：只在这张分表里有效。"""
+        if _FIXED_RE.fullmatch(reference):
+            self._names[sheet, name.casefold()] = reference
 
     def text_cell(self, sheet: str, row: int, col: int, before: str, after: str) -> None:
         cell = (row, col, before, after)
@@ -279,7 +291,7 @@ class SwapPlanner:
     def _areas(
         self, tokens: list, ignored: dict[int, int | None], sheet: str, row: int, col: int, filled: Area | None
     ) -> dict[int, Area] | None:
-        """公式里每个引用（记号序号）读的是哪些格；有一个认不出来（名称、表格列名、外部引用）就是 ``None``。"""
+        """公式里每个引用（记号序号）读的是哪些格；有一个认不出来（别的工作簿、没定义的名称）就是 ``None``。"""
         areas: dict[int, Area] = {}
         for index, token in enumerate(tokens):
             if _is_range(token):
@@ -396,12 +408,23 @@ class SwapPlanner:
         return rows
 
     def _area(self, use: _Use, sheet: str, row: int, col: int, filled: Area | None) -> Area | None:
+        key = use.reference.casefold()
+        if reference := self._names.get((sheet, key)) or self._names.get(("", key)):
+            use = use._replace(reference=reference)
+        elif found := self.tables(use.reference, filled.first_row if filled else row, filled.last_row if filled else row):
+            area = Area(*found)
+            if use.edge == "column":
+                return area._replace(last_col=area.first_col)
+            return area._replace(last_row=area.first_row) if use.edge == "row" else area
         if match := _REF_RE.fullmatch(use.reference):
             name, *parts = match.groups()
             corners = [parts[:4], parts[4:] if parts[5] else parts[:4]]
         elif match := _COLUMNS_RE.fullmatch(use.reference):
             name, *parts = match.groups()
             corners = [[parts[0], parts[1], "$", "1"], [parts[2], parts[3], "$", str(MAX_ROW)]]
+        elif match := _ROWS_RE.fullmatch(use.reference):
+            name, *parts = match.groups()
+            corners = [["$", "A", parts[0], parts[1]], ["$", "XFD", parts[2], parts[3]]]
         else:
             return None
         if name:

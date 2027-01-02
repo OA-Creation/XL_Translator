@@ -15,6 +15,7 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Callable
 from typing import Any, NamedTuple
 
 from openpyxl.utils.cell import get_column_letter
@@ -133,6 +134,12 @@ class FormulaTextCheck:
 
     def sheet(self, name: str, *, untouched: bool = False) -> None:
         self._planner.sheet(name, untouched=untouched)
+
+    def references(self, names: list[tuple[str, str, str]], tables: Callable[[str, int, int], tuple[str, int, int, int, int] | None]) -> None:
+        """公式里能写的名称（名称, 指的地方, 只在哪张分表里有效）和表格列名（见 ``SwapPlanner.tables``）。"""
+        for name, reference, sheet in names:
+            self._planner.name(name, reference, sheet)
+        self._planner.tables = tables
 
     def cell(
         self, sheet: str, row: int, col: int, element: Any, before: str | None, after: str | None, *, shows_text: bool = False
