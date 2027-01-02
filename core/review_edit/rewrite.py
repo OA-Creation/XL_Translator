@@ -461,3 +461,20 @@ def drop_confirmed(result: dict[str, Any], sources: set[str]) -> dict[str, Any]:
     if removed and isinstance(kpi, dict) and isinstance(kpi.get("review_text_count"), int):
         out["kpi"] = {**kpi, "review_text_count": max(0, kpi["review_text_count"] - removed)}
     return out
+
+
+def drop_confirmed_in_files(result: dict[str, Any], sources: set[str]) -> dict[str, Any]:
+    """逐文件结果里的同一批条目也拿掉：文件那一行写不写「需复核」看的是它自己的 ``issues``。"""
+    out = dict(result)
+    for key in ("files", "file_results"):
+        if isinstance(out.get(key), list):
+            out[key] = [
+                {
+                    name: [item for item in value if not any(core_state.issue_is_about(item, source) for source in sources)]
+                    if name in ("issues", "review_items") and isinstance(value, list) else value
+                    for name, value in entry.items()
+                }
+                if isinstance(entry, Mapping) else entry
+                for entry in out[key]
+            ]
+    return out
