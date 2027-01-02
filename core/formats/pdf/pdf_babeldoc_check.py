@@ -165,15 +165,19 @@ def _script_spans(spans: list[dict]) -> list[bool]:
             for span in spans]
 
 
-def _small_runs(spans: list[dict]) -> list[str]:
-    """比这一行最大的字小到 0.85 以下的字，挨着的几截连成一段（段落重排挪过来的上标基线常和正文一样）。"""
+def _is_small(span: dict, largest: float) -> bool:
     from core.formats.pdf.pdf_layout_loss import _SCRIPT_SIZE
 
+    return float(span.get("size") or 0.0) < _SCRIPT_SIZE * largest
+
+
+def _small_runs(spans: list[dict]) -> list[str]:
+    """比这一行最大的字小到 0.85 以下的字，挨着的几截连成一段（段落重排挪过来的上标基线常和正文一样）。"""
     largest = max(float(span.get("size") or 0.0) for span in spans)
     runs: list[str] = []
     previous_small = False
     for span in spans:
-        small = float(span.get("size") or 0.0) < _SCRIPT_SIZE * largest
+        small = _is_small(span, largest)
         if small:
             if previous_small:
                 runs[-1] += str(span.get("text") or "")
@@ -193,26 +197,17 @@ def _number_text(page, skip=(), *, small_apart: bool = False) -> tuple[str, coll
     「48¹」是 48 和 1，不是 481。原文页和译文页用同一条规则（pdf_vector.common.raise_digits）。
 
     ``small_apart``：小一截的字都隔开，不看抬没抬高（段落重排挪过来的注号基线常和正文一样）。"""
-    from core.formats.pdf.pdf_layout_loss import _SCRIPT_SIZE
-    from core.formats.pdf.pdf_vector.common import raise_digits
-
-    import pymupdf
+    from core.formats.pdf.pdf_vector.common import raised_lines
 
     lines: list[str] = []
-    flags = pymupdf.TEXTFLAGS_RAWDICT & ~pymupdf.TEXT_PRESERVE_IMAGES
-    for block in page.get_text("rawdict", flags=flags).get("blocks", []):
-        for line in block.get("lines", []):
-            spans = [span for span in line.get("spans", []) if not _inside(span.get("bbox") or (0, 0, 0, 0), skip)]
-            if not spans:
-                continue
-            raise_digits(dict(line, spans=spans))
-            largest = max(float(span["size"]) for span in spans)
-            text, previous = "", False
-            for span in spans:
-                small = small_apart and float(span["size"]) < _SCRIPT_SIZE * largest
-                text += (" " if small != previous else "") + "".join(char["c"] for char in span["chars"])
-                previous = small
-            lines.append(text)
+    for spans in raised_lines(page, lambda span: not _inside(span.get("bbox") or (0, 0, 0, 0), skip)):
+        largest = max(float(span["size"]) for span in spans)
+        text, previous = "", False
+        for span in spans:
+            small = small_apart and _is_small(span, largest)
+            text += (" " if small != previous else "") + "".join(char["c"] for char in span["chars"])
+            previous = small
+        lines.append(text)
     text = _ZERO_WIDTH.sub("", "\n".join(lines))
     powers = collections.Counter(unicodedata.normalize("NFKC", m.group())[-1] for m in _UNIT_POWER.finditer(text))
     text = _UNIT_POWER.sub(lambda m: m.group()[:-1], text)
@@ -236,16 +231,18 @@ def _letters(text: str) -> int:
     return sum(1 for ch in text if ch.isalpha())
 
 
-def _numbers(text: str) -> collections.Counter:
+def _dated(text: str) -> str:
     from core.formats.pdf.pdf_vector.common import normalize_dates
 
-    return collections.Counter(_NUMBER.findall(normalize_dates(text)))
+    return normalize_dates(text)
+
+
+def _numbers(text: str) -> collections.Counter:
+    return collections.Counter(_NUMBER.findall(_dated(text)))
 
 
 def _digits(text: str) -> collections.Counter:
-    from core.formats.pdf.pdf_vector.common import normalize_dates
-
-    return collections.Counter(ch for ch in normalize_dates(text) if ch.isdigit())
+    return collections.Counter(ch for ch in _dated(text) if ch.isdigit())
 
 
 def _tiny_share(lines: list[_Line], limit: float) -> tuple[float, float]:

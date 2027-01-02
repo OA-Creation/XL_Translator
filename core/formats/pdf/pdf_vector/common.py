@@ -109,6 +109,17 @@ def raise_digits(ln) -> None:
         n = max(end, n + 1)
 
 
+def raised_lines(page, wanted):
+    """一页上每一行的各截字（rawdict），右上角的数字已换成上标字符；``wanted`` 不要的那几截不算。"""
+    flags = fitz.TEXTFLAGS_RAWDICT & ~fitz.TEXT_PRESERVE_IMAGES
+    for block in page.get_text("rawdict", flags=flags).get("blocks", []):
+        for line in block.get("lines", []):
+            spans = [span for span in line.get("spans", []) if wanted(span)]
+            if spans:
+                raise_digits(dict(line, spans=spans))
+                yield spans
+
+
 def geo(box, rot):
     """A line's box along its own direction ``rot``: (start, cross_pos, thick, length)."""
     x0, y0, x1, y1 = box
