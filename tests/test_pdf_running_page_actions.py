@@ -402,7 +402,8 @@ def test_a_retry_keeps_its_paid_drawing_when_the_next_one_finds_no_model(tmp_pat
             _finish(client, thread)
         assert client.pages == [1, 2, 1, 1]
         page = next(page for page in runner._prepared_files[0].record.pages if page.page_number == 1)
-        assert page.status == "emergency_normalized" and not page.placeholder and page.quality_message
+        assert page.status == "emergency_normalized" and not page.placeholder and page.emergency_ratio_normalized
+        assert (page.quality_flags, page.quality_message, page.error) == ([], "", "")  # 只是比例：不标需复核
         assert Path(page.translated_image_path).is_file()
 
 
